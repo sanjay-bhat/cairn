@@ -32,6 +32,18 @@ pub struct File {
     pub decls: Vec<TopDecl>,
 }
 
+/// Syntax trees can be up to about 10,000 levels deep (see the parser's limits), and Rust
+/// drops them recursively. A big file is freed on the compiler's large-stack thread, so
+/// dropping it can't overflow a small one (a test thread, or an editor's worker).
+impl Drop for File {
+    fn drop(&mut self) {
+        if !self.decls.is_empty() {
+            let decls = std::mem::take(&mut self.decls);
+            crate::with_big_stack(move || drop(decls));
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum TopDecl {
     /// `using Std.Ai;`
@@ -351,6 +363,8 @@ pub enum ExprKind {
     OptField {
         base: Box<Expr>,
         name: Ident,
+        /// The `?.` token, so a fix can replace it.
+        op: Span,
     },
     /// Explicit type arguments: `Llm.Ask<Review>`, `Stack<string>`.
     Generic {

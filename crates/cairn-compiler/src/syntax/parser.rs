@@ -13,24 +13,37 @@ type PResult<T> = Result<T, ()>;
 
 /// Parses a whole file. Always returns a tree; errors are in the diagnostics.
 pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
-    let (toks, mut diags) = super::lexer::lex(src);
-    let mut p = Parser {
-        src,
-        toks,
-        pos: 0,
-        diags: Vec::new(),
-    };
-    let file = p.file();
-    diags.append(&mut p.diags);
-    diags.sort_by_key(|d| d.span.start);
-    (file, diags)
+    crate::with_big_stack(|| {
+        let (toks, mut diags) = super::lexer::lex(src);
+        let mut p = Parser::new(src, toks);
+        let file = p.file();
+        diags.append(&mut p.diags);
+        diags.sort_by_key(|d| d.span.start);
+        (file, diags)
+    })
 }
+
+/// How deeply expressions, blocks, patterns and types may nest before the parser gives up.
+const MAX_NESTING: usize = 1024;
+
+/// How deep the syntax tree may get in all, counting each operator or `.member` in a chain
+/// (`a + b + ...`) as a level. Chains are parsed in a loop but still build a tree as deep as
+/// they are long, which the checker walks and Rust drops recursively; this keeps both well
+/// inside their stacks, including chains inside chains.
+const MAX_CHAIN: usize = 10_000;
 
 struct Parser<'a> {
     src: &'a str,
     toks: Vec<Token>,
     pos: usize,
     diags: Vec<Diagnostic>,
+    depth: usize,
+    /// Links in the operator and member chains being parsed, counted towards `MAX_CHAIN`.
+    chain_depth: usize,
+    /// In a `match` guard, `x => ...` ends the guard instead of starting a lambda.
+    in_guard: bool,
+    /// After a "nested too deeply" error, the rest of that declaration's errors are noise.
+    quiet: bool,
 }
 
 /// What kind of body a member is being parsed in; decides which member forms are allowed.
@@ -45,6 +58,66 @@ enum Ctx<'n> {
 }
 
 impl<'a> Parser<'a> {
+    fn new(src: &'a str, toks: Vec<Token>) -> Parser<'a> {
+        Parser {
+            src,
+            toks,
+            pos: 0,
+            diags: Vec::new(),
+            depth: 0,
+            chain_depth: 0,
+            in_guard: false,
+            quiet: false,
+        }
+    }
+
+    /// Runs `f` one nesting level deeper, failing cleanly past `MAX_NESTING`.
+    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        self.depth += 1;
+        if self.depth > MAX_NESTING {
+            self.depth -= 1;
+            // One report per declaration; `quiet` is reset for each.
+            let first = !self.quiet;
+            self.quiet = true;
+            if first {
+                self.diags.push(
+                    Diagnostic::error(
+                        "C0116",
+                        format!("this is nested more than {MAX_NESTING} levels deep"),
+                        self.span(),
+                    )
+                    .with_label("split it into smaller pieces"),
+                );
+            }
+            return Err(());
+        }
+        let r = f(self);
+        self.depth -= 1;
+        r
+    }
+
+    /// Counts one more link in an operator or member chain, failing cleanly past `MAX_CHAIN`.
+    fn chain_link(&mut self, links: &mut usize) -> PResult<()> {
+        *links += 1;
+        self.chain_depth += 1;
+        if self.chain_depth + self.depth <= MAX_CHAIN {
+            return Ok(());
+        }
+        let first = !self.quiet;
+        self.quiet = true;
+        if first {
+            self.diags.push(
+                Diagnostic::error(
+                    "C0116",
+                    format!("this expression chains more than {MAX_CHAIN} operations"),
+                    self.span(),
+                )
+                .with_label("split it into smaller pieces"),
+            );
+        }
+        Err(())
+    }
+
     // ---------------------------------------------------------------- token helpers
 
     fn tok(&self) -> &Token {
@@ -139,6 +212,9 @@ impl<'a> Parser<'a> {
     }
 
     fn error_expected(&mut self, what: &str) {
+        if self.quiet {
+            return;
+        }
         let found = self.peek().describe();
         let span = self.span();
         let mut d = Diagnostic::error("C0110", format!("expected {what}, found {found}"), span)
@@ -159,15 +235,16 @@ impl<'a> Parser<'a> {
         self.diags.push(d);
     }
 
-    /// Runs `f`; if it fails, rewinds the tokens and drops its diagnostics.
+    /// Runs `f`; if it fails, rewinds the tokens and drops its diagnostics (and the
+    /// `quiet` they may have set, or the real parse would report nothing).
     fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> Option<T> {
-        let pos = self.pos;
-        let n = self.diags.len();
+        let (pos, n, quiet) = (self.pos, self.diags.len(), self.quiet);
         match f(self) {
             Ok(v) => Some(v),
             Err(()) => {
                 self.pos = pos;
                 self.diags.truncate(n);
+                self.quiet = quiet;
                 None
             }
         }
@@ -175,11 +252,11 @@ impl<'a> Parser<'a> {
 
     /// Runs `f` to look ahead only: always rewinds.
     fn lookahead(&mut self, f: impl FnOnce(&mut Self) -> PResult<()>) -> bool {
-        let pos = self.pos;
-        let n = self.diags.len();
+        let (pos, n, quiet) = (self.pos, self.diags.len(), self.quiet);
         let ok = f(self).is_ok();
         self.pos = pos;
         self.diags.truncate(n);
+        self.quiet = quiet;
         ok
     }
 
@@ -255,6 +332,38 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Skips the rest of the declaration that started at token `start`.
+    fn skip_declaration(&mut self, start: usize) {
+        let mut depth: i64 = self.toks[start..self.pos]
+            .iter()
+            .map(|t| match t.kind {
+                TokenKind::Punct(P::LBrace) => 1,
+                TokenKind::Punct(P::RBrace) => -1,
+                _ => 0,
+            })
+            .sum();
+        loop {
+            match self.peek() {
+                TokenKind::Eof => return,
+                TokenKind::Punct(P::LBrace) => depth += 1,
+                TokenKind::Punct(P::RBrace) => {
+                    depth -= 1;
+                    if depth <= 0 {
+                        self.bump();
+                        self.eat(P::Semi);
+                        return;
+                    }
+                }
+                TokenKind::Punct(P::Semi) if depth <= 0 => {
+                    self.bump();
+                    return;
+                }
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
     fn skip_balanced(&mut self) {
         let mut depth = 0usize;
         loop {
@@ -280,8 +389,12 @@ impl<'a> Parser<'a> {
         let mut decls = Vec::new();
         while *self.peek() != TokenKind::Eof {
             let before = self.pos;
+            self.quiet = false;
             match self.top_decl() {
                 Ok(d) => decls.push(d),
+                // After "nested too deeply", abandon the whole declaration: skip to where its
+                // braces balance again, so no misleading errors follow.
+                Err(()) if self.quiet => self.skip_declaration(before),
                 Err(()) => self.recover(),
             }
             if self.pos == before {
@@ -435,8 +548,8 @@ impl<'a> Parser<'a> {
                 let f = self.fn_rest(is_async, ret, name, true)?;
                 ItemKind::Extern(f)
             }
-            TokenKind::Ident(name)
-                if matches!(ctx, Ctx::Type(owner) if owner == name)
+            TokenKind::Ident(_)
+                if matches!(ctx, Ctx::Type(_))
                     && *self.peek_n(1) == TokenKind::Punct(P::LParen) =>
             {
                 let name = self.ident()?;
@@ -625,6 +738,7 @@ impl<'a> Parser<'a> {
             let before = self.pos;
             match self.item(ctx) {
                 Ok(item) => out.push(item),
+                Err(()) if self.quiet => return Err(()),
                 Err(()) => self.recover(),
             }
             if self.pos == before {
@@ -747,6 +861,10 @@ impl<'a> Parser<'a> {
     // ---------------------------------------------------------------- types
 
     fn ty(&mut self) -> PResult<Type> {
+        self.nested(|p| p.ty_inner())
+    }
+
+    fn ty_inner(&mut self) -> PResult<Type> {
         let start = self.span();
         let mut ty = if self.eat(P::LParen) {
             let mut elems = vec![self.ty()?];
@@ -803,6 +921,10 @@ impl<'a> Parser<'a> {
     // ---------------------------------------------------------------- statements and blocks
 
     fn block(&mut self) -> PResult<Block> {
+        self.nested(|p| p.block_inner())
+    }
+
+    fn block_inner(&mut self) -> PResult<Block> {
         let start = self.expect(P::LBrace)?;
         let mut stmts = Vec::new();
         let mut tail = None;
@@ -822,6 +944,7 @@ impl<'a> Parser<'a> {
                     self.expect(P::RBrace)?;
                     break;
                 }
+                Err(()) if self.quiet => return Err(()),
                 Err(()) => self.recover(),
             }
             if self.pos == before {
@@ -956,7 +1079,7 @@ impl<'a> Parser<'a> {
     // ---------------------------------------------------------------- expressions
 
     fn expr(&mut self) -> PResult<Expr> {
-        self.assign()
+        self.nested(|p| p.assign())
     }
 
     fn mk(&self, kind: ExprKind, start: Span) -> Expr {
@@ -979,7 +1102,11 @@ impl<'a> Parser<'a> {
             _ => return Ok(lhs),
         };
         self.bump();
-        let value = self.assign()?;
+        // `a = b = c` nests to the right: each link counts towards `MAX_CHAIN`.
+        let mut links = 0;
+        let value = self.chain_link(&mut links).and_then(|_| self.assign());
+        self.chain_depth -= links;
+        let value = value?;
         Ok(self.mk(
             ExprKind::Assign {
                 op,
@@ -994,7 +1121,10 @@ impl<'a> Parser<'a> {
         let start = self.span();
         let lhs = self.binary(0)?;
         if self.eat(P::QuestionQuestion) {
-            let rhs = self.coalesce()?;
+            let mut links = 0;
+            let rhs = self.chain_link(&mut links).and_then(|_| self.coalesce());
+            self.chain_depth -= links;
+            let rhs = rhs?;
             return Ok(self.mk(
                 ExprKind::Binary {
                     op: BinOp::Coalesce,
@@ -1035,11 +1165,19 @@ impl<'a> Parser<'a> {
         if level == 4 {
             return self.range();
         }
+        let mut links = 0;
+        let r = self.binary_chain(level, &mut links);
+        self.chain_depth -= links;
+        r
+    }
+
+    fn binary_chain(&mut self, level: usize, links: &mut usize) -> PResult<Expr> {
         let start = self.span();
         let mut lhs = self.binary(level + 1)?;
         loop {
             // `is` binds like a comparison
             if level == 3 && self.at_kw(Kw::Is) {
+                self.chain_link(links)?;
                 self.bump();
                 let pat = self.pattern()?;
                 lhs = self.mk(
@@ -1056,6 +1194,7 @@ impl<'a> Parser<'a> {
                 .find(|(p, _)| self.at(*p))
                 .map(|(_, op)| *op);
             let Some(op) = found else { break };
+            self.chain_link(links)?;
             self.bump();
             let rhs = self.binary(level + 1)?;
             lhs = self.mk(
@@ -1130,6 +1269,10 @@ impl<'a> Parser<'a> {
     }
 
     fn unary(&mut self) -> PResult<Expr> {
+        self.nested(|p| p.unary_inner())
+    }
+
+    fn unary_inner(&mut self) -> PResult<Expr> {
         let start = self.span();
         if self.eat(P::Minus) {
             let e = self.unary()?;
@@ -1167,9 +1310,29 @@ impl<'a> Parser<'a> {
     }
 
     fn postfix(&mut self, allow_try: bool) -> PResult<Expr> {
+        let mut links = 0;
+        let r = self.postfix_chain(allow_try, &mut links);
+        self.chain_depth -= links;
+        r
+    }
+
+    fn postfix_chain(&mut self, allow_try: bool, links: &mut usize) -> PResult<Expr> {
         let start = self.span();
         let mut e = self.primary()?;
         loop {
+            // `.Add(1)` is one link: a call right after `.name` isn't counted again.
+            let after_member = self.pos >= 2
+                && matches!(
+                    self.toks[self.pos - 2].kind,
+                    TokenKind::Punct(P::Dot | P::QuestionDot)
+                );
+            let ends = matches!(
+                self.peek(),
+                TokenKind::Punct(P::Semi | P::Comma | P::RParen | P::RBrace)
+            );
+            if !ends && !(after_member && self.at(P::LParen)) {
+                self.chain_link(links)?;
+            }
             match self.peek() {
                 TokenKind::Punct(P::Dot) => {
                     self.bump();
@@ -1183,12 +1346,13 @@ impl<'a> Parser<'a> {
                     );
                 }
                 TokenKind::Punct(P::QuestionDot) => {
-                    self.bump();
+                    let op = self.bump().span;
                     let name = self.ident()?;
                     e = self.mk(
                         ExprKind::OptField {
                             base: Box::new(e),
                             name,
+                            op,
                         },
                         start,
                     );
@@ -1293,6 +1457,13 @@ impl<'a> Parser<'a> {
     }
 
     fn args(&mut self) -> PResult<Vec<Arg>> {
+        let saved = std::mem::replace(&mut self.in_guard, false);
+        let r = self.args_inner();
+        self.in_guard = saved;
+        r
+    }
+
+    fn args_inner(&mut self) -> PResult<Vec<Arg>> {
         self.expect(P::LParen)?;
         let mut out = Vec::new();
         while !self.at(P::RParen) {
@@ -1344,7 +1515,7 @@ impl<'a> Parser<'a> {
                 Ok(self.mk(ExprKind::This, start))
             }
             TokenKind::Ident(name) => {
-                if *self.peek_n(1) == TokenKind::Punct(P::FatArrow) {
+                if *self.peek_n(1) == TokenKind::Punct(P::FatArrow) && !self.in_guard {
                     let ident = self.ident()?;
                     let span = ident.span;
                     self.bump();
@@ -1462,12 +1633,8 @@ impl<'a> Parser<'a> {
                 StrPart::Expr { span, format } => {
                     let (toks, mut diags) =
                         lex_range(self.src, span.start as usize, span.end as usize);
-                    let mut sub = Parser {
-                        src: self.src,
-                        toks,
-                        pos: 0,
-                        diags: Vec::new(),
-                    };
+                    let mut sub = Parser::new(self.src, toks);
+                    sub.depth = self.depth;
                     let expr = match sub.expr() {
                         Ok(e) if *sub.peek() == TokenKind::Eof => e,
                         Ok(_) => {
@@ -1634,7 +1801,10 @@ impl<'a> Parser<'a> {
             let arm_start = self.span();
             let pat = self.pattern()?;
             let guard = if self.eat_kw(Kw::When) {
-                Some(self.expr()?)
+                let saved = std::mem::replace(&mut self.in_guard, true);
+                let g = self.expr();
+                self.in_guard = saved;
+                Some(g?)
             } else {
                 None
             };
@@ -1743,6 +1913,10 @@ impl<'a> Parser<'a> {
     // ---------------------------------------------------------------- patterns
 
     fn pattern(&mut self) -> PResult<Pattern> {
+        self.nested(|p| p.pattern_inner())
+    }
+
+    fn pattern_inner(&mut self) -> PResult<Pattern> {
         let start = self.span();
         let kind = match self.peek().clone() {
             TokenKind::Ident(name) if name == "_" => {
@@ -1872,8 +2046,8 @@ mod tests {
     }
 
     fn first_expr(src: &str) -> Expr {
-        let file = parse_ok(src);
-        match file.decls.into_iter().next().unwrap() {
+        let mut file = parse_ok(src);
+        match std::mem::take(&mut file.decls).into_iter().next().unwrap() {
             TopDecl::Stmt(Stmt {
                 kind: StmtKind::Let { init: Some(e), .. },
                 ..

@@ -1,0 +1,180 @@
+//! Types as the checker sees them.
+//!
+//! `Unknown` is deliberate: the standard library has no signatures yet (Phase 2 onwards),
+//! so anything that comes from it is `Unknown`, and `Unknown` is compatible with everything.
+//! That keeps the checker strict about user code and silent about what it can't know yet.
+
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ty {
+    Bool,
+    Byte,
+    Int,
+    Long,
+    Float,
+    Double,
+    Str,
+    /// `void`; its only value is `()`.
+    Void,
+    /// The type of `return`, `break`, `continue` and `panic(...)`: never produces a value.
+    Never,
+    Option(Box<Ty>),
+    Result(Box<Ty>, Box<Ty>),
+    List(Box<Ty>),
+    Map(Box<Ty>, Box<Ty>),
+    Set(Box<Ty>),
+    Tuple(Vec<Ty>),
+    /// What an `async` function returns before it's awaited.
+    Task(Box<Ty>),
+    Func(Vec<Ty>, Box<Ty>),
+    /// A record, class, enum or interface declared in the program.
+    Named(String, Vec<Ty>),
+    /// A generic parameter such as `T`.
+    Param(String),
+    /// A standard-library type with no signatures yet, such as `HttpError` or `Deque`.
+    Opaque(String, Vec<Ty>),
+    /// A type used as a value: `Shape` in `Shape.Circle(1.0)`, `Point` in `Point(1, 2)`.
+    TypeName(String),
+    Unknown,
+}
+
+impl Ty {
+    pub fn is_numeric(&self) -> bool {
+        matches!(self, Ty::Byte | Ty::Int | Ty::Long | Ty::Float | Ty::Double)
+    }
+
+    pub fn is_integer(&self) -> bool {
+        matches!(self, Ty::Byte | Ty::Int | Ty::Long)
+    }
+
+    /// Types the checker can't say anything about. Generic parameters are not vague:
+    /// inside a generic function, `T` is only compatible with `T`.
+    pub fn is_vague(&self) -> bool {
+        matches!(self, Ty::Unknown | Ty::Opaque(..))
+    }
+
+    /// Replaces generic parameters using `subst`.
+    pub fn subst(&self, subst: &[(String, Ty)]) -> Ty {
+        let s = |t: &Ty| Box::new(t.subst(subst));
+        match self {
+            Ty::Param(name) => subst
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, t)| t.clone())
+                .unwrap_or_else(|| self.clone()),
+            Ty::Option(t) => Ty::Option(s(t)),
+            Ty::Result(t, e) => Ty::Result(s(t), s(e)),
+            Ty::List(t) => Ty::List(s(t)),
+            Ty::Map(k, v) => Ty::Map(s(k), s(v)),
+            Ty::Set(t) => Ty::Set(s(t)),
+            Ty::Task(t) => Ty::Task(s(t)),
+            Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| t.subst(subst)).collect()),
+            Ty::Func(ps, r) => Ty::Func(ps.iter().map(|t| t.subst(subst)).collect(), s(r)),
+            Ty::Named(n, args) => {
+                Ty::Named(n.clone(), args.iter().map(|t| t.subst(subst)).collect())
+            }
+            Ty::Opaque(n, args) => {
+                Ty::Opaque(n.clone(), args.iter().map(|t| t.subst(subst)).collect())
+            }
+            other => other.clone(),
+        }
+    }
+
+    /// Generic parameters still left after substitution become `Unknown`.
+    pub fn erase_params(&self) -> Ty {
+        match self {
+            Ty::Param(_) => Ty::Unknown,
+            Ty::Option(t) => Ty::Option(Box::new(t.erase_params())),
+            Ty::Result(t, e) => Ty::Result(Box::new(t.erase_params()), Box::new(e.erase_params())),
+            Ty::List(t) => Ty::List(Box::new(t.erase_params())),
+            Ty::Map(k, v) => Ty::Map(Box::new(k.erase_params()), Box::new(v.erase_params())),
+            Ty::Set(t) => Ty::Set(Box::new(t.erase_params())),
+            Ty::Task(t) => Ty::Task(Box::new(t.erase_params())),
+            Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(Ty::erase_params).collect()),
+            Ty::Func(ps, r) => Ty::Func(
+                ps.iter().map(Ty::erase_params).collect(),
+                Box::new(r.erase_params()),
+            ),
+            Ty::Named(n, args) => Ty::Named(n.clone(), args.iter().map(Ty::erase_params).collect()),
+            other => other.clone(),
+        }
+    }
+}
+
+impl fmt::Display for Ty {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let list = |ts: &[Ty]| {
+            ts.iter()
+                .map(|t| t.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match self {
+            Ty::Bool => f.write_str("bool"),
+            Ty::Byte => f.write_str("byte"),
+            Ty::Int => f.write_str("int"),
+            Ty::Long => f.write_str("long"),
+            Ty::Float => f.write_str("float"),
+            Ty::Double => f.write_str("double"),
+            Ty::Str => f.write_str("string"),
+            Ty::Void => f.write_str("void"),
+            Ty::Never => f.write_str("never"),
+            Ty::Option(t) => write!(f, "{t}?"),
+            Ty::Result(t, e) => write!(f, "Result<{t}, {e}>"),
+            Ty::List(t) => write!(f, "List<{t}>"),
+            Ty::Map(k, v) => write!(f, "Map<{k}, {v}>"),
+            Ty::Set(t) => write!(f, "Set<{t}>"),
+            Ty::Tuple(ts) => write!(f, "({})", list(ts)),
+            Ty::Task(t) => write!(f, "Task<{t}>"),
+            Ty::Func(ps, r) => write!(
+                f,
+                "Func<{}{}{r}>",
+                list(ps),
+                if ps.is_empty() { "" } else { ", " }
+            ),
+            Ty::Named(n, args) | Ty::Opaque(n, args) => {
+                if args.is_empty() {
+                    f.write_str(n)
+                } else {
+                    write!(f, "{n}<{}>", list(args))
+                }
+            }
+            Ty::Param(n) => f.write_str(n),
+            Ty::TypeName(n) => write!(f, "the type `{n}`"),
+            Ty::Unknown => f.write_str("_"),
+        }
+    }
+}
+
+/// Standard-library types: known names without signatures yet. Using one is never an error.
+pub const STD_TYPES: &[&str] = &[
+    "AgentError",
+    "Buffer",
+    "Bytes",
+    "Comparable",
+    "Deque",
+    "Display",
+    "Duration",
+    "Equatable",
+    "From",
+    "Hashable",
+    "HttpError",
+    "HttpResponse",
+    "Iterable",
+    "JsValue",
+    "ModelError",
+    "Schema",
+    "Stream",
+];
+
+/// Standard-library values: namespaces and functions with no signatures yet.
+pub const STD_VALUES: &[&str] = &[
+    "Agent", "Assert", "Chat", "Console", "Dataset", "Duration", "Http", "Llm", "Math", "Schema",
+    "Score", "Std", "Task", "panic",
+];
+
+/// Built-in type names that can also be used as values, as in `double.Parse(text)`.
+pub const PRIMITIVE_NAMES: &[&str] = &[
+    "bool", "byte", "int", "long", "float", "double", "string", "void",
+];

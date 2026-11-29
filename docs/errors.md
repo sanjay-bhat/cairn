@@ -18,7 +18,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0113 | `null` (Cairn has none) | Use `None` |
 | C0114 | `var`/`let` in a `foreach` binding | Remove it |
 | C0115 | Interpolated string used as a pattern | |
-| C0116 | Nested more than 512 levels deep, or a chain of more than 10,000 operators or `.member`s | |
+| C0116 | Nested more than 1024 levels deep, or a chain of more than 10,000 operators or `.member`s | |
 | C0118 | An expression too deeply nested to type-check | |
 
 ## Names and types (C02xx)

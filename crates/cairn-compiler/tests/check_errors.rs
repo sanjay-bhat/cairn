@@ -514,7 +514,7 @@ fn deep_nesting_does_not_crash() {
     let nots = format!("bool F(bool b) => {}b;", "!".repeat(2000));
     let (_, parse) = cairn_compiler::syntax::parse_file(&nots);
     assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
-    let parens = format!("let x = {}1{};", "(".repeat(600), ")".repeat(600));
+    let parens = format!("let x = {}1{};", "(".repeat(1100), ")".repeat(1100));
     let (_, parse) = cairn_compiler::syntax::parse_file(&parens);
     assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
 }
@@ -857,4 +857,97 @@ fn empty_match_lists_the_cases_and_coalesce_fix() {
     let after = fixed("record P(int Foo);\nint G(P x) => x.Foo ?? 0;", "C0222");
     assert_eq!(after, "record P(int Foo);\nint G(P x) => x.Foo;");
     assert_eq!(codes(&after), Vec::<&str>::new());
+}
+
+// ------------------------------------------------- third review of milestone 2
+
+#[test]
+fn right_nested_chains_fail_cleanly() {
+    // [R3-1] `a = a = ...` and `o ?? o ?? ...` nest to the right; they mustn't overflow.
+    let assigns = format!(
+        "var a = 1;\nvoid F() {{ a = {}1; }}",
+        "a = ".repeat(120_000)
+    );
+    let coalesce = format!("let o: int? = None;\nlet x = {}1;", "o ?? ".repeat(120_000));
+    for src in [assigns, coalesce] {
+        let (_, parse) = parse_file(&src);
+        assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+    }
+    // An assignment used as a value is one error, not two.
+    assert_eq!(codes("var a = 1;\nvoid F() { a = a = 2; }"), ["C0212"]);
+}
+
+#[test]
+fn one_nesting_error_per_declaration() {
+    let deep = format!("let x = {}1{};", "(".repeat(2000), ")".repeat(2000));
+    let src = format!("{deep}\n{deep}\nlet ok = 1;");
+    let (_, parse) = parse_file(&src);
+    assert_eq!(
+        parse.iter().map(|d| d.code).collect::<Vec<_>>(),
+        ["C0116", "C0116"]
+    );
+}
+
+#[test]
+fn long_but_reasonable_code_is_accepted() {
+    // 500 `else if`s and a 9,000-call builder chain are within the limits.
+    let elifs: String = (0..500)
+        .map(|i| format!("if (x == {i}) {{ return {i}; }} else "))
+        .collect();
+    let builder: String = (0..9000).map(|i| format!(".Add({i})")).collect();
+    let src = format!("int F(int x) {{ {elifs}{{ return 0; }} }}\nclass B {{ public B Add(int x) => this; }}\nlet b = B(){builder};");
+    assert_eq!(codes(&src), Vec::<&str>::new());
+}
+
+#[test]
+fn braced_literal_branches_and_lambda_returns() {
+    // [R3-3, R3-4]
+    let src = "void F(long a) {\n    let x: long = if (a > 1) { a } else { 0 };\n    let y: long = match a { 1L => { 0 }, _ => a };\n    let m = (int x) => { if (x > 1) { return 2; } return 1L; };\n    let n: Func<int, long> = m;\n}";
+    assert_eq!(codes(src), Vec::<&str>::new());
+    assert_eq!(
+        codes("let bad = (int x) => { if (x > 1) { return \"s\"; } return 1; };"),
+        ["C0204"]
+    );
+}
+
+#[test]
+fn void_lambdas_discard_their_value() {
+    // [R3-5] like `void F(int x) { x + 1 }`
+    let src = "let f: Func<int, void> = x => { x + 1 };\nlet g: Func<int, void> = x => x + 1;\nlet h: Func<int, void> = x => { if (x > 1) 1 else 2 };";
+    assert_eq!(codes(src), Vec::<&str>::new());
+}
+
+#[test]
+fn generic_parameter_members_details() {
+    // [R3-6] the right name in the label; an inner `T` hides the outer `T`'s bounds.
+    let pre = "interface Show { string Show(); }\n";
+    let ds = diags(&format!("{pre}string A<U>(U x) => x.Show();"));
+    assert_eq!(ds[0].label.as_deref(), Some("`U` could be any type"));
+    assert_eq!(
+        codes(&format!("{pre}string B<T>(T x) where T : Show {{\n    string Inner<T>(T y) => y.Show();\n    return \"\";\n}}")),
+        ["C0203"]
+    );
+    let ds = diags("class Stack<T> { void M(T item) { item.Foo(); } }");
+    assert!(
+        ds[0].notes[0].contains("belongs to the type"),
+        "{:?}",
+        ds[0].notes
+    );
+    // [R3-7] passing your own unbounded `T` on to a bounded function.
+    assert_eq!(
+        codes(&format!("{pre}string A<T>(T x) where T : Show => x.Show();\nstring O<T>(T x) => A(x);\nstring P<T>(T x) where T : Show => A(x);")),
+        ["C0229"]
+    );
+}
+
+#[test]
+fn local_generic_functions_infer() {
+    let src = "T Outer<T>(T x) {\n    U Inner<U>(U y) => y;\n    return Inner(x);\n}\nlet n: int = Outer(1);";
+    assert_eq!(codes(src), Vec::<&str>::new());
+}
+
+#[test]
+fn code_after_return_does_not_fall_off_the_end() {
+    let src = "int F(int x) { return x; Console.Print(1); }\nlet f = (int x) => { return x; Console.Print(1); };";
+    assert_eq!(codes(src), Vec::<&str>::new());
 }

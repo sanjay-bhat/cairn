@@ -33,6 +33,7 @@ pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
             globals: HashMap::new(),
             ctx: FnCtx::default(),
             is_bindings: Vec::new(),
+            local_fns: Vec::new(),
             value_ctx: false,
             returns: Vec::new(),
             depth: 0,
@@ -59,6 +60,8 @@ enum LocalKind {
     Param,
     /// Bound by a pattern in `match`, `is`, `foreach` or a destructuring `let`.
     Binding,
+    /// A local function; the index is into `Checker::local_fns`, for generic calls.
+    Fn(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -103,10 +106,13 @@ struct Checker<'a> {
     ctx: FnCtx,
     /// Names bound by `is` patterns in the condition being checked.
     is_bindings: Vec<(String, Local)>,
+    /// Signatures of local functions, so calls to generic ones infer their parameters.
+    local_fns: Vec<FnSig>,
     /// Is the expression being checked used as a value (rather than as a statement)?
     value_ctx: bool,
     /// `return` types seen in a lambda whose return type is being inferred.
-    returns: Vec<(Ty, Span)>,
+    /// With each, how strongly it decides a numeric type (`literal_rank`).
+    returns: Vec<(Ty, Span, u8)>,
     depth: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
     bind_mutable: bool,
@@ -171,11 +177,16 @@ impl Checker<'_> {
 
     /// Checks `e` as a value (a `let` initialiser, an argument, an operand...).
     fn value(&mut self, e: &Expr, expected: Option<&Ty>) -> Ty {
-        self.statement_only(e);
+        let misplaced = self.statement_only(e);
         let saved = std::mem::replace(&mut self.value_ctx, true);
         let t = self.expr(e, expected);
         self.value_ctx = saved;
-        t
+        // Its `void` would only add a second error about the same mistake.
+        if misplaced {
+            Ty::Unknown
+        } else {
+            t
+        }
     }
 
     /// Generic substitution for a value of a declared generic type.
@@ -613,6 +624,7 @@ impl Checker<'_> {
             },
         };
         ctx.generics.extend(sig.generics.iter().cloned());
+        ctx.bounds.retain(|(n, _)| !sig.generics.contains(n));
         ctx.bounds.extend(sig.bounds.iter().cloned());
         self.with_ctx(ctx, |c| c.fn_body(f, sig));
     }
@@ -683,15 +695,23 @@ impl Checker<'_> {
     fn block(&mut self, b: &Block, expected: Option<&Ty>) -> Ty {
         self.push();
         let saved = std::mem::replace(&mut self.value_ctx, false);
-        let mut last = Ty::Void;
+        // A block with a statement that never finishes (`return`, `panic`) never finishes,
+        // even if (unreachable) code follows it.
+        let mut diverges = false;
         for s in &b.stmts {
-            last = self.stmt(s);
+            diverges |= self.stmt(s) == Ty::Never;
         }
         self.value_ctx = saved;
         let ty = match &b.tail {
-            Some(t) => self.expr(t, expected),
-            // A block whose last statement never finishes (`return`, `panic`) never finishes.
-            None if last == Ty::Never => Ty::Never,
+            Some(t) => {
+                let t = self.expr(t, expected);
+                if diverges {
+                    Ty::Never
+                } else {
+                    t
+                }
+            }
+            None if diverges => Ty::Never,
             None => Ty::Void,
         };
         self.pop();
@@ -749,7 +769,9 @@ impl Checker<'_> {
                     };
                     self.diags.extend(d);
                     // Bound first so the function can call itself.
-                    self.bind(&sig.name, Local::new(sig.func_ty(), LocalKind::Param));
+                    self.local_fns.push(sig.clone());
+                    let kind = LocalKind::Fn(self.local_fns.len() - 1);
+                    self.bind(&sig.name, Local::new(sig.func_ty(), kind));
                     let ctx = FnCtx {
                         ret: Some(sig.ret.clone()),
                         generics: {
@@ -758,7 +780,9 @@ impl Checker<'_> {
                             g
                         },
                         bounds: {
+                            // A local function's own `T` hides an outer `T` and its bounds.
                             let mut b = self.ctx.bounds.clone();
+                            b.retain(|(n, _)| !sig.generics.contains(n));
                             b.extend(sig.bounds.iter().cloned());
                             b
                         },
@@ -799,8 +823,10 @@ impl Checker<'_> {
     }
 
     /// Assignments and `++`/`--` are statements (spec chapter 1); reject them as values.
-    fn statement_only(&mut self, e: &Expr) {
-        if matches!(e.kind, ExprKind::Assign { .. } | ExprKind::IncDec { .. }) {
+    /// Returns true if it reported one.
+    fn statement_only(&mut self, e: &Expr) -> bool {
+        let bad = matches!(e.kind, ExprKind::Assign { .. } | ExprKind::IncDec { .. });
+        if bad {
             self.err(
                 Diagnostic::error(
                     "C0212",
@@ -810,6 +836,7 @@ impl Checker<'_> {
                 .with_label("make this its own statement"),
             );
         }
+        bad
     }
 
     // ------------------------------------------------------------------ expressions
@@ -1106,7 +1133,7 @@ impl Checker<'_> {
                     (Some(v), None) => {
                         let t = self.value(v, None);
                         if self.ctx.infer_returns {
-                            self.returns.push((t, v.span));
+                            self.returns.push((t, v.span, literal_rank(v)));
                         }
                     }
                     (None, Some(r)) if r != Ty::Void && !r.is_vague() => {
@@ -1119,7 +1146,9 @@ impl Checker<'_> {
                             .with_label("missing value"),
                         );
                     }
-                    (None, None) if self.ctx.infer_returns => self.returns.push((Ty::Void, e.span)),
+                    (None, None) if self.ctx.infer_returns => {
+                        self.returns.push((Ty::Void, e.span, 0))
+                    }
                     _ => {}
                 }
                 Ty::Never
@@ -1611,8 +1640,23 @@ impl Checker<'_> {
             format!("`{p}` has no member `{}`", name.name),
             name.span,
         );
-        d = if bounds.is_empty() {
-            d.with_label("`T` could be any type").with_note(format!(
+        // Type parameters of a type (`class Stack<T>`) can't have bounds yet.
+        let of_type = self
+            .ctx
+            .self_def
+            .as_ref()
+            .or(match &self.ctx.self_ty {
+                Some(Ty::Named(n, _)) => Some(n),
+                _ => None,
+            })
+            .and_then(|n| self.def(n))
+            .is_some_and(|d| d.generics.iter().any(|g| g == p));
+        d = if bounds.is_empty() && of_type {
+            d.with_label(format!("`{p}` could be any type")).with_note(format!(
+                "`{p}` belongs to the type, and a type's parameters can't have bounds yet, so it has no members"
+            ))
+        } else if bounds.is_empty() {
+            d.with_label(format!("`{p}` could be any type")).with_note(format!(
                 "a generic parameter only has the members of its bounds; add one with `where {p} : SomeInterface`"
             ))
         } else {
@@ -1793,6 +1837,7 @@ impl Checker<'_> {
                                 d.with_label("immutable").with_fix("declare it with `var` instead", vec![Edit { span: kw, replacement: "var".into() }])
                             }
                             LocalKind::Param => d.with_label("a parameter").with_note("parameters can't be reassigned; copy it into a `var`"),
+                            LocalKind::Fn(_) => d.with_label("a local function"),
                             _ => d.with_label("bound by a pattern").with_note("pattern bindings can't be reassigned; copy it into a `var`, or destructure with `var (a, b) = ...`"),
                         };
                         self.err(d);
@@ -1944,7 +1989,9 @@ impl Checker<'_> {
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
         let saved_returns = std::mem::take(&mut self.returns);
         let saved_value = std::mem::replace(&mut self.value_ctx, false);
-        let body_ty = self.expr(body, exp_ret.as_ref());
+        // A `void` lambda's value is discarded, so nothing is expected of it.
+        let body_expected = exp_ret.as_ref().filter(|r| **r != Ty::Void);
+        let body_ty = self.expr(body, body_expected);
         let returned = std::mem::replace(&mut self.returns, saved_returns);
         self.value_ctx = saved_value;
         self.ctx.ret = saved_ret;
@@ -1961,7 +2008,8 @@ impl Checker<'_> {
         // The lambda's return type: the expected one, else what its `return`s and value say.
         let rt = match exp_ret {
             Some(r) => {
-                if !falls_off && block.is_none_or(|b| b.tail.is_some()) {
+                // A `void` lambda may end in a value it discards, like a `void` function.
+                if r != Ty::Void && !falls_off && block.is_none_or(|b| b.tail.is_some()) {
                     let span = block
                         .and_then(|b| b.tail.as_ref())
                         .map_or(body.span, |t| t.span);
@@ -1972,19 +2020,21 @@ impl Checker<'_> {
             None => {
                 let mut candidates = returned;
                 if body_ty != Ty::Never && !(falls_off && !candidates.is_empty()) {
-                    let span = block
-                        .and_then(|b| b.tail.as_ref())
-                        .map_or(body.span, |t| t.span);
-                    candidates.push((body_ty.clone(), span));
+                    let tail = block.and_then(|b| b.tail.as_deref()).unwrap_or(body);
+                    candidates.push((body_ty.clone(), tail.span, literal_rank(tail)));
                 }
+                // The return type comes from the return that decides it most strongly, so
+                // `return 1;` beside `return a;` (a `long`) makes a `long`.
                 let rt = candidates
                     .iter()
-                    .map(|(t, _)| t.clone())
-                    .find(|t| *t != Ty::Never)
-                    .unwrap_or(Ty::Never);
-                // Every `return` must agree with the first.
-                for (t, span) in &candidates {
-                    if *t != Ty::Never && !self.assignable(t, &rt) {
+                    .filter(|(t, ..)| *t != Ty::Never)
+                    .min_by_key(|(.., rank)| *rank)
+                    .map_or(Ty::Never, |(t, ..)| t.clone());
+                // Every `return` must agree with it; number literals take its type.
+                for (t, span, rank) in &candidates {
+                    let literal_fits = rt.is_numeric()
+                        && (*rank == 2 || (*rank == 1 && matches!(rt, Ty::Float | Ty::Double)));
+                    if *t != Ty::Never && !literal_fits && !self.assignable(t, &rt) {
                         self.err(
                             Diagnostic::error(
                                 "C0204",
@@ -2017,6 +2067,10 @@ impl Checker<'_> {
     fn call(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
         match &callee.kind {
             ExprKind::Name(id) => {
+                if let Some(LocalKind::Fn(i)) = self.lookup_local(&id.name).map(|l| l.kind) {
+                    let sig = self.local_fns[i].clone();
+                    return self.call_sig(&sig, &[], None, args, &id.name, span);
+                }
                 if self.lookup_local(&id.name).is_none() {
                     if let Some(t) = self.builtin_ctor(&id.name, args, expected) {
                         return t;
@@ -2453,6 +2507,35 @@ impl Checker<'_> {
     /// Only user types are checked: what built-in types implement isn't recorded yet.
     fn check_bounds(&mut self, sig: &FnSig, subst: &[(String, Ty)], label: &str, span: Span) {
         for (p, bounds) in &sig.bounds {
+            // The argument is the caller's own type parameter: it needs the bound too.
+            if let Some((_, Ty::Param(q))) = subst.iter().find(|(n, _)| n == p) {
+                let have: Vec<Ty> = self
+                    .ctx
+                    .bounds
+                    .iter()
+                    .filter(|(n, _)| n == q)
+                    .flat_map(|(_, b)| b.iter().cloned())
+                    .collect();
+                for b in bounds {
+                    let Ty::Named(iface, _) = b else { continue };
+                    let has = have.iter().any(|h| match h {
+                        Ty::Named(n, _) => n == iface || self.implements(n, iface),
+                        _ => true,
+                    });
+                    if !has {
+                        self.err(
+                            Diagnostic::error(
+                                "C0229",
+                                format!("`{label}` needs `{p}` to implement `{iface}`, but `{q}` may not"),
+                                span,
+                            )
+                            .with_label(format!("`{p}` is `{q}` here"))
+                            .with_note(format!("add `where {q} : {iface}` to the calling function")),
+                        );
+                    }
+                }
+                continue;
+            }
             let Some((_, Ty::Named(arg, _))) = subst.iter().find(|(n, _)| n == p) else {
                 continue;
             };
@@ -3285,6 +3368,7 @@ fn has_float_literal(e: &Expr) -> bool {
         ExprKind::Lit(Lit::Float { .. }) => true,
         ExprKind::Unary { expr, .. } => has_float_literal(expr),
         ExprKind::Binary { lhs, rhs, .. } => has_float_literal(lhs) || has_float_literal(rhs),
+        ExprKind::Block(b) => b.tail.as_ref().is_some_and(|t| has_float_literal(t)),
         _ => false,
     }
 }
@@ -3307,6 +3391,10 @@ fn literal_number(e: &Expr) -> bool {
                 lhs,
                 rhs,
             } => go(rhs, budget - 1) && go(lhs, budget - 1),
+            // `{ 0 }`: a block that is only a literal.
+            ExprKind::Block(b) if b.stmts.is_empty() => {
+                b.tail.as_ref().is_some_and(|t| go(t, budget - 1))
+            }
             _ => false,
         }
     }

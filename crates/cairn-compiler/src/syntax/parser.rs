@@ -24,7 +24,7 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
 }
 
 /// How deeply expressions, blocks, patterns and types may nest before the parser gives up.
-const MAX_NESTING: usize = 512;
+const MAX_NESTING: usize = 1024;
 
 /// How deep the syntax tree may get in all, counting each operator or `.member` in a chain
 /// (`a + b + ...`) as a level. Chains are parsed in a loop but still build a tree as deep as
@@ -76,8 +76,10 @@ impl<'a> Parser<'a> {
         self.depth += 1;
         if self.depth > MAX_NESTING {
             self.depth -= 1;
+            // One report per declaration; `quiet` is reset for each.
+            let first = !self.quiet;
             self.quiet = true;
-            if !self.diags.iter().any(|d| d.code == "C0116") {
+            if first {
                 self.diags.push(
                     Diagnostic::error(
                         "C0116",
@@ -101,8 +103,9 @@ impl<'a> Parser<'a> {
         if self.chain_depth + self.depth <= MAX_CHAIN {
             return Ok(());
         }
+        let first = !self.quiet;
         self.quiet = true;
-        if !self.diags.iter().any(|d| d.code == "C0116") {
+        if first {
             self.diags.push(
                 Diagnostic::error(
                     "C0116",
@@ -232,15 +235,16 @@ impl<'a> Parser<'a> {
         self.diags.push(d);
     }
 
-    /// Runs `f`; if it fails, rewinds the tokens and drops its diagnostics.
+    /// Runs `f`; if it fails, rewinds the tokens and drops its diagnostics (and the
+    /// `quiet` they may have set, or the real parse would report nothing).
     fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> Option<T> {
-        let pos = self.pos;
-        let n = self.diags.len();
+        let (pos, n, quiet) = (self.pos, self.diags.len(), self.quiet);
         match f(self) {
             Ok(v) => Some(v),
             Err(()) => {
                 self.pos = pos;
                 self.diags.truncate(n);
+                self.quiet = quiet;
                 None
             }
         }
@@ -248,11 +252,11 @@ impl<'a> Parser<'a> {
 
     /// Runs `f` to look ahead only: always rewinds.
     fn lookahead(&mut self, f: impl FnOnce(&mut Self) -> PResult<()>) -> bool {
-        let pos = self.pos;
-        let n = self.diags.len();
+        let (pos, n, quiet) = (self.pos, self.diags.len(), self.quiet);
         let ok = f(self).is_ok();
         self.pos = pos;
         self.diags.truncate(n);
+        self.quiet = quiet;
         ok
     }
 
@@ -1098,7 +1102,11 @@ impl<'a> Parser<'a> {
             _ => return Ok(lhs),
         };
         self.bump();
-        let value = self.assign()?;
+        // `a = b = c` nests to the right: each link counts towards `MAX_CHAIN`.
+        let mut links = 0;
+        let value = self.chain_link(&mut links).and_then(|_| self.assign());
+        self.chain_depth -= links;
+        let value = value?;
         Ok(self.mk(
             ExprKind::Assign {
                 op,
@@ -1113,7 +1121,10 @@ impl<'a> Parser<'a> {
         let start = self.span();
         let lhs = self.binary(0)?;
         if self.eat(P::QuestionQuestion) {
-            let rhs = self.coalesce()?;
+            let mut links = 0;
+            let rhs = self.chain_link(&mut links).and_then(|_| self.coalesce());
+            self.chain_depth -= links;
+            let rhs = rhs?;
             return Ok(self.mk(
                 ExprKind::Binary {
                     op: BinOp::Coalesce,
@@ -1309,10 +1320,17 @@ impl<'a> Parser<'a> {
         let start = self.span();
         let mut e = self.primary()?;
         loop {
-            if !matches!(
+            // `.Add(1)` is one link: a call right after `.name` isn't counted again.
+            let after_member = self.pos >= 2
+                && matches!(
+                    self.toks[self.pos - 2].kind,
+                    TokenKind::Punct(P::Dot | P::QuestionDot)
+                );
+            let ends = matches!(
                 self.peek(),
                 TokenKind::Punct(P::Semi | P::Comma | P::RParen | P::RBrace)
-            ) {
+            );
+            if !ends && !(after_member && self.at(P::LParen)) {
                 self.chain_link(links)?;
             }
             match self.peek() {
@@ -2028,8 +2046,8 @@ mod tests {
     }
 
     fn first_expr(src: &str) -> Expr {
-        let file = parse_ok(src);
-        match file.decls.into_iter().next().unwrap() {
+        let mut file = parse_ok(src);
+        match std::mem::take(&mut file.decls).into_iter().next().unwrap() {
             TopDecl::Stmt(Stmt {
                 kind: StmtKind::Let { init: Some(e), .. },
                 ..

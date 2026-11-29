@@ -28,6 +28,8 @@ Nothing is committed straight to `main`.
 
 Pushing a branch other than `main` never cuts a release.
 
+CI runs on every branch push and pull request. CodeQL scans the Rust code and the workflows on pull requests into `main` and weekly, and Dependabot proposes dependency and action updates weekly. Instructions for AI coding agents are in [AGENTS.md](AGENTS.md).
+
 ## Stable releases
 
 - **Until v0.1.0** every push to `main` is a `0.0.x` **pre-release**. Nothing is stable yet: the language can still change in incompatible ways.

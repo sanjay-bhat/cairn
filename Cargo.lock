@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "cairn"
 version = "0.0.0"
+dependencies = [
+ "cairn-compiler",
+]
+
+[[package]]
+name = "cairn-compiler"
+version = "0.0.0"

@@ -1,0 +1,250 @@
+//! A one-line-per-declaration summary of a parsed file: `cairn check --emit outline`.
+//! Useful for seeing at a glance how the parser read a program.
+
+use super::ast::*;
+
+pub fn outline(file: &File) -> String {
+    let mut out = String::new();
+    for decl in &file.decls {
+        match decl {
+            TopDecl::Using(path, _) => line(&mut out, 0, &format!("using {}", path)),
+            TopDecl::Uses(caps, _) => line(&mut out, 0, &format!("uses {}", names(caps))),
+            TopDecl::Item(item) => item_outline(&mut out, 0, item),
+            TopDecl::Stmt(stmt) => line(&mut out, 0, &format!("statement: {}", stmt_summary(stmt))),
+        }
+    }
+    out
+}
+
+fn line(out: &mut String, depth: usize, text: &str) {
+    out.push_str(&"  ".repeat(depth));
+    out.push_str(text);
+    out.push('\n');
+}
+
+fn names(ids: &[Ident]) -> String {
+    ids.iter()
+        .map(|i| i.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn type_str(t: &Type) -> String {
+    match &t.kind {
+        TypeKind::Named { path, args, uses } => {
+            let mut s = path.to_string();
+            if !args.is_empty() {
+                s.push('<');
+                s.push_str(&args.iter().map(type_str).collect::<Vec<_>>().join(", "));
+                s.push('>');
+            }
+            if !uses.is_empty() {
+                s.push_str(" uses ");
+                s.push_str(&names(uses));
+            }
+            s
+        }
+        TypeKind::Tuple(ts) => format!(
+            "({})",
+            ts.iter().map(type_str).collect::<Vec<_>>().join(", ")
+        ),
+        TypeKind::Optional(inner) => format!("{}?", type_str(inner)),
+    }
+}
+
+fn params_str(ps: &[Param]) -> String {
+    ps.iter()
+        .map(|p| match &p.ty {
+            Some(t) => format!("{} {}", type_str(t), p.name.name),
+            None => p.name.name.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn prefix(item: &Item) -> String {
+    let mut s = String::new();
+    for a in &item.attrs {
+        s.push_str(&format!("[{}] ", a.path));
+    }
+    if item.public {
+        s.push_str("public ");
+    }
+    if item.is_static {
+        s.push_str("static ");
+    }
+    s
+}
+
+fn fn_sig(f: &FnDecl) -> String {
+    let mut s = String::from(if f.is_async { "async fn " } else { "fn " });
+    s.push_str(&format!("{} {}", type_str(&f.ret), f.name.name));
+    if !f.generics.is_empty() {
+        let g: Vec<_> = f.generics.iter().map(|g| g.name.name.as_str()).collect();
+        s.push_str(&format!("<{}>", g.join(", ")));
+    }
+    s.push_str(&format!("({})", params_str(&f.params)));
+    if !f.uses.is_empty() {
+        s.push_str(&format!(" uses {}", names(&f.uses)));
+    }
+    for w in &f.where_clauses {
+        let b: Vec<_> = w.bounds.iter().map(type_str).collect();
+        s.push_str(&format!(" where {} : {}", w.param.name, b.join(", ")));
+    }
+    s
+}
+
+fn item_outline(out: &mut String, depth: usize, item: &Item) {
+    let p = prefix(item);
+    let implements = |ts: &[Type]| {
+        if ts.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " : {}",
+                ts.iter().map(type_str).collect::<Vec<_>>().join(", ")
+            )
+        }
+    };
+    match &item.kind {
+        ItemKind::Function(f) => line(out, depth, &format!("{p}{}", fn_sig(f))),
+        ItemKind::Extern(f) => line(out, depth, &format!("{p}extern {}", fn_sig(f))),
+        ItemKind::Record(r) => {
+            line(
+                out,
+                depth,
+                &format!(
+                    "{p}record {}({}){}",
+                    r.name.name,
+                    params_str(&r.params),
+                    implements(&r.implements)
+                ),
+            );
+            for m in &r.members {
+                item_outline(out, depth + 1, m);
+            }
+        }
+        ItemKind::Class(c) => {
+            line(
+                out,
+                depth,
+                &format!("{p}class {}{}", c.name.name, implements(&c.implements)),
+            );
+            for m in &c.members {
+                item_outline(out, depth + 1, m);
+            }
+        }
+        ItemKind::Enum(e) => {
+            let cases: Vec<_> = e
+                .cases
+                .iter()
+                .map(|c| match &c.params {
+                    Some(ps) => format!("{}({})", c.name.name, params_str(ps)),
+                    None => c.name.name.clone(),
+                })
+                .collect();
+            line(
+                out,
+                depth,
+                &format!(
+                    "{p}enum {}{} {{ {} }}",
+                    e.name.name,
+                    implements(&e.implements),
+                    cases.join(", ")
+                ),
+            );
+            for m in &e.members {
+                item_outline(out, depth + 1, m);
+            }
+        }
+        ItemKind::Interface(i) => {
+            line(out, depth, &format!("{p}interface {}", i.name.name));
+            for m in &i.members {
+                item_outline(out, depth + 1, m);
+            }
+        }
+        ItemKind::Extend(x) => {
+            line(
+                out,
+                depth,
+                &format!(
+                    "{p}extend {}{}",
+                    type_str(&x.target),
+                    implements(&x.implements)
+                ),
+            );
+            for m in &x.members {
+                item_outline(out, depth + 1, m);
+            }
+        }
+        ItemKind::Test(t) => {
+            let n = t.body.stmts.len() + usize::from(t.body.tail.is_some());
+            let word = if n == 1 { "statement" } else { "statements" };
+            line(out, depth, &format!("{p}test \"{}\" ({n} {word})", t.name))
+        }
+        ItemKind::Eval(e) => line(out, depth, &format!("{p}eval \"{}\"", e.name)),
+        ItemKind::Field(f) => line(
+            out,
+            depth,
+            &format!("{p}field {} {}", type_str(&f.ty), f.name.name),
+        ),
+        ItemKind::Property(pr) => line(
+            out,
+            depth,
+            &format!("{p}property {} {}", type_str(&pr.ty), pr.name.name),
+        ),
+        ItemKind::Constructor(c) => line(
+            out,
+            depth,
+            &format!("{p}constructor {}({})", c.name.name, params_str(&c.params)),
+        ),
+    }
+}
+
+fn stmt_summary(stmt: &Stmt) -> String {
+    match &stmt.kind {
+        StmtKind::Let { mutable, pat, .. } => {
+            format!(
+                "{} {}",
+                if *mutable { "var" } else { "let" },
+                pattern_str(pat)
+            )
+        }
+        StmtKind::Expr { expr, .. } => expr_kind_name(&expr.kind).to_string(),
+        StmtKind::Item(_) => "local declaration".into(),
+    }
+}
+
+fn pattern_str(p: &Pattern) -> String {
+    match &p.kind {
+        PatternKind::Wild => "_".into(),
+        PatternKind::Lit(_) => "literal".into(),
+        PatternKind::Name(n) => n.name.clone(),
+        PatternKind::Case { path, args } => match args {
+            Some(a) => format!(
+                "{}({})",
+                path,
+                a.iter().map(pattern_str).collect::<Vec<_>>().join(", ")
+            ),
+            None => path.to_string(),
+        },
+        PatternKind::Tuple(ps) => format!(
+            "({})",
+            ps.iter().map(pattern_str).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+fn expr_kind_name(k: &ExprKind) -> &'static str {
+    match k {
+        ExprKind::Call { .. } => "call",
+        ExprKind::Match { .. } => "match",
+        ExprKind::If { .. } => "if",
+        ExprKind::Foreach { .. } => "foreach",
+        ExprKind::While { .. } => "while",
+        ExprKind::For { .. } => "for",
+        ExprKind::Assign { .. } => "assignment",
+        ExprKind::Block(_) => "block",
+        _ => "expression",
+    }
+}

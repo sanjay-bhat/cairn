@@ -22,7 +22,7 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 **Identifiers** are letters, digits and `_`, not starting with a digit. Types, functions, properties and enum cases are `PascalCase`; locals and parameters are `camelCase`. The formatter (Phase 3) warns on the wrong case; the compiler doesn't reject it.
 
 **Keywords:**
-`async await break class continue else enum eval extend extern false for foreach if in interface is let match public record return static test this true uses using var when where while`
+`async await break class continue else enum eval extend extern false for foreach if in interface is let match public record return static test this true uses using var when where while with`
 
 Reserved for later: `actor const dyn effect impl macro module new null private protected yield`.
 
@@ -128,6 +128,8 @@ break; continue; return value;
 
 `++` and `--` are statements, not expressions: `i++` can't appear inside another expression.
 
+A statement that starts with `match`, `if`, `while`, `for`, `foreach` or `{` ends at its closing brace and needs no `;`, as in Rust. So a following line that starts with `[` or `(` begins a new statement; it doesn't index or call the one before.
+
 ## Expressions
 
 A block `{ ... }` is an expression: its value is its last expression, written without a semicolon.
@@ -174,7 +176,7 @@ let value = Parse(text)?;                  // return early on Err or None
 |---|---|
 | `x.y` `x?.y` `f(x)` `a[i]` `x?` | Member access, optional chaining, call, index, propagation |
 | `x is P` | Pattern test; binds the pattern's variables where the test is known true |
-| `!x` `-x` `await x` | Prefix |
+| `!x` `-x` `await x` | Prefix. `await f()?` means `(await f())?`: the `?` applies to the awaited value |
 | `*` `/` `%` | |
 | `+` `-` | `+` also joins strings |
 | `..` `..=` | Ranges |

@@ -1,0 +1,940 @@
+//! The lexer: source text to tokens (spec chapter 1, "Lexical structure").
+//!
+//! Doc comments (`///`) are not tokens: they are attached to the token that follows them,
+//! so the parser can pick them up for declarations, fields, parameters and enum cases.
+
+use crate::diag::{Diagnostic, Edit, Span};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kw {
+    Async,
+    Await,
+    Break,
+    Class,
+    Continue,
+    Else,
+    Enum,
+    Eval,
+    Extend,
+    Extern,
+    False,
+    For,
+    Foreach,
+    If,
+    In,
+    Interface,
+    Is,
+    Let,
+    Match,
+    Public,
+    Record,
+    Return,
+    Static,
+    Test,
+    This,
+    True,
+    Uses,
+    Using,
+    Var,
+    When,
+    Where,
+    While,
+    With,
+}
+
+impl Kw {
+    pub const ALL: &'static [(&'static str, Kw)] = &[
+        ("async", Kw::Async),
+        ("await", Kw::Await),
+        ("break", Kw::Break),
+        ("class", Kw::Class),
+        ("continue", Kw::Continue),
+        ("else", Kw::Else),
+        ("enum", Kw::Enum),
+        ("eval", Kw::Eval),
+        ("extend", Kw::Extend),
+        ("extern", Kw::Extern),
+        ("false", Kw::False),
+        ("for", Kw::For),
+        ("foreach", Kw::Foreach),
+        ("if", Kw::If),
+        ("in", Kw::In),
+        ("interface", Kw::Interface),
+        ("is", Kw::Is),
+        ("let", Kw::Let),
+        ("match", Kw::Match),
+        ("public", Kw::Public),
+        ("record", Kw::Record),
+        ("return", Kw::Return),
+        ("static", Kw::Static),
+        ("test", Kw::Test),
+        ("this", Kw::This),
+        ("true", Kw::True),
+        ("uses", Kw::Uses),
+        ("using", Kw::Using),
+        ("var", Kw::Var),
+        ("when", Kw::When),
+        ("where", Kw::Where),
+        ("while", Kw::While),
+        ("with", Kw::With),
+    ];
+
+    pub fn lookup(s: &str) -> Option<Kw> {
+        Kw::ALL.iter().find(|(k, _)| *k == s).map(|(_, kw)| *kw)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        Kw::ALL
+            .iter()
+            .find(|(_, k)| *k == self)
+            .map(|(s, _)| *s)
+            .unwrap()
+    }
+}
+
+/// Words reserved for later versions (spec chapter 1). Using one as a name is an error.
+pub const RESERVED: &[&str] = &[
+    "actor",
+    "const",
+    "dyn",
+    "effect",
+    "impl",
+    "macro",
+    "module",
+    "new",
+    "null",
+    "private",
+    "protected",
+    "yield",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum P {
+    LBrace,
+    RBrace,
+    LParen,
+    RParen,
+    LBracket,
+    RBracket,
+    Semi,
+    Comma,
+    Dot,
+    DotDot,
+    DotDotEq,
+    Colon,
+    Question,
+    QuestionDot,
+    QuestionQuestion,
+    FatArrow,
+    Eq,
+    EqEq,
+    NotEq,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Bang,
+    AndAnd,
+    OrOr,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    SlashEq,
+    PercentEq,
+    PlusPlus,
+    MinusMinus,
+}
+
+impl P {
+    /// Longest first, so the lexer can take the first match.
+    const TABLE: &'static [(&'static str, P)] = &[
+        ("..=", P::DotDotEq),
+        ("..", P::DotDot),
+        ("?.", P::QuestionDot),
+        ("??", P::QuestionQuestion),
+        ("=>", P::FatArrow),
+        ("==", P::EqEq),
+        ("!=", P::NotEq),
+        ("<=", P::Le),
+        (">=", P::Ge),
+        ("&&", P::AndAnd),
+        ("||", P::OrOr),
+        ("+=", P::PlusEq),
+        ("-=", P::MinusEq),
+        ("*=", P::StarEq),
+        ("/=", P::SlashEq),
+        ("%=", P::PercentEq),
+        ("++", P::PlusPlus),
+        ("--", P::MinusMinus),
+        ("{", P::LBrace),
+        ("}", P::RBrace),
+        ("(", P::LParen),
+        (")", P::RParen),
+        ("[", P::LBracket),
+        ("]", P::RBracket),
+        (";", P::Semi),
+        (",", P::Comma),
+        (".", P::Dot),
+        (":", P::Colon),
+        ("?", P::Question),
+        ("=", P::Eq),
+        ("<", P::Lt),
+        (">", P::Gt),
+        ("+", P::Plus),
+        ("-", P::Minus),
+        ("*", P::Star),
+        ("/", P::Slash),
+        ("%", P::Percent),
+        ("!", P::Bang),
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        P::TABLE
+            .iter()
+            .find(|(_, p)| *p == self)
+            .map(|(s, _)| *s)
+            .unwrap()
+    }
+}
+
+/// One piece of a string literal: literal text, or an interpolated expression.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StrPart {
+    Text(String),
+    /// The expression's source range (parsed later by the parser) and its format specifier,
+    /// as in `{price:F2}`.
+    Expr {
+        span: Span,
+        format: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TokenKind {
+    Ident(String),
+    Kw(Kw),
+    /// Digits with `_` removed; a `0x` or `0b` prefix is kept. `suffix` is `L` or `f`.
+    Int {
+        text: String,
+        suffix: Option<char>,
+    },
+    Float {
+        text: String,
+        suffix: Option<char>,
+    },
+    Str {
+        parts: Vec<StrPart>,
+        interpolated: bool,
+    },
+    Punct(P),
+    Eof,
+}
+
+impl TokenKind {
+    /// How the token is named in error messages.
+    pub fn describe(&self) -> String {
+        match self {
+            TokenKind::Ident(name) => format!("`{name}`"),
+            TokenKind::Kw(k) => format!("`{}`", k.as_str()),
+            TokenKind::Int { text, .. } | TokenKind::Float { text, .. } => format!("`{text}`"),
+            TokenKind::Str { .. } => "a string".into(),
+            TokenKind::Punct(p) => format!("`{}`", p.as_str()),
+            TokenKind::Eof => "the end of the file".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Token {
+    pub kind: TokenKind,
+    pub span: Span,
+    /// The `///` comment lines directly above this token, joined with newlines.
+    pub doc: Option<String>,
+}
+
+pub fn lex(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
+    lex_range(src, 0, src.len())
+}
+
+/// Lexes `src[start..end]`, with spans relative to the whole of `src`. The parser uses this
+/// for expressions inside interpolated strings.
+pub fn lex_range(src: &str, start: usize, end: usize) -> (Vec<Token>, Vec<Diagnostic>) {
+    let mut lx = Lexer {
+        src,
+        pos: start,
+        end,
+        tokens: Vec::new(),
+        diags: Vec::new(),
+        doc: Vec::new(),
+    };
+    lx.run();
+    (lx.tokens, lx.diags)
+}
+
+struct Lexer<'a> {
+    src: &'a str,
+    pos: usize,
+    end: usize,
+    tokens: Vec<Token>,
+    diags: Vec<Diagnostic>,
+    doc: Vec<String>,
+}
+
+impl<'a> Lexer<'a> {
+    fn peek(&self) -> Option<char> {
+        self.src[self.pos..self.end].chars().next()
+    }
+
+    fn peek_at(&self, n: usize) -> Option<char> {
+        self.src[self.pos..self.end].chars().nth(n)
+    }
+
+    fn rest(&self) -> &'a str {
+        &self.src[self.pos..self.end]
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += c.len_utf8();
+        Some(c)
+    }
+
+    fn push(&mut self, kind: TokenKind, start: usize) {
+        let doc = if self.doc.is_empty() {
+            None
+        } else {
+            Some(std::mem::take(&mut self.doc).join("\n"))
+        };
+        self.tokens.push(Token {
+            kind,
+            span: Span::new(start, self.pos),
+            doc,
+        });
+    }
+
+    fn error(&mut self, code: &'static str, msg: impl Into<String>, span: Span) {
+        self.diags.push(Diagnostic::error(code, msg, span));
+    }
+
+    fn run(&mut self) {
+        loop {
+            self.skip_space_and_comments();
+            let start = self.pos;
+            let Some(c) = self.peek() else {
+                self.doc.clear();
+                self.push(TokenKind::Eof, start);
+                return;
+            };
+            if c == '"' {
+                self.string(start, false);
+            } else if c == '$' && self.peek_at(1) == Some('"') {
+                self.bump();
+                self.string(start, true);
+            } else if c.is_ascii_digit() {
+                self.number(start);
+            } else if c.is_alphabetic() || c == '_' {
+                while matches!(self.peek(), Some(c) if c.is_alphanumeric() || c == '_') {
+                    self.bump();
+                }
+                let word = &self.src[start..self.pos];
+                let kind = match Kw::lookup(word) {
+                    Some(kw) => TokenKind::Kw(kw),
+                    None => TokenKind::Ident(word.to_string()),
+                };
+                self.push(kind, start);
+            } else if let Some((text, p)) =
+                P::TABLE.iter().find(|(t, _)| self.rest().starts_with(t))
+            {
+                self.pos += text.len();
+                self.push(TokenKind::Punct(*p), start);
+            } else {
+                self.bump();
+                let span = Span::new(start, self.pos);
+                let mut d = Diagnostic::error("C0101", format!("unexpected character `{c}`"), span);
+                d = match c {
+                    '&' => d.with_fix(
+                        "use `&&` for \"and\"",
+                        vec![Edit {
+                            span,
+                            replacement: "&&".into(),
+                        }],
+                    ),
+                    '|' => d.with_fix(
+                        "use `||` for \"or\"",
+                        vec![Edit {
+                            span,
+                            replacement: "||".into(),
+                        }],
+                    ),
+                    _ => d,
+                };
+                self.diags.push(d);
+            }
+        }
+    }
+
+    fn skip_space_and_comments(&mut self) {
+        loop {
+            match self.peek() {
+                Some(c) if c.is_whitespace() => {
+                    self.bump();
+                }
+                Some('/') if self.peek_at(1) == Some('/') => {
+                    let start = self.pos;
+                    while !matches!(self.peek(), None | Some('\n')) {
+                        self.bump();
+                    }
+                    let line = &self.src[start..self.pos];
+                    if line.starts_with("///") && !line.starts_with("////") {
+                        let text = line[3..].strip_prefix(' ').unwrap_or(&line[3..]);
+                        self.doc.push(text.trim_end().to_string());
+                    }
+                }
+                Some('/') if self.peek_at(1) == Some('*') => {
+                    let start = self.pos;
+                    self.pos += 2;
+                    match self.rest().find("*/") {
+                        Some(i) => self.pos += i + 2,
+                        None => {
+                            self.pos = self.end;
+                            self.error(
+                                "C0104",
+                                "this block comment is never closed",
+                                Span::new(start, start + 2),
+                            );
+                        }
+                    }
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn number(&mut self, start: usize) {
+        let mut text = String::new();
+        let mut is_float = false;
+        let radix_prefix = if self.rest().starts_with("0x") || self.rest().starts_with("0X") {
+            Some(16)
+        } else if self.rest().starts_with("0b") || self.rest().starts_with("0B") {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(radix) = radix_prefix {
+            text.push_str(if radix == 16 { "0x" } else { "0b" });
+            self.pos += 2;
+            while let Some(c) = self.peek() {
+                if c == '_' {
+                    self.bump();
+                } else if c.is_digit(radix) {
+                    text.push(c);
+                    self.bump();
+                } else {
+                    break;
+                }
+            }
+            if text.len() == 2 {
+                self.error(
+                    "C0103",
+                    "this number has no digits after its prefix",
+                    Span::new(start, self.pos),
+                );
+            }
+        } else {
+            self.digits(&mut text);
+            if self.peek() == Some('.') && matches!(self.peek_at(1), Some(c) if c.is_ascii_digit())
+            {
+                is_float = true;
+                text.push('.');
+                self.bump();
+                self.digits(&mut text);
+            }
+            if matches!(self.peek(), Some('e' | 'E')) {
+                let sign = matches!(self.peek_at(1), Some('+' | '-'));
+                let digit_at = if sign { 2 } else { 1 };
+                if matches!(self.peek_at(digit_at), Some(c) if c.is_ascii_digit()) {
+                    is_float = true;
+                    text.push('e');
+                    self.bump();
+                    if sign {
+                        text.push(self.bump().unwrap());
+                    }
+                    self.digits(&mut text);
+                }
+            }
+        }
+        let mut suffix = None;
+        match self.peek() {
+            Some('L') if !is_float => {
+                suffix = Some('L');
+                self.bump();
+            }
+            Some('f' | 'F') if radix_prefix.is_none() => {
+                suffix = Some('f');
+                is_float = true;
+                self.bump();
+            }
+            _ => {}
+        }
+        if matches!(self.peek(), Some(c) if c.is_alphanumeric() || c == '_') {
+            while matches!(self.peek(), Some(c) if c.is_alphanumeric() || c == '_') {
+                self.bump();
+            }
+            self.error(
+                "C0103",
+                format!("`{}` isn't a valid number", &self.src[start..self.pos]),
+                Span::new(start, self.pos),
+            );
+        }
+        let kind = if is_float {
+            TokenKind::Float { text, suffix }
+        } else {
+            TokenKind::Int { text, suffix }
+        };
+        self.push(kind, start);
+    }
+
+    fn digits(&mut self, out: &mut String) {
+        while let Some(c) = self.peek() {
+            if c == '_' {
+                self.bump();
+            } else if c.is_ascii_digit() {
+                out.push(c);
+                self.bump();
+            } else {
+                break;
+            }
+        }
+    }
+
+    /// A string literal starting at the opening quote. `start` includes a leading `$`.
+    fn string(&mut self, start: usize, interpolated: bool) {
+        let raw = self.rest().starts_with("\"\"\"");
+        self.pos += if raw { 3 } else { 1 };
+        let mut parts: Vec<StrPart> = Vec::new();
+        let mut text = String::new();
+        let mut closed = false;
+        while let Some(c) = self.peek() {
+            if raw && self.rest().starts_with("\"\"\"") {
+                self.pos += 3;
+                closed = true;
+                break;
+            }
+            if !raw && c == '"' {
+                self.bump();
+                closed = true;
+                break;
+            }
+            if !raw && c == '\n' {
+                break;
+            }
+            if !raw && c == '\\' {
+                self.escape(&mut text);
+                continue;
+            }
+            if interpolated && c == '{' {
+                if self.peek_at(1) == Some('{') {
+                    self.pos += 2;
+                    text.push('{');
+                    continue;
+                }
+                if !text.is_empty() {
+                    parts.push(StrPart::Text(std::mem::take(&mut text)));
+                }
+                self.hole(&mut parts, raw);
+                continue;
+            }
+            if interpolated && c == '}' && self.peek_at(1) == Some('}') {
+                self.pos += 2;
+                text.push('}');
+                continue;
+            }
+            text.push(c);
+            self.bump();
+        }
+        if !text.is_empty() || parts.is_empty() {
+            parts.push(StrPart::Text(text));
+        }
+        if !closed {
+            let open = if raw { 3 } else { 1 } + usize::from(interpolated);
+            let mut d = Diagnostic::error(
+                "C0102",
+                "this string is never closed",
+                Span::new(start, start + open),
+            );
+            if !raw {
+                d = d.with_fix(
+                    "close the string at the end of the line",
+                    vec![Edit {
+                        span: Span::at(self.pos as u32),
+                        replacement: "\"".into(),
+                    }],
+                );
+            }
+            self.diags.push(d);
+        }
+        if raw {
+            dedent(&mut parts);
+        }
+        self.push(
+            TokenKind::Str {
+                parts,
+                interpolated,
+            },
+            start,
+        );
+    }
+
+    fn escape(&mut self, out: &mut String) {
+        let start = self.pos;
+        self.bump(); // backslash
+        let Some(c) = self.bump() else { return };
+        match c {
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            '0' => out.push('\0'),
+            '\\' => out.push('\\'),
+            '"' => out.push('"'),
+            '\'' => out.push('\''),
+            '{' => out.push('{'),
+            '}' => out.push('}'),
+            'u' if self.peek() == Some('{') => {
+                self.bump();
+                let hex_start = self.pos;
+                while matches!(self.peek(), Some(c) if c.is_ascii_hexdigit()) {
+                    self.bump();
+                }
+                let hex = &self.src[hex_start..self.pos];
+                let ok = self.peek() == Some('}');
+                if ok {
+                    self.bump();
+                }
+                match u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+                    Some(ch) if ok => out.push(ch),
+                    _ => self.error(
+                        "C0105",
+                        "a `\\u{...}` escape needs 1 to 6 hex digits naming a Unicode character",
+                        Span::new(start, self.pos),
+                    ),
+                }
+            }
+            other => {
+                out.push(other);
+                self.error(
+                    "C0105",
+                    format!("`\\{other}` isn't a known escape"),
+                    Span::new(start, self.pos),
+                );
+            }
+        }
+    }
+
+    /// An interpolation hole `{expr}` or `{expr:format}`; the opening brace is next.
+    fn hole(&mut self, parts: &mut Vec<StrPart>, raw: bool) {
+        let open = self.pos;
+        self.bump();
+        let expr_start = self.pos;
+        let mut depth = 0usize;
+        let mut expr_end = None;
+        let mut format = None;
+        while let Some(c) = self.peek() {
+            if c == '\n' && !raw {
+                break;
+            }
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' => depth = depth.saturating_sub(1),
+                '}' if depth > 0 => depth -= 1,
+                '}' => {
+                    expr_end.get_or_insert(self.pos);
+                    self.bump();
+                    let end = expr_end.unwrap();
+                    parts.push(StrPart::Expr {
+                        span: Span::new(expr_start, end),
+                        format: format.take(),
+                    });
+                    return;
+                }
+                ':' if depth == 0 && expr_end.is_none() => {
+                    expr_end = Some(self.pos);
+                    self.bump();
+                    let fmt_start = self.pos;
+                    while !matches!(self.peek(), None | Some('}') | Some('\n')) {
+                        self.bump();
+                    }
+                    format = Some(self.src[fmt_start..self.pos].trim().to_string());
+                    continue;
+                }
+                '"' if expr_end.is_none() => {
+                    self.skip_nested_string();
+                    continue;
+                }
+                _ => {}
+            }
+            self.bump();
+        }
+        self.error(
+            "C0106",
+            "this interpolation `{` is never closed",
+            Span::new(open, open + 1),
+        );
+    }
+
+    /// Skips a string literal inside an interpolation hole.
+    fn skip_nested_string(&mut self) {
+        if self.rest().starts_with("\"\"\"") {
+            self.pos += 3;
+            match self.rest().find("\"\"\"") {
+                Some(i) => self.pos += i + 3,
+                None => self.pos = self.end,
+            }
+            return;
+        }
+        self.bump();
+        while let Some(c) = self.peek() {
+            match c {
+                '\\' => {
+                    self.bump();
+                    self.bump();
+                }
+                '"' => {
+                    self.bump();
+                    return;
+                }
+                '\n' => return,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+}
+
+/// Raw string indentation, as in C#: when the content starts on the line after `"""`,
+/// the closing `"""` line's indentation is removed from every line, along with the first
+/// and last line breaks.
+fn dedent(parts: &mut [StrPart]) {
+    let Some(StrPart::Text(first)) = parts.first() else {
+        return;
+    };
+    let first_line_blank = first
+        .find('\n')
+        .is_some_and(|i| first[..i].trim().is_empty());
+    if !first_line_blank {
+        return;
+    }
+    let indent = match parts.last() {
+        Some(StrPart::Text(last)) => match last.rfind('\n') {
+            Some(i) if last[i + 1..].trim().is_empty() => last[i + 1..].to_string(),
+            _ => return,
+        },
+        _ => return,
+    };
+    let n = parts.len();
+    for (idx, part) in parts.iter_mut().enumerate() {
+        let StrPart::Text(t) = part else { continue };
+        if idx == 0 {
+            let i = t.find('\n').unwrap();
+            t.replace_range(..=i, "");
+            if let Some(rest) = t.strip_prefix(indent.as_str()) {
+                *t = rest.to_string();
+            }
+        }
+        if idx == n - 1 {
+            let i = t.rfind('\n').unwrap_or(0);
+            t.truncate(i);
+        }
+        *t = t.replace(&format!("\n{indent}"), "\n");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(src: &str) -> Vec<TokenKind> {
+        let (toks, diags) = lex(src);
+        assert!(diags.is_empty(), "{diags:?}");
+        toks.into_iter().map(|t| t.kind).collect()
+    }
+
+    #[test]
+    fn idents_keywords_punct() {
+        assert_eq!(
+            kinds("let x = a?.b ?? c..=d;"),
+            vec![
+                TokenKind::Kw(Kw::Let),
+                TokenKind::Ident("x".into()),
+                TokenKind::Punct(P::Eq),
+                TokenKind::Ident("a".into()),
+                TokenKind::Punct(P::QuestionDot),
+                TokenKind::Ident("b".into()),
+                TokenKind::Punct(P::QuestionQuestion),
+                TokenKind::Ident("c".into()),
+                TokenKind::Punct(P::DotDotEq),
+                TokenKind::Ident("d".into()),
+                TokenKind::Punct(P::Semi),
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn numbers() {
+        let k = kinds("42 1_000 0xff 0b1010 42L 3.14 1e-9 2.5f 0..n");
+        assert_eq!(
+            k[0],
+            TokenKind::Int {
+                text: "42".into(),
+                suffix: None
+            }
+        );
+        assert_eq!(
+            k[1],
+            TokenKind::Int {
+                text: "1000".into(),
+                suffix: None
+            }
+        );
+        assert_eq!(
+            k[2],
+            TokenKind::Int {
+                text: "0xff".into(),
+                suffix: None
+            }
+        );
+        assert_eq!(
+            k[3],
+            TokenKind::Int {
+                text: "0b1010".into(),
+                suffix: None
+            }
+        );
+        assert_eq!(
+            k[4],
+            TokenKind::Int {
+                text: "42".into(),
+                suffix: Some('L')
+            }
+        );
+        assert_eq!(
+            k[5],
+            TokenKind::Float {
+                text: "3.14".into(),
+                suffix: None
+            }
+        );
+        assert_eq!(
+            k[6],
+            TokenKind::Float {
+                text: "1e-9".into(),
+                suffix: None
+            }
+        );
+        assert_eq!(
+            k[7],
+            TokenKind::Float {
+                text: "2.5".into(),
+                suffix: Some('f')
+            }
+        );
+        // a range: 0 .. n, not the float `0.`
+        assert_eq!(
+            k[8],
+            TokenKind::Int {
+                text: "0".into(),
+                suffix: None
+            }
+        );
+        assert_eq!(k[9], TokenKind::Punct(P::DotDot));
+    }
+
+    #[test]
+    fn interpolation_and_format() {
+        let src = r#"$"Hi {user.Name}, {price:F2} {{ok}}""#;
+        let (toks, diags) = lex(src);
+        assert!(diags.is_empty(), "{diags:?}");
+        let TokenKind::Str {
+            parts,
+            interpolated,
+        } = &toks[0].kind
+        else {
+            panic!()
+        };
+        assert!(interpolated);
+        assert_eq!(parts[0], StrPart::Text("Hi ".into()));
+        let StrPart::Expr { span, format } = &parts[1] else {
+            panic!()
+        };
+        assert_eq!(&src[span.start as usize..span.end as usize], "user.Name");
+        assert_eq!(*format, None);
+        let StrPart::Expr { format, .. } = &parts[3] else {
+            panic!()
+        };
+        assert_eq!(format.as_deref(), Some("F2"));
+        assert_eq!(parts[4], StrPart::Text(" {ok}".into()));
+    }
+
+    #[test]
+    fn nested_strings_in_holes() {
+        let src = r#"$"{d.Get("a") ?? "none"}""#;
+        let (toks, diags) = lex(src);
+        assert!(diags.is_empty(), "{diags:?}");
+        let TokenKind::Str { parts, .. } = &toks[0].kind else {
+            panic!()
+        };
+        let StrPart::Expr { span, .. } = &parts[0] else {
+            panic!()
+        };
+        assert_eq!(
+            &src[span.start as usize..span.end as usize],
+            r#"d.Get("a") ?? "none""#
+        );
+    }
+
+    #[test]
+    fn raw_strings_dedent() {
+        let src = "let s = \"\"\"\n        line one\n          two\n        \"\"\";";
+        let k = kinds(src);
+        assert_eq!(
+            k[3],
+            TokenKind::Str {
+                parts: vec![StrPart::Text("line one\n  two".into())],
+                interpolated: false
+            }
+        );
+        let k = kinds(r#""""{"a": 1}""""#);
+        assert_eq!(
+            k[0],
+            TokenKind::Str {
+                parts: vec![StrPart::Text(r#"{"a": 1}"#.into())],
+                interpolated: false
+            }
+        );
+    }
+
+    #[test]
+    fn doc_comments_attach_to_next_token() {
+        let (toks, _) = lex("/// One.\n/// Two.\n// not doc\nrecord R();");
+        assert_eq!(toks[0].doc.as_deref(), Some("One.\nTwo."));
+        assert_eq!(toks[1].doc, None);
+    }
+
+    #[test]
+    fn errors() {
+        let (_, d) = lex("\"open");
+        assert_eq!(d[0].code, "C0102");
+        assert_eq!(d[0].fixes.len(), 1);
+        let (_, d) = lex("a & b");
+        assert_eq!(d[0].code, "C0101");
+        assert_eq!(d[0].fixes[0].edits[0].replacement, "&&");
+        let (_, d) = lex("12abc");
+        assert_eq!(d[0].code, "C0103");
+    }
+}

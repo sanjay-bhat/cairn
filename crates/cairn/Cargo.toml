@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 publish = false # published as cairn-lang once there is something to publish (Phase 8)
 
+[dependencies]
+cairn-compiler = { path = "../cairn-compiler" }
+
 [[bin]]
 name = "cairn"
 path = "src/main.rs"

@@ -1,0 +1,340 @@
+//! Diagnostics: source spans, errors with labels and machine-applicable fixes,
+//! rendered as text for people or as JSON for tools and coding agents (spec chapter 3).
+
+use std::fmt::Write as _;
+
+/// A byte range in a source file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
+impl Span {
+    pub fn new(start: usize, end: usize) -> Span {
+        Span {
+            start: start as u32,
+            end: end as u32,
+        }
+    }
+
+    /// An empty span at a position, used for "insert here" fixes.
+    pub fn at(pos: u32) -> Span {
+        Span {
+            start: pos,
+            end: pos,
+        }
+    }
+
+    /// The smallest span covering both.
+    pub fn to(self, other: Span) -> Span {
+        Span {
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
+    }
+
+    pub fn len(self) -> u32 {
+        self.end - self.start
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.start == self.end
+    }
+}
+
+/// A source file with a line index for turning byte offsets into line and column.
+pub struct SourceFile {
+    pub name: String,
+    pub text: String,
+    line_starts: Vec<u32>,
+}
+
+impl SourceFile {
+    pub fn new(name: impl Into<String>, text: impl Into<String>) -> SourceFile {
+        let text = text.into();
+        let mut line_starts = vec![0];
+        for (i, b) in text.bytes().enumerate() {
+            if b == b'\n' {
+                line_starts.push(i as u32 + 1);
+            }
+        }
+        SourceFile {
+            name: name.into(),
+            text,
+            line_starts,
+        }
+    }
+
+    /// 1-based line and column (in characters) of a byte offset.
+    pub fn line_col(&self, offset: u32) -> (usize, usize) {
+        let line = match self.line_starts.binary_search(&offset) {
+            Ok(i) => i,
+            Err(i) => i - 1,
+        };
+        let start = self.line_starts[line] as usize;
+        let end = (offset as usize).min(self.text.len());
+        let col = self.text[start..end].chars().count();
+        (line + 1, col + 1)
+    }
+
+    /// The text of a 1-based line, without its line ending.
+    pub fn line_text(&self, line: usize) -> &str {
+        let start = self.line_starts[line - 1] as usize;
+        let end = self
+            .line_starts
+            .get(line)
+            .map(|&e| e as usize)
+            .unwrap_or(self.text.len());
+        self.text[start..end].trim_end_matches(['\n', '\r'])
+    }
+
+    pub fn slice(&self, span: Span) -> &str {
+        &self.text[span.start as usize..span.end as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+impl Severity {
+    fn as_str(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        }
+    }
+}
+
+/// One text replacement. An empty span inserts; an empty replacement deletes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub span: Span,
+    pub replacement: String,
+}
+
+/// A fix the tool can apply without asking: a message and the edits that make it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fix {
+    pub message: String,
+    pub edits: Vec<Edit>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// Stable code such as `C0110`. Codes never change meaning.
+    pub code: &'static str,
+    pub severity: Severity,
+    pub message: String,
+    pub span: Span,
+    /// Short text shown under the underlined span.
+    pub label: Option<String>,
+    pub notes: Vec<String>,
+    pub fixes: Vec<Fix>,
+}
+
+impl Diagnostic {
+    pub fn error(code: &'static str, message: impl Into<String>, span: Span) -> Diagnostic {
+        Diagnostic {
+            code,
+            severity: Severity::Error,
+            message: message.into(),
+            span,
+            label: None,
+            notes: Vec::new(),
+            fixes: Vec::new(),
+        }
+    }
+
+    pub fn with_label(mut self, label: impl Into<String>) -> Diagnostic {
+        self.label = Some(label.into());
+        self
+    }
+
+    pub fn with_note(mut self, note: impl Into<String>) -> Diagnostic {
+        self.notes.push(note.into());
+        self
+    }
+
+    pub fn with_fix(mut self, message: impl Into<String>, edits: Vec<Edit>) -> Diagnostic {
+        self.fixes.push(Fix {
+            message: message.into(),
+            edits,
+        });
+        self
+    }
+
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+
+    /// Text for people, in the style of spec chapter 3.
+    pub fn render(&self, file: &SourceFile) -> String {
+        let mut out = String::new();
+        let (line, col) = file.line_col(self.span.start);
+        let gutter = line.to_string().len().max(2);
+        let pad = " ".repeat(gutter);
+        let _ = writeln!(
+            out,
+            "{}[{}]: {}",
+            self.severity.as_str(),
+            self.code,
+            self.message
+        );
+        let _ = writeln!(out, "{pad}--> {}:{line}:{col}", file.name);
+        let _ = writeln!(out, "{pad} |");
+        let text = file.line_text(line);
+        let _ = writeln!(out, "{line:>gutter$} | {text}");
+        // Underline up to the end of the first line of the span.
+        let (end_line, end_col) = file.line_col(self.span.end);
+        let width = if end_line == line {
+            end_col.saturating_sub(col).max(1)
+        } else {
+            text.chars().count().saturating_sub(col - 1).max(1)
+        };
+        let marker = if self.span.is_empty() {
+            "^"
+        } else {
+            &"^".repeat(width)
+        };
+        let label = self.label.as_deref().unwrap_or("");
+        let _ = writeln!(out, "{pad} | {}{} {}", " ".repeat(col - 1), marker, label);
+        for note in &self.notes {
+            let _ = writeln!(out, "{pad} = note: {note}");
+        }
+        for fix in &self.fixes {
+            let _ = writeln!(out, "help: {}", fix.message);
+        }
+        out
+    }
+
+    /// JSON for tools: `cairn check --format json`.
+    pub fn to_json(&self, file: &SourceFile) -> String {
+        let mut out = String::from("{");
+        let _ = write!(
+            out,
+            "\"code\":{},\"severity\":{},\"message\":{},\"file\":{},\"span\":{}",
+            json_str(self.code),
+            json_str(self.severity.as_str()),
+            json_str(&self.message),
+            json_str(&file.name),
+            span_json(file, self.span)
+        );
+        if let Some(label) = &self.label {
+            let _ = write!(out, ",\"label\":{}", json_str(label));
+        }
+        out.push_str(",\"notes\":[");
+        for (i, n) in self.notes.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&json_str(n));
+        }
+        out.push_str("],\"fixes\":[");
+        for (i, fix) in self.fixes.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let _ = write!(out, "{{\"message\":{},\"edits\":[", json_str(&fix.message));
+            for (j, e) in fix.edits.iter().enumerate() {
+                if j > 0 {
+                    out.push(',');
+                }
+                let _ = write!(
+                    out,
+                    "{{\"span\":{},\"replacement\":{}}}",
+                    span_json(file, e.span),
+                    json_str(&e.replacement)
+                );
+            }
+            out.push_str("]}");
+        }
+        out.push_str("]}");
+        out
+    }
+}
+
+fn span_json(file: &SourceFile, span: Span) -> String {
+    let (line, col) = file.line_col(span.start);
+    let (end_line, end_col) = file.line_col(span.end);
+    format!(
+        "{{\"start\":{},\"end\":{},\"line\":{line},\"column\":{col},\"endLine\":{end_line},\"endColumn\":{end_col}}}",
+        span.start, span.end
+    )
+}
+
+/// A JSON string literal.
+pub fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Applies a fix's edits to source text. Edits must not overlap.
+pub fn apply_fix(text: &str, fix: &Fix) -> String {
+    let mut edits = fix.edits.clone();
+    edits.sort_by_key(|e| std::cmp::Reverse(e.span.start));
+    let mut out = text.to_string();
+    for e in edits {
+        out.replace_range(e.span.start as usize..e.span.end as usize, &e.replacement);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_and_column() {
+        let f = SourceFile::new("a.crn", "let x = 1;\nlet yé = 2;\n");
+        assert_eq!(f.line_col(0), (1, 1));
+        assert_eq!(f.line_col(11), (2, 1));
+        // column counts characters, not bytes: 'é' is two bytes
+        assert_eq!(f.line_col(18), (2, 7));
+        assert_eq!(f.line_text(2), "let yé = 2;");
+    }
+
+    #[test]
+    fn json_escapes() {
+        assert_eq!(json_str("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+    }
+
+    #[test]
+    fn renders_and_serialises() {
+        let f = SourceFile::new("a.crn", "let x = 1\nlet y = 2;\n");
+        let d = Diagnostic::error("C0110", "expected `;`", Span::at(9))
+            .with_label("add `;` here")
+            .with_fix(
+                "insert `;`",
+                vec![Edit {
+                    span: Span::at(9),
+                    replacement: ";".into(),
+                }],
+            );
+        let text = d.render(&f);
+        assert!(text.contains("error[C0110]: expected `;`"), "{text}");
+        assert!(text.contains("--> a.crn:1:10"), "{text}");
+        let json = d.to_json(&f);
+        assert!(json.contains("\"line\":1,\"column\":10"), "{json}");
+        assert!(json.contains("\"replacement\":\";\""), "{json}");
+        assert_eq!(apply_fix(&f.text, &d.fixes[0]), "let x = 1;\nlet y = 2;\n");
+    }
+}

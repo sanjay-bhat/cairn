@@ -75,10 +75,14 @@ test "a broken lid is a problem" {
 
 ## The command-line tool
 
-Each release attaches `cairn` for macOS, Linux and Windows. Today it only shows the planned commands and which phase brings each one:
+Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` works today for syntax: it reports errors as text, or as JSON with machine-applicable fixes for tools and coding agents. Other commands say which phase brings them.
 
 ```bash
-cairn --help
+cairn check examples/08-ai-triage.crn
+```
+
+```bash
+cairn check --format json examples/*.crn
 ```
 
 To build it from source:

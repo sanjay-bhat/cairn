@@ -27,11 +27,19 @@ The `cairn-spec` Claude Code skill walks through these steps.
 
 ## Building and testing
 
+`scripts/check.sh` runs exactly what CI runs: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and a check that every example is listed in `spec/README.md`.
+
 ```bash
-cargo test
+scripts/check.sh
 ```
 
-CI also runs `cargo fmt --check` and `cargo clippy -D warnings`, and checks that every example is listed in `spec/README.md`.
+Turn on the pre-push hook once per clone, so a push never cuts a release that fails CI:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+The hook needs the `rustfmt` and `clippy` components (`rustup component add rustfmt clippy`). Skip it in an emergency with `git push --no-verify`.
 
 ## Licence
 

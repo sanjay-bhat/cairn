@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Runs CI's checks before every push, so a push to main doesn't cut a failing release.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Skip in an emergency:   git push --no-verify
+set -euo pipefail
+
+if ! bash "$(git rev-parse --show-toplevel)/scripts/check.sh"; then
+  printf '\n\033[31mPush stopped: fix the failing check above, or push with --no-verify to skip.\033[0m\n' >&2
+  exit 1
+fi

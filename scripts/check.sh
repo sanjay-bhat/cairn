@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Runs the same checks as CI (.github/workflows/ci.yml). Used by the pre-push hook; run it by hand any time.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
+
+step "Formatting (cargo fmt)"
+cargo fmt --all --check
+
+step "Lints (cargo clippy)"
+cargo clippy --all-targets --locked -- -D warnings
+
+step "Tests (cargo test)"
+cargo test --locked --quiet
+
+step "Every example is listed in spec/README.md"
+missing=0
+for f in examples/*.crn; do
+  grep -q "$(basename "$f")" spec/README.md || { echo "not in spec/README.md: $f"; missing=1; }
+done
+[ "$missing" -eq 0 ] && echo "ok"
+exit "$missing"

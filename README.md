@@ -65,7 +65,7 @@ test "a broken lid is a problem" {
 | **0** | **Spec and decisions** ← now | Spec v0 with 10 sample programs, 3 of them AI |
 | 1 | Language core, incremental compiler, `wasm-opt` | Two-sum runs; a missing `match` case gives a JSON error with a fix |
 | 2 | Heap data on Wasm GC | BFS on a grid runs; bytes reach JS without a copy |
-| 3 | Tooling, playground, benchmarks | VS Code shows errors and types; the playground is live; benchmarks run in CI |
+| 3 | Tooling, editors, playground, benchmarks | VS Code, JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text show errors and types; the playground is live; benchmarks run in CI |
 | 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
 | 5 | Permissions | Code without `uses Net` can't fetch |
 | 6 | AI standard library | A tool-using agent with typed output in 50 lines |
@@ -90,6 +90,10 @@ To build it from source:
 ```bash
 cargo build --release
 ```
+
+## Editors
+
+From Phase 3, Cairn works in every major editor through one language server (`cairn lsp`) and two highlighting grammars: VS Code and Cursor, JetBrains IDEs, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text ([decision 0012](docs/decisions/0012-editor-support.md)). Until then, GitHub highlights `.crn` files as C#.
 
 ## Working on Cairn with Claude Code
 

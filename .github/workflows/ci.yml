@@ -1,14 +1,25 @@
 name: ci
 
+# Runs on every branch push and pull request. Pushes to main run it through the release
+# workflow instead, which calls this one before it releases.
 on:
+  push:
+    branches-ignore: [main]
   pull_request:
   workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   compiler:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
@@ -17,7 +28,7 @@ jobs:
   spec:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Every example is listed in the spec index
         run: |
           missing=0

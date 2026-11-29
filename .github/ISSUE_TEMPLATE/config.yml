@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/sanjay-bhat/cairn/security/advisories/new
+    about: Report it privately, not as a public issue. See SECURITY.md.
+  - name: Question
+    url: https://github.com/sanjay-bhat/cairn/discussions
+    about: Ask how to do something in Cairn.

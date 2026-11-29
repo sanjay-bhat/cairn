@@ -23,7 +23,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the site
         run: |
           mkdir -p _site/brand
@@ -43,6 +43,6 @@ jobs:
           cp brand/*.svg brand/favicon.ico _site/brand/
           cp brand/favicon.ico _site/brand/favicon.ico
           mkdir -p _site/brand/png && cp brand/png/*.png _site/brand/png/
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

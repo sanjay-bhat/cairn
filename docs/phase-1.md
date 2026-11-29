@@ -5,7 +5,7 @@ Phase 1 turns the spec into a compiler that checks programs and runs simple ones
 | Milestone | Delivers | Done when |
 |---|---|---|
 | **M1. Syntax** ✅ | Lexer, parser and syntax tree for the whole v0 grammar; diagnostics as text and JSON; `cairn check` reports syntax errors | All ten examples parse with no errors, and a syntax error comes back as JSON with a span |
-| M2. Checking | Name resolution and type checking for numbers, functions, records, enums and `match`; exhaustiveness with a fix that inserts the missing cases | A missing `match` case gives a JSON error with a machine-applicable fix |
+| **M2. Checking** ✅ | Name resolution and type checking for numbers, functions, records, enums and `match`; exhaustiveness with a fix that inserts the missing cases | A missing `match` case gives a JSON error with a machine-applicable fix |
 | M3. Code generation | Wasm output for numbers, booleans, functions, locals and control flow; `cairn build` and `cairn run` (through Node); Binaryen's `wasm-opt` when installed | Fibonacci and FizzBuzz-style numeric programs compile and run |
 | M4. Incremental | A query database that caches each file's parse and check results by content hash; a test corpus | Re-checking an unchanged file reuses cached results |
 

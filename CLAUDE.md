@@ -14,7 +14,7 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 
 ## Rules
 
-- Current phase: **Phase 1** (language core), on the `phase-1` branch. Milestones are in `docs/phase-1.md`; M1 (syntax) is done. Don't start work from a later phase without saying so.
+- Current phase: **Phase 1** (language core), on the `phase-1` branch. Milestones are in `docs/phase-1.md`; M1 (syntax) and M2 (type checking) are done. Don't start work from a later phase without saying so.
 - Cairn code uses C# conventions: `PascalCase` types and methods, `camelCase` locals, `Assert.Equal` in tests, no `new`, no `null`, no exceptions.
 - Every function that does I/O declares `uses`. Pure functions have no clause.
 - Commit subjects use `spec:`, `feat:`, `fix:`, `docs:`, `chore:` prefixes; they decide the release version (CONTRIBUTING.md).

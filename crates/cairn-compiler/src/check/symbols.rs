@@ -1,0 +1,563 @@
+//! Declarations: what types and functions a file declares, and their signatures.
+//! Built before any function body is checked, so declarations can appear in any order.
+
+use super::ty::{Ty, PRIMITIVE_NAMES, STD_TYPES};
+use crate::diag::{Diagnostic, Edit, Span};
+use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
+use std::collections::HashMap;
+
+#[derive(Clone, Debug)]
+pub struct ParamSig {
+    pub name: String,
+    pub ty: Ty,
+    pub has_default: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct FnSig {
+    pub name: String,
+    pub generics: Vec<String>,
+    pub params: Vec<ParamSig>,
+    /// The declared return type. For `async` functions this is the awaited value.
+    pub ret: Ty,
+    pub is_async: bool,
+    pub is_static: bool,
+    pub span: Span,
+}
+
+impl FnSig {
+    /// What a call returns: a `Task` for async functions.
+    pub fn call_ret(&self) -> Ty {
+        if self.is_async {
+            Ty::Task(Box::new(self.ret.clone()))
+        } else {
+            self.ret.clone()
+        }
+    }
+
+    /// The function as a value.
+    pub fn func_ty(&self) -> Ty {
+        Ty::Func(
+            self.params.iter().map(|p| p.ty.clone()).collect(),
+            Box::new(self.call_ret()),
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldSig {
+    pub name: String,
+    pub ty: Ty,
+    pub mutable: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct CaseSig {
+    pub name: String,
+    /// `None` for a case without data.
+    pub fields: Option<Vec<ParamSig>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefKind {
+    Record,
+    Class,
+    Enum,
+    Interface,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeDef {
+    pub name: String,
+    pub kind: DefKind,
+    pub generics: Vec<String>,
+    pub fields: Vec<FieldSig>,
+    pub cases: Vec<CaseSig>,
+    pub methods: Vec<FnSig>,
+    pub properties: Vec<(String, Ty)>,
+    /// Constructor parameters: a record's parameters, or a class's constructor.
+    pub ctor: Option<Vec<ParamSig>>,
+    pub implements: Vec<Ty>,
+    pub span: Span,
+}
+
+impl TypeDef {
+    pub fn self_ty(&self) -> Ty {
+        Ty::Named(
+            self.name.clone(),
+            self.generics.iter().map(|g| Ty::Param(g.clone())).collect(),
+        )
+    }
+
+    pub fn case(&self, name: &str) -> Option<&CaseSig> {
+        self.cases.iter().find(|c| c.name == name)
+    }
+}
+
+#[derive(Default)]
+pub struct Symbols {
+    pub types: HashMap<String, TypeDef>,
+    pub funcs: HashMap<String, FnSig>,
+}
+
+/// Turns type syntax into `Ty`.
+pub struct Resolver<'a> {
+    pub type_names: &'a HashMap<String, (DefKind, usize)>,
+}
+
+impl Resolver<'_> {
+    pub fn resolve(&self, t: &ast::Type, generics: &[String], diags: &mut Vec<Diagnostic>) -> Ty {
+        match &t.kind {
+            AstTypeKind::Optional(inner) => {
+                Ty::Option(Box::new(self.resolve(inner, generics, diags)))
+            }
+            AstTypeKind::Tuple(ts) => Ty::Tuple(
+                ts.iter()
+                    .map(|t| self.resolve(t, generics, diags))
+                    .collect(),
+            ),
+            AstTypeKind::Named { path, args, .. } => {
+                let args: Vec<Ty> = args
+                    .iter()
+                    .map(|a| self.resolve(a, generics, diags))
+                    .collect();
+                let name = path.to_string();
+                let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
+                match name.as_str() {
+                    "bool" => Ty::Bool,
+                    "byte" => Ty::Byte,
+                    "int" => Ty::Int,
+                    "long" => Ty::Long,
+                    "float" => Ty::Float,
+                    "double" => Ty::Double,
+                    "string" => Ty::Str,
+                    "void" => Ty::Void,
+                    "Option" => Ty::Option(arg(0)),
+                    "Result" => Ty::Result(arg(0), arg(1)),
+                    "List" => Ty::List(arg(0)),
+                    "Map" => Ty::Map(arg(0), arg(1)),
+                    "Set" => Ty::Set(arg(0)),
+                    "Task" => Ty::Task(arg(0)),
+                    "Func" => match args.split_last() {
+                        Some((ret, params)) => Ty::Func(params.to_vec(), Box::new(ret.clone())),
+                        None => Ty::Func(Vec::new(), Box::new(Ty::Void)),
+                    },
+                    _ if generics.contains(&name) => Ty::Param(name),
+                    _ if self.type_names.contains_key(&name) => Ty::Named(name, args),
+                    _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
+                    _ => {
+                        let mut candidates: Vec<&str> =
+                            self.type_names.keys().map(String::as_str).collect();
+                        candidates.extend(PRIMITIVE_NAMES);
+                        candidates
+                            .extend(["Option", "Result", "List", "Map", "Set", "Task", "Func"]);
+                        candidates.extend(STD_TYPES);
+                        candidates.extend(generics.iter().map(String::as_str));
+                        let mut d =
+                            Diagnostic::error("C0201", format!("unknown type `{name}`"), path.span)
+                                .with_label("not declared anywhere");
+                        if let Some(s) = suggest(&name, candidates) {
+                            d = d.with_fix(
+                                format!("change it to `{s}`"),
+                                vec![Edit {
+                                    span: path.span,
+                                    replacement: s,
+                                }],
+                            );
+                        }
+                        diags.push(d);
+                        Ty::Unknown
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The closest candidate to a misspelled name, if one is close enough.
+pub fn suggest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let max = (name.chars().count() / 3).max(1);
+    candidates
+        .into_iter()
+        .filter(|c| *c != name)
+        .map(|c| (edit_distance(&name.to_lowercase(), &c.to_lowercase()), c))
+        .filter(|(d, _)| *d <= max)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c.to_string())
+}
+
+/// Edit distance where swapping two neighbouring letters counts as one edit ("Shpae").
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
+    gs.iter().map(|g| g.name.name.clone()).collect()
+}
+
+/// Collects every declaration in the file.
+pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
+    // Pass 1: type names, so signatures can refer to types declared later.
+    let mut type_names: HashMap<String, (DefKind, usize)> = HashMap::new();
+    let mut first_span: HashMap<String, Span> = HashMap::new();
+    let items: Vec<&ast::Item> = file
+        .decls
+        .iter()
+        .filter_map(|d| match d {
+            TopDecl::Item(i) => Some(i),
+            _ => None,
+        })
+        .collect();
+    for item in &items {
+        let (name, kind, n) = match &item.kind {
+            ItemKind::Record(r) => (&r.name, DefKind::Record, r.generics.len()),
+            ItemKind::Class(c) => (&c.name, DefKind::Class, c.generics.len()),
+            ItemKind::Enum(e) => (&e.name, DefKind::Enum, e.generics.len()),
+            ItemKind::Interface(i) => (&i.name, DefKind::Interface, i.generics.len()),
+            _ => continue,
+        };
+        if let Some(prev) = first_span.get(&name.name) {
+            let (line_hint, _) = (prev.start, 0);
+            let _ = line_hint;
+            diags.push(
+                Diagnostic::error(
+                    "C0211",
+                    format!("`{}` is declared twice", name.name),
+                    name.span,
+                )
+                .with_label("second declaration")
+                .with_note("each type name can be declared once per package"),
+            );
+            continue;
+        }
+        first_span.insert(name.name.clone(), name.span);
+        type_names.insert(name.name.clone(), (kind, n));
+    }
+    let resolver = Resolver {
+        type_names: &type_names,
+    };
+    let mut symbols = Symbols::default();
+
+    // Pass 2: signatures.
+    for item in &items {
+        match &item.kind {
+            ItemKind::Function(f) => {
+                let sig = fn_sig(&resolver, f, item.is_static, &[], diags);
+                if symbols.funcs.contains_key(&sig.name) {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0211",
+                            format!("`{}` is declared twice", sig.name),
+                            f.name.span,
+                        )
+                        .with_label("second declaration"),
+                    );
+                    continue;
+                }
+                symbols.funcs.insert(sig.name.clone(), sig);
+            }
+            ItemKind::Record(r) => {
+                if symbols.types.contains_key(&r.name.name)
+                    || !type_names.contains_key(&r.name.name)
+                {
+                    continue;
+                }
+                let generics = generic_names(&r.generics);
+                let params = param_sigs(&resolver, &r.params, &generics, diags);
+                let mut def = TypeDef {
+                    name: r.name.name.clone(),
+                    kind: DefKind::Record,
+                    generics: generics.clone(),
+                    fields: params
+                        .iter()
+                        .map(|p| FieldSig {
+                            name: p.name.clone(),
+                            ty: p.ty.clone(),
+                            mutable: false,
+                        })
+                        .collect(),
+                    cases: Vec::new(),
+                    methods: Vec::new(),
+                    properties: Vec::new(),
+                    ctor: Some(params),
+                    implements: r
+                        .implements
+                        .iter()
+                        .map(|t| resolver.resolve(t, &generics, diags))
+                        .collect(),
+                    span: r.name.span,
+                };
+                members(&resolver, &r.members, &generics, &mut def, diags);
+                symbols.types.insert(def.name.clone(), def);
+            }
+            ItemKind::Class(c) => {
+                if symbols.types.contains_key(&c.name.name)
+                    || !type_names.contains_key(&c.name.name)
+                {
+                    continue;
+                }
+                let generics = generic_names(&c.generics);
+                let mut def = TypeDef {
+                    name: c.name.name.clone(),
+                    kind: DefKind::Class,
+                    generics: generics.clone(),
+                    fields: Vec::new(),
+                    cases: Vec::new(),
+                    methods: Vec::new(),
+                    properties: Vec::new(),
+                    ctor: None,
+                    implements: c
+                        .implements
+                        .iter()
+                        .map(|t| resolver.resolve(t, &generics, diags))
+                        .collect(),
+                    span: c.name.span,
+                };
+                members(&resolver, &c.members, &generics, &mut def, diags);
+                if def.ctor.is_none() {
+                    def.ctor = Some(Vec::new());
+                }
+                symbols.types.insert(def.name.clone(), def);
+            }
+            ItemKind::Enum(e) => {
+                if symbols.types.contains_key(&e.name.name)
+                    || !type_names.contains_key(&e.name.name)
+                {
+                    continue;
+                }
+                let generics = generic_names(&e.generics);
+                let mut cases: Vec<CaseSig> = Vec::new();
+                for c in &e.cases {
+                    if cases.iter().any(|x| x.name == c.name.name) {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0211",
+                                format!("case `{}` is declared twice", c.name.name),
+                                c.name.span,
+                            )
+                            .with_label("second declaration"),
+                        );
+                        continue;
+                    }
+                    cases.push(CaseSig {
+                        name: c.name.name.clone(),
+                        fields: c
+                            .params
+                            .as_ref()
+                            .map(|ps| param_sigs(&resolver, ps, &generics, diags)),
+                    });
+                }
+                let mut def = TypeDef {
+                    name: e.name.name.clone(),
+                    kind: DefKind::Enum,
+                    generics: generics.clone(),
+                    fields: Vec::new(),
+                    cases,
+                    methods: Vec::new(),
+                    properties: Vec::new(),
+                    ctor: None,
+                    implements: e
+                        .implements
+                        .iter()
+                        .map(|t| resolver.resolve(t, &generics, diags))
+                        .collect(),
+                    span: e.name.span,
+                };
+                members(&resolver, &e.members, &generics, &mut def, diags);
+                symbols.types.insert(def.name.clone(), def);
+            }
+            ItemKind::Interface(i) => {
+                if symbols.types.contains_key(&i.name.name)
+                    || !type_names.contains_key(&i.name.name)
+                {
+                    continue;
+                }
+                let generics = generic_names(&i.generics);
+                let mut def = TypeDef {
+                    name: i.name.name.clone(),
+                    kind: DefKind::Interface,
+                    generics: generics.clone(),
+                    fields: Vec::new(),
+                    cases: Vec::new(),
+                    methods: Vec::new(),
+                    properties: Vec::new(),
+                    ctor: None,
+                    implements: Vec::new(),
+                    span: i.name.span,
+                };
+                members(&resolver, &i.members, &generics, &mut def, diags);
+                symbols.types.insert(def.name.clone(), def);
+            }
+            _ => {}
+        }
+    }
+
+    // Pass 3: `extend` blocks add methods and interfaces to existing types.
+    for item in &items {
+        let ItemKind::Extend(x) = &item.kind else {
+            continue;
+        };
+        let AstTypeKind::Named { path, .. } = &x.target.kind else {
+            continue;
+        };
+        let name = path.to_string();
+        let Some(def) = symbols.types.get(&name) else {
+            if type_names.contains_key(&name) {
+                continue;
+            }
+            // Extending a standard-library type, or an unknown one: resolve to report it.
+            resolver.resolve(&x.target, &[], diags);
+            continue;
+        };
+        let generics = def.generics.clone();
+        let mut def = def.clone();
+        for t in &x.implements {
+            def.implements.push(resolver.resolve(t, &generics, diags));
+        }
+        members(&resolver, &x.members, &generics, &mut def, diags);
+        symbols.types.insert(name, def);
+    }
+    symbols
+}
+
+fn param_sigs(
+    r: &Resolver,
+    ps: &[ast::Param],
+    generics: &[String],
+    diags: &mut Vec<Diagnostic>,
+) -> Vec<ParamSig> {
+    let mut out: Vec<ParamSig> = Vec::new();
+    for p in ps {
+        if out.iter().any(|q| q.name == p.name.name) {
+            diags.push(
+                Diagnostic::error(
+                    "C0211",
+                    format!("parameter `{}` is declared twice", p.name.name),
+                    p.name.span,
+                )
+                .with_label("second declaration"),
+            );
+        }
+        out.push(ParamSig {
+            name: p.name.name.clone(),
+            ty: p
+                .ty
+                .as_ref()
+                .map(|t| r.resolve(t, generics, diags))
+                .unwrap_or(Ty::Unknown),
+            has_default: p.default.is_some(),
+        });
+    }
+    out
+}
+
+pub fn fn_sig(
+    r: &Resolver,
+    f: &ast::FnDecl,
+    is_static: bool,
+    outer: &[String],
+    diags: &mut Vec<Diagnostic>,
+) -> FnSig {
+    let mut generics = outer.to_vec();
+    generics.extend(generic_names(&f.generics));
+    FnSig {
+        name: f.name.name.clone(),
+        generics: generic_names(&f.generics),
+        params: param_sigs(r, &f.params, &generics, diags),
+        ret: r.resolve(&f.ret, &generics, diags),
+        is_async: f.is_async,
+        is_static,
+        span: f.name.span,
+    }
+}
+
+fn members(
+    r: &Resolver,
+    items: &[ast::Item],
+    generics: &[String],
+    def: &mut TypeDef,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for m in items {
+        match &m.kind {
+            ItemKind::Function(f) => {
+                let sig = fn_sig(r, f, m.is_static, generics, diags);
+                if def.methods.iter().any(|x| x.name == sig.name) {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0211",
+                            format!("`{}.{}` is declared twice", def.name, sig.name),
+                            f.name.span,
+                        )
+                        .with_label("second declaration"),
+                    );
+                    continue;
+                }
+                def.methods.push(sig);
+            }
+            ItemKind::Field(fd) => def.fields.push(FieldSig {
+                name: fd.name.name.clone(),
+                ty: r.resolve(&fd.ty, generics, diags),
+                mutable: def.kind == DefKind::Class,
+            }),
+            ItemKind::Property(p) => def
+                .properties
+                .push((p.name.name.clone(), r.resolve(&p.ty, generics, diags))),
+            ItemKind::Constructor(c) => {
+                if c.name.name != def.name {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0220",
+                            format!(
+                                "a constructor must be named after its class, `{}`",
+                                def.name
+                            ),
+                            c.name.span,
+                        )
+                        .with_fix(
+                            format!("rename it to `{}`", def.name),
+                            vec![Edit {
+                                span: c.name.span,
+                                replacement: def.name.clone(),
+                            }],
+                        ),
+                    );
+                }
+                def.ctor = Some(param_sigs(r, &c.params, generics, diags));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggestions() {
+        assert_eq!(suggest("Shpae", ["Shape", "Point"]), Some("Shape".into()));
+        assert_eq!(suggest("strng", ["string", "int"]), Some("string".into()));
+        assert_eq!(suggest("Banana", ["Shape", "Point"]), None);
+    }
+}

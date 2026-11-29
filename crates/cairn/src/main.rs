@@ -1,8 +1,9 @@
 //! `cairn`: the Cairn command-line tool.
 //!
-//! Each command says which roadmap phase implements it. Phase 1 milestone 1 implements
-//! `cairn check` for syntax.
+//! Each command says which roadmap phase implements it. `cairn check` reports syntax errors
+//! (Phase 1 milestone 1) and type errors (milestone 2).
 
+use cairn_compiler::check::check_file;
 use cairn_compiler::diag::{json_str, SourceFile};
 use cairn_compiler::syntax::{outline::outline, parse_file};
 use std::process::ExitCode;
@@ -141,7 +142,9 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
             Ok(t) => t,
             Err(e) => return Outcome::fail(format!("error: can't read {path}: {e}")),
         };
-        let (file, diags) = parse_file(&text);
+        let (file, mut diags) = parse_file(&text);
+        diags.extend(check_file(&file, &text));
+        diags.sort_by_key(|d| d.span.start);
         let source = SourceFile::new(path.clone(), text);
         errors += diags.iter().filter(|d| d.is_error()).count();
         for d in &diags {

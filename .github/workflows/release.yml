@@ -31,7 +31,7 @@ jobs:
       - id: v
         run: bash scripts/next-version.sh
       - if: steps.v.outputs.skip != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: release-notes.md
@@ -65,7 +65,7 @@ jobs:
           mkdir "$dir"
           cp target/${{ matrix.target }}/release/${{ matrix.exe }} README.md LICENSE-MIT LICENSE-APACHE "$dir"/
           if [ "${{ matrix.name }}" = windows-x64 ]; then 7z a "$dir.zip" "$dir" >/dev/null; else tar czf "$dir.tar.gz" "$dir"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cli-${{ matrix.name }}
           path: cairn-*.*z*
@@ -84,7 +84,7 @@ jobs:
           mkdir "$dir/docs" && cp -r docs/decisions docs/roadmap.html "$dir/docs"/
           cp README.md LICENSE-MIT LICENSE-APACHE "$dir"/
           tar czf "$dir.tar.gz" "$dir"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: spec
           path: cairn-spec-*.tar.gz
@@ -93,7 +93,7 @@ jobs:
     needs: [version, cli, spec]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

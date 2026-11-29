@@ -1,0 +1,673 @@
+//! Code generation (Phase 1, milestone 3): programs compile to valid WebAssembly and print
+//! the right thing when run.
+//!
+//! Every test validates the module with wasmparser. Tests that run programs need Node.js 22
+//! or later; without it they're skipped, unless `CAIRN_REQUIRE_NODE=1` (set in CI) makes a
+//! missing Node a failure.
+
+use cairn_compiler::check::analyze;
+use cairn_compiler::codegen::{self, compile};
+use cairn_compiler::diag::SourceFile;
+use cairn_compiler::syntax::parse_file;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Compiles `src`, which must have no syntax or type errors.
+fn build(src: &str) -> Result<Vec<u8>, String> {
+    let (file, mut diags) = parse_file(src);
+    let analysis = analyze(&file, src);
+    diags.extend(analysis.diags.iter().cloned());
+    let source = SourceFile::new("test.crn".to_string(), src.to_string());
+    let errors: Vec<String> = diags
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| d.render(&source))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "the test program has errors:\n{}",
+        errors.join("\n")
+    );
+    compile(&file, &analysis).map_err(|ds| {
+        ds.iter()
+            .map(|d| d.render(&source))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
+/// The codes and messages of the errors `src` gets from code generation.
+fn build_errors(src: &str) -> Vec<(String, String)> {
+    let (file, _) = parse_file(src);
+    let analysis = analyze(&file, src);
+    match compile(&file, &analysis) {
+        Ok(_) => Vec::new(),
+        Err(ds) => ds
+            .into_iter()
+            .map(|d| (d.code.to_string(), d.message))
+            .collect(),
+    }
+}
+
+fn node() -> Option<String> {
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    let ok = Command::new(&node)
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| {
+            let v = String::from_utf8_lossy(&o.stdout).to_string();
+            v.trim_start_matches('v')
+                .split('.')
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .is_some_and(|major| major >= 22);
+    if ok {
+        Some(node)
+    } else if std::env::var("CAIRN_REQUIRE_NODE").is_ok_and(|v| v == "1") {
+        panic!("CAIRN_REQUIRE_NODE=1 but Node.js 22+ isn't available as `{node}`");
+    } else {
+        None
+    }
+}
+
+struct Run {
+    stdout: String,
+    stderr: String,
+    code: i32,
+}
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+/// Builds and runs `src` with Node, also with JS String Builtins turned off when `fallback`.
+/// `None` when Node isn't available.
+fn run_with(src: &str, fallback: bool) -> Option<Run> {
+    let wasm = build(src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let node = node()?;
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    let mut cmd = Command::new(node);
+    if fallback {
+        cmd.arg("--no-experimental-wasm-imported-strings");
+    }
+    let out = cmd.arg(dir.join("p.mjs")).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    Some(Run {
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        code: out.status.code().unwrap_or(-1),
+    })
+}
+
+fn run(src: &str) -> Option<Run> {
+    run_with(src, false)
+}
+
+/// Runs `src` and checks it prints `expected` and exits with 0.
+fn prints(src: &str, expected: &str) {
+    if let Some(r) = run(src) {
+        assert_eq!(r.stdout, expected, "stderr: {}", r.stderr);
+        assert_eq!(r.code, 0, "stderr: {}", r.stderr);
+    }
+}
+
+/// Runs `src` and checks it panics with `message` after printing `before`.
+fn panics(src: &str, before: &str, message: &str) {
+    if let Some(r) = run(src) {
+        assert_eq!(r.stdout, before, "stderr: {}", r.stderr);
+        assert_eq!(r.code, 101, "stderr: {}", r.stderr);
+        assert!(
+            r.stderr.starts_with(&format!("panic: {message}\n")),
+            "stderr: {}",
+            r.stderr
+        );
+    }
+}
+
+fn lines(items: &[&str]) -> String {
+    items.iter().map(|s| format!("{s}\n")).collect()
+}
+
+#[test]
+fn fibonacci() {
+    prints(
+        "int Fib(int n) => if (n < 2) n else Fib(n - 1) + Fib(n - 2);
+         long FibLong(int n) {
+             var (a, b) = (0L, 1L);
+             foreach (_ in 0..n) { (a, b) = (b, a + b); }
+             return a;
+         }
+         Console.Print(Fib(20));
+         Console.Print(FibLong(91));",
+        &lines(&["6765", "4660046610375530309"]),
+    );
+}
+
+#[test]
+fn fizzbuzz() {
+    let expected = lines(&[
+        "1", "2", "Fizz", "4", "Buzz", "Fizz", "7", "8", "Fizz", "Buzz", "11", "Fizz", "13", "14",
+        "FizzBuzz",
+    ]);
+    prints(
+        r#"foreach (i in 1..=15) {
+               let s = match ((i % 3, i % 5)) {
+                   (0, 0) => "FizzBuzz",
+                   (0, _) => "Fizz",
+                   (_, 0) => "Buzz",
+                   _ => $"{i}",
+               };
+               Console.Print(s);
+           }"#,
+        &expected,
+    );
+    prints(
+        r#"for (var i = 1; i <= 15; i++) {
+               if (i % 15 == 0) { Console.Print("FizzBuzz"); }
+               else if (i % 3 == 0) { Console.Print("Fizz"); }
+               else if (i % 5 == 0) { Console.Print("Buzz"); }
+               else { Console.Print(i); }
+           }"#,
+        &expected,
+    );
+}
+
+#[test]
+fn integer_overflow_traps() {
+    panics(
+        "int Add(int a, int b) => a + b;
+         Console.Print(Add(2147483646, 1));
+         Console.Print(Add(2147483647, 1));",
+        "2147483647\n",
+        "integer overflow",
+    );
+    panics(
+        "int Neg(int a) => -a;
+         Console.Print(Neg(-2147483647));
+         Console.Print(Neg(-2147483648));",
+        "2147483647\n",
+        "integer overflow",
+    );
+    panics(
+        "int Mul(int a, int b) => a * b;
+         Console.Print(Mul(46340, 46340));
+         Console.Print(Mul(46341, 46341));",
+        "2147395600\n",
+        "integer overflow",
+    );
+    panics(
+        "long Sub(long a, long b) => a - b;
+         Console.Print(Sub(-9223372036854775807, 1));
+         Console.Print(Sub(-9223372036854775808, 1));",
+        "-9223372036854775808\n",
+        "integer overflow",
+    );
+    panics(
+        "byte Sub(byte a, byte b) => a - b;
+         Console.Print(Sub(5, 3));
+         Console.Print(Sub(3, 5));",
+        "2\n",
+        "integer overflow",
+    );
+    panics(
+        "int Div(int a, int b) => a / b;
+         Console.Print(Div(-2147483648, -1));",
+        "",
+        "integer overflow",
+    );
+}
+
+#[test]
+fn long_multiplication_edges() {
+    let program = |a: &str, b: &str| {
+        format!("long Mul(long a, long b) => a * b;\nConsole.Print(Mul({a}, {b}));")
+    };
+    prints(
+        &program("3037000499", "3037000499"),
+        "9223372030926249001\n",
+    );
+    prints(
+        &program("-9223372036854775808", "1"),
+        "-9223372036854775808\n",
+    );
+    prints(
+        &program("-1", "9223372036854775807"),
+        "-9223372036854775807\n",
+    );
+    prints(&program("0", "-9223372036854775808"), "0\n");
+    for (a, b) in [
+        ("3037000500", "3037000500"),
+        ("-9223372036854775808", "-1"),
+        ("-1", "-9223372036854775808"),
+        ("4294967296", "4294967296"),
+    ] {
+        panics(&program(a, b), "", "integer overflow");
+    }
+}
+
+#[test]
+fn division_by_zero_traps() {
+    panics(
+        "int Zero() => 0;\nConsole.Print(1 / Zero());",
+        "",
+        "division by zero",
+    );
+    panics(
+        "long Zero() => 0;\nConsole.Print(1L % Zero());",
+        "",
+        "division by zero",
+    );
+    // Floating-point division follows IEEE.
+    prints(
+        "double Zero() => 0.0;\nConsole.Print(1.0 / Zero());\nConsole.Print(0.0 / Zero());",
+        "Infinity\nNaN\n",
+    );
+}
+
+#[test]
+fn conversions() {
+    prints(
+        "let big = 2147483647;
+         Console.Print(long(big) * 2);
+         Console.Print(int(-2.9));
+         Console.Print(byte(255.9));
+         Console.Print(double(3) / 2.0);
+         Console.Print(float(1) / 3.0f);
+         Console.Print(double(float(0.1)));
+         Console.Print(long(3000000000));",
+        &lines(&[
+            "4294967294",
+            "-2",
+            "255",
+            "1.5",
+            "0.33333334",
+            "0.10000000149011612",
+            "3000000000",
+        ]),
+    );
+    panics(
+        "long Big() => 3000000000L;\nConsole.Print(int(Big()));",
+        "",
+        "number out of range for the conversion",
+    );
+    panics(
+        "Console.Print(int(1e20));",
+        "",
+        "number out of range for the conversion",
+    );
+    panics(
+        "int Big() => 256;\nConsole.Print(byte(Big()));",
+        "",
+        "number out of range for the conversion",
+    );
+}
+
+#[test]
+fn numbers_print_like_javascript() {
+    prints(
+        "Console.Print(-2147483648);
+         Console.Print(0.1f);
+         Console.Print(1.0 / 3.0);
+         Console.Print(100.0);
+         Console.Print(-7.5 % 2.0);
+         Console.Print(7.5f % 2.0f);
+         Console.Print(-7 % 3);
+         Console.Print(0xff);
+         Console.Print(0b101);
+         Console.Print(1_000_000);",
+        &lines(&[
+            "-2147483648",
+            "0.1",
+            "0.3333333333333333",
+            "100",
+            "-1.5",
+            "1.5",
+            "-1",
+            "255",
+            "5",
+            "1000000",
+        ]),
+    );
+}
+
+#[test]
+fn loops_break_and_continue() {
+    prints(
+        "int FirstOver(int limit) {
+             foreach (i in 0..100) {
+                 foreach (j in 0..100) {
+                     if (i * j > limit) { return i * 1000 + j; }
+                     if (j > i) { break; }
+                 }
+             }
+             return -1;
+         }
+         Console.Print(FirstOver(50));
+         var n = 0;
+         while (true) {
+             n++;
+             if (n % 2 == 0) { continue; }
+             if (n > 7) { break; }
+             Console.Write(n);
+         }
+         Console.Print();
+         for (var i = 0; i < 6; i++) {
+             if (i == 2) { continue; }
+             Console.Write(i);
+         }
+         Console.Print();",
+        &lines(&["7008", "1357", "01345"]),
+    );
+}
+
+#[test]
+fn ranges_include_their_end_without_overflowing() {
+    prints(
+        "var n = 0;
+         foreach (i in 2147483645..=2147483647) { n += 1; }
+         Console.Print(n);
+         foreach (i in 5..5) { Console.Print(\"never\"); }
+         foreach (i in 5..=4) { Console.Print(\"never\"); }
+         let end = 5L;
+         foreach (i in 0..end) { Console.Write(i); }
+         Console.Print();",
+        "3\n01234\n",
+    );
+}
+
+#[test]
+fn match_with_guards_and_bindings() {
+    prints(
+        r#"string Grade(int score) => match score {
+               100 => "perfect",
+               s when s >= 90 => $"A ({s})",
+               s when s >= 80 => "B",
+               -1 => "absent",
+               _ => "C",
+           };
+           Console.Print(Grade(100));
+           Console.Print(Grade(95));
+           Console.Print(Grade(85));
+           Console.Print(Grade(-1));
+           Console.Print(Grade(3));
+           match (2.5) { 2.5 => Console.Print("exact"), _ => Console.Print("no") }
+           let word = "two";
+           let n = match word { "one" => 1, "two" => 2, _ => 0 };
+           Console.Print(n);
+           Console.Print(match (n > 1) { true => "big", false => "small" });"#,
+        &lines(&["perfect", "A (95)", "B", "absent", "C", "exact", "2", "big"]),
+    );
+}
+
+#[test]
+fn if_and_blocks_are_expressions() {
+    prints(
+        r#"let label = if (3 > 2) "yes" else "no";
+           let n = { let a = 2; let b = 3; a * b };
+           int Sign(int x) {
+               if (x < 0) { return -1; }
+               if (x == 0) { 0 } else { 1 }
+           }
+           Console.Print($"{label} {n} {Sign(-5)} {Sign(0)} {Sign(9)}");"#,
+        "yes 6 -1 0 1\n",
+    );
+}
+
+#[test]
+fn and_or_short_circuit() {
+    prints(
+        "var calls = 0;
+         bool Hit(bool r) { calls += 1; return r; }
+         let a = Hit(false) && Hit(true);
+         let b = Hit(true) || Hit(false);
+         Console.Print($\"{a} {b} {calls}\");",
+        "false true 2\n",
+    );
+}
+
+#[test]
+fn strings() {
+    prints(
+        r#"let s = "abc" + "def";
+           Console.Print(s.Length);
+           Console.Print(s == "abcdef");
+           Console.Print(s != "x");
+           Console.Print("a" < "b");
+           Console.Print("b" <= "a");
+           Console.Print(5.ToString() + true.ToString());
+           Console.Print($"{true} {false} {1.5} {2.5f} {10L} {byte(7)} {""}|");
+           var t = "x";
+           t += "y";
+           Console.Print(t);
+           Console.Print("héllo 🙂".Length);"#,
+        &lines(&[
+            "6",
+            "true",
+            "true",
+            "true",
+            "false",
+            "5true",
+            "true false 1.5 2.5 10 7 |",
+            "xy",
+            "8",
+        ]),
+    );
+}
+
+#[test]
+fn strings_without_builtins() {
+    // Engines without JS String Builtins use the loader's JavaScript versions.
+    if let Some(r) = run_with(
+        r#"let s = "ab" + "c";
+           Console.Print($"{s} {s.Length} {s == "abc"} {"a" < "b"}");"#,
+        true,
+    ) {
+        assert_eq!(r.stdout, "abc 3 true true\n", "{}", r.stderr);
+    }
+}
+
+#[test]
+fn top_level_bindings_are_globals() {
+    prints(
+        r#"let x = 1;
+           Console.Print(x);
+           let x = "shadow";
+           Console.Print(x);
+           var total = 0;
+           void Add(int n) { total += n; }
+           Add(5);
+           Add(7);
+           Console.Print(total);
+           let (q, r) = (17 / 5, 17 % 5);
+           int Both() => q * 10 + r;
+           Console.Print(Both());"#,
+        &lines(&["1", "shadow", "12", "32"]),
+    );
+}
+
+#[test]
+fn tuples_swap() {
+    prints(
+        "var (a, b) = (1, 2);
+         (a, b) = (b, a);
+         let (c, d) = (b, a);
+         Console.Print($\"{a}{b} {c}{d}\");",
+        "21 12\n",
+    );
+}
+
+#[test]
+fn named_and_default_arguments() {
+    prints(
+        "int Box(int width, int height = 2, int depth = 1) => width * height * depth;
+         Console.Print(Box(3));
+         Console.Print(Box(3, 4));
+         Console.Print(Box(width: 3, depth: 5));
+         Console.Print(Box(depth: 2, width: 3, height: 3));",
+        &lines(&["6", "12", "30", "18"]),
+    );
+    // Arguments run in the order they're written, whatever the parameter order.
+    prints(
+        r#"var log = "";
+           int Note(string s, int v) { log += s; return v; }
+           int Pair(int a, int b) => a - b;
+           Console.Print(Pair(b: Note("b", 1), a: Note("a", 10)));
+           Console.Print(log);"#,
+        "9\nba\n",
+    );
+}
+
+#[test]
+fn panic_reports_the_stack() {
+    if let Some(r) = run(r#"void Check(int x) {
+            if (x > 2) { panic($"x is too big: {x}"); }
+        }
+        void Outer() { Check(1); Check(3); }
+        Console.Print("start");
+        Outer();
+        Console.Print("never");"#)
+    {
+        assert_eq!(r.stdout, "start\n");
+        assert_eq!(r.code, 101);
+        assert_eq!(
+            r.stderr,
+            "panic: x is too big: 3\n    at Check\n    at Outer\n    at main\n"
+        );
+    }
+}
+
+#[test]
+fn deep_recursion_is_a_stack_overflow_panic() {
+    if let Some(r) = run("int Deep(int n) => if (n == 0) 0 else 1 + Deep(n - 1);
+                          Console.Print(Deep(10000000));")
+    {
+        assert_eq!(r.code, 101);
+        assert!(
+            r.stderr
+                .starts_with("panic: stack overflow (too much recursion)\n    at Deep ("),
+            "{}",
+            r.stderr
+        );
+    }
+}
+
+#[test]
+fn main_function_and_exit_code() {
+    if let Some(r) = run("int Main() { Console.Print(\"hi\"); return 3; }") {
+        assert_eq!(r.stdout, "hi\n");
+        assert_eq!(r.code, 3);
+    }
+    prints(
+        "void Main() { Console.Write(\"a\"); Console.Write(\"b\"); }",
+        "ab",
+    );
+}
+
+#[test]
+fn public_functions_are_exported() {
+    let wasm = build("public int Twice(int x) => x * 2;\nint Hidden() => 1;").unwrap();
+    let mut exports = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
+        if let wasmparser::Payload::ExportSection(s) = payload.unwrap() {
+            for e in s {
+                exports.push(e.unwrap().name.to_string());
+            }
+        }
+    }
+    assert_eq!(exports, ["Twice"]);
+}
+
+#[test]
+fn dead_code_after_return_still_validates() {
+    build(
+        "int F(int x) {
+             return x;
+             Console.Print(\"unreachable\");
+         }
+         int G(int x) {
+             while (true) { if (x > 0) { return x; } }
+         }
+         int H(int x) => if (x > 0) { return 1; } else { panic(\"no\") };
+         Console.Print(F(1) + G(2) + H(3));
+         return;
+         Console.Print(\"after\");",
+    )
+    .unwrap();
+}
+
+#[test]
+fn later_phases_are_reported_not_crashed() {
+    let cases = [
+        (
+            "record P(int X);\nlet p = P(1);\nConsole.Print(p.X);",
+            "records, classes and enums",
+        ),
+        ("let xs = [1, 2];\nConsole.Print(xs.Count);", "lists"),
+        (
+            "let f = (int x) => x + 1;\nConsole.Print(f(1));",
+            "functions used as values",
+        ),
+        (
+            "T Id<T>(T x) => x;\nConsole.Print(Id(1));",
+            "generic functions",
+        ),
+        ("Console.Print(Math.Sqrt(2.0));", "`Math.Sqrt`"),
+        ("Console.Print($\"{1.5:F2}\");", "format specifiers"),
+        ("async int F() => 1;\nlet x = await F();", "`await`"),
+        (
+            "void F() { int G() => 1; Console.Print(G()); }\nF();",
+            "a function declared inside a block",
+        ),
+    ];
+    for (src, what) in cases {
+        let errors = build_errors(src);
+        assert_eq!(errors.len(), 1, "{src}: {errors:?}");
+        assert_eq!(errors[0].0, "C0301", "{src}");
+        assert!(errors[0].1.contains(what), "{src}: {}", errors[0].1);
+    }
+}
+
+fn examples() -> Vec<PathBuf> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "crn"))
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn examples_build_or_name_the_phase_they_need() {
+    for path in examples() {
+        let src = std::fs::read_to_string(&path).unwrap();
+        for (code, message) in build_errors(&src) {
+            assert_eq!(code, "C0301", "{}: {message}", path.display());
+        }
+    }
+}
+
+#[test]
+fn numeric_examples_run() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let hello = std::fs::read_to_string(dir.join("01-hello.crn")).unwrap();
+    prints(&hello, "Hello from Cairn!\n");
+    let numbers = std::fs::read_to_string(dir.join("11-numbers.crn")).unwrap();
+    if let Some(r) = run(&numbers) {
+        assert!(r.stdout.starts_with("1\n2\nFizz\n"), "{}", r.stdout);
+        assert!(r.stdout.contains("Fib(90) = 2880067194370816120\n"));
+        assert!(r.stdout.contains("25 primes below 100\n"));
+        assert_eq!(r.code, 0);
+    }
+}

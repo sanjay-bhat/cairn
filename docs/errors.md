@@ -51,3 +51,13 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0227 | A number literal that doesn't fit its type | Add `L` to make it a `long` |
 | C0228 | **Warning:** a `match` arm that can never match | |
 | C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; or a generic argument that doesn't implement its `where` bound | |
+
+## Code generation (C03xx)
+
+Reported by `cairn build` and `cairn run`, after checking succeeds.
+
+| Code | Meaning | Fix offered |
+|---|---|---|
+| C0301 | Code that a later phase compiles, such as records, lists or `async` functions. The message names the phase | |
+| C0302 | A `Main` function that returns something other than `void` or `int` | |
+| C0399 | Internal compiler error: the compiler produced invalid WebAssembly. Please report it | |

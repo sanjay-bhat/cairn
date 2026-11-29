@@ -951,3 +951,37 @@ fn code_after_return_does_not_fall_off_the_end() {
     let src = "int F(int x) { return x; Console.Print(1); }\nlet f = (int x) => { return x; Console.Print(1); };";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
+
+#[test]
+fn numeric_conversions_have_their_target_type() {
+    let none: Vec<&str> = Vec::new();
+    // `long(x) * 2` is a `long`, so it can't be passed as an `int`.
+    assert_eq!(
+        codes("int Half(int x) => x / 2;\nlet x = 5;\nlet y = Half(long(x) * 2);"),
+        ["C0204"]
+    );
+    assert_eq!(
+        codes("let d: double = double(3) / 2.0;\nlet i: int = int(d);\nlet b: byte = byte(i);"),
+        none
+    );
+    // A literal argument takes the target type, so it's range-checked against it.
+    assert_eq!(codes("let big = long(3000000000);"), none);
+    assert_eq!(codes("let b = byte(300);"), ["C0227"]);
+    assert_eq!(codes("let s = int(\"12\");"), ["C0204"]);
+    assert_eq!(codes("let n = 5.ToString().Length + 1;"), none);
+    assert_eq!(codes("let n: string = 5.ToString().Length;"), ["C0204"]);
+}
+
+#[test]
+fn range_ends_share_a_type() {
+    let none: Vec<&str> = Vec::new();
+    // The literal end takes the other end's type.
+    assert_eq!(
+        codes("long Sum(long n) {\n    var t = 0L;\n    foreach (i in 0..n) { t += i; }\n    return t;\n}"),
+        none
+    );
+    assert_eq!(
+        codes("int F(int a, long b) {\n    foreach (i in a..b) { }\n    return 0;\n}"),
+        ["C0204"]
+    );
+}

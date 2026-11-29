@@ -17,6 +17,33 @@ use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 
 /// Checks a parsed file and returns its diagnostics.
 pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
+    analyze(file, src).diags
+}
+
+/// What the checker learned about a file: its diagnostics, its declarations, and the type of
+/// every expression it checked. Code generation reads the types.
+pub struct Analysis {
+    pub diags: Vec<Diagnostic>,
+    pub syms: Symbols,
+    pub types: Types,
+}
+
+/// The type of each checked expression, keyed by the expression's span.
+#[derive(Default)]
+pub struct Types(HashMap<(u32, u32), Ty>);
+
+impl Types {
+    /// The checked type of `e`, or `Unknown` if the checker never reached it.
+    pub fn of(&self, e: &Expr) -> Ty {
+        self.0
+            .get(&(e.span.start, e.span.end))
+            .cloned()
+            .unwrap_or(Ty::Unknown)
+    }
+}
+
+/// Checks a parsed file and returns everything code generation needs.
+pub fn analyze(file: &File, src: &str) -> Analysis {
     crate::with_big_stack(|| {
         let mut diags = Vec::new();
         let syms = symbols::collect(file, &mut diags);
@@ -38,11 +65,16 @@ pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
             returns: Vec::new(),
             depth: 0,
             bind_mutable: false,
+            types: Types::default(),
         };
         c.file(file);
         let mut diags = c.diags;
         diags.sort_by_key(|d| d.span.start);
-        diags
+        Analysis {
+            diags,
+            syms: c.syms,
+            types: c.types,
+        }
     })
 }
 
@@ -116,6 +148,8 @@ struct Checker<'a> {
     depth: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
     bind_mutable: bool,
+    /// The type of each expression checked so far.
+    types: Types,
 }
 
 impl Checker<'_> {
@@ -856,6 +890,7 @@ impl Checker<'_> {
         }
         let t = self.expr_inner(e, expected);
         self.depth -= 1;
+        self.types.0.insert((e.span.start, e.span.end), t.clone());
         t
     }
 
@@ -1223,30 +1258,42 @@ impl Checker<'_> {
                 )
             }
             ExprKind::Range { start, end, .. } => {
-                let mut elem = Ty::Int;
-                if let Some(s) = start {
-                    let t = self.value(s, Some(&Ty::Int));
-                    if t.is_integer() {
-                        elem = t;
-                    } else if !t.is_vague() {
-                        self.err(Diagnostic::error(
-                            "C0204",
-                            format!("a range needs integers, found `{t}`"),
-                            s.span,
-                        ));
+                // The end that decides the type goes first, so in `0..n` with a `long` n the
+                // literal `0` is a `long` too.
+                let mut ends: Vec<&Expr> =
+                    [start, end].into_iter().flatten().map(|e| &**e).collect();
+                ends.sort_by_key(|e| std::cmp::Reverse(literal_rank(e) == 0));
+                let mut elem: Option<Ty> = None;
+                for en in ends {
+                    let want = elem.clone().unwrap_or(Ty::Int);
+                    let t = self.value(en, Some(&want));
+                    if t.is_vague() || t == Ty::Never {
+                        continue;
                     }
-                }
-                if let Some(en) = end {
-                    let t = self.value(en, Some(&elem));
-                    if !t.is_vague() && !t.is_integer() {
+                    if !t.is_integer() {
                         self.err(Diagnostic::error(
                             "C0204",
                             format!("a range needs integers, found `{t}`"),
                             en.span,
                         ));
+                    } else if let Some(e0) = &elem {
+                        if *e0 != t {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    format!(
+                                        "both ends of a range need the same type: `{e0}` and `{t}`"
+                                    ),
+                                    en.span,
+                                )
+                                .with_label(format!("this is `{t}`")),
+                            );
+                        }
+                    } else {
+                        elem = Some(t);
                     }
                 }
-                Ty::Opaque("Range".into(), vec![elem])
+                Ty::Opaque("Range".into(), vec![elem.unwrap_or(Ty::Int)])
             }
             ExprKind::Is { expr, pat } => {
                 let t = self.value(expr, None);
@@ -1599,6 +1646,7 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             Ty::Param(p) => self.param_member(p, name),
+            Ty::Str if name.name == "Length" => Ty::Int,
             _ => Ty::Unknown,
         }
     }
@@ -2098,6 +2146,9 @@ impl Checker<'_> {
                         self.args_unknown(args);
                         return Ty::Never;
                     }
+                    if let Some(t) = self.conversion(&id.name, args) {
+                        return t;
+                    }
                 }
                 let ft = self.value(callee, None);
                 self.call_value(ft, args, &id.name, span)
@@ -2177,6 +2228,37 @@ impl Checker<'_> {
         }
     }
 
+    /// `int(x)`, `double(x)` and the other numeric conversions (spec chapter 2).
+    fn conversion(&mut self, name: &str, args: &[Arg]) -> Option<Ty> {
+        let target = match name {
+            "byte" => Ty::Byte,
+            "int" => Ty::Int,
+            "long" => Ty::Long,
+            "float" => Ty::Float,
+            "double" => Ty::Double,
+            _ => return None,
+        };
+        let [arg] = args else {
+            return None;
+        };
+        if arg.name.is_some() {
+            return None;
+        }
+        // A literal takes the target type: `long(3000000000)` is fine, `byte(300)` isn't.
+        let t = self.value(&arg.value, Some(&target));
+        if !t.is_numeric() && !t.is_vague() && t != Ty::Never {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`{name}(...)` converts numbers, but this is `{t}`"),
+                    arg.value.span,
+                )
+                .with_label(format!("this is `{t}`")),
+            );
+        }
+        Some(target)
+    }
+
     /// `x?.y` on a value that isn't optional.
     fn not_optional(&mut self, t: &Ty, op: Span) {
         self.err(
@@ -2204,6 +2286,10 @@ impl Checker<'_> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Ty {
+        let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
+        if scalar && name.name == "ToString" && args.is_empty() {
+            return Ty::Str;
+        }
         match &bt {
             Ty::TypeName(tn) => {
                 let tn = tn.clone();

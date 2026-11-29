@@ -17,8 +17,8 @@ fn examples() -> Vec<PathBuf> {
 }
 
 #[test]
-fn there_are_ten_examples() {
-    assert_eq!(examples().len(), 10);
+fn there_are_eleven_examples() {
+    assert_eq!(examples().len(), 11);
 }
 
 #[test]

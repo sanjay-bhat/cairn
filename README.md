@@ -62,9 +62,9 @@ test "a broken lid is a problem" {
 
 | Phase | | Done when |
 |---|---|---|
-| **0** | **Spec and decisions** ← now | Spec v0 with 10 sample programs, 3 of them AI |
-| 1 | Language core, incremental compiler, `wasm-opt` | Two-sum runs; a missing `match` case gives a JSON error with a fix |
-| 2 | Heap data on Wasm GC | BFS on a grid runs; bytes reach JS without a copy |
+| 0 | Spec and decisions ✅ | Spec v0 with 10 sample programs, 3 of them AI |
+| **1** | **Language core, incremental compiler, `wasm-opt`** ← now | Numeric programs run; a missing `match` case gives a JSON error with a fix |
+| 2 | Heap data on Wasm GC | Two-sum and BFS on a grid run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks | VS Code, JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text show errors and types; the playground is live; benchmarks run in CI |
 | 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
 | 5 | Permissions | Code without `uses Net` can't fetch |
@@ -75,7 +75,7 @@ test "a broken lid is a problem" {
 
 ## The command-line tool
 
-Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` works today for syntax: it reports errors as text, or as JSON with machine-applicable fixes for tools and coding agents. Other commands say which phase brings them.
+Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` reports syntax and type errors as text, or as JSON with machine-applicable fixes for tools and coding agents. Other commands say which phase brings them.
 
 ```bash
 cairn check examples/08-ai-triage.crn
@@ -83,6 +83,16 @@ cairn check examples/08-ai-triage.crn
 
 ```bash
 cairn check --format json examples/*.crn
+```
+
+`cairn build` compiles a program to WebAssembly plus a small JavaScript loader, and `cairn run` builds and runs it with Node.js 22 or later. In Phase 1 that covers numbers, functions and control flow, as in [examples/11-numbers.crn](examples/11-numbers.crn); code that needs a later phase gets an error that names it. If Binaryen's `wasm-opt` is installed, builds are optimised with it.
+
+```bash
+cairn run examples/11-numbers.crn
+```
+
+```bash
+cairn build --release examples/11-numbers.crn
 ```
 
 To build it from source:

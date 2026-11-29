@@ -1,0 +1,51 @@
+// Numbers and control flow: the part of Cairn that `cairn run` compiles in Phase 1.
+// Integer overflow and division by zero stop the program instead of giving a wrong answer.
+
+/// The nth Fibonacci number, the slow recursive way.
+int Fib(int n) => if (n < 2) n else Fib(n - 1) + Fib(n - 2);
+
+/// The same, in a loop. `long` is big enough up to FibLong(91).
+long FibLong(int n) {
+    var (a, b) = (0L, 1L);
+    foreach (_ in 0..n) {
+        (a, b) = (b, a + b);
+    }
+    return a;
+}
+
+string FizzBuzz(int i) => match ((i % 3, i % 5)) {
+    (0, 0) => "FizzBuzz",
+    (0, _) => "Fizz",
+    (_, 0) => "Buzz",
+    _ => $"{i}",
+};
+
+bool IsPrime(int n) {
+    if (n < 2) {
+        return false;
+    }
+    for (var d = 2; d * d <= n; d++) {
+        if (n % d == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+foreach (i in 1..=15) {
+    Console.Print(FizzBuzz(i));
+}
+
+Console.Print($"Fib(20) = {Fib(20)}");
+Console.Print($"Fib(90) = {FibLong(90)}");
+
+var primes = 0;
+foreach (n in 0..100) {
+    if (IsPrime(n)) {
+        primes++;
+    }
+}
+Console.Print($"{primes} primes below 100");
+
+let average = double(primes) / 100.0;
+Console.Print($"that's {average} per number");

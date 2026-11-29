@@ -27,7 +27,7 @@ const ENGINE_TRAPS = [
   [/call stack|too much recursion/i, "stack overflow (too much recursion)"],
 ];
 
-/** The shortest decimal that reads back as the same `float`, as C# prints it. */
+/** The shortest decimal that reads back as the same `float` (decision 0013). */
 function floatToString(x) {
   if (!Number.isFinite(x)) return String(x);
   for (let p = 1; p <= 9; p++) {
@@ -70,7 +70,8 @@ function makeOutput() {
 }
 
 async function readModule() {
-  const url = new URL(WASM_FILE, import.meta.url);
+  // Encoded, so a file name with `#`, `?` or `%` isn't read as part of a URL.
+  const url = new URL(encodeURIComponent(WASM_FILE), import.meta.url);
   if (isNode) {
     const { readFile } = await import("node:fs/promises");
     return readFile(url);
@@ -132,8 +133,10 @@ export function asPanic(error) {
 /** The Cairn functions on the stack, innermost first. */
 function cairnFrames(error) {
   const stack = (error.cause ?? error).stack ?? "";
-  return stack
-    .split("\n")
+  const lines = stack.split("\n");
+  // V8 stops recording after `Error.stackTraceLimit` frames.
+  const cut = lines.length > Error.stackTraceLimit;
+  const frames = lines
     .filter((line) => line.includes("wasm://") || line.includes("wasm-function"))
     .map((line) => line.trim().replace(/^at /, "").replace(/ \(.*\)$/, ""))
     // Release builds have no function names; their frames say only `wasm://...`.
@@ -146,6 +149,8 @@ function cairnFrames(error) {
       return out;
     }, [])
     .map(({ name, count }) => (count > 1 ? `${name} (${count} times)` : name));
+  if (cut) frames.push("... (older frames not shown)");
+  return frames;
 }
 
 /**
@@ -155,8 +160,12 @@ function cairnFrames(error) {
 export async function run() {
   const { exports, output } = await instantiate();
   if (typeof exports.main !== "function") {
-    throw new Error("this module has no top-level statements or Main function to run");
+    console.error("error: this program has nothing to run: add top-level statements or a `Main` function");
+    return 2;
   }
+  // Show the whole Cairn stack in a panic, not just V8's default 10 frames.
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 200;
   try {
     const result = exports.main();
     output.flush();
@@ -165,10 +174,12 @@ export async function run() {
     output.flush();
     const panic = asPanic(error);
     if (!panic) throw error;
-    let frames = cairnFrames(panic).map((name) => `    at ${name}`);
+    let frames = cairnFrames(panic).map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`));
     if (frames.length === 0) frames = ["    (build without --release to see where)"];
     console.error(["panic: " + panic.message, ...frames].join("\n"));
     return 101;
+  } finally {
+    Error.stackTraceLimit = limit;
   }
 }
 

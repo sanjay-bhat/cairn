@@ -23,11 +23,11 @@ Phase 1 milestone 3 turns checked programs into WebAssembly: numbers, booleans, 
 
 **Strings are JS strings held as `externref`**, using JS String Builtins: `wasm:js-string` functions and string constants imported from the `'` module (decision 0006). Node 24, Chrome 130 and Firefox 134 implement them natively. The loader passes JavaScript versions of the same functions, so engines without builtins run the same module, more slowly. The GC `i16` array representation for standalone runtimes comes with them (roadmap Phase 4).
 
-**What a module imports from its host**, under the `cairn` module name: `print`, `write`, `panic`, `trap`, number-to-string conversions, and `fmod` (Wasm has no floating-point remainder). Numbers print the way JavaScript prints them, the shortest text that reads back as the same number (`0.1`, `1e+21`, `NaN`); a `float` prints as the shortest text that reads back as the same `float`.
+**What a module imports from its host**, under the `cairn` module name: `print`, `write`, `panic`, `trap`, number-to-string conversions, and `fmod` (Wasm has no floating-point remainder). Numbers print the way JavaScript prints them, the shortest text that reads back as the same number (`0.1`, `1e+21`, `NaN`, and `0` for negative zero); a `float` prints as the shortest text that reads back as the same `float`.
 
-**What `cairn build` writes:** `<name>.wasm` and a loader, `<name>.mjs`. `node <name>.mjs` runs the program, and JavaScript can `import { run, instantiate }` from it in Node or a browser. The module exports `main`, which runs the top-level statements or the `Main` function (an `int` result becomes the exit code), and every `public` function by name. A panic prints `panic: <message>` and the Cairn functions on the stack, and exits with code 101, as Rust does.
+**What `cairn build` writes:** `<name>.wasm` and a loader, `<name>.mjs`. `node <name>.mjs` runs the program, and JavaScript can `import { run, instantiate }` from it in Node or a browser. The module exports `main`, which runs the top-level statements or the `Main` function (an `int` result becomes the exit code), and every `public` function by name. A panic prints `panic: <message>` and the Cairn functions on the stack (up to 200 frames), and exits with code 101, as Rust does. `cairn run` refuses a module with nothing to run.
 
-**`wasm-opt` runs when it's installed:** `-O1` and function names for development builds, `-O3` for `--release`. CI installs it, so optimised builds are tested on every push.
+**`wasm-opt` runs when it's installed:** `-O1` and function names for development builds, `-O3` for `--release`. Its output is validated again, and a failure keeps the unoptimised module with a warning. CI installs it and checks on every push that optimised builds print exactly what unoptimised ones do.
 
 **Code that needs a later phase is an error, not a crash:** C0301 says what can't be compiled yet and which phase brings it, once per piece of code. `cairn check` still checks all of it.
 
@@ -40,6 +40,6 @@ Phase 1 milestone 3 turns checked programs into WebAssembly: numbers, booleans, 
 
 ## Consequences
 
-- Top-level `let`s are Wasm globals, so functions can read them. A function called before the top-level code reaches a binding sees zero, `false` or an empty reference. The checker should reject such calls; until it does, this is a known gap.
-- Number formatting differs from C# in places (`1e+21` where C# prints `1E+21`). The standard library's formatting (Phase 2) decides whether to match C#.
+- Top-level `let`s are Wasm globals, so functions can read them. A function called before the top-level code reaches a binding sees zero, `false` or `""`. When a name is declared twice at the top level, functions see the last declaration, even while the first is the one in scope. The checker should reject both; until it does, these are known gaps.
+- Number formatting differs from C# in places (`1e+21` where C# prints `1E+21`, `0` where it prints `-0`). The standard library's formatting (Phase 2) decides whether to match C#.
 - Without an IR, code generation is one pass over the tree. That's enough for Phase 1; Phase 2 adds lowering steps for closures, generics and nested patterns.

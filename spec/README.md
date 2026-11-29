@@ -41,3 +41,4 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - Which model providers ship adapters in v0.1 ([chapter 5](05-ai.md#models-and-providers))
 - Whether Wasmtime is a v0.1 host ([chapter 7](07-runtime.md#hosts))
 - `yield` and stream producers ([chapter 4](04-async.md#streams))
+- Whether `+` with one string operand converts the other, as in C# (`"n = " + 5`). The checker and compiler allow it today; [chapter 2](02-types.md) says numbers never convert implicitly, and interpolation (`$"n = {n}"`) may be enough

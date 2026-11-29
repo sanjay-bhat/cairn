@@ -985,3 +985,70 @@ fn range_ends_share_a_type() {
         ["C0204"]
     );
 }
+
+#[test]
+fn break_and_continue_need_a_loop_body() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(codes("break;"), ["C0230"]);
+    assert_eq!(
+        codes("var n = 0;\nwhile (if (n > 3) { continue; } else { true }) { n++; }"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes("for (var i = 0; i < 3; i += if (i == 1) { continue; } else { 1 }) {}"),
+        ["C0230"]
+    );
+    // A loop's range belongs to the loop around it, if there is one.
+    assert_eq!(
+        codes("foreach (j in 0..2) {\n    foreach (i in 0..(if (j == 0) { break; } else { 3 })) {}\n}"),
+        none
+    );
+    assert_eq!(
+        codes("foreach (i in 0..(if (true) { break; } else { 3 })) {}"),
+        ["C0230"]
+    );
+    // A lambda's body isn't inside the loop it's written in.
+    assert_eq!(
+        codes("foreach (i in 0..3) {\n    let f = () => { break; };\n}"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes(
+            "foreach (i in 0..3) {\n    while (true) { break; }\n    if (i == 1) { continue; }\n}"
+        ),
+        none
+    );
+}
+
+#[test]
+fn panic_takes_one_message() {
+    assert_eq!(codes("panic(5);"), ["C0204"]);
+    assert_eq!(codes("panic();"), ["C0205"]);
+    assert_eq!(codes("panic(\"a\", \"b\");"), ["C0205"]);
+    assert_eq!(
+        codes("int F(int x) => if (x > 0) x else panic($\"bad {x}\");"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn top_level_code_returns_nothing() {
+    assert_eq!(codes("Console.Print(1);\nreturn 3;"), ["C0213"]);
+    assert_eq!(codes("Console.Print(1);\nreturn;"), Vec::<&str>::new());
+}
+
+#[test]
+fn float_literals_must_be_finite() {
+    assert_eq!(codes("let x = 1e400;"), ["C0227"]);
+    assert_eq!(codes("let f = 1e39f;"), ["C0227"]);
+    assert_eq!(codes("let f: float = 1e39;"), ["C0227"]);
+    assert_eq!(codes("let x = 1e300;\nlet f = 3e38f;"), Vec::<&str>::new());
+}
+
+#[test]
+fn endless_for_loops_never_finish() {
+    assert_eq!(
+        codes("int F(int n) {\n    for (var i = 0; ; i++) {\n        if (i > n) { return i; }\n    }\n}"),
+        Vec::<&str>::new()
+    );
+}

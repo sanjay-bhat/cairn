@@ -32,9 +32,12 @@ jobs:
         run: |
           curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      - run: wasm-opt --version && node --version
+      # Fail, rather than skip, the tests that need Node or wasm-opt.
       - run: cargo test --locked
         env:
           CAIRN_REQUIRE_NODE: "1"
+          CAIRN_REQUIRE_WASM_OPT: "1"
       - name: Run the examples that compile, with and without --release
         run: |
           for f in examples/01-hello.crn examples/11-numbers.crn; do

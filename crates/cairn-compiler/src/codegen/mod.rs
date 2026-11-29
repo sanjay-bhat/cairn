@@ -75,6 +75,16 @@ pub fn validate(bytes: &[u8]) -> Result<(), String> {
 /// Lowercase name of the exported entry point that runs the top-level statements or `Main`.
 pub const ENTRY: &str = "main";
 
+/// Whether a module built by `compile` has something to run: top-level statements or `Main`.
+pub fn has_entry(wasm: &[u8]) -> bool {
+    wasmparser::Parser::new(0).parse_all(wasm).any(|p| match p {
+        Ok(wasmparser::Payload::ExportSection(s)) => {
+            s.into_iter().any(|e| e.is_ok_and(|e| e.name == ENTRY))
+        }
+        _ => false,
+    })
+}
+
 // ---------------------------------------------------------------------------- index spaces
 
 /// A function before it has its final index.
@@ -243,15 +253,26 @@ impl<'a> Gen<'a> {
         } else if let Some(&i) = self.fn_names.get("Main") {
             let f = &self.fns[i];
             let ok_ret = matches!(f.ret, Ty::Void | Ty::Int);
-            if f.params.is_empty() && ok_ret && self.bodies.contains_key(&FuncKey::User(i)) {
-                self.entry = Some(FuncKey::User(i));
-            } else if f.params.is_empty() && !ok_ret {
-                let span = f.span;
-                self.diags.push(
-                    Diagnostic::error("C0302", "`Main` must return `void` or `int`", span)
-                        .with_label("the program's entry point")
-                        .with_note("an `int` result becomes the process's exit code"),
-                );
+            let problem = if !f.params.is_empty() {
+                Some("`Main` takes no parameters")
+            } else if !ok_ret {
+                Some("`Main` must return `void` or `int`")
+            } else {
+                None
+            };
+            match problem {
+                Some(message) => {
+                    let span = f.span;
+                    self.diags.push(
+                        Diagnostic::error("C0302", message, span)
+                            .with_label("the program's entry point")
+                            .with_note("write `void Main()`, or `int Main()` to set the exit code"),
+                    );
+                }
+                None if self.bodies.contains_key(&FuncKey::User(i)) => {
+                    self.entry = Some(FuncKey::User(i));
+                }
+                None => {}
             }
         }
         // Helpers can call imports and other helpers; generate until nothing new appears.
@@ -388,7 +409,15 @@ impl<'a> Gen<'a> {
 
     // ------------------------------------------------------------------------ the module
 
-    fn finish(self) -> Vec<u8> {
+    fn finish(mut self) -> Vec<u8> {
+        // String globals start as the "" constant, so an early read isn't null.
+        let has_string_global = self
+            .global_keys
+            .iter()
+            .any(|k| matches!(k, GlobalKey::User(i) if self.globals[*i].ty == Ty::Str));
+        if has_string_global {
+            self.global(GlobalKey::Str(String::new()));
+        }
         // Final function indices: imports first, then everything defined, in key order.
         let mut final_func = vec![0u32; self.func_keys.len()];
         let mut next = 0;
@@ -486,6 +515,10 @@ impl<'a> Gen<'a> {
             func_names.append(*index, &body.name);
         }
 
+        let empty_string = self
+            .global_ids
+            .get(&GlobalKey::Str(String::new()))
+            .map(|&v| final_global[v as usize]);
         let mut globals = GlobalSection::new();
         let mut global_names = NameMap::new();
         for (v, k) in self.global_keys.iter().enumerate() {
@@ -500,7 +533,8 @@ impl<'a> Gen<'a> {
                     ValType::I64 => ConstExpr::i64_const(0),
                     ValType::F32 => ConstExpr::f32_const(0.0.into()),
                     ValType::F64 => ConstExpr::f64_const(0.0.into()),
-                    _ => ConstExpr::ref_null(HeapType::EXTERN),
+                    // A string read before the top-level code sets it is "", not null.
+                    _ => ConstExpr::global_get(empty_string.expect("interned for strings")),
                 };
                 globals.global(
                     GlobalType {
@@ -630,6 +664,8 @@ enum Var {
     Global(usize),
     /// A binding whose value couldn't be compiled; that's reported, so uses are silent.
     Failed,
+    /// A local whose type is `void`.
+    Void,
 }
 
 /// Generates one function's body.
@@ -701,6 +737,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.next_global += 1;
         self.scopes[0].insert(name.to_string(), Var::Global(gi));
         gi
+    }
+
+    /// A local of type `void`: it has no Wasm local, and reading it produces nothing.
+    fn bind_void(&mut self, name: &str) {
+        self.scopes
+            .last_mut()
+            .expect("a scope")
+            .insert(name.to_string(), Var::Void);
     }
 
     fn bind(&mut self, name: &str, idx: u32, ty: Ty) {
@@ -818,13 +862,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 };
                 let Some(vt) = self.valtype(&t, pat.span)? else {
-                    // `let x = Console.Print(1);`: a `void` value; just run it.
+                    // `let x = G();` with a `void` G: run it; `x` is `()` and needs no storage.
+                    if let Some(e) = init {
+                        if self.expr_as(e, &Ty::Void)? == Ty::Never {
+                            return Ok(false);
+                        }
+                    }
                     if top {
                         self.top_global(&id.name);
-                    }
-                    if let Some(e) = init {
-                        let it = self.expr_as(e, &Ty::Void)?;
-                        return Ok(it != Ty::Never);
+                    } else {
+                        self.bind_void(&id.name);
                     }
                     return Ok(true);
                 };
@@ -895,6 +942,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         (PatternKind::Name(id), None) => {
                             if top {
                                 self.top_global(&id.name);
+                            } else {
+                                self.bind_void(&id.name);
                             }
                         }
                         (PatternKind::Wild, _) => {}
@@ -1160,6 +1209,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Local(_, t) => t.clone(),
             Var::Global(i) => self.m.globals[*i].ty.clone(),
             Var::Failed => Ty::Unknown,
+            Var::Void => Ty::Void,
         }
     }
 
@@ -1170,7 +1220,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let g = self.m.global(GlobalKey::User(*i));
                 self.emit(Instruction::GlobalGet(g));
             }
-            Var::Failed => {}
+            Var::Failed | Var::Void => {}
         }
     }
 
@@ -1181,7 +1231,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let g = self.m.global(GlobalKey::User(*i));
                 self.emit(Instruction::GlobalSet(g));
             }
-            Var::Failed => {}
+            Var::Failed | Var::Void => {}
         }
     }
 
@@ -1208,6 +1258,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.assign_tuple(targets, value);
         }
         let (var, t) = self.target(target)?;
+        if scalar_valtype(&t).ok().flatten().is_none() {
+            // A `void` variable has no storage; just run the value.
+            self.expr_as(value, &Ty::Void)?;
+            return Ok(());
+        }
+        if (op, &t) == (AssignOp::Add, &Ty::Str) {
+            self.get(&var);
+            let vt = self.expr(value)?;
+            if vt == Ty::Never {
+                return Ok(());
+            }
+            self.stringify(&vt, value.span)?;
+            self.import(Import::Concat);
+            self.set(&var);
+            return Ok(());
+        }
         let bin = match op {
             AssignOp::Set => None,
             AssignOp::Add => Some(BinOp::Add),
@@ -1437,6 +1503,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return Ok(Ty::Bool);
             }
             BinOp::Coalesce => return self.unsupported("`??`", 2, span),
+            // `"n=" + 5`: the checker allows a string on either side, as C# does, and the
+            // other side becomes a string.
+            BinOp::Add if *t == Ty::Str => {
+                for side in [lhs, rhs] {
+                    let st = self.expr(side)?;
+                    if st == Ty::Never {
+                        return Ok(Ty::Never);
+                    }
+                    self.stringify(&st, side.span)?;
+                }
+                self.import(Import::Concat);
+                return Ok(Ty::Str);
+            }
             _ => {}
         }
         // Both operands have the same type; a literal on either side took the other's.
@@ -1979,13 +2058,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn convert(&mut self, to: &str, arg: &Expr, span: Span) -> R<Ty> {
         use Instruction as I;
         let target = match to {
-            "bool" => Ty::Bool,
             "byte" => Ty::Byte,
             "int" => Ty::Int,
             "long" => Ty::Long,
             "float" => Ty::Float,
             "double" => Ty::Double,
-            "string" => Ty::Str,
             _ => return self.unsupported(&format!("`{to}(...)`"), 2, span),
         };
         let from = self.ty(arg);
@@ -1996,7 +2073,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return Ok(target);
         }
         match (&from, &target) {
-            (_, Ty::Str) => self.stringify(&from, arg.span)?,
             (Ty::Byte, Ty::Int) => {}
             (Ty::Byte, Ty::Long) => self.emit(I::I64ExtendI32U),
             (Ty::Byte, Ty::Float) => self.emit(I::F32ConvertI32U),

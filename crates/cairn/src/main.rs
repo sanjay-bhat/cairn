@@ -79,7 +79,7 @@ fn usage() -> String {
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
-    out.push_str("cairn run [--release] <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
     out
 }
 
@@ -238,10 +238,21 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             }
             f if file.is_none() => file = Some(f.to_string()),
             f => {
-                return Err(Outcome::fail(format!(
-                    "error: name one `.crn` file to build, not also `{f}`"
-                )))
+                let what = if allow_out {
+                    "`cairn build` builds one `.crn` file"
+                } else {
+                    "`cairn run` takes one `.crn` file (programs can't read arguments yet)"
+                };
+                return Err(Outcome::fail(format!("error: {what}, not `{f}` too")));
             }
+        }
+    }
+    if let Some(out) = &o.out {
+        let p = Path::new(out);
+        if p.extension().is_none_or(|e| e != "wasm") {
+            return Err(Outcome::fail(format!(
+                "error: `-o` names the `.wasm` file to write, so `{out}` should end in `.wasm` (the loader goes next to it as `.mjs`)"
+            )));
         }
     }
     match file {
@@ -335,13 +346,22 @@ fn wasm_opt(path: &Path, release: bool) -> Option<String> {
         "--enable-mutable-globals",
         "--enable-multivalue",
     ]);
+    let original = std::fs::read(path).ok()?;
+    let restore = |why: String| {
+        let _ = std::fs::write(path, &original);
+        Some(format!("warning: {why}, so the module isn't optimised\n"))
+    };
     match cmd.output() {
-        Ok(out) if out.status.success() => None,
-        Ok(out) => Some(format!(
-            "warning: wasm-opt failed, so the module isn't optimised:\n{}\n",
+        Ok(out) if out.status.success() => match std::fs::read(path) {
+            Ok(bytes) if codegen::validate(&bytes).is_ok() => None,
+            Ok(_) => restore("wasm-opt wrote an invalid module".into()),
+            Err(e) => restore(format!("couldn't read wasm-opt's output ({e})")),
+        },
+        Ok(out) => restore(format!(
+            "wasm-opt failed:\n{}\n",
             String::from_utf8_lossy(&out.stderr).trim()
         )),
-        Err(e) => Some(format!("warning: couldn't run wasm-opt: {e}\n")),
+        Err(e) => restore(format!("couldn't run wasm-opt ({e})")),
     }
 }
 
@@ -398,6 +418,12 @@ fn run_command(args: &[String]) -> Outcome {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
+    if !codegen::has_entry(&wasm) {
+        return Outcome::fail(format!(
+            "{notes}error: {} has nothing to run: add top-level statements or a `Main` function\n",
+            o.file
+        ));
+    }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     if let Some(problem) = node_problem(&node) {
         return Outcome::fail(notes + &problem);
@@ -424,14 +450,14 @@ fn run_command(args: &[String]) -> Outcome {
     );
     let _ = std::fs::remove_dir_all(&dir);
     match result {
-        Ok(status) => {
-            let code = status.code().unwrap_or(1);
-            Outcome {
+        Ok(status) => match status.code() {
+            Some(code) => Outcome {
                 success: code == 0,
                 code: Some(code.clamp(0, 255) as u8),
                 ..Outcome::default()
-            }
-        }
+            },
+            None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
+        },
         Err(e) => Outcome::fail(notes + &e),
     }
 }
@@ -566,13 +592,112 @@ mod tests {
     }
 
     #[test]
+    fn build_output_must_be_a_wasm_file() {
+        let path = temp_program("p.crn", "Console.Print(1);\n");
+        let p = path.to_string_lossy().to_string();
+        for bad in ["x.mjs", "p.crn", "out"] {
+            let out = run(&args(&["build", "-o", bad, &p]));
+            assert!(
+                out.stderr.contains("should end in `.wasm`"),
+                "{bad}: {}",
+                out.stderr
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "Console.Print(1);\n"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn run_needs_an_entry_point() {
+        let path = temp_program("lib.crn", "public int F() => 1;\n");
+        let out = run(&args(&["run", &path.to_string_lossy()]));
+        assert!(!out.success);
+        assert!(out.stderr.contains("has nothing to run"), "{}", out.stderr);
+        assert!(run(&args(&["run", "a.crn", "extra"]))
+            .stderr
+            .contains("programs can't read arguments yet"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// Optimised builds print exactly what unoptimised ones do. Skipped when wasm-opt or
+    /// Node is missing, unless CAIRN_REQUIRE_WASM_OPT=1 (set in CI).
+    #[test]
+    fn wasm_opt_builds_behave_the_same() {
+        let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
+        let have_opt = Command::new(&tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !have_opt || node_problem("node").is_some() {
+            assert!(
+                std::env::var("CAIRN_REQUIRE_WASM_OPT").map_or(true, |v| v != "1"),
+                "CAIRN_REQUIRE_WASM_OPT=1 but wasm-opt or Node is missing"
+            );
+            return;
+        }
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let src = std::fs::read_to_string(examples.join("11-numbers.crn")).unwrap()
+            + "\nlong Mul(long a, long b) => a * b;\nConsole.Print(Mul(4294967296L, 4294967296L));\n";
+        let path = temp_program("opt.crn", &src);
+        let p = path.to_string_lossy().to_string();
+        let mut results = Vec::new();
+        for (flags, name) in [
+            (&["--no-opt"][..], "plain.wasm"),
+            (&[][..], "dev.wasm"),
+            (&["--release"][..], "release.wasm"),
+        ] {
+            let wasm = path.with_file_name(name);
+            let mut a = vec!["build".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.extend(["-o".into(), wasm.to_string_lossy().into(), p.clone()]);
+            let out = run(&a);
+            assert!(
+                out.success && !out.stderr.contains("warning"),
+                "{}",
+                out.stderr
+            );
+            let size = std::fs::metadata(&wasm).unwrap().len();
+            let ran = Command::new("node")
+                .arg(wasm.with_extension("mjs"))
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&ran.stderr).into_owned();
+            // Release builds have no names, so only the first line of a panic is compared.
+            let first = stderr.lines().next().unwrap_or("").to_string();
+            results.push((
+                String::from_utf8_lossy(&ran.stdout).into_owned(),
+                first,
+                ran.status.code(),
+                size,
+            ));
+        }
+        assert!(results[0].0.contains("FizzBuzz"));
+        assert_eq!(results[0].1, "panic: integer overflow");
+        assert_eq!(results[0].2, Some(101));
+        for r in &results[1..] {
+            assert_eq!(
+                (&r.0, &r.1, r.2),
+                (&results[0].0, &results[0].1, results[0].2)
+            );
+        }
+        assert!(
+            results[2].3 < results[0].3,
+            "the release build should be smaller"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
     fn build_needs_one_file() {
         assert!(run(&args(&["build"]))
             .stderr
             .contains("name the `.crn` file"));
         assert!(run(&args(&["build", "a.crn", "b.crn"]))
             .stderr
-            .contains("not also `b.crn`"));
+            .contains("not `b.crn` too"));
         assert!(run(&args(&["run", "-o", "x.wasm", "a.crn"]))
             .stderr
             .contains("unknown option `-o`"));

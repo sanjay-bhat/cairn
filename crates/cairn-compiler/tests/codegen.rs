@@ -671,3 +671,134 @@ fn numeric_examples_run() {
         assert_eq!(r.code, 0);
     }
 }
+
+// ---------------------------------------------------------------- found by the M3 review
+
+#[test]
+fn void_variables_have_no_storage() {
+    prints(
+        "void G() {}
+         var z = G();
+         z = G();
+         Console.Print(z);
+         let x = 5;
+         void F() {
+             let x = G();
+             Console.Print(x);
+             let (q, w) = (G(), 1);
+             Console.Print($\"{q} {w}\");
+         }
+         let q = 7;
+         F();
+         { let x = G(); Console.Print(x); }
+         Console.Print(x + q);",
+        &lines(&["()", "()", "() 1", "()", "12"]),
+    );
+}
+
+#[test]
+fn string_plus_converts_the_other_side() {
+    prints(
+        r#"let x = 2.5;
+           var s = "n=" + 1;
+           s += 2;
+           s += true;
+           Console.Print(s + x + "!");
+           Console.Print(1 + "a" + 2L + 1.5f);"#,
+        &lines(&["n=12true2.5!", "1a21.5"]),
+    );
+}
+
+#[test]
+fn conversions_keep_their_argument_type() {
+    prints(
+        "let a = 1;
+         let c = true;
+         Console.Print(long(if (c) a else 2) * 3000000000L);
+         Console.Print(double(1 / 2));
+         let d = 2.5;
+         Console.Print(int((if (c) d else d) * 2.0));",
+        &lines(&["3000000000", "0.5", "5"]),
+    );
+    // Arithmetic on literals alone takes the target type, as in `let x: double = 1 / 2;`
+    // (spec chapter 2); anything else is converted after it's computed.
+    prints(
+        "Console.Print(long(2147483647 + 1));\nlet one = 1;\nConsole.Print(double(one / 2));",
+        "2147483648\n0\n",
+    );
+    panics(
+        "let big = 2147483647;\nConsole.Print(long(big + 1));",
+        "",
+        "integer overflow",
+    );
+}
+
+#[test]
+fn string_globals_start_empty() {
+    prints(
+        r#"void P() { Console.Print(s + "!"); Console.Print(s.Length); }
+           P();
+           let s = "x";
+           P();"#,
+        &lines(&["!", "0", "x!", "1"]),
+    );
+}
+
+#[test]
+fn programs_without_an_entry_point() {
+    let wasm = build("public int F() => 1;").unwrap();
+    assert!(!codegen::has_entry(&wasm));
+    assert!(codegen::has_entry(&build("Console.Print(1);").unwrap()));
+    assert!(codegen::has_entry(&build("void Main() {}").unwrap()));
+    let errors = build_errors("void Main(int x) {}");
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "C0302");
+    assert!(errors[0].1.contains("no parameters"));
+}
+
+#[test]
+fn long_panic_stacks_are_complete() {
+    let mut src = String::from("void F1() { panic(\"deep\"); }\n");
+    for i in 2..=15 {
+        src.push_str(&format!("void F{i}() {{ F{}(); }}\n", i - 1));
+    }
+    src.push_str("F15();\n");
+    if let Some(r) = run(&src) {
+        let mut expected = String::from("panic: deep\n");
+        for i in 1..=15 {
+            expected.push_str(&format!("    at F{i}\n"));
+        }
+        expected.push_str("    at main\n");
+        assert_eq!(r.stderr, expected);
+    }
+    if let Some(r) = run("int Deep(int n) => if (n == 0) 0 else 1 + Deep(n - 1);
+                          Console.Print(Deep(10000000));")
+    {
+        assert!(
+            r.stderr.ends_with("    ... (older frames not shown)\n"),
+            "{}",
+            r.stderr
+        );
+    }
+}
+
+#[test]
+fn loader_handles_unusual_file_names() {
+    let Some(node) = node() else { return };
+    let wasm = build("Console.Print(\"ok\");").unwrap();
+    let dir = std::env::temp_dir().join(format!("cairn-codegen-names-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["a#b", "50%", "what?", "with space", "naïve"] {
+        std::fs::write(dir.join(format!("{name}.wasm")), &wasm).unwrap();
+        let loader = dir.join(format!("{name}.mjs"));
+        std::fs::write(&loader, codegen::loader_js(&format!("{name}.wasm"))).unwrap();
+        let out = Command::new(&node).arg(&loader).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "ok\n",
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

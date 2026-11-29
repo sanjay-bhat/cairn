@@ -36,7 +36,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0210 | Assigning to a `let` binding | Declare it with `var` |
 | C0211 | Declared twice | |
 | C0212 | Assignment or `++`/`--` used as a value | |
-| C0213 | `return` with a missing or unwanted value, or a function or block lambda that can reach its end without returning | |
+| C0213 | `return` with a missing or unwanted value (top-level code returns nothing), or a function or block lambda that can reach its end without returning | |
 | C0214 | `?` on something that isn't an Option or Result, or in a function that can't return it | |
 | C0216 | `await` on something that isn't async | |
 | C0217 | Async call used without `await` | Add `await` |
@@ -48,9 +48,10 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0224 | `with` on something that isn't a record | |
 | C0225 | Static method called on a value, or instance method on the type | |
 | C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value | |
-| C0227 | A number literal that doesn't fit its type | Add `L` to make it a `long` |
+| C0227 | A number literal that doesn't fit its type, including a floating-point literal too large for it | Add `L` to make it a `long` |
 | C0228 | **Warning:** a `match` arm that can never match | |
 | C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; or a generic argument that doesn't implement its `where` bound | |
+| C0230 | `break` or `continue` outside a loop's body, including in a loop's condition, step or range, or in a lambda | |
 
 ## Code generation (C03xx)
 
@@ -59,5 +60,5 @@ Reported by `cairn build` and `cairn run`, after checking succeeds.
 | Code | Meaning | Fix offered |
 |---|---|---|
 | C0301 | Code that a later phase compiles, such as records, lists or `async` functions. The message names the phase | |
-| C0302 | A `Main` function that returns something other than `void` or `int` | |
-| C0399 | Internal compiler error: the compiler produced invalid WebAssembly. Please report it | |
+| C0302 | A `Main` function with parameters, or that returns something other than `void` or `int` | |
+| C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled. Please report it | |

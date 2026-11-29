@@ -125,6 +125,8 @@ struct FnCtx {
     infer_returns: bool,
     /// The `where` bounds of the generic parameters in scope.
     bounds: Vec<(String, Vec<Ty>)>,
+    /// How many loop bodies the code being checked is in, for `break` and `continue`.
+    loops: usize,
 }
 
 struct Checker<'a> {
@@ -1093,7 +1095,7 @@ impl Checker<'_> {
                 for (n, l) in bindings {
                     self.bind(&n, l);
                 }
-                self.stmt_expr(body);
+                self.loop_body(body);
                 self.pop();
                 // `while (true)` with no `break` never finishes, like Rust's `loop`.
                 if matches!(cond.kind, ExprKind::Lit(Lit::Bool(true))) && !breaks_out(body) {
@@ -1119,9 +1121,14 @@ impl Checker<'_> {
                 if let Some(s) = step {
                     self.stmt_expr(s);
                 }
-                self.stmt_expr(body);
+                self.loop_body(body);
                 self.pop();
-                Ty::Void
+                // `for (;;)` with no `break` never finishes.
+                if cond.is_none() && !breaks_out(body) {
+                    Ty::Never
+                } else {
+                    Ty::Void
+                }
             }
             ExprKind::Foreach {
                 pat,
@@ -1144,7 +1151,7 @@ impl Checker<'_> {
                 }
                 self.push();
                 self.binding_pattern(pat, &elem, false);
-                self.stmt_expr(body);
+                self.loop_body(body);
                 self.pop();
                 Ty::Void
             }
@@ -1169,6 +1176,18 @@ impl Checker<'_> {
                         let t = self.value(v, None);
                         if self.ctx.infer_returns {
                             self.returns.push((t, v.span, literal_rank(v)));
+                        } else {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0213",
+                                    "top-level code can't return a value",
+                                    v.span,
+                                )
+                                .with_label("nothing receives this")
+                                .with_note(
+                                    "to set the exit code, return an `int` from `int Main()`",
+                                ),
+                            );
                         }
                     }
                     (None, Some(r)) if r != Ty::Void && !r.is_vague() => {
@@ -1188,7 +1207,27 @@ impl Checker<'_> {
                 }
                 Ty::Never
             }
-            ExprKind::Break | ExprKind::Continue => Ty::Never,
+            ExprKind::Break | ExprKind::Continue => {
+                if self.ctx.loops == 0 {
+                    let word = if matches!(e.kind, ExprKind::Break) {
+                        "break"
+                    } else {
+                        "continue"
+                    };
+                    self.err(
+                        Diagnostic::error(
+                            "C0230",
+                            format!("`{word}` outside a loop's body"),
+                            e.span,
+                        )
+                        .with_label("no loop body to leave here")
+                        .with_note(
+                            "a loop's condition, step and range are outside its body, as in Rust",
+                        ),
+                    );
+                }
+                Ty::Never
+            }
             ExprKind::Lambda { params, body } => self.lambda(params, body, expected),
             ExprKind::List(items) => {
                 let elem_expected = match expected {
@@ -1387,13 +1426,24 @@ impl Checker<'_> {
                 self.check_int_range(text, &ty, span, negated);
                 ty
             }
-            Lit::Float {
-                suffix: Some('f'), ..
-            } => Ty::Float,
-            Lit::Float { .. } => match expected {
-                Some(Ty::Float) => Ty::Float,
-                _ => Ty::Double,
-            },
+            Lit::Float { text, suffix } => {
+                let ty = match (suffix, expected) {
+                    (Some('f'), _) | (_, Some(Ty::Float)) => Ty::Float,
+                    _ => Ty::Double,
+                };
+                let infinite = match ty {
+                    Ty::Float => text.parse::<f32>().is_ok_and(f32::is_infinite),
+                    _ => text.parse::<f64>().is_ok_and(f64::is_infinite),
+                };
+                if infinite {
+                    self.err(Diagnostic::error(
+                        "C0227",
+                        format!("`{text}` is too large for `{ty}`"),
+                        span,
+                    ));
+                }
+                ty
+            }
             Lit::Bool(_) => Ty::Bool,
             Lit::Unit => Ty::Void,
             Lit::Str(segments) => {
@@ -2034,6 +2084,7 @@ impl Checker<'_> {
             ptys.push(t);
         }
         let saved_ret = std::mem::replace(&mut self.ctx.ret, exp_ret.clone());
+        let saved_loops = std::mem::replace(&mut self.ctx.loops, 0);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
         let saved_returns = std::mem::take(&mut self.returns);
         let saved_value = std::mem::replace(&mut self.value_ctx, false);
@@ -2043,6 +2094,7 @@ impl Checker<'_> {
         let returned = std::mem::replace(&mut self.returns, saved_returns);
         self.value_ctx = saved_value;
         self.ctx.ret = saved_ret;
+        self.ctx.loops = saved_loops;
         self.ctx.infer_returns = saved_infer;
         self.pop();
         let block = match &body.kind {
@@ -2143,7 +2195,7 @@ impl Checker<'_> {
                         return self.construct(&id.name, None, args, expected, span, id.span);
                     }
                     if id.name == "panic" {
-                        self.args_unknown(args);
+                        self.panic_args(args, span);
                         return Ty::Never;
                     }
                     if let Some(t) = self.conversion(&id.name, args) {
@@ -2228,6 +2280,37 @@ impl Checker<'_> {
         }
     }
 
+    /// `panic` takes one message.
+    fn panic_args(&mut self, args: &[Arg], span: Span) {
+        match args {
+            [arg] if arg.name.is_none() => {
+                let t = self.value(&arg.value, Some(&Ty::Str));
+                self.expect_ty(arg.value.span, &t, &Ty::Str);
+            }
+            _ => {
+                self.args_unknown(args);
+                self.err(
+                    Diagnostic::error(
+                        "C0205",
+                        format!(
+                            "`panic` takes one message, but this passes {}",
+                            count(args.len(), "argument")
+                        ),
+                        span,
+                    )
+                    .with_label("expected `panic(\"message\")`"),
+                );
+            }
+        }
+    }
+
+    /// A loop body: the only place `break` and `continue` can appear.
+    fn loop_body(&mut self, body: &Expr) {
+        self.ctx.loops += 1;
+        self.stmt_expr(body);
+        self.ctx.loops -= 1;
+    }
+
     /// `int(x)`, `double(x)` and the other numeric conversions (spec chapter 2).
     fn conversion(&mut self, name: &str, args: &[Arg]) -> Option<Ty> {
         let target = match name {
@@ -2245,7 +2328,9 @@ impl Checker<'_> {
             return None;
         }
         // A literal takes the target type: `long(3000000000)` is fine, `byte(300)` isn't.
-        let t = self.value(&arg.value, Some(&target));
+        // Anything else keeps its own type; that's what's converted.
+        let hint = (literal_rank(&arg.value) > 0).then_some(&target);
+        let t = self.value(&arg.value, hint);
         if !t.is_numeric() && !t.is_vague() && t != Ty::Never {
             self.err(
                 Diagnostic::error(

@@ -29,8 +29,10 @@ Found by the independent reviews and left for later on purpose:
 
 ## Known gaps after M3
 
-- **Globals read too early.** A function that reads a top-level `let` before the top-level code reaches it sees zero. The checker should reject the call.
-- **Number formatting** follows JavaScript (`1e+21`), not C# (`1E+21`). Phase 2's standard library decides.
+- **Globals read too early.** A function that reads a top-level `let` before the top-level code reaches it sees zero, `false` or `""`; with a name declared twice at the top level, functions always see the last one. The checker should reject both.
+- **Number formatting** follows JavaScript (`1e+21`, `0` for negative zero), not C# (`1E+21`, `-0`). Phase 2's standard library decides.
+- **`"n = " + 5`** is allowed by the checker and compiled, though chapter 2 says numbers never convert implicitly. It's an open question in `spec/README.md`.
+- **`Main` next to top-level statements** is ignored without a warning (C# warns).
 - **Stack traces** name functions but not lines; source maps come with the editor work in Phase 3.
 
 ## Layout

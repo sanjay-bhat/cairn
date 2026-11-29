@@ -7,7 +7,7 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 - `spec/`: the language specification. **The source of truth.**
 - `docs/decisions/`: one record per design decision. Never rewrite an accepted record; supersede it with a new one.
 - `examples/`: ten sample programs. They must agree with the spec; CI checks each is listed in `spec/README.md`.
-- `docs/roadmap.html`: the roadmap page (phases 0–12). It is also published as a claude.ai artifact and on GitHub Pages.
+- `docs/roadmap.html`: the roadmap page (phases 0–13). It is also published as a claude.ai artifact and on GitHub Pages.
 - `crates/cairn/`: the `cairn` CLI. Phase 0 has only the command surface.
 - `brand/`: the locked v1 logo. Don't redesign it unless asked.
 

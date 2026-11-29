@@ -48,14 +48,14 @@ test "a broken lid is a problem" {
 | **Declared permissions** | `uses Net`, `uses Llm`, `uses Fs`. The compiler checks them, the host grants them, and the WebAssembly sandbox enforces them. Agent-written code and dependencies can't reach what you didn't allow. |
 | **Easy for AI to write** | One way to do things, a formatter with no options, compiler errors as JSON with fixes, and docs generated for LLMs. |
 | **Tests and evals built in** | `test` and `eval` blocks, with record-and-replay for model calls. |
-| **Runs wherever WebAssembly runs** | Browsers, Node, Deno, Bun and edge workers. Uses the host's garbage collector, so there is no runtime to download. |
+| **Runs wherever WebAssembly runs** | Browsers, Node, Deno, Bun and edge workers; phones through a web view, and natively from Phase 13. Uses the host's garbage collector, so there is no runtime to download. |
 
 ## Read more
 
 - **[Language specification](spec/README.md)**: seven chapters, from syntax to the runtime
 - **[Design decisions](docs/decisions/README.md)**: why Cairn works the way it does, one record per decision
 - **[Sample programs](examples/)**: ten complete programs, three of them AI programs
-- **[Roadmap](https://sanjay-bhat.github.io/cairn/)**: thirteen phases, with diagrams ([source](docs/roadmap.html))
+- **[Roadmap](https://sanjay-bhat.github.io/cairn/)**: fourteen phases, with diagrams ([source](docs/roadmap.html))
 - **[Brand](brand/BRAND.md)**: the logo, colours and rules
 
 ## Roadmap
@@ -63,15 +63,15 @@ test "a broken lid is a problem" {
 | Phase | | Done when |
 |---|---|---|
 | **0** | **Spec and decisions** ← now | Spec v0 with 10 sample programs, 3 of them AI |
-| 1 | Language core, incremental compiler | Two-sum runs; a missing `match` case gives a JSON error with a fix |
+| 1 | Language core, incremental compiler, `wasm-opt` | Two-sum runs; a missing `match` case gives a JSON error with a fix |
 | 2 | Heap data on Wasm GC | BFS on a grid runs; bytes reach JS without a copy |
-| 3 | Tooling and playground | VS Code shows errors and types; the playground is live |
+| 3 | Tooling, playground, benchmarks | VS Code shows errors and types; the playground is live; benchmarks run in CI |
 | 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
 | 5 | Permissions | Code without `uses Net` can't fetch |
 | 6 | AI standard library | A tool-using agent with typed output in 50 lines |
 | 7 | Evals and replay | CI runs evals offline from recordings |
 | 8 | Packages, docs, **v0.1** | A Cairn library installs from npm into a TypeScript project |
-| 9–12 | After v0.1 | Notebook, UI with signals, WebGPU and Rust interop, typed data tables |
+| 9–13 | After v0.1 | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
 
 ## The command-line tool
 

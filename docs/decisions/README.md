@@ -13,5 +13,7 @@ Each record states one design decision, the options that were considered and why
 | [0007](0007-size-budget.md) | Size budget, enforced in CI | Accepted |
 | [0008](0008-packages.md) | Packages come from git as source; no registry for v0.1 | Accepted |
 | [0009](0009-file-extension.md) | Source files use the `.crn` extension | Accepted |
+| [0010](0010-platform-targets.md) | Platform targets; native apps through an embedded runtime | Accepted |
+| [0011](0011-target-and-optimisation.md) | WebAssembly as the target, optimised with wasm-opt and tracked by benchmarks | Accepted |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

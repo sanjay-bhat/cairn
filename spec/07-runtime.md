@@ -6,6 +6,8 @@ Status: v0 draft.
 
 - `cairn build` compiles a whole program, including dependencies, into one Wasm module plus a small JS loader (decision 0004).
 - Generic code is instantiated per type and deduplicated. Unused code is removed.
+- Binaryen's `wasm-opt` then optimises the module with its Wasm GC passes: the highest level for release builds, a fast one for development (decision 0011).
+- From Phase 3, CI tracks benchmarks against TypeScript, Kotlin/Wasm and Rust, next to the size budget.
 - The module carries a custom section with the program's capabilities (chapter 3) and a source map for debugging.
 
 ## Mapping to WebAssembly
@@ -29,6 +31,10 @@ Status: v0 draft.
 | Node, Deno, Bun | Yes | V8 or JavaScriptCore with Wasm GC |
 | Edge workers (for example Cloudflare Workers) | Yes | V8-based |
 | Wasmtime and other standalone runtimes | To be checked | Depends on Wasm GC maturity there (roadmap Phase 4) |
+| iOS and Android, web view | Yes | A web app, or an app that wraps a web view (Capacitor) |
+| iOS and Android, native apps | Phase 13 | A Cairn module inside a SwiftUI or Compose app, run by an embedded Wasm runtime (decision 0010) |
+| Smart TVs | Device-dependent | Tizen, webOS and Android TV web apps, where the browser engine supports Wasm GC |
+| Apple TV, smart watches | Not planned | No Wasm GC engine available to apps |
 
 A host provides the imports for the capabilities it grants, chooses model providers for `Llm` and a directory for `Fs`, and refuses to load a program that declares capabilities it won't grant.
 

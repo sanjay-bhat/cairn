@@ -147,8 +147,9 @@ svg .region-label { font-family: var(--font-mono); font-size: 11px; letter-spaci
 /* Phase cards */
 .phases { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 880px) { .phases { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 700px) { .phases.post { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 700px) { .phases.post { grid-template-columns: repeat(2, minmax(0, 1fr)); } .phases.post .phase:last-child { grid-column: 1 / -1; } }
 svg .box.post { stroke: var(--later); }
+svg .ttl-sm { font-size: 12px; }
 .phase { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: grid; gap: 10px; align-content: start; min-width: 0; }
 .phase-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .num { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -223,7 +224,7 @@ svg .box.post { stroke: var(--later); }
     <p class="eyebrow">What changed since draft 1</p>
     <ul>
       <li>The focus moved from a browser notebook to a general language for AI development. The notebook is now Phase 9, after the v0.1 release, and the C# and Python kernels are dropped.</li>
-      <li>Thirteen phases: 0–8 lead to v0.1, and 9–12 (notebook, UI, WebGPU and Rust interop, data tables) follow it.</li>
+      <li>Fourteen phases: 0–8 lead to v0.1, and 9–13 (notebook, UI, WebGPU and Rust interop, data tables, native mobile apps) follow it.</li>
       <li>New phases for running on servers and edge platforms, declared permissions, an AI standard library, and evals.</li>
       <li>The independent review's points are folded in: the spec for generics across modules comes first, the incremental compiler and error messages start in Phase 1, there's a size budget enforced in CI, and MoonBit is named as the closest competitor.</li>
     </ul>
@@ -306,13 +307,35 @@ svg .box.post { stroke: var(--later); }
 
 <section>
   <div class="section-head">
+    <p class="eyebrow">Platforms</p>
+    <h2>Where Cairn apps run</h2>
+    <p>Cairn compiles to WebAssembly, so it runs wherever a browser engine or JavaScript runtime supports Wasm GC (decision 0010).</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Platform</th><th>When</th><th>How</th></tr></thead>
+      <tbody>
+        <tr><td>Browser</td><td class="mono">v0.1</td><td>The main target: Chrome and Edge 119+, Firefox 120+, Safari 18.2+</td></tr>
+        <tr><td>Linux, macOS, Windows</td><td class="mono">v0.1</td><td>Node, Deno or Bun, including single executables; desktop windows through a Tauri or Electron shell</td></tr>
+        <tr><td>iOS, Android (web view)</td><td class="mono">v0.1</td><td>A web app, or an app store app that wraps a web view (Capacitor)</td></tr>
+        <tr><td>iOS, Android (native)</td><td class="mono">Phase 13</td><td>Cairn logic inside SwiftUI and Jetpack Compose apps, run by an embedded Wasm runtime</td></tr>
+        <tr><td>Smart TVs</td><td class="mono">v0.1</td><td>Web apps on Samsung (Tizen), LG (webOS) and Android TV, where the TV's browser engine is new enough</td></tr>
+        <tr><td>Apple TV</td><td class="mono">Not planned</td><td>tvOS has no web view</td></tr>
+        <tr><td>Smart watches</td><td class="mono">Not planned</td><td>No watch platform gives apps a Wasm GC engine</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="section-head">
     <p class="eyebrow">Figure 1</p>
     <h2>What each phase needs</h2>
-    <p>Read top to bottom. Arrows point from a phase to the phases that depend on it, labeled with what gets handed over. Phases 9–12 sit below the v0.1 release.</p>
+    <p>Read top to bottom. Arrows point from a phase to the phases that depend on it, labeled with what gets handed over. Phases 9–13 sit below the v0.1 release.</p>
   </div>
   <figure>
     <div class="scroll">
-      <svg class="flow" viewBox="20 56 740 944" role="img" aria-label="Dependency flow. Phase 0 spec feeds Phase 1 language core, then Phase 2 heap data, then Phase 3 tooling on the compiler track. Phase 2 also feeds Phase 4 runs everywhere, then Phase 5 permissions on the runtime track. Phase 5 feeds Phase 6 AI standard library, then Phase 7 evals and replay on the AI track. Phase 3's tests feed Phase 7, and Phases 3 and 7 feed Phase 8 packages and v0.1 release. After v0.1: Phase 9 notebook front end needs Phase 3, Phase 10 UI with signals needs Phase 4, Phase 11 WebGPU and Rust interop needs Phases 2 and 4, Phase 12 typed data tables needs Phase 6.">
+      <svg class="flow" viewBox="20 56 740 944" role="img" aria-label="Dependency flow. Phase 0 spec feeds Phase 1 language core, then Phase 2 heap data, then Phase 3 tooling on the compiler track. Phase 2 also feeds Phase 4 runs everywhere, then Phase 5 permissions on the runtime track. Phase 5 feeds Phase 6 AI standard library, then Phase 7 evals and replay on the AI track. Phase 3's tests feed Phase 7, and Phases 3 and 7 feed Phase 8 packages and v0.1 release. After v0.1: Phase 9 notebook front end needs Phase 3, Phase 10 UI with signals needs Phase 4, Phase 11 WebGPU and Rust interop needs Phases 2 and 4, Phase 12 typed data tables needs Phase 6, Phase 13 native mobile apps needs Phase 4.">
         <defs>
           <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path class="ah" d="M0,0 L10,5 L0,10 z"/>
@@ -405,28 +428,33 @@ svg .box.post { stroke: var(--later); }
         <text class="ext" x="630" y="736" text-anchor="middle">✓ evals run offline</text>
 
         <!-- after v0.1 -->
-        <rect class="box post" x="60" y="922" width="150" height="64" rx="8"/>
-        <text class="tag" x="135" y="940" text-anchor="middle">PHASE 9</text>
-        <text class="ttl" x="135" y="960" text-anchor="middle">Notebook front end</text>
-        <text class="ext" x="135" y="978" text-anchor="middle">needs P3</text>
+        <rect class="box post" x="60" y="922" width="124" height="64" rx="8"/>
+        <text class="tag" x="122" y="940" text-anchor="middle">PHASE 9</text>
+        <text class="ttl ttl-sm" x="122" y="960" text-anchor="middle">Notebooks</text>
+        <text class="ext" x="122" y="978" text-anchor="middle">needs P3</text>
 
-        <rect class="box post" x="230" y="922" width="150" height="64" rx="8"/>
-        <text class="tag" x="305" y="940" text-anchor="middle">PHASE 10</text>
-        <text class="ttl" x="305" y="960" text-anchor="middle">UI with signals</text>
-        <text class="ext" x="305" y="978" text-anchor="middle">needs P4</text>
+        <rect class="box post" x="194" y="922" width="124" height="64" rx="8"/>
+        <text class="tag" x="256" y="940" text-anchor="middle">PHASE 10</text>
+        <text class="ttl ttl-sm" x="256" y="960" text-anchor="middle">UI with signals</text>
+        <text class="ext" x="256" y="978" text-anchor="middle">needs P4</text>
 
-        <rect class="box post" x="400" y="922" width="150" height="64" rx="8"/>
-        <text class="tag" x="475" y="940" text-anchor="middle">PHASE 11</text>
-        <text class="ttl" x="475" y="960" text-anchor="middle">GPU + Rust interop</text>
-        <text class="ext" x="475" y="978" text-anchor="middle">needs P2, P4</text>
+        <rect class="box post" x="328" y="922" width="124" height="64" rx="8"/>
+        <text class="tag" x="390" y="940" text-anchor="middle">PHASE 11</text>
+        <text class="ttl ttl-sm" x="390" y="960" text-anchor="middle">WebGPU + Rust</text>
+        <text class="ext" x="390" y="978" text-anchor="middle">needs P2, P4</text>
 
-        <rect class="box post" x="570" y="922" width="150" height="64" rx="8"/>
-        <text class="tag" x="645" y="940" text-anchor="middle">PHASE 12</text>
-        <text class="ttl" x="645" y="960" text-anchor="middle">Typed data tables</text>
-        <text class="ext" x="645" y="978" text-anchor="middle">needs P6</text>
+        <rect class="box post" x="462" y="922" width="124" height="64" rx="8"/>
+        <text class="tag" x="524" y="940" text-anchor="middle">PHASE 12</text>
+        <text class="ttl ttl-sm" x="524" y="960" text-anchor="middle">Typed data tables</text>
+        <text class="ext" x="524" y="978" text-anchor="middle">needs P6</text>
+
+        <rect class="box post" x="596" y="922" width="124" height="64" rx="8"/>
+        <text class="tag" x="658" y="940" text-anchor="middle">PHASE 13</text>
+        <text class="ttl ttl-sm" x="658" y="960" text-anchor="middle">Native mobile apps</text>
+        <text class="ext" x="658" y="978" text-anchor="middle">needs P4</text>
       </svg>
     </div>
-    <figcaption>The critical path to v0.1 runs 0 → 1 → 2 → 4 → 5 → 6 → 7 → 8. Phase 3 can run alongside 4 to 6, and its tests feed the evals in Phase 7. After the release, phases 9–12 can go in any order: each one only needs the earlier phase named in its box.</figcaption>
+    <figcaption>The critical path to v0.1 runs 0 → 1 → 2 → 4 → 5 → 6 → 7 → 8. Phase 3 can run alongside 4 to 6, and its tests feed the evals in Phase 7. After the release, phases 9–13 can go in any order: each one only needs the earlier phase named in its box.</figcaption>
   </figure>
 </section>
 
@@ -464,6 +492,7 @@ svg .box.post { stroke: var(--later); }
         <li>Type checker for numbers, functions, records, enums, <code>match</code></li>
         <li><span class="new">NEW</span> Errors that list missing enum cases and suggest fixes, also as JSON</li>
         <li>Codegen to Wasm; tests run in Node</li>
+        <li><span class="new">NEW</span> Binaryen's <code>wasm-opt</code> on every build, with its Wasm GC passes (decision 0011)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 0</dd></div>
@@ -495,10 +524,11 @@ svg .box.post { stroke: var(--later); }
         <li><span class="new">NEW</span> Language server: errors, hover types, completion, go to definition (VS Code and the browser)</li>
         <li>Compiler compiled to Wasm; a playground page</li>
         <li><span class="new">NEW</span> Size budget checked in CI</li>
+        <li><span class="new">NEW</span> Benchmarks in CI against TypeScript, Kotlin/Wasm and Rust: BFS, JSON parsing, string-heavy AI work, start-up. A 10% slowdown fails CI (decision 0011)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 2</dd></div>
-        <div><dt>Done when</dt><dd>VS Code shows errors and hover types, and the playground is live</dd></div>
+        <div><dt>Done when</dt><dd>VS Code shows errors and hover types, the playground is live, and benchmarks run in CI</dd></div>
       </dl>
     </article>
 
@@ -584,7 +614,7 @@ svg .box.post { stroke: var(--later); }
 <section>
   <div class="section-head">
     <p class="eyebrow">After v0.1</p>
-    <h2>Phases 9–12</h2>
+    <h2>Phases 9–13</h2>
     <p>These come after the v0.1 release. None of them blocks it, and each one only needs the earlier phase it names, so they can run in any order or in parallel.</p>
   </div>
   <div class="phases post">
@@ -645,6 +675,22 @@ svg .box.post { stroke: var(--later); }
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 6</dd></div>
         <div><dt>Done when</dt><dd>An eval dataset loads from CSV, and a bad column is a type error</dd></div>
+      </dl>
+    </article>
+
+    <article class="phase">
+      <div class="phase-top"><span class="num">Phase 13</span><span class="track later">After v0.1</span></div>
+      <h3>Native iOS and Android apps</h3>
+      <ul>
+        <li>Cairn modules packaged as a Swift package and an Android library, each with a small embedded Wasm runtime</li>
+        <li>Generated Swift and Kotlin bindings: records become structs and data classes, enums become enums and sealed classes, <code>async</code> becomes Swift <code>async</code> and coroutines</li>
+        <li>Capabilities provided by the app: <code>Net</code> through the platform's HTTP stack, <code>Fs</code> inside the app's sandbox, <code>Llm</code> through the app's provider settings</li>
+        <li>The UI stays native: SwiftUI and Jetpack Compose</li>
+        <li>First, check which embeddable runtime fully supports Wasm GC, and how to run it on iOS, which doesn't allow apps to generate machine code at run time (decision 0010)</li>
+      </ul>
+      <dl class="meta">
+        <div><dt>Needs</dt><dd>Phase 4</dd></div>
+        <div><dt>Done when</dt><dd>A SwiftUI app and a Compose app call the same Cairn function</dd></div>
       </dl>
     </article>
 
@@ -764,7 +810,9 @@ svg .box.post { stroke: var(--later); }
         <tr><td>TypeScript types don't map cleanly</td><td class="mono">4</td><td>Unions, overloads and structural types will defeat a naive <code>.d.ts</code> importer. Hand-written bindings come first, and the importer handles a subset.</td></tr>
         <tr><td>Compromised dependencies</td><td class="mono">8</td><td>The lockfile records every dependency's permissions, and new permissions need your approval. Packages come from git, so there's no registry of our own to secure.</td></tr>
         <tr><td>Model providers keep changing</td><td class="mono">6</td><td>Keep provider adapters thin and behind one interface; test them against recorded replies.</td></tr>
-        <tr><td>Scope creep</td><td class="mono">all</td><td>The language server, package manager and AI library can each take months. Ship v0.1 with the five pillars, and keep phases 9–12 after the release.</td></tr>
+        <tr><td>Slower than native</td><td class="mono">1, 3</td><td>WebAssembly is somewhat slower than native code, most on heavy allocation. <code>wasm-opt</code> runs on every build, and benchmarks against TypeScript, Kotlin/Wasm and Rust catch regressions (decision 0011).</td></tr>
+        <tr><td>Wasm GC outside browsers</td><td class="mono">4, 13</td><td>Standalone and embeddable runtimes are still adding Wasm GC, and iOS forbids generating machine code at run time. Check before Phase 13 starts; the fallback is a hidden web view.</td></tr>
+        <tr><td>Scope creep</td><td class="mono">all</td><td>The language server, package manager and AI library can each take months. Ship v0.1 with the five pillars, and keep phases 9–13 after the release.</td></tr>
       </tbody>
     </table>
   </div>

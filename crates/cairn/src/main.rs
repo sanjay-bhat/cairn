@@ -18,7 +18,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
     ("run", "Build and run a program", 1),
     ("fmt", "Format source files (one style, no options)", 3),
     ("test", "Run test blocks", 3),
-    ("eval", "Run eval blocks against recorded or live model calls", 7),
+    (
+        "eval",
+        "Run eval blocks against recorded or live model calls",
+        7,
+    ),
     ("add", "Add a dependency from git", 8),
     ("publish", "Publish a package (git tag, or --npm)", 8),
 ];
@@ -28,7 +32,9 @@ fn usage() -> String {
     for (name, help, phase) in COMMANDS {
         out.push_str(&format!("  {name:<8} {help} (Phase {phase})\n"));
     }
-    out.push_str("\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n");
+    out.push_str(
+        "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
+    );
     out
 }
 
@@ -77,7 +83,10 @@ mod tests {
 
     #[test]
     fn version_prints_crate_version() {
-        assert_eq!(run(&args(&["--version"])).unwrap(), format!("cairn {VERSION}"));
+        assert_eq!(
+            run(&args(&["--version"])).unwrap(),
+            format!("cairn {VERSION}")
+        );
     }
 
     #[test]
@@ -88,6 +97,8 @@ mod tests {
 
     #[test]
     fn unknown_command_is_an_error() {
-        assert!(run(&args(&["frobnicate"])).unwrap_err().contains("Unknown command"));
+        assert!(run(&args(&["frobnicate"]))
+            .unwrap_err()
+            .contains("Unknown command"));
     }
 }

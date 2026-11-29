@@ -137,6 +137,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     };
     let mut json_items = Vec::new();
     let mut errors = 0;
+    let mut warnings = 0;
     for path in &files {
         let text = match read(path) {
             Ok(t) => t,
@@ -147,6 +148,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
         diags.sort_by_key(|d| d.span.start);
         let source = SourceFile::new(path.clone(), text);
         errors += diags.iter().filter(|d| d.is_error()).count();
+        warnings += diags.iter().filter(|d| !d.is_error()).count();
         for d in &diags {
             if json {
                 json_items.push(d.to_json(&source));
@@ -163,16 +165,37 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     out.success = errors == 0;
     if json {
         out.stdout = format!(
-            "{{\"files\":{},\"errors\":{errors},\"diagnostics\":[{}]}}\n",
+            "{{\"files\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
             files.len(),
             json_items.join(",")
         );
     } else {
         let files_word = if files.len() == 1 { "file" } else { "files" };
-        let summary = match errors {
-            0 => format!("Checked {} {files_word}: no errors.\n", files.len()),
-            1 => format!("Checked {} {files_word}: 1 error.\n", files.len()),
-            n => format!("Checked {} {files_word}: {n} errors.\n", files.len()),
+        let plural = |n: usize, word: &str| {
+            if n == 1 {
+                format!("1 {word}")
+            } else {
+                format!("{n} {word}s")
+            }
+        };
+        let summary = match (errors, warnings) {
+            (0, 0) => format!("Checked {} {files_word}: no errors.\n", files.len()),
+            (e, 0) => format!(
+                "Checked {} {files_word}: {}.\n",
+                files.len(),
+                plural(e, "error")
+            ),
+            (0, w) => format!(
+                "Checked {} {files_word}: no errors, {}.\n",
+                files.len(),
+                plural(w, "warning")
+            ),
+            (e, w) => format!(
+                "Checked {} {files_word}: {}, {}.\n",
+                files.len(),
+                plural(e, "error"),
+                plural(w, "warning")
+            ),
         };
         out.stderr.push_str(&summary);
     }

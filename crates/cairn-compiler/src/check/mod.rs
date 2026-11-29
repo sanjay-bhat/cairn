@@ -17,34 +17,64 @@ use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 
 /// Checks a parsed file and returns its diagnostics.
 pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
-    let mut diags = Vec::new();
-    let syms = symbols::collect(file, &mut diags);
-    let mut type_names = HashMap::new();
-    for (name, def) in &syms.types {
-        type_names.insert(name.clone(), (def.kind, def.generics.len()));
-    }
-    let mut c = Checker {
-        src,
-        syms,
-        type_names,
-        diags,
-        scopes: Vec::new(),
-        globals: HashMap::new(),
-        ctx: FnCtx::default(),
-        is_bindings: Vec::new(),
-    };
-    c.file(file);
-    let mut diags = c.diags;
-    diags.sort_by_key(|d| d.span.start);
-    diags
+    crate::with_big_stack(|| {
+        let mut diags = Vec::new();
+        let syms = symbols::collect(file, &mut diags);
+        let mut type_names = HashMap::new();
+        for (name, def) in &syms.types {
+            type_names.insert(name.clone(), (def.kind, def.generics.len()));
+        }
+        let mut c = Checker {
+            src,
+            syms,
+            type_names,
+            diags,
+            scopes: Vec::new(),
+            globals: HashMap::new(),
+            ctx: FnCtx::default(),
+            is_bindings: Vec::new(),
+            value_ctx: false,
+            returns: Vec::new(),
+            depth: 0,
+            bind_mutable: false,
+        };
+        c.file(file);
+        let mut diags = c.diags;
+        diags.sort_by_key(|d| d.span.start);
+        diags
+    })
+}
+
+/// Expressions nested deeper than this are reported instead of checked.
+const MAX_DEPTH: usize = 20_000;
+
+/// How many missing cases a `match` error lists before saying "and more".
+const MISSING_LIMIT: usize = 12;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LocalKind {
+    /// A `let` binding; the span is the `let` keyword, for the "use `var`" fix.
+    Let(Span),
+    Var,
+    Param,
+    /// Bound by a pattern in `match`, `is`, `foreach` or a destructuring `let`.
+    Binding,
 }
 
 #[derive(Clone, Debug)]
 struct Local {
     ty: Ty,
-    mutable: bool,
-    /// The `let` keyword, so "can't assign" can offer to change it to `var`.
-    let_kw: Option<Span>,
+    kind: LocalKind,
+}
+
+impl Local {
+    fn new(ty: Ty, kind: LocalKind) -> Local {
+        Local { ty, kind }
+    }
+
+    fn mutable(&self) -> bool {
+        self.kind == LocalKind::Var
+    }
 }
 
 #[derive(Clone, Default)]
@@ -55,6 +85,9 @@ struct FnCtx {
     self_ty: Option<Ty>,
     generics: Vec<String>,
     in_ctor: bool,
+    in_static: bool,
+    /// In a lambda with no expected return type: collect `return` types to infer it.
+    infer_returns: bool,
 }
 
 struct Checker<'a> {
@@ -68,6 +101,13 @@ struct Checker<'a> {
     ctx: FnCtx,
     /// Names bound by `is` patterns in the condition being checked.
     is_bindings: Vec<(String, Local)>,
+    /// Is the expression being checked used as a value (rather than as a statement)?
+    value_ctx: bool,
+    /// `return` types seen in a lambda whose return type is being inferred.
+    returns: Vec<Ty>,
+    depth: usize,
+    /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
+    bind_mutable: bool,
 }
 
 impl Checker<'_> {
@@ -123,6 +163,15 @@ impl Checker<'_> {
         out
     }
 
+    /// Checks `e` as a value (a `let` initialiser, an argument, an operand...).
+    fn value(&mut self, e: &Expr, expected: Option<&Ty>) -> Ty {
+        self.statement_only(e);
+        let saved = std::mem::replace(&mut self.value_ctx, true);
+        let t = self.expr(e, expected);
+        self.value_ctx = saved;
+        t
+    }
+
     /// Generic substitution for a value of a declared generic type.
     fn type_subst(&self, name: &str, args: &[Ty]) -> Vec<(String, Ty)> {
         match self.def(name) {
@@ -143,6 +192,7 @@ impl Checker<'_> {
         }
         match (found, expected) {
             (Ty::TypeName(_), _) => false,
+            (Ty::Param(a), Ty::Param(b)) => a == b,
             (Ty::Option(a), Ty::Option(b))
             | (Ty::List(a), Ty::List(b))
             | (Ty::Set(a), Ty::Set(b))
@@ -153,12 +203,15 @@ impl Checker<'_> {
             (Ty::Tuple(a), Ty::Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.assignable(x, y))
             }
-            (Ty::Func(pa, ra), Ty::Func(pb, rb)) => pa.len() == pb.len() && self.assignable(ra, rb),
+            (Ty::Func(pa, ra), Ty::Func(pb, rb)) => {
+                pa.len() == pb.len()
+                    && pa.iter().zip(pb).all(|(x, y)| self.assignable(y, x))
+                    && self.assignable(ra, rb)
+            }
             (Ty::Named(n, a), Ty::Named(m, b)) => {
                 if n == m {
                     return a.iter().zip(b).all(|(x, y)| self.assignable(x, y));
                 }
-                // A type is assignable to an interface it implements.
                 self.implements(n, m)
             }
             _ => found == expected,
@@ -235,30 +288,18 @@ impl Checker<'_> {
                 self.unify(p, a, subst);
                 self.unify(q, b, subst);
             }
-            (Ty::Tuple(ps), Ty::Tuple(as_)) => {
+            (Ty::Tuple(ps), Ty::Tuple(as_)) | (Ty::Named(_, ps), Ty::Named(_, as_)) => {
                 for (p, a) in ps.iter().zip(as_) {
                     self.unify(p, a, subst);
                 }
             }
-            (Ty::Named(n, ps), Ty::Named(m, as_)) if n == m => {
+            (Ty::Func(ps, pr), Ty::Func(as_, ar)) => {
                 for (p, a) in ps.iter().zip(as_) {
                     self.unify(p, a, subst);
                 }
+                self.unify(pr, ar, subst);
             }
             _ => {}
-        }
-    }
-
-    fn contains_param(t: &Ty) -> bool {
-        match t {
-            Ty::Param(_) => true,
-            Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => Self::contains_param(a),
-            Ty::Result(a, b) | Ty::Map(a, b) => Self::contains_param(a) || Self::contains_param(b),
-            Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => {
-                ts.iter().any(Self::contains_param)
-            }
-            Ty::Func(ps, r) => ps.iter().any(Self::contains_param) || Self::contains_param(r),
-            _ => false,
         }
     }
 
@@ -296,16 +337,19 @@ impl Checker<'_> {
                 }
             }
             ItemKind::Record(r) => {
+                self.missing_interface_methods(&r.name.name, r.name.span);
                 for m in &r.members {
                     self.item(m, Some(&r.name.name));
                 }
             }
             ItemKind::Class(c) => {
+                self.missing_interface_methods(&c.name.name, c.name.span);
                 for m in &c.members {
                     self.item(m, Some(&c.name.name));
                 }
             }
             ItemKind::Enum(e) => {
+                self.missing_interface_methods(&e.name.name, e.name.span);
                 for m in &e.members {
                     self.item(m, Some(&e.name.name));
                 }
@@ -318,13 +362,42 @@ impl Checker<'_> {
             ItemKind::Extend(x) => {
                 let target = match &x.target.kind {
                     TypeKind::Named { path, .. } => path.to_string(),
-                    _ => return,
+                    _ => String::new(),
                 };
-                if self.def(&target).is_none() {
+                if self.def(&target).is_some() {
+                    for m in &x.members {
+                        self.item(m, Some(&target));
+                    }
                     return;
                 }
+                // Extending a built-in or standard-library type: check bodies with `this`
+                // as that type. Their signatures aren't visible to callers yet. (An unknown
+                // target was already reported while collecting declarations.)
+                let self_ty = {
+                    let r = Resolver {
+                        type_names: &self.type_names,
+                    };
+                    r.resolve(&x.target, &[], &mut Vec::new())
+                };
                 for m in &x.members {
-                    self.item(m, Some(&target));
+                    if let ItemKind::Function(f) = &m.kind {
+                        let mut d = Vec::new();
+                        let sig = {
+                            let r = Resolver {
+                                type_names: &self.type_names,
+                            };
+                            symbols::fn_sig(&r, f, m.is_static, &[], &mut d)
+                        };
+                        self.diags.extend(d);
+                        let ctx = FnCtx {
+                            ret: Some(sig.ret.clone()),
+                            self_ty: (!m.is_static).then(|| self_ty.clone()),
+                            generics: sig.generics.clone(),
+                            in_static: m.is_static,
+                            ..FnCtx::default()
+                        };
+                        self.with_ctx(ctx, |c| c.fn_body(f, &sig));
+                    }
                 }
             }
             ItemKind::Property(p) => {
@@ -333,7 +406,7 @@ impl Checker<'_> {
                 let ty = self.with_ctx(ctx, |c| c.resolve(&p.ty));
                 let ctx = self.member_ctx(owner, false, Some(ty.clone()));
                 self.with_ctx(ctx, |c| {
-                    let found = c.expr(&p.body, Some(&ty));
+                    let found = c.value(&p.body, Some(&ty));
                     c.expect_ty(p.body.span, &found, &ty);
                 });
             }
@@ -344,12 +417,28 @@ impl Checker<'_> {
                 let ctx = self.member_ctx(owner, false, None);
                 self.with_ctx(ctx, |c| {
                     let ty = c.resolve(&fd.ty);
-                    let found = c.expr(init, Some(&ty));
+                    let found = c.value(init, Some(&ty));
                     c.expect_ty(init.span, &found, &ty);
                 });
             }
             ItemKind::Constructor(ctor) => {
                 let Some(owner) = owner else { return };
+                if ctor.name.name != owner {
+                    self.err(
+                        Diagnostic::error(
+                            "C0220",
+                            format!("a constructor must be named after its type, `{owner}`"),
+                            ctor.name.span,
+                        )
+                        .with_fix(
+                            format!("rename it to `{owner}`"),
+                            vec![Edit {
+                                span: ctor.name.span,
+                                replacement: owner.to_string(),
+                            }],
+                        ),
+                    );
+                }
                 let mut ctx = self.member_ctx(owner, false, Some(Ty::Void));
                 ctx.in_ctor = true;
                 let params: Vec<ParamSig> = self
@@ -359,14 +448,7 @@ impl Checker<'_> {
                 self.with_ctx(ctx, |c| {
                     c.push();
                     for p in &params {
-                        c.bind(
-                            &p.name,
-                            Local {
-                                ty: p.ty.clone(),
-                                mutable: false,
-                                let_kw: None,
-                            },
-                        );
+                        c.bind(&p.name, Local::new(p.ty.clone(), LocalKind::Param));
                     }
                     c.block(&ctor.body, None);
                     c.pop();
@@ -379,15 +461,46 @@ impl Checker<'_> {
             }
             ItemKind::Eval(e) => {
                 self.with_ctx(FnCtx::default(), |c| {
-                    let src_ty = c.expr(&e.source, None);
+                    let src_ty = c.value(&e.source, None);
                     let elem = c.elem_ty(&src_ty);
                     c.push();
-                    c.pattern(&e.pat, &elem);
+                    c.binding_pattern(&e.pat, &elem, false);
                     c.block(&e.body, None);
                     c.pop();
                 });
             }
             ItemKind::Extern(_) => {}
+        }
+    }
+
+    /// A type that says it implements an interface must have its methods without defaults.
+    fn missing_interface_methods(&mut self, ty_name: &str, span: Span) {
+        let Some(def) = self.def(ty_name).cloned() else {
+            return;
+        };
+        for iface in &def.implements {
+            let Ty::Named(iname, _) = iface else { continue };
+            let Some(idef) = self.def(iname).cloned() else {
+                continue;
+            };
+            if idef.kind != DefKind::Interface {
+                continue;
+            }
+            for m in idef.methods.iter().filter(|m| !m.has_body) {
+                if !def.methods.iter().any(|x| x.name == m.name) {
+                    self.err(
+                        Diagnostic::error(
+                            "C0229",
+                            format!(
+                                "`{ty_name}` implements `{iname}` but has no `{}` method",
+                                m.name
+                            ),
+                            span,
+                        )
+                        .with_label(format!("needs `{}`", m.name)),
+                    );
+                }
+            }
         }
     }
 
@@ -406,12 +519,12 @@ impl Checker<'_> {
                 def.map(TypeDef::self_ty)
             },
             generics: def.map(|d| d.generics.clone()).unwrap_or_default(),
-            in_ctor: false,
+            in_static: is_static,
+            ..FnCtx::default()
         }
     }
 
     fn function(&mut self, f: &FnDecl, sig: &FnSig, owner: Option<&str>, is_static: bool) {
-        let Some(body) = &f.body else { return };
         let mut ctx = match owner {
             Some(o) => self.member_ctx(o, is_static, Some(sig.ret.clone())),
             None => FnCtx {
@@ -420,63 +533,94 @@ impl Checker<'_> {
             },
         };
         ctx.generics.extend(sig.generics.iter().cloned());
-        self.with_ctx(ctx, |c| {
-            c.push();
-            for p in &sig.params {
-                c.bind(
-                    &p.name,
-                    Local {
-                        ty: p.ty.clone(),
-                        mutable: false,
-                        let_kw: None,
-                    },
-                );
+        self.with_ctx(ctx, |c| c.fn_body(f, sig));
+    }
+
+    fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
+        let Some(body) = &f.body else { return };
+        self.push();
+        for p in &sig.params {
+            self.bind(&p.name, Local::new(p.ty.clone(), LocalKind::Param));
+        }
+        for (p, ast_p) in sig.params.iter().zip(&f.params) {
+            if let Some(d) = &ast_p.default {
+                let found = self.value(d, Some(&p.ty));
+                self.expect_ty(d.span, &found, &p.ty);
             }
-            for (p, ast_p) in sig.params.iter().zip(&f.params) {
-                if let Some(d) = &ast_p.default {
-                    let found = c.expr(d, Some(&p.ty));
-                    c.expect_ty(d.span, &found, &p.ty);
+        }
+        let returns_value = sig.ret != Ty::Void && !sig.ret.is_vague();
+        match body {
+            FnBody::Expr(e) => {
+                let found = self.value(e, Some(&sig.ret));
+                if sig.ret != Ty::Void {
+                    self.expect_ty(e.span, &found, &sig.ret);
                 }
             }
-            match body {
-                FnBody::Expr(e) => {
-                    let found = c.expr(e, Some(&sig.ret));
-                    if sig.ret != Ty::Void {
-                        c.expect_ty(e.span, &found, &sig.ret);
+            FnBody::Block(b) => {
+                let expected = if sig.ret == Ty::Void {
+                    None
+                } else {
+                    Some(&sig.ret)
+                };
+                let found = self.block(b, expected);
+                match &b.tail {
+                    Some(tail)
+                        if returns_value && found == Ty::Void && tail.kind.is_block_like() =>
+                    {
+                        self.missing_return(f, sig, b);
                     }
-                }
-                FnBody::Block(b) => {
-                    let expected = if sig.ret == Ty::Void {
-                        None
-                    } else {
-                        Some(&sig.ret)
-                    };
-                    let found = c.block(b, expected);
-                    if let (Some(tail), Some(exp)) = (&b.tail, expected) {
-                        c.expect_ty(tail.span, &found, exp);
+                    Some(tail) => {
+                        if let Some(exp) = expected {
+                            self.expect_ty(tail.span, &found, exp);
+                        }
                     }
+                    None if returns_value && found != Ty::Never => self.missing_return(f, sig, b),
+                    None => {}
                 }
             }
-            c.pop();
-        });
+        }
+        self.pop();
+    }
+
+    fn missing_return(&mut self, f: &FnDecl, sig: &FnSig, b: &Block) {
+        let end = Span::at(b.span.end.saturating_sub(1));
+        self.err(
+            Diagnostic::error(
+                "C0213",
+                format!(
+                    "`{}` returns `{}`, but can reach its end without returning a value",
+                    f.name.name, sig.ret
+                ),
+                end,
+            )
+            .with_label("add a `return` before this"),
+        );
     }
 
     // ------------------------------------------------------------------ statements
 
     fn block(&mut self, b: &Block, expected: Option<&Ty>) -> Ty {
         self.push();
+        let saved = std::mem::replace(&mut self.value_ctx, false);
+        let mut last = Ty::Void;
         for s in &b.stmts {
-            self.stmt(s);
+            last = self.stmt(s);
         }
+        self.value_ctx = saved;
         let ty = match &b.tail {
             Some(t) => self.expr(t, expected),
+            // A block whose last statement never finishes (`return`, `panic`) never finishes.
+            None if last == Ty::Never => Ty::Never,
             None => Ty::Void,
         };
         self.pop();
         ty
     }
 
-    fn stmt(&mut self, s: &Stmt) {
+    /// Checks a statement; returns the type of an expression statement, so blocks can tell
+    /// when they end in `return`.
+    fn stmt(&mut self, s: &Stmt) -> Ty {
+        self.value_ctx = false;
         match &s.kind {
             StmtKind::Let {
                 mutable,
@@ -487,8 +631,7 @@ impl Checker<'_> {
                 let declared = ty.as_ref().map(|t| self.resolve(t));
                 let found = match init {
                     Some(e) => {
-                        self.statement_only(e);
-                        let found = self.expr(e, declared.as_ref());
+                        let found = self.value(e, declared.as_ref());
                         if let Some(d) = &declared {
                             self.expect_ty(e.span, &found, d);
                         }
@@ -497,25 +640,23 @@ impl Checker<'_> {
                     None => Ty::Unknown,
                 };
                 let ty = declared.unwrap_or(found);
-                let let_kw =
-                    (!mutable).then(|| Span::new(s.span.start as usize, s.span.start as usize + 3));
                 match &pat.kind {
-                    PatternKind::Name(id) => self.bind(
-                        &id.name,
-                        Local {
-                            ty,
-                            mutable: *mutable,
-                            let_kw,
-                        },
-                    ),
-                    _ => {
-                        self.pattern(pat, &ty);
+                    PatternKind::Name(id) if !self.is_case_name(&id.name, &ty) => {
+                        let kind = if *mutable {
+                            LocalKind::Var
+                        } else {
+                            LocalKind::Let(Span::new(
+                                s.span.start as usize,
+                                s.span.start as usize + 3,
+                            ))
+                        };
+                        self.bind(&id.name, Local::new(ty, kind));
                     }
+                    _ => self.binding_pattern(pat, &ty, *mutable),
                 }
+                Ty::Void
             }
-            StmtKind::Expr { expr, .. } => {
-                self.expr(expr, None);
-            }
+            StmtKind::Expr { expr, .. } => self.expr(expr, None),
             StmtKind::Item(item) => {
                 if let ItemKind::Function(f) = &item.kind {
                     let mut d = Vec::new();
@@ -526,65 +667,48 @@ impl Checker<'_> {
                         symbols::fn_sig(&r, f, false, &self.ctx.generics, &mut d)
                     };
                     self.diags.extend(d);
-                    self.bind(
-                        &sig.name,
-                        Local {
-                            ty: sig.func_ty(),
-                            mutable: false,
-                            let_kw: None,
-                        },
-                    );
+                    // Bound first so the function can call itself.
+                    self.bind(&sig.name, Local::new(sig.func_ty(), LocalKind::Param));
                     let ctx = FnCtx {
                         ret: Some(sig.ret.clone()),
-                        generics: self.ctx.generics.clone(),
+                        generics: {
+                            let mut g = self.ctx.generics.clone();
+                            g.extend(sig.generics.iter().cloned());
+                            g
+                        },
                         ..FnCtx::default()
                     };
-                    let outer = std::mem::take(&mut self.scopes);
-                    // Local functions see the enclosing scopes.
-                    self.scopes = outer.clone();
                     let saved = std::mem::replace(&mut self.ctx, ctx);
-                    if let Some(FnBody::Block(b)) = &f.body {
-                        self.push();
-                        for p in &sig.params {
-                            self.bind(
-                                &p.name,
-                                Local {
-                                    ty: p.ty.clone(),
-                                    mutable: false,
-                                    let_kw: None,
-                                },
-                            );
-                        }
-                        self.block(b, Some(&sig.ret));
-                        self.pop();
-                    } else if let Some(FnBody::Expr(e)) = &f.body {
-                        self.push();
-                        for p in &sig.params {
-                            self.bind(
-                                &p.name,
-                                Local {
-                                    ty: p.ty.clone(),
-                                    mutable: false,
-                                    let_kw: None,
-                                },
-                            );
-                        }
-                        let found = self.expr(e, Some(&sig.ret));
-                        self.expect_ty(e.span, &found, &sig.ret);
-                        self.pop();
-                    }
+                    self.fn_body(f, &sig);
                     self.ctx = saved;
-                    self.scopes = outer;
-                    self.bind(
-                        &sig.name,
-                        Local {
-                            ty: sig.func_ty(),
-                            mutable: false,
-                            let_kw: None,
-                        },
-                    );
                 }
+                Ty::Void
             }
+        }
+    }
+
+    /// A pattern in `let`, `foreach` or `eval` must match every value.
+    fn binding_pattern(&mut self, pat: &Pattern, ty: &Ty, mutable: bool) {
+        let before = self.diags.len();
+        let saved = std::mem::replace(&mut self.bind_mutable, mutable);
+        let p = self.pattern(pat, ty);
+        self.bind_mutable = saved;
+        if self.diags.len() > before {
+            return;
+        }
+        let missing = exhaust::missing_patterns(std::slice::from_ref(&p), ty, self, 1);
+        if let Some(m) = missing.patterns.first() {
+            self.err(
+                Diagnostic::error(
+                    "C0226",
+                    format!(
+                        "this pattern doesn't match every value: `{}` isn't handled",
+                        exhaust::render(m, true)
+                    ),
+                    pat.span,
+                )
+                .with_note("use `if (x is Pattern)` or `match` for patterns that can fail"),
+            );
         }
     }
 
@@ -605,31 +729,49 @@ impl Checker<'_> {
     // ------------------------------------------------------------------ expressions
 
     fn expr(&mut self, e: &Expr, expected: Option<&Ty>) -> Ty {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            self.depth -= 1;
+            if !self.diags.iter().any(|d| d.code == "C0118") {
+                self.err(Diagnostic::error(
+                    "C0118",
+                    "this expression is too deeply nested to check",
+                    e.span,
+                ));
+            }
+            return Ty::Unknown;
+        }
+        let t = self.expr_inner(e, expected);
+        self.depth -= 1;
+        t
+    }
+
+    fn expr_inner(&mut self, e: &Expr, expected: Option<&Ty>) -> Ty {
         match &e.kind {
-            ExprKind::Lit(lit) => self.lit(lit, expected),
+            ExprKind::Lit(lit) => self.lit(lit, expected, e.span, false),
             ExprKind::Name(id) => self.name(id, expected),
             ExprKind::This => match &self.ctx.self_ty {
                 Some(t) => t.clone(),
                 None => {
+                    let message = if self.ctx.in_static {
+                        "`this` doesn't exist in a static method"
+                    } else {
+                        "`this` only exists inside a type's methods"
+                    };
                     self.err(
-                        Diagnostic::error(
-                            "C0221",
-                            "`this` only exists inside a type's methods",
-                            e.span,
-                        )
-                        .with_label("not inside a method"),
+                        Diagnostic::error("C0221", message, e.span).with_label("no `this` here"),
                     );
                     Ty::Unknown
                 }
             },
             ExprKind::Field { base, name } => {
-                let bt = self.expr(base, None);
-                self.member(&bt, name, false)
+                let bt = self.value(base, None);
+                self.member(&bt, name)
             }
-            ExprKind::OptField { base, name } => {
-                let bt = self.expr(base, None);
+            ExprKind::OptField { base, name, op } => {
+                let bt = self.value(base, None);
                 match bt {
-                    Ty::Option(inner) => match self.member(&inner, name, false) {
+                    Ty::Option(inner) => match self.member(&inner, name) {
                         t @ Ty::Option(_) => t,
                         t => Ty::Option(Box::new(t)),
                     },
@@ -639,20 +781,17 @@ impl Checker<'_> {
                             Diagnostic::error(
                                 "C0222",
                                 format!("`?.` needs an optional value, but this is `{t}`"),
-                                name.span,
+                                *op,
                             )
                             .with_fix(
                                 "use `.`",
                                 vec![Edit {
-                                    span: Span::new(
-                                        name.span.start as usize - 2,
-                                        name.span.start as usize,
-                                    ),
+                                    span: *op,
                                     replacement: ".".into(),
                                 }],
                             ),
                         );
-                        self.member(&t, name, false)
+                        self.member(&t, name)
                     }
                 }
             }
@@ -660,77 +799,82 @@ impl Checker<'_> {
                 for a in args {
                     self.resolve(a);
                 }
-                self.expr(base, expected);
+                self.value(base, expected);
                 Ty::Unknown
             }
             ExprKind::Call { callee, args } => self.call(callee, args, expected, e.span),
             ExprKind::Index { base, index } => {
-                let bt = self.expr(base, None);
+                let bt = self.value(base, None);
+                let is_range = matches!(index.kind, ExprKind::Range { .. });
                 match bt {
                     Ty::List(t) => {
-                        let it = self.expr(index, Some(&Ty::Int));
-                        if !matches!(index.kind, ExprKind::Range { .. }) {
+                        let it = self.value(index, Some(&Ty::Int));
+                        if !is_range {
                             self.expect_ty(index.span, &it, &Ty::Int);
-                        }
-                        if matches!(index.kind, ExprKind::Range { .. }) {
-                            Ty::List(t)
-                        } else {
                             *t
+                        } else {
+                            Ty::List(t)
                         }
                     }
                     Ty::Map(k, v) => {
-                        let it = self.expr(index, Some(&k));
+                        let it = self.value(index, Some(&k));
                         self.expect_ty(index.span, &it, &k);
                         *v
                     }
                     _ => {
-                        self.expr(index, None);
+                        self.value(index, None);
                         Ty::Unknown
                     }
                 }
             }
-            ExprKind::Unary { op, expr } => {
-                self.statement_only(expr);
-                match op {
-                    UnOp::Neg => {
-                        let t = self.expr(expr, expected.filter(|t| t.is_numeric()));
-                        if !t.is_numeric() && !t.is_vague() {
-                            self.err(Diagnostic::error(
-                                "C0204",
-                                format!("`-` needs a number, found `{t}`"),
-                                expr.span,
-                            ));
-                        }
-                        t
+            ExprKind::Unary { op, expr } => match op {
+                UnOp::Neg => {
+                    // `-2147483648` fits in an int even though `2147483648` doesn't.
+                    if let ExprKind::Lit(lit @ Lit::Int { .. }) = &expr.kind {
+                        self.statement_only(expr);
+                        return self.lit(lit, expected.filter(|t| t.is_numeric()), expr.span, true);
                     }
-                    UnOp::Not => {
-                        let t = self.expr(expr, Some(&Ty::Bool));
-                        self.expect_ty(expr.span, &t, &Ty::Bool);
-                        Ty::Bool
+                    let t = self.value(expr, expected.filter(|t| t.is_numeric()));
+                    if !t.is_numeric() && !t.is_vague() {
+                        self.err(Diagnostic::error(
+                            "C0204",
+                            format!("`-` needs a number, found `{t}`"),
+                            expr.span,
+                        ));
                     }
+                    t
                 }
-            }
+                UnOp::Not => {
+                    // Names bound by `is` under `!` are bound when it does NOT match: drop them.
+                    let mark = self.is_bindings.len();
+                    let t = self.value(expr, Some(&Ty::Bool));
+                    self.is_bindings.truncate(mark);
+                    self.expect_ty(expr.span, &t, &Ty::Bool);
+                    Ty::Bool
+                }
+            },
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, expected),
             ExprKind::Assign { op, target, value } => {
                 let tt = self.assign_target(target);
-                self.statement_only(value);
-                let vt = self.expr(value, Some(&tt));
+                let vt = self.value(value, Some(&tt));
                 match op {
                     AssignOp::Set => self.expect_ty(value.span, &vt, &tt),
                     AssignOp::Add if tt == Ty::Str => {}
-                    _ => {
-                        if !tt.is_vague() && !tt.is_numeric() {
-                            self.err(Diagnostic::error(
-                                "C0204",
-                                format!(
-                                    "this needs a number, but `{}` is `{tt}`",
-                                    self.src_of(target.span)
-                                ),
-                                target.span,
-                            ));
-                        }
-                        self.expect_ty(value.span, &vt, &tt);
+                    _ if !tt.is_vague() && !tt.is_numeric() => {
+                        let sym = match op {
+                            AssignOp::Add => "+=",
+                            AssignOp::Sub => "-=",
+                            AssignOp::Mul => "*=",
+                            AssignOp::Div => "/=",
+                            _ => "%=",
+                        };
+                        self.err(Diagnostic::error(
+                            "C0204",
+                            format!("`{sym}` needs a number, but this is `{tt}`"),
+                            target.span,
+                        ));
                     }
+                    _ => self.expect_ty(value.span, &vt, &tt),
                 }
                 Ty::Void
             }
@@ -746,7 +890,7 @@ impl Checker<'_> {
                 Ty::Void
             }
             ExprKind::Try(inner) => {
-                let t = self.expr(inner, None);
+                let t = self.value(inner, None);
                 match t {
                     Ty::Option(v) => {
                         self.check_try_context(e.span, true);
@@ -771,7 +915,7 @@ impl Checker<'_> {
                 }
             }
             ExprKind::Await(inner) => {
-                let t = self.expr(inner, None);
+                let t = self.value(inner, None);
                 self.await_ty(t, inner.span)
             }
             ExprKind::If {
@@ -786,22 +930,9 @@ impl Checker<'_> {
                 }
                 let tt = self.expr(then, expected);
                 self.pop();
-                match otherwise {
-                    Some(o) => {
-                        let ot = self.expr(o, expected);
-                        if let Some(exp) = expected {
-                            return exp.clone();
-                        }
-                        if tt == Ty::Never {
-                            ot
-                        } else if ot == Ty::Never || self.assignable(&ot, &tt) {
-                            tt
-                        } else {
-                            Ty::Unknown
-                        }
-                    }
-                    None => Ty::Void,
-                }
+                let Some(o) = otherwise else { return Ty::Void };
+                let ot = self.expr(o, expected);
+                self.join(&[(tt, then.span), (ot, o.span)], expected)
             }
             ExprKind::Match { scrutinee, arms } => self.match_expr(e, scrutinee, arms, expected),
             ExprKind::Block(b) => self.block(b, expected),
@@ -811,7 +942,7 @@ impl Checker<'_> {
                 for (n, l) in bindings {
                     self.bind(&n, l);
                 }
-                self.expr(body, None);
+                self.stmt_expr(body);
                 self.pop();
                 // `while (true)` with no `break` never finishes, like Rust's `loop`.
                 if matches!(cond.kind, ExprKind::Lit(Lit::Bool(true))) && !breaks_out(body) {
@@ -831,13 +962,13 @@ impl Checker<'_> {
                     self.stmt(s);
                 }
                 if let Some(c) = cond {
-                    let t = self.expr(c, Some(&Ty::Bool));
+                    let t = self.value(c, Some(&Ty::Bool));
                     self.expect_ty(c.span, &t, &Ty::Bool);
                 }
                 if let Some(s) = step {
-                    self.expr(s, None);
+                    self.stmt_expr(s);
                 }
-                self.expr(body, None);
+                self.stmt_expr(body);
                 self.pop();
                 Ty::Void
             }
@@ -847,29 +978,22 @@ impl Checker<'_> {
                 body,
                 is_await,
             } => {
-                let it = self.expr(iter, None);
+                let it = self.value(iter, None);
                 let elem = if *is_await {
                     Ty::Unknown
                 } else {
                     self.elem_ty(&it)
                 };
-                if !*is_await && !it.is_vague() && elem == Ty::Unknown && !matches!(it, Ty::Unknown)
-                {
-                    // A known type that isn't a collection.
-                    if matches!(
-                        it,
-                        Ty::Bool | Ty::Int | Ty::Long | Ty::Double | Ty::Float | Ty::Byte
-                    ) {
-                        self.err(Diagnostic::error(
-                            "C0223",
-                            format!("`foreach` needs a collection, found `{it}`"),
-                            iter.span,
-                        ));
-                    }
+                if !*is_await && (it.is_numeric() || it == Ty::Bool) {
+                    self.err(Diagnostic::error(
+                        "C0223",
+                        format!("`foreach` needs a collection, found `{it}`"),
+                        iter.span,
+                    ));
                 }
                 self.push();
-                self.pattern(pat, &elem);
-                self.expr(body, None);
+                self.binding_pattern(pat, &elem, false);
+                self.stmt_expr(body);
                 self.pop();
                 Ty::Void
             }
@@ -877,13 +1001,12 @@ impl Checker<'_> {
                 let ret = self.ctx.ret.clone();
                 match (value, ret) {
                     (Some(v), Some(r)) => {
-                        self.statement_only(v);
-                        let t = self.expr(v, Some(&r));
+                        let t = self.value(v, Some(&r));
                         if r == Ty::Void {
                             if !t.is_vague() && t != Ty::Void {
                                 self.err(Diagnostic::error(
                                     "C0213",
-                                    "this function returns `void`, so `return` takes no value",
+                                    "this returns `void`, so `return` takes no value",
                                     v.span,
                                 ));
                             }
@@ -892,18 +1015,22 @@ impl Checker<'_> {
                         }
                     }
                     (Some(v), None) => {
-                        self.expr(v, None);
+                        let t = self.value(v, None);
+                        if self.ctx.infer_returns {
+                            self.returns.push(t);
+                        }
                     }
                     (None, Some(r)) if r != Ty::Void && !r.is_vague() => {
                         self.err(
                             Diagnostic::error(
                                 "C0213",
-                                format!("this function returns `{r}`, so `return` needs a value"),
+                                format!("this returns `{r}`, so `return` needs a value"),
                                 e.span,
                             )
                             .with_label("missing value"),
                         );
                     }
+                    (None, None) if self.ctx.infer_returns => self.returns.push(Ty::Void),
                     _ => {}
                 }
                 Ty::Never
@@ -915,10 +1042,9 @@ impl Checker<'_> {
                     Some(Ty::List(t)) => Some((**t).clone()),
                     _ => None,
                 };
-                let mut elem = elem_expected.clone();
+                let mut elem = elem_expected;
                 for item in items {
-                    self.statement_only(item);
-                    let t = self.expr(item, elem.as_ref());
+                    let t = self.value(item, elem.as_ref());
                     match &elem {
                         Some(et) => self.expect_ty(item.span, &t, et),
                         None => elem = Some(t),
@@ -932,12 +1058,12 @@ impl Checker<'_> {
                     _ => (None, None),
                 };
                 for (k, v) in entries {
-                    let a = self.expr(k, kt.as_ref());
+                    let a = self.value(k, kt.as_ref());
                     match &kt {
                         Some(t) => self.expect_ty(k.span, &a, t),
                         None => kt = Some(a),
                     }
-                    let b = self.expr(v, vt.as_ref());
+                    let b = self.value(v, vt.as_ref());
                     match &vt {
                         Some(t) => self.expect_ty(v.span, &b, t),
                         None => vt = Some(b),
@@ -959,7 +1085,7 @@ impl Checker<'_> {
                         .enumerate()
                         .map(|(i, it)| {
                             let want = exp.as_ref().map(|ts| ts[i].clone());
-                            self.expr(it, want.as_ref())
+                            self.value(it, want.as_ref())
                         })
                         .collect(),
                 )
@@ -967,7 +1093,7 @@ impl Checker<'_> {
             ExprKind::Range { start, end, .. } => {
                 let mut elem = Ty::Int;
                 if let Some(s) = start {
-                    let t = self.expr(s, Some(&Ty::Int));
+                    let t = self.value(s, Some(&Ty::Int));
                     if t.is_integer() {
                         elem = t;
                     } else if !t.is_vague() {
@@ -979,7 +1105,7 @@ impl Checker<'_> {
                     }
                 }
                 if let Some(en) = end {
-                    let t = self.expr(en, Some(&elem));
+                    let t = self.value(en, Some(&elem));
                     if !t.is_vague() && !t.is_integer() {
                         self.err(Diagnostic::error(
                             "C0204",
@@ -991,29 +1117,27 @@ impl Checker<'_> {
                 Ty::Opaque("Range".into(), vec![elem])
             }
             ExprKind::Is { expr, pat } => {
-                let t = self.expr(expr, None);
-                let mark = self.scopes.len();
+                let t = self.value(expr, None);
                 self.push();
                 self.pattern(pat, &t);
                 let scope = self.scopes.pop().unwrap_or_default();
-                debug_assert_eq!(self.scopes.len(), mark);
                 self.is_bindings.extend(scope);
                 Ty::Bool
             }
             ExprKind::With { base, fields } => {
-                let bt = self.expr(base, None);
-                for (name, value) in fields {
-                    let ft = self.member(&bt, name, false);
-                    if let Ty::Named(n, _) = &bt {
-                        if self.def(n).is_some_and(|d| d.kind != DefKind::Record) {
-                            self.err(Diagnostic::error(
-                                "C0224",
-                                "`with` only works on records",
-                                base.span,
-                            ));
-                        }
+                let bt = self.value(base, None);
+                if let Ty::Named(n, _) = &bt {
+                    if self.def(n).is_some_and(|d| d.kind != DefKind::Record) {
+                        self.err(Diagnostic::error(
+                            "C0224",
+                            "`with` only works on records",
+                            base.span,
+                        ));
                     }
-                    let vt = self.expr(value, Some(&ft));
+                }
+                for (name, value) in fields {
+                    let ft = self.member(&bt, name);
+                    let vt = self.value(value, Some(&ft));
                     self.expect_ty(value.span, &vt, &ft);
                 }
                 bt
@@ -1022,22 +1146,68 @@ impl Checker<'_> {
         }
     }
 
-    fn src_of(&self, span: Span) -> &str {
-        self.src
-            .get(span.start as usize..span.end as usize)
-            .unwrap_or("")
+    /// Loop bodies and steps are statements.
+    fn stmt_expr(&mut self, e: &Expr) {
+        let saved = std::mem::replace(&mut self.value_ctx, false);
+        self.expr(e, None);
+        self.value_ctx = saved;
     }
 
-    fn lit(&mut self, lit: &Lit, expected: Option<&Ty>) -> Ty {
+    /// The type of `if`/`match` branches together. With an expected type, each branch is
+    /// checked against it; used as a value without one, the branches must agree.
+    fn join(&mut self, branches: &[(Ty, Span)], expected: Option<&Ty>) -> Ty {
+        if let Some(exp) = expected {
+            for (t, span) in branches {
+                if *t != Ty::Never {
+                    self.expect_ty(*span, t, exp);
+                }
+            }
+            return exp.clone();
+        }
+        let mut result: Option<Ty> = None;
+        for (t, span) in branches {
+            if *t == Ty::Never {
+                continue;
+            }
+            match &result {
+                None => result = Some(t.clone()),
+                Some(r) => {
+                    if self.assignable(t, r) {
+                        continue;
+                    }
+                    if self.assignable(r, t) {
+                        result = Some(t.clone());
+                        continue;
+                    }
+                    if self.value_ctx {
+                        self.err(
+                            Diagnostic::error(
+                                "C0204",
+                                format!("the branches have different types: `{r}` and `{t}`"),
+                                *span,
+                            )
+                            .with_label(format!("this is `{t}`")),
+                        );
+                    }
+                    return Ty::Unknown;
+                }
+            }
+        }
+        result.unwrap_or(Ty::Never)
+    }
+
+    fn lit(&mut self, lit: &Lit, expected: Option<&Ty>, span: Span, negated: bool) -> Ty {
         match lit {
             // Literals take the expected numeric type: `Money(1999)` for a `long`.
-            Lit::Int {
-                suffix: Some('L'), ..
-            } => Ty::Long,
-            Lit::Int { .. } => match expected {
-                Some(t) if t.is_numeric() => t.clone(),
-                _ => Ty::Int,
-            },
+            Lit::Int { text, suffix } => {
+                let ty = match (suffix, expected) {
+                    (Some('L'), _) => Ty::Long,
+                    (_, Some(t)) if t.is_numeric() => t.clone(),
+                    _ => Ty::Int,
+                };
+                self.check_int_range(text, &ty, span, negated);
+                ty
+            }
             Lit::Float {
                 suffix: Some('f'), ..
             } => Ty::Float,
@@ -1050,11 +1220,49 @@ impl Checker<'_> {
             Lit::Str(segments) => {
                 for s in segments {
                     if let StrSegment::Expr { expr, .. } = s {
-                        self.expr(expr, None);
+                        self.value(expr, None);
                     }
                 }
                 Ty::Str
             }
+        }
+    }
+
+    fn check_int_range(&mut self, text: &str, ty: &Ty, span: Span, negated: bool) {
+        let value: Option<u128> = if let Some(hex) = text.strip_prefix("0x") {
+            u128::from_str_radix(hex, 16).ok()
+        } else if let Some(bin) = text.strip_prefix("0b") {
+            u128::from_str_radix(bin, 2).ok()
+        } else {
+            text.parse().ok()
+        };
+        let max: u128 = match (ty, negated) {
+            (Ty::Byte, false) => 255,
+            (Ty::Byte, true) => 0,
+            (Ty::Int, false) => i32::MAX as u128,
+            (Ty::Int, true) => i32::MAX as u128 + 1,
+            (Ty::Long, false) => i64::MAX as u128,
+            (Ty::Long, true) => i64::MAX as u128 + 1,
+            _ => return,
+        };
+        if value.is_none_or(|v| v > max) {
+            let shown = if negated {
+                format!("-{text}")
+            } else {
+                text.to_string()
+            };
+            let mut d =
+                Diagnostic::error("C0227", format!("`{shown}` doesn't fit in `{ty}`"), span);
+            if *ty == Ty::Int && value.is_some_and(|v| v <= i64::MAX as u128) {
+                d = d.with_fix(
+                    "make it a `long`",
+                    vec![Edit {
+                        span: Span::at(span.end),
+                        replacement: "L".into(),
+                    }],
+                );
+            }
+            self.err(d);
         }
     }
 
@@ -1152,7 +1360,7 @@ impl Checker<'_> {
     }
 
     /// The type of `base.name` (not called).
-    fn member(&mut self, base: &Ty, name: &Ident, _called: bool) -> Ty {
+    fn member(&mut self, base: &Ty, name: &Ident) -> Ty {
         match base {
             Ty::TypeName(tn) => {
                 let Some(def) = self.def(tn).cloned() else {
@@ -1263,12 +1471,10 @@ impl Checker<'_> {
     }
 
     fn binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, expected: Option<&Ty>) -> Ty {
-        self.statement_only(lhs);
-        self.statement_only(rhs);
         match op {
             BinOp::And | BinOp::Or => {
                 let mark = self.is_bindings.len();
-                let l = self.expr(lhs, Some(&Ty::Bool));
+                let l = self.value(lhs, Some(&Ty::Bool));
                 self.expect_ty(lhs.span, &l, &Ty::Bool);
                 // `a is Some(x) && x > 0`: names bound on the left are visible on the right.
                 self.push();
@@ -1278,7 +1484,7 @@ impl Checker<'_> {
                         self.bind(&n, local);
                     }
                 }
-                let r = self.expr(rhs, Some(&Ty::Bool));
+                let r = self.value(rhs, Some(&Ty::Bool));
                 self.pop();
                 self.expect_ty(rhs.span, &r, &Ty::Bool);
                 if op == BinOp::Or {
@@ -1287,14 +1493,14 @@ impl Checker<'_> {
                 Ty::Bool
             }
             BinOp::Coalesce => {
-                let l = self.expr(lhs, None);
+                let l = self.value(lhs, None);
                 match l {
                     Ty::Option(inner) => {
-                        let r = self.expr(rhs, Some(&inner));
+                        let r = self.value(rhs, Some(&inner));
                         self.expect_ty(rhs.span, &r, &inner);
                         *inner
                     }
-                    t if t.is_vague() => self.expr(rhs, expected),
+                    t if t.is_vague() => self.value(rhs, expected),
                     t => {
                         self.err(
                             Diagnostic::error(
@@ -1306,14 +1512,13 @@ impl Checker<'_> {
                             )
                             .with_label("never `None`"),
                         );
-                        self.expr(rhs, Some(&t));
+                        self.value(rhs, Some(&t));
                         t
                     }
                 }
             }
             BinOp::Eq | BinOp::Ne => {
-                let l = self.expr(lhs, None);
-                let r = self.expr(rhs, Some(&l));
+                let (l, r) = self.operands(lhs, rhs, None);
                 if !self.assignable(&r, &l) && !self.assignable(&l, &r) {
                     self.err(
                         Diagnostic::error(
@@ -1327,8 +1532,7 @@ impl Checker<'_> {
                 Ty::Bool
             }
             BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => {
-                let l = self.expr(lhs, None);
-                let r = self.expr(rhs, Some(&l));
+                let (l, r) = self.operands(lhs, rhs, None);
                 let ok = |t: &Ty| t.is_numeric() || t.is_vague() || *t == Ty::Str;
                 if !ok(&l) || !ok(&r) || (!self.assignable(&r, &l) && !self.assignable(&l, &r)) {
                     self.err(
@@ -1343,17 +1547,8 @@ impl Checker<'_> {
                 Ty::Bool
             }
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
-                let hint = expected.filter(|t| t.is_numeric());
-                let l = self.expr(lhs, hint);
-                let r = self.expr(rhs, if l.is_numeric() { Some(&l) } else { hint });
-                // A literal on the left adopts the right side's type: `1 + x` where x is long.
-                let l = if matches!(lhs.kind, ExprKind::Lit(Lit::Int { suffix: None, .. }))
-                    && r.is_numeric()
-                {
-                    r.clone()
-                } else {
-                    l
-                };
+                let hint = expected.filter(|t| t.is_numeric()).cloned();
+                let (l, r) = self.operands(lhs, rhs, hint.as_ref());
                 if op == BinOp::Add && (l == Ty::Str || r == Ty::Str) {
                     return Ty::Str;
                 }
@@ -1386,29 +1581,49 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks two operands so that a number literal on either side takes the other side's
+    /// numeric type: `1 < n`, `2.0 * f`, `(1 + 2) * n` all work for any numeric `n`.
+    fn operands(&mut self, lhs: &Expr, rhs: &Expr, hint: Option<&Ty>) -> (Ty, Ty) {
+        if literal_number(lhs) && !literal_number(rhs) {
+            let r = self.value(rhs, hint);
+            let want = if r.is_numeric() {
+                Some(r.clone())
+            } else {
+                hint.cloned()
+            };
+            let l = self.value(lhs, want.as_ref());
+            (l, r)
+        } else {
+            let l = self.value(lhs, hint);
+            let want = if l.is_numeric() {
+                Some(l.clone())
+            } else {
+                hint.cloned()
+            };
+            let r = self.value(rhs, want.as_ref());
+            (l, r)
+        }
+    }
+
     /// Checks an assignment target and returns its type.
     fn assign_target(&mut self, target: &Expr) -> Ty {
         match &target.kind {
             ExprKind::Name(id) => {
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
-                    if !local.mutable {
+                    if !local.mutable() {
                         let mut d = Diagnostic::error(
                             "C0210",
-                            format!("can't assign to `{}`: it was declared with `let`", id.name),
+                            format!("can't assign to `{}`", id.name),
                             id.span,
-                        )
-                        .with_label("immutable");
-                        if let Some(kw) = local.let_kw {
-                            d = d.with_fix(
-                                "declare it with `var` instead",
-                                vec![Edit {
-                                    span: kw,
-                                    replacement: "var".into(),
-                                }],
-                            );
-                        } else {
-                            d = d.with_note("parameters can't be reassigned; copy it into a `var`");
-                        }
+                        );
+                        d = match local.kind {
+                            LocalKind::Let(kw) => {
+                                d.message = format!("can't assign to `{}`: it was declared with `let`", id.name);
+                                d.with_label("immutable").with_fix("declare it with `var` instead", vec![Edit { span: kw, replacement: "var".into() }])
+                            }
+                            LocalKind::Param => d.with_label("a parameter").with_note("parameters can't be reassigned; copy it into a `var`"),
+                            _ => d.with_label("bound by a pattern").with_note("pattern bindings can't be reassigned; copy it into a `var`, or destructure with `var (a, b) = ...`"),
+                        };
                         self.err(d);
                     }
                     return local.ty;
@@ -1424,22 +1639,39 @@ impl Checker<'_> {
                         self.field_assign(&def, f.mutable, &id.name, id.span);
                         return f.ty.clone();
                     }
+                    if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == id.name) {
+                        self.computed_assign(&id.name, id.span);
+                        return t.clone();
+                    }
                 }
-                self.expr(target, None)
+                self.value(target, None)
             }
             ExprKind::Field { base, name } => {
-                let bt = self.expr(base, None);
+                let bt = self.value(base, None);
                 if let Ty::Named(n, _) = &bt {
                     if let Some(def) = self.def(n).cloned() {
                         if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
                             self.field_assign(&def, f.mutable, &name.name, name.span);
+                        } else if def.properties.iter().any(|(p, _)| *p == name.name) {
+                            self.computed_assign(&name.name, name.span);
                         }
                     }
                 }
-                self.member(&bt, name, false)
+                self.member(&bt, name)
             }
-            _ => self.expr(target, None),
+            _ => self.value(target, None),
         }
+    }
+
+    fn computed_assign(&mut self, name: &str, span: Span) {
+        self.err(
+            Diagnostic::error(
+                "C0219",
+                format!("can't assign to `{name}`: it's computed, not stored"),
+                span,
+            )
+            .with_label("a property"),
+        );
     }
 
     fn field_assign(&mut self, def: &TypeDef, mutable: bool, field: &str, span: Span) {
@@ -1507,8 +1739,7 @@ impl Checker<'_> {
     /// A condition: must be `bool`; returns the names its `is` patterns bind.
     fn condition(&mut self, cond: &Expr) -> Vec<(String, Local)> {
         let mark = self.is_bindings.len();
-        self.statement_only(cond);
-        let t = self.expr(cond, Some(&Ty::Bool));
+        let t = self.value(cond, Some(&Ty::Bool));
         self.expect_ty(cond.span, &t, &Ty::Bool);
         self.is_bindings.split_off(mark)
     }
@@ -1535,20 +1766,36 @@ impl Checker<'_> {
                 Some(t) => self.resolve(t),
                 None => exp_params.get(i).cloned().unwrap_or(Ty::Unknown),
             };
-            self.bind(
-                &p.name.name,
-                Local {
-                    ty: t.clone(),
-                    mutable: false,
-                    let_kw: None,
-                },
-            );
+            self.bind(&p.name.name, Local::new(t.clone(), LocalKind::Param));
             ptys.push(t);
         }
-        let saved = std::mem::replace(&mut self.ctx.ret, exp_ret.clone());
-        let rt = self.expr(body, exp_ret.as_ref());
-        self.ctx.ret = saved;
+        let saved_ret = std::mem::replace(&mut self.ctx.ret, exp_ret.clone());
+        let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
+        let saved_returns = std::mem::take(&mut self.returns);
+        let saved_value = std::mem::replace(&mut self.value_ctx, false);
+        let body_ty = self.expr(body, exp_ret.as_ref());
+        let returned = std::mem::replace(&mut self.returns, saved_returns);
+        self.value_ctx = saved_value;
+        self.ctx.ret = saved_ret;
+        self.ctx.infer_returns = saved_infer;
         self.pop();
+        // The lambda's return type: the expected one, else what its `return`s and value say.
+        let rt = match exp_ret {
+            Some(r) => r,
+            None => {
+                let mut candidates = returned;
+                if body_ty != Ty::Never && !(body_ty == Ty::Void && !candidates.is_empty()) {
+                    candidates.push(body_ty.clone());
+                }
+                candidates
+                    .into_iter()
+                    .find(|t| *t != Ty::Never)
+                    .unwrap_or(Ty::Never)
+            }
+        };
+        if let (Some(Ty::Func(_, r)), false) = (expected, matches!(body.kind, ExprKind::Block(_))) {
+            self.expect_ty(body.span, &body_ty, r);
+        }
         Ty::Func(ptys, Box::new(rt))
     }
 
@@ -1557,24 +1804,25 @@ impl Checker<'_> {
     fn call(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
         match &callee.kind {
             ExprKind::Name(id) => {
-                let is_local = self.lookup_local(&id.name).is_some();
-                if !is_local {
+                if self.lookup_local(&id.name).is_none() {
                     if let Some(t) = self.builtin_ctor(&id.name, args, expected) {
                         return t;
                     }
-                    if self.self_member(&id.name).is_some() {
-                        if let Some(sig) =
-                            self.method_of(self.ctx.self_def.clone().unwrap().as_str(), &id.name)
-                        {
+                    if let Some(owner) = self.ctx.self_def.clone() {
+                        if let Some(sig) = self.method_of(&owner, &id.name) {
                             let subst = match &self.ctx.self_ty {
                                 Some(Ty::Named(n, a)) => self.type_subst(n, a),
                                 _ => Vec::new(),
                             };
-                            return self.call_sig(&sig, &subst, args, &id.name, span);
+                            return self.call_sig(&sig, &subst, None, args, &id.name, span);
+                        }
+                        // A field or property holding a function: `Op(1)` where `Op` is a field.
+                        if let Some(t) = self.self_member(&id.name) {
+                            return self.call_value(t, args, &id.name, span);
                         }
                     }
                     if let Some(sig) = self.syms.funcs.get(&id.name).cloned() {
-                        return self.call_sig(&sig, &[], args, &id.name, span);
+                        return self.call_sig(&sig, &[], None, args, &id.name, span);
                     }
                     if self.syms.types.contains_key(&id.name) {
                         return self.construct(&id.name, None, args, expected, span, id.span);
@@ -1584,7 +1832,7 @@ impl Checker<'_> {
                         return Ty::Never;
                     }
                 }
-                let ft = self.expr(callee, None);
+                let ft = self.value(callee, None);
                 self.call_value(ft, args, &id.name, span)
             }
             ExprKind::Generic { base, args: targs } => {
@@ -1601,30 +1849,39 @@ impl Checker<'_> {
                                 id.span,
                             );
                         }
+                        if let Some(sig) = self.syms.funcs.get(&id.name).cloned() {
+                            return self.call_sig(&sig, &[], Some(&tys), args, &id.name, span);
+                        }
                         let arg = |i: usize| Box::new(tys.get(i).cloned().unwrap_or(Ty::Unknown));
-                        match id.name.as_str() {
-                            "List" => {
-                                self.args_unknown(args);
-                                return Ty::List(arg(0));
-                            }
-                            "Set" => {
-                                self.args_unknown(args);
-                                return Ty::Set(arg(0));
-                            }
-                            "Map" => {
-                                self.args_unknown(args);
-                                return Ty::Map(arg(0), arg(1));
-                            }
-                            _ => {}
+                        let made = match id.name.as_str() {
+                            "List" => Some(Ty::List(arg(0))),
+                            "Set" => Some(Ty::Set(arg(0))),
+                            "Map" => Some(Ty::Map(arg(0), arg(1))),
+                            _ => None,
+                        };
+                        if let Some(t) = made {
+                            self.args_unknown(args);
+                            return t;
                         }
                     }
                 }
-                self.expr(base, None);
+                if let ExprKind::Field { base: inner, name } = &base.kind {
+                    let bt = self.value(inner, None);
+                    if let Ty::Named(tn, targs2) = &bt {
+                        if let Some(sig) = self.method_of(tn, &name.name) {
+                            let subst = self.type_subst(tn, targs2);
+                            return self.call_sig(&sig, &subst, Some(&tys), args, &name.name, span);
+                        }
+                    }
+                    self.args_unknown(args);
+                    return Ty::Unknown;
+                }
+                self.value(base, None);
                 self.args_unknown(args);
                 Ty::Unknown
             }
             ExprKind::Field { base, name } => {
-                let bt = self.expr(base, None);
+                let bt = self.value(base, None);
                 match &bt {
                     Ty::TypeName(tn) => {
                         let tn = tn.clone();
@@ -1686,9 +1943,34 @@ impl Checker<'_> {
                                     }
                                 };
                             }
+                            if let Some(sig) =
+                                def.methods.iter().find(|m| m.name == name.name).cloned()
+                            {
+                                if !sig.is_static {
+                                    self.err(
+                                        Diagnostic::error(
+                                            "C0225",
+                                            format!(
+                                                "`{tn}.{}` isn't static; call it on a value",
+                                                sig.name
+                                            ),
+                                            name.span,
+                                        )
+                                        .with_label("needs an instance"),
+                                    );
+                                }
+                                return self.call_sig(
+                                    &sig,
+                                    &[],
+                                    None,
+                                    args,
+                                    &format!("{tn}.{}", sig.name),
+                                    span,
+                                );
+                            }
                         }
-                        let mt = self.member(&bt, name, true);
-                        self.call_value_with_sig(&tn, &name.name, mt, args, span)
+                        let mt = self.member(&bt, name);
+                        self.call_value(mt, args, &name.name, span)
                     }
                     Ty::Named(tn, targs) => {
                         let tn = tn.clone();
@@ -1707,12 +1989,13 @@ impl Checker<'_> {
                             return self.call_sig(
                                 &sig,
                                 &subst,
+                                None,
                                 args,
                                 &format!("{tn}.{}", sig.name),
                                 span,
                             );
                         }
-                        let mt = self.member(&bt, name, true);
+                        let mt = self.member(&bt, name);
                         self.call_value(mt, args, &name.name, span)
                     }
                     Ty::Option(inner) if name.name == "Unwrap" => {
@@ -1730,28 +2013,10 @@ impl Checker<'_> {
                 }
             }
             _ => {
-                let ft = self.expr(callee, None);
+                let ft = self.value(callee, None);
                 self.call_value(ft, args, "this", span)
             }
         }
-    }
-
-    fn call_value_with_sig(
-        &mut self,
-        tn: &str,
-        name: &str,
-        ft: Ty,
-        args: &[Arg],
-        span: Span,
-    ) -> Ty {
-        if let Some(sig) = self
-            .def(tn)
-            .and_then(|d| d.methods.iter().find(|m| m.name == name))
-            .cloned()
-        {
-            return self.call_sig(&sig, &[], args, &format!("{tn}.{name}"), span);
-        }
-        self.call_value(ft, args, name, span)
     }
 
     /// `Some(x)`, `Ok(x)`, `Err(e)`.
@@ -1768,7 +2033,7 @@ impl Checker<'_> {
                 return want.unwrap_or(Ty::Unknown);
             }
             let a = &args[0].value;
-            let t = c.expr(a, want.as_ref());
+            let t = c.value(a, want.as_ref());
             if let Some(w) = &want {
                 c.expect_ty(a.span, &t, w);
                 if t.is_vague() {
@@ -1884,25 +2149,42 @@ impl Checker<'_> {
         &mut self,
         sig: &FnSig,
         outer: &[(String, Ty)],
+        explicit: Option<&[Ty]>,
         args: &[Arg],
         label: &str,
         span: Span,
     ) -> Ty {
-        let params: Vec<ParamSig> = sig
-            .params
-            .iter()
-            .map(|p| ParamSig {
-                name: p.name.clone(),
-                ty: p.ty.subst(outer),
-                has_default: p.has_default,
-            })
-            .collect();
         let mut subst = outer.to_vec();
-        let inferred = self.check_args(&params, &subst, args, label, span, &sig.generics);
-        subst.extend(inferred);
-        sig.call_ret()
-            .subst(&subst)
-            .erase_params_unless(&self.ctx.generics)
+        if let Some(ts) = explicit {
+            if ts.len() != sig.generics.len() {
+                self.err(Diagnostic::error(
+                    "C0205",
+                    format!(
+                        "`{label}` takes {} type argument{}, found {}",
+                        sig.generics.len(),
+                        if sig.generics.len() == 1 { "" } else { "s" },
+                        ts.len()
+                    ),
+                    span,
+                ));
+            }
+            subst.extend(sig.generics.iter().cloned().zip(ts.iter().cloned()));
+        }
+        let inferred = self.check_args(&sig.params, &subst, args, label, span, &sig.generics);
+        for (n, t) in inferred {
+            if !subst.iter().any(|(m, _)| *m == n) {
+                subst.push((n, t));
+            }
+        }
+        // The callee's generic parameters that weren't inferred are unknown to the caller.
+        let leftover: Vec<(String, Ty)> = sig
+            .generics
+            .iter()
+            .filter(|g| !subst.iter().any(|(n, _)| n == *g))
+            .map(|g| (g.clone(), Ty::Unknown))
+            .collect();
+        subst.extend(leftover);
+        sig.call_ret().subst(&subst)
     }
 
     fn call_value(&mut self, ft: Ty, args: &[Arg], label: &str, span: Span) -> Ty {
@@ -1945,12 +2227,12 @@ impl Checker<'_> {
 
     fn args_unknown(&mut self, args: &[Arg]) {
         for a in args {
-            self.statement_only(&a.value);
-            self.expr(&a.value, None);
+            self.value(&a.value, None);
         }
     }
 
-    /// Matches arguments to parameters and checks their types. Returns inferred generics.
+    /// Matches arguments to parameters and checks their types. `outer` holds generic
+    /// parameters already known; returns what was inferred for `generics`.
     fn check_args(
         &mut self,
         params: &[ParamSig],
@@ -1961,23 +2243,36 @@ impl Checker<'_> {
         generics: &[String],
     ) -> Vec<(String, Ty)> {
         let mut subst: Vec<(String, Ty)> = outer.to_vec();
+        let mut inferred: Vec<(String, Ty)> = Vec::new();
         let mut filled = vec![false; params.len()];
         let mut positional = 0usize;
-        let required = params.iter().filter(|p| !p.has_default).count();
         let mut too_many = false;
+        let erase_unknown = |t: &Ty, subst: &[(String, Ty)]| -> Ty {
+            // Generic parameters of the callee that aren't known yet accept anything.
+            let pending: Vec<(String, Ty)> = generics
+                .iter()
+                .filter(|g| !subst.iter().any(|(n, _)| n == *g))
+                .map(|g| (g.clone(), Ty::Unknown))
+                .collect();
+            t.subst(subst).subst(&pending)
+        };
         for a in args {
-            self.statement_only(&a.value);
             let idx = match &a.name {
                 Some(n) => match params.iter().position(|p| p.name == n.name) {
                     Some(i) => Some(i),
                     None => {
-                        let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+                        let open: Vec<&str> = params
+                            .iter()
+                            .zip(&filled)
+                            .filter(|(p, f)| !**f && !p.name.starts_with('#'))
+                            .map(|(p, _)| p.name.as_str())
+                            .collect();
                         let mut d = Diagnostic::error(
                             "C0206",
                             format!("`{label}` has no parameter named `{}`", n.name),
                             n.span,
                         );
-                        if let Some(s) = suggest(&n.name, names) {
+                        if let Some(s) = suggest(&n.name, open) {
                             d = d.with_fix(
                                 format!("change it to `{s}`"),
                                 vec![Edit {
@@ -2001,44 +2296,32 @@ impl Checker<'_> {
                     }
                 }
             };
-            match idx {
-                Some(i) => {
-                    if filled[i] {
-                        self.err(Diagnostic::error(
-                            "C0206",
-                            format!("`{}` is given twice", params[i].name),
-                            a.value.span,
-                        ));
-                    }
-                    filled[i] = true;
-                    let pty = params[i].ty.subst(&subst);
-                    let want = if Self::contains_param(&pty)
-                        && pty.subst(&subst) == pty
-                        && !generics.is_empty()
-                    {
-                        None
-                    } else {
-                        Some(pty.clone())
-                    };
-                    let at = self.expr(&a.value, want.as_ref().or(Some(&pty)));
-                    if Self::contains_param(&pty) {
-                        let mut found = Vec::new();
-                        self.unify(&pty, &at, &mut found);
-                        for (n, t) in found {
-                            if generics.contains(&n) && !subst.iter().any(|(m, _)| *m == n) {
-                                subst.push((n, t));
-                            }
-                        }
-                    }
-                    let pty = pty.subst(&subst);
-                    self.expect_ty(a.value.span, &at, &pty);
-                }
-                None => {
-                    self.expr(&a.value, None);
+            let Some(i) = idx else {
+                self.value(&a.value, None);
+                continue;
+            };
+            if filled[i] {
+                self.err(Diagnostic::error(
+                    "C0206",
+                    format!("`{}` is given twice", params[i].name),
+                    a.value.span,
+                ));
+            }
+            filled[i] = true;
+            let want = erase_unknown(&params[i].ty, &subst);
+            let at = self.value(&a.value, Some(&want));
+            let mut found = Vec::new();
+            self.unify(&params[i].ty.subst(&subst), &at, &mut found);
+            for (n, t) in found {
+                if generics.contains(&n) && !subst.iter().any(|(m, _)| *m == n) {
+                    subst.push((n.clone(), t.clone()));
+                    inferred.push((n, t));
                 }
             }
+            let pty = erase_unknown(&params[i].ty, &subst);
+            self.expect_ty(a.value.span, &at, &pty);
         }
-        let given = args.len();
+        let required = params.iter().filter(|p| !p.has_default).count();
         if too_many || filled.iter().zip(params).any(|(f, p)| !f && !p.has_default) {
             let expected = if required == params.len() {
                 format!("{}", params.len())
@@ -2059,7 +2342,7 @@ impl Checker<'_> {
                 .collect();
             let mut d = Diagnostic::error(
                 "C0205",
-                format!("`{label}` takes {expected} {word}, found {given}"),
+                format!("`{label}` takes {expected} {word}, found {}", args.len()),
                 span,
             );
             if !missing.is_empty() {
@@ -2067,7 +2350,7 @@ impl Checker<'_> {
             }
             self.err(d);
         }
-        subst
+        inferred
     }
 
     // ------------------------------------------------------------------ match and patterns
@@ -2079,15 +2362,26 @@ impl Checker<'_> {
         arms: &[MatchArm],
         expected: Option<&Ty>,
     ) -> Ty {
-        let mut st = self.expr(scrutinee, None);
+        let mut st = self.value(scrutinee, None);
         if st.is_vague() {
             st = self.infer_from_patterns(arms).unwrap_or(st);
         }
-        let mut rows = Vec::new();
-        let mut result: Option<Ty> = expected.cloned();
+        let errors_before = self.diags.len();
+        let mut rows: Vec<Pat> = Vec::new();
+        let mut branch_tys = Vec::new();
         for arm in arms {
             self.push();
             let p = self.pattern(&arm.pat, &st);
+            if !rows.is_empty() && !exhaust::is_useful(&rows, &p, &st, self) {
+                self.err(
+                    Diagnostic::warning(
+                        "C0228",
+                        "this arm can never match: earlier arms already handle these values",
+                        arm.pat.span,
+                    )
+                    .with_label("unreachable"),
+                );
+            }
             if let Some(g) = &arm.guard {
                 let bindings = self.condition(g);
                 for (n, l) in bindings {
@@ -2096,23 +2390,18 @@ impl Checker<'_> {
             } else {
                 rows.push(p);
             }
-            let want = result.clone();
-            let t = self.expr(&arm.body, want.as_ref());
-            if let (Some(exp), true) = (
-                expected,
-                !arm.body.kind.is_block_like() || matches!(arm.body.kind, ExprKind::Block(_)),
-            ) {
-                if !matches!(arm.body.kind, ExprKind::Block(ref b) if b.tail.is_none()) {
-                    self.expect_ty(arm.body.span, &t, exp);
-                }
-            }
-            if result.is_none() && t != Ty::Never {
-                result = Some(t);
-            }
+            let t = self.expr(&arm.body, expected);
+            branch_tys.push((t, arm.body.span));
             self.pop();
         }
-        self.exhaustiveness(e, arms, &rows, &st);
-        result.unwrap_or(Ty::Never)
+        // Errors in the patterns would only produce misleading "missing case" errors.
+        let pattern_errors = self.diags[errors_before..]
+            .iter()
+            .any(|d| d.is_error() && arm_pattern_error(d.code));
+        if !pattern_errors {
+            self.exhaustiveness(e, arms, &rows, &st);
+        }
+        self.join(&branch_tys, expected)
     }
 
     /// A scrutinee of unknown type matched with `Some`/`None`, `Ok`/`Err` or `Enum.Case`.
@@ -2147,30 +2436,36 @@ impl Checker<'_> {
     }
 
     fn exhaustiveness(&mut self, e: &Expr, arms: &[MatchArm], rows: &[Pat], st: &Ty) {
-        let missing = exhaust::missing_patterns(rows, st, self, 12);
-        if missing.is_empty() {
+        let missing = exhaust::missing_patterns(rows, st, self, MISSING_LIMIT);
+        if missing.patterns.is_empty() {
             return;
         }
-        let rendered: Vec<String> = missing.iter().map(|p| exhaust::render(p, true)).collect();
+        let rendered: Vec<String> = missing
+            .patterns
+            .iter()
+            .map(|p| exhaust::render(p, true))
+            .collect();
         let quoted: Vec<String> = rendered.iter().map(|r| format!("`{r}`")).collect();
-        let message = if rendered.len() == 1 {
-            format!("`match` doesn't handle {}", quoted[0])
-        } else {
-            format!(
-                "`match` doesn't handle {} cases: {}",
-                rendered.len(),
-                quoted.join(", ")
-            )
+        let message = match (rendered.len(), missing.more) {
+            (1, false) => format!("`match` doesn't handle {}", quoted[0]),
+            (n, false) => format!("`match` doesn't handle {n} cases: {}", quoted.join(", ")),
+            (_, true) => format!("`match` doesn't handle {} and more", quoted.join(", ")),
         };
         let keyword = Span::new(e.span.start as usize, e.span.start as usize + 5);
         let mut d = Diagnostic::error("C0209", message, keyword)
             .with_label("missing cases")
             .with_note("add the missing cases, or `_ => ...` to handle everything else");
-        if let Some(edits) = self.missing_arms_fix(e.span, arms, &rendered) {
-            let what = if rendered.len() == 1 {
-                "add the missing case"
-            } else {
-                "add the missing cases"
+        // When the list is capped, the fix adds one catch-all arm instead.
+        let fix_arms = if missing.more {
+            vec!["_".to_string()]
+        } else {
+            rendered.clone()
+        };
+        if let Some(edits) = self.missing_arms_fix(e.span, arms, &fix_arms) {
+            let what = match (missing.more, fix_arms.len()) {
+                (true, _) => "add a catch-all `_` case",
+                (false, 1) => "add the missing case",
+                _ => "add the missing cases",
             };
             d = d.with_fix(what, edits);
         }
@@ -2184,61 +2479,62 @@ impl Checker<'_> {
         arms: &[MatchArm],
         cases: &[String],
     ) -> Option<Vec<Edit>> {
-        let src = self.src.as_bytes();
+        let src = self.src;
         let close = span.end as usize - 1;
-        if src.get(close) != Some(&b'}') {
+        if src.as_bytes().get(close) != Some(&b'}') {
             return None;
         }
-        let line_start = self.src[..close].rfind('\n').map(|i| i + 1).unwrap_or(0);
-        let own_line = self.src[line_start..close].trim().is_empty();
+        let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+        let line_start = src[..close].rfind('\n').map(|i| i + 1).unwrap_or(0);
+        let own_line = src[line_start..close].trim().is_empty();
         let mut edits = Vec::new();
-        let last_end = arms.last().map(|a| a.span.end as usize);
-        let needs_comma = match (arms.last(), last_end) {
-            (Some(a), Some(end)) => {
-                !self.src[end..close].contains(',') && !a.body.kind.is_block_like()
+        if let Some(last) = arms.last() {
+            let end = last.span.end as usize;
+            let between = strip_comments(&src[end..close]);
+            if !between.contains(',') && !last.body.kind.is_block_like() {
+                edits.push(Edit {
+                    span: Span::at(end as u32),
+                    replacement: ",".into(),
+                });
             }
-            _ => false,
-        };
-        if needs_comma {
-            edits.push(Edit {
-                span: Span::at(last_end.unwrap() as u32),
-                replacement: ",".into(),
-            });
         }
         if own_line {
-            let indent = match arms.first() {
-                Some(a) => {
+            // Indent like an arm that starts its own line; otherwise one level past the brace.
+            let brace_indent = &src[line_start..close];
+            let indent = arms
+                .iter()
+                .rev()
+                .find_map(|a| {
                     let s = a.span.start as usize;
-                    let ls = self.src[..s].rfind('\n').map(|i| i + 1).unwrap_or(0);
-                    self.src[ls..s].to_string()
-                }
-                None => format!("{}    ", &self.src[line_start..close]),
-            };
+                    let ls = src[..s].rfind('\n').map(|i| i + 1).unwrap_or(0);
+                    let prefix = &src[ls..s];
+                    prefix.trim().is_empty().then(|| prefix.to_string())
+                })
+                .unwrap_or_else(|| format!("{brace_indent}    "));
             let text: String = cases
                 .iter()
-                .map(|c| format!("{indent}{c} => panic(\"not handled yet\"),\n"))
+                .map(|c| format!("{indent}{c} => panic(\"not handled yet\"),{nl}"))
                 .collect();
             edits.push(Edit {
                 span: Span::at(line_start as u32),
                 replacement: text,
             });
         } else {
-            // `match x { A => 1, }` becomes `match x { A => 1, B => panic(...), }`
             let text: String = cases
                 .iter()
                 .map(|c| format!("{c} => panic(\"not handled yet\"), "))
                 .collect();
-            let lead = if self.src[..close].ends_with(' ') {
-                ""
-            } else {
-                " "
-            };
+            let lead = if src[..close].ends_with(' ') { "" } else { " " };
             edits.push(Edit {
                 span: Span::at(close as u32),
                 replacement: format!("{lead}{text}"),
             });
         }
         Some(edits)
+    }
+
+    fn is_case_name(&self, name: &str, ty: &Ty) -> bool {
+        self.unit_case(name, ty).is_some() || self.case_with_data(name, ty).is_some()
     }
 
     /// Checks a pattern against a type, binds its names, and reduces it for exhaustiveness.
@@ -2299,14 +2595,38 @@ impl Checker<'_> {
                     );
                     return Pat::Wild;
                 }
-                self.bind(
-                    &id.name,
-                    Local {
-                        ty: ty.clone(),
-                        mutable: false,
-                        let_kw: None,
-                    },
-                );
+                // A capitalised name that isn't a case is almost always a misspelled case.
+                if let Ty::Named(n, _) = ty {
+                    if let Some(def) = self.def(n).filter(|d| d.kind == DefKind::Enum).cloned() {
+                        if id.name.starts_with(|c: char| c.is_uppercase()) {
+                            let mut d = Diagnostic::error(
+                                "C0203",
+                                format!("`{n}` has no case `{}`", id.name),
+                                id.span,
+                            )
+                            .with_note("to bind the value to a name, use a lowercase name");
+                            if let Some(s) =
+                                suggest(&id.name, def.cases.iter().map(|c| c.name.as_str()))
+                            {
+                                d = d.with_fix(
+                                    format!("change it to `{s}`"),
+                                    vec![Edit {
+                                        span: id.span,
+                                        replacement: s,
+                                    }],
+                                );
+                            }
+                            self.err(d);
+                            return Pat::Partial;
+                        }
+                    }
+                }
+                let kind = if self.bind_mutable {
+                    LocalKind::Var
+                } else {
+                    LocalKind::Binding
+                };
+                self.bind(&id.name, Local::new(ty.clone(), kind));
                 Pat::Wild
             }
             PatternKind::Tuple(ps) => {
@@ -2445,7 +2765,7 @@ impl Checker<'_> {
                     for a in args.unwrap_or_default() {
                         self.pattern(a, &Ty::Unknown);
                     }
-                    return Pat::Partial;
+                    return Pat::Lenient;
                 }
             },
             ([single], t) if t.is_vague() => {
@@ -2470,7 +2790,7 @@ impl Checker<'_> {
                     for a in args.unwrap_or_default() {
                         self.pattern(a, &Ty::Unknown);
                     }
-                    return Pat::Partial;
+                    return Pat::Lenient;
                 }
             }
             _ => return self.pattern_mismatch(p, ty, args),
@@ -2592,35 +2912,52 @@ impl Ctors for Checker<'_> {
     }
 }
 
-trait EraseUnless {
-    fn erase_params_unless(&self, keep: &[String]) -> Ty;
+/// Codes that mean a pattern itself was wrong, after which exhaustiveness would mislead.
+fn arm_pattern_error(code: &str) -> bool {
+    matches!(code, "C0201" | "C0203" | "C0204" | "C0205")
 }
 
-impl EraseUnless for Ty {
-    /// Generic parameters of the function being checked stay; any others become `Unknown`.
-    fn erase_params_unless(&self, keep: &[String]) -> Ty {
-        let subst: Vec<(String, Ty)> = Vec::new();
-        let t = self.subst(&subst);
-        if keep.is_empty() {
-            return t.erase_params();
+/// Is this expression made only of number literals, like `1`, `-1` or `(1 + 2)`?
+/// Looks at most 32 levels deep, so long chains like `a + a + ... + a` stay linear.
+fn literal_number(e: &Expr) -> bool {
+    fn go(e: &Expr, budget: usize) -> bool {
+        if budget == 0 {
+            return false;
         }
-        fn go(t: &Ty, keep: &[String]) -> Ty {
-            match t {
-                Ty::Param(n) if keep.contains(n) => t.clone(),
-                Ty::Param(_) => Ty::Unknown,
-                Ty::Option(a) => Ty::Option(Box::new(go(a, keep))),
-                Ty::List(a) => Ty::List(Box::new(go(a, keep))),
-                Ty::Set(a) => Ty::Set(Box::new(go(a, keep))),
-                Ty::Task(a) => Ty::Task(Box::new(go(a, keep))),
-                Ty::Result(a, b) => Ty::Result(Box::new(go(a, keep)), Box::new(go(b, keep))),
-                Ty::Map(a, b) => Ty::Map(Box::new(go(a, keep)), Box::new(go(b, keep))),
-                Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| go(t, keep)).collect()),
-                Ty::Named(n, ts) => Ty::Named(n.clone(), ts.iter().map(|t| go(t, keep)).collect()),
-                other => other.clone(),
-            }
+        match &e.kind {
+            ExprKind::Lit(Lit::Int { suffix: None, .. } | Lit::Float { suffix: None, .. }) => true,
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                expr,
+            } => go(expr, budget - 1),
+            ExprKind::Binary {
+                op: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem,
+                lhs,
+                rhs,
+            } => go(rhs, budget - 1) && go(lhs, budget - 1),
+            _ => false,
         }
-        go(&t, keep)
     }
+    go(e, 32)
+}
+
+/// Source text with `//` and `/* */` comments removed (strings are left alone; a comma
+/// inside one doesn't matter for where it's used).
+fn strip_comments(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix("//") {
+            rest = r.find('\n').map(|i| &r[i..]).unwrap_or("");
+        } else if let Some(r) = rest.strip_prefix("/*") {
+            rest = r.find("*/").map(|i| &r[i + 2..]).unwrap_or("");
+        } else {
+            let c = rest.chars().next().unwrap();
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
 }
 
 /// Does this loop body contain a `break` for this loop (not for a nested loop or lambda)?

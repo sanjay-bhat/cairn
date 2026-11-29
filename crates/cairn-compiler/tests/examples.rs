@@ -1,5 +1,6 @@
 //! Every sample program in `examples/` must parse with no diagnostics (Phase 1, milestone 1).
 
+use cairn_compiler::check::check_file;
 use cairn_compiler::diag::SourceFile;
 use cairn_compiler::syntax::parse_file;
 use std::path::PathBuf;
@@ -18,6 +19,21 @@ fn examples() -> Vec<PathBuf> {
 #[test]
 fn there_are_ten_examples() {
     assert_eq!(examples().len(), 10);
+}
+
+#[test]
+fn every_example_type_checks() {
+    let mut report = String::new();
+    for path in examples() {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let (file, _) = parse_file(&text);
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let source = SourceFile::new(name, text.clone());
+        for d in check_file(&file, &text) {
+            report.push_str(&d.render(&source));
+        }
+    }
+    assert!(report.is_empty(), "\n{report}");
 }
 
 #[test]

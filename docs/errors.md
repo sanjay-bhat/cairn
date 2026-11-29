@@ -1,6 +1,6 @@
 # Error codes
 
-Every diagnostic has a stable code. A code never changes meaning; retired codes are not reused. `cairn check --format json` returns the code, the span and any machine-applicable fixes.
+Every diagnostic has a stable code. A code never changes meaning; retired codes are not reused. `cairn check --format json` returns the code, the severity, the span and any machine-applicable fixes. Errors make `cairn check` fail; warnings don't.
 
 ## Syntax (C01xx)
 
@@ -18,6 +18,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0113 | `null` (Cairn has none) | Use `None` |
 | C0114 | `var`/`let` in a `foreach` binding | Remove it |
 | C0115 | Interpolated string used as a pattern | |
+| C0116 | Nested more than 512 levels deep | |
 
 ## Names and types (C02xx)
 
@@ -30,11 +31,11 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0205 | Wrong number of arguments, fields or pattern parts | Add `(_)` to a case that carries data |
 | C0206 | Unknown or repeated named argument | The closest parameter name |
 | C0207 | Calling something that can't be called | Remove `()` from a case without data |
-| C0209 | `match` doesn't handle every case | Insert the missing cases |
+| C0209 | `match` doesn't handle every case | Insert the missing cases (a catch-all `_` when more than 12 are missing) |
 | C0210 | Assigning to a `let` binding | Declare it with `var` |
 | C0211 | Declared twice | |
 | C0212 | Assignment or `++`/`--` used as a value | |
-| C0213 | `return` with a missing or unwanted value | |
+| C0213 | `return` with a missing or unwanted value, or a function that can reach its end without returning | |
 | C0214 | `?` on something that isn't an Option or Result, or in a function that can't return it | |
 | C0216 | `await` on something that isn't async | |
 | C0217 | Async call used without `await` | Add `await` |
@@ -45,3 +46,8 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0223 | `foreach` over something that isn't a collection | |
 | C0224 | `with` on something that isn't a record | |
 | C0225 | Static method called on a value, or instance method on the type | |
+| C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value | |
+| C0227 | A number literal that doesn't fit its type | Add `L` to make it a `long` |
+| C0228 | **Warning:** a `match` arm that can never match | |
+| C0229 | A type that implements an interface but lacks one of its methods | |
+| C0118 | An expression too deeply nested to check | |

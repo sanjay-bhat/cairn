@@ -48,9 +48,10 @@ impl Ty {
         matches!(self, Ty::Byte | Ty::Int | Ty::Long)
     }
 
-    /// Types the checker can't say anything about.
+    /// Types the checker can't say anything about. Generic parameters are not vague:
+    /// inside a generic function, `T` is only compatible with `T`.
     pub fn is_vague(&self) -> bool {
-        matches!(self, Ty::Unknown | Ty::Opaque(..) | Ty::Param(_))
+        matches!(self, Ty::Unknown | Ty::Opaque(..))
     }
 
     /// Replaces generic parameters using `subst`.

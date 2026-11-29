@@ -40,7 +40,7 @@ All three can implement interfaces and have methods. None can inherit from anoth
 `Option<T>` is either `Some(value)` or `None`. `T?` is shorthand for `Option<T>`.
 
 ```cairn
-string? nickname = None;
+let nickname: string? = None;
 let display = nickname ?? fullName;          // default
 let initial = nickname?.Slice(0..1);         // Option<string>
 let name = nickname?;                        // inside a function returning Option: return None early
@@ -129,7 +129,7 @@ public interface Display {
 
 - A type implements an interface on its declaration (`record Point(...) : Display`) or in an `extend` block in the same package as the type or the interface.
 - Interfaces can have default method bodies.
-- An interface used as a type (`Display d = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection.
+- An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection.
 
 Standard interfaces: `Equatable<T>`, `Comparable<T>`, `Hashable`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
 

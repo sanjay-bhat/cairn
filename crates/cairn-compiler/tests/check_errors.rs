@@ -306,3 +306,388 @@ fn standard_library_is_not_flagged() {
     let src = "uses Net;\nlet r = await Http.Get(\"https://example.com\");\nConsole.Print(Math.Sqrt(2.0));";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
+
+// ---------------------------------------------------------------------------------------
+// Regression tests for the independent review of milestone 2 (finding numbers in brackets).
+
+fn warnings(src: &str) -> Vec<&'static str> {
+    diags(src)
+        .iter()
+        .filter(|d| !d.is_error())
+        .map(|d| d.code)
+        .collect()
+}
+
+fn errors(src: &str) -> Vec<&'static str> {
+    diags(src)
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| d.code)
+        .collect()
+}
+
+fn bool_tuple(n: usize) -> (String, String) {
+    let params: Vec<String> = (0..n).map(|i| format!("bool b{i}")).collect();
+    let vals: Vec<String> = (0..n).map(|i| format!("b{i}")).collect();
+    (params.join(", "), vals.join(", "))
+}
+
+#[test]
+fn wide_tuples_are_not_waved_through() {
+    // [1] no depth cutoff: a 40-wide tuple with one narrow arm is still non-exhaustive.
+    let (params, vals) = bool_tuple(40);
+    let rest = vec!["_"; 39].join(", ");
+    let src = format!("int F({params}) => match ({vals}) {{ (true, {rest}) => 1 }};");
+    assert_eq!(codes(&src), ["C0209"]);
+}
+
+#[test]
+fn many_column_arms_check_quickly() {
+    // [2] used to take 22 s at 20 columns.
+    let n = 20;
+    let (params, vals) = bool_tuple(n);
+    let mut arms = String::new();
+    for i in 0..n {
+        for b in ["true", "false"] {
+            let pats: Vec<&str> = (0..n).map(|j| if j == i { b } else { "_" }).collect();
+            arms.push_str(&format!("    ({}) => {i},\n", pats.join(", ")));
+        }
+    }
+    let src = format!("int F({params}) => match ({vals}) {{\n{arms}}};");
+    let start = std::time::Instant::now();
+    let ds = diags(&src);
+    assert!(start.elapsed().as_secs() < 3, "took {:?}", start.elapsed());
+    assert!(ds.iter().all(|d| d.code != "C0209"), "{ds:#?}");
+    // Arms after the first two are unreachable: those two cover everything.
+    assert_eq!(warnings(&src).len(), 2 * n - 2);
+}
+
+#[test]
+fn missing_cases_are_general_and_fixes_converge() {
+    // [3] `(false, _)`, not every combination.
+    let src = "int F(bool a, bool b) => match (a, b) {\n    (true, _) => 1,\n};";
+    let ds = diags(src);
+    assert!(ds[0].message.contains("`(false, _)`"), "{}", ds[0].message);
+    // Past the cap, the message says so and the fix adds one catch-all arm.
+    let suits = "enum Suit { Hearts, Diamonds, Clubs, Spades }\n";
+    let src = format!("{suits}int F(Suit a, Suit b, Suit c, Suit d, Suit e) => match (a, b, c, d, e) {{\n    (Suit.Hearts, Suit.Hearts, Suit.Hearts, Suit.Hearts, Suit.Hearts) => 1,\n}};");
+    let ds = diags(&src);
+    assert!(ds[0].message.ends_with("and more"), "{}", ds[0].message);
+    let after = fixed(&src, "C0209");
+    assert!(
+        after.contains("    _ => panic(\"not handled yet\"),"),
+        "{after}"
+    );
+    assert_eq!(codes(&after), Vec::<&str>::new());
+    // A recursive enum: a short list of general cases (not ever-deeper ones), and the fix
+    // finishes the match.
+    let tree = "enum Tree { Leaf, Node(Tree L, int V, Tree R) }\n";
+    let src = format!("{tree}int F(Tree t) => match t {{\n    Leaf => 0,\n    Node(Leaf, v, Leaf) => v,\n    Node(Node(_, a, _), v, Leaf) => a,\n}};");
+    let ds = diags(&src);
+    assert_eq!(ds.len(), 1, "{ds:#?}");
+    assert!(ds[0].message.contains("2 cases"), "{}", ds[0].message);
+    assert!(
+        ds[0].message.contains(", _, Tree.Node(_, _, _))`"),
+        "{}",
+        ds[0].message
+    );
+    assert_eq!(codes(&fixed(&src, "C0209")), Vec::<&str>::new());
+}
+
+#[test]
+fn fix_layouts() {
+    // [4] first arm on the `{` line.
+    let src =
+        format!("{SHAPES}double A(Shape s) => match s {{ Circle(r) => r,\n    Empty => 0.0,\n}};");
+    let after = fixed(&src, "C0209");
+    assert!(after.contains("\n    Rect(_, _) => panic"), "{after}");
+    assert_eq!(codes(&after), Vec::<&str>::new());
+    // [5] a comma inside a comment isn't the arm's comma.
+    let src = format!(
+        "{SHAPES}double A(Shape s) => match s {{\n    Circle(r) => r // radius, squared later\n}};"
+    );
+    let after = fixed(&src, "C0209");
+    assert_eq!(codes(&after), Vec::<&str>::new(), "{after}");
+    // CRLF files keep CRLF.
+    let src = format!("{SHAPES}double A(Shape s) => match s {{\r\n    Circle(r) => r,\r\n}};")
+        .replace('\n', "\r\n")
+        .replace("\r\r\n", "\r\n");
+    let after = fixed(&src, "C0209");
+    assert!(
+        !after.replace("\r\n", "").contains('\n'),
+        "mixed line endings: {after:?}"
+    );
+}
+
+#[test]
+fn block_lambdas_infer_their_return_type() {
+    // [6]
+    let src = "int Apply(Func<int, int> f, int x) => f(x);\nlet f = (int x) => { return x * 2; };\nlet y: int = f(2);\nlet z = Apply((int x) => { if (x > 0) { return x; } return 0; }, 3);";
+    assert_eq!(codes(src), Vec::<&str>::new());
+    // One error, not two, for a wrong return inside a lambda argument.
+    let src = "int Apply(Func<int, int> f, int x) => f(x);\nlet w = Apply((int x) => { return \"s\"; }, 3);";
+    assert_eq!(codes(src), ["C0204"]);
+}
+
+#[test]
+fn branches_are_checked() {
+    // [7]
+    assert_eq!(
+        codes("int F(bool b) => if (b) \"yes\" else \"no\";"),
+        ["C0204", "C0204"]
+    );
+    assert_eq!(codes("let x: int = if (true) \"a\" else \"b\";").len(), 2);
+    assert_eq!(
+        codes("let x = match true { true => 1, false => \"s\" };"),
+        ["C0204"]
+    );
+    // As statements, branches may differ.
+    assert_eq!(
+        codes("var n = 0;\nif (n > 0) n++; else Console.Print(\"none\");"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn literals_take_the_other_sides_type() {
+    // [8]
+    let src = "bool A(long n) => 1 < n;\nbool B(long n) => 0 == n;\nfloat C(float f) => 2.0 * f;\nlong D(long n) => -1 * n;\nlong E(long n) => (1 + 2) * n;";
+    assert_eq!(codes(src), Vec::<&str>::new());
+}
+
+#[test]
+fn var_destructuring_is_mutable() {
+    // [9]
+    assert_eq!(codes("var (a, b) = (1, 2);\na = 3;"), Vec::<&str>::new());
+    let ds = diags("let (a, b) = (1, 2);\na = 3;");
+    assert_eq!(ds[0].code, "C0210");
+    assert!(ds[0].notes[0].contains("pattern"), "{:?}", ds[0].notes);
+}
+
+#[test]
+fn negated_is_does_not_bind() {
+    // [10]
+    assert_eq!(
+        codes("int F(int? x) { if (!(x is Some(v))) { return v; } return 0; }"),
+        ["C0202"]
+    );
+}
+
+#[test]
+fn function_fields_are_called_not_global_functions() {
+    // [11]
+    let src =
+        "string Op(string s) => s;\nrecord R(Func<int, int> Op) { public int Run() => Op(1); }";
+    assert_eq!(codes(src), Vec::<&str>::new());
+}
+
+#[test]
+fn optional_chaining_fix_uses_the_operator() {
+    // [12] and C0222 coverage.
+    let src = "record P(int X);\nlet p = P(1);\nlet x = p ?. X;";
+    assert_eq!(codes(src), ["C0222"]);
+    assert_eq!(
+        fixed(src, "C0222"),
+        "record P(int X);\nlet p = P(1);\nlet x = p . X;"
+    );
+    assert_eq!(codes("let n = 1 ?? 2;"), ["C0222"]);
+}
+
+#[test]
+fn named_argument_suggestions_skip_filled_parameters() {
+    // [13]
+    let src = "int F(int a, int b = 2) => a + b;\nlet v = F(1, c: 3);";
+    assert_eq!(
+        fixed(src, "C0206"),
+        "int F(int a, int b = 2) => a + b;\nlet v = F(1, b: 3);"
+    );
+}
+
+#[test]
+fn deep_nesting_does_not_crash() {
+    // [14] long chains check; absurd nesting gets one clear error.
+    let terms = vec!["a"; 5000].join(" + ");
+    assert_eq!(
+        codes(&format!("string F(string a) => {terms};")),
+        Vec::<&str>::new()
+    );
+    let nots = format!("bool F(bool b) => {}b;", "!".repeat(2000));
+    let (_, parse) = cairn_compiler::syntax::parse_file(&nots);
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+    let parens = format!("let x = {}1{};", "(".repeat(600), ")".repeat(600));
+    let (_, parse) = cairn_compiler::syntax::parse_file(&parens);
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+}
+
+#[test]
+fn generic_bodies_are_checked() {
+    // [15]
+    assert_eq!(codes("T Id<T>(T x) => 5;"), ["C0204"]);
+    assert_eq!(codes("int G<T>(T x) => x;"), ["C0204"]);
+    assert_eq!(
+        codes("T Id<T>(T x) => x;\nlet a = Id<int>(1, 2);"),
+        ["C0205"]
+    );
+    assert_eq!(
+        codes("T Id<T>(T x) => x;\nlet a = Id<int>(\"s\");"),
+        ["C0204"]
+    );
+    assert_eq!(
+        codes("T Id<T>(T x) => x;\nlet a: int = Id<int>(1);"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn function_types_compare_parameters() {
+    assert_eq!(
+        codes("let f: Func<string, int> = (int x) => x * 2;"),
+        ["C0204"]
+    );
+}
+
+#[test]
+fn falling_off_the_end() {
+    assert_eq!(codes("int F() { }"), ["C0213"]);
+    assert_eq!(
+        codes("string G(bool b) { if (b) { return \"x\"; } let y = 2; }"),
+        ["C0213"]
+    );
+    assert_eq!(codes("int H(bool b) { if (b) { return 1; } }"), ["C0213"]);
+    assert_eq!(
+        codes("int K(bool b) { if (b) { return 1; } else { return 2; } }"),
+        Vec::<&str>::new()
+    );
+    assert_eq!(codes("int L() { while (true) { } }"), Vec::<&str>::new());
+}
+
+#[test]
+fn misspelled_unit_case_is_not_a_binding() {
+    let src = format!(
+        "{SHAPES}double A(Shape s) => match s {{ Circle(r) => r, Rect(w, h) => w, Emtpy => 0.0 }};"
+    );
+    assert_eq!(codes(&src), ["C0203"]);
+    assert!(fixed(&src, "C0203").contains("Empty => 0.0"));
+}
+
+#[test]
+fn refutable_patterns_in_let_and_foreach() {
+    assert_eq!(codes("let x: int? = None;\nlet Some(v) = x;"), ["C0226"]);
+    assert_eq!(
+        codes(&format!(
+            "{SHAPES}void F(List<int?> xs) {{ foreach (Some(q) in xs) {{ }} }}"
+        )),
+        ["C0226"]
+    );
+    assert_eq!(codes("let (a, b) = (1, 2);"), Vec::<&str>::new());
+}
+
+#[test]
+fn extending_builtin_types_checks_bodies() {
+    assert_eq!(
+        codes("extend int { public int Twice() => \"x\" + missingName; }"),
+        ["C0204", "C0202"]
+    );
+}
+
+#[test]
+fn computed_properties_cannot_be_assigned() {
+    assert_eq!(
+        codes("class C { int n = 0; public int Value => n; public void Set() { Value = 3; } }"),
+        ["C0219"]
+    );
+}
+
+#[test]
+fn literals_must_fit() {
+    assert_eq!(codes("byte B() => 300;"), ["C0227"]);
+    let src = "int I() => 3000000000;";
+    assert_eq!(codes(src), ["C0227"]);
+    assert_eq!(fixed(src, "C0227"), "int I() => 3000000000L;");
+    assert_eq!(codes("int M() => -2147483648;"), Vec::<&str>::new());
+    assert_eq!(codes("long L() => 3000000000;"), Vec::<&str>::new());
+}
+
+#[test]
+fn unreachable_arms_are_warnings() {
+    let e = "enum E { A, B }\n";
+    assert_eq!(
+        warnings(&format!(
+            "{e}int F(E e) => match e {{ A => 1, B => 2, A => 3 }};"
+        )),
+        ["C0228"]
+    );
+    assert_eq!(
+        warnings(&format!("{e}int F(E e) => match e {{ _ => 1, A => 2 }};")),
+        ["C0228"]
+    );
+    assert_eq!(
+        errors(&format!("{e}int F(E e) => match e {{ _ => 1, A => 2 }};")),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn interface_methods_must_be_implemented() {
+    let i = "interface HasArea { double Area(); string Name() => \"shape\"; }\n";
+    assert_eq!(
+        codes(&format!("{i}record Sq(double S) : HasArea {{ }}")),
+        ["C0229"]
+    );
+    assert_eq!(
+        codes(&format!(
+            "{i}record Sq(double S) : HasArea {{ public double Area() => S * S; }}"
+        )),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn constructor_names() {
+    // C0220 can now fire, with a fix.
+    let src = "class Counter { int n = 0; public Countr(int c) { n = c; } }";
+    assert_eq!(codes(src), ["C0220"]);
+    assert_eq!(codes(&fixed(src, "C0220")), Vec::<&str>::new());
+}
+
+#[test]
+fn uncovered_codes() {
+    assert_eq!(codes("int F() => await 5;"), ["C0216"]);
+    assert_eq!(codes("void F() { foreach (x in 5) { } }"), ["C0223"]);
+    assert_eq!(
+        codes("class C { int n = 0; }\nlet c = C();\nlet d = c with { n = 1 };"),
+        ["C0224"]
+    );
+    let s = "record P(int X) { public static P Zero() => P(0); public int Get() => X; }\n";
+    assert_eq!(codes(&format!("{s}let a = P.Get();")), ["C0225"]);
+    assert_eq!(codes(&format!("{s}let b = P(1).Zero();")), ["C0225"]);
+    assert_eq!(codes(&format!("{s}let c = P.Zero();")), Vec::<&str>::new());
+}
+
+#[test]
+fn no_cascades() {
+    // An unknown case doesn't also produce a "missing case" error.
+    assert_eq!(
+        codes(&format!(
+            "{SHAPES}double A(Shape s) => match s {{ Circel(r) => r, _ => 0.0 }};"
+        )),
+        ["C0203"]
+    );
+    assert_eq!(codes("var s = \"a\";\ns -= 1;"), ["C0204"]);
+    // `this` in a static method says so.
+    let ds = diags("record P(int X) { public static int F() => this.X; }");
+    assert!(ds[0].message.contains("static"), "{}", ds[0].message);
+}
+
+#[test]
+fn standard_library_enum_cases_are_lenient() {
+    let src = "string F(Result<int, HttpError> r) => match r {\n    Ok(n) => \"ok\",\n    Err(HttpError.Timeout) => \"slow\",\n    Err(HttpError.Status(c)) => \"bad\",\n};";
+    assert_eq!(codes(src), Vec::<&str>::new());
+}
+
+#[test]
+fn guards_with_comparisons_parse() {
+    // [17] the spec's own example: `h =>` is the arm's arrow, not a lambda.
+    let src = format!("{SHAPES}double A(Shape s) => match s {{ Rect(w, h) when w == h => w * w, Rect(w, h) => w * h, _ => 0.0 }};");
+    assert_eq!(codes(&src), Vec::<&str>::new());
+}

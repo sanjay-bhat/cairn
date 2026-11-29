@@ -22,6 +22,8 @@ pub struct FnSig {
     pub ret: Ty,
     pub is_async: bool,
     pub is_static: bool,
+    /// False for interface methods without a default body.
+    pub has_body: bool,
     pub span: Span,
 }
 
@@ -236,9 +238,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
             ItemKind::Interface(i) => (&i.name, DefKind::Interface, i.generics.len()),
             _ => continue,
         };
-        if let Some(prev) = first_span.get(&name.name) {
-            let (line_hint, _) = (prev.start, 0);
-            let _ = line_hint;
+        if first_span.contains_key(&name.name) {
             diags.push(
                 Diagnostic::error(
                     "C0211",
@@ -487,6 +487,7 @@ pub fn fn_sig(
         ret: r.resolve(&f.ret, &generics, diags),
         is_async: f.is_async,
         is_static,
+        has_body: f.body.is_some(),
         span: f.name.span,
     }
 }
@@ -524,25 +525,6 @@ fn members(
                 .properties
                 .push((p.name.name.clone(), r.resolve(&p.ty, generics, diags))),
             ItemKind::Constructor(c) => {
-                if c.name.name != def.name {
-                    diags.push(
-                        Diagnostic::error(
-                            "C0220",
-                            format!(
-                                "a constructor must be named after its class, `{}`",
-                                def.name
-                            ),
-                            c.name.span,
-                        )
-                        .with_fix(
-                            format!("rename it to `{}`", def.name),
-                            vec![Edit {
-                                span: c.name.span,
-                                replacement: def.name.clone(),
-                            }],
-                        ),
-                    );
-                }
                 def.ctor = Some(param_sigs(r, &c.params, generics, diags));
             }
             _ => {}

@@ -351,6 +351,8 @@ pub enum ExprKind {
     OptField {
         base: Box<Expr>,
         name: Ident,
+        /// The `?.` token, so a fix can replace it.
+        op: Span,
     },
     /// Explicit type arguments: `Llm.Ask<Review>`, `Stack<string>`.
     Generic {

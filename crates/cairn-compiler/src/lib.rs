@@ -3,3 +3,18 @@
 pub mod check;
 pub mod diag;
 pub mod syntax;
+
+/// Runs `f` on a thread with a large stack. The parser and checker recurse once per level of
+/// nesting, and generated or pathological code can nest deeply; a big stack (reserved, not
+/// committed, so it costs nothing until used) keeps that from crashing.
+pub(crate) fn with_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    const STACK: usize = 256 * 1024 * 1024;
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(s, f)
+            .expect("can start the compiler thread")
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e))
+    })
+}

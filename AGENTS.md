@@ -1,0 +1,28 @@
+# Cairn: notes for coding agents
+
+A language for building AI software: C#-style syntax, Rust-style types, `uses` permissions, compiled to WebAssembly GC. The compiler is written in Rust.
+
+## Where things are
+
+- `spec/`: the language specification. **The source of truth.**
+- `docs/decisions/`: one record per design decision. Never rewrite an accepted record; supersede it with a new one.
+- `examples/`: ten sample programs. They must agree with the spec; CI checks each is listed in `spec/README.md`.
+- `docs/roadmap.html`: the roadmap page (phases 0–13). It is also published as a claude.ai artifact and on GitHub Pages.
+- `crates/cairn/`: the `cairn` CLI. Commands that aren't built yet say which phase brings them.
+- `brand/`: the locked v1 logo. Don't redesign it unless asked.
+- `docs/references.md`: open-source languages to study for each part of the build (Gleam is the closest match). Check it before starting a phase or milestone.
+
+## Rules
+
+- Current phase: **Phase 1** (language core), on the `phase-1` branch; milestones are in `docs/phase-1.md` there. Don't start work from a later phase without saying so.
+- Cairn code uses C# conventions: `PascalCase` types and methods, `camelCase` locals, `Assert.Equal` in tests, no `new`, no `null`, no exceptions.
+- Every function that does I/O declares `uses`. Pure functions have no clause.
+- Commit subjects use `spec:`, `feat:`, `fix:`, `docs:`, `chore:` prefixes; they decide the release version (CONTRIBUTING.md).
+- Skills: `.claude/skills/cairn-code` for writing Cairn, `.claude/skills/cairn-spec` for changing the language.
+
+## Workflow
+
+- Never commit straight to `main`. A phase has a `phase-N` branch; each milestone or sub-task has a `phase-N-<task>` branch off it; work outside a phase gets a topic branch off `main` (CONTRIBUTING.md).
+- Every push to `main` deploys: it cuts a release and updates GitHub Pages. Merge to `main` only through a pull request, when a phase or a topic branch is done and CI is green.
+- Before a sub-task merges into its phase branch, an independent reviewer (a fresh agent with no context from the work) reviews the diff and tests it. Fix what it finds first.
+- Run `scripts/check.sh` before pushing; the pre-push hook does it if enabled (`git config core.hooksPath .githooks`).

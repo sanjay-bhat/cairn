@@ -1,0 +1,33 @@
+name: Language proposal
+description: Suggest a change to the language, the standard library or the roadmap.
+labels: [proposal]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Language changes are decided in a decision record (`docs/decisions/`), so a proposal needs the problem, the options and their costs. Read decision 0001 (Cairn's focus) first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What's hard or impossible to write in Cairn today? Show code.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The proposal
+      description: How it would look. Show the code you'd write afterwards.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Other options considered
+      description: Including "do nothing". What does each cost?
+  - type: textarea
+    id: affects
+    attributes:
+      label: What it affects
+      description: Spec chapters, decision records, examples, roadmap phases.

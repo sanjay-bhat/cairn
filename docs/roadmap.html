@@ -403,7 +403,7 @@ svg .ttl-sm { font-size: 12px; }
         <rect class="box lang" x="60" y="380" width="180" height="64" rx="8"/>
         <text class="tag" x="150" y="398" text-anchor="middle">PHASE 3</text>
         <text class="ttl" x="150" y="418" text-anchor="middle">Tooling + playground</text>
-        <text class="ext" x="150" y="436" text-anchor="middle">✓ LSP in VS Code</text>
+        <text class="ext" x="150" y="436" text-anchor="middle">✓ 9 editors supported</text>
 
         <!-- runtime + safety -->
         <rect class="box rt" x="300" y="380" width="180" height="64" rx="8"/>
@@ -521,14 +521,16 @@ svg .ttl-sm { font-size: 12px; }
       <ul>
         <li><span class="new">NEW</span> <code>cairn fmt</code>: one style, no options</li>
         <li><span class="new">NEW</span> <code>test</code> blocks, <code>Assert.Equal</code> with readable diffs, doc tests</li>
-        <li><span class="new">NEW</span> Language server: errors, hover types, completion, go to definition (VS Code and the browser)</li>
+        <li><span class="new">NEW</span> TextMate and tree-sitter grammars for highlighting (decision 0012)</li>
+        <li><span class="new">NEW</span> <code>cairn lsp</code>, one language server for every editor: errors with quick fixes, hover types, completion, go to definition, rename, outline, formatting</li>
+        <li><span class="new">NEW</span> Editor packages: VS Code (and Cursor), JetBrains IDEs, Visual Studio, Neovim, Vim, Emacs, Helix, Zed, Sublime Text</li>
         <li>Compiler compiled to Wasm; a playground page</li>
         <li><span class="new">NEW</span> Size budget checked in CI</li>
         <li><span class="new">NEW</span> Benchmarks in CI against TypeScript, Kotlin/Wasm and Rust: BFS, JSON parsing, string-heavy AI work, start-up. A 10% slowdown fails CI (decision 0011)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 2</dd></div>
-        <div><dt>Done when</dt><dd>VS Code shows errors and hover types, the playground is live, and benchmarks run in CI</dd></div>
+        <div><dt>Done when</dt><dd>All nine editors show highlighting, errors with fixes and hover types; the playground is live; benchmarks run in CI</dd></div>
       </dl>
     </article>
 

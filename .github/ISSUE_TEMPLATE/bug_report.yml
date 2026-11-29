@@ -1,0 +1,38 @@
+name: Bug report
+description: The compiler, the `cairn` tool or the docs do something wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. The smaller the program that shows the problem, the faster it gets fixed.
+  - type: input
+    id: version
+    attributes:
+      label: Cairn version
+      description: The output of `cairn --version`.
+      placeholder: cairn 0.0.4
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: Smallest program that shows it
+      description: Paste a `.crn` program. It's formatted as code for you.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: What you ran and everything it printed. `cairn check --format json` output is especially useful.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: If the spec says how it should behave, link the chapter.
+    validations:
+      required: true

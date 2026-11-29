@@ -12,7 +12,7 @@ use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::*;
 use exhaust::{Ctor, Ctors, Pat};
 use std::collections::HashMap;
-use symbols::{suggest, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
+use symbols::{suggest, CaseSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 
 /// Checks a parsed file and returns its diagnostics.
@@ -88,6 +88,8 @@ struct FnCtx {
     in_static: bool,
     /// In a lambda with no expected return type: collect `return` types to infer it.
     infer_returns: bool,
+    /// The `where` bounds of the generic parameters in scope.
+    bounds: Vec<(String, Vec<Ty>)>,
 }
 
 struct Checker<'a> {
@@ -104,7 +106,7 @@ struct Checker<'a> {
     /// Is the expression being checked used as a value (rather than as a statement)?
     value_ctx: bool,
     /// `return` types seen in a lambda whose return type is being inferred.
-    returns: Vec<Ty>,
+    returns: Vec<(Ty, Span)>,
     depth: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
     bind_mutable: bool,
@@ -146,12 +148,16 @@ impl Checker<'_> {
         }
     }
 
+    /// A local, parameter or top-level `let`. Inside a method, the type's own fields,
+    /// properties and methods come before top-level `let`s.
     fn lookup_local(&self, name: &str) -> Option<&Local> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|s| s.get(name))
-            .or_else(|| self.globals.get(name))
+        if let Some(l) = self.scopes.iter().rev().find_map(|s| s.get(name)) {
+            return Some(l);
+        }
+        if self.ctx.self_def.is_some() && self.self_member(name).is_some() {
+            return None;
+        }
+        self.globals.get(name)
     }
 
     fn with_ctx<T>(&mut self, ctx: FnCtx, f: impl FnOnce(&mut Self) -> T) -> T {
@@ -393,6 +399,7 @@ impl Checker<'_> {
                             ret: Some(sig.ret.clone()),
                             self_ty: (!m.is_static).then(|| self_ty.clone()),
                             generics: sig.generics.clone(),
+                            bounds: sig.bounds.clone(),
                             in_static: m.is_static,
                             ..FnCtx::default()
                         };
@@ -486,8 +493,16 @@ impl Checker<'_> {
             if idef.kind != DefKind::Interface {
                 continue;
             }
-            for m in idef.methods.iter().filter(|m| !m.has_body) {
-                if !def.methods.iter().any(|x| x.name == m.name) {
+            let subst = match iface {
+                Ty::Named(n, args) => self.type_subst(n, args),
+                _ => Vec::new(),
+            };
+            for m in &idef.methods {
+                if let Some(x) = def.methods.iter().find(|x| x.name == m.name) {
+                    self.compare_to_interface(ty_name, x, iface, m, &subst);
+                    continue;
+                }
+                if !m.has_body {
                     self.err(
                         Diagnostic::error(
                             "C0229",
@@ -501,6 +516,71 @@ impl Checker<'_> {
                     );
                 }
             }
+        }
+    }
+
+    /// A method that implements an interface method must have the same shape.
+    fn compare_to_interface(
+        &mut self,
+        ty_name: &str,
+        x: &FnSig,
+        iface: &Ty,
+        m: &FnSig,
+        subst: &[(String, Ty)],
+    ) {
+        let want_ret = m.ret.subst(subst);
+        let want_params: Vec<Ty> = m.params.iter().map(|p| p.ty.subst(subst)).collect();
+        let same_ty = |c: &Self, a: &Ty, b: &Ty| c.assignable(a, b) && c.assignable(b, a);
+        let problem = if x.is_static != m.is_static {
+            Some(if m.is_static {
+                "it must be `static`".to_string()
+            } else {
+                "it must not be `static`".to_string()
+            })
+        } else if x.is_async != m.is_async {
+            Some(if m.is_async {
+                "it must be `async`".to_string()
+            } else {
+                "it must not be `async`".to_string()
+            })
+        } else if x.generics.len() != m.generics.len() {
+            Some(format!(
+                "it must take {}",
+                count(m.generics.len(), "type parameter")
+            ))
+        } else if x.params.len() != want_params.len() {
+            Some(format!(
+                "it takes {}, but the interface's takes {}",
+                count(x.params.len(), "parameter"),
+                want_params.len()
+            ))
+        } else if let Some((p, w)) = x
+            .params
+            .iter()
+            .zip(&want_params)
+            .find(|(p, w)| x.generics.is_empty() && !same_ty(self, &p.ty, w))
+        {
+            Some(format!(
+                "parameter `{}` is `{}`, but the interface says `{w}`",
+                p.name, p.ty
+            ))
+        } else if x.generics.is_empty() && !self.assignable(&x.ret, &want_ret) {
+            Some(format!(
+                "it returns `{}`, but the interface says `{want_ret}`",
+                x.ret
+            ))
+        } else {
+            None
+        };
+        if let Some(why) = problem {
+            self.err(
+                Diagnostic::error(
+                    "C0229",
+                    format!("`{ty_name}.{}` doesn't match `{iface}`: {why}", x.name),
+                    x.span,
+                )
+                .with_label("doesn't match the interface"),
+            );
         }
     }
 
@@ -533,6 +613,7 @@ impl Checker<'_> {
             },
         };
         ctx.generics.extend(sig.generics.iter().cloned());
+        ctx.bounds.extend(sig.bounds.iter().cloned());
         self.with_ctx(ctx, |c| c.fn_body(f, sig));
     }
 
@@ -676,6 +757,11 @@ impl Checker<'_> {
                             g.extend(sig.generics.iter().cloned());
                             g
                         },
+                        bounds: {
+                            let mut b = self.ctx.bounds.clone();
+                            b.extend(sig.bounds.iter().cloned());
+                            b
+                        },
                         ..FnCtx::default()
                     };
                     let saved = std::mem::replace(&mut self.ctx, ctx);
@@ -777,20 +863,7 @@ impl Checker<'_> {
                     },
                     t if t.is_vague() => Ty::Unknown,
                     t => {
-                        self.err(
-                            Diagnostic::error(
-                                "C0222",
-                                format!("`?.` needs an optional value, but this is `{t}`"),
-                                *op,
-                            )
-                            .with_fix(
-                                "use `.`",
-                                vec![Edit {
-                                    span: *op,
-                                    replacement: ".".into(),
-                                }],
-                            ),
-                        );
+                        self.not_optional(&t, *op);
                         self.member(&t, name)
                     }
                 }
@@ -928,10 +1001,26 @@ impl Checker<'_> {
                 for (n, l) in bindings {
                     self.bind(&n, l);
                 }
+                let Some(o) = otherwise else {
+                    self.expr(then, expected);
+                    self.pop();
+                    return Ty::Void;
+                };
+                // A literal branch takes the other branch's numeric type: `if (c) a else 0`.
+                // A literal names nothing, so it can be checked outside the `then` scope.
+                if expected.is_none() && literal_rank(then) > literal_rank(o) {
+                    self.pop();
+                    let ot = self.expr(o, None);
+                    let tt = self.expr(then, ot.is_numeric().then_some(&ot));
+                    return self.join(&[(tt, then.span), (ot, o.span)], None);
+                }
                 let tt = self.expr(then, expected);
                 self.pop();
-                let Some(o) = otherwise else { return Ty::Void };
-                let ot = self.expr(o, expected);
+                let hint = match expected {
+                    None if literal_rank(o) > 0 && tt.is_numeric() => Some(&tt),
+                    _ => expected,
+                };
+                let ot = self.expr(o, hint);
                 self.join(&[(tt, then.span), (ot, o.span)], expected)
             }
             ExprKind::Match { scrutinee, arms } => self.match_expr(e, scrutinee, arms, expected),
@@ -1017,7 +1106,7 @@ impl Checker<'_> {
                     (Some(v), None) => {
                         let t = self.value(v, None);
                         if self.ctx.infer_returns {
-                            self.returns.push(t);
+                            self.returns.push((t, v.span));
                         }
                     }
                     (None, Some(r)) if r != Ty::Void && !r.is_vague() => {
@@ -1030,7 +1119,7 @@ impl Checker<'_> {
                             .with_label("missing value"),
                         );
                     }
-                    (None, None) if self.ctx.infer_returns => self.returns.push(Ty::Void),
+                    (None, None) if self.ctx.infer_returns => self.returns.push((Ty::Void, e.span)),
                     _ => {}
                 }
                 Ty::Never
@@ -1043,7 +1132,21 @@ impl Checker<'_> {
                     _ => None,
                 };
                 let mut elem = elem_expected;
-                for item in items {
+                // Without an expected type, the item that decides the type most strongly goes
+                // first, so `[0, a]` and `[1, 2.5]` take `a`'s type and `double`.
+                let mut order: Vec<usize> = (0..items.len()).collect();
+                if elem.is_none() {
+                    if let Some(first) = order
+                        .iter()
+                        .copied()
+                        .min_by_key(|&i| literal_rank(&items[i]))
+                    {
+                        order.retain(|&i| i != first);
+                        order.insert(0, first);
+                    }
+                }
+                for i in order {
+                    let item = &items[i];
                     let t = self.value(item, elem.as_ref());
                     match &elem {
                         Some(et) => self.expect_ty(item.span, &t, et),
@@ -1466,8 +1569,69 @@ impl Checker<'_> {
                 self.err(d);
                 Ty::Unknown
             }
+            Ty::Param(p) => self.param_member(p, name),
             _ => Ty::Unknown,
         }
+    }
+
+    /// `x.Name` where `x` is of a generic parameter type: only members of its bounds exist.
+    fn param_member(&mut self, p: &str, name: &Ident) -> Ty {
+        if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str()) {
+            return Ty::Unknown;
+        }
+        let bounds: Vec<Ty> = self
+            .ctx
+            .bounds
+            .iter()
+            .filter(|(n, _)| n == p)
+            .flat_map(|(_, b)| b.iter().cloned())
+            .collect();
+        let mut candidates = Vec::new();
+        for b in &bounds {
+            match b {
+                Ty::Named(iface, args) => {
+                    let subst = self.type_subst(iface, args);
+                    if let Some(m) = self.method_of(iface, &name.name) {
+                        return m.func_ty().subst(&subst);
+                    }
+                    if let Some(def) = self.def(iface) {
+                        if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                            return t.subst(&subst);
+                        }
+                        candidates.extend(def.methods.iter().map(|m| m.name.clone()));
+                        candidates.extend(def.properties.iter().map(|(n, _)| n.clone()));
+                    }
+                }
+                // A standard-library interface, whose members aren't listed yet.
+                _ => return Ty::Unknown,
+            }
+        }
+        let mut d = Diagnostic::error(
+            "C0203",
+            format!("`{p}` has no member `{}`", name.name),
+            name.span,
+        );
+        d = if bounds.is_empty() {
+            d.with_label("`T` could be any type").with_note(format!(
+                "a generic parameter only has the members of its bounds; add one with `where {p} : SomeInterface`"
+            ))
+        } else {
+            d.with_label("not declared by its bounds")
+        };
+        if let Some(s) = suggest(
+            &name.name,
+            candidates.iter().map(String::as_str).collect::<Vec<_>>(),
+        ) {
+            d = d.with_fix(
+                format!("change it to `{s}`"),
+                vec![Edit {
+                    span: name.span,
+                    replacement: s,
+                }],
+            );
+        }
+        self.err(d);
+        Ty::Unknown
     }
 
     fn binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, expected: Option<&Ty>) -> Ty {
@@ -1510,7 +1674,14 @@ impl Checker<'_> {
                                 ),
                                 lhs.span,
                             )
-                            .with_label("never `None`"),
+                            .with_label("never `None`")
+                            .with_fix(
+                                "remove the `??` part",
+                                vec![Edit {
+                                    span: Span::at(lhs.span.end).to(rhs.span),
+                                    replacement: String::new(),
+                                }],
+                            ),
                         );
                         self.value(rhs, Some(&t));
                         t
@@ -1584,7 +1755,7 @@ impl Checker<'_> {
     /// Checks two operands so that a number literal on either side takes the other side's
     /// numeric type: `1 < n`, `2.0 * f`, `(1 + 2) * n` all work for any numeric `n`.
     fn operands(&mut self, lhs: &Expr, rhs: &Expr, hint: Option<&Ty>) -> (Ty, Ty) {
-        if literal_number(lhs) && !literal_number(rhs) {
+        if literal_rank(lhs) > literal_rank(rhs) {
             let r = self.value(rhs, hint);
             let want = if r.is_numeric() {
                 Some(r.clone())
@@ -1779,22 +1950,64 @@ impl Checker<'_> {
         self.ctx.ret = saved_ret;
         self.ctx.infer_returns = saved_infer;
         self.pop();
+        let block = match &body.kind {
+            ExprKind::Block(b) => Some(b),
+            _ => None,
+        };
+        // A block that runs off its end gives `void` (with no tail, or a tail like an `if`
+        // statement); one ending in a value gives that value.
+        let falls_off = body_ty == Ty::Void
+            && block.is_some_and(|b| b.tail.as_ref().is_none_or(|t| t.kind.is_block_like()));
         // The lambda's return type: the expected one, else what its `return`s and value say.
         let rt = match exp_ret {
-            Some(r) => r,
+            Some(r) => {
+                if !falls_off && block.is_none_or(|b| b.tail.is_some()) {
+                    let span = block
+                        .and_then(|b| b.tail.as_ref())
+                        .map_or(body.span, |t| t.span);
+                    self.expect_ty(span, &body_ty, &r);
+                }
+                r
+            }
             None => {
                 let mut candidates = returned;
-                if body_ty != Ty::Never && !(body_ty == Ty::Void && !candidates.is_empty()) {
-                    candidates.push(body_ty.clone());
+                if body_ty != Ty::Never && !(falls_off && !candidates.is_empty()) {
+                    let span = block
+                        .and_then(|b| b.tail.as_ref())
+                        .map_or(body.span, |t| t.span);
+                    candidates.push((body_ty.clone(), span));
                 }
-                candidates
-                    .into_iter()
+                let rt = candidates
+                    .iter()
+                    .map(|(t, _)| t.clone())
                     .find(|t| *t != Ty::Never)
-                    .unwrap_or(Ty::Never)
+                    .unwrap_or(Ty::Never);
+                // Every `return` must agree with the first.
+                for (t, span) in &candidates {
+                    if *t != Ty::Never && !self.assignable(t, &rt) {
+                        self.err(
+                            Diagnostic::error(
+                                "C0204",
+                                format!("this lambda returns `{rt}` elsewhere, but `{t}` here"),
+                                *span,
+                            )
+                            .with_label(format!("this is `{t}`")),
+                        );
+                    }
+                }
+                rt
             }
         };
-        if let (Some(Ty::Func(_, r)), false) = (expected, matches!(body.kind, ExprKind::Block(_))) {
-            self.expect_ty(body.span, &body_ty, r);
+        if falls_off && rt != Ty::Void && rt != Ty::Never && !rt.is_vague() {
+            let end = Span::at(body.span.end.saturating_sub(1));
+            self.err(
+                Diagnostic::error(
+                    "C0213",
+                    format!("this lambda returns `{rt}`, but can reach its end without returning a value"),
+                    end,
+                )
+                .with_label("add a `return` before this"),
+            );
         }
         Ty::Func(ptys, Box::new(rt))
     }
@@ -1882,139 +2095,187 @@ impl Checker<'_> {
             }
             ExprKind::Field { base, name } => {
                 let bt = self.value(base, None);
-                match &bt {
-                    Ty::TypeName(tn) => {
-                        let tn = tn.clone();
-                        if let Some(def) = self.def(&tn).cloned() {
-                            if let Some(case) = def.case(&name.name) {
-                                return match &case.fields {
-                                    Some(fields) => {
-                                        let mut subst = Vec::new();
-                                        if let Some(Ty::Named(n, a)) = expected {
-                                            if *n == tn {
-                                                subst = self.type_subst(n, a);
-                                            }
-                                        }
-                                        let label = format!("{tn}.{}", case.name);
-                                        let inferred = self.check_args(
-                                            fields,
-                                            &subst,
-                                            args,
-                                            &label,
-                                            span,
-                                            &def.generics,
-                                        );
-                                        Ty::Named(
-                                            tn.clone(),
-                                            def.generics
-                                                .iter()
-                                                .map(|g| {
-                                                    inferred
-                                                        .iter()
-                                                        .find(|(n, _)| n == g)
-                                                        .map(|(_, t)| t.clone())
-                                                        .unwrap_or(Ty::Unknown)
-                                                })
-                                                .collect(),
-                                        )
-                                    }
-                                    None => {
-                                        self.err(
-                                            Diagnostic::error(
-                                                "C0207",
-                                                format!(
-                                                    "`{tn}.{}` has no data, so it can't be called",
-                                                    case.name
-                                                ),
-                                                span,
-                                            )
-                                            .with_fix(
-                                                "remove the parentheses",
-                                                vec![Edit {
-                                                    span: Span::new(
-                                                        name.span.end as usize,
-                                                        span.end as usize,
-                                                    ),
-                                                    replacement: String::new(),
-                                                }],
-                                            ),
-                                        );
-                                        Ty::Named(tn, Vec::new())
-                                    }
-                                };
-                            }
-                            if let Some(sig) =
-                                def.methods.iter().find(|m| m.name == name.name).cloned()
-                            {
-                                if !sig.is_static {
-                                    self.err(
-                                        Diagnostic::error(
-                                            "C0225",
-                                            format!(
-                                                "`{tn}.{}` isn't static; call it on a value",
-                                                sig.name
-                                            ),
-                                            name.span,
-                                        )
-                                        .with_label("needs an instance"),
-                                    );
-                                }
-                                return self.call_sig(
-                                    &sig,
-                                    &[],
-                                    None,
-                                    args,
-                                    &format!("{tn}.{}", sig.name),
-                                    span,
-                                );
-                            }
-                        }
-                        let mt = self.member(&bt, name);
-                        self.call_value(mt, args, &name.name, span)
-                    }
-                    Ty::Named(tn, targs) => {
-                        let tn = tn.clone();
-                        let subst = self.type_subst(&tn, targs);
-                        if let Some(sig) = self.method_of(&tn, &name.name) {
-                            if sig.is_static {
-                                self.err(Diagnostic::error(
-                                    "C0225",
-                                    format!(
-                                        "`{tn}.{}` is static; call it on the type: `{tn}.{}(...)`",
-                                        sig.name, sig.name
-                                    ),
-                                    name.span,
-                                ));
-                            }
-                            return self.call_sig(
-                                &sig,
-                                &subst,
-                                None,
-                                args,
-                                &format!("{tn}.{}", sig.name),
-                                span,
-                            );
-                        }
-                        let mt = self.member(&bt, name);
-                        self.call_value(mt, args, &name.name, span)
-                    }
-                    Ty::Option(inner) if name.name == "Unwrap" => {
-                        self.args_unknown(args);
-                        (**inner).clone()
-                    }
-                    Ty::Result(inner, _) if name.name == "Unwrap" => {
-                        self.args_unknown(args);
-                        (**inner).clone()
-                    }
-                    _ => {
+                self.method_call(bt, name, args, expected, span)
+            }
+            // `x?.Method(...)`: call it on the value inside, and wrap the result.
+            ExprKind::OptField { base, name, op } => {
+                let bt = self.value(base, None);
+                match bt {
+                    Ty::Option(inner) => match self.method_call(*inner, name, args, None, span) {
+                        t @ (Ty::Option(_) | Ty::Void | Ty::Never) => t,
+                        t if t.is_vague() => Ty::Unknown,
+                        t => Ty::Option(Box::new(t)),
+                    },
+                    t if t.is_vague() => {
                         self.args_unknown(args);
                         Ty::Unknown
+                    }
+                    t => {
+                        self.not_optional(&t, *op);
+                        self.method_call(t, name, args, expected, span)
                     }
                 }
             }
             _ => {
                 let ft = self.value(callee, None);
                 self.call_value(ft, args, "this", span)
+            }
+        }
+    }
+
+    /// `x?.y` on a value that isn't optional.
+    fn not_optional(&mut self, t: &Ty, op: Span) {
+        self.err(
+            Diagnostic::error(
+                "C0222",
+                format!("`?.` needs an optional value, but this is `{t}`"),
+                op,
+            )
+            .with_fix(
+                "use `.`",
+                vec![Edit {
+                    span: op,
+                    replacement: ".".into(),
+                }],
+            ),
+        );
+    }
+
+    /// `base.name(args)` where `base` has type `bt`.
+    fn method_call(
+        &mut self,
+        bt: Ty,
+        name: &Ident,
+        args: &[Arg],
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Ty {
+        match &bt {
+            Ty::TypeName(tn) => {
+                let tn = tn.clone();
+                if let Some(def) = self.def(&tn).cloned() {
+                    if let Some(case) = def.case(&name.name) {
+                        return match &case.fields {
+                            Some(fields) => {
+                                let mut subst = Vec::new();
+                                if let Some(Ty::Named(n, a)) = expected {
+                                    if *n == tn {
+                                        subst = self.type_subst(n, a);
+                                    }
+                                }
+                                let label = format!("{tn}.{}", case.name);
+                                let inferred = self.check_args(
+                                    fields,
+                                    &subst,
+                                    args,
+                                    &label,
+                                    span,
+                                    &def.generics,
+                                );
+                                Ty::Named(
+                                    tn.clone(),
+                                    def.generics
+                                        .iter()
+                                        .map(|g| {
+                                            inferred
+                                                .iter()
+                                                .find(|(n, _)| n == g)
+                                                .map(|(_, t)| t.clone())
+                                                .unwrap_or(Ty::Unknown)
+                                        })
+                                        .collect(),
+                                )
+                            }
+                            None => {
+                                self.err(
+                                    Diagnostic::error(
+                                        "C0207",
+                                        format!(
+                                            "`{tn}.{}` has no data, so it can't be called",
+                                            case.name
+                                        ),
+                                        span,
+                                    )
+                                    .with_fix(
+                                        "remove the parentheses",
+                                        vec![Edit {
+                                            span: Span::new(
+                                                name.span.end as usize,
+                                                span.end as usize,
+                                            ),
+                                            replacement: String::new(),
+                                        }],
+                                    ),
+                                );
+                                Ty::Named(tn, Vec::new())
+                            }
+                        };
+                    }
+                    if let Some(sig) = def.methods.iter().find(|m| m.name == name.name).cloned() {
+                        if !sig.is_static {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0225",
+                                    format!("`{tn}.{}` isn't static; call it on a value", sig.name),
+                                    name.span,
+                                )
+                                .with_label("needs an instance"),
+                            );
+                        }
+                        return self.call_sig(
+                            &sig,
+                            &[],
+                            None,
+                            args,
+                            &format!("{tn}.{}", sig.name),
+                            span,
+                        );
+                    }
+                }
+                let mt = self.member(&bt, name);
+                self.call_value(mt, args, &name.name, span)
+            }
+            Ty::Named(tn, targs) => {
+                let tn = tn.clone();
+                let subst = self.type_subst(&tn, targs);
+                if let Some(sig) = self.method_of(&tn, &name.name) {
+                    if sig.is_static {
+                        self.err(Diagnostic::error(
+                            "C0225",
+                            format!(
+                                "`{tn}.{}` is static; call it on the type: `{tn}.{}(...)`",
+                                sig.name, sig.name
+                            ),
+                            name.span,
+                        ));
+                    }
+                    return self.call_sig(
+                        &sig,
+                        &subst,
+                        None,
+                        args,
+                        &format!("{tn}.{}", sig.name),
+                        span,
+                    );
+                }
+                let mt = self.member(&bt, name);
+                self.call_value(mt, args, &name.name, span)
+            }
+            Ty::Param(_) => {
+                let mt = self.member(&bt, name);
+                self.call_value(mt, args, &name.name, span)
+            }
+            Ty::Option(inner) if name.name == "Unwrap" => {
+                self.args_unknown(args);
+                (**inner).clone()
+            }
+            Ty::Result(inner, _) if name.name == "Unwrap" => {
+                self.args_unknown(args);
+                (**inner).clone()
+            }
+            _ => {
+                self.args_unknown(args);
+                Ty::Unknown
             }
         }
     }
@@ -2184,7 +2445,36 @@ impl Checker<'_> {
             .map(|g| (g.clone(), Ty::Unknown))
             .collect();
         subst.extend(leftover);
+        self.check_bounds(sig, &subst, label, span);
         sig.call_ret().subst(&subst)
+    }
+
+    /// At a call, each generic argument must implement its parameter's `where` bounds.
+    /// Only user types are checked: what built-in types implement isn't recorded yet.
+    fn check_bounds(&mut self, sig: &FnSig, subst: &[(String, Ty)], label: &str, span: Span) {
+        for (p, bounds) in &sig.bounds {
+            let Some((_, Ty::Named(arg, _))) = subst.iter().find(|(n, _)| n == p) else {
+                continue;
+            };
+            if self.def(arg).is_none() {
+                continue;
+            }
+            for b in bounds {
+                let Ty::Named(iface, _) = b else { continue };
+                if arg != iface && !self.implements(arg, iface) {
+                    self.err(
+                        Diagnostic::error(
+                            "C0229",
+                            format!(
+                                "`{label}` needs `{p}` to implement `{iface}`, but `{arg}` doesn't"
+                            ),
+                            span,
+                        )
+                        .with_label(format!("`{p}` is `{arg}` here")),
+                    );
+                }
+            }
+        }
     }
 
     fn call_value(&mut self, ft: Ty, args: &[Arg], label: &str, span: Span) -> Ty {
@@ -2368,11 +2658,13 @@ impl Checker<'_> {
         }
         let errors_before = self.diags.len();
         let mut rows: Vec<Pat> = Vec::new();
+        let mut matrix = exhaust::Matrix::default();
         let mut branch_tys = Vec::new();
+        let mut deferred = Vec::new();
         for arm in arms {
             self.push();
             let p = self.pattern(&arm.pat, &st);
-            if !rows.is_empty() && !exhaust::is_useful(&rows, &p, &st, self) {
+            if !matrix.is_empty() && !matrix.is_useful(&p, &st, self) {
                 self.err(
                     Diagnostic::warning(
                         "C0228",
@@ -2388,11 +2680,30 @@ impl Checker<'_> {
                     self.bind(&n, l);
                 }
             } else {
+                matrix.push(p.clone());
                 rows.push(p);
             }
-            let t = self.expr(&arm.body, expected);
-            branch_tys.push((t, arm.body.span));
+            // Literal bodies wait for the others, to take their numeric type.
+            if expected.is_none() && literal_rank(&arm.body) > 0 {
+                deferred.push(branch_tys.len());
+                branch_tys.push((Ty::Never, arm.body.span));
+            } else {
+                let t = self.expr(&arm.body, expected);
+                branch_tys.push((t, arm.body.span));
+            }
             self.pop();
+        }
+        deferred.sort_by_key(|&i| literal_rank(&arms[i].body));
+        let mut hint = branch_tys
+            .iter()
+            .find(|(t, _)| t.is_numeric())
+            .map(|(t, _)| t.clone());
+        for i in deferred {
+            let t = self.expr(&arms[i].body, hint.as_ref());
+            if hint.is_none() && t.is_numeric() {
+                hint = Some(t.clone());
+            }
+            branch_tys[i].0 = t;
         }
         // Errors in the patterns would only produce misleading "missing case" errors.
         let pattern_errors = self.diags[errors_before..]
@@ -2567,7 +2878,7 @@ impl Checker<'_> {
                 match lit {
                     Lit::Bool(b) => Pat::Ctor(bool_ctor(*b), Vec::new()),
                     Lit::Unit => Pat::Wild,
-                    _ => Pat::Partial,
+                    _ => lit_key(lit).map_or(Pat::Partial, Pat::Lit),
                 }
             }
             PatternKind::Name(id) => {
@@ -2662,7 +2973,7 @@ impl Checker<'_> {
                 let case = def.case(name)?;
                 case.fields
                     .is_none()
-                    .then(|| Pat::Ctor(case_ctor(def, &case.name, 0), Vec::new()))
+                    .then(|| Pat::Ctor(case_ctor(&def.name, case), Vec::new()))
             }
             _ => None,
         }
@@ -2689,28 +3000,34 @@ impl Checker<'_> {
             (["None"], t) if t.is_vague() => (option_ctors().1, vec![]),
             (["Ok"], t) if t.is_vague() => (result_ctors().0, vec![Ty::Unknown]),
             (["Err"], t) if t.is_vague() => (result_ctors().1, vec![Ty::Unknown]),
-            ([case], Ty::Named(n, targs)) => match self.def(n).cloned() {
-                Some(def) if def.kind == DefKind::Enum => match def.case(case) {
-                    Some(c) => {
+            // Only the case is copied: cloning a whole enum per arm made big matches quadratic.
+            ([case], Ty::Named(n, targs)) => {
+                match self.def(n).map(|d| (d.kind, d.case(case).cloned())) {
+                    Some((DefKind::Enum, Some(c))) => {
                         let subst = self.type_subst(n, targs);
                         let fields = c.fields.clone().unwrap_or_default();
                         (
-                            case_ctor(&def, case, fields.len()),
+                            case_ctor(n, &c),
                             fields.iter().map(|f| f.ty.subst(&subst)).collect(),
                         )
                     }
-                    None => return self.unknown_case(&def, case, path.span, args),
-                },
-                Some(def) if def.kind == DefKind::Record && def.name == *case => {
-                    let subst = self.type_subst(n, targs);
-                    let fields = def.ctor.clone().unwrap_or_default();
-                    (
-                        record_ctor(&def.name, fields.len()),
-                        fields.iter().map(|f| f.ty.subst(&subst)).collect(),
-                    )
+                    Some((DefKind::Enum, None)) => {
+                        let def = self.def(n).cloned().expect("looked up above");
+                        return self.unknown_case(&def, case, path.span, args);
+                    }
+                    _ => match self.def(n).cloned() {
+                        Some(def) if def.kind == DefKind::Record && def.name == *case => {
+                            let subst = self.type_subst(n, targs);
+                            let fields = def.ctor.clone().unwrap_or_default();
+                            (
+                                record_ctor(&def.name, fields.len()),
+                                fields.iter().map(|f| f.ty.subst(&subst)).collect(),
+                            )
+                        }
+                        _ => return self.pattern_mismatch(p, ty, args),
+                    },
                 }
-                _ => return self.pattern_mismatch(p, ty, args),
-            },
+            }
             ([enum_name, case], _) => match self.def(enum_name).cloned() {
                 Some(def) if def.kind == DefKind::Enum => {
                     if let Ty::Named(n, _) = ty {
@@ -2735,7 +3052,7 @@ impl Checker<'_> {
                                 ));
                             }
                             (
-                                case_ctor(&def, case, fields.len()),
+                                case_ctor(&def.name, c),
                                 fields.iter().map(|f| f.ty.subst(&subst)).collect(),
                             )
                         }
@@ -2778,12 +3095,10 @@ impl Checker<'_> {
                     .cloned()
                     .collect();
                 if let [def] = owners.as_slice() {
-                    let fields = def
-                        .case(single)
-                        .and_then(|c| c.fields.clone())
-                        .unwrap_or_default();
+                    let c = def.case(single).expect("filtered on this case");
+                    let fields = c.fields.clone().unwrap_or_default();
                     (
-                        case_ctor(def, single, fields.len()),
+                        case_ctor(&def.name, c),
                         fields.iter().map(|f| f.ty.erase_params()).collect(),
                     )
                 } else {
@@ -2891,7 +3206,7 @@ impl Ctors for Checker<'_> {
                             .map(|c| {
                                 let fields = c.fields.clone().unwrap_or_default();
                                 (
-                                    case_ctor(def, &c.name, fields.len()),
+                                    case_ctor(&def.name, c),
                                     fields.iter().map(|f| f.ty.subst(&subst)).collect(),
                                 )
                             })
@@ -2912,9 +3227,66 @@ impl Ctors for Checker<'_> {
     }
 }
 
+/// `1 parameter`, `2 parameters`.
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+/// A key for a number or string literal pattern, equal for equal values (`0x10` and `16`).
+/// `None` for strings with interpolation.
+fn lit_key(lit: &Lit) -> Option<String> {
+    match lit {
+        Lit::Int { text, .. } => {
+            let t = text.replace('_', "");
+            let v = if let Some(hex) = t.strip_prefix("0x") {
+                u128::from_str_radix(hex, 16).ok()
+            } else if let Some(bin) = t.strip_prefix("0b") {
+                u128::from_str_radix(bin, 2).ok()
+            } else {
+                t.parse().ok()
+            };
+            Some(format!("i{}", v.map_or(t, |v| v.to_string())))
+        }
+        Lit::Float { text, .. } => Some(format!("f{}", text.replace('_', ""))),
+        Lit::Str(segments) => {
+            let mut out = String::from("s");
+            for seg in segments {
+                match seg {
+                    StrSegment::Text(t) => out.push_str(t),
+                    StrSegment::Expr { .. } => return None,
+                }
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
 /// Codes that mean a pattern itself was wrong, after which exhaustiveness would mislead.
 fn arm_pattern_error(code: &str) -> bool {
     matches!(code, "C0201" | "C0203" | "C0204" | "C0205")
+}
+
+/// How strongly a branch, list item or operand decides a numeric type: 0 for anything that
+/// isn't only number literals, 1 for literals with a `1.5` in them, 2 for integer literals.
+/// The lowest rank goes first, and the others take its type (`if (c) a else 0`, `2 + 1.5`).
+fn literal_rank(e: &Expr) -> u8 {
+    if !literal_number(e) {
+        0
+    } else if has_float_literal(e) {
+        1
+    } else {
+        2
+    }
+}
+
+fn has_float_literal(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Lit(Lit::Float { .. }) => true,
+        ExprKind::Unary { expr, .. } => has_float_literal(expr),
+        ExprKind::Binary { lhs, rhs, .. } => has_float_literal(lhs) || has_float_literal(rhs),
+        _ => false,
+    }
 }
 
 /// Is this expression made only of number literals, like `1`, `-1` or `(1 + 2)`?
@@ -3049,12 +3421,11 @@ fn record_ctor(name: &str, n: usize) -> Ctor {
     }
 }
 
-fn case_ctor(def: &TypeDef, case: &str, arity: usize) -> Ctor {
-    let unit = def.case(case).is_some_and(|c| c.fields.is_none());
+fn case_ctor(enum_name: &str, case: &CaseSig) -> Ctor {
     Ctor {
-        name: case.into(),
-        qualifier: Some(def.name.clone()),
-        arity,
-        unit,
+        name: case.name.clone(),
+        qualifier: Some(enum_name.to_string()),
+        arity: case.fields.as_ref().map_or(0, Vec::len),
+        unit: case.fields.is_none(),
     }
 }

@@ -691,3 +691,170 @@ fn guards_with_comparisons_parse() {
     let src = format!("{SHAPES}double A(Shape s) => match s {{ Rect(w, h) when w == h => w * w, Rect(w, h) => w * h, _ => 0.0 }};");
     assert_eq!(codes(&src), Vec::<&str>::new());
 }
+
+// ------------------------------------------------- second review of milestone 2
+
+#[test]
+fn literal_branches_take_the_other_branch_type() {
+    // [R2-1] `if (c) a else 0` and friends: the literal takes `a`'s type.
+    let src = "void F(long a, double d) {\n    let x: long = if (a > 1) a else 0;\n    let z: double = if (d > 0.0) 0 else d;\n    let w: long = match a { 0L => 1, _ => a };\n    Console.Print(if (a > 1) a else 0);\n    let l: List<long> = [0, a];\n}";
+    assert_eq!(codes(src), Vec::<&str>::new());
+    // Different non-literal types still disagree.
+    assert_eq!(
+        codes("void F(long a, string s) { let x = if (a > 1) a else s; }"),
+        ["C0204"]
+    );
+}
+
+#[test]
+fn mixed_number_literals() {
+    // [R2-3] `2 + 1.5` is a double, like `1.5 + 2`.
+    let src = "let a: double = 2 + 1.5;\nlet b: bool = 2 < 1.5;\nlet c: List<double> = [1, 2.5];\nlet d: double = if (true) 1 else 2.5;";
+    assert_eq!(codes(src), Vec::<&str>::new());
+}
+
+#[test]
+fn big_matches_are_fast() {
+    // [R2-2] One arm per case of a 3,000-case enum, and 5,000 string arms.
+    let n = 3000;
+    let cases: Vec<String> = (0..n).map(|i| format!("C{i}")).collect();
+    let arms: Vec<String> = (0..n).map(|i| format!("C{i} => {i},")).collect();
+    let strs: Vec<String> = (0..5000).map(|i| format!("\"s{i}\" => {i},")).collect();
+    let src = format!(
+        "enum E {{ {} }}\nint F(E e) => match e {{ {} }};\nint G(string s) => match s {{ {} _ => 0 }};",
+        cases.join(", "),
+        arms.join(" "),
+        strs.join(" ")
+    );
+    let start = std::time::Instant::now();
+    assert_eq!(codes(&src), Vec::<&str>::new());
+    assert!(start.elapsed().as_secs() < 5, "took {:?}", start.elapsed());
+}
+
+#[test]
+fn duplicate_literal_arms_are_unreachable() {
+    let src = "int F(int n) => match n { 1 => 10, 1 => 20, 0x10 => 1, 16 => 2, _ => 0 };\nstring G(string s) => match s { \"a\" => s, \"a\" => \"b\", _ => \"c\" };";
+    assert_eq!(codes(src), ["C0228", "C0228", "C0228"]);
+}
+
+#[test]
+fn deep_blocks_and_long_chains_fail_cleanly() {
+    // [R2-4] None of these may overflow the stack, on the compiler thread or when dropped.
+    let blocks = format!(
+        "void F() {{ {}{} }}",
+        "{ ".repeat(150_000),
+        "} ".repeat(150_000)
+    );
+    let loops = format!(
+        "void F() {{ {}{} }}",
+        "while (true) { ".repeat(5_000),
+        "} ".repeat(5_000)
+    );
+    let chain = format!("let a = 0;\nlet x = a{};", " + a".repeat(150_000));
+    let methods = format!("let s = \"x\";\nlet y = s{};", ".Trim()".repeat(150_000));
+    for src in [blocks, loops, chain, methods] {
+        let (_, parse) = parse_file(&src);
+        assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+    }
+    // A long chain under the limit is fine.
+    let ok = format!("let a = 0;\nlet x = a{};", " + a".repeat(5_000));
+    assert_eq!(codes(&ok), Vec::<&str>::new());
+}
+
+#[test]
+fn block_lambdas_check_their_returns() {
+    // [R2-5]
+    let pre = "int Apply(Func<int, int> f, int x) => f(x);\n";
+    assert_eq!(
+        codes(&format!(
+            "{pre}let d = (int x) => {{ if (x > 0) {{ return \"a\"; }} return 2; }};"
+        )),
+        ["C0204"]
+    );
+    assert_eq!(
+        codes(&format!(
+            "{pre}let e = (int x) => {{ if (x > 0) {{ return 1; }} }};"
+        )),
+        ["C0213"]
+    );
+    assert_eq!(
+        codes(&format!(
+            "{pre}let z = Apply(x => {{ if (x > 0) return 1; }}, 2);"
+        )),
+        ["C0213"]
+    );
+    let ok = format!("{pre}let a = (int x) => {{ if (x > 0) {{ return 1; }} return 2; }};\nlet b = Apply(x => {{ let y = x + 1; y }}, 2);\nlet c = (int x) => {{ Console.Print(x); }};");
+    assert_eq!(codes(&ok), Vec::<&str>::new());
+}
+
+#[test]
+fn members_of_generic_parameters() {
+    // [R2-6] A type parameter has only the members of its bounds.
+    let pre = "interface Show { string Show(); }\nrecord P(int X) : Show { public string Show() => \"p\"; }\nrecord Q(int X);\n";
+    assert_eq!(
+        codes(&format!("{pre}int A<T>(T x) where T : Show => x.Show();")),
+        ["C0204"]
+    );
+    assert_eq!(
+        codes(&format!(
+            "{pre}string C<T>(T x) where T : Show => x.Nope();"
+        )),
+        ["C0203"]
+    );
+    assert_eq!(
+        codes(&format!("{pre}int B<T>(T x) => x.Length;")),
+        ["C0203"]
+    );
+    assert_eq!(
+        codes(&format!(
+            "{pre}string S<T>(T x) where T : Show => x.Show();\nlet a = S(P(1));\nlet b = S(Q(1));"
+        )),
+        ["C0229"]
+    );
+    assert_eq!(
+        codes(&format!("{pre}string S<T>(T x) => x.ToString();")),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn members_come_before_top_level_lets() {
+    // [R2-7]
+    let src = "class C { int n = 0; public int Get() => n; public void Inc() { n += 1; } }\nclass Cell<T> { T v; public Cell(T v) { this.v = v; } public T Get() => v; public void Set(T x) { v = x; } }\nlet n = \"global\";\nlet v: int = 3;";
+    assert_eq!(codes(src), Vec::<&str>::new());
+}
+
+#[test]
+fn optional_method_calls() {
+    // [R2-8] the spec's `nickname?.Slice(0..1)` shape.
+    let src = "record P(int X) { public int Twice() => X * 2; }\nvoid F(string? s, P? p) {\n    let a: string? = s?.ToUpper();\n    let b: int? = p?.Twice();\n    let c: int = p?.Twice() ?? 0;\n}";
+    assert_eq!(codes(src), Vec::<&str>::new());
+    assert_eq!(codes("void F(int n) { let e = n?.ToString(); }"), ["C0222"]);
+}
+
+#[test]
+fn interface_signatures_must_match() {
+    // [R2-9]
+    let pre = "interface Gen<T> { T Make(); }\ninterface Show { string Show(); }\ninterface Add { int Add(int a, int b); }\n";
+    for bad in [
+        "record G(int X) : Gen<string> { public int Make() => X; }",
+        "record S(int X) : Show { public static string Show() => \"s\"; }",
+        "record S(int X) : Show { public int Show() => X; }",
+        "record A(int X) : Add { public int Add(int a) => a; }",
+        "record A(int X) : Add { public int Add(int a, string b) => a; }",
+    ] {
+        assert_eq!(codes(&format!("{pre}{bad}")), ["C0229"], "{bad}");
+    }
+    let ok = format!("{pre}record G(string X) : Gen<string> {{ public string Make() => X; }}\nrecord A(int X) : Add {{ public int Add(int a, int b) => a + b; }}");
+    assert_eq!(codes(&ok), Vec::<&str>::new());
+}
+
+#[test]
+fn empty_match_lists_the_cases_and_coalesce_fix() {
+    let src = format!("{SHAPES}double A(Shape s) => match s {{}};");
+    let ds = diags(&src);
+    assert!(ds[0].message.contains("`Circle(_)`"), "{}", ds[0].message);
+    let after = fixed("record P(int Foo);\nint G(P x) => x.Foo ?? 0;", "C0222");
+    assert_eq!(after, "record P(int Foo);\nint G(P x) => x.Foo;");
+    assert_eq!(codes(&after), Vec::<&str>::new());
+}

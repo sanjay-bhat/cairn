@@ -23,8 +23,14 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
     })
 }
 
-/// How deeply expressions, patterns and types may nest before the parser gives up.
+/// How deeply expressions, blocks, patterns and types may nest before the parser gives up.
 const MAX_NESTING: usize = 512;
+
+/// How deep the syntax tree may get in all, counting each operator or `.member` in a chain
+/// (`a + b + ...`) as a level. Chains are parsed in a loop but still build a tree as deep as
+/// they are long, which the checker walks and Rust drops recursively; this keeps both well
+/// inside their stacks, including chains inside chains.
+const MAX_CHAIN: usize = 10_000;
 
 struct Parser<'a> {
     src: &'a str,
@@ -32,6 +38,8 @@ struct Parser<'a> {
     pos: usize,
     diags: Vec<Diagnostic>,
     depth: usize,
+    /// Links in the operator and member chains being parsed, counted towards `MAX_CHAIN`.
+    chain_depth: usize,
     /// In a `match` guard, `x => ...` ends the guard instead of starting a lambda.
     in_guard: bool,
     /// After a "nested too deeply" error, the rest of that declaration's errors are noise.
@@ -57,6 +65,7 @@ impl<'a> Parser<'a> {
             pos: 0,
             diags: Vec::new(),
             depth: 0,
+            chain_depth: 0,
             in_guard: false,
             quiet: false,
         }
@@ -83,6 +92,27 @@ impl<'a> Parser<'a> {
         let r = f(self);
         self.depth -= 1;
         r
+    }
+
+    /// Counts one more link in an operator or member chain, failing cleanly past `MAX_CHAIN`.
+    fn chain_link(&mut self, links: &mut usize) -> PResult<()> {
+        *links += 1;
+        self.chain_depth += 1;
+        if self.chain_depth + self.depth <= MAX_CHAIN {
+            return Ok(());
+        }
+        self.quiet = true;
+        if !self.diags.iter().any(|d| d.code == "C0116") {
+            self.diags.push(
+                Diagnostic::error(
+                    "C0116",
+                    format!("this expression chains more than {MAX_CHAIN} operations"),
+                    self.span(),
+                )
+                .with_label("split it into smaller pieces"),
+            );
+        }
+        Err(())
     }
 
     // ---------------------------------------------------------------- token helpers
@@ -887,6 +917,10 @@ impl<'a> Parser<'a> {
     // ---------------------------------------------------------------- statements and blocks
 
     fn block(&mut self) -> PResult<Block> {
+        self.nested(|p| p.block_inner())
+    }
+
+    fn block_inner(&mut self) -> PResult<Block> {
         let start = self.expect(P::LBrace)?;
         let mut stmts = Vec::new();
         let mut tail = None;
@@ -1120,11 +1154,19 @@ impl<'a> Parser<'a> {
         if level == 4 {
             return self.range();
         }
+        let mut links = 0;
+        let r = self.binary_chain(level, &mut links);
+        self.chain_depth -= links;
+        r
+    }
+
+    fn binary_chain(&mut self, level: usize, links: &mut usize) -> PResult<Expr> {
         let start = self.span();
         let mut lhs = self.binary(level + 1)?;
         loop {
             // `is` binds like a comparison
             if level == 3 && self.at_kw(Kw::Is) {
+                self.chain_link(links)?;
                 self.bump();
                 let pat = self.pattern()?;
                 lhs = self.mk(
@@ -1141,6 +1183,7 @@ impl<'a> Parser<'a> {
                 .find(|(p, _)| self.at(*p))
                 .map(|(_, op)| *op);
             let Some(op) = found else { break };
+            self.chain_link(links)?;
             self.bump();
             let rhs = self.binary(level + 1)?;
             lhs = self.mk(
@@ -1256,9 +1299,22 @@ impl<'a> Parser<'a> {
     }
 
     fn postfix(&mut self, allow_try: bool) -> PResult<Expr> {
+        let mut links = 0;
+        let r = self.postfix_chain(allow_try, &mut links);
+        self.chain_depth -= links;
+        r
+    }
+
+    fn postfix_chain(&mut self, allow_try: bool, links: &mut usize) -> PResult<Expr> {
         let start = self.span();
         let mut e = self.primary()?;
         loop {
+            if !matches!(
+                self.peek(),
+                TokenKind::Punct(P::Semi | P::Comma | P::RParen | P::RBrace)
+            ) {
+                self.chain_link(links)?;
+            }
             match self.peek() {
                 TokenKind::Punct(P::Dot) => {
                     self.bump();

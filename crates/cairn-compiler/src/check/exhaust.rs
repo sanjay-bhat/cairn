@@ -7,6 +7,8 @@
 //! Recursion is bounded by the patterns themselves: a column is only split into
 //! constructors when some row names a constructor there.
 
+use std::collections::HashSet;
+
 use super::ty::Ty;
 
 /// One constructor of a type: an enum case, `Some`, `true`, a tuple...
@@ -25,7 +27,10 @@ pub struct Ctor {
 pub enum Pat {
     Wild,
     Ctor(Ctor, Vec<Pat>),
-    /// Matches some values of a type with infinitely many (a literal). Never covers a type.
+    /// One value of a type with infinitely many: a number or string literal, keyed by its
+    /// value. Never covers a type, but a second arm with the same literal is unreachable.
+    Lit(String),
+    /// Matches some values of a type with infinitely many. Never covers a type.
     Partial,
     /// A case of a standard-library enum the checker can't list yet. Treated as covering
     /// for exhaustiveness (so no false "missing" errors), and as partial for reachability.
@@ -46,6 +51,20 @@ pub struct Missing {
 
 /// The patterns missing from `rows` (one per arm, guards excluded) for a value of type `ty`.
 pub fn missing_patterns(rows: &[Pat], ty: &Ty, src: &dyn Ctors, limit: usize) -> Missing {
+    // `match x {}`: list the cases rather than offering `_`.
+    if rows.is_empty() {
+        if let Some(all) = src.ctors(ty).filter(|a| !a.is_empty()) {
+            let patterns: Vec<Pat> = all
+                .iter()
+                .take(limit)
+                .map(|(c, _)| Pat::Ctor(c.clone(), vec![Pat::Wild; c.arity]))
+                .collect();
+            return Missing {
+                more: all.len() > limit,
+                patterns,
+            };
+        }
+    }
     let mut matrix: Vec<Vec<Pat>> = rows.iter().map(|p| vec![covering(p)]).collect();
     let mut patterns = Vec::new();
     while patterns.len() <= limit {
@@ -65,13 +84,64 @@ pub fn missing_patterns(rows: &[Pat], ty: &Ty, src: &dyn Ctors, limit: usize) ->
 
 /// Could `row` match a value that none of `earlier` match? If not, the arm is unreachable.
 pub fn is_useful(earlier: &[Pat], row: &Pat, ty: &Ty, src: &dyn Ctors) -> bool {
-    let matrix: Vec<Vec<Pat>> = earlier.iter().map(|p| vec![p.clone()]).collect();
-    useful(
-        &matrix,
-        std::slice::from_ref(row),
-        std::slice::from_ref(ty),
-        src,
-    )
+    let mut m = Matrix::default();
+    for p in earlier {
+        m.push(p.clone());
+    }
+    m.is_useful(row, ty, src)
+}
+
+/// The arms of a `match` so far, one row each, kept between arms so checking each new arm
+/// doesn't rebuild the rows.
+#[derive(Default)]
+pub struct Matrix {
+    rows: Vec<Vec<Pat>>,
+    /// Set once a row of wildcards is in: every later arm is then unreachable.
+    has_wild: bool,
+    /// The literals seen at the top, for a fast duplicate check.
+    lits: HashSet<String>,
+    /// The constructors named at the top: an arm naming a new one is always reachable.
+    heads: HashSet<String>,
+}
+
+impl Matrix {
+    pub fn push(&mut self, p: Pat) {
+        match &p {
+            Pat::Wild => self.has_wild = true,
+            Pat::Lit(v) => {
+                self.lits.insert(v.clone());
+            }
+            Pat::Ctor(c, _) => {
+                self.heads.insert(c.name.clone());
+            }
+            _ => {}
+        }
+        self.rows.push(vec![p]);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// Could `row` match a value that none of the rows so far match?
+    pub fn is_useful(&self, row: &Pat, ty: &Ty, src: &dyn Ctors) -> bool {
+        if self.has_wild {
+            return false;
+        }
+        match row {
+            // Only a wildcard (handled above) or the same literal covers a literal.
+            Pat::Lit(v) => !self.lits.contains(v),
+            Pat::Partial | Pat::Lenient => true,
+            // No earlier row is a wildcard, so only rows naming the same constructor cover it.
+            Pat::Ctor(c, _) if !self.heads.contains(&c.name) => true,
+            _ => useful(
+                &self.rows,
+                std::slice::from_ref(row),
+                std::slice::from_ref(ty),
+                src,
+            ),
+        }
+    }
 }
 
 /// For exhaustiveness, lenient cases count as covering.
@@ -95,6 +165,16 @@ fn column_ctors(src: &dyn Ctors, ty: &Ty, rows: &[Vec<Pat>]) -> Option<Vec<(Ctor
     })
 }
 
+/// The names of the constructors the rows use in their first column.
+fn used_ctors(rows: &[Vec<Pat>]) -> HashSet<&str> {
+    rows.iter()
+        .filter_map(|r| match &r[0] {
+            Pat::Ctor(c, _) => Some(c.name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
 fn all_wild(row: &[Pat]) -> bool {
     row.iter().all(|p| *p == Pat::Wild)
 }
@@ -113,22 +193,17 @@ fn witness(rows: &[Vec<Pat>], tys: &[Ty], src: &dyn Ctors) -> Option<Vec<Pat>> {
     }
     let ty = &tys[0];
     let rest = &tys[1..];
-    let used: Vec<&str> = rows
-        .iter()
-        .filter_map(|r| match &r[0] {
-            Pat::Ctor(c, _) => Some(c.name.as_str()),
-            _ => None,
-        })
-        .collect();
+    let used = used_ctors(rows);
     let all = if used.is_empty() {
         None
     } else {
         column_ctors(src, ty, rows)
     };
     if let Some(all) = &all {
-        if !all.is_empty() && all.iter().all(|(c, _)| used.contains(&c.name.as_str())) {
+        if !all.is_empty() && all.iter().all(|(c, _)| used.contains(c.name.as_str())) {
+            let groups = Groups::new(rows);
             for (c, field_tys) in all {
-                let specialized = specialize(rows, c);
+                let specialized = groups.specialize(c);
                 let mut tys2 = field_tys.clone();
                 tys2.extend_from_slice(rest);
                 if let Some(w) = witness(&specialized, &tys2, src) {
@@ -145,7 +220,7 @@ fn witness(rows: &[Vec<Pat>], tys: &[Ty], src: &dyn Ctors) -> Option<Vec<Pat>> {
     let w = witness(&defaults, rest, src)?;
     // Name a missing constructor only when some row names one here; otherwise `_` says it best.
     let head = match &all {
-        Some(all) => match all.iter().find(|(c, _)| !used.contains(&c.name.as_str())) {
+        Some(all) => match all.iter().find(|(c, _)| !used.contains(c.name.as_str())) {
             Some((c, _)) => Pat::Ctor(c.clone(), vec![Pat::Wild; c.arity]),
             None => Pat::Wild,
         },
@@ -185,13 +260,7 @@ fn useful(rows: &[Vec<Pat>], q: &[Pat], tys: &[Ty], src: &dyn Ctors) -> bool {
             useful(&specialize(rows, c), &q2, &tys2, src)
         }
         Pat::Wild => {
-            let used: Vec<&str> = rows
-                .iter()
-                .filter_map(|r| match &r[0] {
-                    Pat::Ctor(c, _) => Some(c.name.as_str()),
-                    _ => None,
-                })
-                .collect();
+            let used = used_ctors(rows);
             let all = if used.is_empty() {
                 None
             } else {
@@ -200,7 +269,7 @@ fn useful(rows: &[Vec<Pat>], q: &[Pat], tys: &[Ty], src: &dyn Ctors) -> bool {
             match all {
                 Some(all)
                     if !all.is_empty()
-                        && all.iter().all(|(c, _)| used.contains(&c.name.as_str())) =>
+                        && all.iter().all(|(c, _)| used.contains(c.name.as_str())) =>
                 {
                     all.iter().any(|(c, field_tys)| {
                         let mut q2 = vec![Pat::Wild; c.arity];
@@ -213,8 +282,62 @@ fn useful(rows: &[Vec<Pat>], q: &[Pat], tys: &[Ty], src: &dyn Ctors) -> bool {
                 _ => useful(&default_rows(rows), &q[1..], rest_tys, src),
             }
         }
-        // A literal or an unlisted case: only a wildcard above it can make it unreachable.
+        // A literal: only a wildcard or the same literal above it can make it unreachable.
+        Pat::Lit(v) => {
+            let same: Vec<Vec<Pat>> = rows
+                .iter()
+                .filter(|r| r[0] == Pat::Wild || matches!(&r[0], Pat::Lit(x) if x == v))
+                .map(|r| r[1..].to_vec())
+                .collect();
+            useful(&same, &q[1..], rest_tys, src)
+        }
+        // An unlisted case: only a wildcard above it can make it unreachable.
         Pat::Partial | Pat::Lenient => useful(&default_rows(rows), &q[1..], rest_tys, src),
+    }
+}
+
+/// Rows grouped by the constructor at their head, so specialising for each of N
+/// constructors costs O(rows) in all rather than O(N × rows).
+struct Groups<'a> {
+    by_name: std::collections::HashMap<&'a str, Vec<&'a Vec<Pat>>>,
+    wild: Vec<&'a Vec<Pat>>,
+}
+
+impl<'a> Groups<'a> {
+    fn new(rows: &'a [Vec<Pat>]) -> Self {
+        let mut g = Groups {
+            by_name: std::collections::HashMap::new(),
+            wild: Vec::new(),
+        };
+        for r in rows {
+            match &r[0] {
+                Pat::Ctor(c, _) => g.by_name.entry(c.name.as_str()).or_default().push(r),
+                Pat::Wild => g.wild.push(r),
+                _ => {}
+            }
+        }
+        g
+    }
+
+    /// The same rows as `specialize(rows, c)`, perhaps in another order (which doesn't
+    /// change the answer).
+    fn specialize(&self, c: &Ctor) -> Vec<Vec<Pat>> {
+        let named = self.by_name.get(c.name.as_str()).into_iter().flatten();
+        named
+            .chain(self.wild.iter())
+            .map(|r| match &r[0] {
+                Pat::Ctor(_, args) => {
+                    let mut v = args.clone();
+                    v.extend_from_slice(&r[1..]);
+                    v
+                }
+                _ => {
+                    let mut v = vec![Pat::Wild; c.arity];
+                    v.extend_from_slice(&r[1..]);
+                    v
+                }
+            })
+            .collect()
     }
 }
 
@@ -247,7 +370,7 @@ fn specialize(rows: &[Vec<Pat>], c: &Ctor) -> Vec<Vec<Pat>> {
 /// at the top of a `match` on that enum the bare case name is enough.
 pub fn render(p: &Pat, top: bool) -> String {
     match p {
-        Pat::Wild | Pat::Partial | Pat::Lenient => "_".into(),
+        Pat::Wild | Pat::Lit(_) | Pat::Partial | Pat::Lenient => "_".into(),
         Pat::Ctor(c, args) => {
             if c.name == "()" {
                 let inner: Vec<String> = args.iter().map(|a| render(a, false)).collect();
@@ -414,6 +537,23 @@ mod tests {
         ));
         assert!(is_useful(&[circle], &Pat::Wild, &shape(), &Src));
         assert!(!is_useful(&[Pat::Wild], &Pat::Partial, &Ty::Str, &Src));
+        let one = Pat::Lit("1".into());
+        assert!(!is_useful(std::slice::from_ref(&one), &one, &Ty::Int, &Src));
+        assert!(is_useful(&[one], &Pat::Lit("2".into()), &Ty::Int, &Src));
+    }
+
+    #[test]
+    fn many_arms_are_fast() {
+        let n = 4000;
+        let ty = Ty::Str;
+        let start = std::time::Instant::now();
+        let mut m = Matrix::default();
+        for i in 0..n {
+            let p = Pat::Lit(i.to_string());
+            assert!(m.is_useful(&p, &ty, &Src));
+            m.push(p);
+        }
+        assert!(start.elapsed().as_secs() < 1, "took {:?}", start.elapsed());
     }
 
     #[test]

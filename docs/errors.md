@@ -18,7 +18,8 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0113 | `null` (Cairn has none) | Use `None` |
 | C0114 | `var`/`let` in a `foreach` binding | Remove it |
 | C0115 | Interpolated string used as a pattern | |
-| C0116 | Nested more than 512 levels deep | |
+| C0116 | Nested more than 512 levels deep, or a chain of more than 10,000 operators or `.member`s | |
+| C0118 | An expression too deeply nested to type-check | |
 
 ## Names and types (C02xx)
 
@@ -35,19 +36,18 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0210 | Assigning to a `let` binding | Declare it with `var` |
 | C0211 | Declared twice | |
 | C0212 | Assignment or `++`/`--` used as a value | |
-| C0213 | `return` with a missing or unwanted value, or a function that can reach its end without returning | |
+| C0213 | `return` with a missing or unwanted value, or a function or block lambda that can reach its end without returning | |
 | C0214 | `?` on something that isn't an Option or Result, or in a function that can't return it | |
 | C0216 | `await` on something that isn't async | |
 | C0217 | Async call used without `await` | Add `await` |
 | C0219 | Assigning to a record field or read-only field | |
 | C0220 | Constructor not named after its class | Rename it |
 | C0221 | `this` outside a method | |
-| C0222 | `?.` or `??` on a value that's never `None` | Use `.` |
+| C0222 | `?.` or `??` on a value that's never `None` | Use `.`; remove the `?? ...` |
 | C0223 | `foreach` over something that isn't a collection | |
 | C0224 | `with` on something that isn't a record | |
 | C0225 | Static method called on a value, or instance method on the type | |
 | C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value | |
 | C0227 | A number literal that doesn't fit its type | Add `L` to make it a `long` |
 | C0228 | **Warning:** a `match` arm that can never match | |
-| C0229 | A type that implements an interface but lacks one of its methods | |
-| C0118 | An expression too deeply nested to check | |
+| C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; or a generic argument that doesn't implement its `where` bound | |

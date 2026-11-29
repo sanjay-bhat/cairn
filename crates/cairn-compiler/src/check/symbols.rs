@@ -24,6 +24,8 @@ pub struct FnSig {
     pub is_static: bool,
     /// False for interface methods without a default body.
     pub has_body: bool,
+    /// `where T : Show`: the interfaces each generic parameter must implement.
+    pub bounds: Vec<(String, Vec<Ty>)>,
     pub span: Span,
 }
 
@@ -488,6 +490,18 @@ pub fn fn_sig(
         is_async: f.is_async,
         is_static,
         has_body: f.body.is_some(),
+        bounds: f
+            .where_clauses
+            .iter()
+            .map(|w| {
+                let tys = w
+                    .bounds
+                    .iter()
+                    .map(|b| r.resolve(b, &generics, diags))
+                    .collect();
+                (w.param.name.clone(), tys)
+            })
+            .collect(),
         span: f.name.span,
     }
 }

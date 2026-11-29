@@ -10,6 +10,7 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 - `docs/roadmap.html`: the roadmap page (phases 0–13). It is also published as a claude.ai artifact and on GitHub Pages.
 - `crates/cairn/`: the `cairn` CLI. Commands that aren't built yet say which phase brings them.
 - `brand/`: the locked v1 logo. Don't redesign it unless asked.
+- `docs/references.md`: open-source languages to study for each part of the build (Gleam is the closest match). Check it before starting a phase or milestone.
 
 ## Rules
 

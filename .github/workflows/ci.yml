@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  pull_request:
+  workflow_call:
+
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every example is listed in the spec index
+        run: |
+          missing=0
+          for f in examples/*.crn; do
+            grep -q "$(basename "$f")" spec/README.md || { echo "not in spec/README.md: $f"; missing=1; }
+          done
+          exit $missing

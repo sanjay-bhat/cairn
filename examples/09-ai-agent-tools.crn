@@ -1,0 +1,78 @@
+// AI 2 of 3: an agent with tools and permissions.
+// Each [Tool] function becomes a tool definition: its doc comment is the description,
+// its parameters are the schema. The agent can only do what the tools' `uses` clauses allow,
+// and the host can ask a human before running a tool that uses Net.
+
+uses Llm, Net;
+
+using Std.Ai;
+using Std.Http;
+
+record Order(string Id, string Status, string Item, double Total);
+
+enum OrderError {
+    NotFound(string Id),
+    AlreadyShipped(string Id),
+    Http(HttpError Error),
+}
+
+extend OrderError : From<HttpError> {
+    public static OrderError From(HttpError e) => OrderError.Http(e);
+}
+
+/// Look up an order by its id.
+[Tool]
+async Result<Order, OrderError> GetOrder(
+    /// The order id, like "A-1042".
+    [Pattern("^A-[0-9]+$")] string id) uses Net
+{
+    let response = await Http.Get($"https://orders.example.com/v1/orders/{id}")?;
+    if (response.Status == 404) return Err(OrderError.NotFound(id));
+    return Ok(response.Json<Order>()?);
+}
+
+/// Cancel an order that hasn't shipped yet.
+[Tool]
+async Result<Order, OrderError> CancelOrder(string id) uses Net {
+    let order = await GetOrder(id)?;
+    if (order.Status == "shipped") return Err(OrderError.AlreadyShipped(id));
+    let response = await Http.Post($"https://orders.example.com/v1/orders/{id}/cancel")?;
+    return Ok(response.Json<Order>()?);
+}
+
+/// What the agent returns when it's done.
+record Resolution(
+    /// What was done, in one sentence for the customer.
+    string Reply,
+    /// The orders that were looked at.
+    List<string> OrderIds,
+    /// True if a human should follow up.
+    bool Escalate);
+
+async Result<Resolution, AgentError> Handle(string ticket) uses Llm, Net {
+    let agent = Agent(
+        instructions: """
+            You are a support agent for Acme. Resolve the customer's request with the tools.
+            Only cancel an order if the customer clearly asked for it.
+            """,
+        tools: [GetOrder, CancelOrder],
+        maxSteps: 6);
+    return await agent.Run<Resolution>(ticket);
+}
+
+match await Handle("Hi, please cancel A-1042, I ordered the wrong size.") {
+    Ok(r) => {
+        Console.Print(r.Reply);
+        if (r.Escalate) Console.Print("(flagged for a human)");
+    },
+    Err(AgentError.StepLimit) => Console.Print("the agent ran out of steps"),
+    Err(e) => Console.Print($"failed: {e}"),
+}
+
+// Replays the model's turns and the tools' HTTP calls from one recording.
+[Replay("cassettes/09-cancel.jsonl"), Allow(Net)]
+test "cancels when asked" {
+    let r = (await Handle("Please cancel A-1042.")).Unwrap();
+    Assert.Equal(r.OrderIds, ["A-1042"]);
+    Assert.True(!r.Escalate);
+}

@@ -1,0 +1,42 @@
+# Cairn language specification — v0 draft
+
+This is the source of truth for what Cairn is. Nothing compiles yet: Phase 1 of the [roadmap](../docs/roadmap.html) builds the compiler from these chapters.
+
+When the spec and an example disagree, the spec wins and the example is a bug. When the spec changes a decision, a new [decision record](../docs/decisions/README.md) explains why.
+
+## Chapters
+
+| # | Chapter | Covers |
+|---|---|---|
+| 1 | [Syntax](01-syntax.md) | Files, lexical rules, declarations, statements, expressions, grammar sketch, differences from C# |
+| 2 | [Types](02-types.md) | Built-in types, records, classes, enums, Option, Result, patterns, generics, interfaces |
+| 3 | [Permissions](03-permissions.md) | The `uses` clause, capabilities, checking rules, load-time grants |
+| 4 | [Async and streams](04-async.md) | `async`/`await`, cancellation, `Stream<T>`, workers |
+| 5 | [AI building blocks](05-ai.md) | Schemas from types, `Llm.Ask<T>`, tools, agents, replay, evals |
+| 6 | [Modules and packages](06-modules-and-packages.md) | Namespaces, `cairn.toml`, dependencies from git, publishing |
+| 7 | [Runtime and hosts](07-runtime.md) | Wasm mapping, hosts, feature detection, JS interop, size |
+
+## Sample programs
+
+Phase 0 is done when these ten programs exist and agree with the spec. Each is a complete program with its own tests.
+
+| File | Shows |
+|---|---|
+| [01-hello.crn](../examples/01-hello.crn) | Top-level statements, string interpolation |
+| [02-two-sum.crn](../examples/02-two-sum.crn) | `Option`, `Map`, tuples, `is` patterns, `test` blocks |
+| [03-shapes.crn](../examples/03-shapes.crn) | Enums with data, exhaustive `match`, interfaces, `extend`, default methods |
+| [04-bfs-grid.crn](../examples/04-bfs-grid.crn) | Records with methods, `Deque`, `Set`, `while ... is Some(...)` |
+| [05-json-parser.crn](../examples/05-json-parser.crn) | A recursive enum, a class with state, `Result` and `?` |
+| [06-generics.crn](../examples/06-generics.crn) | Generic classes and functions, bounds, interface values |
+| [07-async-fetch.crn](../examples/07-async-fetch.crn) | `async`/`await`, `uses Net`, error conversion with `From` |
+| [08-ai-triage.crn](../examples/08-ai-triage.crn) | **AI:** typed structured output, schemas from doc comments, replayed tests |
+| [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools |
+| [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores |
+
+## Open questions for v0
+
+- Capability polymorphism for higher-order functions ([chapter 3](03-permissions.md#not-in-v0))
+- Scoped capabilities such as `Net("api.example.com")`
+- Which model providers ship adapters in v0.1 ([chapter 5](05-ai.md#models-and-providers))
+- Whether Wasmtime is a v0.1 host ([chapter 7](07-runtime.md#hosts))
+- `yield` and stream producers ([chapter 4](04-async.md#streams))

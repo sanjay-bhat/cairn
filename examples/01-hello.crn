@@ -1,0 +1,5 @@
+// The smallest Cairn program: top-level statements, no capabilities.
+// Console.Print is pure, so this program can't touch the network, files or the clock.
+
+let name = "Cairn";
+Console.Print($"Hello from {name}!");

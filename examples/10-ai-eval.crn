@@ -1,0 +1,38 @@
+// AI 3 of 3: evals. Measure a prompt against a labelled dataset and fail CI if quality drops.
+// `cairn eval` replays recorded model calls, so CI needs no network or API key.
+// `cairn eval --live` makes real calls and reports tokens, cost and score changes.
+
+uses Llm;
+
+using Std.Ai;
+
+enum Topic { Billing, Shipping, Returns, Technical, Other }
+
+record Routed(
+    Topic Topic,
+    /// 1 is routine, 3 is urgent.
+    [Range(1, 3)] int Urgency);
+
+async Result<Routed, ModelError> Route(string message) uses Llm =>
+    await Llm.Ask<Routed>(
+        $"Route this customer message to a team.\n\n{message}",
+        system: "Urgent means money was lost or the customer can't use the product.",
+        model: "fast");
+
+// One row per labelled example. The CSV header must match the field names;
+// a missing or mistyped column is a type error when the dataset loads.
+record Labelled(string Message, Topic Topic, int Urgency);
+
+[Pass(min: 0.9)]
+eval "routing" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv")) {
+    let routed = (await Route(row.Message)).Unwrap();
+    Score.Exact("topic", routed.Topic, row.Topic);
+    Score.Within("urgency", routed.Urgency, row.Urgency, tolerance: 1);
+}
+
+// A model can grade what plain comparison can't. The judge's own calls are recorded too.
+[Pass(min: 0.8)]
+eval "explanations are polite" foreach (row in Dataset.Csv<Labelled>("evals/routing.csv").Take(20)) {
+    let reply = (await Llm.Ask($"Explain to the customer which team will help: {row.Message}")).Unwrap();
+    Score.Judge("polite and specific", reply, rubric: "Polite, names the team, no promises about timing.", model: "fast");
+}

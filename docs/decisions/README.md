@@ -1,0 +1,17 @@
+# Decision records
+
+Each record states one design decision, the options that were considered and why one won. A record is never edited to say something different: a later record supersedes it and both stay.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-focus.md) | Cairn is a general-purpose language for AI development | Accepted |
+| [0002](0002-syntax-and-types.md) | C#-style syntax with Rust-style types | Accepted |
+| [0003](0003-memory-wasm-gc.md) | Memory is managed by WebAssembly GC | Accepted |
+| [0004](0004-generics-across-modules.md) | Generics are instantiated per type, including across modules | Accepted (v0) |
+| [0005](0005-permissions.md) | Functions declare the capabilities they use | Accepted (v0) |
+| [0006](0006-strings.md) | Strings have UTF-16 semantics and a host-dependent representation | Accepted (v0) |
+| [0007](0007-size-budget.md) | Size budget, enforced in CI | Accepted |
+| [0008](0008-packages.md) | Packages come from git as source; no registry for v0.1 | Accepted |
+| [0009](0009-file-extension.md) | Source files use the `.crn` extension | Accepted |
+
+"Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

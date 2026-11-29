@@ -1,0 +1,234 @@
+# 1. Syntax
+
+Status: v0 draft. Nothing here compiles yet; Phase 1 builds the parser from this chapter.
+
+Cairn reads like C#. Where it differs, the difference is listed under [Differences from C#](#differences-from-c).
+
+## Source files
+
+- Files use the `.crn` extension (decision 0009) and are UTF-8.
+- One file is one module. A directory is a namespace (see [chapter 6](06-modules-and-packages.md)).
+- The entry file of a program may contain top-level statements, as in C# 9. Other files contain only declarations.
+
+## Lexical structure
+
+```cairn
+// line comment
+/* block comment */
+/// Doc comment. Attached to the next declaration, shown on hover,
+/// and used as the description in generated JSON schemas.
+```
+
+**Identifiers** are letters, digits and `_`, not starting with a digit. Types, functions, properties and enum cases are `PascalCase`; locals and parameters are `camelCase`. The formatter (Phase 3) warns on the wrong case; the compiler doesn't reject it.
+
+**Keywords:**
+`async await break class continue else enum eval extend extern false for foreach if in interface is let match public record return static test this true uses using var when where while`
+
+Reserved for later: `actor const dyn effect impl macro module new null private protected yield`.
+
+**Literals:**
+
+| Kind | Examples |
+|---|---|
+| Integers | `42`, `1_000_000`, `0xff`, `0b1010`, `42L` (long) |
+| Floating point | `3.14`, `1e-9`, `2.5f` (float) |
+| Booleans | `true`, `false` |
+| Strings | `"line\n"`, `$"Hello {name}"`, `$"{price:F2}"` (C# format specifiers), `"""raw, multi-line"""` |
+| Unit | `()`, the only value of type `void`, as in `Ok(())` |
+| Characters | none. A one-character string is a `string` |
+
+## Declarations
+
+```cairn
+// Function: return type first. Expression body or block body.
+int Add(int a, int b) => a + b;
+
+public double Distance(Point a, Point b) {
+    let dx = a.X - b.X;
+    let dy = a.Y - b.Y;
+    return Math.Sqrt(dx * dx + dy * dy);
+}
+
+// Record: immutable data with value equality. Positional parameters become properties.
+public record Point(double X, double Y) {
+    public double Length() => Math.Sqrt(X * X + Y * Y);
+}
+
+// Class: mutable fields, reference identity. No inheritance.
+// A constructor has the class's name; `this` is the current object.
+// Every field must be set by its initialiser or by the constructor.
+public class Counter {
+    int count = 0;
+    string label;
+    public Counter(string label) { this.label = label; }
+    public void Increment() { count += 1; }
+    public int Value => count;
+}
+
+// Static methods belong to the type. There is no mutable static state.
+extend Counter {
+    public static Counter Named(string label) => Counter(label);
+}
+
+// Enum: cases may carry data.
+public enum Shape {
+    Circle(double Radius),
+    Rect(double Width, double Height),
+    Empty,
+}
+
+// Interface: a set of methods a type can implement (Rust trait semantics).
+public interface HasArea {
+    double Area();
+}
+
+// Implement on the declaration...
+record Square(double Side) : HasArea {
+    public double Area() => Side * Side;
+}
+
+// ...or anywhere else in the same package with `extend`.
+extend Shape : HasArea {
+    public double Area() => match this {
+        Circle(r) => Math.PI * r * r,
+        Rect(w, h) => w * h,
+        Empty => 0.0,
+    };
+}
+
+// Generic declarations use C# syntax.
+public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
+```
+
+**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`.
+
+**Visibility:** declarations are visible within their package by default. `public` exports them from the package.
+
+## Statements
+
+```cairn
+let total = 0;          // immutable binding
+let (q, r) = DivRem(17, 5);   // tuple destructuring
+var count = 0;          // mutable binding
+let name: string = "x"; // explicit type, rarely needed
+
+if (count > 10) { ... } else if (count > 5) { ... } else { ... }
+
+while (queue.Count > 0) { ... }
+
+for (var i = 0; i < n; i++) { ... }
+
+foreach (item in items) { ... }
+foreach ((key, value) in map) { ... }
+foreach (i in 0..n) { ... }     // 0 to n-1
+foreach (i in 0..=n) { ... }    // 0 to n
+
+break; continue; return value;
+```
+
+`++` and `--` are statements, not expressions: `i++` can't appear inside another expression.
+
+## Expressions
+
+A block `{ ... }` is an expression: its value is its last expression, written without a semicolon.
+
+```cairn
+// if is an expression. There is no ?: operator (see below).
+let label = if (score > 0.5) "positive" else "negative";
+
+// match is an expression and must cover every case.
+let area = match shape {
+    Circle(r) => Math.PI * r * r,
+    Rect(w, h) when w == h => w * w,
+    Rect(w, h) => w * h,
+    Empty => 0.0,
+};
+
+// `is` tests a pattern and binds its variables in the code it guards.
+if (map.Get(key) is Some(value)) { Console.Print(value); }
+while (queue.PopFront() is Some(item)) { ... }
+
+// Lambdas
+let double = (int x) => x * 2;
+let add = (int a, int b) => a + b;
+items.Where(x => x.Active).Select(x => x.Name);
+
+// Collections
+let primes = [2, 3, 5, 7];                 // List<int>
+let ages = ["ada": 36, "alan": 41];        // Map<string, int>
+let none: List<string> = [];
+let empty: Map<string, int> = [:];
+
+// Strings
+let greeting = $"Hello {user.Name}, you have {count} messages";
+
+// Option and Result (chapter 2)
+let first = items.First() ?? fallback;     // default when None
+let city = user?.Address?.City;            // None if any step is None
+let value = Parse(text)?;                  // return early on Err or None
+```
+
+### Operators, highest precedence first
+
+| Operators | Notes |
+|---|---|
+| `x.y` `x?.y` `f(x)` `a[i]` `x?` | Member access, optional chaining, call, index, propagation |
+| `x is P` | Pattern test; binds the pattern's variables where the test is known true |
+| `!x` `-x` `await x` | Prefix |
+| `*` `/` `%` | |
+| `+` `-` | `+` also joins strings |
+| `..` `..=` | Ranges |
+| `<` `>` `<=` `>=` | |
+| `==` `!=` | Value equality for records, enums and strings; identity for classes |
+| `&&` | |
+| `\|\|` | |
+| `??` | Option default |
+| `=>` | Lambda |
+| `=` `+=` `-=` `*=` `/=` | Assignment; statements only |
+
+## Grammar sketch
+
+Informal EBNF for the parts Phase 1 needs first. The full grammar lands with the parser.
+
+```ebnf
+file        = { using | fileUses } { item | statement } ;   (* at most one fileUses *)
+using       = "using" path ";" ;
+fileUses    = "uses" capList ";" ;
+item        = { attribute } [ "public" ] [ "static" ] ( function | record | class | enum | interface | extend | extern | test | eval ) ;
+extern      = "extern" type ident "(" [ params ] ")" [ usesClause ] ";" ;
+attribute   = "[" path [ "(" args ")" ] "]" ;
+
+function    = [ "async" ] type ident [ typeParams ] "(" [ params ] ")" [ usesClause ] [ whereClause ]
+              ( "=>" expr ";" | block ) ;
+usesClause  = "uses" capList ;
+capList     = ident { "," ident } ;
+params      = param { "," param } ;
+param       = { attribute } type ident [ "=" expr ] ;
+
+record      = "record" ident [ typeParams ] "(" [ params ] ")" [ ":" types ] ( ";" | "{" { member } "}" ) ;
+class       = "class" ident [ typeParams ] [ ":" types ] "{" { member } "}" ;
+enum        = "enum" ident [ typeParams ] [ ":" types ] "{" case { "," case } [ "," ] { member } "}" ;
+case        = ident [ "(" params ")" ] ;
+interface   = "interface" ident [ typeParams ] "{" { signature ";" } "}" ;
+extend      = "extend" type [ ":" types ] "{" { member } "}" ;
+test        = "test" string block ;
+eval        = "eval" string "foreach" "(" ident "in" expr ")" block ;
+
+type        = path [ "<" types ">" ] [ "?" ] | "(" types ")" ;
+pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns ")" ;
+```
+
+## Differences from C#
+
+| C# | Cairn | Why |
+|---|---|---|
+| `new Point(1, 2)` | `Point(1, 2)` | One way to construct; matches enum cases |
+| `null`, `Nullable<T>` | `Option<T>`, written `T?` | No null (decision 0002) |
+| Exceptions, `try`/`catch` | `Result<T, E>` and `?` | One error model |
+| `c ? a : b` | `if (c) a else b` | Postfix `?` propagates errors, so `?:` would be ambiguous |
+| `switch` | `match`, exhaustive | Enums with data |
+| `var` (mutable) | `let` immutable, `var` mutable | Immutable by default |
+| Class inheritance | Interfaces and composition | Simpler model, Wasm GC-friendly |
+| `foreach (var x in xs)` | `foreach (x in xs)` | The binding is always immutable |
+| `x++` as an expression | Statement only | No order-of-evaluation puzzles |
+| `Assert.Equal` from a test library | Built in: `test` blocks and `Assert` | Tests ship with the language |

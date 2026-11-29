@@ -1,0 +1,57 @@
+// Generics with interface bounds, a generic class, and an interface used as a value.
+
+public interface Display {
+    string ToDisplay();
+}
+
+public class Stack<T> {
+    List<T> items = [];
+
+    public void Push(T item) { items.Add(item); }
+    public T? Pop() => items.RemoveLast();
+    public T? Peek() => items.Last();
+    public int Count => items.Count;
+}
+
+/// The largest item, or None for an empty list. Compiled once per element type.
+public T? Largest<T>(List<T> items) where T : Comparable<T> {
+    var best = items.First()?;
+    foreach (item in items) {
+        if (item.CompareTo(best) > 0) best = item;
+    }
+    return Some(best);
+}
+
+record Version(int Major, int Minor) : Comparable<Version>, Display {
+    public int CompareTo(Version other) =>
+        if (Major != other.Major) Major.CompareTo(other.Major) else Minor.CompareTo(other.Minor);
+
+    public string ToDisplay() => $"v{Major}.{Minor}";
+}
+
+record Money(long Cents) : Display {
+    public string ToDisplay() => $"${Cents / 100}.{(Cents % 100):D2}";
+}
+
+// Generic over T: one copy of Largest for int, one for Version.
+Console.Print(Largest([3, 9, 4]));                                   // Some(9)
+Console.Print(Largest([Version(1, 2), Version(1, 10), Version(0, 9)]).Unwrap().ToDisplay());
+
+// Interface values: a list of different types that all implement Display.
+let things: List<Display> = [Version(2, 0), Money(1999)];
+foreach (thing in things) {
+    Console.Print(thing.ToDisplay());
+}
+
+test "stack is last in, first out" {
+    var stack = Stack<string>();
+    stack.Push("a");
+    stack.Push("b");
+    Assert.Equal(stack.Pop(), Some("b"));
+    Assert.Equal(stack.Count, 1);
+}
+
+test "largest of nothing is None" {
+    let empty: List<int> = [];
+    Assert.Equal(Largest(empty), None);
+}

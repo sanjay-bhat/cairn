@@ -1,0 +1,37 @@
+---
+name: cairn-code
+description: Write, review or explain Cairn programs (.crn files) so they follow the Cairn language spec - C#-style syntax, Rust-style types, `uses` permissions, typed model calls, tools, tests and evals. Use whenever the user asks for Cairn code, an example program, a code review of a .crn file, or "how would I do X in Cairn", even if they don't say "spec".
+---
+
+# Writing Cairn
+
+Cairn has no compiler yet (see the roadmap in `docs/roadmap.html`), so correctness means **agreeing with the spec**. Never invent syntax: if the spec doesn't cover something, say so and suggest the closest supported form, or offer to spec it with the `cairn-spec` skill.
+
+## Before writing
+
+1. Read `spec/README.md`, then the chapters the task touches:
+   - syntax and declarations: `spec/01-syntax.md`
+   - types, Option, Result, match, generics: `spec/02-types.md`
+   - anything that does I/O: `spec/03-permissions.md`
+   - async, streams: `spec/04-async.md`
+   - model calls, tools, agents, tests with recordings, evals: `spec/05-ai.md`
+2. Find the closest example in `examples/` and match its style.
+
+## Rules that are easy to get wrong
+
+- **No `new`, no `null`, no exceptions.** Construct with `Point(1, 2)`. Absence is `T?` (`Option<T>`). Failure is `Result<T, E>` with `?`.
+- **No `?:` ternary.** Use `if (c) a else b`, which is an expression.
+- **`let` is immutable, `var` is mutable.** `foreach (x in xs)` has no `var`.
+- **`match` must be exhaustive.** Case names can drop the enum prefix inside `match`.
+- **Every function that does I/O declares `uses`.** Calling a `uses Net` function requires `uses Net` on the caller. The entry file declares its capabilities with a `uses ...;` line. `Console.Print` is pure.
+- **Model calls need `uses Llm`.** Use `Llm.Ask<T>` with a record or enum `T`; put descriptions in `///` doc comments, because they become the schema.
+- **Tools** are functions marked `[Tool]` with a `///` description; their parameters need doc comments too.
+- **Tests** are `test "name" { ... }` blocks using `Assert.Equal`, `Assert.True`, `Assert.Near`. Tests that call a model need `[Replay("cassettes/<name>.jsonl")]`.
+- **Evals** are `eval "name" foreach (row in Dataset.Csv<T>("evals/x.csv")) { ... }` with `Score.*` calls and a `[Pass(min: ...)]` threshold.
+- **Naming:** `PascalCase` types, methods, properties and enum cases; `camelCase` locals and parameters.
+
+## After writing
+
+Check the code against each rule above and against the chapters you read. When reviewing someone else's Cairn, list every place it disagrees with the spec, citing the chapter.
+
+If the user wants the program kept as an example, add it to `examples/` with the next number and list it in the table in `spec/README.md` (CI fails otherwise).

@@ -1,0 +1,59 @@
+// AI 1 of 3: typed structured output.
+// The JSON schema sent to the model is generated from `Review`, including the doc comments.
+// The reply is parsed into a Review, or the call returns a typed ModelError.
+
+uses Llm;
+
+using Std.Ai;
+
+/// How the customer feels about the product.
+enum Sentiment {
+    Positive,
+    Negative,
+    /// Both good and bad points.
+    Mixed(
+        /// What is good and what is bad, in a few words.
+        string Reason),
+}
+
+record Review(
+    /// Star rating the review implies, 1 to 5.
+    [Range(1, 5)] int Stars,
+    Sentiment Sentiment,
+    /// One sentence, under 30 words.
+    [MaxLength(200)] string Summary,
+    /// Product problems mentioned, if any.
+    List<string> Problems);
+
+async Result<Review, ModelError> Triage(string text) uses Llm =>
+    await Llm.Ask<Review>(
+        $"Classify this product review.\n\n{text}",
+        model: "fast",
+        temperature: 0.0);
+
+let input = "The kettle looks great and boils fast, but the lid broke after a week.";
+
+match await Triage(input) {
+    Ok(review) => {
+        Console.Print($"{review.Stars} stars, {review.Sentiment}");
+        Console.Print(review.Summary);
+        foreach (problem in review.Problems) Console.Print($"  - {problem}");
+    },
+    Err(ModelError.InvalidOutput(raw, problem)) => Console.Print($"model reply didn't fit the schema: {problem}"),
+    Err(e) => Console.Print($"model call failed: {e}"),
+}
+
+// Tests answer from a recording, so they run offline and cost nothing.
+// `cairn test --record` makes the real call once and writes the file.
+[Replay("cassettes/08-mixed-review.jsonl")]
+test "a mixed review is Mixed and lists the problem" {
+    let review = (await Triage(input)).Unwrap();
+    Assert.True(review.Sentiment is Sentiment.Mixed(_));
+    Assert.True(review.Problems.Any(p => p.Contains("lid")));
+}
+
+test "the schema matches the type" {
+    let schema = Schema.Of<Review>();
+    Assert.Equal(schema.Required, ["Stars", "Sentiment", "Summary", "Problems"]);
+    Assert.Equal(schema.Property("Stars").Maximum, Some(5.0));
+}

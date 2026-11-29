@@ -1,0 +1,48 @@
+name: pages
+
+# Publishes the roadmap and brand pages to GitHub Pages.
+on:
+  push:
+    branches: [main]
+    paths: [docs/**, brand/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the site
+        run: |
+          mkdir -p _site/brand
+          # The pages are written as fragments (title, style and body content); wrap them in a document.
+          wrap() {
+            {
+              printf '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">\n'
+              printf '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
+              printf '<link rel="icon" href="%s">\n' "$3"
+              printf '<style>body{margin:0}img{max-width:100%%}</style></head><body>\n'
+              cat "$1"
+              printf '\n</body></html>\n'
+            } > "$2"
+          }
+          wrap docs/roadmap.html _site/index.html brand/favicon.ico
+          wrap brand/logo-sheet.html _site/brand/index.html favicon.ico
+          cp brand/*.svg brand/favicon.ico _site/brand/
+          cp brand/favicon.ico _site/brand/favicon.ico
+          mkdir -p _site/brand/png && cp brand/png/*.png _site/brand/png/
+      - uses: actions/upload-pages-artifact@v3
+      - id: deployment
+        uses: actions/deploy-pages@v4

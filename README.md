@@ -1,0 +1,105 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/cairn-lockup-dark.svg">
+    <img src="brand/cairn-lockup.svg" alt="Cairn" width="420">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
+  <img alt="status: spec draft" src="https://img.shields.io/badge/status-Phase%200%20%C2%B7%20spec%20draft-d8b46a?style=for-the-badge">
+  <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
+  <img alt="built with Claude" src="https://img.shields.io/badge/built%20with-Claude-d97757?style=for-the-badge">
+</p>
+
+# Cairn
+
+**A language for building AI software.** C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
+
+> **Status: Phase 0, spec draft.** Nothing compiles yet. This repository holds the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md), ten [sample programs](examples/) and the `cairn` command-line skeleton. The [roadmap](https://sanjay-bhat.github.io/cairn/) shows what comes next.
+
+## A taste
+
+```cairn
+uses Llm;
+
+/// How the customer feels about the product.
+enum Sentiment { Positive, Negative, Mixed(string Reason) }
+
+record Review([Range(1, 5)] int Stars, Sentiment Sentiment, string Summary);
+
+// The JSON schema sent to the model comes from `Review`, doc comments included.
+// The reply is parsed into a Review, or the call returns a typed ModelError.
+async Result<Review, ModelError> Triage(string text) uses Llm =>
+    await Llm.Ask<Review>($"Classify this product review.\n\n{text}");
+
+[Replay("cassettes/broken-lid.jsonl")]   // tests answer from a recording: offline, free, exact
+test "a broken lid is a problem" {
+    let review = (await Triage("Looks great, but the lid broke in a week.")).Unwrap();
+    Assert.True(review.Sentiment is Sentiment.Mixed(_));
+}
+```
+
+## What makes it different
+
+| | |
+|---|---|
+| **Typed AI building blocks** | Schemas come from your types, `[Tool]` turns a function into a tool definition, and model output is parsed into real types. The compiler checks all of it. |
+| **Declared permissions** | `uses Net`, `uses Llm`, `uses Fs`. The compiler checks them, the host grants them, and the WebAssembly sandbox enforces them. Agent-written code and dependencies can't reach what you didn't allow. |
+| **Easy for AI to write** | One way to do things, a formatter with no options, compiler errors as JSON with fixes, and docs generated for LLMs. |
+| **Tests and evals built in** | `test` and `eval` blocks, with record-and-replay for model calls. |
+| **Runs wherever WebAssembly runs** | Browsers, Node, Deno, Bun and edge workers. Uses the host's garbage collector, so there is no runtime to download. |
+
+## Read more
+
+- **[Language specification](spec/README.md)**: seven chapters, from syntax to the runtime
+- **[Design decisions](docs/decisions/README.md)**: why Cairn works the way it does, one record per decision
+- **[Sample programs](examples/)**: ten complete programs, three of them AI programs
+- **[Roadmap](https://sanjay-bhat.github.io/cairn/)**: thirteen phases, with diagrams ([source](docs/roadmap.html))
+- **[Brand](brand/BRAND.md)**: the logo, colours and rules
+
+## Roadmap
+
+| Phase | | Done when |
+|---|---|---|
+| **0** | **Spec and decisions** ← now | Spec v0 with 10 sample programs, 3 of them AI |
+| 1 | Language core, incremental compiler | Two-sum runs; a missing `match` case gives a JSON error with a fix |
+| 2 | Heap data on Wasm GC | BFS on a grid runs; bytes reach JS without a copy |
+| 3 | Tooling and playground | VS Code shows errors and types; the playground is live |
+| 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
+| 5 | Permissions | Code without `uses Net` can't fetch |
+| 6 | AI standard library | A tool-using agent with typed output in 50 lines |
+| 7 | Evals and replay | CI runs evals offline from recordings |
+| 8 | Packages, docs, **v0.1** | A Cairn library installs from npm into a TypeScript project |
+| 9–12 | After v0.1 | Notebook, UI with signals, WebGPU and Rust interop, typed data tables |
+
+## The command-line tool
+
+Each release attaches `cairn` for macOS, Linux and Windows. Today it only shows the planned commands and which phase brings each one:
+
+```bash
+cairn --help
+```
+
+To build it from source:
+
+```bash
+cargo build --release
+```
+
+## Working on Cairn with Claude Code
+
+This repository ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`:
+
+- **cairn-code** writes and reviews Cairn programs that follow the spec.
+- **cairn-spec** changes the spec the right way: a decision record, matching examples and an updated roadmap.
+
+Open the repository in Claude Code and ask, for example, "write a Cairn program that summarises a web page" or "spec out scoped capabilities".
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Commit messages decide the release version.
+
+## Licence
+
+Cairn is dual-licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), at your option.

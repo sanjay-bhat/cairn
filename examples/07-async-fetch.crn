@@ -1,0 +1,43 @@
+// Async HTTP with declared permissions. The program may use the network and nothing else:
+// no files, no environment variables, no model calls.
+
+uses Net;
+
+using Std.Http;
+
+record Repo(string FullName, int Stars, string? Description);
+
+enum LoadError {
+    Http(HttpError Error),
+    NotFound(string Name),
+}
+
+// `?` turns an HttpError into a LoadError through this conversion.
+extend LoadError : From<HttpError> {
+    public static LoadError From(HttpError e) => LoadError.Http(e);
+}
+
+async Result<Repo, LoadError> LoadRepo(string name) uses Net {
+    let response = await Http.Get($"https://api.github.com/repos/{name}")?;
+    if (response.Status == 404) return Err(LoadError.NotFound(name));
+    return Ok(response.Json<Repo>()?);
+}
+
+// Pure: no `uses` clause, so it can't do I/O even by accident.
+string Summary(Repo repo) =>
+    $"{repo.FullName}: {repo.Stars} stars. {repo.Description ?? "No description."}";
+
+// Start both requests, then wait for both.
+let (a, b) = await (LoadRepo("rust-lang/rust"), LoadRepo("dotnet/roslyn"));
+
+foreach (result in [a, b]) {
+    Console.Print(match result {
+        Ok(repo) => Summary(repo),
+        Err(LoadError.NotFound(name)) => $"{name} doesn't exist",
+        Err(LoadError.Http(e)) => $"request failed: {e}",
+    });
+}
+
+test "summary falls back when there is no description" {
+    Assert.Equal(Summary(Repo("a/b", 3, None)), "a/b: 3 stars. No description.");
+}

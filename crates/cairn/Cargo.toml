@@ -1,0 +1,12 @@
+[package]
+name = "cairn"
+description = "The Cairn compiler and command-line tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false # published as cairn-lang once there is something to publish (Phase 8)
+
+[[bin]]
+name = "cairn"
+path = "src/main.rs"

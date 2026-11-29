@@ -1,0 +1,136 @@
+# 2. Types
+
+Status: v0 draft.
+
+## Built-in types
+
+| Type | Meaning | Wasm representation |
+|---|---|---|
+| `bool` | `true` or `false` | `i32` |
+| `byte` | 0 to 255 | `i32` |
+| `int` | 32-bit signed integer | `i32` |
+| `long` | 64-bit signed integer | `i64` |
+| `float` | 32-bit IEEE float | `f32` |
+| `double` | 64-bit IEEE float | `f64` |
+| `string` | Immutable UTF-16 text (decision 0006) | JS string or GC `i16` array |
+| `void` | No value | none |
+| `List<T>` | Growable list | GC struct around a GC array |
+| `Map<K, V>` | Hash map, insertion-ordered | GC structs |
+| `Set<T>` | Hash set, insertion-ordered | GC structs |
+| `Buffer<T>`, `Bytes` | Linear-memory numbers and bytes (decision 0003) | Linear memory |
+| `Task<T>` | A running async computation (chapter 4) | Host promise |
+| `Stream<T>` | An async sequence (chapter 4) | Host async iterator |
+
+Integer overflow traps. `Math.WrappingAdd` and friends opt in to wrapping. Integer division by zero traps; floating-point division follows IEEE.
+
+Numbers never convert implicitly: `int` to `long` needs `long(x)`, `double` to `int` needs `int(x)` (which truncates and traps if out of range).
+
+## Records, classes and enums
+
+- **Records** are immutable, compare by value, and can be copied with `with`. Use them for data, including everything a model returns.
+- **Classes** have mutable fields and compare by identity. Use them for things with changing state: caches, connections, game objects.
+- **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case.
+
+All three can implement interfaces and have methods. None can inherit from another.
+
+## No null: Option
+
+`Option<T>` is either `Some(value)` or `None`. `T?` is shorthand for `Option<T>`.
+
+```cairn
+string? nickname = None;
+let display = nickname ?? fullName;          // default
+let initial = nickname?.Slice(0..1);         // Option<string>
+let name = nickname?;                        // inside a function returning Option: return None early
+
+match nickname {
+    Some(n) => Console.Print(n),
+    None => Console.Print("(none)"),
+}
+```
+
+Every API that can find nothing returns an Option: `List.First()`, `Map.Get(key)`, `string.IndexOf(x)`.
+
+## Errors: Result
+
+`Result<T, E>` is either `Ok(value)` or `Err(error)`. Errors are ordinary values, usually an enum:
+
+```cairn
+enum ParseError {
+    UnexpectedEnd,
+    UnexpectedChar(string Char, int Offset),
+}
+
+Result<int, ParseError> ParseDigit(string s, int offset) {
+    if (offset >= s.Length) return Err(ParseError.UnexpectedEnd);
+    ...
+}
+```
+
+**`?` propagates:** in a function returning `Result<T, E>`, `expr?` unwraps an `Ok` or returns the `Err`. The error types must match, or there must be a `From` conversion:
+
+```cairn
+extend AppError : From<ParseError> {
+    public static AppError From(ParseError e) => AppError.BadInput(e.ToString());
+}
+```
+
+**Bugs trap instead:** indexing out of range, integer overflow, `panic("...")` and `Unwrap()` on `None` or `Err` stop the program with a stack trace. They are not catchable. A host can restart a crashed worker; the program itself can't recover.
+
+## Pattern matching
+
+```cairn
+let description = match value {
+    Json.Null => "null",
+    Json.Bool(true) => "yes",
+    Json.Bool(false) => "no",
+    Json.Number(n) when n < 0 => "negative",
+    Json.Number(_) => "a number",
+    Json.Text(s) => $"text of length {s.Length}",
+    Json.Array(items) => $"{items.Count} items",
+    Json.Object(_) => "an object",
+};
+```
+
+- Inside `match`, case names can be written without the enum name when the scrutinee's type is known: `Number(n)` instead of `Json.Number(n)`.
+- Patterns: `_`, literals, bindings, enum cases with sub-patterns, tuples `(a, b)`, and record deconstruction `Point(x, 0.0)`.
+- `when` adds a guard.
+- A missing case is a compile error that names every missing case and can insert them (Phase 1 diagnostics).
+
+## Generics
+
+```cairn
+public class Stack<T> {
+    List<T> items = [];
+    public void Push(T item) { items.Add(item); }
+    public T? Pop() => items.RemoveLast();
+    public int Count => items.Count;
+}
+
+public T Max<T>(List<T> items) where T : Comparable<T> { ... }
+```
+
+- Generics are compiled once per concrete type (decision 0004).
+- Bounds use `where T : Interface`. Several bounds: `where T : Comparable<T>, Display`.
+- No variance annotations in v0. `List<Cat>` is not a `List<Animal>`.
+- No mutable statics in generic items, and function values can't be compared with `==` (decision 0004).
+
+## Interfaces
+
+Interfaces have Rust trait semantics with C# syntax.
+
+```cairn
+public interface Display {
+    string ToDisplay();
+}
+```
+
+- A type implements an interface on its declaration (`record Point(...) : Display`) or in an `extend` block in the same package as the type or the interface.
+- Interfaces can have default method bodies.
+- An interface used as a type (`Display d = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection.
+
+Standard interfaces: `Equatable<T>`, `Comparable<T>`, `Hashable`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).
+
+## Type inference
+
+Local bindings, lambda parameters and generic arguments are inferred. Function signatures, record fields and public declarations are always written out. That keeps signatures readable for people and for coding agents, and makes errors local.

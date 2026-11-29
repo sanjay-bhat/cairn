@@ -1,0 +1,346 @@
+<title>Cairn Logo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: specimen sheet. A large lockup on a stone-grey ground, then a grid of tiles showing each variant on the ground it is meant for. */
+:root {
+  --bg: #f4f2ee;
+  --surface: #ffffff;
+  --fg: #1f252e;
+  --muted: #5f6672;
+  --line: #dcd8d0;
+  --slate-900: #2f3946;
+  --slate-700: #465263;
+  --slate-500: #5d6b7e;
+  --sand: #d8b46a;
+  --quartz: #f3e2b8;
+  --ink: #181c22;
+  --font-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171c; --surface: #1c2027; --fg: #e9e6e0; --muted: #a3a8b1; --line: #2d323b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171c; --surface: #1c2027; --fg: #e9e6e0; --muted: #a3a8b1; --line: #2d323b; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap {
+  max-width: 1040px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 36px 72px;
+  display: grid; gap: 48px;
+}
+h1, h2 { font-family: var(--font-display); margin: 0; text-wrap: balance; line-height: 1.1; }
+h2 { font-size: 22px; font-weight: 600; }
+p { margin: 0; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+section { display: grid; gap: 16px; min-width: 0; }
+.intro { display: grid; gap: 8px; max-width: 66ch; }
+.intro p:not(.eyebrow) { color: var(--muted); }
+
+/* hero lockup */
+.hero {
+  background: #e9e6df; border-radius: 16px; border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center; gap: clamp(16px, 4vw, 40px);
+  padding: clamp(28px, 6vw, 64px) 20px; flex-wrap: wrap;
+}
+.hero .mark { width: clamp(120px, 22vw, 200px); height: auto; }
+.wordmark {
+  font-family: var(--font-display); font-weight: 800; letter-spacing: -0.035em;
+  font-size: clamp(64px, 14vw, 148px); line-height: 0.9; color: var(--slate-900);
+}
+.wordmark .dot { color: var(--sand); }
+.tagline { font-family: var(--font-mono); font-size: 13px; color: #5f6672; letter-spacing: 0.04em; margin-top: 10px; }
+
+/* story */
+.story { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 760px) { .story { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.story > div { display: grid; gap: 6px; align-content: start; }
+.story b { font-family: var(--font-display); font-size: 17px; font-weight: 600; }
+.story p { color: var(--muted); font-size: 14.5px; }
+
+/* variants */
+.tiles { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tile { display: grid; gap: 10px; min-width: 0; }
+.swatch {
+  border-radius: 14px; border: 1px solid var(--line); aspect-ratio: 4 / 3; max-width: 100%;
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+}
+.swatch .mark { height: 62%; width: auto; }
+.tile .cap { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.tile .cap span:last-child { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.on-paper { background: #f7f5f0; }
+.on-night { background: #171b22; }
+.on-sand { background: #d8b46a; color: #2f3946; }
+.on-paper-ink { background: #f7f5f0; color: #181c22; }
+.on-slate { background: #2f3946; color: #f3e2b8; }
+.lockup-sm { display: flex; align-items: center; gap: 10px; }
+.lockup-sm .mark { height: 78px; width: auto; }
+.lockup-sm .wordmark { font-size: 54px; }
+.on-night .wordmark { color: #e9e6e0; }
+
+/* sizes */
+.sizes {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  display: flex; align-items: flex-end; gap: 28px; padding: 22px 20px; flex-wrap: wrap;
+}
+.size { display: grid; justify-items: center; gap: 8px; }
+.size .mark { width: auto; }
+.size span { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* palette */
+.palette { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 760px) { .palette { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.chip { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.chip i { display: block; height: 64px; }
+.chip div { padding: 8px 10px; display: grid; gap: 2px; font-size: 13px; }
+.chip code { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+
+/* files */
+.files { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; }
+.files table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 14px; }
+.files th, .files td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.files th { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 400; }
+.files tr:last-child td { border-bottom: none; }
+.files td:first-child { font-family: var(--font-mono); font-size: 13px; white-space: nowrap; }
+</style>
+
+<div class="wrap">
+
+<header class="intro">
+  <p class="eyebrow">Cairn · brand · v1 · locked 28 Nov 2026</p>
+  <h1 style="font-size: clamp(30px, 5vw, 42px); font-weight: 800;">Cairn logo</h1>
+  <p>A trail cairn whose top stone has had a very confident haircut: long swept fringe in front, short feathered spikes at the back. The stack marks the way, and the hair gives it a personality you can spot at 16 pixels.</p>
+</header>
+
+<div class="hero" aria-label="Cairn logo lockup">
+  <svg class="mark " viewBox="10 26 180 210" role="img" aria-label="Cairn logo in colour"><path fill="#2f3946" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#3b4656" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#465263" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#525f71" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#5d6b7e" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg>
+  <div>
+    <div class="wordmark">cairn<span class="dot">.</span></div>
+    <p class="tagline">typed · compiled · in the browser</p>
+  </div>
+</div>
+
+<section>
+  <div class="story">
+    <div><b>From the trail photo</b><p>Flat slabs stacked tight, each one smaller than the one below, with thin gaps between them. On the real cairn the second stone from the top is white quartz, and that pale stone became the highlighted hair.</p></div>
+    <div><b>From the portrait</b><p>Only the haircut's outline: the long angled fringe sweeping down one side and the short spiky crown at the back. No face, just a pale stone wearing the cut.</p></div>
+    <div><b>Why it fits Cairn</b><p>A cairn is a stack of stones that marks a path, and a notebook is a stack of cells. The stone on top is the cell you just ran, so it gets the attitude.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="intro">
+    <p class="eyebrow">Variants</p>
+    <h2>Each version on the ground it's made for</h2>
+  </div>
+  <div class="tiles">
+    <div class="tile">
+      <div class="swatch on-paper"><svg class="mark " viewBox="10 26 180 210" role="img" aria-label="Cairn logo in colour"><path fill="#2f3946" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#3b4656" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#465263" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#525f71" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#5d6b7e" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg></div>
+      <div class="cap"><span>Colour, light ground</span><span>cairn-mark.svg</span></div>
+    </div>
+    <div class="tile">
+      <div class="swatch on-night"><svg class="mark " viewBox="10 26 180 210" role="img" aria-label="Cairn logo for dark backgrounds"><path fill="#8794a6" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#9aa6b6" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#adb7c5" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#bfc8d3" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#d0d7e0" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg></div>
+      <div class="cap"><span>Colour, dark ground</span><span>cairn-mark-dark.svg</span></div>
+    </div>
+    <div class="tile">
+      <div class="swatch on-paper-ink"><svg class="mark " viewBox="10 26 180 210" role="img" aria-label="Cairn logo, one colour"><defs>
+    <mask id="gap-a" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="240">
+      <rect x="0" y="0" width="200" height="240" fill="#fff"/>
+      <path d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z" fill="#000" stroke="#000" stroke-width="7" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <path fill="currentColor" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="currentColor" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="currentColor" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="currentColor" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="currentColor" mask="url(#gap-a)" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="currentColor" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/></svg></div>
+      <div class="cap"><span>One colour, silhouette</span><span>cairn-mark-mono.svg</span></div>
+    </div>
+    <div class="tile">
+      <div class="swatch on-slate"><svg class="mark " viewBox="10 26 180 210" role="img" aria-label="Cairn logo, one colour, reversed"><defs>
+    <mask id="gap-b" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="240">
+      <rect x="0" y="0" width="200" height="240" fill="#fff"/>
+      <path d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z" fill="#000" stroke="#000" stroke-width="7" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <path fill="currentColor" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="currentColor" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="currentColor" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="currentColor" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="currentColor" mask="url(#gap-b)" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="currentColor" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/></svg></div>
+      <div class="cap"><span>One colour, reversed</span><span>mono · quartz</span></div>
+    </div>
+    <div class="tile">
+      <div class="swatch on-sand"><svg class="mark " viewBox="10 26 180 210" role="img" aria-label="Cairn logo, one colour, accent"><defs>
+    <mask id="gap-c" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="240">
+      <rect x="0" y="0" width="200" height="240" fill="#fff"/>
+      <path d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z" fill="#000" stroke="#000" stroke-width="7" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <path fill="currentColor" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="currentColor" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="currentColor" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="currentColor" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="currentColor" mask="url(#gap-c)" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="currentColor" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/></svg></div>
+      <div class="cap"><span>One colour on sand</span><span>mono · slate</span></div>
+    </div>
+    <div class="tile">
+      <div class="swatch on-night"><div class="lockup-sm"><svg class="mark " viewBox="10 26 180 210" role="img" aria-label="Cairn logo for dark backgrounds"><path fill="#8794a6" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#9aa6b6" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#adb7c5" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#bfc8d3" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#d0d7e0" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg><span class="wordmark">cairn</span></div></div>
+      <div class="cap"><span>Lockup, dark ground</span><span>cairn-lockup-dark.svg</span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="intro">
+    <p class="eyebrow">Small sizes</p>
+    <h2>Still a cairn with a haircut at favicon size</h2>
+  </div>
+  <div class="sizes">
+    <div class="size"><span style="display:block;height:128px"><svg class="mark" style="height:128px;width:auto;display:block" viewBox="10 26 180 210" role="img" aria-label="Cairn logo at 128 pixels"><path fill="#2f3946" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#3b4656" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#465263" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#525f71" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#5d6b7e" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg></span><span>128 px</span></div>
+    <div class="size"><span style="display:block;height:64px"><svg class="mark" style="height:64px;width:auto;display:block" viewBox="10 26 180 210" role="img" aria-label="Cairn logo at 64 pixels"><path fill="#2f3946" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#3b4656" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#465263" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#525f71" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#5d6b7e" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg></span><span>64 px</span></div>
+    <div class="size"><span style="display:block;height:32px"><svg class="mark" style="height:32px;width:auto;display:block" viewBox="10 26 180 210" role="img" aria-label="Cairn logo at 32 pixels"><path fill="#2f3946" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#3b4656" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#465263" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#525f71" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#5d6b7e" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg></span><span>32 px</span></div>
+    <div class="size"><span style="display:block;height:16px"><svg class="mark" style="height:16px;width:auto;display:block" viewBox="10 26 180 210" role="img" aria-label="Cairn logo at 16 pixels"><path fill="#2f3946" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+  <path fill="#3b4656" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+  <path fill="#465263" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+  <path fill="#525f71" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+  <path fill="#5d6b7e" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+  <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+  <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+    <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+    <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+    <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+    <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+  </g></svg></span><span>16 px</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="intro">
+    <p class="eyebrow">Palette</p>
+    <h2>Slate stones, sand hair</h2>
+  </div>
+  <div class="palette">
+    <div class="chip"><i style="background:#2f3946"></i><div>Base slab<code>#2f3946</code></div></div>
+    <div class="chip"><i style="background:#465263"></i><div>Middle slab<code>#465263</code></div></div>
+    <div class="chip"><i style="background:#5d6b7e"></i><div>Top stone<code>#5d6b7e</code></div></div>
+    <div class="chip"><i style="background:#d8b46a"></i><div>Sand (hair)<code>#d8b46a</code></div></div>
+    <div class="chip"><i style="background:#f3e2b8"></i><div>Quartz (highlights)<code>#f3e2b8</code></div></div>
+  </div>
+</section>
+
+<section>
+  <div class="intro">
+    <p class="eyebrow">Files</p>
+    <h2>In <code style="font-family:var(--font-mono);font-size:0.8em">Desktop/Projects/cairn/brand</code></h2>
+  </div>
+  <div class="files">
+    <table>
+      <thead><tr><th>File</th><th>Use</th></tr></thead>
+      <tbody>
+        <tr><td>cairn-mark.svg</td><td>Default colour mark for light backgrounds, README, favicon</td></tr>
+        <tr><td>cairn-mark-dark.svg</td><td>Colour mark with lighter stones for dark backgrounds and dark-mode docs</td></tr>
+        <tr><td>cairn-mark-mono.svg</td><td>One-colour silhouette in <code>currentColor</code>: takes the text colour around it. For the CLI banner, stickers, embroidery</td></tr>
+        <tr><td>cairn-lockup.svg</td><td>Mark plus wordmark, outlined so no font is needed. Light backgrounds</td></tr>
+        <tr><td>cairn-lockup-dark.svg</td><td>Mark plus wordmark for dark backgrounds</td></tr>
+        <tr><td>cairn-wordmark.svg</td><td>The wordmark alone, outlined, in <code>currentColor</code></td></tr>
+        <tr><td>cairn-icon.svg</td><td>Square crop of the colour mark for app icons and avatars</td></tr>
+        <tr><td>png/cairn-icon-*.png</td><td>Transparent PNGs at 16, 32, 48, 64, 180, 192, 512 and 1024 px, plus dark and one-colour 512s</td></tr>
+        <tr><td>favicon.ico</td><td>16, 32 and 48 px in one file</td></tr>
+        <tr><td>BRAND.md</td><td>Colours, wordmark spec and usage rules</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>

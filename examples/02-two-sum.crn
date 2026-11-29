@@ -1,0 +1,28 @@
+// Two Sum: Option instead of null, a Map, tuples, `is` patterns and test blocks.
+
+/// The indices of the two numbers in `nums` that add up to `target`, if there are any.
+(int, int)? TwoSum(List<int> nums, int target) {
+    var seen: Map<int, int> = [:];          // value -> index
+    foreach ((i, n) in nums.Indexed()) {
+        if (seen.Get(target - n) is Some(j)) {
+            return Some((j, i));
+        }
+        seen[n] = i;
+    }
+    return None;
+}
+
+let answer = TwoSum([2, 7, 11, 15], 9);
+Console.Print(match answer {
+    Some((a, b)) => $"indices {a} and {b}",
+    None => "no pair",
+});
+
+test "finds the pair" {
+    Assert.Equal(TwoSum([2, 7, 11, 15], 9), Some((0, 1)));
+}
+
+test "uses each number once" {
+    Assert.Equal(TwoSum([3, 3], 6), Some((0, 1)));
+    Assert.Equal(TwoSum([3], 6), None);
+}

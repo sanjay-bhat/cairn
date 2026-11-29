@@ -16,6 +16,25 @@ Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Li
 
 The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records.
 
+## Branches
+
+Nothing is committed straight to `main`.
+
+| Branch | For | Merges into |
+|---|---|---|
+| `phase-N` | One roadmap phase, for example `phase-1` | `main`, through one pull request when the phase is done |
+| `phase-N-<task>` | One milestone or sub-task of a phase, for example `phase-1-m2-checking` | Its `phase-N` branch |
+| `<topic>` | Work outside a phase: process, roadmap, docs, for example `process-ide-support` | `main`, through a pull request |
+
+Pushing a branch other than `main` never cuts a release.
+
+## Stable releases
+
+- **Until v0.1.0** every push to `main` is a `0.0.x` **pre-release**. Nothing is stable yet: the language can still change in incompatible ways.
+- **v0.1.0 is the first stable release**, tagged when Phase 8 (packages, docs and release) is done.
+- **After v0.1.0**, each completed phase merged to `main` is a **stable minor release** (v0.2.0, v0.3.0, ...). Fixes merged between phases are patch releases.
+- **v1.0.0** comes when the language and standard library are promised not to break. That will be its own decision record.
+
 ## Changing the language
 
 1. A change to a decision gets a **new** record in `docs/decisions/` that supersedes the old one. Old records are never rewritten.

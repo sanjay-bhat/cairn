@@ -2,4 +2,6 @@
 node_modules/
 .DS_Store
 *.wasm
-!examples/**/*.wasm
+
+# Output of `cairn build` next to the examples (the .wasm files are ignored above)
+examples/*.mjs

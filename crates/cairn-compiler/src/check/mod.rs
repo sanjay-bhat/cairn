@@ -17,6 +17,33 @@ use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 
 /// Checks a parsed file and returns its diagnostics.
 pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
+    analyze(file, src).diags
+}
+
+/// What the checker learned about a file: its diagnostics, its declarations, and the type of
+/// every expression it checked. Code generation reads the types.
+pub struct Analysis {
+    pub diags: Vec<Diagnostic>,
+    pub syms: Symbols,
+    pub types: Types,
+}
+
+/// The type of each checked expression, keyed by the expression's span.
+#[derive(Default)]
+pub struct Types(HashMap<(u32, u32), Ty>);
+
+impl Types {
+    /// The checked type of `e`, or `Unknown` if the checker never reached it.
+    pub fn of(&self, e: &Expr) -> Ty {
+        self.0
+            .get(&(e.span.start, e.span.end))
+            .cloned()
+            .unwrap_or(Ty::Unknown)
+    }
+}
+
+/// Checks a parsed file and returns everything code generation needs.
+pub fn analyze(file: &File, src: &str) -> Analysis {
     crate::with_big_stack(|| {
         let mut diags = Vec::new();
         let syms = symbols::collect(file, &mut diags);
@@ -38,11 +65,16 @@ pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
             returns: Vec::new(),
             depth: 0,
             bind_mutable: false,
+            types: Types::default(),
         };
         c.file(file);
         let mut diags = c.diags;
         diags.sort_by_key(|d| d.span.start);
-        diags
+        Analysis {
+            diags,
+            syms: c.syms,
+            types: c.types,
+        }
     })
 }
 
@@ -93,6 +125,11 @@ struct FnCtx {
     infer_returns: bool,
     /// The `where` bounds of the generic parameters in scope.
     bounds: Vec<(String, Vec<Ty>)>,
+    /// How many loop bodies the code being checked is in, for `break` and `continue`.
+    loops: usize,
+    /// Checking a loop's condition, step, initialiser or range, where `break` and
+    /// `continue` aren't allowed.
+    in_header: bool,
 }
 
 struct Checker<'a> {
@@ -116,6 +153,8 @@ struct Checker<'a> {
     depth: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
     bind_mutable: bool,
+    /// The type of each expression checked so far.
+    types: Types,
 }
 
 impl Checker<'_> {
@@ -856,6 +895,7 @@ impl Checker<'_> {
         }
         let t = self.expr_inner(e, expected);
         self.depth -= 1;
+        self.types.0.insert((e.span.start, e.span.end), t.clone());
         t
     }
 
@@ -1053,12 +1093,12 @@ impl Checker<'_> {
             ExprKind::Match { scrutinee, arms } => self.match_expr(e, scrutinee, arms, expected),
             ExprKind::Block(b) => self.block(b, expected),
             ExprKind::While { cond, body } => {
-                let bindings = self.condition(cond);
+                let bindings = self.header(|c| c.condition(cond));
                 self.push();
                 for (n, l) in bindings {
                     self.bind(&n, l);
                 }
-                self.stmt_expr(body);
+                self.loop_body(body);
                 self.pop();
                 // `while (true)` with no `break` never finishes, like Rust's `loop`.
                 if matches!(cond.kind, ExprKind::Lit(Lit::Bool(true))) && !breaks_out(body) {
@@ -1074,19 +1114,26 @@ impl Checker<'_> {
                 body,
             } => {
                 self.push();
-                if let Some(s) = init {
-                    self.stmt(s);
-                }
-                if let Some(c) = cond {
-                    let t = self.value(c, Some(&Ty::Bool));
-                    self.expect_ty(c.span, &t, &Ty::Bool);
-                }
-                if let Some(s) = step {
-                    self.stmt_expr(s);
-                }
-                self.stmt_expr(body);
+                self.header(|c| {
+                    if let Some(s) = init {
+                        c.stmt(s);
+                    }
+                    if let Some(cond) = cond {
+                        let t = c.value(cond, Some(&Ty::Bool));
+                        c.expect_ty(cond.span, &t, &Ty::Bool);
+                    }
+                    if let Some(s) = step {
+                        c.stmt_expr(s);
+                    }
+                });
+                self.loop_body(body);
                 self.pop();
-                Ty::Void
+                // `for (;;)` with no `break` never finishes.
+                if cond.is_none() && !breaks_out(body) {
+                    Ty::Never
+                } else {
+                    Ty::Void
+                }
             }
             ExprKind::Foreach {
                 pat,
@@ -1094,7 +1141,7 @@ impl Checker<'_> {
                 body,
                 is_await,
             } => {
-                let it = self.value(iter, None);
+                let it = self.header(|c| c.value(iter, None));
                 let elem = if *is_await {
                     Ty::Unknown
                 } else {
@@ -1109,7 +1156,7 @@ impl Checker<'_> {
                 }
                 self.push();
                 self.binding_pattern(pat, &elem, false);
-                self.stmt_expr(body);
+                self.loop_body(body);
                 self.pop();
                 Ty::Void
             }
@@ -1134,6 +1181,18 @@ impl Checker<'_> {
                         let t = self.value(v, None);
                         if self.ctx.infer_returns {
                             self.returns.push((t, v.span, literal_rank(v)));
+                        } else {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0213",
+                                    "`return` can't carry a value here",
+                                    v.span,
+                                )
+                                .with_label("nothing receives this")
+                                .with_note(
+                                    "top-level code, tests and initialisers return nothing; to set the exit code, return an `int` from `int Main()`",
+                                ),
+                            );
                         }
                     }
                     (None, Some(r)) if r != Ty::Void && !r.is_vague() => {
@@ -1153,7 +1212,30 @@ impl Checker<'_> {
                 }
                 Ty::Never
             }
-            ExprKind::Break | ExprKind::Continue => Ty::Never,
+            ExprKind::Break | ExprKind::Continue => {
+                let word = if matches!(e.kind, ExprKind::Break) {
+                    "break"
+                } else {
+                    "continue"
+                };
+                if self.ctx.in_header {
+                    self.err(
+                        Diagnostic::error(
+                            "C0230",
+                            format!("`{word}` in a loop's condition, step or range"),
+                            e.span,
+                        )
+                        .with_label("not allowed here")
+                        .with_note("which loop it would leave is unclear, so, as in Rust, only a loop's body can use `break` and `continue`"),
+                    );
+                } else if self.ctx.loops == 0 {
+                    self.err(
+                        Diagnostic::error("C0230", format!("`{word}` outside a loop"), e.span)
+                            .with_label("no loop to leave here"),
+                    );
+                }
+                Ty::Never
+            }
             ExprKind::Lambda { params, body } => self.lambda(params, body, expected),
             ExprKind::List(items) => {
                 let elem_expected = match expected {
@@ -1223,30 +1305,42 @@ impl Checker<'_> {
                 )
             }
             ExprKind::Range { start, end, .. } => {
-                let mut elem = Ty::Int;
-                if let Some(s) = start {
-                    let t = self.value(s, Some(&Ty::Int));
-                    if t.is_integer() {
-                        elem = t;
-                    } else if !t.is_vague() {
-                        self.err(Diagnostic::error(
-                            "C0204",
-                            format!("a range needs integers, found `{t}`"),
-                            s.span,
-                        ));
+                // The end that decides the type goes first, so in `0..n` with a `long` n the
+                // literal `0` is a `long` too.
+                let mut ends: Vec<&Expr> =
+                    [start, end].into_iter().flatten().map(|e| &**e).collect();
+                ends.sort_by_key(|e| std::cmp::Reverse(literal_rank(e) == 0));
+                let mut elem: Option<Ty> = None;
+                for en in ends {
+                    let want = elem.clone().unwrap_or(Ty::Int);
+                    let t = self.value(en, Some(&want));
+                    if t.is_vague() || t == Ty::Never {
+                        continue;
                     }
-                }
-                if let Some(en) = end {
-                    let t = self.value(en, Some(&elem));
-                    if !t.is_vague() && !t.is_integer() {
+                    if !t.is_integer() {
                         self.err(Diagnostic::error(
                             "C0204",
                             format!("a range needs integers, found `{t}`"),
                             en.span,
                         ));
+                    } else if let Some(e0) = &elem {
+                        if *e0 != t {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    format!(
+                                        "both ends of a range need the same type: `{e0}` and `{t}`"
+                                    ),
+                                    en.span,
+                                )
+                                .with_label(format!("this is `{t}`")),
+                            );
+                        }
+                    } else {
+                        elem = Some(t);
                     }
                 }
-                Ty::Opaque("Range".into(), vec![elem])
+                Ty::Opaque("Range".into(), vec![elem.unwrap_or(Ty::Int)])
             }
             ExprKind::Is { expr, pat } => {
                 let t = self.value(expr, None);
@@ -1340,13 +1434,24 @@ impl Checker<'_> {
                 self.check_int_range(text, &ty, span, negated);
                 ty
             }
-            Lit::Float {
-                suffix: Some('f'), ..
-            } => Ty::Float,
-            Lit::Float { .. } => match expected {
-                Some(Ty::Float) => Ty::Float,
-                _ => Ty::Double,
-            },
+            Lit::Float { text, suffix } => {
+                let ty = match (suffix, expected) {
+                    (Some('f'), _) | (_, Some(Ty::Float)) => Ty::Float,
+                    _ => Ty::Double,
+                };
+                let infinite = match ty {
+                    Ty::Float => text.parse::<f32>().is_ok_and(f32::is_infinite),
+                    _ => text.parse::<f64>().is_ok_and(f64::is_infinite),
+                };
+                if infinite {
+                    self.err(Diagnostic::error(
+                        "C0227",
+                        format!("`{text}` is too large for `{ty}`"),
+                        span,
+                    ));
+                }
+                ty
+            }
             Lit::Bool(_) => Ty::Bool,
             Lit::Unit => Ty::Void,
             Lit::Str(segments) => {
@@ -1599,6 +1704,7 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             Ty::Param(p) => self.param_member(p, name),
+            Ty::Str if name.name == "Length" => Ty::Int,
             _ => Ty::Unknown,
         }
     }
@@ -1986,6 +2092,8 @@ impl Checker<'_> {
             ptys.push(t);
         }
         let saved_ret = std::mem::replace(&mut self.ctx.ret, exp_ret.clone());
+        let saved_loops = std::mem::replace(&mut self.ctx.loops, 0);
+        let saved_header = std::mem::replace(&mut self.ctx.in_header, false);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
         let saved_returns = std::mem::take(&mut self.returns);
         let saved_value = std::mem::replace(&mut self.value_ctx, false);
@@ -1995,6 +2103,8 @@ impl Checker<'_> {
         let returned = std::mem::replace(&mut self.returns, saved_returns);
         self.value_ctx = saved_value;
         self.ctx.ret = saved_ret;
+        self.ctx.loops = saved_loops;
+        self.ctx.in_header = saved_header;
         self.ctx.infer_returns = saved_infer;
         self.pop();
         let block = match &body.kind {
@@ -2095,8 +2205,38 @@ impl Checker<'_> {
                         return self.construct(&id.name, None, args, expected, span, id.span);
                     }
                     if id.name == "panic" {
-                        self.args_unknown(args);
+                        self.panic_args(args, span);
                         return Ty::Never;
+                    }
+                    if let Some(t) = self.conversion(&id.name, args) {
+                        return t;
+                    }
+                    if PRIMITIVE_NAMES.contains(&id.name.as_str()) {
+                        self.args_unknown(args);
+                        let (code, message, help) = match id.name.as_str() {
+                            "byte" | "int" | "long" | "float" | "double" => (
+                                "C0205",
+                                format!("`{}(...)` converts one number", id.name),
+                                format!("write `{}(x)`", id.name),
+                            ),
+                            "string" => (
+                                "C0207",
+                                "`string` is a type, not a conversion".to_string(),
+                                "use `x.ToString()` or `$\"{x}\"`".to_string(),
+                            ),
+                            "bool" => (
+                                "C0207",
+                                "`bool` is a type, not a conversion".to_string(),
+                                "compare instead, for example `x != 0`".to_string(),
+                            ),
+                            other => (
+                                "C0207",
+                                format!("`{other}` is a type, not a conversion"),
+                                "a type can't be called".to_string(),
+                            ),
+                        };
+                        self.err(Diagnostic::error(code, message, span).with_note(help));
+                        return Ty::Unknown;
                     }
                 }
                 let ft = self.value(callee, None);
@@ -2177,6 +2317,80 @@ impl Checker<'_> {
         }
     }
 
+    /// `panic` takes one message.
+    fn panic_args(&mut self, args: &[Arg], span: Span) {
+        match args {
+            [arg] if arg.name.is_none() => {
+                let t = self.value(&arg.value, Some(&Ty::Str));
+                self.expect_ty(arg.value.span, &t, &Ty::Str);
+            }
+            _ => {
+                self.args_unknown(args);
+                let message = match args {
+                    [_] => "`panic`'s message isn't named".to_string(),
+                    _ => format!(
+                        "`panic` takes one message, but this passes {}",
+                        count(args.len(), "argument")
+                    ),
+                };
+                self.err(
+                    Diagnostic::error("C0205", message, span)
+                        .with_label("expected `panic(\"message\")`"),
+                );
+            }
+        }
+    }
+
+    /// A loop body: the only place `break` and `continue` can appear.
+    fn loop_body(&mut self, body: &Expr) {
+        self.ctx.loops += 1;
+        let saved = std::mem::replace(&mut self.ctx.in_header, false);
+        self.stmt_expr(body);
+        self.ctx.in_header = saved;
+        self.ctx.loops -= 1;
+    }
+
+    /// A loop's condition, step, initialiser or range.
+    fn header<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = std::mem::replace(&mut self.ctx.in_header, true);
+        let out = f(self);
+        self.ctx.in_header = saved;
+        out
+    }
+
+    /// `int(x)`, `double(x)` and the other numeric conversions (spec chapter 2).
+    fn conversion(&mut self, name: &str, args: &[Arg]) -> Option<Ty> {
+        let target = match name {
+            "byte" => Ty::Byte,
+            "int" => Ty::Int,
+            "long" => Ty::Long,
+            "float" => Ty::Float,
+            "double" => Ty::Double,
+            _ => return None,
+        };
+        let [arg] = args else {
+            return None;
+        };
+        if arg.name.is_some() {
+            return None;
+        }
+        // A literal takes the target type: `long(3000000000)` is fine, `byte(300)` isn't.
+        // Anything else keeps its own type; that's what's converted.
+        let hint = (literal_rank(&arg.value) > 0).then_some(&target);
+        let t = self.value(&arg.value, hint);
+        if !t.is_numeric() && !t.is_vague() && t != Ty::Never {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`{name}(...)` converts numbers, but this is `{t}`"),
+                    arg.value.span,
+                )
+                .with_label(format!("this is `{t}`")),
+            );
+        }
+        Some(target)
+    }
+
     /// `x?.y` on a value that isn't optional.
     fn not_optional(&mut self, t: &Ty, op: Span) {
         self.err(
@@ -2204,6 +2418,10 @@ impl Checker<'_> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Ty {
+        let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
+        if scalar && name.name == "ToString" && args.is_empty() {
+            return Ty::Str;
+        }
         match &bt {
             Ty::TypeName(tn) => {
                 let tn = tn.clone();
@@ -3431,6 +3649,8 @@ fn breaks_out(e: &Expr) -> bool {
     }
     match &e.kind {
         ExprKind::Break => true,
+        // A `break` inside these belongs to them, not to the loop being asked about.
+        // (A loop's header can't contain `break` at all: C0230.)
         ExprKind::While { .. }
         | ExprKind::For { .. }
         | ExprKind::Foreach { .. }
@@ -3442,9 +3662,42 @@ fn breaks_out(e: &Expr) -> bool {
             otherwise,
         } => breaks_out(cond) || breaks_out(then) || otherwise.as_deref().is_some_and(breaks_out),
         ExprKind::Match { scrutinee, arms } => {
-            breaks_out(scrutinee) || arms.iter().any(|a| breaks_out(&a.body))
+            breaks_out(scrutinee)
+                || arms
+                    .iter()
+                    .any(|a| a.guard.as_ref().is_some_and(breaks_out) || breaks_out(&a.body))
         }
-        _ => false,
+        ExprKind::Field { base, .. }
+        | ExprKind::OptField { base, .. }
+        | ExprKind::Generic { base, .. } => breaks_out(base),
+        ExprKind::Call { callee, args } => {
+            breaks_out(callee) || args.iter().any(|a| breaks_out(&a.value))
+        }
+        ExprKind::Index { base, index } => breaks_out(base) || breaks_out(index),
+        ExprKind::Unary { expr, .. }
+        | ExprKind::Try(expr)
+        | ExprKind::Await(expr)
+        | ExprKind::Is { expr, .. } => breaks_out(expr),
+        ExprKind::IncDec { target, .. } => breaks_out(target),
+        ExprKind::Binary { lhs, rhs, .. } => breaks_out(lhs) || breaks_out(rhs),
+        ExprKind::Assign { target, value, .. } => breaks_out(target) || breaks_out(value),
+        ExprKind::Return(v) => v.as_deref().is_some_and(breaks_out),
+        ExprKind::List(es) | ExprKind::Tuple(es) => es.iter().any(breaks_out),
+        ExprKind::Map(pairs) => pairs.iter().any(|(k, v)| breaks_out(k) || breaks_out(v)),
+        ExprKind::Range { start, end, .. } => {
+            start.as_deref().is_some_and(breaks_out) || end.as_deref().is_some_and(breaks_out)
+        }
+        ExprKind::With { base, fields } => {
+            breaks_out(base) || fields.iter().any(|(_, v)| breaks_out(v))
+        }
+        ExprKind::Lit(Lit::Str(segments)) => segments
+            .iter()
+            .any(|seg| matches!(seg, StrSegment::Expr { expr, .. } if breaks_out(expr))),
+        ExprKind::Lit(_)
+        | ExprKind::Name(_)
+        | ExprKind::This
+        | ExprKind::Continue
+        | ExprKind::Error => false,
     }
 }
 

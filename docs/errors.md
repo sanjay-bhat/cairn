@@ -29,14 +29,14 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0202 | Unknown name | The closest name in scope |
 | C0203 | No such member, case or static method | The closest member |
 | C0204 | Type mismatch | Wrap in `Some(...)` when an optional is expected |
-| C0205 | Wrong number of arguments, fields or pattern parts | Add `(_)` to a case that carries data |
+| C0205 | Wrong number of arguments, fields or pattern parts, including `int(...)` with other than one number | Add `(_)` to a case that carries data |
 | C0206 | Unknown or repeated named argument | The closest parameter name |
-| C0207 | Calling something that can't be called | Remove `()` from a case without data |
+| C0207 | Calling something that can't be called, such as `string(x)` | Remove `()` from a case without data |
 | C0209 | `match` doesn't handle every case | Insert the missing cases (a catch-all `_` when more than 12 are missing) |
 | C0210 | Assigning to a `let` binding | Declare it with `var` |
 | C0211 | Declared twice | |
 | C0212 | Assignment or `++`/`--` used as a value | |
-| C0213 | `return` with a missing or unwanted value, or a function or block lambda that can reach its end without returning | |
+| C0213 | `return` with a missing or unwanted value (top-level code returns nothing), or a function or block lambda that can reach its end without returning | |
 | C0214 | `?` on something that isn't an Option or Result, or in a function that can't return it | |
 | C0216 | `await` on something that isn't async | |
 | C0217 | Async call used without `await` | Add `await` |
@@ -48,6 +48,17 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0224 | `with` on something that isn't a record | |
 | C0225 | Static method called on a value, or instance method on the type | |
 | C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value | |
-| C0227 | A number literal that doesn't fit its type | Add `L` to make it a `long` |
+| C0227 | A number literal that doesn't fit its type, including a floating-point literal too large for it | Add `L` to make it a `long` |
 | C0228 | **Warning:** a `match` arm that can never match | |
 | C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; or a generic argument that doesn't implement its `where` bound | |
+| C0230 | `break` or `continue` outside a loop, or in a loop's condition, step or range (even inside another loop), or in a lambda | |
+
+## Code generation (C03xx)
+
+Reported by `cairn build` and `cairn run`, after checking succeeds.
+
+| Code | Meaning | Fix offered |
+|---|---|---|
+| C0301 | Code that a later phase compiles, such as records, lists or `async` functions. The message names the phase | |
+| C0302 | A `Main` function with parameters, or that returns something other than `void` or `int` | |
+| C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled. Please report it | |

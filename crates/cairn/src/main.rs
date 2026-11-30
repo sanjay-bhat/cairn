@@ -1,12 +1,15 @@
 //! `cairn`: the Cairn command-line tool.
 //!
 //! Each command says which roadmap phase implements it. `cairn check` reports syntax errors
-//! (Phase 1 milestone 1) and type errors (milestone 2).
+//! (Phase 1 milestone 1) and type errors (milestone 2); `cairn build` and `cairn run`
+//! compile to WebAssembly (milestone 3).
 
-use cairn_compiler::check::check_file;
-use cairn_compiler::diag::{json_str, SourceFile};
+use cairn_compiler::check::{analyze, check_file};
+use cairn_compiler::codegen;
+use cairn_compiler::diag::{json_str, Diagnostic, SourceFile};
 use cairn_compiler::syntax::{outline::outline, parse_file};
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
 
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
 const VERSION: &str = match option_env!("CAIRN_VERSION") {
@@ -31,7 +34,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 ];
 
 /// Commands that work today.
-const AVAILABLE: &[&str] = &["check"];
+const AVAILABLE: &[&str] = &["check", "build", "run"];
 
 /// What a command printed and how it ended, so tests can check it without a process.
 #[derive(Debug, Default)]
@@ -39,22 +42,24 @@ struct Outcome {
     stdout: String,
     stderr: String,
     success: bool,
+    /// The exit code, when it isn't just success or failure (`cairn run` passes the
+    /// program's on).
+    code: Option<u8>,
 }
 
 impl Outcome {
     fn ok(stdout: String) -> Outcome {
         Outcome {
             stdout,
-            stderr: String::new(),
             success: true,
+            ..Outcome::default()
         }
     }
 
     fn fail(stderr: String) -> Outcome {
         Outcome {
-            stdout: String::new(),
             stderr,
-            success: false,
+            ..Outcome::default()
         }
     }
 }
@@ -73,6 +78,8 @@ fn usage() -> String {
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline] <file.crn>...\n");
+    out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
     out
 }
 
@@ -81,6 +88,8 @@ fn run(args: &[String]) -> Outcome {
         None | Some("-h" | "--help" | "help") => Outcome::ok(usage()),
         Some("-V" | "--version") => Outcome::ok(format!("cairn {VERSION}")),
         Some("check") => check(&args[1..], &|path| std::fs::read_to_string(path)),
+        Some("build") => build_command(&args[1..]),
+        Some("run") => run_command(&args[1..]),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
             Some((name, _, phase)) => Outcome::fail(format!(
                 "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
@@ -203,6 +212,302 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     out
 }
 
+/// Options shared by `cairn build` and `cairn run`.
+#[derive(Debug, Default)]
+struct BuildOptions {
+    file: String,
+    out: Option<String>,
+    release: bool,
+    no_opt: bool,
+}
+
+fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
+    let mut o = BuildOptions::default();
+    let mut file = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--release" => o.release = true,
+            "--no-opt" => o.no_opt = true,
+            "-o" | "--out" if allow_out => match it.next() {
+                Some(path) => o.out = Some(path.clone()),
+                None => return Err(Outcome::fail("error: `-o` needs a file name".into())),
+            },
+            flag if flag.starts_with('-') => {
+                return Err(Outcome::fail(format!("error: unknown option `{flag}`")))
+            }
+            f if file.is_none() => file = Some(f.to_string()),
+            f => {
+                let what = if allow_out {
+                    "`cairn build` builds one `.crn` file"
+                } else {
+                    "`cairn run` takes one `.crn` file (programs can't read arguments yet)"
+                };
+                return Err(Outcome::fail(format!("error: {what}, not `{f}` too")));
+            }
+        }
+    }
+    if let Some(out) = &o.out {
+        let named = Path::new(out)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.len() > ".wasm".len() && n.ends_with(".wasm"));
+        if !named || out.ends_with('/') || out.ends_with('\\') {
+            return Err(Outcome::fail(format!(
+                "error: `-o` needs a file name ending in `.wasm`, like `-o out.wasm`, not `{out}` (the loader is written next to it as `.mjs`)"
+            )));
+        }
+    }
+    match file {
+        // Only `.crn` files: the outputs are written next to the input, so building
+        // `x.wasm` or `x.mjs` would overwrite it.
+        Some(f) if !f.ends_with(".crn") => Err(Outcome::fail(format!(
+            "error: Cairn source files end in `.crn`, and `{f}` doesn't"
+        ))),
+        Some(f) => {
+            o.file = f;
+            Ok(o)
+        }
+        None => Err(Outcome::fail("error: name the `.crn` file to build".into())),
+    }
+}
+
+/// Diagnostics as text, with the summary line `cairn check` prints.
+fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
+    let source = SourceFile::new(path.to_string(), text.to_string());
+    let mut out = String::new();
+    for d in diags {
+        out.push_str(&d.render(&source));
+        out.push('\n');
+    }
+    let errors = diags.iter().filter(|d| d.is_error()).count();
+    let word = if errors == 1 { "error" } else { "errors" };
+    out.push_str(&format!("Couldn't build {path}: {errors} {word}.\n"));
+    out
+}
+
+/// Parses, checks and compiles a file. Warnings go to `notes`.
+fn compile(path: &str, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
+    let (file, mut diags) = parse_file(text);
+    let analysis = analyze(&file, text);
+    diags.extend(analysis.diags.iter().cloned());
+    diags.sort_by_key(|d| d.span.start);
+    if diags.iter().any(Diagnostic::is_error) {
+        return Err(render(path, text, &diags));
+    }
+    let source = SourceFile::new(path.to_string(), text.to_string());
+    for d in &diags {
+        notes.push_str(&d.render(&source));
+        notes.push('\n');
+    }
+    codegen::compile(&file, &analysis).map_err(|d| render(path, text, &d))
+}
+
+/// Writes `<name>.wasm` and its loader `<name>.mjs`, optimising with `wasm-opt` if it's
+/// installed. Returns the path of the loader.
+fn write_program(
+    wasm: &[u8],
+    wasm_path: &Path,
+    o: &BuildOptions,
+    notes: &mut String,
+) -> Result<PathBuf, String> {
+    let fail = |e: std::io::Error, p: &Path| format!("error: can't write {}: {e}", p.display());
+    std::fs::write(wasm_path, wasm).map_err(|e| fail(e, wasm_path))?;
+    if !o.no_opt {
+        let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
+        if let Some(note) = wasm_opt(wasm_path, o.release, &tool)? {
+            notes.push_str(&note);
+        }
+    }
+    let name = wasm_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let loader = wasm_path.with_extension("mjs");
+    std::fs::write(&loader, codegen::loader_js(&name)).map_err(|e| fail(e, &loader))?;
+    Ok(loader)
+}
+
+/// Runs Binaryen's `wasm-opt` on the module in place, if it's installed (decision 0011).
+/// Returns a warning when it fails; the unoptimised module is still usable.
+fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, String> {
+    let found = Command::new(tool)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !found {
+        return Ok(None);
+    }
+    let mut cmd = Command::new(tool);
+    cmd.arg(path).arg("-o").arg(path);
+    // Keep function names in development builds, for readable panics.
+    cmd.args(if release {
+        &["-O3"][..]
+    } else {
+        &["-O1", "-g"][..]
+    });
+    cmd.args([
+        "--enable-gc",
+        "--enable-reference-types",
+        "--enable-bulk-memory",
+        "--enable-sign-ext",
+        "--enable-mutable-globals",
+        "--enable-multivalue",
+    ]);
+    let original =
+        std::fs::read(path).map_err(|e| format!("error: can't read {}: {e}", path.display()))?;
+    // Put the unoptimised module back; if even that fails, the build has failed.
+    let restore = |why: String| -> Result<Option<String>, String> {
+        if path.is_dir() {
+            let _ = std::fs::remove_dir_all(path);
+        }
+        std::fs::write(path, &original).map_err(|e| {
+            format!("error: {why}, and the unoptimised module couldn't be put back: {e}\n")
+        })?;
+        Ok(Some(format!(
+            "warning: the module isn't optimised: {why}\n"
+        )))
+    };
+    match cmd.output() {
+        Ok(out) if out.status.success() => match std::fs::read(path) {
+            Ok(bytes) if codegen::validate(&bytes).is_ok() => Ok(None),
+            Ok(_) => restore("wasm-opt wrote an invalid module".into()),
+            Err(e) => restore(format!("couldn't read wasm-opt's output ({e})")),
+        },
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let detail = if stderr.is_empty() {
+                String::new()
+            } else {
+                format!(":\n{stderr}")
+            };
+            restore(format!("wasm-opt failed ({}){detail}", out.status))
+        }
+        Err(e) => restore(format!("couldn't run wasm-opt ({e})")),
+    }
+}
+
+/// `cairn build`: compile a program to `<name>.wasm` plus a loader, `<name>.mjs`.
+fn build_command(args: &[String]) -> Outcome {
+    let o = match build_options(args, true) {
+        Ok(o) => o,
+        Err(out) => return out,
+    };
+    let text = match std::fs::read_to_string(&o.file) {
+        Ok(t) => t,
+        Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
+    };
+    let mut notes = String::new();
+    let wasm = match compile(&o.file, &text, &mut notes) {
+        Ok(w) => w,
+        Err(e) => return Outcome::fail(notes + &e),
+    };
+    let wasm_path = match &o.out {
+        Some(p) => PathBuf::from(p),
+        None => Path::new(&o.file).with_extension("wasm"),
+    };
+    match write_program(&wasm, &wasm_path, &o, &mut notes) {
+        Ok(loader) => {
+            let size = std::fs::metadata(&wasm_path).map_or(0, |m| m.len());
+            let next = if codegen::has_entry(&wasm) {
+                format!("Run it with `node {}`.", loader.display())
+            } else {
+                "It has no top-level statements or `Main`, so there's nothing to run; JavaScript can import its `public` functions.".into()
+            };
+            notes.push_str(&format!(
+                "Built {} ({size} bytes) and its loader {}. {next}\n",
+                wasm_path.display(),
+                loader.display(),
+            ));
+            Outcome {
+                stderr: notes,
+                success: true,
+                ..Outcome::default()
+            }
+        }
+        Err(e) => Outcome::fail(notes + &e),
+    }
+}
+
+/// `cairn run`: build into a temporary directory and run the program with Node.
+fn run_command(args: &[String]) -> Outcome {
+    let o = match build_options(args, false) {
+        Ok(o) => o,
+        Err(out) => return out,
+    };
+    let text = match std::fs::read_to_string(&o.file) {
+        Ok(t) => t,
+        Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
+    };
+    let mut notes = String::new();
+    let wasm = match compile(&o.file, &text, &mut notes) {
+        Ok(w) => w,
+        Err(e) => return Outcome::fail(notes + &e),
+    };
+    if !codegen::has_entry(&wasm) {
+        return Outcome::fail(format!(
+            "{notes}error: {} has nothing to run: add top-level statements or a `Main` function\n",
+            o.file
+        ));
+    }
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    if let Some(problem) = node_problem(&node) {
+        return Outcome::fail(notes + &problem);
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("cairn-run-{}-{stamp}", std::process::id()));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return Outcome::fail(format!("error: can't create {}: {e}", dir.display()));
+    }
+    let stem = Path::new(&o.file)
+        .file_stem()
+        .map_or("program".into(), |s| s.to_string_lossy().into_owned());
+    let result = write_program(&wasm, &dir.join(format!("{stem}.wasm")), &o, &mut notes).and_then(
+        |loader| {
+            eprint!("{notes}");
+            notes.clear();
+            Command::new(&node)
+                .arg(&loader)
+                .status()
+                .map_err(|e| format!("error: couldn't start {node}: {e}"))
+        },
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    match result {
+        Ok(status) => match status.code() {
+            Some(code) => Outcome {
+                success: code == 0,
+                code: Some(code.clamp(0, 255) as u8),
+                ..Outcome::default()
+            },
+            None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
+        },
+        Err(e) => Outcome::fail(notes + &e),
+    }
+}
+
+/// Why `node` can't run Cairn programs, if it can't: Wasm GC needs Node 22 or later.
+fn node_problem(node: &str) -> Option<String> {
+    let help = "`cairn run` needs Node.js 22 or later (https://nodejs.org). `cairn build` works without it.";
+    let out = match Command::new(node).arg("--version").output() {
+        Ok(out) if out.status.success() => out,
+        _ => return Some(format!("error: couldn't find `{node}`. {help}\n")),
+    };
+    let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let major: u32 = version
+        .trim_start_matches('v')
+        .split('.')
+        .next()
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(0);
+    if major < 22 {
+        return Some(format!("error: found Node.js {version}. {help}\n"));
+    }
+    None
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = run(&args);
@@ -218,10 +523,10 @@ fn main() -> ExitCode {
             eprintln!();
         }
     }
-    if outcome.success {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    match outcome.code {
+        Some(code) => ExitCode::from(code),
+        None if outcome.success => ExitCode::SUCCESS,
+        None => ExitCode::FAILURE,
     }
 }
 
@@ -262,9 +567,224 @@ mod tests {
 
     #[test]
     fn planned_command_names_its_phase() {
-        let out = run(&args(&["build"]));
+        let out = run(&args(&["fmt"]));
         assert!(!out.success);
-        assert!(out.stderr.contains("Phase 1"), "{}", out.stderr);
+        assert!(out.stderr.contains("Phase 3"), "{}", out.stderr);
+    }
+
+    /// A fresh directory with `name` containing `src`.
+    fn temp_program(name: &str, src: &str) -> PathBuf {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("cairn-cli-test-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, src).unwrap();
+        path
+    }
+
+    #[test]
+    fn build_writes_the_module_and_its_loader() {
+        let path = temp_program("seven.crn", "int Main() => 7;\n");
+        let p = path.to_string_lossy().to_string();
+        let out = run(&args(&["build", "--no-opt", &p]));
+        assert!(out.success, "{}", out.stderr);
+        let wasm = std::fs::read(path.with_extension("wasm")).unwrap();
+        assert!(wasm.starts_with(b"\0asm"));
+        let loader = std::fs::read_to_string(path.with_extension("mjs")).unwrap();
+        assert!(loader.contains("const WASM_FILE = \"seven.wasm\";"));
+        // `cairn run` passes the program's exit code on, when Node is available.
+        if node_problem("node").is_none() {
+            let out = run(&args(&["run", "--no-opt", &p]));
+            assert_eq!(out.code, Some(7), "{}", out.stderr);
+        }
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn build_reports_type_errors_and_later_phases() {
+        let path = temp_program("bad.crn", "let x: int = \"no\";\nlet xs = [1];\n");
+        let out = run(&args(&["build", &path.to_string_lossy()]));
+        assert!(!out.success);
+        assert!(out.stderr.contains("error[C0204]"), "{}", out.stderr);
+        // Type errors come first; code generation only runs on a program that checks.
+        assert!(!out.stderr.contains("C0301"), "{}", out.stderr);
+        std::fs::write(&path, "let xs = [1];\n").unwrap();
+        let out = run(&args(&["build", &path.to_string_lossy()]));
+        assert!(out.stderr.contains("error[C0301]"), "{}", out.stderr);
+        assert!(out.stderr.contains("Phase 2"), "{}", out.stderr);
+        assert!(!path.with_extension("wasm").exists());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn build_output_must_be_a_wasm_file() {
+        let path = temp_program("p.crn", "Console.Print(1);\n");
+        let p = path.to_string_lossy().to_string();
+        for bad in ["x.mjs", "p.crn", "out"] {
+            let out = run(&args(&["build", "-o", bad, &p]));
+            assert!(
+                out.stderr.contains("needs a file name ending in `.wasm`"),
+                "{bad}: {}",
+                out.stderr
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "Console.Print(1);\n"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn run_needs_an_entry_point() {
+        let path = temp_program("lib.crn", "public int F() => 1;\n");
+        let out = run(&args(&["run", &path.to_string_lossy()]));
+        assert!(!out.success);
+        assert!(out.stderr.contains("has nothing to run"), "{}", out.stderr);
+        assert!(run(&args(&["run", "a.crn", "extra"]))
+            .stderr
+            .contains("programs can't read arguments yet"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// Optimised builds print exactly what unoptimised ones do. Skipped when wasm-opt or
+    /// Node is missing, unless CAIRN_REQUIRE_WASM_OPT=1 (set in CI).
+    #[test]
+    fn wasm_opt_builds_behave_the_same() {
+        let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
+        let have_opt = Command::new(&tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !have_opt || node_problem("node").is_some() {
+            assert!(
+                std::env::var("CAIRN_REQUIRE_WASM_OPT").map_or(true, |v| v != "1"),
+                "CAIRN_REQUIRE_WASM_OPT=1 but wasm-opt or Node is missing"
+            );
+            return;
+        }
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let src = std::fs::read_to_string(examples.join("11-numbers.crn")).unwrap()
+            + "\nlong Mul(long a, long b) => a * b;\nConsole.Print(Mul(4294967296L, 4294967296L));\n";
+        let path = temp_program("opt.crn", &src);
+        let p = path.to_string_lossy().to_string();
+        let mut results = Vec::new();
+        for (flags, name) in [
+            (&["--no-opt"][..], "plain.wasm"),
+            (&[][..], "dev.wasm"),
+            (&["--release"][..], "release.wasm"),
+        ] {
+            let wasm = path.with_file_name(name);
+            let mut a = vec!["build".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.extend(["-o".into(), wasm.to_string_lossy().into(), p.clone()]);
+            let out = run(&a);
+            assert!(
+                out.success && !out.stderr.contains("warning"),
+                "{}",
+                out.stderr
+            );
+            let size = std::fs::metadata(&wasm).unwrap().len();
+            let ran = Command::new("node")
+                .arg(wasm.with_extension("mjs"))
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&ran.stderr).into_owned();
+            // Release builds have no names, so only the first line of a panic is compared.
+            let first = stderr.lines().next().unwrap_or("").to_string();
+            results.push((
+                String::from_utf8_lossy(&ran.stdout).into_owned(),
+                first,
+                ran.status.code(),
+                size,
+            ));
+        }
+        assert!(results[0].0.contains("FizzBuzz"));
+        assert_eq!(results[0].1, "panic: integer overflow");
+        assert_eq!(results[0].2, Some(101));
+        for r in &results[1..] {
+            assert_eq!(
+                (&r.0, &r.1, r.2),
+                (&results[0].0, &results[0].1, results[0].2)
+            );
+        }
+        assert!(
+            results[2].3 < results[0].3,
+            "the release build should be smaller"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn sources_must_be_crn_files() {
+        let path = temp_program("src.wasm", "Console.Print(1);\n");
+        let out = run(&args(&["build", &path.to_string_lossy()]));
+        assert!(out.stderr.contains("end in `.crn`"), "{}", out.stderr);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "Console.Print(1);\n"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A fake wasm-opt: a shell script that answers `--version` and then does `action`
+    /// to the output file (`$3`, after `<input> -o`).
+    #[cfg(unix)]
+    fn fake_wasm_opt(dir: &Path, name: &str, action: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(name);
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo fake; exit 0; fi\n{action}\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script.to_string_lossy().into_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_wasm_opt_keeps_the_unoptimised_module() {
+        let path = temp_program("p.crn", "Console.Print(1);\n");
+        let dir = path.parent().unwrap().to_path_buf();
+        let wasm_path = dir.join("p.wasm");
+        let module = {
+            let text = std::fs::read_to_string(&path).unwrap();
+            compile("p.crn", &text, &mut String::new()).unwrap()
+        };
+        for (name, action, warning) in [
+            ("fails", "echo broken >&2; exit 3", "wasm-opt failed"),
+            ("garbage", "printf junk > \"$3\"", "invalid module"),
+            ("empty", ": > \"$3\"", "invalid module"),
+            ("deletes", "rm \"$3\"", "couldn't read"),
+            ("directory", "rm \"$3\"; mkdir \"$3\"", "couldn't read"),
+        ] {
+            std::fs::write(&wasm_path, &module).unwrap();
+            let tool = fake_wasm_opt(&dir, name, action);
+            let note = wasm_opt(&wasm_path, false, &tool)
+                .unwrap()
+                .unwrap_or_default();
+            assert!(note.contains(warning), "{name}: {note}");
+            assert_eq!(std::fs::read(&wasm_path).unwrap(), module, "{name}");
+        }
+        // A wasm-opt that isn't there is simply skipped.
+        std::fs::write(&wasm_path, &module).unwrap();
+        assert_eq!(wasm_opt(&wasm_path, false, "/no/such/wasm-opt"), Ok(None));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_needs_one_file() {
+        assert!(run(&args(&["build"]))
+            .stderr
+            .contains("name the `.crn` file"));
+        assert!(run(&args(&["build", "a.crn", "b.crn"]))
+            .stderr
+            .contains("not `b.crn` too"));
+        assert!(run(&args(&["run", "-o", "x.wasm", "a.crn"]))
+            .stderr
+            .contains("unknown option `-o`"));
     }
 
     #[test]

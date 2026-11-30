@@ -1,2 +1,4 @@
-# Every pull request, into main or a phase-N branch, needs a review from the code owner.
+# Pull requests into main need a review from the code owner. Pull requests into a
+# phase-N branch need none (see CONTRIBUTING.md); the code owner reviews each phase
+# as a whole when it merges into main.
 * @sanjay-bhat

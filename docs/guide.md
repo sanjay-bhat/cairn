@@ -323,7 +323,7 @@ gitGraph
 
 6. **CI must pass.** The checks named `compiler` and `spec` must be green.
 
-7. **The code owner approves** (see [`.github/CODEOWNERS`](../.github/CODEOWNERS)) and merges it. Every PR, into `main` or into a phase branch, needs this approval. GitHub doesn't let anyone approve their own PR, which is why AI agents open their PRs as a separate GitHub App, `cairn-claude-agent`.
+7. **Merge.** A PR into a phase branch merges once steps 5 and 6 are done; it needs no approval. A PR into `main` (a whole finished phase) also needs the **code owner's approval** (see [`.github/CODEOWNERS`](../.github/CODEOWNERS)), because merging into `main` releases it. So the maintainer reviews each phase as a whole before anyone can download it. GitHub doesn't let anyone approve their own PR, which is why AI agents open their PRs as a separate GitHub App, `cairn-claude-agent`.
 
 8. **Release.** When a phase branch merges into `main`, a release is built automatically with the `cairn` tool for macOS, Linux and Windows, and the website updates.
 
@@ -414,7 +414,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 |---|---|---|---|---|
 | M1 | **Syntax** | Lexer and parser for the whole grammar; error messages as text and JSON | All the examples parse, and a syntax error comes back as JSON with its location | ✅ |
 | M2 | **Checking** | Finds what each name refers to, checks every type, and checks that every `match` is exhaustive, with a fix that inserts the missing cases | A missing `match` case gives a JSON error with a fix a tool can apply | ✅ |
-| M3 | **Code generation** | Turns numbers, functions, variables and control flow into WebAssembly; `cairn build` and `cairn run`; `wasm-opt` when installed | FizzBuzz and Fibonacci compile and run | In review |
+| M3 | **Code generation** | Turns numbers, functions, variables and control flow into WebAssembly; `cairn build` and `cairn run`; `wasm-opt` when installed | FizzBuzz and Fibonacci compile and run | ✅ |
 | M4 | **Incremental** | Remembers each file's results, so re-checking an unchanged file is instant; a large collection of test programs | Re-checking an unchanged file reuses the saved result | Next |
 
 **How each milestone was built.** It's worth seeing the pattern, because every milestone follows it:

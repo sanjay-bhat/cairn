@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+html,body{margin:0}
+body{width:1200px;height:630px;background:#0d0f13;color:#ece9e3;font-family:"IBM Plex Sans",sans-serif;display:grid;grid-template-columns:1fr 520px;gap:40px;padding:64px;box-sizing:border-box;position:relative;overflow:hidden}
+body::before{content:"";position:absolute;right:-200px;top:-260px;width:900px;height:900px;background:radial-gradient(closest-side,rgba(216,180,106,.16),transparent)}
+.brand{display:flex;align-items:center;gap:16px}
+.brand img{width:64px}
+.brand b{font:800 46px "Bricolage Grotesque";letter-spacing:-0.035em}
+h1{font:800 76px/1.02 "Bricolage Grotesque";letter-spacing:-0.02em;margin:44px 0 22px}
+h1 em{color:#d8b46a}
+p{font-size:25px;color:#9aa2b1;margin:0;line-height:1.4}
+.card{position:relative;align-self:center;background:#161a22;border:1px solid #272d39;border-radius:18px;font:19px/1.6 "IBM Plex Mono";padding:22px 24px;white-space:pre}
+.k{color:#c49af7}.t{color:#7fc4e8}.s{color:#a5d98a}.c{color:#8891a1}
+.out{margin-top:16px;padding-top:14px;border-top:1px solid #272d39;color:#d8b46a}
+</style></head><body>
+<div><div class="brand"><img src="../brand/cairn-mark-dark.svg"><b>cairn</b></div>
+<h1>A language for building <em>AI software.</em></h1>
+<p>C#-style syntax. Rust-style types.<br>Compiled to WebAssembly. Built in the open.</p></div>
+<div class="card"><span class="k">enum</span> <span class="t">IntList</span> {
+    <span class="t">Cons</span>(<span class="t">int</span> Head, <span class="t">IntList</span> Tail),
+    <span class="t">Nil</span>,
+}
+
+<span class="t">int</span> <span class="t">Sum</span>(<span class="t">IntList</span> list) => <span class="k">match</span> list {
+    <span class="t">Cons</span>(head, tail) => head + <span class="t">Sum</span>(tail),
+    <span class="t">Nil</span> => 0,
+};
+<div class="out">875 B of Wasm · runs in your browser</div></div>
+</body></html>

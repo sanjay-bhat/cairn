@@ -4,24 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Cairn: a language for building AI software</title>
-<meta name="description" content="C#-style syntax, Rust-style types, permissions on every function, compiled to WebAssembly. Built in the open.">
-<link rel="icon" href="brand/favicon.ico">
+<meta name="description" content="A new language with C#-style syntax and Rust-style types, compiled to WebAssembly. In development: run real Cairn programs in your browser and see what works today.">
+<link rel="canonical" href="https://sanjay-bhat.github.io/cairn/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cairn">
+<meta property="og:title" content="Cairn: a language for building AI software">
+<meta property="og:description" content="C#-style syntax, Rust-style types, compiled to WebAssembly. In development: run real Cairn programs in your browser.">
+<meta property="og:url" content="https://sanjay-bhat.github.io/cairn/">
+<meta property="og:image" content="https://sanjay-bhat.github.io/cairn/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<link rel="icon" href="brand/favicon.ico" sizes="any">
+<link rel="icon" href="brand/cairn-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="brand/png/cairn-icon-180.png">
+<script>
+// Before anything is drawn: the theme (the visitor's choice, else their system's), and a
+// mark that scripts run, which the fade-in styles depend on.
+(function () {
+  var root = document.documentElement;
+  root.classList.add("js");
+  try {
+    var saved = localStorage.getItem("cairn-theme");
+    if (saved) root.dataset.theme = saved;
+    else if (matchMedia("(prefers-color-scheme: light)").matches) root.dataset.theme = "light";
+  } catch (e) {}
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <!--
-  The home page. Its data (demo programs, their compiled .wasm, real compiler errors and
-  fixes, milestone status) comes from data.json, which scripts/build-site.py makes by running
-  the compiler. Nothing about what Cairn does is typed into this file by hand.
+  The home page's template. scripts/build-site.py fills the double-brace placeholders by running the
+  compiler: demo programs and their compiled .wasm, real errors and fixes, and the phase and
+  milestone status from the README and docs/phase-2.md. The built page is complete without
+  scripts; the script at the end adds the interactions and draws the same HTML.
 -->
 <style>
 :root {
   --bg: #0d0f13; --bg-2: #11141a; --surface: #161a22; --surface-2: #1c212b; --line: #272d39; --line-2: #343b49;
-  --fg: #ece9e3; --muted: #9aa2b1; --faint: #6d7586;
+  --fg: #ece9e3; --muted: #9aa2b1; --faint: #8891a1;
   --sand: #d8b46a; --sand-ink: #e3c27c; --quartz: #f3e2b8; --sand-tint: rgba(216, 180, 106, 0.12);
   --ok: #5cc8a6; --ok-tint: rgba(92, 200, 166, 0.12); --bad: #f07a6b; --bad-tint: rgba(240, 122, 107, 0.13);
   --cs: #b48cf2; --rs: #f0995a; --crn: var(--sand);
-  --tok-kw: #c49af7; --tok-ty: #7fc4e8; --tok-str: #a5d98a; --tok-num: #f2b77a; --tok-com: #6d7586; --tok-attr: #e48fb8;
+  --tok-kw: #c49af7; --tok-ty: #7fc4e8; --tok-str: #a5d98a; --tok-num: #f2b77a; --tok-com: #8891a1; --tok-attr: #e48fb8;
   --stone-1: #8794a6; --stone-2: #9aa6b6; --stone-3: #adb7c5; --stone-4: #bfc8d3; --stone-5: #d0d7e0;
   --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 20px 50px -30px rgba(0,0,0,0.7);
   --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
@@ -31,11 +57,11 @@
 }
 :root[data-theme="light"] {
   --bg: #f6f4ef; --bg-2: #efece5; --surface: #ffffff; --surface-2: #f8f6f1; --line: #e1ddd3; --line-2: #cfc9bc;
-  --fg: #232a35; --muted: #5d6573; --faint: #8b92a0;
+  --fg: #232a35; --muted: #5d6573; --faint: #626977;
   --sand: #b3862b; --sand-ink: #8f6716; --quartz: #f3e2b8; --sand-tint: rgba(179, 134, 43, 0.12);
   --ok: #157a5c; --ok-tint: rgba(21, 122, 92, 0.1); --bad: #c0392b; --bad-tint: rgba(192, 57, 43, 0.1);
   --cs: #7b4fc9; --rs: #c4581b;
-  --tok-kw: #7b3fc4; --tok-ty: #1f6f9e; --tok-str: #3f7d20; --tok-num: #b35c00; --tok-com: #8b92a0; --tok-attr: #b0306d;
+  --tok-kw: #7b3fc4; --tok-ty: #1f6f9e; --tok-str: #3f7d20; --tok-num: #a85600; --tok-com: #626977; --tok-attr: #b0306d;
   --stone-1: #2f3946; --stone-2: #3b4656; --stone-3: #465263; --stone-4: #525f71; --stone-5: #5d6b7e;
   --shadow: 0 1px 2px rgba(0,0,0,0.04), 0 18px 40px -28px rgba(40,30,10,0.35);
   color-scheme: light;
@@ -68,9 +94,17 @@ nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
 .iconbtn svg { width: 17px; height: 17px; }
 .btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 600; font-size: 14.5px; text-decoration: none; border: 1px solid var(--line-2); background: var(--surface); white-space: nowrap; }
 .btn.primary { background: var(--sand); border-color: var(--sand); color: #1a1408; }
-:root[data-theme="light"] .btn.primary { color: #fff; }
+:root[data-theme="light"] .btn.primary { color: #fff; background: var(--sand-ink); border-color: var(--sand-ink); }
 .btn:hover { filter: brightness(1.08); }
-@media (max-width: 820px) { .navlinks { display: none; } }
+.menu { display: none; position: relative; }
+.menu summary { list-style: none; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu nav { position: absolute; right: 0; top: 44px; display: grid; gap: 2px; min-width: 190px; padding: 8px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); }
+.menu nav a { padding: 10px 12px; border-radius: 8px; text-decoration: none; }
+.menu nav a:hover { background: var(--surface-2); }
+@media (max-width: 820px) { .navlinks { display: none; } .menu { display: block; } }
+.skip { position: absolute; left: -999px; top: 8px; z-index: 30; background: var(--sand); color: #1a1408; padding: 8px 14px; border-radius: 8px; }
+.skip:focus { left: 12px; }
 
 /* ---------------------------------------------------------------- hero */
 .hero { padding: 64px 0 40px; position: relative; overflow: hidden; }
@@ -84,7 +118,8 @@ nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
 .hero .lede { font-size: 18.5px; color: var(--muted); max-width: 34em; }
 .hero .lede b { color: var(--fg); font-weight: 600; }
 .install { margin-top: 28px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); max-width: 560px; overflow: hidden; }
-.install .tabs { display: flex; border-bottom: 1px solid var(--line); }
+.install .tabs { display: flex; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.install .tabs button { white-space: nowrap; }
 .install .tabs button { background: none; border: 0; padding: 8px 14px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
 .install .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--sand); }
 .install .cmd { display: flex; align-items: center; gap: 12px; padding: 14px 16px; font-family: var(--mono); font-size: 14px; }
@@ -93,7 +128,20 @@ nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
 .install .cmd a { color: var(--sand-ink); }
 .copy { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; color: var(--muted); }
 .copy.done { color: var(--ok); border-color: var(--ok); }
+.install .hint { padding: 0 16px 12px; font-size: 13px; color: var(--muted); }
+.install .hint:empty { display: none; }
 .cta { display: flex; gap: 12px; margin-top: 22px; flex-wrap: wrap; }
+.today { margin-top: 14px; font-size: 14.5px; color: var(--muted); max-width: 40em; border-left: 2px solid var(--sand); padding-left: 12px; }
+.today b { color: var(--fg); font-weight: 600; }
+/* On a phone the runner comes right after the headline, before the install box. */
+@media (max-width: 999px) {
+  .hero .wrap { gap: 0; }
+  .hero .intro { display: contents; }
+  .hero .intro > * { order: 1; }
+  .hero .runner { order: 2; margin: 28px 0 4px; }
+  .hero .intro > .install, .hero .intro > .cta { order: 3; }
+}
+footer a, .pill { min-height: 28px; }
 
 /* ---------------------------------------------------------------- shared code panes */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); min-width: 0; }
@@ -105,7 +153,7 @@ pre.code .ln { display: flex; padding-right: 16px; min-width: max-content; borde
 pre.code .no { width: 3.2em; flex: none; text-align: right; padding-right: 14px; color: var(--faint); user-select: none; }
 pre.code .ln.hl { background: var(--sand-tint); border-left-color: var(--sand); }
 pre.code .ln.soft { background: color-mix(in srgb, var(--sand-tint) 60%, transparent); }
-pre.code.focus .ln:not(.hl) { opacity: 0.42; }
+pre.code.focus .ln:not(.hl) { opacity: 0.6; }
 pre.code .ln.bad { background: var(--bad-tint); border-left-color: var(--bad); }
 pre.code .ln.good { background: var(--ok-tint); border-left-color: var(--ok); }
 .t-kw { color: var(--tok-kw); } .t-ty { color: var(--tok-ty); } .t-str { color: var(--tok-str); }
@@ -119,7 +167,7 @@ pre.code .ln.good { background: var(--ok-tint); border-left-color: var(--ok); }
 .runner pre.code { height: 300px; }
 .runbar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .run { display: inline-flex; align-items: center; gap: 7px; background: var(--sand); color: #1a1408; border: 0; border-radius: 9px; padding: 7px 14px; font-weight: 600; font-size: 14px; }
-:root[data-theme="light"] .run { color: #fff; }
+:root[data-theme="light"] .run { color: #fff; background: var(--sand-ink); }
 .run svg { width: 12px; height: 12px; }
 .run[disabled] { opacity: 0.6; cursor: progress; }
 .stat { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
@@ -186,6 +234,7 @@ td.crn { color: var(--fg); background: var(--sand-tint); }
 .diag pre.out .s { color: var(--tok-str); }
 .diag .foot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .fix { background: var(--ok); color: #06231a; border: 0; border-radius: 9px; padding: 7px 14px; font-weight: 600; font-size: 14px; }
+:root[data-theme="light"] .fix { color: #fff; }
 .fix[disabled] { opacity: 0.35; cursor: default; }
 
 /* Why Cairn */
@@ -227,9 +276,10 @@ footer { margin-top: 96px; border-top: 1px solid var(--line); padding: 36px 0 56
 footer .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; }
 footer nav { display: flex; gap: 18px; flex-wrap: wrap; margin-left: auto; }
 footer a { color: var(--muted); }
-.reveal { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s ease; }
-.reveal.in { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .reveal { opacity: 1; transform: none; transition: none; } }
+/* Only when scripts run: without them nothing would ever fade in. */
+.js .reveal { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s ease; }
+.js .reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .js .reveal { opacity: 1; transform: none; transition: none; } }
 .noscript { padding: 20px; border: 1px solid var(--line); border-radius: 12px; margin-top: 20px; }
 </style>
 </head>
@@ -252,6 +302,7 @@ footer a { color: var(--muted); }
   </symbol>
 </svg>
 
+<a class="skip" href="#main">Skip to the content</a>
 <nav class="top" aria-label="Main">
   <div class="wrap">
     <a class="brand" href="./"><svg role="img" aria-label="Cairn logo"><use href="#mark"/></svg><span class="wordmark">cairn</span></a>
@@ -268,23 +319,35 @@ footer a { color: var(--muted); }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
       </button>
       <a class="btn" href="https://github.com/sanjay-bhat/cairn">GitHub</a>
+      <details class="menu">
+        <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+        <nav aria-label="Sections">
+          <a href="#try">Try it</a>
+          <a href="#two-sum">Two Sum</a>
+          <a href="#break-it">Errors</a>
+          <a href="#why">Why Cairn</a>
+          <a href="roadmap/">Roadmap</a>
+          <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">Spec</a>
+        </nav>
+      </details>
     </div>
   </div>
 </nav>
 
-<header class="hero" id="try">
+<main id="main">
+<section class="hero" id="try">
   <div class="wrap">
-    <div>
-      <a class="pill" href="roadmap/"><b id="phase-pill">Phase 2</b><span>Being built in the open: see the roadmap →</span></a>
+    <div class="intro">
+      <a class="pill" href="roadmap/"><b id="phase-pill">{{phase_pill}}</b><span>Being built in the open: see the roadmap →</span></a>
       <h1>A language for building <em>AI software.</em></h1>
       <p class="lede"><b>C#-style syntax. Rust-style types. Permissions on every function.</b> Compiled to WebAssembly, so the same code runs in the browser, on servers and at the edge. Easy for people to read, and for coding agents to write.</p>
-      <div class="install" role="group" aria-label="Install">
-        <div class="tabs" role="tablist">
-          <button role="tab" aria-selected="true" data-i="0">From source</button>
-          <button role="tab" aria-selected="false" data-i="1">Prebuilt</button>
-          <button role="tab" aria-selected="false" data-i="2">Then</button>
+      <p class="today">{{today}}</p>
+      <div class="install" role="group" aria-label="Install Cairn">
+        <div class="tabs" role="tablist" aria-label="How to install" id="installtabs">
+          <button role="tab" aria-selected="true" data-id="source">From source</button>
         </div>
-        <div class="cmd"><span class="prompt">$</span><code id="cmd"></code><button class="copy" id="copy">Copy</button></div>
+        <div class="cmd"><span class="prompt">$</span><code id="cmd">cargo install --git https://github.com/sanjay-bhat/cairn cairn</code><button class="copy" id="copy">Copy</button></div>
+        <p class="hint" id="hint">Needs Rust. Prebuilt downloads are on <a href="https://github.com/sanjay-bhat/cairn/releases">GitHub Releases</a>.</p>
       </div>
       <div class="cta">
         <a class="btn primary" href="#two-sum">See Two Sum in three languages</a>
@@ -292,28 +355,28 @@ footer a { color: var(--muted); }
       </div>
     </div>
 
-    <div class="card runner" aria-label="Run Cairn programs in your browser">
-      <div class="demotabs" role="tablist" id="demotabs"></div>
-      <p class="blurb" id="demoblurb"></p>
-      <pre class="code" id="democode" tabindex="0"></pre>
+    <div class="card runner" role="region" aria-label="Run Cairn programs in your browser">
+      <div class="demotabs" role="tablist" aria-label="Programs" id="demotabs">{{demotabs}}</div>
+      <p class="blurb" id="demoblurb">{{demoblurb}}</p>
+      <pre class="code" id="democode" tabindex="0" role="region" aria-label="The program's source">{{democode}}</pre>
       <div>
         <div class="runbar">
           <button class="run" id="run"><svg viewBox="0 0 12 12"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>Run in your browser</button>
-          <span class="stat" id="demostat"></span>
+          <span class="stat" id="demostat">{{demostat}}</span>
         </div>
         <div class="output" id="demoout" aria-live="polite"><span class="sys">These programs were compiled to WebAssembly by today's Cairn compiler when this page was built. Press Run to execute one here, with Wasm GC.</span></div>
       </div>
     </div>
   </div>
-</header>
+</section>
 
-<main>
 <section class="block" id="two-sum">
   <div class="wrap">
     <div class="head reveal">
       <p class="eyebrow">LeetCode #1, three ways</p>
       <h2>Two Sum in C#, Rust and Cairn</h2>
       <p>Find two numbers in a list that add up to a target, and return their positions. Pick an idea below to see how each language says it, or point at any line to find its match in the others.</p>
+      <div class="badges"><span class="badge ok">cairn check: no errors</span><span class="badge soon">runs once lists and maps compile (Phase 2, milestone 4)</span></div>
     </div>
     <div class="controls reveal">
       <div class="seg" role="tablist" aria-label="Which languages" id="views">
@@ -324,7 +387,7 @@ footer a { color: var(--muted); }
       </div>
       <div class="chips" id="chips" aria-label="Ideas to compare"></div>
     </div>
-    <div class="panes reveal" id="panes" data-view="all"></div>
+    <div class="panes reveal" id="panes" data-view="all">{{panes}}</div>
     <div class="explain" id="explain" aria-live="polite"><div class="card"></div></div>
     <div class="card glance reveal">
       <table>
@@ -352,7 +415,7 @@ footer a { color: var(--muted); }
     <div class="breakit reveal">
       <div class="card">
         <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file">two-sum.crn</span><span class="lines" id="bistate"></span></div>
-        <pre class="code" id="bicode" tabindex="0"></pre>
+        <pre class="code" id="bicode" tabindex="0" role="region" aria-label="Two Sum in Cairn, with the chosen mistake">{{bicode}}</pre>
       </div>
       <div class="card diag">
         <div class="panehead">
@@ -362,7 +425,7 @@ footer a { color: var(--muted); }
             <button role="tab" aria-selected="false" data-fmt="json">JSON</button>
           </div>
         </div>
-        <pre class="out" id="biout" aria-live="polite"></pre>
+        <pre class="out" id="biout" aria-live="polite">{{biout}}</pre>
         <div class="foot">
           <button class="fix" id="applyfix" disabled>Apply the fix</button>
           <span class="stat" id="fixnote">Pick a mistake above.</span>
@@ -380,11 +443,11 @@ footer a { color: var(--muted); }
       <p>Model calls, tools and evals are part of the language, so the compiler can check them. These programs pass <code>cairn check</code> today; the features they use compile in the phases shown.</p>
     </div>
     <div class="why reveal">
-      <div class="whytabs" role="tablist" id="whytabs"></div>
+      <div class="whytabs" role="tablist" aria-label="Examples" id="whytabs">{{whytabs}}</div>
       <div class="card whybody">
         <div class="say" id="whysay"></div>
-        <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file" id="whyfile"></span></div>
-        <pre class="code" id="whycode" tabindex="0"></pre>
+        <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file" id="whyfile">{{whyfile}}</span></div>
+        <pre class="code" id="whycode" tabindex="0" role="region" aria-label="The example's source">{{whycode}}</pre>
       </div>
     </div>
   </div>
@@ -397,8 +460,8 @@ footer a { color: var(--muted); }
       <h2>Built in the open, phase by phase</h2>
       <p>Each phase ends on a test you can run. Phases 9 to 13 (notebooks, UI, WebGPU, data tables, native mobile apps) come after the v0.1 release.</p>
     </div>
-    <div class="track reveal" id="track"></div>
-    <div class="ms reveal" id="ms"></div>
+    <div class="track reveal" id="track">{{track}}</div>
+    <div class="ms reveal" id="ms">{{ms}}</div>
     <p class="muted reveal" style="margin-top:16px">The full plan, with what each phase delivers and why: <a href="roadmap/">the roadmap</a>.</p>
   </div>
 </section>
@@ -428,7 +491,7 @@ footer a { color: var(--muted); }
 <footer>
   <div class="wrap">
     <a class="brand" href="./"><svg role="img" aria-label="Cairn logo" style="width:24px"><use href="#mark"/></svg><span class="wordmark" style="font-size:20px">cairn</span></a>
-    <span id="builtwith"></span>
+    <span id="builtwith">Examples built with the compiler at {{commit}}.</span>
     <nav aria-label="Footer">
       <a href="https://github.com/sanjay-bhat/cairn">GitHub</a>
       <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/guide.md">Guide</a>
@@ -443,20 +506,24 @@ footer a { color: var(--muted); }
 
 <noscript><div class="wrap"><p class="noscript">The examples on this page need JavaScript. The code is all in the <a href="https://github.com/sanjay-bhat/cairn">repository</a>.</p></div></noscript>
 
+<script type="application/json" id="data">{{data}}</script>
 <script type="module">
 // ------------------------------------------------------------------------------- utilities
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-// Theme: the visitor's choice, else their system's.
+// The theme is set in <head> before anything is drawn; this is the switch.
 const root = document.documentElement;
-const saved = localStorage.getItem("cairn-theme");
-if (saved) root.dataset.theme = saved;
-else if (matchMedia("(prefers-color-scheme: light)").matches) root.dataset.theme = "light";
-$("#theme").onclick = () => {
+const themeBtn = $("#theme");
+const showTheme = () => themeBtn.setAttribute("aria-pressed", root.dataset.theme === "light");
+themeBtn.onclick = () => {
   root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
-  localStorage.setItem("cairn-theme", root.dataset.theme);
+  try { localStorage.setItem("cairn-theme", root.dataset.theme); } catch {}
+  showTheme();
 };
+showTheme();
+// The phone menu closes when a link in it is used.
+$(".menu nav").onclick = () => $(".menu").removeAttribute("open");
 
 // Fade sections in as they scroll into view.
 const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && e.target.classList.add("in")), { threshold: 0.08 });
@@ -464,7 +531,7 @@ document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
 
 // ------------------------------------------------------------------------- highlighting
 const KEYWORDS = {
-  crn: "let var if else match when while for foreach in return break continue record class enum interface extend public static async await uses using test eval is with true false this panic new null",
+  crn: "let var if else match when while for foreach in return break continue record class enum interface extend public static async await uses using test eval is with true false this panic new null where",
   cs: "using public static class void var for foreach if else return new null switch out int true false in is struct readonly namespace",
   rs: "use fn let mut for in if else return match struct enum impl pub mod super self Some None Ok Err true false as ref",
 };
@@ -509,35 +576,48 @@ function tabs(container, onSelect) {
   });
 }
 
-// --------------------------------------------------------------------------------- install
-const INSTALL = [
-  { cmd: "cargo install --git https://github.com/sanjay-bhat/cairn cairn" },
-  { html: 'Download <code>cairn</code> for macOS, Linux or Windows from <a href="https://github.com/sanjay-bhat/cairn/releases">GitHub Releases</a>' },
-  { cmd: "cairn run hello.crn" },
-];
-function showInstall(i) {
-  const it = INSTALL[i];
-  $("#cmd").innerHTML = it.cmd ? esc(it.cmd) : it.html;
-  $("#copy").hidden = !it.cmd;
-}
-tabs($(".install .tabs"), (b) => showInstall(+b.dataset.i));
-showInstall(0);
-$("#copy").onclick = async () => {
-  await navigator.clipboard.writeText($("#cmd").textContent);
-  $("#copy").textContent = "Copied";
-  $("#copy").classList.add("done");
-  setTimeout(() => { $("#copy").textContent = "Copy"; $("#copy").classList.remove("done"); }, 1400);
-};
-
 // ------------------------------------------------------------------------------ the data
-let data;
-try {
-  data = await (await fetch("data.json")).json();
-} catch {
-  $("#demoout").innerHTML = '<span class="err">Couldn\'t load the examples (data.json). Build the site with scripts/build-site.py.</span>';
-  throw new Error("no data.json");
+// Written into the page when the site is built (scripts/build-site.py).
+const data = JSON.parse($("#data").textContent);
+
+// --------------------------------------------------------------------------------- install
+const REPO = "https://github.com/sanjay-bhat/cairn";
+const tag = data.release;
+const asset = (name) => `${REPO}/releases/download/${tag}/cairn-${tag}-${name}`;
+const INSTALL = [
+  ...(tag ? [
+    { id: "macos", label: "macOS", cmd: `curl -L ${asset("macos-arm64.tar.gz")} | tar xz`,
+      hint: `Unpacks <code>cairn-${tag}-macos-arm64/cairn</code>. On an Intel Mac, use <code>macos-x64</code> in the address.` },
+    { id: "linux", label: "Linux", cmd: `curl -L ${asset("linux-x64.tar.gz")} | tar xz`,
+      hint: `Unpacks <code>cairn-${tag}-linux-x64/cairn</code>.` },
+    { id: "windows", label: "Windows", cmd: `curl.exe -L -o cairn.zip ${asset("windows-x64.zip")}; tar -xf cairn.zip`,
+      hint: `In PowerShell. Unpacks <code>cairn-${tag}-windows-x64\\cairn.exe</code>.` },
+  ] : []),
+  { id: "source", label: "From source", cmd: `cargo install --git ${REPO} cairn`,
+    hint: `Needs Rust. ${tag ? "" : `Prebuilt downloads are on <a href="${REPO}/releases">GitHub Releases</a>.`}` },
+  { id: "run", label: "Run a program", cmd: `echo 'Console.Print("hello");' > hello.crn && cairn run hello.crn`,
+    hint: "<code>cairn run</code> needs Node.js 22 or later; <code>cairn check hello.crn</code> needs nothing." },
+];
+const platform = /Win/i.test(navigator.platform) ? "windows" : /Mac|iP/i.test(navigator.platform) ? "macos" : /Linux|X11/i.test(navigator.platform) ? "linux" : "source";
+const firstInstall = INSTALL.find((x) => x.id === platform) ?? INSTALL.find((x) => x.id === "source");
+$("#installtabs").innerHTML = INSTALL.map((x) => `<button role="tab" aria-selected="${x === firstInstall}" data-id="${x.id}">${x.label}</button>`).join("");
+function showInstall(it) {
+  $("#cmd").textContent = it.cmd;
+  $("#hint").innerHTML = it.hint;
 }
-$("#builtwith").textContent = `Examples built with the compiler at ${data.commit}.`;
+tabs($("#installtabs"), (b) => showInstall(INSTALL.find((x) => x.id === b.dataset.id)));
+showInstall(firstInstall);
+$("#copy").onclick = async () => {
+  const btn = $("#copy");
+  try {
+    await navigator.clipboard.writeText($("#cmd").textContent);
+    btn.textContent = "Copied";
+    btn.classList.add("done");
+  } catch {
+    btn.textContent = "Select and copy";
+  }
+  setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1400);
+};
 
 // --------------------------------------------------------------------- hero: run programs
 let demo = data.demos[0];
@@ -627,7 +707,7 @@ const IDEAS = [
 const panes = $("#panes");
 panes.innerHTML = LANGS.map((l) => {
   const n = l.src.split("\n").filter((s) => s.trim()).length;
-  return `<div class="card" data-lang="${l.id}"><div class="panehead"><span class="dot" style="background:${l.color}"></span><b>${l.name}</b><span class="file">${l.file}</span><span class="lines">${n} lines</span></div><pre class="code" tabindex="0"></pre></div>`;
+  return `<div class="card" data-lang="${l.id}"><div class="panehead"><span class="dot" style="background:${l.color}"></span><b>${l.name}</b><span class="file">${l.file}</span><span class="lines">${n} lines</span></div><pre class="code" tabindex="0" role="region" aria-label="Two Sum in ${l.name}"></pre></div>`;
 }).join("");
 const lineIdeas = {}; // lang -> [ [idea ids] per line ]
 for (const l of LANGS) {
@@ -671,6 +751,8 @@ panes.addEventListener("mouseover", (e) => {
 });
 panes.addEventListener("mouseleave", () => markIdeas([], "soft"));
 tabs($("#views"), (b) => (panes.dataset.view = b.dataset.view));
+// On a narrow screen three stacked programs are a long scroll: start with Cairn alone.
+if (innerWidth < 1000) $('#views [data-view="crn"]').click();
 
 // ---------------------------------------------------------------------------- break it
 const MISTAKES = [{ id: "original", title: "The original", what: "As written in examples/02-two-sum.crn.", source: data.twoSum.cairn, text: data.twoSum.check, json: null }, ...data.mistakes];
@@ -723,7 +805,12 @@ $("#mistakes").onclick = (e) => {
   showMistake();
 };
 $("#applyfix").onclick = () => { fixed = true; showMistake(); };
-tabs($("#fmt"), (b) => { fmt = b.dataset.fmt; if (!fixed) showMistake(); });
+tabs($("#fmt"), (b) => {
+  // Choosing a format shows the error again, in that format.
+  fmt = b.dataset.fmt;
+  fixed = false;
+  showMistake();
+});
 showMistake();
 
 // ----------------------------------------------------------------------------- why cairn
@@ -744,15 +831,11 @@ tabs($("#whytabs"), (b) => showWhy(data.examples.find((x) => x.id === b.dataset.
 showWhy(data.examples[0]);
 
 // ------------------------------------------------------------------------------- progress
-const PHASES = [
-  ["Spec and decisions", "done"], ["Language core", "done"], ["Heap data on Wasm GC", "now"],
-  ["Tooling and playground", "later"], ["Runs everywhere", "later"], ["Permissions", "later"],
-  ["AI standard library", "later"], ["Evals and replay", "later"], ["Packages and v0.1", "later"],
-];
-$("#track").innerHTML = PHASES.map(([name, st], i) =>
-  `<div class="phase ${st}"><span class="n">PHASE ${i}</span><b>${name}</b><span class="st">${st === "done" ? "✓ done" : st === "now" ? "● now" : "planned"}</span></div>`).join("");
+$("#track").innerHTML = data.phases.filter((p) => p.n <= 8).map((p) =>
+  `<div class="phase ${p.state}"><span class="n">PHASE ${p.n}</span><b>${esc(p.name)}</b><span class="st">${p.state === "done" ? "✓ done" : p.state === "now" ? "● now" : "planned"}</span></div>`).join("");
+const now = data.phases.find((p) => p.state === "now");
 const done = data.milestones.filter((m) => m.status === "Done").length;
-$("#phase-pill").textContent = `Phase 2 · ${done} of ${data.milestones.length}`;
+$("#phase-pill").textContent = `Phase ${now.n} · ${done} of ${data.milestones.length}`;
 $("#ms").innerHTML = data.milestones.map((m) =>
   `<div class="${m.status === "Done" ? "done" : ""}">${esc(m.name)}<i>${esc(m.status.toLowerCase())}</i></div>`).join("");
 </script>

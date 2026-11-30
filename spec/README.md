@@ -1,6 +1,6 @@
 # Cairn language specification — v0 draft
 
-This is the source of truth for what Cairn is. Nothing compiles yet: Phase 1 of the [roadmap](../docs/roadmap.html) builds the compiler from these chapters.
+This is the source of truth for what Cairn is. The compiler checks the whole language and compiles a growing part of it, phase by phase along the [roadmap](../docs/roadmap.html); [docs/phase-2.md](../docs/phase-2.md) says what compiles today.
 
 When the spec and an example disagree, the spec wins and the example is a bug. When the spec changes a decision, a new [decision record](../docs/decisions/README.md) explains why.
 

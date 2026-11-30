@@ -30,7 +30,7 @@ Numbers never convert implicitly: `int` to `long` needs `long(x)`, `double` to `
 ## Records, classes and enums
 
 - **Records** are immutable, compare by value, and can be copied with `with`. Use them for data, including everything a model returns.
-- **Classes** have mutable fields and compare by identity. Use them for things with changing state: caches, connections, game objects.
+- **Classes** have mutable fields and compare by identity. Use them for things with changing state: caches, connections, game objects. A constructor sets every field that has no initialiser before it uses the object (decision 0017).
 - **Enums** are closed sets of cases, each optionally carrying data. `match` over an enum must handle every case.
 
 All three can implement interfaces and have methods. None can inherit from another.

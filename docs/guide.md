@@ -235,10 +235,12 @@ cairn/
 │   ├── cairn/            The `cairn` command-line tool
 │   └── cairn-compiler/   The compiler itself
 │       ├── src/syntax/   Lexer, parser and syntax tree
-│       ├── src/check/    Name resolution, type checking, exhaustiveness
-│       ├── src/codegen/  WebAssembly output, and the JavaScript loader
+│       ├── src/check/    Name resolution, type checking, exhaustiveness, field rules
+│       ├── src/codegen/  WebAssembly output, Wasm GC objects, and the JavaScript loader
+│       ├── src/db.rs     The query database every caller goes through
 │       ├── src/diag.rs   Diagnostics: error messages, text and JSON
 │       └── tests/        Tests that run the compiler on small programs
+├── tests/corpus/         Programs with their expected errors and output
 ├── brand/                The logo (locked; don't redesign it unless asked)
 ├── scripts/check.sh      Runs every check CI runs
 ├── .github/workflows/    CI, releases, the website, security scans
@@ -387,11 +389,11 @@ Each phase below has:
 
 - **Goal**: what it achieves, in plain words.
 - **Why it matters**: what would go wrong without it.
-- **Steps**: the sub-phases. For Phase 1 these are the actual milestones; for later phases they're the planned pieces, which become milestones (with their own branches) when the phase starts.
+- **Steps**: the sub-phases. For Phases 1 and 2 these are the actual milestones; for later phases they're the planned pieces, which become milestones when the phase starts.
 - **Done when**: the test that says the phase is finished.
 - **You'll learn**: the ideas you'll pick up working on it.
 
-Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
+Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.7); Phase 2 is in progress, with milestone 1 done.
 
 ---
 
@@ -419,7 +421,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 
 ---
 
-### Phase 1: Language core 🚧
+### Phase 1: Language core ✅
 
 **Goal:** a compiler that reads Cairn, finds mistakes with helpful messages, and runs simple programs. The detailed plan is in [`docs/phase-1.md`](phase-1.md).
 
@@ -448,23 +450,21 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 
 ---
 
-### Phase 2: Heap data on Wasm GC
+### Phase 2: Heap data on Wasm GC 🚧
 
-**Goal:** support the data that lives in memory: records, lists, maps, text, generic types and closures.
+**Goal:** support the data that lives in memory: records, lists, maps, text, generic types and closures. The detailed plan is in [`docs/phase-2.md`](phase-2.md).
 
 **Why it matters:** Phase 1 only handles simple values: numbers, booleans and strings. Real programs need collections and structured data. After this phase, programs like two-sum and breadth-first search on a grid run.
 
 **Steps**
 
-| # | Step | In plain words |
-|---|---|---|
-| 2.1 | Records, classes and enums as garbage-collected objects | `Point(1, 2)` becomes a Wasm GC struct the browser cleans up for us |
-| 2.2 | Lists, maps, sets and strings as objects | Collections that can grow, and full string support |
-| 2.3 | Generics using the Phase 0 strategy | One `Max<T>` function that works for `int`, `double` and your own types |
-| 2.4 | Interfaces (traits) | A type promises to have certain methods, like `Area()` |
-| 2.5 | Closures | Functions created inside other functions that remember variables around them |
-| 2.6 | `Option` and `Result` in a small standard library | The safe replacements for `null` and exceptions |
-| 2.7 | `Buffer<T>` and `Bytes` in linear memory | Raw bytes that can be handed to JavaScript, WebGPU or Rust without copying |
+| # | Milestone | In plain words | Status |
+|---|---|---|---|
+| M1 | **Objects**: records, classes, enums with data and tuples | `Point(1, 2)` becomes a Wasm GC struct the engine cleans up for us; values print as code and compare by value ([decision 0015](decisions/0015-printing-and-equality.md)); a constructor sets every field before using the object ([decision 0017](decisions/0017-setting-class-fields.md)) | ✅ |
+| M2 | **Generics and interfaces** | One `Max<T>` function that works for `int`, `double` and your own types; a type promises to have certain methods, like `Area()` | |
+| M3 | **Standard library core** | `Option` and `Result` (the safe replacements for `null` and exceptions), `List<T>`, more string methods | |
+| M4 | **Closures and hashed collections** | Functions created inside other functions that remember variables around them; `Map` and `Set` | |
+| M5 | **Bytes** | `Buffer<T>` and `Bytes`: raw bytes that can be handed to JavaScript, WebGPU or Rust without copying | |
 
 **Done when:** two-sum, BFS on a grid and a linked list run, and bytes reach JavaScript without a copy.
 
@@ -685,7 +685,7 @@ These don't block the release, and each needs only the phases it names, so they 
 
 A good first contribution is small and well tested. Here's the whole flow, using an imaginary bug: a confusing error message.
 
-1. **Find something to do.** Look at "Known gaps" in [`docs/phase-1.md`](phase-1.md), or open issues on GitHub. Ask before starting anything large.
+1. **Find something to do.** Look at "Known gaps" in [`docs/phase-2.md`](phase-2.md) (or [`phase-1.md`](phase-1.md)), or open issues on GitHub. Ask before starting anything large.
 
 2. **Reproduce it.** Write the smallest `.crn` file that shows the problem and run `cargo run -q -- check` on it.
 

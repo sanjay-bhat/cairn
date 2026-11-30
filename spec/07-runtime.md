@@ -14,14 +14,17 @@ Status: v0 draft.
 
 | Cairn | Wasm |
 |---|---|
-| `record`, `class` | GC `struct`. Record fields are immutable; class fields are mutable |
-| `enum` | A GC struct per case, all subtypes of one base struct with a tag field |
+| `record`, `class` | GC `struct` with a field per declared field. Record fields are immutable; class fields are mutable |
+| `enum` | A base GC struct holding a tag (the case's position). Each case with data is a final subtype that adds its fields; a case without data is the base struct |
+| tuple | GC `struct`, one type per list of element types |
 | `List<T>` | GC struct holding a GC array and a count |
 | closures | GC struct with a function reference and captured values |
 | interface values | GC struct: object reference plus vtable reference |
 | `string` | `externref` JS string, or GC `i16` array (decision 0006) |
 | `Buffer<T>`, `Bytes` | Linear memory region plus length |
 | capabilities | Imported host functions, grouped by capability |
+
+All struct types of a module are in one recursive type group, so they can refer to each other. References to them are nullable in Wasm, so locals and globals can start empty, but Cairn code never sees a null: the checker makes sure every field is set before it's read (decision 0017).
 
 ## Hosts
 

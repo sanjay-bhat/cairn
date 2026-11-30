@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
-  <img alt="status: spec draft" src="https://img.shields.io/badge/status-Phase%200%20%C2%B7%20spec%20draft-d8b46a?style=for-the-badge">
+  <img alt="status: Phase 2, heap data" src="https://img.shields.io/badge/status-Phase%202%20%C2%B7%20heap%20data-d8b46a?style=for-the-badge">
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
   <img alt="built with Claude" src="https://img.shields.io/badge/built%20with-Claude-d97757?style=for-the-badge">
 </p>
@@ -16,7 +16,7 @@
 
 **A language for building AI software.** C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
 
-> **Status: Phase 0, spec draft.** Nothing compiles yet. This repository holds the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md), ten [sample programs](examples/) and the `cairn` command-line skeleton. The [roadmap](https://sanjay-bhat.github.io/cairn/) shows what comes next.
+> **Status: Phase 2, heap data on Wasm GC.** The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums and tuples; lists, generics and the AI features come in later milestones and phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-2.md](docs/phase-2.md) has the current milestones, and the [roadmap](https://sanjay-bhat.github.io/cairn/) shows what comes next.
 
 ## A taste
 
@@ -64,8 +64,8 @@ test "a broken lid is a problem" {
 | Phase | | Done when |
 |---|---|---|
 | 0 | Spec and decisions ✅ | Spec v0 with 10 sample programs, 3 of them AI |
-| **1** | **Language core, incremental compiler, `wasm-opt`** ← now | Numeric programs run; a missing `match` case gives a JSON error with a fix |
-| 2 | Heap data on Wasm GC | Two-sum and BFS on a grid run; bytes reach JS without a copy |
+| 1 | Language core, incremental compiler, `wasm-opt` ✅ | Numeric programs run; a missing `match` case gives a JSON error with a fix |
+| **2** | **Heap data on Wasm GC** ← now (milestone 1 of 5 done) | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks | VS Code, JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text show errors and types; the playground is live; benchmarks run in CI |
 | 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
 | 5 | Permissions | Code without `uses Net` can't fetch |
@@ -88,7 +88,7 @@ cairn check --format json examples/*.crn
 
 `cairn check --watch` keeps checking: it reports again whenever a file changes, re-checking only what changed.
 
-`cairn build` compiles a program to WebAssembly plus a small JavaScript loader, and `cairn run` builds and runs it with Node.js 22 or later. In Phase 1 that covers numbers, functions and control flow, as in [examples/11-numbers.crn](examples/11-numbers.crn); code that needs a later phase gets an error that names it. If Binaryen's `wasm-opt` is installed, builds are optimised with it.
+`cairn build` compiles a program to WebAssembly plus a small JavaScript loader, and `cairn run` builds and runs it with Node.js 22 or later. That covers numbers, strings, functions and control flow (Phase 1, as in [examples/11-numbers.crn](examples/11-numbers.crn)) and records, classes, enums with data and tuples (Phase 2, milestone 1); code that needs a later milestone or phase gets an error that names it. [docs/phase-2.md](docs/phase-2.md) says what's next. If Binaryen's `wasm-opt` is installed, builds are optimised with it.
 
 ```bash
 cairn run examples/11-numbers.crn

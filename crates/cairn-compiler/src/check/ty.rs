@@ -100,6 +100,67 @@ impl Ty {
             other => other.clone(),
         }
     }
+
+    /// The types directly inside this one: `int` in `List<int>`, both halves of a `Result`.
+    fn parts(&self) -> Vec<&Ty> {
+        match self {
+            Ty::Option(t) | Ty::List(t) | Ty::Set(t) | Ty::Task(t) => vec![t],
+            Ty::Result(a, b) | Ty::Map(a, b) => vec![a, b],
+            Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().collect(),
+            Ty::Func(ps, r) => ps.iter().chain([&**r]).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Does `_` appear anywhere in this type's name?
+    pub fn has_unknown(&self) -> bool {
+        *self == Ty::Unknown || self.parts().into_iter().any(Ty::has_unknown)
+    }
+
+    /// Fills the `Unknown` parts of this type with the matching parts of `from`, where the
+    /// two have the same shape: `(_, string)` filled from `(int, int)` is `(int, string)`.
+    /// `Unknown` is compatible with everything, so the filled type is one the checker accepts.
+    pub fn fill_unknown(&self, from: &Ty) -> Ty {
+        let f = |a: &Ty, b: &Ty| Box::new(a.fill_unknown(b));
+        let all = |a: &[Ty], b: &[Ty]| a.iter().zip(b).map(|(x, y)| x.fill_unknown(y)).collect();
+        match (self, from) {
+            (Ty::Unknown, _) => from.clone(),
+            (Ty::Option(a), Ty::Option(b)) => Ty::Option(f(a, b)),
+            (Ty::List(a), Ty::List(b)) => Ty::List(f(a, b)),
+            (Ty::Set(a), Ty::Set(b)) => Ty::Set(f(a, b)),
+            (Ty::Task(a), Ty::Task(b)) => Ty::Task(f(a, b)),
+            (Ty::Result(a, e), Ty::Result(b, g)) => Ty::Result(f(a, b), f(e, g)),
+            (Ty::Map(a, e), Ty::Map(b, g)) => Ty::Map(f(a, b), f(e, g)),
+            (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => Ty::Tuple(all(a, b)),
+            (Ty::Named(n, a), Ty::Named(m, b)) if n == m && a.len() == b.len() => {
+                Ty::Named(n.clone(), all(a, b))
+            }
+            (Ty::Func(pa, ra), Ty::Func(pb, rb)) if pa.len() == pb.len() => {
+                Ty::Func(all(pa, pb), f(ra, rb))
+            }
+            _ => self.clone(),
+        }
+    }
+
+    /// How a message names a value of this type: the type in backticks when all of it is
+    /// known, else only its outer shape ("a tuple of 3 values"), never a `_`.
+    pub fn describe(&self) -> String {
+        if !self.has_unknown() {
+            return format!("`{self}`");
+        }
+        match self {
+            Ty::Option(_) => "an optional value".into(),
+            Ty::Result(..) => "a `Result`".into(),
+            Ty::List(_) => "a list".into(),
+            Ty::Map(..) => "a map".into(),
+            Ty::Set(_) => "a set".into(),
+            Ty::Tuple(ts) => format!("a tuple of {} values", ts.len()),
+            Ty::Task(_) => "an async value".into(),
+            Ty::Func(..) => "a function".into(),
+            Ty::Named(n, _) | Ty::Opaque(n, _) => format!("a `{n}`"),
+            _ => "a value of another type".into(),
+        }
+    }
 }
 
 impl fmt::Display for Ty {

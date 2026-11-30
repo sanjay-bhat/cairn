@@ -1,0 +1,18 @@
+error[C0204]: expected `int`, found `string`
+  --> errors/C0204-inside-constructor.crn:9:29
+   |
+ 9 |             return Some((j, "i"));
+   |                             ^^^ this is `string`
+
+error[C0204]: expected `(int, int)`, found a tuple of 3 values
+  --> errors/C0204-inside-constructor.crn:18:21
+   |
+18 |         return Some((j, 1, 2));
+   |                     ^^^^^^^^^ this is a tuple of 3 values
+
+error[C0204]: expected `string`, found `int`
+  --> errors/C0204-inside-constructor.crn:23:49
+   |
+23 | var pairs: List<(int, string)> = [(1, "a"), (2, 3)];
+   |                                                 ^ this is `int`
+

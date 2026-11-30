@@ -1,0 +1,23 @@
+// A wrong part inside `Some(...)` and a tuple is reported once, at the part itself
+// (the string), not again for the tuple and the `Some`. Types the checker doesn't know
+// yet, such as what `seen.Get(...)` returns, never show up as `_` in a message.
+
+(int, int)? FindPair(List<int> nums, int target) {
+    var seen: Map<int, int> = [:];
+    foreach ((i, n) in nums.Indexed()) {
+        if (seen.Get(target - n) is Some(j)) {
+            return Some((j, "i"));
+        }
+        seen[n] = i;
+    }
+    return None;
+}
+
+(int, int)? TooMany(Map<int, int> seen) {
+    if (seen.Get(1) is Some(j)) {
+        return Some((j, 1, 2));
+    }
+    return None;
+}
+
+var pairs: List<(int, string)> = [(1, "a"), (2, 3)];

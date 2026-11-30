@@ -302,12 +302,15 @@ impl Checker<'_> {
 
     /// Reports `found` where `expected` was wanted, with a fix when an obvious one exists.
     fn mismatch(&mut self, span: Span, found: &Ty, expected: &Ty) {
+        // `_` means nothing to the reader: the unknown parts (from the standard library,
+        // which has no signatures yet) take the expected type's parts, which they match.
+        let shown = found.fill_unknown(expected).describe();
         let mut d = Diagnostic::error(
             "C0204",
-            format!("expected `{expected}`, found `{found}`"),
+            format!("expected `{expected}`, found {shown}"),
             span,
         )
-        .with_label(format!("this is `{found}`"));
+        .with_label(format!("this is {shown}"));
         match (found, expected) {
             (Ty::Task(inner), _) if self.assignable(inner, expected) => {
                 d.code = "C0217";
@@ -344,6 +347,22 @@ impl Checker<'_> {
         if !self.assignable(found, expected) {
             self.mismatch(span, found, expected);
         }
+    }
+
+    /// Checks the part `e` of a larger value against `expected` and reports a mismatch at
+    /// `e` itself, the innermost place that's wrong. After a mismatch, or when `e`'s type is
+    /// unknown, the part counts as `expected`, so the larger value isn't reported again for
+    /// the same mistake.
+    fn part(&mut self, e: &Expr, expected: &Ty) -> Ty {
+        let t = self.value(e, Some(expected));
+        if t.is_vague() {
+            return expected.clone();
+        }
+        if !self.assignable(&t, expected) {
+            self.mismatch(e.span, &t, expected);
+            return expected.clone();
+        }
+        t
     }
 
     /// Infers generic parameters by matching a parameter type against an argument type.
@@ -1325,9 +1344,9 @@ impl Checker<'_> {
                     items
                         .iter()
                         .enumerate()
-                        .map(|(i, it)| {
-                            let want = exp.as_ref().map(|ts| ts[i].clone());
-                            self.value(it, want.as_ref())
+                        .map(|(i, it)| match exp.as_ref() {
+                            Some(ts) => self.part(it, &ts[i]),
+                            None => self.value(it, None),
                         })
                         .collect(),
                 )
@@ -2635,14 +2654,10 @@ impl Checker<'_> {
                 return want.unwrap_or(Ty::Unknown);
             }
             let a = &args[0].value;
-            let t = c.value(a, want.as_ref());
-            if let Some(w) = &want {
-                c.expect_ty(a.span, &t, w);
-                if t.is_vague() {
-                    return w.clone();
-                }
+            match &want {
+                Some(w) => c.part(a, w),
+                None => c.value(a, None),
             }
-            t
         };
         match name {
             "Some" => {

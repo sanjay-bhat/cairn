@@ -28,7 +28,11 @@ Nothing is committed straight to `main`.
 
 Pushing a branch other than `main` never cuts a release.
 
-**Every pull request needs an approval from the code owner** ([@sanjay-bhat](https://github.com/sanjay-bhat), see `.github/CODEOWNERS`), whether it merges into `main` or into a `phase-N` branch. `main` also needs the `compiler`, `spec` and CodeQL checks to pass; `phase-N` branches need `compiler` and `spec`, and take no direct pushes (the "Phase branches" ruleset). GitHub doesn't let anyone approve their own pull request, so AI agents open theirs as a separate GitHub App, `cairn-claude-agent`, and the maintainer approves them like anyone else's. A pull request opened from the maintainer's own account can only be merged with the admin bypass.
+**Pull requests into `main` need an approval from the code owner** ([@sanjay-bhat](https://github.com/sanjay-bhat), see `.github/CODEOWNERS`) and the `compiler`, `spec` and CodeQL checks. Since every merge into `main` deploys, nothing ships without the maintainer's review.
+
+**Pull requests into a `phase-N` branch need no approval.** They need `compiler` and `spec` to pass and an independent review whose findings are fixed, and they merge with a merge commit. The branches take no direct pushes (the "Phase branches" ruleset). Everything in a phase is reviewed by the maintainer once more when the phase merges into `main`.
+
+GitHub doesn't let anyone approve their own pull request, so AI agents open theirs as a separate GitHub App, `cairn-claude-agent`, and the maintainer approves the ones into `main` like anyone else's. A pull request into `main` opened from the maintainer's own account can only be merged with the admin bypass.
 
 CI runs on every branch push and pull request. CodeQL scans the Rust code and the workflows on pull requests into `main` and weekly, and Dependabot proposes dependency and action updates weekly. Instructions for AI coding agents are in [AGENTS.md](AGENTS.md).
 

@@ -24,6 +24,9 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 ## Workflow
 
 - Never commit straight to `main`. A phase has a `phase-N` branch; each milestone or sub-task has a `phase-N-<task>` branch off it; work outside a phase gets a topic branch off `main` (CONTRIBUTING.md).
-- Every push to `main` deploys: it cuts a release and updates GitHub Pages. Changes reach `main` and the `phase-N` branches only through pull requests, and every pull request requires an approval from the code owner (@sanjay-bhat). Agents open the pull request as the `cairn-claude-agent` GitHub App when its token is available (`GH_TOKEN="$(~/.config/cairn-github-app/token.sh)" gh pr create ...`), so the maintainer can approve it; mark it ready when CI is green, and leave the merge to the maintainer. Never use `--admin` to bypass the rules, and never push to `main` or a `phase-N` branch.
+- Every push to `main` deploys: it cuts a release and updates GitHub Pages. Changes reach `main` and the `phase-N` branches only through pull requests. Agents open them as the `cairn-claude-agent` GitHub App when its token is available (`GH_TOKEN="$(~/.config/cairn-github-app/token.sh)" gh pr create ...`).
+  - **Into `main`** (a finished phase, or a topic branch): needs an approval from the code owner (@sanjay-bhat). Mark it ready when CI is green and leave the review and the merge to the maintainer.
+  - **Into a `phase-N` branch** (a milestone or sub-task): needs no approval. Once the independent review's findings are fixed and `compiler` and `spec` are green, the agent may merge it with a merge commit (`gh pr merge --merge`).
+  - Never use `--admin` to bypass the rules, and never push to `main` or a `phase-N` branch.
 - Before a sub-task's pull request into its phase branch is marked ready, an independent reviewer (a fresh agent with no context from the work) reviews the diff and tests it. Fix what it finds first.
 - Run `scripts/check.sh` before pushing; the pre-push hook does it if enabled (`git config core.hooksPath .githooks`).

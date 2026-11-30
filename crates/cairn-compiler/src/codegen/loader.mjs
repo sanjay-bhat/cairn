@@ -108,6 +108,7 @@ export async function instantiate() {
     float_to_string: floatToString,
     double_to_string: (n) => String(n),
     fmod: (a, b) => a % b,
+    quote: (s) => JSON.stringify(s),
   };
   const instance = await WebAssembly.instantiate(module, {
     cairn,

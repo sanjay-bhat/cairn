@@ -22,6 +22,8 @@ pub(super) enum Import {
     Equals,
     Compare,
     Length,
+    /// A string as Cairn code: quoted, with `"`, `\\` and control characters escaped.
+    Quote,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -50,6 +52,7 @@ impl Import {
             Import::FloatToString => ("cairn", "float_to_string"),
             Import::DoubleToString => ("cairn", "double_to_string"),
             Import::Fmod => ("cairn", "fmod"),
+            Import::Quote => ("cairn", "quote"),
             Import::Concat => ("wasm:js-string", "concat"),
             Import::Equals => ("wasm:js-string", "equals"),
             Import::Compare => ("wasm:js-string", "compare"),
@@ -65,6 +68,7 @@ impl Import {
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),
+            Import::Quote => (vec![s], vec![s]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),

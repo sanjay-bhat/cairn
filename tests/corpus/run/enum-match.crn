@@ -1,0 +1,74 @@
+// Enums with data: nested patterns, literals inside cases, guards, `is` with `&&`, cases
+// without data, one-case enums and methods through `extend`.
+enum Expr {
+    Num(int Value),
+    Neg(Expr Inner),
+    Add(Expr Left, Expr Right),
+    Mul(Expr Left, Expr Right),
+}
+
+enum Token { Word(string Text), Number(double Value), End }
+
+enum Wrapper { Only(int N) }
+
+extend Expr {
+    public int Eval() => match this {
+        Num(n) => n,
+        Neg(e) => -e.Eval(),
+        Add(l, r) => l.Eval() + r.Eval(),
+        Mul(l, r) => l.Eval() * r.Eval(),
+    };
+
+    public Expr Simplify() => match this {
+        Add(Num(0), e) => e.Simplify(),
+        Add(e, Num(0)) => e.Simplify(),
+        Mul(Num(1), e) => e.Simplify(),
+        Mul(Num(0), _) => Expr.Num(0),
+        Neg(Neg(e)) => e.Simplify(),
+        Add(l, r) => Expr.Add(l.Simplify(), r.Simplify()),
+        Mul(l, r) => Expr.Mul(l.Simplify(), r.Simplify()),
+        Neg(e) => Expr.Neg(e.Simplify()),
+        other => other,
+    };
+}
+
+string Describe(Token t) => match t {
+    Word("") => "an empty word",
+    Word(w) when w.Length > 5 => $"a long word, {w}",
+    Word(w) => $"the word {w}",
+    Number(n) when n < 0.0 => "a negative number",
+    Number(_) => "a number",
+    End => "the end",
+};
+
+let e = Expr.Add(Expr.Num(0), Expr.Mul(Expr.Num(1), Expr.Neg(Expr.Neg(Expr.Num(7)))));
+Console.Print(e);
+Console.Print(e.Eval());
+Console.Print(e.Simplify());
+Console.Print(e.Simplify() == Expr.Num(7));
+Console.Print(Expr.Mul(Expr.Num(6), Expr.Add(Expr.Num(3), Expr.Num(4))).Eval());
+
+let tokens = (Token.Word(""), Token.Word("kitten"), Token.Word("cat"), Token.Number(-2.5));
+let (t1, t2, t3, t4) = tokens;
+Console.Print(Describe(t1));
+Console.Print(Describe(t2));
+Console.Print(Describe(t3));
+Console.Print(Describe(t4));
+Console.Print(Describe(Token.Number(3.0)));
+Console.Print(Describe(Token.End));
+Console.Print(tokens);
+
+if (t2 is Word(w) && w.Length == 6) {
+    Console.Print($"six letters: {w}");
+}
+if (!(t4 is End)) {
+    Console.Print("not the end");
+}
+Console.Print(t3 is Number(_));
+Console.Print(Token.End == Token.End);
+Console.Print(Token.Word("a") == Token.Word("a"));
+Console.Print(Token.Word("a") == Token.Number(1.0));
+
+let Only(n) = Wrapper.Only(42);
+Console.Print(n);
+Console.Print(Wrapper.Only(1));

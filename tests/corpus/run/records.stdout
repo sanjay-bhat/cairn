@@ -1,0 +1,17 @@
+Point(X: 3, Y: -4)
+x=3 y=-4 distance=7
+Point(X: 4, Y: -3)
+true
+false
+Point(X: 3, Y: -4) became Point(X: 3, Y: 4)
+true
+Person(Name: "Ada", Age: 30, Admin: false)
+Person(Name: "Grace", Age: 41, Admin: false)
+Person(Name: "Tab\tand \"quotes\" and \\ and\nnewline", Age: 30, Admin: true)
+Segment(From: Point(X: 0, Y: 0), To: Point(X: 2, Y: 3))
+true
+false
+0 3
+false
+true
+Reading(Sensor: "a", Value: 1.5)

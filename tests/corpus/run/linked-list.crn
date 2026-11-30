@@ -1,0 +1,40 @@
+// A linked list written as an enum: built, walked, compared and printed (Phase 2, M1).
+enum IntList {
+    Cons(int Head, IntList Tail),
+    Nil,
+}
+
+IntList Range(int from, int to) =>
+    if (from > to) IntList.Nil else IntList.Cons(from, Range(from + 1, to));
+
+int Sum(IntList list) => match list {
+    Cons(head, tail) => head + Sum(tail),
+    Nil => 0,
+};
+
+IntList Reverse(IntList list) {
+    var result = IntList.Nil;
+    var rest = list;
+    while (rest is Cons(head, tail)) {
+        result = IntList.Cons(head, result);
+        rest = tail;
+    }
+    return result;
+}
+
+IntList Map(IntList list, int by) => match list {
+    Cons(head, tail) => IntList.Cons(head * by, Map(tail, by)),
+    Nil => IntList.Nil,
+};
+
+let list = Range(1, 4);
+Console.Print(list);
+Console.Print(Sum(list));
+Console.Print(Reverse(list));
+Console.Print(Map(list, 10));
+Console.Print(list == Range(1, 4));
+Console.Print(list == Reverse(list));
+Console.Print(IntList.Nil == IntList.Nil);
+
+// A long list: building and summing 10 000 nodes.
+Console.Print(Sum(Range(1, 10000)));

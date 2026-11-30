@@ -1,4 +1,4 @@
-error[C0301]: parameters and results of type `int?` can't be compiled to WebAssembly yet
+error[C0301]: optional values (here `int?`) can't be compiled to WebAssembly yet
   --> perf/nested-literal-match.crn:2:7
    |
  2 | int F(int? x) => match x {

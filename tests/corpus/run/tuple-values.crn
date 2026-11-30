@@ -1,0 +1,10 @@
+// Tuples as values: returned from a function, destructured, swapped and printed.
+(int, int) DivMod(int a, int b) => (a / b, a % b);
+let (q, r) = DivMod(17, 5);
+var (x, y) = (1, 2);
+(x, y) = (y, x);
+Console.Print($"{x} {y}");
+Console.Print($"{q} {r}");
+let both = DivMod(9, 4);
+Console.Print(both);
+Console.Print(both == (2, 1));

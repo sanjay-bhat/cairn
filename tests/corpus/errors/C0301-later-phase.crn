@@ -1,4 +1,3 @@
-// Records type-check in Phase 1 but compile in Phase 2.
-record Point(int X, int Y);
-let p = Point(1, 2);
-Console.Print($"{p.X}");
+// Lists type-check now but compile later in Phase 2 (milestone 3).
+let xs: List<int> = [1, 2, 3];
+Console.Print($"{xs.Count}");

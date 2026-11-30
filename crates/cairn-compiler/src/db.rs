@@ -325,8 +325,8 @@ mod tests {
     #[test]
     fn code_generation_errors_come_back_from_build() {
         let mut db = Database::new();
-        // Records are checked in Phase 1 but compiled in Phase 2.
-        db.set_file("a.crn", "record P(int x);\nConsole.Print(P(1).x);\n");
+        // Lists are checked now but compiled later in Phase 2.
+        db.set_file("a.crn", "let xs: List<int> = [1];\nConsole.Print(xs);\n");
         assert!(db.diagnostics("a.crn").iter().all(|d| !d.is_error()));
         let errs = db.build("a.crn").unwrap_err();
         assert_eq!(errs[0].code, "C0301");

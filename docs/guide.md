@@ -227,7 +227,7 @@ cairn/
 ├── docs/
 │   ├── decisions/        One record per design decision
 │   ├── errors.md         Every error code
-│   ├── phase-1.md        The current phase's plan and status
+│   ├── phase-N.md        Each phase's plan and status (now phase-2.md)
 │   ├── references.md     Other open-source languages we learn from
 │   ├── roadmap.html      The roadmap page (also on GitHub Pages)
 │   └── guide.md          This guide

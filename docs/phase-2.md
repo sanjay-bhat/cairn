@@ -24,8 +24,25 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 
 | Milestone | Status |
 |---|---|
-| M1. Objects | In progress |
+| M1. Objects | Done |
 | M2. Generics and interfaces | Not started |
 | M3. Standard library core | Not started |
 | M4. Closures and hashed collections | Not started |
 | M5. Bytes | Not started |
+
+## What M1 adds
+
+- **Records, classes, enums and tuples** compile to Wasm GC structs (`src/codegen/objects.rs`). An enum is a base struct holding a tag, and each case with data is a subtype that adds its fields; a case without data is just the tag. All struct types share one recursive group, so a type can refer to itself, as a linked list's tail does.
+- **Construction**: `Point(1, 2)` with named and default arguments, class constructors (fields start at their initialisers, then the constructor's body runs; `return;` ends it early), `Shape.Circle(1.0)` and `Shape.Empty`.
+- **Members**: fields, methods (static or not, declared in the type or an `extend` block), properties, and fields used by name alone inside a method. Class fields can be assigned, including `+=` and `++`.
+- **`with`**, **tuples as values** (returned, stored, passed, destructured), and **patterns** in `match`, `is` and `let`, nested to any depth: cases, record deconstruction `Point(x, 0)`, tuples, literals and guards.
+- **Equality and printing** as decision 0015 says: `==` compares records, enums and tuples by value and classes by identity, and values print as the code that makes them (`Point(X: 1, Y: 2)`, strings quoted inside). A type's own `public string ToString()` replaces the text. The compiler generates an equality or printing function only for types a program compares or prints.
+- An error caused by a field's type, such as a record with a `List` field, is reported once, at that field.
+- Corpus: `run/linked-list`, `records`, `classes`, `enum-match`, `tuple-values` and `shapes-interface`.
+
+## Known gaps after M1
+
+- **Generic types and methods** and **interface values**, including methods that come from an interface's default body, are M2.
+- **A class field the constructor never sets** reads as a null: it prints `null`, or stops the program when used. Cairn has no null, so the checker should reject such a class; that needs a rule for when a field counts as set (a decision record).
+- **Not compiled yet**: methods used as values, static properties, and fields declared inside a record's body.
+- Comparing or printing a very long list built from an enum recurses once per element, so tens of thousands of elements can overflow the stack.

@@ -1,0 +1,20 @@
+Add(Left: Num(Value: 0), Right: Mul(Left: Num(Value: 1), Right: Neg(Inner: Neg(Inner: Num(Value: 7)))))
+7
+Num(Value: 7)
+true
+42
+an empty word
+a long word, kitten
+the word cat
+a negative number
+a number
+the end
+(Word(Text: ""), Word(Text: "kitten"), Word(Text: "cat"), Number(Value: -2.5))
+six letters: kitten
+not the end
+false
+true
+true
+false
+42
+Only(N: 1)

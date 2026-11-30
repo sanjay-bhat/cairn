@@ -1,0 +1,44 @@
+// Records: construction with named and default arguments, fields, methods, properties,
+// `with`, deconstruction, printing and equality by value (decision 0015).
+record Point(int X, int Y) {
+    public int Manhattan() => Abs(X) + Abs(Y);
+    public Point Plus(Point other) => Point(X + other.X, Y + other.Y);
+    public bool IsOrigin => X == 0 && Y == 0;
+    public static Point Origin() => Point(0, 0);
+}
+
+int Abs(int n) => if (n < 0) -n else n;
+
+record Person(string Name, int Age = 30, bool Admin = false);
+
+record Segment(Point From, Point To);
+
+record Reading(string Sensor, double Value);
+
+let p = Point(3, -4);
+Console.Print(p);
+Console.Print($"x={p.X} y={p.Y} distance={p.Manhattan()}");
+Console.Print(p.Plus(Point(1, 1)));
+Console.Print(Point.Origin().IsOrigin);
+Console.Print(p.IsOrigin);
+
+let moved = p with { Y = 4 };
+Console.Print($"{p} became {moved}");
+Console.Print(moved with { X = 0, Y = 0 } == Point.Origin());
+
+Console.Print(Person("Ada"));
+Console.Print(Person(Age: 41, Name: "Grace"));
+Console.Print(Person("Tab\tand \"quotes\" and \\ and\nnewline", Admin: true));
+
+let s = Segment(Point(0, 0), Point(2, 3));
+Console.Print(s);
+Console.Print(s == Segment(Point(0, 0), Point(2, 3)));
+Console.Print(s == Segment(Point(0, 0), Point(2, 4)));
+
+let Segment(Point(x1, _), Point(_, y2)) = s;
+Console.Print($"{x1} {y2}");
+
+let nan = 0.0 / 0.0;
+Console.Print(Reading("a", nan) == Reading("a", nan));
+Console.Print(Reading("a", 0.0) == Reading("a", -0.0));
+Console.Print(Reading("a", 1.5).ToString());

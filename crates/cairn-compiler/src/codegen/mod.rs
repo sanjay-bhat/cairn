@@ -1,8 +1,9 @@
-//! Code generation: WebAssembly output (Phase 1, milestone 3).
+//! Code generation: WebAssembly output.
 //!
-//! Milestone 3 compiles the scalar core of the language: `bool`, `byte`, `int`, `long`,
+//! Phase 1 compiles the scalar core of the language: `bool`, `byte`, `int`, `long`,
 //! `float`, `double`, functions, locals, `if`, `match` on numbers, `while`, `for`, `foreach`
-//! over a range, and enough of `string` to print results. Anything else is reported as
+//! over a range, and enough of `string` to print results. Phase 2 adds data on the Wasm GC
+//! heap: records, classes, enums and tuples (`objects.rs`). Anything else is reported as
 //! C0301 with the phase that brings it. Decision 0013 explains the choices.
 //!
 //! The generator works straight from the syntax tree and the checker's types (`Analysis`):
@@ -10,19 +11,21 @@
 //! bodies are generated, because imports must come first in Wasm's index spaces and we only
 //! know which imports a program needs once its code is generated. `finish` renumbers them.
 
+mod objects;
 mod runtime;
 
+use crate::check::symbols::{DefKind, Symbols};
 use crate::check::ty::{Ty, PRIMITIVE_NAMES};
 use crate::check::{Analysis, Types};
 use crate::diag::{Diagnostic, Span};
 use crate::syntax::ast::*;
-use crate::syntax::outline::type_str;
+use objects::{GcDef, GcKey, Member, TypeAst};
 use runtime::{Helper, Import};
 use std::collections::HashMap;
 use wasm_encoder::{
-    BlockType, CodeSection, ConstExpr, EntityType, ExportKind, ExportSection, Function,
-    FunctionSection, GlobalSection, GlobalType, HeapType, ImportSection, Instruction, Module,
-    NameMap, NameSection, RefType, TypeSection, ValType,
+    BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, EntityType, ExportKind,
+    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, HeapType, ImportSection,
+    Instruction, Module, NameMap, NameSection, RefType, StructType, SubType, TypeSection, ValType,
 };
 
 pub use runtime::loader_js;
@@ -30,7 +33,7 @@ pub use runtime::loader_js;
 /// The WebAssembly module for a program, or the reasons it can't be built yet.
 pub fn compile(file: &File, analysis: &Analysis) -> Result<Vec<u8>, Vec<Diagnostic>> {
     crate::with_big_stack(|| {
-        let mut m = Gen::new(file, &analysis.types);
+        let mut m = Gen::new(file, &analysis.types, &analysis.syms);
         m.program();
         if !m.diags.is_empty() {
             let mut diags = m.diags;
@@ -97,6 +100,9 @@ enum FuncKey {
     User(usize),
     /// The top-level statements.
     Main,
+    /// A method, property, constructor, or generated equality or printing function, by its
+    /// position in `Gen::members`.
+    Member(u32),
 }
 
 /// A global before it has its final index.
@@ -135,6 +141,22 @@ struct Body {
 struct Gen<'a> {
     file: &'a File,
     types: &'a Types,
+    syms: &'a Symbols,
+    /// For resolving written types (`let p: Point = ...`).
+    type_names: HashMap<String, (DefKind, usize)>,
+    /// The syntax of each record, class and enum, with its `extend` blocks, and the order
+    /// they're declared in.
+    type_asts: HashMap<String, TypeAst<'a>>,
+    type_order: Vec<String>,
+    members: Vec<Member>,
+    member_ids: HashMap<Member, u32>,
+    /// Struct types, in the order of their (final) type indices.
+    gc: Vec<GcDef>,
+    /// Each struct type's index, or the type that stops it being compiled.
+    gc_ids: HashMap<GcKey, Result<u32, Ty>>,
+    /// For a record, class or tuple that can't be compiled, the declaration of the field
+    /// that stops it. Errors point there, so they're reported once.
+    blame: HashMap<Ty, Span>,
     diags: Vec<Diagnostic>,
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
@@ -153,10 +175,24 @@ struct Gen<'a> {
 }
 
 impl<'a> Gen<'a> {
-    fn new(file: &'a File, types: &'a Types) -> Gen<'a> {
+    fn new(file: &'a File, types: &'a Types, syms: &'a Symbols) -> Gen<'a> {
+        let type_names = syms
+            .types
+            .iter()
+            .map(|(n, d)| (n.clone(), (d.kind, d.generics.len())))
+            .collect();
         Gen {
             file,
             types,
+            syms,
+            type_names,
+            type_asts: HashMap::new(),
+            type_order: Vec::new(),
+            members: Vec::new(),
+            member_ids: HashMap::new(),
+            gc: Vec::new(),
+            gc_ids: HashMap::new(),
+            blame: HashMap::new(),
             diags: Vec::new(),
             fns: Vec::new(),
             fn_names: HashMap::new(),
@@ -218,7 +254,18 @@ impl<'a> Gen<'a> {
 
     fn program(&mut self) {
         let file = self.file;
-        // Pass 1: functions and top-level bindings, so code can refer to ones declared later.
+        // Pass 1: functions, types and top-level bindings, so code can refer to ones declared
+        // later.
+        for d in &file.decls {
+            if let TopDecl::Item(item) = d {
+                self.declare_type(item);
+            }
+        }
+        for d in &file.decls {
+            if let TopDecl::Item(item) = d {
+                self.declare_extend(item);
+            }
+        }
         for d in &file.decls {
             match d {
                 TopDecl::Item(item) => self.declare_item(item),
@@ -239,6 +286,9 @@ impl<'a> Gen<'a> {
             self.func(key);
             self.user_body(i);
         }
+        // Every method, property and constructor of a type that isn't generic, like every
+        // top-level function: their errors are reported even if nothing calls them.
+        self.declare_members();
         let stmts: Vec<&Stmt> = file
             .decls
             .iter()
@@ -280,35 +330,38 @@ impl<'a> Gen<'a> {
                 None => {}
             }
         }
-        // Helpers can call imports and other helpers; generate until nothing new appears.
+        // Members and helpers can call other members and helpers; generate until nothing new
+        // appears.
         let mut done = 0;
         while done < self.func_keys.len() {
             let key = self.func_keys[done];
             done += 1;
-            if let FuncKey::Helper(h) = key {
-                if !self.bodies.contains_key(&key) {
+            if self.bodies.contains_key(&key) {
+                continue;
+            }
+            match key {
+                FuncKey::Helper(h) => {
                     let body = runtime::helper_body(h, &mut |k| self.func(FuncKey::Import(k)));
                     self.bodies.insert(key, body);
                 }
+                FuncKey::Member(id) => self.member_body(id),
+                _ => {}
             }
         }
     }
 
     fn declare_item(&mut self, item: &'a Item) {
         let ItemKind::Function(decl) = &item.kind else {
-            return; // types, tests and evals aren't code yet; using them is reported
+            return; // tests and evals aren't code yet; types are declared by `declare_type`
         };
-        let mut params = Vec::new();
-        for p in &decl.params {
-            params.push(match &p.ty {
-                Some(t) => scalar_type(t).unwrap_or(Ty::Unknown),
-                None => Ty::Unknown,
-            });
-        }
-        let ret = scalar_type(&decl.ret).unwrap_or(Ty::Unknown);
         if self.fn_names.contains_key(&decl.name.name) {
             return; // the checker reported C0211
         }
+        let Some(sig) = self.syms.funcs.get(&decl.name.name) else {
+            return;
+        };
+        let params = sig.params.iter().map(|p| p.ty.clone()).collect();
+        let ret = sig.ret.clone();
         self.fn_names.insert(decl.name.name.clone(), self.fns.len());
         self.fns.push(UserFn {
             decl,
@@ -319,32 +372,20 @@ impl<'a> Gen<'a> {
         });
     }
 
-    /// Makes the globals for a top-level `let`: one per name, as `global_count` says.
+    /// Makes the globals for a top-level `let`: one per name it binds, in order.
     fn declare_global(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) {
-        match &pat.kind {
-            PatternKind::Name(id) => {
-                let t = match (ty, init) {
-                    (Some(t), _) => scalar_type(t).unwrap_or(Ty::Unknown),
-                    (None, Some(e)) => self.types.of(e),
-                    (None, None) => Ty::Unknown,
-                };
-                self.add_global(&id.name, t);
-            }
-            PatternKind::Tuple(pats) => {
-                let elems = match init {
-                    Some(Expr {
-                        kind: ExprKind::Tuple(es),
-                        ..
-                    }) if es.len() == pats.len() => es.iter().map(|e| self.types.of(e)).collect(),
-                    _ => vec![Ty::Unknown; pats.len()],
-                };
-                for (p, t) in pats.iter().zip(elems) {
-                    if let PatternKind::Name(id) = &p.kind {
-                        self.add_global(&id.name, t);
-                    }
-                }
-            }
-            _ => {}
+        let t = self.let_type(ty, init);
+        for (name, t) in self.top_bindings(pat, &t) {
+            self.add_global(&name, t);
+        }
+    }
+
+    /// The type of the value a `let` binds.
+    fn let_type(&self, ty: Option<&Type>, init: Option<&Expr>) -> Ty {
+        match (ty, init) {
+            (Some(t), _) => self.resolve(t),
+            (None, Some(e)) => self.types.of(e),
+            (None, None) => Ty::Unknown,
         }
     }
 
@@ -364,48 +405,8 @@ impl<'a> Gen<'a> {
         let params = f.params.clone();
         let name = decl.name.name.clone();
         let mut g = FnGen::new(self, ret.clone(), false);
-        let mut param_types = Vec::new();
-        // A parameter or result that isn't a scalar: say which type, not what it became.
-        let later = decl
-            .params
-            .iter()
-            .filter_map(|p| p.ty.as_ref())
-            .chain(std::iter::once(&decl.ret))
-            .find(|t| scalar_type(t).is_none());
-        if let Some(t) = later {
-            // Every written type that isn't a scalar is compiled in Phase 2. (An `async`
-            // function writes its result type, `int`, so it reaches the Phase 4 path below.)
-            let what = format!("parameters and results of type `{}`", type_str(t));
-            g.m.unsupported(&what, 2, t.span);
-            return;
-        }
-        for (p, t) in decl.params.iter().zip(&params) {
-            match g.valtype(t, p.ty.as_ref().map_or(p.span, |t| t.span)) {
-                Ok(Some(vt)) => {
-                    param_types.push(vt);
-                    let idx = g.nparams;
-                    g.nparams += 1;
-                    g.bind(&p.name.name, idx, t.clone());
-                }
-                Ok(None) => {
-                    g.m.unsupported("a `void` parameter", 2, p.span);
-                    return;
-                }
-                // One error per signature is enough.
-                Err(()) => return,
-            }
-        }
-        let results = match g.valtype(&ret, decl.ret.span) {
-            Ok(vt) => vt.into_iter().collect(),
-            Err(()) => return,
-        };
-        let result = match decl.body.as_ref().expect("checked above") {
-            FnBody::Expr(e) => g.expr_as(e, &ret).map(|_| ()),
-            FnBody::Block(b) => g.block(b, &ret),
-        };
-        if result.is_ok() {
-            g.code.push(Instruction::End);
-            let body = g.finish((param_types, results), name);
+        if let Ok(sig) = g.function(decl, &params, &ret, Vec::new()) {
+            let body = g.finish(sig, name);
             self.bodies.insert(FuncKey::User(i), body);
         }
     }
@@ -430,6 +431,13 @@ impl<'a> Gen<'a> {
     // ------------------------------------------------------------------------ the module
 
     fn finish(mut self) -> Vec<u8> {
+        // Every global's type, before anything borrows `self`.
+        let global_types: Vec<Option<ValType>> = (0..self.globals.len())
+            .map(|i| {
+                let ty = self.globals[i].ty.clone();
+                self.valtype_of(&ty).ok().flatten()
+            })
+            .collect();
         // String globals start as the "" constant, so an early read isn't null.
         let has_string_global = self
             .global_keys
@@ -468,15 +476,18 @@ impl<'a> Gen<'a> {
             }
         }
 
+        // Struct types come first in the type section (see `objects.rs`), then signatures.
+        let gc_count = self.gc.len() as u32;
         let mut sigs: Vec<Sig> = Vec::new();
         let sig_index = |s: &Sig, sigs: &mut Vec<Sig>| -> u32 {
-            match sigs.iter().position(|x| x == s) {
-                Some(i) => i as u32,
-                None => {
-                    sigs.push(s.clone());
-                    (sigs.len() - 1) as u32
+            gc_count
+                + match sigs.iter().position(|x| x == s) {
+                    Some(i) => i as u32,
+                    None => {
+                        sigs.push(s.clone());
+                        (sigs.len() - 1) as u32
+                    }
                 }
-            }
         };
 
         let mut imports = ImportSection::new();
@@ -544,15 +555,17 @@ impl<'a> Gen<'a> {
         for (v, k) in self.global_keys.iter().enumerate() {
             if let GlobalKey::User(i) = k {
                 let g = &self.globals[*i];
-                let vt = scalar_valtype(&g.ty)
-                    .ok()
-                    .flatten()
-                    .expect("only globals with a value are used");
+                let vt = global_types[*i].expect("only globals with a value are used");
                 let init = match vt {
                     ValType::I32 => ConstExpr::i32_const(0),
                     ValType::I64 => ConstExpr::i64_const(0),
                     ValType::F32 => ConstExpr::f32_const(0.0.into()),
                     ValType::F64 => ConstExpr::f64_const(0.0.into()),
+                    // An object starts as null; the top-level code sets it before it's read.
+                    ValType::Ref(RefType {
+                        heap_type: h @ HeapType::Concrete(_),
+                        ..
+                    }) => ConstExpr::ref_null(h),
                     // A string read before the top-level code sets it is "", not null.
                     _ => ConstExpr::global_get(empty_string.expect("interned for strings")),
                 };
@@ -589,6 +602,20 @@ impl<'a> Gen<'a> {
         }
 
         let mut types = TypeSection::new();
+        if !self.gc.is_empty() {
+            types.ty().rec(self.gc.iter().map(|d| SubType {
+                is_final: d.is_final,
+                supertype_idxs: d.supertype.into_iter().collect(),
+                composite_type: CompositeType {
+                    inner: CompositeInnerType::Struct(StructType {
+                        fields: d.fields.clone().into_boxed_slice(),
+                    }),
+                    shared: false,
+                    descriptor: None,
+                    describes: None,
+                },
+            }));
+        }
         for (params, results) in &sigs {
             types
                 .ty()
@@ -609,27 +636,6 @@ impl<'a> Gen<'a> {
         module.section(&names);
         module.finish()
     }
-}
-
-/// `int`, `string`, and the other types milestone 3 can compile, from type syntax.
-fn scalar_type(t: &Type) -> Option<Ty> {
-    let TypeKind::Named { path, args, .. } = &t.kind else {
-        return None;
-    };
-    if !args.is_empty() || path.segments.len() != 1 {
-        return None;
-    }
-    Some(match path.segments[0].name.as_str() {
-        "bool" => Ty::Bool,
-        "byte" => Ty::Byte,
-        "int" => Ty::Int,
-        "long" => Ty::Long,
-        "float" => Ty::Float,
-        "double" => Ty::Double,
-        "string" => Ty::Str,
-        "void" => Ty::Void,
-        _ => return None,
-    })
 }
 
 /// The Wasm type of a value, `None` for `void` and `never`, and `Err` for types that need
@@ -657,7 +663,9 @@ fn type_feature(t: &Ty) -> (String, u8) {
         Ty::Tuple(_) => ("tuples stored as values", 2),
         Ty::Task(_) => ("async code", 4),
         Ty::Func(..) => ("functions used as values", 2),
-        Ty::Named(..) => ("records, classes and enums", 2),
+        Ty::Named(_, args) if !args.is_empty() => ("generic types", 2),
+        Ty::Named(..) => ("interface values", 2),
+        Ty::Void => return ("fields of type `void`".into(), 2),
         Ty::Param(_) => ("generic code", 2),
         Ty::Opaque(..) => ("this standard-library type", 2),
         Ty::Unknown | Ty::TypeName(_) => return ("code that uses the standard library".into(), 2),
@@ -686,6 +694,13 @@ enum Var {
     Failed,
     /// A local whose type is `void`.
     Void,
+    /// A field of the record or class in local `obj`, by its position in the struct.
+    Field {
+        obj: u32,
+        owner: Ty,
+        field: u32,
+        ty: Ty,
+    },
 }
 
 /// Generates one function's body.
@@ -699,6 +714,12 @@ struct FnGen<'g, 'a> {
     scopes: Vec<HashMap<String, Var>>,
     labels: Vec<Label>,
     code: Vec<Instruction<'static>>,
+    /// In a method or constructor: the type it belongs to.
+    owner: Option<Ty>,
+    /// The local holding `this`, outside static methods.
+    this: Option<u32>,
+    /// A class constructor: `return` returns the new object.
+    returns_this: bool,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -714,6 +735,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             scopes: vec![HashMap::new()],
             labels: Vec::new(),
             code: Vec::new(),
+            owner: None,
+            this: None,
+            returns_this: false,
         }
     }
 
@@ -726,6 +750,37 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
+    /// Binds a function's parameters after `first` (the Wasm types of any parameters
+    /// before them, such as `this`) and generates its body. Returns its signature.
+    fn function(&mut self, decl: &FnDecl, params: &[Ty], ret: &Ty, first: Vec<ValType>) -> R<Sig> {
+        let mut param_types = first;
+        self.nparams = param_types.len() as u32;
+        for (p, t) in decl.params.iter().zip(params) {
+            let span = p.ty.as_ref().map_or(p.span, |t| t.span);
+            match self.valtype(t, span)? {
+                Some(vt) => {
+                    param_types.push(vt);
+                    let idx = self.nparams;
+                    self.nparams += 1;
+                    self.bind(&p.name.name, idx, t.clone());
+                }
+                None => return self.unsupported("a `void` parameter", 2, p.span),
+            }
+        }
+        let results = self.valtype(ret, decl.ret.span)?.into_iter().collect();
+        let Some(body) = decl.body.as_ref() else {
+            return Err(());
+        };
+        match body {
+            FnBody::Expr(e) => {
+                self.expr_as(e, ret)?;
+            }
+            FnBody::Block(b) => self.block(b, ret)?,
+        }
+        self.code.push(Instruction::End);
+        Ok((param_types, results))
+    }
+
     fn emit(&mut self, ins: Instruction<'static>) {
         self.code.push(ins);
     }
@@ -735,10 +790,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn valtype(&mut self, t: &Ty, span: Span) -> R<Option<ValType>> {
-        scalar_valtype(t).map_err(|()| {
-            let (what, phase) = type_feature(t);
+        self.m.valtype_of(t).map_err(|inner| {
+            let (what, phase) = type_feature(&inner);
+            let span = self.m.blame.get(t).copied().unwrap_or(span);
             self.m.unsupported(&what, phase, span);
         })
+    }
+
+    /// The Wasm type of a value whose type was already checked, or `None`.
+    fn vt(&mut self, t: &Ty) -> Option<ValType> {
+        self.m.valtype_of(t).ok().flatten()
     }
 
     fn unsupported<T>(&mut self, what: &str, phase: u8, span: Span) -> R<T> {
@@ -782,6 +843,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         if self.is_main {
             return None; // top-level bindings are in scope 0 once declared
+        }
+        // Inside a method, the type's own fields come before top-level bindings.
+        if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
+            if let Some((field, ty)) = self.m.field_of(owner, name) {
+                return Some(Var::Field {
+                    obj,
+                    owner: owner.clone(),
+                    field,
+                    ty,
+                });
+            }
         }
         self.m.global_names.get(name).map(|&i| Var::Global(i))
     }
@@ -845,7 +917,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if top {
             // Top-level bindings take the globals `declare_global` made for them, in order,
             // even when this one failed, so the ones after it get their own.
-            self.m.next_global = first_global + global_count(pat);
+            let t = self.m.let_type(ty, init);
+            self.m.next_global = first_global + self.m.top_bindings(pat, &t).len();
         }
         if r.is_err() {
             // Later uses of these names would only repeat the error.
@@ -872,22 +945,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         match &pat.kind {
             PatternKind::Name(id) => {
                 let t = match (ty, init) {
-                    (Some(t), _) => match scalar_type(t) {
-                        Some(t) => t,
-                        None => {
-                            let (what, phase) = match init {
-                                Some(e) => type_feature(&self.ty(e)),
-                                None => ("this type".to_string(), 2),
-                            };
-                            return self.unsupported(&what, phase, t.span);
-                        }
-                    },
+                    (Some(t), _) => self.m.resolve(t),
                     (None, Some(e)) => self.ty(e),
                     (None, None) => {
                         return self.unsupported("a `let` without a value", 2, pat.span)
                     }
                 };
-                let Some(vt) = self.valtype(&t, pat.span)? else {
+                let span = ty.map_or(pat.span, |t| t.span);
+                let Some(vt) = self.valtype(&t, span)? else {
                     // `let x = G();` with a `void` G: run it; `x` is `()` and needs no storage.
                     if let Some(e) = init {
                         if self.expr_as(e, &Ty::Void)? == Ty::Never {
@@ -932,13 +997,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     ..
                 }) = init
                 else {
-                    let span = init.map_or(pat.span, |e| e.span);
-                    return self.unsupported(
-                        "destructuring a tuple that isn't written out as `(a, b)`",
-                        2,
-                        span,
-                    );
+                    return self.let_pattern(pat, init, top);
                 };
+                if top
+                    && pats
+                        .iter()
+                        .any(|p| !matches!(p.kind, PatternKind::Name(_) | PatternKind::Wild))
+                {
+                    return self.let_pattern(pat, init, top);
+                }
                 // Evaluate every element first, so `let (a, b) = (b, a)` swaps.
                 let mut temps = Vec::new();
                 for e in elems {
@@ -973,6 +1040,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                             }
                         }
                         (PatternKind::Wild, _) => {}
+                        (_, Some((tmp, t))) if !top => {
+                            let mut binds = Vec::new();
+                            self.pattern(p, tmp, &t, None, &mut binds)?;
+                            for (name, l, bt) in binds {
+                                self.bind(&name, l, bt);
+                            }
+                        }
                         _ => {
                             return self.unsupported("nested patterns in a `let`", 2, p.span);
                         }
@@ -980,6 +1054,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 Ok(true)
             }
+            PatternKind::Case { .. } => self.let_pattern(pat, init, top),
             _ => self.unsupported("this pattern in a `let`", 2, pat.span),
         }
     }
@@ -995,7 +1070,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return Ok(want.clone());
         }
         let t = self.expr_with(e, Some(want))?;
-        let have = scalar_valtype(&t).ok().flatten();
+        let have = self.vt(&t);
         let need = self.valtype(want, e.span)?;
         match (have, need) {
             (Some(_), None) => self.emit(Instruction::Drop),
@@ -1071,11 +1146,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 then,
                 otherwise,
             } => {
-                self.expr_as(cond, &Ty::Bool)?;
-                let bt = self.block_type(&t, e.span)?;
-                self.emit(Instruction::If(bt));
-                self.labels.push(Label::Plain);
-                self.expr_as(then, &t)?;
+                // Names bound by `is` in the condition are in scope in `then`.
+                self.scopes.push(HashMap::new());
+                let r = (|| {
+                    self.expr_as(cond, &Ty::Bool)?;
+                    let bt = self.block_type(&t, e.span)?;
+                    self.emit(Instruction::If(bt));
+                    self.labels.push(Label::Plain);
+                    self.expr_as(then, &t)
+                })();
+                self.scopes.pop();
+                r?;
                 if let Some(o) = otherwise {
                     self.emit(Instruction::Else);
                     self.expr_as(o, &t)?;
@@ -1090,7 +1171,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, &t, e.span),
             ExprKind::While { cond, body } => {
-                self.loop_(Some(cond), None, body)?;
+                self.scopes.push(HashMap::new());
+                let r = self.loop_(Some(cond), None, body);
+                self.scopes.pop();
+                r?;
                 Ok(Ty::Void)
             }
             ExprKind::For {
@@ -1127,6 +1211,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if let Some(v) = value {
                     self.expr_as(v, &ret)?;
                 }
+                if let (true, Some(this)) = (self.returns_this, self.this) {
+                    self.emit(Instruction::LocalGet(this));
+                }
                 self.emit(Instruction::Return);
                 Ok(Ty::Never)
             }
@@ -1149,6 +1236,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.import(Import::Length);
                     return Ok(Ty::Int);
                 }
+                if let Some(t) = self.member_value(base, name, e.span)? {
+                    return Ok(t);
+                }
                 // A base that can't be compiled is the real problem; report that one.
                 if !self.ty(base).is_vague() && !matches!(self.ty(base), Ty::TypeName(_)) {
                     self.expr(base)?;
@@ -1163,8 +1253,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 };
                 self.unsupported(&what, 2, e.span)
             }
-            ExprKind::Tuple(_) => self.unsupported("tuples stored as values", 2, e.span),
-            ExprKind::This => self.unsupported("methods", 2, e.span),
+            ExprKind::Tuple(items) => self.tuple(items, &t, e.span),
+            ExprKind::This => match (self.this, self.owner.clone()) {
+                (Some(this), Some(owner)) => {
+                    self.emit(Instruction::LocalGet(this));
+                    Ok(owner)
+                }
+                _ => self.unsupported("`this` here", 2, e.span),
+            },
             ExprKind::OptField { .. } => self.unsupported("`?.`", 2, e.span),
             ExprKind::Generic { .. } => self.unsupported("generic code", 2, e.span),
             ExprKind::Index { .. } => self.unsupported("indexing", 2, e.span),
@@ -1174,8 +1270,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::List(_) => self.unsupported("lists", 2, e.span),
             ExprKind::Map(_) => self.unsupported("maps", 2, e.span),
             ExprKind::Range { .. } => self.unsupported("a range outside a `foreach`", 2, e.span),
-            ExprKind::Is { .. } => self.unsupported("`is` patterns", 2, e.span),
-            ExprKind::With { .. } => self.unsupported("`with`", 2, e.span),
+            ExprKind::Is { expr, pat } => self.is_expr(expr, pat),
+            ExprKind::With { base, fields } => self.with(base, fields, e.span),
             ExprKind::Error => Err(()),
         }
     }
@@ -1217,6 +1313,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 Ok(t)
             }
+            None if self.own_property(&id.name).is_some() => {
+                let (owner, ty) = self.own_property(&id.name).expect("checked");
+                let this = self.this.expect("only methods have properties in scope");
+                self.emit(Instruction::LocalGet(this));
+                let key = self.m.member_key(Member::Prop(owner, id.name.clone()));
+                self.call(key);
+                Ok(ty)
+            }
             None if self.m.fn_names.contains_key(&id.name) => {
                 self.unsupported("functions used as values", 2, span)
             }
@@ -1236,6 +1340,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Global(i) => self.m.globals[*i].ty.clone(),
             Var::Failed => Ty::Unknown,
             Var::Void => Ty::Void,
+            Var::Field { ty, .. } => ty.clone(),
         }
     }
 
@@ -1245,6 +1350,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Global(i) => {
                 let g = self.m.global(GlobalKey::User(*i));
                 self.emit(Instruction::GlobalGet(g));
+            }
+            Var::Field {
+                obj, owner, field, ..
+            } => {
+                self.emit(Instruction::LocalGet(*obj));
+                self.field_get(owner, *field);
             }
             Var::Failed | Var::Void => {}
         }
@@ -1256,6 +1367,24 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Global(i) => {
                 let g = self.m.global(GlobalKey::User(*i));
                 self.emit(Instruction::GlobalSet(g));
+            }
+            Var::Field {
+                obj,
+                owner,
+                field,
+                ty,
+            } => {
+                // `struct.set` takes the object below the value.
+                let Some(vt) = self.vt(ty) else { return };
+                let tmp = self.new_local(vt);
+                self.emit(Instruction::LocalSet(tmp));
+                self.emit(Instruction::LocalGet(*obj));
+                self.emit(Instruction::LocalGet(tmp));
+                let s = self.m.struct_index(owner);
+                self.emit(Instruction::StructSet {
+                    struct_type_index: s,
+                    field_index: *field,
+                });
             }
             Var::Failed | Var::Void => {}
         }
@@ -1273,7 +1402,28 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 None => self.unsupported(&format!("assigning to `{}`", id.name), 2, target.span),
             },
-            ExprKind::Field { .. } => self.unsupported("assigning to a field", 2, target.span),
+            ExprKind::Field { base, name } => {
+                let bt = self.ty(base);
+                let Some((field, ty)) = self.m.field_of(&bt, &name.name) else {
+                    return self.unsupported("assigning to this", 2, target.span);
+                };
+                let Some(vt) = self.valtype(&bt, base.span)? else {
+                    return Err(());
+                };
+                self.expr_as(base, &bt)?;
+                let obj = self.new_local(vt);
+                self.emit(Instruction::LocalSet(obj));
+                self.valtype(&ty, target.span)?;
+                Ok((
+                    Var::Field {
+                        obj,
+                        owner: bt,
+                        field,
+                        ty: ty.clone(),
+                    },
+                    ty,
+                ))
+            }
             ExprKind::Index { .. } => self.unsupported("assigning to an element", 2, target.span),
             _ => self.unsupported("this assignment", 2, target.span),
         }
@@ -1284,7 +1434,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.assign_tuple(targets, value);
         }
         let (var, t) = self.target(target)?;
-        if scalar_valtype(&t).ok().flatten().is_none() {
+        if self.vt(&t).is_none() {
             // A `void` variable has no storage; just run the value.
             self.expr_as(value, &Ty::Void)?;
             return Ok(());
@@ -1340,7 +1490,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if self.expr_as(v, t)? == Ty::Never {
                 return Ok(());
             }
-            match scalar_valtype(t).ok().flatten() {
+            match self.vt(t) {
                 Some(vt) => {
                     let tmp = self.new_local(vt);
                     self.emit(Instruction::LocalSet(tmp));
@@ -1456,6 +1606,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::Void => {
                 self.string_const("()");
             }
+            Ty::Named(..) | Ty::Tuple(_) if self.valtype(t, span).is_ok() => {
+                let key = match self.m.own_to_string(t) {
+                    true => Member::Method(t.clone(), "ToString".into()),
+                    false => Member::Str(t.clone()),
+                };
+                let key = self.m.member_key(key);
+                self.call(key);
+            }
+            Ty::Named(..) | Ty::Tuple(_) => return Err(()),
             other => {
                 let (what, phase) = type_feature(other);
                 return self.unsupported(&format!("converting {what} to a string"), phase, span);
@@ -1601,6 +1760,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn compare(&mut self, op: BinOp, t: &Ty, span: Span) -> R {
         use Instruction as I;
+        if matches!(t, Ty::Named(..) | Ty::Tuple(_)) && matches!(op, BinOp::Eq | BinOp::Ne) {
+            self.equal(t, span)?;
+            if op == BinOp::Ne {
+                self.emit(I::I32Eqz);
+            }
+            return Ok(());
+        }
         let ins = match t {
             Ty::Bool | Ty::Byte | Ty::Int => match op {
                 BinOp::Eq => I::I32Eq,
@@ -1778,112 +1944,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(())
     }
 
-    /// `match` on numbers, booleans and strings, or on a tuple of them written out as
-    /// `(a, b)`. Each arm becomes a test and a branch out of one block.
-    fn match_expr(&mut self, scrutinee: &Expr, arms: &[MatchArm], t: &Ty, span: Span) -> R<Ty> {
-        use Instruction as I;
-        // The values being matched, each in a local.
-        let parts: Vec<&Expr> = match &scrutinee.kind {
-            ExprKind::Tuple(es) => es.iter().collect(),
-            _ => vec![scrutinee],
-        };
-        let tuple = matches!(scrutinee.kind, ExprKind::Tuple(_));
-        let mut cols = Vec::new();
-        for p in &parts {
-            let pt = self.ty(p);
-            let Some(vt) = self.valtype(&pt, p.span)? else {
-                return self.unsupported("matching on a `void` value", 2, p.span);
-            };
-            if self.expr_as(p, &pt)? == Ty::Never {
-                return Ok(Ty::Never);
-            }
-            let tmp = self.new_local(vt);
-            self.emit(I::LocalSet(tmp));
-            cols.push((tmp, pt));
-        }
-
-        let bt = self.block_type(t, span)?;
-        self.emit(I::Block(bt));
-        self.labels.push(Label::Plain);
-        let done = self.labels.len() - 1;
-        for arm in arms {
-            // Split the arm's pattern into one pattern per column.
-            let pats: Vec<&Pattern> = match (&arm.pat.kind, tuple) {
-                (PatternKind::Tuple(ps), true) if ps.len() == cols.len() => ps.iter().collect(),
-                (PatternKind::Wild, true) => vec![&arm.pat; cols.len()],
-                (_, false) => vec![&arm.pat],
-                _ => return self.unsupported("this pattern", 2, arm.pat.span),
-            };
-            let mut tests = 0;
-            let mut binds = Vec::new();
-            for (p, (col, ct)) in pats.iter().zip(&cols) {
-                match &p.kind {
-                    PatternKind::Wild => {}
-                    PatternKind::Name(id) if !is_case_name(&id.name) => {
-                        binds.push((id.name.clone(), *col, ct.clone()))
-                    }
-                    PatternKind::Lit(lit) => {
-                        self.emit(I::LocalGet(*col));
-                        self.lit_pattern(lit, ct, p.span)?;
-                        if tests > 0 {
-                            self.emit(I::I32And);
-                        }
-                        tests += 1;
-                    }
-                    _ => {
-                        let (what, phase) = type_feature(ct);
-                        let what = if ct.is_vague() || matches!(ct, Ty::Named(..) | Ty::Option(_)) {
-                            what
-                        } else {
-                            "this pattern".into()
-                        };
-                        return self.unsupported(&what, phase, p.span);
-                    }
-                }
-            }
-            let guarded = tests > 0 || arm.guard.is_some();
-            if tests > 0 {
-                self.emit(I::If(BlockType::Empty));
-                self.labels.push(Label::Plain);
-            }
-            self.scopes.push(HashMap::new());
-            for (name, col, ct) in binds {
-                self.bind(&name, col, ct);
-            }
-            let r = (|| {
-                if let Some(g) = &arm.guard {
-                    self.expr_as(g, &Ty::Bool)?;
-                    self.emit(I::If(BlockType::Empty));
-                    self.labels.push(Label::Plain);
-                }
-                let bt = self.expr_as(&arm.body, t)?;
-                if bt != Ty::Never {
-                    let depth = (self.labels.len() - 1 - done) as u32;
-                    self.emit(I::Br(depth));
-                }
-                if arm.guard.is_some() {
-                    self.labels.pop();
-                    self.emit(I::End);
-                }
-                Ok(())
-            })();
-            self.scopes.pop();
-            r?;
-            if tests > 0 {
-                self.labels.pop();
-                self.emit(I::End);
-            }
-            if !guarded {
-                break; // later arms can't be reached
-            }
-        }
-        // The checker proved the arms cover every value.
-        self.emit(I::Unreachable);
-        self.labels.pop();
-        self.emit(I::End);
-        Ok(t.clone())
-    }
-
     /// Compares the value on the stack with a literal pattern, leaving a `bool`.
     fn lit_pattern(&mut self, lit: &Lit, t: &Ty, span: Span) -> R {
         use Instruction as I;
@@ -1910,8 +1970,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn call_expr(&mut self, callee: &Expr, args: &[Arg], span: Span) -> R<Ty> {
         match &callee.kind {
             ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
+                // Inside a method, the type's own methods come first, as in the checker.
+                if let (Some(this), Some(owner)) = (self.this, self.owner.clone()) {
+                    if let Some(sig) = self.m.method_sig(&owner, &id.name) {
+                        if !sig.is_static {
+                            self.emit(Instruction::LocalGet(this));
+                        }
+                        return self.method_call(&owner, &id.name, args, callee.span);
+                    }
+                }
                 if let Some(&i) = self.m.fn_names.get(&id.name) {
                     return self.user_call(i, args, span);
+                }
+                if let Some(def) = self.m.syms.types.get(&id.name) {
+                    if matches!(def.kind, DefKind::Record | DefKind::Class) {
+                        let ty = Ty::Named(id.name.clone(), Vec::new());
+                        if !def.generics.is_empty() {
+                            return self.unsupported("generic types", 2, callee.span);
+                        }
+                        return self.construct(&ty, args, callee.span);
+                    }
                 }
                 if id.name == "panic" {
                     match args.first() {
@@ -1926,7 +2004,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if PRIMITIVE_NAMES.contains(&id.name.as_str()) && args.len() == 1 {
                     return self.convert(&id.name, &args[0].value, span);
                 }
-                self.unsupported(&format!("`{}`", id.name), 2, callee.span)
+                let what = match id.name.as_str() {
+                    "Some" => "optional values".to_string(),
+                    "Ok" | "Err" => "`Result` values".to_string(),
+                    _ => format!("`{}`", id.name),
+                };
+                self.unsupported(&what, 2, callee.span)
             }
             ExprKind::Field { base, name } => {
                 if let ExprKind::Name(b) = &base.kind {
@@ -1954,13 +2037,43 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 }
                 let bt = self.ty(base);
-                if name.name == "ToString" && args.is_empty() && scalar_valtype(&bt).is_ok() {
-                    let at = self.expr(base)?;
-                    if at == Ty::Never {
+                // `Shape.Circle(1.0)` and `Counter.Create()`.
+                if let Ty::TypeName(tn) = &bt {
+                    if let Some(def) = self.m.syms.types.get(tn) {
+                        let owner = Ty::Named(tn.clone(), Vec::new());
+                        let generic = !def.generics.is_empty();
+                        if let Some(k) = def.cases.iter().position(|c| c.name == name.name) {
+                            if generic {
+                                return self.unsupported("generic types", 2, callee.span);
+                            }
+                            return self.case_value(&owner, k, Some(args), span);
+                        }
+                        if self.m.method_sig(&owner, &name.name).is_some() {
+                            if generic {
+                                return self.unsupported("generic types", 2, callee.span);
+                            }
+                            return self.method_call(&owner, &name.name, args, callee.span);
+                        }
+                    }
+                }
+                let own_method = self.m.method_sig(&bt, &name.name).is_some();
+                if name.name == "ToString" && args.is_empty() && !own_method {
+                    let printable =
+                        scalar_valtype(&bt).is_ok() || matches!(bt, Ty::Named(..) | Ty::Tuple(_));
+                    if printable {
+                        let at = self.expr(base)?;
+                        if at == Ty::Never {
+                            return Ok(Ty::Never);
+                        }
+                        self.stringify(&at, base.span)?;
+                        return Ok(Ty::Str);
+                    }
+                }
+                if own_method {
+                    if self.expr_as(base, &bt)? == Ty::Never {
                         return Ok(Ty::Never);
                     }
-                    self.stringify(&at, base.span)?;
-                    return Ok(Ty::Str);
+                    return self.method_call(&bt, &name.name, args, callee.span);
                 }
                 if !bt.is_vague() && !matches!(bt, Ty::TypeName(_)) {
                     self.expr(base)?;
@@ -1970,6 +2083,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         format!("`{}.{}`", b.name, name.name)
                     }
                     (_, t) if scalar_valtype(t).is_ok() => format!("`.{}()`", name.name),
+                    (_, Ty::Named(..)) if self.m.interface_method(&bt, &name.name) => {
+                        "methods from an interface's default bodies".to_string()
+                    }
+                    (_, Ty::Named(..)) => format!("calling the field `{}`", name.name),
                     (_, t) => format!("methods on {}", type_feature(t).0),
                 };
                 self.unsupported(&what, 2, callee.span)
@@ -1996,26 +2113,38 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         let params = f.params.clone();
         let ret = f.ret.clone();
-        // Match arguments to parameters: positional first, then by name, then defaults.
-        let mut slots: Vec<Option<&Expr>> = vec![None; decl.params.len()];
+        if !self.call_args(&decl.params, &params, args)? {
+            return Ok(Ty::Never);
+        }
+        self.call(FuncKey::User(i));
+        Ok(ret)
+    }
+
+    /// Leaves a call's arguments on the stack in parameter order: positional first, then by
+    /// name, then defaults. They're evaluated in the order they're written. `Ok(false)`
+    /// means one of them never finishes.
+    fn call_args(&mut self, decl_params: &[Param], params: &[Ty], args: &[Arg]) -> R<bool> {
+        let mut slots: Vec<Option<&Expr>> = vec![None; decl_params.len()];
         let mut in_order = true;
         for (k, a) in args.iter().enumerate() {
             let pos = match &a.name {
-                Some(n) => decl.params.iter().position(|p| p.name.name == n.name),
+                Some(n) => decl_params.iter().position(|p| p.name.name == n.name),
                 None => Some(k),
             };
-            let Some(pos) = pos else { return Err(()) };
+            let Some(pos) = pos.filter(|&p| p < slots.len()) else {
+                return Err(());
+            };
             if pos != k {
                 in_order = false;
             }
             slots[pos] = Some(&a.value);
         }
         if in_order {
-            for (k, p) in decl.params.iter().enumerate() {
+            for (k, p) in decl_params.iter().enumerate() {
                 match slots[k] {
                     Some(e) => {
                         if self.expr_as(e, &params[k])? == Ty::Never {
-                            return Ok(Ty::Never);
+                            return Ok(false);
                         }
                     }
                     None => self.default_arg(p, &params[k])?,
@@ -2023,10 +2152,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         } else {
             // Named arguments out of order: evaluate in source order, then pass in order.
-            let mut temps: Vec<Option<u32>> = vec![None; decl.params.len()];
+            let mut temps: Vec<Option<u32>> = vec![None; decl_params.len()];
             for a in args {
                 let pos = match &a.name {
-                    Some(n) => decl.params.iter().position(|p| p.name.name == n.name),
+                    Some(n) => decl_params.iter().position(|p| p.name.name == n.name),
                     None => slots
                         .iter()
                         .position(|s| s.is_some_and(|e| std::ptr::eq(e, &a.value))),
@@ -2036,21 +2165,20 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return Err(());
                 };
                 if self.expr_as(&a.value, &params[pos])? == Ty::Never {
-                    return Ok(Ty::Never);
+                    return Ok(false);
                 }
                 let tmp = self.new_local(vt);
                 self.emit(Instruction::LocalSet(tmp));
                 temps[pos] = Some(tmp);
             }
-            for (k, p) in decl.params.iter().enumerate() {
+            for (k, p) in decl_params.iter().enumerate() {
                 match temps[k] {
                     Some(tmp) => self.emit(Instruction::LocalGet(tmp)),
                     None => self.default_arg(p, &params[k])?,
                 }
             }
         }
-        self.call(FuncKey::User(i));
-        Ok(ret)
+        Ok(true)
     }
 
     /// A parameter's default value. Only literals for now: anything else would need the
@@ -2128,19 +2256,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             _ => return self.unsupported(&format!("converting `{from}` to `{target}`"), 2, span),
         }
         Ok(target)
-    }
-}
-
-/// How many globals a top-level `let` with this pattern has: one for a name, and one for
-/// each name directly inside a tuple. It must agree with `Gen::declare_global`.
-fn global_count(p: &Pattern) -> usize {
-    match &p.kind {
-        PatternKind::Name(_) => 1,
-        PatternKind::Tuple(ps) => ps
-            .iter()
-            .filter(|p| matches!(p.kind, PatternKind::Name(_)))
-            .count(),
-        _ => 0,
     }
 }
 

@@ -1,0 +1,8 @@
+Cons(Head: 1, Tail: Cons(Head: 2, Tail: Cons(Head: 3, Tail: Cons(Head: 4, Tail: Nil))))
+10
+Cons(Head: 4, Tail: Cons(Head: 3, Tail: Cons(Head: 2, Tail: Cons(Head: 1, Tail: Nil))))
+Cons(Head: 10, Tail: Cons(Head: 20, Tail: Cons(Head: 30, Tail: Cons(Head: 40, Tail: Nil))))
+true
+false
+true
+50005000

@@ -1,0 +1,66 @@
+// Classes: fields that change, a constructor, initialisers, identity equality, `ToString`
+// and static methods.
+class Account {
+    string owner;
+    long balance = 0L;
+    int changes = 0;
+    Point home = Point(1, 2);
+
+    public Account(string owner, long opening = 0L) {
+        this.owner = owner;
+        if (opening <= 0L) {
+            return;
+        }
+        Deposit(opening);
+    }
+
+    public void Deposit(long amount) {
+        balance += amount;
+        changes++;
+    }
+
+    public bool Withdraw(long amount) {
+        if (amount > balance) {
+            return false;
+        }
+        balance = balance - amount;
+        this.changes += 1;
+        return true;
+    }
+
+    public long Balance => balance;
+    public int Changes => changes;
+    public Point Home => home;
+
+    public static Account Joint(string a, string b) => Account($"{a} & {b}");
+
+    public string ToString() => $"{owner}: {balance} after {changes} changes";
+}
+
+record Point(int X, int Y);
+
+class Plain {
+    int n = 1;
+}
+
+let a = Account("Ada", 100L);
+a.Deposit(50L);
+Console.Print(a.Withdraw(500L));
+Console.Print(a.Withdraw(30L));
+Console.Print(a.Balance);
+Console.Print(a);
+Console.Print($"{a.Changes} changes, home {a.Home}");
+
+let b = Account("Ada", 100L);
+let alias = a;
+Console.Print(a == alias);
+Console.Print(a == b);
+Console.Print(a != b);
+
+let joint = Account.Joint("Bo", "Cy");
+joint.Deposit(5L);
+Console.Print(joint);
+Console.Print(Account("Empty"));
+
+Console.Print(Plain());
+Console.Print(Plain().ToString());

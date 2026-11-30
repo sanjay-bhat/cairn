@@ -1,4 +1,3 @@
-# The code owner is asked to review every pull request. The review is required only
-# for pull requests into main (see CONTRIBUTING.md); the code owner reviews each phase
-# as a whole when it merges into main.
+# The code owner is asked to review pull requests. Nothing requires the review while
+# Cairn is being built out (see CONTRIBUTING.md).
 * @sanjay-bhat

@@ -24,10 +24,10 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 
 ## Workflow
 
-- Never commit straight to `main`. A phase has a `phase-N` branch; each milestone or sub-task has a `phase-N-<task>` branch off it; work outside a phase gets a topic branch off `main` (CONTRIBUTING.md).
-- Every push to `main` deploys: it cuts a release and updates GitHub Pages. Changes reach `main` and the `phase-N` branches only through pull requests. Agents open them as the `cairn-claude-agent` GitHub App when its token is available (`GH_TOKEN="$(~/.config/cairn-github-app/token.sh)" gh pr create ...`).
-  - **Into `main`** (a finished phase, or a topic branch): needs an approval from the code owner (@sanjay-bhat). Mark it ready when CI is green and leave the review and the merge to the maintainer.
-  - **Into a `phase-N` branch** (a milestone or sub-task): needs no approval. Once the independent review's findings are fixed and `compiler` and `spec` are green, the agent may merge it with a merge commit (`gh pr merge --merge`).
-  - Never use `--admin` to bypass the rules, and never push to `main` or a `phase-N` branch.
-- Before a sub-task's pull request into its phase branch is marked ready, an independent reviewer (a fresh agent with no context from the work) reviews the diff and tests it. Fix what it finds first.
-- Run `scripts/check.sh` before pushing; the pre-push hook does it if enabled (`git config core.hooksPath .githooks`).
+While Cairn is being built out, GitHub enforces nothing: no required approvals, checks or pull requests (decided 2026-11-30; the old rules are saved and can be switched back on). Keep it simple, but keep it working:
+
+- Work happens on the phase's branch, `phase-N`, pushed directly. A separate `phase-N-<task>` branch or a pull request is optional, for work worth looking at on its own.
+- **Every push to `main` deploys**: it cuts a release and updates GitHub Pages. So `main` gets a push (or a merge of `phase-N`) only when a phase, or a docs or process change, is ready, and only with `scripts/check.sh` passing.
+- After each milestone, an independent reviewer (a fresh agent with no context from the work) reviews the diff and tests it. Fix what it finds before moving on.
+- Run `scripts/check.sh` before pushing; the pre-push hook does it if enabled (`git config core.hooksPath .githooks`). CI runs on every push: if it goes red, fixing it comes first.
+- Pull requests, when there are any, are opened as the `cairn-claude-agent` GitHub App (`GH_TOKEN="$(~/.config/cairn-github-app/token.sh)" gh pr create ...`).

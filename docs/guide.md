@@ -142,7 +142,7 @@ rustup component add rustfmt clippy
 cargo --version
 ```
 
-`cargo` is Rust's build tool. You'll use it for almost everything.
+`cargo` is Rust's build tool. You'll use it for almost everything. If your terminal says `command not found: cargo`, open a new terminal window, or run `source ~/.cargo/env`: the installer tells new terminals where Rust is, but not the one already open.
 
 **3. Node.js**, version 22 or later, to run compiled Cairn programs. Install the "LTS" version from [nodejs.org](https://nodejs.org).
 
@@ -271,13 +271,13 @@ The checker doesn't stop at the first mistake: it reports as many errors as it c
 
 ### Branches
 
-Nobody changes `main` directly. Every change happens on a branch and arrives through a pull request.
+Work happens on branches, and `main` only gets work that's ready, because every change to `main` is released. While Cairn is being built out, the maintainer and the project's AI agent push to these branches directly; GitHub doesn't require pull requests or approvals yet. If you don't have write access, you'll use a pull request from a fork (step 4 below).
 
 | Branch | For | Example | Merges into |
 |---|---|---|---|
-| `phase-N` | One whole phase | `phase-1` | `main`, through one PR when the phase is done |
-| `phase-N-<task>` | One milestone of a phase | `phase-1-m3-codegen` | Its `phase-N` branch, through a PR |
-| `<topic>` | Work outside a phase | `process-ide-support` | `main`, through a PR |
+| `phase-N` | One whole phase | `phase-1` | `main`, when the phase is done |
+| `phase-N-<task>` | A milestone worth keeping apart (optional) | `phase-1-m3-codegen` | Its `phase-N` branch |
+| `<topic>` | Work outside a phase | `process-ide-support` | `main` |
 
 ```mermaid
 gitGraph
@@ -294,7 +294,7 @@ gitGraph
     checkout phase-1
     merge phase-1-m3-codegen id: "M3 PR"
     checkout main
-    merge phase-1 id: "Phase 1 PR → release"
+    merge phase-1 id: "Phase 1 → release"
 ```
 
 ### The life of a change
@@ -325,7 +325,7 @@ gitGraph
 
 3. **Check before pushing**: `scripts/check.sh` (the pre-push hook does it for you).
 
-4. **Push the branch and open a pull request into its phase branch.** If you can't push to `sanjay-bhat/cairn` (anyone who isn't a maintainer can't), first make your own copy with GitHub's **Fork** button and push there.
+4. **Push the branch.** Maintainers push to the phase branch directly. Everyone else opens a pull request into the phase branch: you can't push to `sanjay-bhat/cairn`, so first make your own copy with GitHub's **Fork** button and push there.
 
    ```bash
    git push -u origin phase-1-m4-incremental
@@ -337,11 +337,11 @@ gitGraph
 
    The `--base phase-1` matters: GitHub assumes `main` unless told otherwise. On the website, pick `phase-1` in the **base** dropdown before clicking **Create pull request**.
 
-5. **Independent review.** Someone who didn't write the code reviews it and tries to break it (ask for a reviewer in the PR if nobody has offered; for an AI agent's work, it's a fresh agent with none of the original context): odd inputs, edge cases, very large programs. You fix what they find. For the compiler, the reviewers so far have found real bugs every time, so this step matters.
+5. **Independent review**, after each milestone. Someone who didn't write the code reviews it and tries to break it (ask for a reviewer in the PR if nobody has offered; for an AI agent's work, it's a fresh agent with none of the original context): odd inputs, edge cases, very large programs. You fix what they find. For the compiler, the reviewers so far have found real bugs every time, so this step matters.
 
-6. **CI must pass.** The checks named `compiler` and `spec` must be green.
+6. **CI must pass.** The checks named `compiler` and `spec` must be green. Nothing on GitHub forces this yet, so it's on you: a red check gets fixed before anything else.
 
-7. **Merge.** A PR into a phase branch merges once steps 5 and 6 are done, as a **merge commit** (GitHub's "Create a merge commit"); it needs no approval, and the maintainer or the agent that opened it clicks merge. A PR into `main` (a whole finished phase) also needs the CodeQL checks and the **code owner's approval** (see [`.github/CODEOWNERS`](../.github/CODEOWNERS)), and only the maintainer merges it, because merging into `main` releases it. So the maintainer reviews each phase as a whole before anyone can download it. GitHub doesn't let anyone approve their own PR, which is why AI agents open their PRs as a separate GitHub App, `cairn-claude-agent`.
+7. **Merge.** When a phase is done and reviewed, its branch merges into `main`. A pull request from a fork is merged by a maintainer once steps 5 and 6 are done. (GitHub doesn't let anyone approve their own pull request, which is why the AI agent opens any pull requests as a separate GitHub App, `cairn-claude-agent`.)
 
 8. **Release.** When a phase branch merges into `main`, a release is built automatically with the `cairn` tool for macOS, Linux and Windows, and the website updates.
 
@@ -706,7 +706,7 @@ A good first contribution is small and well tested. Here's the whole flow, using
 
 6. **Update the docs** if behaviour changed: `docs/errors.md` for error codes, the spec if the language changed (with the maintainer's agreement first).
 
-7. **Commit, push, open a pull request** into the phase branch, and describe what you changed and how you tested it. Then wait for the review and CI.
+7. **Commit and push** to the phase branch (or open a pull request into it from your fork), describing what you changed and how you tested it. Then check that CI is green.
 
 ---
 

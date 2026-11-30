@@ -17,11 +17,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # Two jobs, as in GitHub's own Pages template: deploying from the job that uploaded the
+  # site can miss the upload, because the artifact list isn't updated straight away.
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - name: Build the site
@@ -44,5 +43,13 @@ jobs:
           cp brand/favicon.ico _site/brand/favicon.ico
           mkdir -p _site/brand/png && cp brand/png/*.png _site/brand/png/
       - uses: actions/upload-pages-artifact@v5
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5

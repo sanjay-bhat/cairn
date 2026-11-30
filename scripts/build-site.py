@@ -61,7 +61,7 @@ def read(path):
         return f.read()
 
 
-SITE = "https://sanjay-bhat.github.io/cairn/"
+SITE = "https://cairnlang.ing/"
 REPO = "https://github.com/sanjay-bhat/cairn"
 
 
@@ -153,6 +153,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cairn", required=True, help="the cairn binary to use")
     ap.add_argument("--out", default=os.path.join(ROOT, "_site"))
+    ap.add_argument("--base", default="/", help="the path the site is served under ('/cairn/' on GitHub Pages)")
     args = ap.parse_args()
     cairn = os.path.abspath(args.cairn)
     out = os.path.abspath(args.out)
@@ -286,12 +287,12 @@ def main():
     data["commit"] = commit
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    write_pages(data, out)
+    write_pages(data, out, args.base)
     print(f"Built the site in {out} with {version}: {len(data['demos'])} demos, "
           f"{len(data['mistakes'])} mistakes.")
 
 
-def write_pages(data, out):
+def write_pages(data, out, base):
     """Fills the home page's `{{placeholders}}` and writes the files search engines want."""
     demo, example, now = data["demos"][0], data["examples"][0], next(p for p in data["phases"] if p["state"] == "now")
     done = [m["name"].split(". ", 1)[1].lower() for m in data["milestones"] if m["status"] == "Done"]
@@ -339,7 +340,8 @@ def write_pages(data, out):
     with open(os.path.join(out, "sitemap.xml"), "w") as f:
         urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "roadmap/", "brand/"])
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
-    shutil.copy(os.path.join(ROOT, "site/404.html"), os.path.join(out, "404.html"))
+    with open(os.path.join(out, "404.html"), "w", encoding="utf-8") as f:
+        f.write(read("site/404.html").replace("{{base}}", base))
     if os.path.exists(os.path.join(ROOT, "site/og.png")):
         shutil.copy(os.path.join(ROOT, "site/og.png"), os.path.join(out, "og.png"))
 

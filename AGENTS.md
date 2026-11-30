@@ -11,7 +11,7 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 - `crates/cairn/`: the `cairn` CLI. Commands that aren't built yet say which phase brings them.
 - `crates/cairn-compiler/`: the compiler library: `diag.rs` (diagnostics, JSON), `syntax/` (lexer, parser, syntax tree, outline), `check/` (types, exhaustiveness, the class-field rule in `fields.rs`), `codegen/` (WebAssembly output, Wasm GC objects in `objects.rs`, and the JS loader), `db.rs` (the query database every caller goes through). `tests/examples.rs` parses and checks every example; `tests/codegen.rs` builds programs and runs them with Node when it's installed; `tests/corpus.rs` runs `tests/corpus/`.
 - `tests/corpus/`: programs next to their expected messages (`.stderr`), output (`.stdout`) and fixed source (`.fixed`); every error code has one. Add a program here for any new error code or behaviour, and accept new output with `CAIRN_BLESS=1 cargo test --test corpus` after reading the diff (`tests/corpus/README.md`).
-- `site/`: the website's home page. `site/index.html` is a template: `scripts/build-site.py` fills its placeholders and builds the whole site (home page, roadmap, brand sheet), making its data by running the compiler: the demos it runs in the browser, and the real errors and fixes it shows. `scripts/check.sh` and CI build it on every push; Pages deploys it from `main`.
+- `site/`: the website's home page. `site/index.html` is a template: `scripts/build-site.py` fills its placeholders and builds the whole site (home page, roadmap, brand sheet), making its data by running the compiler: the demos it runs in the browser, and the real errors and fixes it shows. `scripts/check.sh` and CI build it on every push; `site.yml` publishes it from `main` to Cloudflare Pages at <https://cairnlang.ing>, and `pages.yml` keeps a copy on GitHub Pages.
 - `brand/`: the locked v1 logo. Don't redesign it unless asked.
 - `docs/references.md`: open-source languages to study for each part of the build (Gleam is the closest match). Check it before starting a phase or milestone.
 
@@ -25,10 +25,10 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 
 ## Workflow
 
-While Cairn is being built out, GitHub enforces nothing: no required approvals, checks or pull requests (decided 2026-11-30; the old rules are saved and can be switched back on). Keep it simple, but keep it working:
+`main` is protected (since 2026-11-30): nothing reaches it except a pull request the maintainer approves, with CI passing, and no one can bypass that, the project's AI agent included. Phase branches have no rules. Keep it simple, but keep it working:
 
 - Work happens on the phase's branch, `phase-N`, pushed directly. A separate `phase-N-<task>` branch or a pull request is optional, for work worth looking at on its own.
-- **Every push to `main` deploys**: it cuts a release and updates GitHub Pages. So `main` gets a push (or a merge of `phase-N`) only when a phase, or a docs or process change, is ready, and only with `scripts/check.sh` passing.
+- **Every merge into `main` deploys**: it cuts a release and updates the website. Open a pull request from `phase-N` into `main` only when a milestone, or a docs or process change, is ready, with `scripts/check.sh` passing, and wait for the maintainer's approval before merging. Never push to `main`, and never try to get round the rule. After a merge, merge `main` back into `phase-N` so the branches don't drift.
 - After each milestone, an independent reviewer (a fresh agent with no context from the work) reviews the diff and tests it. Fix what it finds before moving on.
 - Run `scripts/check.sh` before pushing; the pre-push hook does it if enabled (`git config core.hooksPath .githooks`). CI runs on every push: if it goes red, fixing it comes first.
-- Pull requests, when there are any, are opened as the `cairn-claude-agent` GitHub App (`GH_TOKEN="$(~/.config/cairn-github-app/token.sh)" gh pr create ...`).
+- Pull requests are opened as the `cairn-claude-agent` GitHub App (`GH_TOKEN="$(~/.config/cairn-github-app/token.sh)" gh pr create ...`), so the maintainer can approve them: GitHub doesn't let anyone approve their own pull request.

@@ -274,7 +274,7 @@ The checker doesn't stop at the first mistake: it reports as many errors as it c
 
 ### Branches
 
-Work happens on branches, and `main` only gets work that's ready, because every change to `main` is released. While Cairn is being built out, the maintainer and the project's AI agent push to these branches directly; GitHub doesn't require pull requests or approvals yet. If you don't have write access, you'll use a pull request from a fork (step 4 below).
+Work happens on branches, and `main` only gets work that's ready, because every change to `main` is released. The maintainer and the project's AI agent push to phase branches directly. `main` is different: the only way in is a pull request that the maintainer approves, with the checks passing. If you don't have write access, you'll use a pull request from a fork (step 4 below).
 
 | Branch | For | Example | Merges into |
 |---|---|---|---|
@@ -344,7 +344,7 @@ gitGraph
 
 6. **CI must pass.** The checks named `compiler` and `spec` must be green. Nothing on GitHub forces this yet, so it's on you: a red check gets fixed before anything else.
 
-7. **Merge.** When a phase is done and reviewed, its branch merges into `main`. A pull request from a fork is merged by a maintainer once steps 5 and 6 are done. (GitHub doesn't let anyone approve their own pull request, which is why the AI agent opens any pull requests as a separate GitHub App, `cairn-claude-agent`.)
+7. **Merge.** When a milestone or phase is done and reviewed, a pull request takes its branch into `main`, and the maintainer approves it. A pull request from a fork is merged by a maintainer once steps 5 and 6 are done. (GitHub doesn't let anyone approve their own pull request, which is why the AI agent opens any pull requests as a separate GitHub App, `cairn-claude-agent`.)
 
 8. **Release.** When a phase branch merges into `main`, a release is built automatically with the `cairn` tool for macOS, Linux and Windows, and the website updates.
 

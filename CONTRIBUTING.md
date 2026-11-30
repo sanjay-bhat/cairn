@@ -26,12 +26,12 @@ The release notes are those commit subjects, grouped by kind. Use `spec:` for ch
 
 Pushing a branch other than `main` never cuts a release.
 
-**While Cairn is being built out, GitHub enforces nothing on these branches**: no required approvals, checks or pull requests. The maintainer and the project's AI agent push directly. Two habits replace the rules:
+**`main` is protected**: nothing reaches it except a pull request approved by the maintainer (the code owner), with CI passing. That holds for everyone, the project's AI agent included. Phase and topic branches have no rules, and the maintainer and the agent push to them directly. Two habits go with that:
 
-- **`main` deploys on every push**, so it only gets work that's ready, with `scripts/check.sh` passing and CI green on the branch it came from.
+- **`main` deploys on every merge**, so a pull request into it holds only work that's ready, with `scripts/check.sh` passing and CI green on the branch it came from.
 - **Each milestone gets an independent review** (someone, or a fresh AI agent, who didn't write it) before the work moves on.
 
-Contributors without write access open a pull request from a fork, as usual. When AI agents open pull requests, they do it as the `cairn-claude-agent` GitHub App. The earlier rules (the code owner's approval for `main`, no direct pushes to phase branches) are saved and will come back when others start contributing.
+Contributors without write access open a pull request from a fork, as usual. When AI agents open pull requests, they do it as the `cairn-claude-agent` GitHub App. A rule against direct pushes to phase branches is saved and will come back when others start contributing.
 
 CI runs on every branch push and pull request. CodeQL scans the Rust code and the workflows on pull requests into `main` and weekly, and Dependabot proposes dependency and action updates weekly. Instructions for AI coding agents are in [AGENTS.md](AGENTS.md).
 

@@ -16,7 +16,7 @@
 
 **A language for building AI software.** C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
 
-> **Status: Phase 2, heap data on Wasm GC.** The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums, tuples, generics and interfaces; lists, maps and the AI features come in later milestones and phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-2.md](docs/phase-2.md) has the current milestones, and the [roadmap](https://sanjay-bhat.github.io/cairn/roadmap/) shows what comes next. The [website](https://sanjay-bhat.github.io/cairn/) runs real Cairn programs in your browser.
+> **Status: Phase 2, heap data on Wasm GC.** The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums, tuples, generics and interfaces; lists, maps and the AI features come in later milestones and phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-2.md](docs/phase-2.md) has the current milestones, and the [roadmap](https://cairnlang.ing/roadmap/) shows what comes next. The [website](https://cairnlang.ing/) runs real Cairn programs in your browser.
 
 ## A taste
 
@@ -56,8 +56,8 @@ test "a broken lid is a problem" {
 - **[Language specification](spec/README.md)**: seven chapters, from syntax to the runtime
 - **[Design decisions](docs/decisions/README.md)**: why Cairn works the way it does, one record per decision
 - **[Sample programs](examples/)**: eleven complete programs, three of them AI programs
-- **[Website](https://sanjay-bhat.github.io/cairn/)**: Two Sum in C#, Rust and Cairn side by side, real compiler errors and fixes, and programs that run in your browser ([source](site/index.html))
-- **[Roadmap](https://sanjay-bhat.github.io/cairn/roadmap/)**: fourteen phases, with diagrams ([source](docs/roadmap.html))
+- **[Website](https://cairnlang.ing/)**: Two Sum in C#, Rust and Cairn side by side, real compiler errors and fixes, and programs that run in your browser ([source](site/index.html))
+- **[Roadmap](https://cairnlang.ing/roadmap/)**: fourteen phases, with diagrams ([source](docs/roadmap.html))
 - **[Brand](brand/BRAND.md)**: the logo, colours and rules
 
 ## Roadmap

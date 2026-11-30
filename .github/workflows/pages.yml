@@ -1,6 +1,7 @@
 name: pages
 
-# Publishes the website to GitHub Pages: the home page (site/), the roadmap and the brand
+# Publishes a copy of the website to GitHub Pages (the main site is on Cloudflare, at
+# cairnlang.ing: see site.yml): the home page (site/), the roadmap and the brand
 # sheet. The home page's demos and error messages come from running the compiler, so the
 # site is rebuilt when the compiler or the programs it shows change.
 on:
@@ -43,7 +44,7 @@ jobs:
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
       - run: cargo build --release --locked -p cairn
       - name: Build the site
-        run: python3 scripts/build-site.py --cairn target/release/cairn --out _site
+        run: python3 scripts/build-site.py --cairn target/release/cairn --out _site --base /cairn/
         env:
           GH_TOKEN: ${{ github.token }} # to read the newest release for the download commands
       - uses: actions/upload-pages-artifact@v5

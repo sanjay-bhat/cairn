@@ -55,7 +55,7 @@ test "a broken lid is a problem" {
 - **[Guide for new contributors](docs/guide.md)**: what Cairn is, setting up, how we work, and every phase step by step, for someone doing this for the first time
 - **[Language specification](spec/README.md)**: seven chapters, from syntax to the runtime
 - **[Design decisions](docs/decisions/README.md)**: why Cairn works the way it does, one record per decision
-- **[Sample programs](examples/)**: ten complete programs, three of them AI programs
+- **[Sample programs](examples/)**: eleven complete programs, three of them AI programs
 - **[Roadmap](https://sanjay-bhat.github.io/cairn/)**: fourteen phases, with diagrams ([source](docs/roadmap.html))
 - **[Brand](brand/BRAND.md)**: the logo, colours and rules
 

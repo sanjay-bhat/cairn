@@ -126,7 +126,13 @@ Check it worked:
 git --version
 ```
 
-**2. Rust**, the language the compiler is written in. Install it with [rustup](https://rustup.rs), then add the formatter and linter:
+**2. Rust**, the language the compiler is written in. Rust also needs a C linker, which some machines lack:
+
+- macOS: the `xcode-select --install` step above already installed it.
+- Linux: install your distribution's build tools, for example `sudo apt install build-essential`.
+- Windows: rustup offers to install the Visual Studio C++ Build Tools; say yes.
+
+Install Rust with [rustup](https://rustup.rs), then add the formatter and linter:
 
 ```bash
 rustup component add rustfmt clippy
@@ -138,7 +144,7 @@ cargo --version
 
 `cargo` is Rust's build tool. You'll use it for almost everything.
 
-**3. Node.js 22 or later**, to run compiled Cairn programs. Install it from [nodejs.org](https://nodejs.org) (choose the "LTS" version, 24 or later).
+**3. Node.js**, version 22 or later, to run compiled Cairn programs. Install the "LTS" version from [nodejs.org](https://nodejs.org).
 
 ```bash
 node --version
@@ -149,6 +155,8 @@ node --version
 ```bash
 gh auth login
 ```
+
+**On Windows**, run the commands in this guide in **Git Bash** (installed with Git for Windows), not PowerShell or Command Prompt: scripts like `scripts/check.sh` and tools like `grep` need it.
 
 **Optional: Binaryen**, for optimised builds. On macOS, `brew install binaryen`; elsewhere, download it from [Binaryen's releases](https://github.com/WebAssembly/binaryen/releases). Without it, builds work but aren't optimised.
 
@@ -246,7 +254,7 @@ flowchart LR
     B --> C["Parser<br/>tokens → syntax tree"]
     C --> D["Type checker<br/>is it used correctly?"]
     D --> E["Code generator<br/>tree → .wasm"]
-    E --> F["wasm-opt<br/>smaller, faster"]
+    E --> F["wasm-opt, if installed<br/>smaller, faster"]
     F --> G[".wasm + .mjs loader"]
     G --> H["Node or a browser<br/>runs it"]
     B -. "syntax errors" .-> X["Diagnostics<br/>text or JSON"]
@@ -255,7 +263,7 @@ flowchart LR
     E -. "not supported yet" .-> X
 ```
 
-Each step only runs if the step before it found no errors. `cairn check` stops after the type checker; `cairn build` goes all the way to the `.wasm` file; `cairn run` also runs it.
+The checker doesn't stop at the first mistake: it reports as many errors as it can in one go, syntax and type errors together. Only the code generator needs a program with no errors. `cairn check` stops after the type checker; `cairn build` goes all the way to the `.wasm` file; `cairn run` also runs it.
 
 ---
 
@@ -276,15 +284,15 @@ gitGraph
     commit id: "main"
     branch phase-1
     checkout phase-1
-    branch phase-1-m1-syntax
-    commit id: "lexer"
-    commit id: "parser"
-    checkout phase-1
-    merge phase-1-m1-syntax id: "M1 PR"
+    commit id: "M1: lexer, parser"
     branch phase-1-m2-checking
     commit id: "types"
     checkout phase-1
     merge phase-1-m2-checking id: "M2 PR"
+    branch phase-1-m3-codegen
+    commit id: "wasm"
+    checkout phase-1
+    merge phase-1-m3-codegen id: "M3 PR"
     checkout main
     merge phase-1 id: "Phase 1 PR → release"
 ```
@@ -301,7 +309,7 @@ gitGraph
    git switch -c phase-1-m4-incremental
    ```
 
-2. **Make small commits** as you go. Each commit message starts with a type, which decides the next release number:
+2. **Make small commits** as you go. Each commit message starts with a type. The types group the release notes, and from v0.1 on they also decide the next version number (until then every release is `0.0.x`; [CONTRIBUTING.md](../CONTRIBUTING.md) has the full table, including `perf:` and `feat!:` for breaking changes):
 
    | Prefix | For |
    |---|---|
@@ -317,20 +325,30 @@ gitGraph
 
 3. **Check before pushing**: `scripts/check.sh` (the pre-push hook does it for you).
 
-4. **Push the branch** and open a pull request into its phase branch.
+4. **Push the branch and open a pull request into its phase branch.** If you can't push to `sanjay-bhat/cairn` (anyone who isn't a maintainer can't), first make your own copy with GitHub's **Fork** button and push there.
 
-5. **Independent review.** Someone who didn't write the code reviews it and tries to break it: odd inputs, edge cases, very large programs. You fix what they find. For the compiler, the reviewers so far have found real bugs every time, so this step matters.
+   ```bash
+   git push -u origin phase-1-m4-incremental
+   ```
+
+   ```bash
+   gh pr create --base phase-1
+   ```
+
+   The `--base phase-1` matters: GitHub assumes `main` unless told otherwise. On the website, pick `phase-1` in the **base** dropdown before clicking **Create pull request**.
+
+5. **Independent review.** Someone who didn't write the code reviews it and tries to break it (ask for a reviewer in the PR if nobody has offered; for an AI agent's work, it's a fresh agent with none of the original context): odd inputs, edge cases, very large programs. You fix what they find. For the compiler, the reviewers so far have found real bugs every time, so this step matters.
 
 6. **CI must pass.** The checks named `compiler` and `spec` must be green.
 
-7. **Merge.** A PR into a phase branch merges once steps 5 and 6 are done; it needs no approval. A PR into `main` (a whole finished phase) also needs the **code owner's approval** (see [`.github/CODEOWNERS`](../.github/CODEOWNERS)), because merging into `main` releases it. So the maintainer reviews each phase as a whole before anyone can download it. GitHub doesn't let anyone approve their own PR, which is why AI agents open their PRs as a separate GitHub App, `cairn-claude-agent`.
+7. **Merge.** A PR into a phase branch merges once steps 5 and 6 are done, as a **merge commit** (GitHub's "Create a merge commit"); it needs no approval, and the maintainer or the agent that opened it clicks merge. A PR into `main` (a whole finished phase) also needs the CodeQL checks and the **code owner's approval** (see [`.github/CODEOWNERS`](../.github/CODEOWNERS)), and only the maintainer merges it, because merging into `main` releases it. So the maintainer reviews each phase as a whole before anyone can download it. GitHub doesn't let anyone approve their own PR, which is why AI agents open their PRs as a separate GitHub App, `cairn-claude-agent`.
 
 8. **Release.** When a phase branch merges into `main`, a release is built automatically with the `cairn` tool for macOS, Linux and Windows, and the website updates.
 
 ### Rules worth remembering
 
 - **The spec is the source of truth.** If the compiler and the spec disagree, one of them is wrong; find out which before changing either.
-- **Language changes need a decision record** and the maintainer's agreement. The `cairn-spec` skill in [`.claude/skills/`](../.claude/skills/) walks through it.
+- **Language changes need a decision record** and the maintainer's agreement. The steps are written down in [`.claude/skills/cairn-spec`](../.claude/skills/cairn-spec/SKILL.md) (a "skill" is a set of instructions AI agents follow; people can read it too).
 - **Every error has a code** in [`docs/errors.md`](errors.md), and a code never changes meaning.
 - **Every example** in `examples/` must be listed in `spec/README.md`; CI checks.
 - **Cairn code** uses C# naming: `PascalCase` for types and functions, `camelCase` for variables.
@@ -341,7 +359,7 @@ gitGraph
 
 There are fourteen phases. Phases 0 to 8 lead to the first public release, **v0.1**. Phases 9 to 13 come after it.
 
-Some phases depend on others. An arrow means "needs":
+Some phases depend on others. An arrow points from a phase to the phases that need it: Phase 1 needs Phase 0, and so on. Phases 9 to 13 come after v0.1:
 
 ```mermaid
 flowchart LR
@@ -355,7 +373,6 @@ flowchart LR
     P6 --> P7
     P3 --> P8["8 Packages, v0.1"]
     P7 --> P8
-    P8 -.-> After["After v0.1"]
     P3 --> P9["9 Notebook"]
     P4 --> P10["10 UI"]
     P2 --> P11["11 WebGPU, Rust"]
@@ -392,7 +409,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 | 0.2 | Decide how generic code works across separately compiled files | [Decision 0004](decisions/0004-generics-across-modules.md) |
 | 0.3 | Decide the permission model: which capabilities exist and how a host grants them | [Decision 0005](decisions/0005-permissions.md) |
 | 0.4 | Decide how strings are stored | [Decision 0006](decisions/0006-strings.md) |
-| 0.5 | Set a size budget: 20 KB for hello world, 3 MB for the compiler | [Decision 0007](decisions/0007-size-budget.md) |
+| 0.5 | Set a size budget: 20 KB for hello world, 3 MB for the compiler (both compressed) | [Decision 0007](decisions/0007-size-budget.md) |
 | 0.6 | Write ten sample programs, three of them AI programs | [`examples/`](../examples/) |
 | 0.7 | Set up the repository: licence, CI, releases, website, skills for AI agents | The repo itself |
 
@@ -427,7 +444,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 
 **A scope change worth knowing:** the roadmap first said Phase 1 is done when the "two-sum" example runs. Two-sum needs lists and maps, which are Phase 2 work, so that goal moved to Phase 2.
 
-**You'll learn:** tokenising and parsing, type checking, pattern-matching algorithms, the WebAssembly format, writing good error messages, and testing a compiler (including "fuzzing", where a script generates thousands of random programs and compares the results with a reference).
+**You'll learn:** tokenising and parsing, type checking, pattern-matching algorithms, the WebAssembly format, writing good error messages, and testing a compiler (including "fuzzing": the M3 reviewers wrote throwaway scripts that generated thousands of random programs and compared each result with a reference).
 
 ---
 
@@ -435,7 +452,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 
 **Goal:** support the data that lives in memory: records, lists, maps, text, generic types and closures.
 
-**Why it matters:** Phase 1 only handles single numbers. Real programs need collections and structured data. After this phase, programs like two-sum and breadth-first search on a grid run.
+**Why it matters:** Phase 1 only handles simple values: numbers, booleans and strings. Real programs need collections and structured data. After this phase, programs like two-sum and breadth-first search on a grid run.
 
 **Steps**
 
@@ -449,7 +466,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 | 2.6 | `Option` and `Result` in a small standard library | The safe replacements for `null` and exceptions |
 | 2.7 | `Buffer<T>` and `Bytes` in linear memory | Raw bytes that can be handed to JavaScript, WebGPU or Rust without copying |
 
-**Done when:** BFS on a grid and a linked list run, and bytes reach JavaScript without a copy.
+**Done when:** two-sum, BFS on a grid and a linked list run, and bytes reach JavaScript without a copy.
 
 **You'll learn:** how memory and garbage collection work, how objects are laid out, and how generic code is compiled.
 
@@ -471,7 +488,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 | 3.4 | `cairn lsp`, the language server | One program that gives every editor errors, quick fixes, types on hover, completion, go to definition, rename |
 | 3.5 | Editor packages | VS Code (and Cursor), JetBrains IDEs, Visual Studio, Neovim, Vim, Emacs, Helix, Zed, Sublime Text ([decision 0012](decisions/0012-editor-support.md)) |
 | 3.6 | The compiler compiled to Wasm, and a playground page | Try Cairn in a browser with nothing installed |
-| 3.7 | Size budget checked in CI | The build fails if hello world grows past 20 KB |
+| 3.7 | Size budget checked in CI | The build fails if hello world grows past 20 KB compressed |
 | 3.8 | Benchmarks in CI | Speed compared with TypeScript, Kotlin/Wasm and Rust; a 10% slowdown fails the build |
 
 **Done when:** all nine editors show highlighting, errors with fixes, and hover types; the playground is live; benchmarks run in CI.
@@ -591,7 +608,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 
 ### After v0.1: Phases 9 to 13
 
-These don't block the release, and each needs only the phase it names, so they can happen in any order.
+These don't block the release, and each needs only the phases it names, so they can happen in any order.
 
 #### Phase 9: Notebook (needs Phase 3)
 

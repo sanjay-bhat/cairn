@@ -1,0 +1,35 @@
+name: mac-smoke
+
+# Runs the newest release's Apple Silicon build on a real Mac. The Mac versions are
+# cross-compiled on Linux (release.yml), so this is where they first meet macOS. It runs
+# after the release, never before it: if GitHub has no Mac free, only this check waits.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Run the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo "${{ github.repository }}" --limit 1 --json tagName -q '.[0].tagName')
+          gh release download "$tag" --repo "${{ github.repository }}" --pattern '*macos-arm64*'
+          tar xzf cairn-*-macos-arm64.tar.gz
+          cairn=$(echo cairn-*-macos-arm64/cairn)
+          uname -m
+          "$cairn" --version
+          "$cairn" run tests/corpus/run/linked-list.crn | diff - tests/corpus/run/linked-list.stdout
+          echo "$tag runs on Apple Silicon"

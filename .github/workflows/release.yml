@@ -41,16 +41,22 @@ jobs:
     if: needs.version.outputs.skip != 'true'
     strategy:
       matrix:
-        # `targets` lists `<rust target>:<archive name>` pairs. One macOS machine builds both
-        # Mac versions: GitHub sometimes runs short of Apple Silicon machines, and waiting for
-        # one instead of two halves the chance of a release stalling.
+        # `targets` lists `<rust target>:<archive name>` pairs.
+        #
+        # The Mac versions are cross-compiled on Linux (with Zig as the linker, through
+        # cargo-zigbuild). GitHub is often short of Apple Silicon machines and cancels a job
+        # that waits 15 minutes for one, which stalled three releases in a day. Linux
+        # machines are always there. `mac-smoke.yml` runs the result on a real Mac
+        # afterwards, without holding the release up.
         include:
-          - { os: ubuntu-latest, targets: "x86_64-unknown-linux-gnu:linux-x64", exe: cairn }
-          - { os: macos-latest, targets: "aarch64-apple-darwin:macos-arm64 x86_64-apple-darwin:macos-x64", exe: cairn }
-          - { os: windows-latest, targets: "x86_64-pc-windows-msvc:windows-x64", exe: cairn.exe }
+          - { name: linux, os: ubuntu-latest, targets: "x86_64-unknown-linux-gnu:linux-x64", exe: cairn, build: build }
+          - { name: macos, os: ubuntu-latest, targets: "aarch64-apple-darwin:macos-arm64 x86_64-apple-darwin:macos-x64", exe: cairn, build: zigbuild }
+          - { name: windows, os: windows-latest, targets: "x86_64-pc-windows-msvc:windows-x64", exe: cairn.exe, build: build }
     runs-on: ${{ matrix.os }}
     env:
       CAIRN_VERSION: ${{ needs.version.outputs.version }}
+      # The oldest macOS the Mac versions run on (Rust's own default for Apple Silicon).
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v7
       - shell: bash
@@ -58,13 +64,14 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           for pair in ${{ matrix.targets }}; do rustup target add "${pair%%:*}"; done
+          if [ "${{ matrix.build }}" = zigbuild ]; then pip install --quiet ziglang cargo-zigbuild; fi
       - name: Build and package
         shell: bash
         run: |
           for pair in ${{ matrix.targets }}; do
             target=${pair%%:*}
             name=${pair#*:}
-            cargo build --release --locked --target "$target"
+            cargo ${{ matrix.build }} --release --locked --target "$target"
             dir=cairn-${{ needs.version.outputs.tag }}-$name
             mkdir "$dir"
             cp "target/$target/release/${{ matrix.exe }}" README.md LICENSE-MIT LICENSE-APACHE "$dir"/
@@ -72,7 +79,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v7
         with:
-          name: cli-${{ matrix.os }}
+          name: cli-${{ matrix.name }}
           path: cairn-*.*z*
 
   spec:

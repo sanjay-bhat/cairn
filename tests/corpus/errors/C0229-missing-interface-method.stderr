@@ -1,0 +1,6 @@
+error[C0229]: `Square` implements `HasArea` but has no `Area` method
+  --> errors/C0229-missing-interface-method.crn:4:8
+   |
+ 4 | record Square(double Side) : HasArea {
+   |        ^^^^^^ needs `Area`
+

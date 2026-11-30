@@ -1,0 +1,14 @@
+error[C0301]: parameters and results of type `(int, int)` can't be compiled to WebAssembly yet
+  --> errors/C0301-tuple-values.crn:3:1
+   |
+ 3 | (int, int) DivMod(int a, int b) => (a / b, a % b);
+   | ^^^^^^^^^^ not supported by `cairn build` yet
+   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+
+error[C0301]: destructuring a tuple that isn't written out as `(a, b)` can't be compiled to WebAssembly yet
+  --> errors/C0301-tuple-values.crn:4:14
+   |
+ 4 | let (q, r) = DivMod(17, 5);
+   |              ^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+

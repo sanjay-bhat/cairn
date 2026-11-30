@@ -1,0 +1,3 @@
+// Top-level code can't return a value; `int Main()` sets the exit code.
+Console.Print("hi");
+return 1;

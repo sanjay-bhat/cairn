@@ -1,0 +1,6 @@
+//@ exit: 3
+// `int Main()` sets the exit code.
+int Main() {
+    Console.Print("exiting with 3");
+    return 3;
+}

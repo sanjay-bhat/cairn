@@ -1,0 +1,3 @@
+// `let` can't change; the fix declares it with `var`.
+var n = 1;
+n = 2;

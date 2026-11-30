@@ -1,0 +1,7 @@
+error[C0302]: `Main` takes no parameters
+  --> errors/C0302-main-parameters.crn:2:6
+   |
+ 2 | void Main(int x) {
+   |      ^^^^ the program's entry point
+   = note: write `void Main()`, or `int Main()` to set the exit code
+

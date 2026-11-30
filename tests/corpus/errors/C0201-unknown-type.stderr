@@ -1,0 +1,7 @@
+error[C0201]: unknown type `strng`
+  --> errors/C0201-unknown-type.crn:2:15
+   |
+ 2 | record Person(strng Name, int Age);
+   |               ^^^^^ not declared anywhere
+help: change it to `string`
+

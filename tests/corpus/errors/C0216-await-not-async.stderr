@@ -1,0 +1,6 @@
+error[C0216]: `await` needs an async call, but this is `int`
+  --> errors/C0216-await-not-async.crn:1:18
+   |
+ 1 | int F() => await 5;
+   |                  ^ not async
+

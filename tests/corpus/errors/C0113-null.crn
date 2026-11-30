@@ -1,0 +1,2 @@
+// Cairn has no `null`; the fix offers `None`.
+let name: string? = null;

@@ -1,0 +1,8 @@
+// Widening conversions are free; narrowing ones check the value fits.
+let small: byte = 200;
+let i = int(small) + 100;
+let l = long(i) * 10_000_000L;
+let d = double(l) / 4.0;
+Console.Print($"{i} {l} {d}");
+Console.Print($"{int(3.99)} {int(-3.99)} {byte(255)}");
+Console.Print($"{long(2_000_000_000) + long(2_000_000_000)}");

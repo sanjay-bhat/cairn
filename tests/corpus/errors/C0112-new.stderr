@@ -1,0 +1,7 @@
+error[C0112]: Cairn has no `new`
+  --> errors/C0112-new.crn:3:9
+   |
+ 3 | let p = new Point(1, 2);
+   |         ^^^ construct by calling the type
+help: remove `new`
+

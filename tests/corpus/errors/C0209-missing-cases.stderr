@@ -1,0 +1,8 @@
+error[C0209]: `match` doesn't handle `Empty`
+  --> errors/C0209-missing-cases.crn:4:25
+   |
+ 4 | double Area(Shape s) => match s {
+   |                         ^^^^^ missing cases
+   = note: add the missing cases, or `_ => ...` to handle everything else
+help: add the missing case
+

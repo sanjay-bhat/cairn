@@ -1,0 +1,20 @@
+error[C0102]: this string is never closed
+  --> errors/C0106-unclosed-interpolation.crn:2:9
+   |
+ 2 | let s = $"n is {n";
+   |         ^^ 
+help: close the string at the end of the line
+
+error[C0106]: this interpolation `{` is never closed
+  --> errors/C0106-unclosed-interpolation.crn:2:16
+   |
+ 2 | let s = $"n is {n";
+   |                ^ 
+
+error[C0110]: expected `;`, found the end of the file
+  --> errors/C0106-unclosed-interpolation.crn:2:20
+   |
+ 2 | let s = $"n is {n";
+   |                    ^ expected `;`
+help: insert `;`
+

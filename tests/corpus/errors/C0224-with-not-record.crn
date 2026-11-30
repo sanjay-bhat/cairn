@@ -1,0 +1,5 @@
+class Counter {
+    int n = 0;
+}
+let c = Counter();
+let d = c with { n = 1 };

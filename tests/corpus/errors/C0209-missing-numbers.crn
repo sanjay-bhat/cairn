@@ -1,0 +1,5 @@
+// `match` on numbers needs a catch-all.
+string Name(int n) => match n {
+    1 => "one",
+    2 => "two",
+};

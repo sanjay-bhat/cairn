@@ -1,0 +1,7 @@
+error[C0113]: Cairn has no `null`
+  --> errors/C0113-null.crn:2:21
+   |
+ 2 | let name: string? = null;
+   |                     ^^^^ absence is `None`
+help: use `None`
+

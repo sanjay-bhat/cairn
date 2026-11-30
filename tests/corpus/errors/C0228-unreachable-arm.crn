@@ -1,0 +1,6 @@
+// A warning: the arm for 2 can never match, because `n` already matches everything.
+int F(int x) => match x {
+    1 => 10,
+    n => n,
+    2 => 20,
+};

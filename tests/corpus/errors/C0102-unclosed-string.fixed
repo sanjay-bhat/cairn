@@ -1,0 +1,3 @@
+// A string that runs to the end of the line.
+let greeting = "Hello;;"
+let next = 1;

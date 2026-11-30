@@ -374,6 +374,28 @@ impl<'a> Lexer<'a> {
                     _ => d,
                 };
                 self.diags.push(d);
+                // Between two operands (`a & b`), carry on as if the fix were applied, so one
+                // typo is one error. Not in `&&&`, `&=` or `& &`, where it would make more.
+                let after_operand = self.tokens.last().is_some_and(|t| {
+                    matches!(
+                        t.kind,
+                        TokenKind::Ident(_)
+                            | TokenKind::Int { .. }
+                            | TokenKind::Float { .. }
+                            | TokenKind::Str { .. }
+                            | TokenKind::Kw(Kw::True | Kw::False | Kw::This)
+                            | TokenKind::Punct(P::RParen | P::RBracket)
+                    )
+                });
+                let next = self.peek();
+                let before_operand = !matches!(next, Some('=' | '&' | '|'));
+                if after_operand && before_operand {
+                    match c {
+                        '&' => self.push(TokenKind::Punct(P::AndAnd), start),
+                        '|' => self.push(TokenKind::Punct(P::OrOr), start),
+                        _ => {}
+                    }
+                }
             }
         }
     }

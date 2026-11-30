@@ -1,0 +1,11 @@
+// FizzBuzz with a tuple `match`.
+string FizzBuzz(int i) => match ((i % 3, i % 5)) {
+    (0, 0) => "FizzBuzz",
+    (0, _) => "Fizz",
+    (_, 0) => "Buzz",
+    _ => $"{i}",
+};
+
+foreach (i in 1..=15) {
+    Console.Print(FizzBuzz(i));
+}

@@ -1,0 +1,7 @@
+error[C0101]: unexpected character `&`
+  --> errors/C0101-unexpected-character.crn:2:32
+   |
+ 2 | bool Both(bool a, bool b) => a & b;
+   |                                ^ 
+help: use `&&` for "and"
+

@@ -1,0 +1,4 @@
+// Integer division truncates toward zero, and `%` takes the sign of the left side, as in C#.
+Console.Print($"{7 / 2} {-7 / 2} {7 / -2} {-7 / -2}");
+Console.Print($"{7 % 3} {-7 % 3} {7 % -3} {-7 % -3}");
+Console.Print($"{7L / 2L} {-7L % 3L}");

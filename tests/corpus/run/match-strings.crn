@@ -1,0 +1,19 @@
+// `match` on strings.
+int Score(string grade) => match grade {
+    "A" => 4,
+    "B" => 3,
+    "C" => 2,
+    _ => 0,
+};
+
+var total = 0;
+foreach (i in 0..4) {
+    let g = match i {
+        0 => "A",
+        1 => "B",
+        2 => "Z",
+        _ => "C",
+    };
+    total += Score(g);
+}
+Console.Print($"{total}");

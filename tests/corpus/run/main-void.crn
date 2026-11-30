@@ -1,0 +1,4 @@
+// A program can start from `void Main()` instead of top-level statements.
+void Main() {
+    Console.Print("from Main");
+}

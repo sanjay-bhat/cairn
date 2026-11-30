@@ -1,0 +1,12 @@
+error[C0103]: this number has no digits after its prefix
+  --> errors/C0103-invalid-number.crn:2:9
+   |
+ 2 | let x = 0x;
+   |         ^^ 
+
+error[C0103]: `1e` isn't a valid number
+  --> errors/C0103-invalid-number.crn:3:9
+   |
+ 3 | let y = 1e;
+   |         ^^ 
+

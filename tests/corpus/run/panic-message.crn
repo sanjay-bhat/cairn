@@ -1,0 +1,12 @@
+//@ exit: 101
+//@ panic: the list was empty
+// `panic` stops the program with a message.
+int First(int count) {
+    if (count == 0) {
+        panic("the list was empty");
+    }
+    return 1;
+}
+
+Console.Print($"{First(3)}");
+Console.Print($"{First(0)}");

@@ -1,0 +1,7 @@
+// `break` and `continue` only work in a loop's body.
+var i = 0;
+while (i < 10) {
+    while (if (i > 5) break else true) {
+        i += 1;
+    }
+}

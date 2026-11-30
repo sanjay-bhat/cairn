@@ -1,0 +1,18 @@
+// `match` on numbers with `when` guards, and on a tuple of booleans.
+string Classify(int n) => match n {
+    0 => "zero",
+    x when x < 0 => "negative",
+    x when x % 2 == 0 => "even",
+    _ => "odd",
+};
+
+string Both(bool a, bool b) => match ((a, b)) {
+    (true, true) => "both",
+    (false, false) => "neither",
+    _ => "one",
+};
+
+foreach (n in -1..=3) {
+    Console.Print($"{n}: {Classify(n)}");
+}
+Console.Print($"{Both(true, false)} {Both(false, false)}");

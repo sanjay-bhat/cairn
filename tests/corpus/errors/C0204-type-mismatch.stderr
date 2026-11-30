@@ -1,0 +1,6 @@
+error[C0204]: expected `int`, found `string`
+  --> errors/C0204-type-mismatch.crn:1:18
+   |
+ 1 | let count: int = "three";
+   |                  ^^^^^^^ this is `string`
+

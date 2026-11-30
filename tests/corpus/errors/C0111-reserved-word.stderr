@@ -1,0 +1,6 @@
+error[C0111]: `const` is reserved for a later version of Cairn
+  --> errors/C0111-reserved-word.crn:2:5
+   |
+ 2 | let const = 1;
+   |     ^^^^^ choose another name
+

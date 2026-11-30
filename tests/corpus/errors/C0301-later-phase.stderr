@@ -1,0 +1,7 @@
+error[C0301]: records, classes and enums (here `Point`) can't be compiled to WebAssembly yet
+  --> errors/C0301-later-phase.crn:3:5
+   |
+ 3 | let p = Point(1, 2);
+   |     ^ not supported by `cairn build` yet
+   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+

@@ -1,0 +1,7 @@
+//@ exit: 101
+//@ panic: division by zero
+// Dividing an integer by zero stops the program.
+int Ratio(int a, int b) => a / b;
+
+Console.Print($"{Ratio(10, 2)}");
+Console.Print($"{Ratio(1, 0)}");

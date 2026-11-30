@@ -1,2 +1,5 @@
 # GitHub has no Cairn grammar yet; C# highlighting is the closest match.
 *.crn linguist-language=C#
+
+# The corpus compares output byte for byte, so keep its files as they are on every OS.
+tests/corpus/** -text

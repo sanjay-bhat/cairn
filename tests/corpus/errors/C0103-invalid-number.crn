@@ -1,0 +1,3 @@
+// Digits that don't make a number.
+let x = 0x;
+let y = 1e;

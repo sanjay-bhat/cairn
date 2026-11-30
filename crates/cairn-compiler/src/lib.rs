@@ -2,6 +2,7 @@
 
 pub mod check;
 pub mod codegen;
+pub mod db;
 pub mod diag;
 pub mod syntax;
 

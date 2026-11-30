@@ -1,0 +1,17 @@
+// Tuples written out: destructuring, swapping, and a `match` on two values at once.
+let (q, r) = (17 / 5, 17 % 5);
+Console.Print($"{q} {r}");
+var (x, y) = (1, 2);
+(x, y) = (y, x);
+Console.Print($"{x} {y}");
+
+int Steps(int a, int b) {
+    var (m, n) = (a, b);
+    var steps = 0;
+    while (n != 0) {
+        (m, n) = (n, m % n);
+        steps += 1;
+    }
+    return steps;
+}
+Console.Print($"{Steps(1071, 462)}");

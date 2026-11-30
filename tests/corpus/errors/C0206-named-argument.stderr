@@ -1,0 +1,13 @@
+error[C0205]: `Area` is missing the argument `height`
+  --> errors/C0206-named-argument.crn:3:9
+   |
+ 3 | let a = Area(width: 2, heigth: 3);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^ missing height
+
+error[C0206]: `Area` has no parameter named `heigth`
+  --> errors/C0206-named-argument.crn:3:24
+   |
+ 3 | let a = Area(width: 2, heigth: 3);
+   |                        ^^^^^^ 
+help: change it to `height`
+

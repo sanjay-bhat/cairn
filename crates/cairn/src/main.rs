@@ -2,12 +2,13 @@
 //!
 //! Each command says which roadmap phase implements it. `cairn check` reports syntax errors
 //! (Phase 1 milestone 1) and type errors (milestone 2); `cairn build` and `cairn run`
-//! compile to WebAssembly (milestone 3).
+//! compile to WebAssembly (milestone 3). Every command asks the compiler through its query
+//! database (milestone 4), which `cairn check --watch` keeps between checks.
 
-use cairn_compiler::check::{analyze, check_file};
 use cairn_compiler::codegen;
+use cairn_compiler::db::Database;
 use cairn_compiler::diag::{json_str, Diagnostic, SourceFile};
-use cairn_compiler::syntax::{outline::outline, parse_file};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -77,7 +78,7 @@ fn usage() -> String {
     out.push_str(
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
-    out.push_str("\ncairn check [--format text|json] [--emit outline] <file.crn>...\n");
+    out.push_str("\ncairn check [--format text|json] [--emit outline] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
     out
@@ -103,17 +104,24 @@ fn run(args: &[String]) -> Outcome {
 
 type ReadFile<'a> = &'a dyn Fn(&str) -> std::io::Result<String>;
 
-/// `cairn check`: parse each file and report diagnostics.
+/// Options for `cairn check`.
+#[derive(Debug, Default)]
+struct CheckOptions {
+    json: bool,
+    outline: bool,
+    watch: bool,
+    files: Vec<String>,
+}
+
+/// `cairn check`: report each file's syntax and type errors.
 fn check(args: &[String], read: ReadFile) -> Outcome {
-    let mut json = false;
-    let mut emit_outline = false;
-    let mut files = Vec::new();
+    let mut o = CheckOptions::default();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--format" => match it.next().map(String::as_str) {
-                Some("json") => json = true,
-                Some("text") => json = false,
+                Some("json") => o.json = true,
+                Some("text") => o.json = false,
                 other => {
                     return Outcome::fail(format!(
                         "error: `--format` takes `text` or `json`, not `{}`",
@@ -122,7 +130,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 }
             },
             "--emit" => match it.next().map(String::as_str) {
-                Some("outline") => emit_outline = true,
+                Some("outline") => o.outline = true,
                 other => {
                     return Outcome::fail(format!(
                         "error: `--emit` takes `outline`, not `{}`",
@@ -130,86 +138,175 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                     ))
                 }
             },
+            "--watch" => o.watch = true,
             flag if flag.starts_with('-') => {
                 return Outcome::fail(format!("error: unknown option `{flag}`"))
             }
-            file => files.push(file.to_string()),
+            file => {
+                if !o.files.contains(&file.to_string()) {
+                    o.files.push(file.to_string());
+                }
+            }
         }
     }
-    if files.is_empty() {
+    if o.files.is_empty() {
         return Outcome::fail("error: name at least one `.crn` file to check".into());
     }
-
-    let mut out = Outcome {
-        success: true,
-        ..Outcome::default()
-    };
-    let mut json_items = Vec::new();
-    let mut errors = 0;
-    let mut warnings = 0;
-    for path in &files {
-        let text = match read(path) {
-            Ok(t) => t,
-            Err(e) => return Outcome::fail(format!("error: can't read {path}: {e}")),
-        };
-        let (file, mut diags) = parse_file(&text);
-        diags.extend(check_file(&file, &text));
-        diags.sort_by_key(|d| d.span.start);
-        let source = SourceFile::new(path.clone(), text);
-        errors += diags.iter().filter(|d| d.is_error()).count();
-        warnings += diags.iter().filter(|d| !d.is_error()).count();
-        for d in &diags {
-            if json {
-                json_items.push(d.to_json(&source));
-            } else {
-                out.stderr.push_str(&d.render(&source));
-                out.stderr.push('\n');
-            }
-        }
-        if emit_outline && !json {
-            out.stdout
-                .push_str(&format!("== {path}\n{}", outline(&file)));
-        }
-    }
-    out.success = errors == 0;
-    if json {
-        out.stdout = format!(
-            "{{\"files\":{},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
-            files.len(),
-            json_items.join(",")
-        );
+    let mut w = Watcher::default();
+    if o.watch {
+        watch(&o, read, &mut w)
     } else {
-        let files_word = if files.len() == 1 { "file" } else { "files" };
-        let plural = |n: usize, word: &str| {
-            if n == 1 {
-                format!("1 {word}")
-            } else {
-                format!("{n} {word}s")
-            }
-        };
-        let summary = match (errors, warnings) {
-            (0, 0) => format!("Checked {} {files_word}: no errors.\n", files.len()),
-            (e, 0) => format!(
-                "Checked {} {files_word}: {}.\n",
-                files.len(),
-                plural(e, "error")
-            ),
-            (0, w) => format!(
-                "Checked {} {files_word}: no errors, {}.\n",
-                files.len(),
-                plural(w, "warning")
-            ),
-            (e, w) => format!(
-                "Checked {} {files_word}: {}, {}.\n",
-                files.len(),
-                plural(e, "error"),
-                plural(w, "warning")
-            ),
-        };
-        out.stderr.push_str(&summary);
+        w.round(&o, read)
     }
-    let _ = json_str; // re-exported for callers that build JSON by hand
-    out
+}
+
+/// What `cairn check` remembers between checks: the compiler's database, and which files
+/// couldn't be read last time.
+#[derive(Default)]
+struct Watcher {
+    db: Database,
+    unreadable: BTreeMap<String, String>,
+    rounds: usize,
+}
+
+impl Watcher {
+    /// Reads every file into the database. Returns whether anything differs from last time.
+    fn refresh(&mut self, o: &CheckOptions, read: ReadFile) -> bool {
+        let mut changed = self.rounds == 0;
+        for path in &o.files {
+            match read(path) {
+                Ok(text) => {
+                    changed |= self.unreadable.remove(path).is_some();
+                    changed |= self.db.set_file(path, text);
+                }
+                Err(e) => {
+                    let e = e.to_string();
+                    changed |= self.unreadable.get(path) != Some(&e);
+                    self.unreadable.insert(path.clone(), e);
+                    self.db.remove_file(path);
+                }
+            }
+        }
+        changed
+    }
+
+    /// Checks every file once. Unchanged files are answered from the database.
+    fn round(&mut self, o: &CheckOptions, read: ReadFile) -> Outcome {
+        self.refresh(o, read);
+        self.rounds += 1;
+        if !o.watch {
+            // The first file, in the order given, that couldn't be read.
+            if let Some((path, e)) = o
+                .files
+                .iter()
+                .find_map(|p| self.unreadable.get(p).map(|e| (p, e)))
+            {
+                return Outcome::fail(format!("error: can't read {path}: {e}"));
+            }
+        }
+        let mut out = Outcome::default();
+        let mut json_items = Vec::new();
+        let mut unreadable_json = Vec::new();
+        let (mut errors, mut warnings) = (0, 0);
+        for path in &o.files {
+            if let Some(e) = self.unreadable.get(path) {
+                errors += 1;
+                if o.json {
+                    unreadable_json.push(format!(
+                        "{{\"file\":{},\"message\":{}}}",
+                        json_str(path),
+                        json_str(&format!("can't read {path}: {e}"))
+                    ));
+                } else {
+                    out.stderr
+                        .push_str(&format!("error: can't read {path}: {e}\n\n"));
+                }
+                continue;
+            }
+            let diags = self.db.diagnostics(path);
+            let source = SourceFile::new(path.clone(), self.db.text(path).to_string());
+            errors += diags.iter().filter(|d| d.is_error()).count();
+            warnings += diags.iter().filter(|d| !d.is_error()).count();
+            for d in diags.iter() {
+                if o.json {
+                    json_items.push(d.to_json(&source));
+                } else {
+                    out.stderr.push_str(&d.render(&source));
+                    out.stderr.push('\n');
+                }
+            }
+            if o.outline && !o.json {
+                out.stdout
+                    .push_str(&format!("== {path}\n{}", self.db.outline(path)));
+            }
+        }
+        out.success = errors == 0;
+        let n = o.files.len();
+        if o.json {
+            // Files `--watch` couldn't read count as errors and are listed by name.
+            let unreadable = if unreadable_json.is_empty() {
+                String::new()
+            } else {
+                format!(",\"unreadable\":[{}]", unreadable_json.join(","))
+            };
+            out.stdout = format!(
+                "{{\"files\":{n},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]{unreadable}}}\n",
+                json_items.join(",")
+            );
+        } else {
+            let files = count(n, "file");
+            let summary = match (errors, warnings) {
+                (0, 0) => format!("Checked {files}: no errors.\n"),
+                (e, 0) => format!("Checked {files}: {}.\n", count(e, "error")),
+                (0, w) => format!("Checked {files}: no errors, {}.\n", count(w, "warning")),
+                (e, w) => format!(
+                    "Checked {files}: {}, {}.\n",
+                    count(e, "error"),
+                    count(w, "warning")
+                ),
+            };
+            out.stderr.push_str(&summary);
+        }
+        out
+    }
+}
+
+/// `n` and `word`, pluralised.
+fn count(n: usize, word: &str) -> String {
+    if n == 1 {
+        format!("1 {word}")
+    } else {
+        format!("{n} {word}s")
+    }
+}
+
+/// `cairn check --watch`: check, then check again whenever a file's contents change, until
+/// stopped with Ctrl+C. Files are polled rather than watched with OS events: it needs no
+/// dependencies, works the same everywhere, and costs little for a handful of files.
+fn watch(o: &CheckOptions, read: ReadFile, w: &mut Watcher) -> Outcome {
+    let print = |out: &Outcome| {
+        print!("{}", out.stdout);
+        eprint!("{}", out.stderr);
+    };
+    let first = w.round(o, read);
+    print(&first);
+    if !o.json {
+        eprintln!(
+            "Watching {} for changes. Press Ctrl+C to stop.",
+            count(o.files.len(), "file")
+        );
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if !w.refresh(o, read) {
+            continue;
+        }
+        let out = w.round(o, read);
+        if !o.json {
+            eprintln!("\n---- a file changed; checking again ----\n");
+        }
+        print(&out);
+    }
 }
 
 /// Options shared by `cairn build` and `cairn run`.
@@ -288,19 +385,30 @@ fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
 
 /// Parses, checks and compiles a file. Warnings go to `notes`.
 fn compile(path: &str, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
-    let (file, mut diags) = parse_file(text);
-    let analysis = analyze(&file, text);
-    diags.extend(analysis.diags.iter().cloned());
-    diags.sort_by_key(|d| d.span.start);
-    if diags.iter().any(Diagnostic::is_error) {
-        return Err(render(path, text, &diags));
+    let mut db = Database::new();
+    db.set_file(path, text);
+    match db.build(path) {
+        Ok(wasm) => {
+            let source = SourceFile::new(path.to_string(), text.to_string());
+            for d in db.diagnostics(path).iter() {
+                notes.push_str(&d.render(&source));
+                notes.push('\n');
+            }
+            Ok(wasm.to_vec())
+        }
+        Err(diags) => {
+            // Code generation failed on a program with no errors: show its warnings too.
+            let checked = db.diagnostics(path);
+            if !checked.iter().any(Diagnostic::is_error) {
+                let source = SourceFile::new(path.to_string(), text.to_string());
+                for d in checked.iter() {
+                    notes.push_str(&d.render(&source));
+                    notes.push('\n');
+                }
+            }
+            Err(render(path, text, &diags))
+        }
     }
-    let source = SourceFile::new(path.to_string(), text.to_string());
-    for d in &diags {
-        notes.push_str(&d.render(&source));
-        notes.push('\n');
-    }
-    codegen::compile(&file, &analysis).map_err(|d| render(path, text, &d))
 }
 
 /// Writes `<name>.wasm` and its loader `<name>.mjs`, optimising with `wasm-opt` if it's
@@ -533,6 +641,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
@@ -772,6 +881,136 @@ mod tests {
         std::fs::write(&wasm_path, &module).unwrap();
         assert_eq!(wasm_opt(&wasm_path, false, "/no/such/wasm-opt"), Ok(None));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file system for `cairn check` tests that can change between checks.
+    struct FakeFiles(std::cell::RefCell<HashMap<String, String>>);
+
+    impl FakeFiles {
+        fn new(files: &[(&str, &str)]) -> FakeFiles {
+            FakeFiles(std::cell::RefCell::new(
+                files
+                    .iter()
+                    .map(|(p, t)| (p.to_string(), t.to_string()))
+                    .collect(),
+            ))
+        }
+
+        fn read(&self, path: &str) -> std::io::Result<String> {
+            self.0
+                .borrow()
+                .get(path)
+                .cloned()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "No such file"))
+        }
+    }
+
+    fn watching(files: &[&str]) -> CheckOptions {
+        CheckOptions {
+            watch: true,
+            files: files.iter().map(|f| f.to_string()).collect(),
+            ..CheckOptions::default()
+        }
+    }
+
+    #[test]
+    fn checking_again_reuses_unchanged_files() {
+        let fs = FakeFiles::new(&[
+            ("a.crn", "let x = 1;\n"),
+            ("b.crn", "let y: int = \"s\";\n"),
+        ]);
+        let read = |p: &str| fs.read(p);
+        let o = watching(&["a.crn", "b.crn"]);
+        let mut w = Watcher::default();
+        let first = w.round(&o, &read);
+        assert!(
+            first.stderr.contains("Checked 2 files: 1 error."),
+            "{}",
+            first.stderr
+        );
+        assert_eq!(w.db.stats().checks, 2);
+
+        // Nothing changed: no work, the same answer.
+        assert!(!w.refresh(&o, &read));
+        let again = w.round(&o, &read);
+        assert_eq!(again.stderr, first.stderr);
+        assert_eq!(w.db.stats().checks, 2);
+
+        // Fix b: only b is checked again.
+        fs.0.borrow_mut()
+            .insert("b.crn".into(), "let y: int = 2;\n".into());
+        assert!(w.refresh(&o, &read));
+        let fixed = w.round(&o, &read);
+        assert!(fixed.success);
+        assert!(
+            fixed.stderr.contains("Checked 2 files: no errors."),
+            "{}",
+            fixed.stderr
+        );
+        assert_eq!(w.db.stats().checks, 3);
+
+        // Undo the fix: b's old results come back without checking.
+        fs.0.borrow_mut()
+            .insert("b.crn".into(), "let y: int = \"s\";\n".into());
+        assert!(w.refresh(&o, &read));
+        assert_eq!(w.round(&o, &read).stderr, first.stderr);
+        assert_eq!(w.db.stats().checks, 3);
+    }
+
+    #[test]
+    fn watching_survives_a_file_that_disappears() {
+        let fs = FakeFiles::new(&[("a.crn", "let x = 1;\n")]);
+        let read = |p: &str| fs.read(p);
+        let o = watching(&["a.crn"]);
+        let mut w = Watcher::default();
+        assert!(w.round(&o, &read).success);
+        fs.0.borrow_mut().remove("a.crn");
+        assert!(w.refresh(&o, &read));
+        let gone = w.round(&o, &read);
+        assert!(!gone.success);
+        assert!(
+            gone.stderr.contains("error: can't read a.crn"),
+            "{}",
+            gone.stderr
+        );
+        // Still missing: nothing new to report.
+        assert!(!w.refresh(&o, &read));
+        fs.0.borrow_mut()
+            .insert("a.crn".into(), "let x = 1;\n".into());
+        assert!(w.refresh(&o, &read));
+        assert!(w.round(&o, &read).success);
+        assert_eq!(w.db.stats().checks, 1);
+    }
+
+    #[test]
+    fn the_first_unreadable_file_is_the_first_named() {
+        let out = check(&args(&["zz.crn", "aa.crn"]), &fake_fs);
+        assert_eq!(out.stderr, "error: can't read zz.crn: not found");
+    }
+
+    #[test]
+    fn watch_json_lists_unreadable_files() {
+        let fs = FakeFiles::new(&[("a.crn", "let x = 1;\n")]);
+        let read = |p: &str| fs.read(p);
+        let o = CheckOptions {
+            json: true,
+            ..watching(&["a.crn", "missing.crn"])
+        };
+        let out = Watcher::default().round(&o, &read);
+        assert_eq!(out.stderr, "");
+        assert!(
+            out.stdout.contains(
+                "\"errors\":1,\"warnings\":0,\"diagnostics\":[],\"unreadable\":[{\"file\":\"missing.crn\",\"message\":\"can't read missing.crn: No such file\"}]"
+            ),
+            "{}",
+            out.stdout
+        );
+    }
+
+    #[test]
+    fn a_file_named_twice_is_checked_once() {
+        let out = check(&args(&["good.crn", "good.crn"]), &fake_fs);
+        assert!(out.stderr.contains("Checked 1 file"), "{}", out.stderr);
     }
 
     #[test]

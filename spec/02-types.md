@@ -35,6 +35,24 @@ Numbers never convert implicitly: `int` to `long` needs `long(x)`, `double` to `
 
 All three can implement interfaces and have methods. None can inherit from another.
 
+### Equality and printing
+
+`==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015).
+
+A value prints as the code that would make it, with field names. Strings inside are quoted; a string on its own isn't. A type can declare `public string ToString()` to choose its own text.
+
+```cairn
+record Point(int X, int Y);
+enum Shape { Circle(double R), Empty }
+
+Console.Print(Point(1, 2));                  // Point(X: 1, Y: 2)
+Console.Print(Shape.Circle(1.5));            // Circle(R: 1.5)
+Console.Print($"{Shape.Empty} {(1, "a")}");  // Empty (1, "a")
+Console.Print(Point(1, 2) == Point(1, 2));   // true
+```
+
+Interpolation, `ToString()` and `Console.Print` give the same text. A class prints as its type name unless it declares `ToString()`.
+
 ## No null: Option
 
 `Option<T>` is either `Some(value)` or `None`. `T?` is shorthand for `Option<T>`.

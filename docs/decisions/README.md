@@ -18,5 +18,6 @@ Each record states one design decision, the options that were considered and why
 | [0012](0012-editor-support.md) | Editor support through one language server and two grammars | Accepted |
 | [0013](0013-code-generation.md) | Code generation writes Wasm directly and checks it before writing a file | Accepted |
 | [0014](0014-query-database.md) | A small query database of our own, keyed by file content, and a test corpus beside it | Accepted |
+| [0015](0015-printing-and-equality.md) | Values print as the code that makes them, and data compares by value | Accepted |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

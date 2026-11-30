@@ -1,0 +1,6 @@
+error[C0213]: `Sign` returns `int`, but can reach its end without returning a value
+  --> errors/C0213-missing-return.crn:8:1
+   |
+ 8 | }
+   | ^ add a `return` before this
+

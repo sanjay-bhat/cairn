@@ -1,0 +1,3 @@
+// `Main` takes no parameters.
+void Main(int x) {
+}

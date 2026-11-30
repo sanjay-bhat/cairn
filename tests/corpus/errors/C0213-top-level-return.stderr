@@ -1,0 +1,7 @@
+error[C0213]: `return` can't carry a value here
+  --> errors/C0213-top-level-return.crn:3:8
+   |
+ 3 | return 1;
+   |        ^ nothing receives this
+   = note: top-level code, tests and initialisers return nothing; to set the exit code, return an `int` from `int Main()`
+

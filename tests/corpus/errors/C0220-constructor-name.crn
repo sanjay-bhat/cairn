@@ -1,0 +1,7 @@
+// A constructor must be named after its class; the fix renames it.
+class Counter {
+    int n = 0;
+    public Countr(int start) {
+        n = start;
+    }
+}

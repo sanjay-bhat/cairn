@@ -1093,3 +1093,65 @@ fn return_values_and_panic_messages() {
     assert_eq!(codes("test \"t\" {\n    return 1;\n}"), ["C0213"]);
     assert_eq!(codes("panic(message: \"a\");"), ["C0205"]);
 }
+
+// Found by the M4 corpus.
+
+#[test]
+fn a_lone_ampersand_or_bar_is_one_error() {
+    for src in [
+        "bool F(bool a, bool b) => a & b;",
+        "bool F(bool a, bool b) => a | b;",
+    ] {
+        let (file, parse) = parse_file(src);
+        assert_eq!(
+            parse.iter().map(|d| d.code).collect::<Vec<_>>(),
+            ["C0101"],
+            "{src}"
+        );
+        assert_eq!(check_file(&file, src), Vec::new(), "{src}");
+    }
+}
+
+#[test]
+fn a_malformed_number_is_only_a_syntax_error() {
+    for src in ["let n = 0x;", "let n = 0b;"] {
+        let (file, parse) = parse_file(src);
+        assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0103"]);
+        assert_eq!(check_file(&file, src), Vec::new(), "{src}");
+    }
+    assert_eq!(
+        codes("let big = 99999999999999999999999999999999999999999999;"),
+        ["C0227"]
+    );
+}
+
+#[test]
+fn a_misnamed_argument_says_which_is_missing() {
+    let ds = diags(
+        "int Area(int width, int height) => width * height;\nlet a = Area(width: 2, heigth: 3);",
+    );
+    assert_eq!(ds[0].code, "C0205");
+    assert_eq!(ds[0].message, "`Area` is missing the argument `height`");
+    // Too few arguments still counts them.
+    let ds = diags("int Add(int a, int b) => a + b;\nlet x = Add(1);");
+    assert_eq!(ds[0].message, "`Add` takes 2 arguments, found 1");
+}
+
+#[test]
+fn an_if_chain_without_else_is_a_missing_return() {
+    let src = "int Sign(int n) {\n    if (n > 0) {\n        return 1;\n    } else if (n < 0) {\n        return -1;\n    }\n}";
+    assert_eq!(codes(src), ["C0213"]);
+    assert_eq!(
+        codes("int A(int n) {\n    if (n > 0) { return 1; }\n}"),
+        ["C0213"]
+    );
+    // With a final `else` it's fine, and so is an `if` expression with both branches.
+    assert_eq!(
+        codes("int B(bool b) {\n    if (b) { return 1; } else { return 2; }\n}"),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        codes("int C(int n) {\n    if (n > 0) { 1 } else if (n < 0) { 2 } else { 3 }\n}"),
+        Vec::<&str>::new()
+    );
+}

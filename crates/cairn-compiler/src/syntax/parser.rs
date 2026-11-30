@@ -81,12 +81,11 @@ impl<'a> Parser<'a> {
             self.quiet = true;
             if first {
                 self.diags.push(
-                    Diagnostic::error(
-                        "C0116",
-                        format!("this is nested more than {MAX_NESTING} levels deep"),
-                        self.span(),
-                    )
-                    .with_label("split it into smaller pieces"),
+                    Diagnostic::error("C0116", "this is nested too deeply", self.span())
+                        .with_label("split it into smaller pieces")
+                        .with_note(format!(
+                            "the parser stops at {MAX_NESTING} levels, and a bracket or block can take more than one (about 500 brackets inside each other is the most)"
+                        )),
                 );
             }
             return Err(());

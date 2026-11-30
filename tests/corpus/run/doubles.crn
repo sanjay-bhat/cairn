@@ -1,0 +1,9 @@
+// Floating-point arithmetic, and how `double` and `float` print.
+let half = 1.0 / 2.0;
+let third = 1.0 / 3.0;
+Console.Print($"{half} {third}");
+Console.Print($"{0.1 + 0.2}");
+Console.Print($"{2.5 % 1.0} {-2.5 % 1.0}");
+let f: float = 1.0f / 3.0f;
+Console.Print($"{f}");
+Console.Print($"{1.0 / 0.0} {-1.0 / 0.0}");

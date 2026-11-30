@@ -1,0 +1,13 @@
+// Every compound assignment operator.
+var x = 100;
+x += 5;
+x -= 10;
+x *= 2;
+x /= 3;
+x %= 7;
+Console.Print($"{x}");
+var y = 1;
+y++;
+y++;
+y--;
+Console.Print($"{y}");

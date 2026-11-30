@@ -1,0 +1,7 @@
+error[C0114]: a `foreach` binding is always immutable, so it takes no `var` or `let`
+  --> errors/C0114-var-in-foreach.crn:2:10
+   |
+ 2 | foreach (var i in 0..3) {
+   |          ^^^ 
+help: remove it
+

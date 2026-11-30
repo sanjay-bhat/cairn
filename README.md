@@ -86,6 +86,8 @@ cairn check examples/08-ai-triage.crn
 cairn check --format json examples/*.crn
 ```
 
+`cairn check --watch` keeps checking: it reports again whenever a file changes, re-checking only what changed.
+
 `cairn build` compiles a program to WebAssembly plus a small JavaScript loader, and `cairn run` builds and runs it with Node.js 22 or later. In Phase 1 that covers numbers, functions and control flow, as in [examples/11-numbers.crn](examples/11-numbers.crn); code that needs a later phase gets an error that names it. If Binaryen's `wasm-opt` is installed, builds are optimised with it.
 
 ```bash

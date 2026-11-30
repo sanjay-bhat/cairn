@@ -1,0 +1,17 @@
+// Enums, interfaces and an exhaustive `match`: no errors, though Phase 1 can't compile
+// enums yet.
+enum Shape { Circle(double R), Rect(double W, double H), Empty }
+
+interface HasArea {
+    double Area();
+}
+
+extend Shape : HasArea {
+    public double Area() => match this {
+        Circle(r) => 3.14159 * r * r,
+        Rect(w, h) => w * h,
+        Empty => 0.0,
+    };
+}
+
+let total = Shape.Circle(1.0).Area() + Shape.Rect(2.0, 3.0).Area();

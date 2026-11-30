@@ -1,0 +1,6 @@
+error[C0214]: `?` on an Option needs the function to return an Option, but it returns `int`
+  --> errors/C0214-question-mark.crn:3:13
+   |
+ 3 |     let y = x?;
+   |             ^^ can't return early from here
+

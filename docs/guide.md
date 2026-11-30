@@ -432,7 +432,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 | M1 | **Syntax** | Lexer and parser for the whole grammar; error messages as text and JSON | All the examples parse, and a syntax error comes back as JSON with its location | ✅ |
 | M2 | **Checking** | Finds what each name refers to, checks every type, and checks that every `match` is exhaustive, with a fix that inserts the missing cases | A missing `match` case gives a JSON error with a fix a tool can apply | ✅ |
 | M3 | **Code generation** | Turns numbers, functions, variables and control flow into WebAssembly; `cairn build` and `cairn run`; `wasm-opt` when installed | FizzBuzz and Fibonacci compile and run | ✅ |
-| M4 | **Incremental** | Remembers each file's results, so re-checking an unchanged file is instant; a large collection of test programs | Re-checking an unchanged file reuses the saved result | Next |
+| M4 | **Incremental** | Remembers each file's results, so re-checking an unchanged file is instant; a large collection of test programs | Re-checking an unchanged file reuses the saved result | ✅ |
 
 **How each milestone was built.** It's worth seeing the pattern, because every milestone follows it:
 
@@ -690,7 +690,7 @@ A good first contribution is small and well tested. Here's the whole flow, using
    grep -rn "C0204" crates/
    ```
 
-4. **Write a test first** that shows the problem. Checker tests live in [`crates/cairn-compiler/tests/check_errors.rs`](../crates/cairn-compiler/tests/check_errors.rs); code generation tests in `tests/codegen.rs`. Run just your test:
+4. **Write a test first** that shows the problem. The easiest kind is a program in [`tests/corpus/`](../tests/corpus/README.md): save the smallest `.crn` file that shows the bug, then run `CAIRN_BLESS=1 cargo test --test corpus` to record what the compiler says now, fix the compiler, and run it again to see the recorded output change the way you expect. For checks the corpus can't express, checker tests live in [`crates/cairn-compiler/tests/check_errors.rs`](../crates/cairn-compiler/tests/check_errors.rs) and code generation tests in `tests/codegen.rs`. Run just your test:
 
    ```bash
    cargo test --test check_errors my_new_test

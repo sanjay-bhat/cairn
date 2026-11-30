@@ -1,0 +1,20 @@
+// Named and default arguments; named ones are evaluated in the order written.
+string Greet(string name, string greeting = "Hello", int times = 1) {
+    var out = "";
+    foreach (_ in 0..times) {
+        out += $"{greeting}, {name}! ";
+    }
+    return out;
+}
+
+int Trace(int x) {
+    Console.Print($"evaluating {x}");
+    return x;
+}
+
+int Sub(int a, int b) => a - b;
+
+Console.Print(Greet("Ada"));
+Console.Print(Greet("Grace", times: 2));
+Console.Print(Greet(greeting: "Hi", name: "Alan"));
+Console.Print($"{Sub(b: Trace(1), a: Trace(10))}");

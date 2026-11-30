@@ -1,0 +1,7 @@
+error[C0110]: expected `;`, found `let`
+  --> errors/C0110-missing-semicolon.crn:2:10
+   |
+ 2 | let x = 1
+   |          ^ expected `;`
+help: insert `;`
+

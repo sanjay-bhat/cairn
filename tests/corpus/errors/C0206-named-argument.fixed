@@ -1,0 +1,3 @@
+// A misspelt named argument; the fix offers the closest parameter.
+int Area(int width, int height) => width * height;
+let a = Area(width: 2, height: 3);

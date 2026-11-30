@@ -1,0 +1,8 @@
+//@ exit: 101
+//@ panic: integer overflow
+// Integer overflow stops the program instead of wrapping around.
+var x = 2_147_483_600;
+foreach (i in 0..100) {
+    Console.Print($"{x}");
+    x += 20;
+}

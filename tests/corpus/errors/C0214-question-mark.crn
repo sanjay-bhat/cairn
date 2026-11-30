@@ -1,0 +1,5 @@
+// `?` only works where the function itself returns an optional.
+int Get(int? x) {
+    let y = x?;
+    return y;
+}

@@ -1,0 +1,14 @@
+error[C0102]: this string is never closed
+  --> errors/C0102-unclosed-string.crn:2:16
+   |
+ 2 | let greeting = "Hello;
+   |                ^ 
+help: close the string at the end of the line
+
+error[C0110]: expected `;`, found `let`
+  --> errors/C0102-unclosed-string.crn:2:23
+   |
+ 2 | let greeting = "Hello;
+   |                       ^ expected `;`
+help: insert `;`
+

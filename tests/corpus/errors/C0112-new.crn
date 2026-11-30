@@ -1,0 +1,3 @@
+// Cairn has no `new`: call the type like a function. The fix removes it.
+record Point(int X, int Y);
+let p = new Point(1, 2);

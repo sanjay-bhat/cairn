@@ -1,0 +1,7 @@
+// A warning: the second `A` arm can never match.
+enum E { A, B }
+int F(E e) => match e {
+    A => 1,
+    B => 2,
+    A => 3,
+};

@@ -1,0 +1,6 @@
+// Record fields can't be assigned; make a new record with `with`.
+record Point(int X, int Y) {
+    public void Move() {
+        X = 2;
+    }
+}

@@ -1,0 +1,7 @@
+error[C0203]: `Point` has no member `Z`
+  --> errors/C0203-no-such-member.crn:3:11
+   |
+ 3 | let z = p.Z;
+   |           ^ not declared on this type
+help: change it to `X`
+

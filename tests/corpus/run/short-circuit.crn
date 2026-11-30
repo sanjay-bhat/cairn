@@ -1,0 +1,12 @@
+// `&&` and `||` evaluate their right side only when needed.
+bool Loud(string label, bool value) {
+    Console.Print(label);
+    return value;
+}
+
+if (Loud("a", false) && Loud("b", true)) {
+    Console.Print("unreachable");
+}
+if (Loud("c", true) || Loud("d", true)) {
+    Console.Print("done");
+}

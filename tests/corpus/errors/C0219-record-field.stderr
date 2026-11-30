@@ -1,0 +1,7 @@
+error[C0219]: can't assign to `X`: records are immutable
+  --> errors/C0219-record-field.crn:4:9
+   |
+ 4 |         X = 2;
+   |         ^ 
+   = note: make a changed copy with `with`, as in `x with { X = ... }`
+

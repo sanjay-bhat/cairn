@@ -1,0 +1,8 @@
+error[C0209]: `match` doesn't handle `_`
+  --> errors/C0209-missing-numbers.crn:2:23
+   |
+ 2 | string Name(int n) => match n {
+   |                       ^^^^^ missing cases
+   = note: add the missing cases, or `_ => ...` to handle everything else
+help: add the missing case
+

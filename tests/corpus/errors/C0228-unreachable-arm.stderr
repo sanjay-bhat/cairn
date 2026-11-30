@@ -1,0 +1,13 @@
+warning[C0228]: this arm can never match: earlier arms already handle these values
+  --> errors/C0228-unreachable-arm.crn:6:5
+   |
+ 6 |     A => 3,
+   |     ^ unreachable
+
+error[C0301]: parameters and results of type `E` can't be compiled to WebAssembly yet
+  --> errors/C0228-unreachable-arm.crn:3:7
+   |
+ 3 | int F(E e) => match e {
+   |       ^ not supported by `cairn build` yet
+   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+

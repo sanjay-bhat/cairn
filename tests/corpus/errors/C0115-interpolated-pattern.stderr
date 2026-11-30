@@ -1,0 +1,6 @@
+error[C0115]: a pattern can't be an interpolated string
+  --> errors/C0115-interpolated-pattern.crn:3:5
+   |
+ 3 |     $"{n}" => 1,
+   |     ^^^^^^ 
+

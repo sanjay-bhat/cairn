@@ -1,0 +1,6 @@
+// An async call used without `await`; the fix adds it.
+async int Load() => 1;
+async int Twice() {
+    let n: int = Load();
+    return n * 2;
+}

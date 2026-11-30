@@ -374,6 +374,12 @@ impl<'a> Lexer<'a> {
                     _ => d,
                 };
                 self.diags.push(d);
+                // Carry on as if the fix were applied, so one typo is one error.
+                match c {
+                    '&' => self.push(TokenKind::Punct(P::AndAnd), start),
+                    '|' => self.push(TokenKind::Punct(P::OrOr), start),
+                    _ => {}
+                }
             }
         }
     }

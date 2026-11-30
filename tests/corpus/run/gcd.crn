@@ -1,0 +1,16 @@
+// Euclid's algorithm on `int` and `long`.
+int Gcd(int a, int b) => if (b == 0) a else Gcd(b, a % b);
+
+long GcdLong(long a, long b) {
+    var (x, y) = (a, b);
+    while (y != 0L) {
+        (x, y) = (y, x % y);
+    }
+    return x;
+}
+
+long Lcm(long a, long b) => a / GcdLong(a, b) * b;
+
+Console.Print($"{Gcd(48, 18)}");
+Console.Print($"{GcdLong(1071L, 462L)}");
+Console.Print($"{Lcm(4_000_000_000L, 6_000_000_000L)}");

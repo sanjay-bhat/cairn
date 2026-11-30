@@ -1,0 +1,2 @@
+// A misspelt type; the fix offers the closest name.
+record Person(strng Name, int Age);

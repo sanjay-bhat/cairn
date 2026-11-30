@@ -1,0 +1,3 @@
+// A misspelt variable; the fix offers the closest name in scope.
+let total = 10;
+let doubled = totl * 2;

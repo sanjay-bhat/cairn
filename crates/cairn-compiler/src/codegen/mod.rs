@@ -16,6 +16,7 @@ use crate::check::ty::{Ty, PRIMITIVE_NAMES};
 use crate::check::{Analysis, Types};
 use crate::diag::{Diagnostic, Span};
 use crate::syntax::ast::*;
+use crate::syntax::outline::type_str;
 use runtime::{Helper, Import};
 use std::collections::HashMap;
 use wasm_encoder::{
@@ -318,6 +319,7 @@ impl<'a> Gen<'a> {
         });
     }
 
+    /// Makes the globals for a top-level `let`: one per name, as `global_count` says.
     fn declare_global(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) {
         match &pat.kind {
             PatternKind::Name(id) => {
@@ -363,6 +365,18 @@ impl<'a> Gen<'a> {
         let name = decl.name.name.clone();
         let mut g = FnGen::new(self, ret.clone(), false);
         let mut param_types = Vec::new();
+        // A parameter or result that isn't a scalar: say which type, not what it became.
+        let later = decl
+            .params
+            .iter()
+            .filter_map(|p| p.ty.as_ref())
+            .chain(std::iter::once(&decl.ret))
+            .find(|t| scalar_type(t).is_none());
+        if let Some(t) = later {
+            let what = format!("parameters and results of type `{}`", type_str(t));
+            g.m.unsupported(&what, 2, t.span);
+            return;
+        }
         for (p, t) in decl.params.iter().zip(&params) {
             match g.valtype(t, p.ty.as_ref().map_or(p.span, |t| t.span)) {
                 Ok(Some(vt)) => {
@@ -824,7 +838,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn let_stmt(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) -> R<bool> {
         let top = self.is_main && self.scopes.len() == 1 && self.labels.is_empty();
         let before = self.code.len();
+        let first_global = self.m.next_global;
         let r = self.let_inner(pat, ty, init, top);
+        if top {
+            // Top-level bindings take the globals `declare_global` made for them, in order,
+            // even when this one failed, so the ones after it get their own.
+            self.m.next_global = first_global + global_count(pat);
+        }
         if r.is_err() {
             // Later uses of these names would only repeat the error.
             self.code.truncate(before);
@@ -2110,6 +2130,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
 }
 
 /// The names a pattern binds.
+/// How many globals a top-level `let` with this pattern has: one for a name, and one for
+/// each name directly inside a tuple. It must agree with `Gen::declare_global`.
+fn global_count(p: &Pattern) -> usize {
+    match &p.kind {
+        PatternKind::Name(_) => 1,
+        PatternKind::Tuple(ps) => ps
+            .iter()
+            .filter(|p| matches!(p.kind, PatternKind::Name(_)))
+            .count(),
+        _ => 0,
+    }
+}
+
 fn pattern_names(p: &Pattern, out: &mut Vec<String>) {
     match &p.kind {
         PatternKind::Name(id) if !is_case_name(&id.name) => out.push(id.name.clone()),

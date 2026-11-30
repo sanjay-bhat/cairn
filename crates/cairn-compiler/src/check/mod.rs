@@ -694,7 +694,10 @@ impl Checker<'_> {
                 } else {
                     Some(&sig.ret)
                 };
-                let found = self.block(b, expected);
+                // An `if` chain with no final `else` at the end can fall through: that's a
+                // missing `return` (C0213), not an `if` of the wrong type (C0204).
+                let open_if = b.tail.as_deref().is_some_and(if_without_else);
+                let found = self.block(b, if open_if { None } else { expected });
                 match &b.tail {
                     Some(tail)
                         if returns_value && found == Ty::Void && tail.kind.is_block_like() =>
@@ -1466,13 +1469,19 @@ impl Checker<'_> {
     }
 
     fn check_int_range(&mut self, text: &str, ty: &Ty, span: Span, negated: bool) {
-        let value: Option<u128> = if let Some(hex) = text.strip_prefix("0x") {
-            u128::from_str_radix(hex, 16).ok()
+        let (digits, radix) = if let Some(hex) = text.strip_prefix("0x") {
+            (hex, 16)
         } else if let Some(bin) = text.strip_prefix("0b") {
-            u128::from_str_radix(bin, 2).ok()
+            (bin, 2)
         } else {
-            text.parse().ok()
+            (text, 10)
         };
+        // A malformed number already has a syntax error (C0103); don't add another.
+        if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+            return;
+        }
+        // `None` now only when it's too big even for a u128.
+        let value = u128::from_str_radix(digits, radix).ok();
         let max: u128 = match (ty, negated) {
             (Ty::Byte, false) => 255,
             (Ty::Byte, true) => 0,
@@ -2931,11 +2940,20 @@ impl Checker<'_> {
                 .map(|(_, p)| p.name.as_str())
                 .filter(|n| !n.starts_with('#'))
                 .collect();
-            let mut d = Diagnostic::error(
-                "C0205",
-                format!("`{label}` takes {expected} {word}, found {}", args.len()),
-                span,
-            );
+            // Enough arguments, but a named one went somewhere else: say what's missing
+            // rather than "takes 2, found 2".
+            let message = if !too_many && args.len() >= required && !missing.is_empty() {
+                let names: Vec<String> = missing.iter().map(|n| format!("`{n}`")).collect();
+                let what = if names.len() == 1 {
+                    "argument"
+                } else {
+                    "arguments"
+                };
+                format!("`{label}` is missing the {what} {}", names.join(", "))
+            } else {
+                format!("`{label}` takes {expected} {word}, found {}", args.len())
+            };
+            let mut d = Diagnostic::error("C0205", message, span);
             if !missing.is_empty() {
                 d = d.with_label(format!("missing {}", missing.join(", ")));
             }
@@ -3639,6 +3657,19 @@ fn strip_comments(s: &str) -> String {
 }
 
 /// Does this loop body contain a `break` for this loop (not for a nested loop or lambda)?
+/// An `if`, or an `else if` chain, with no final `else`.
+fn if_without_else(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::If {
+            otherwise: None, ..
+        } => true,
+        ExprKind::If {
+            otherwise: Some(o), ..
+        } => if_without_else(o),
+        _ => false,
+    }
+}
+
 fn breaks_out(e: &Expr) -> bool {
     fn stmt(s: &Stmt) -> bool {
         match &s.kind {

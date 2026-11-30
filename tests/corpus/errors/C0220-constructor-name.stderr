@@ -1,0 +1,7 @@
+error[C0220]: a constructor must be named after its type, `Counter`
+  --> errors/C0220-constructor-name.crn:4:12
+   |
+ 4 |     public Countr(int start) {
+   |            ^^^^^^ 
+help: rename it to `Counter`
+

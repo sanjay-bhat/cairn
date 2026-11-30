@@ -1,0 +1,7 @@
+error[C0207]: `Light.Red` has no data, so it can't be called
+  --> errors/C0207-not-callable.crn:3:9
+   |
+ 3 | let l = Light.Red();
+   |         ^^^^^^^^^^^ 
+help: remove the parentheses
+

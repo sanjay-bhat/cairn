@@ -1,0 +1,14 @@
+// Recursive and iterative Fibonacci; `long` reaches Fib(91) without overflowing.
+int Fib(int n) => if (n < 2) n else Fib(n - 1) + Fib(n - 2);
+
+long FibLong(int n) {
+    var (a, b) = (0L, 1L);
+    foreach (_ in 0..n) {
+        (a, b) = (b, a + b);
+    }
+    return a;
+}
+
+Console.Print($"{Fib(0)} {Fib(1)} {Fib(10)} {Fib(20)}");
+Console.Print($"{FibLong(50)}");
+Console.Print($"{FibLong(91)}");

@@ -1,0 +1,2 @@
+// An optional is expected; the fix wraps the value in `Some(...)`.
+int? Find(int x) => x;

@@ -1,0 +1,4 @@
+// `?.` on a value that's never `None`; the fix uses `.`.
+record Point(int X);
+let p = Point(1);
+let x = p?.X;

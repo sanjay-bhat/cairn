@@ -1,0 +1,6 @@
+error[C0211]: `F` is declared twice
+  --> errors/C0211-declared-twice.crn:2:5
+   |
+ 2 | int F() => 2;
+   |     ^ second declaration
+

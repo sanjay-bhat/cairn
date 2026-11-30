@@ -1,0 +1,13 @@
+// Strings: interpolation, `+`, comparison, `Length` and `ToString()`.
+let name = "Cairn";
+let greeting = "Hello, " + name + "!";
+Console.Print(greeting);
+Console.Print($"{name.Length} {greeting.Length}");
+Console.Print($"{name == "Cairn"} {name != "cairn"} {"apple" < "banana"}");
+Console.Print(42.ToString() + " " + (2.5).ToString() + " " + true.ToString());
+var s = "";
+foreach (i in 0..5) {
+    s += $"{i}";
+}
+Console.Print(s);
+Console.Print($"braces: {{ and }}");

@@ -170,6 +170,9 @@ let greeting = $"Hello {user.Name}, you have {count} messages";
 let first = items.First() ?? fallback;     // default when None
 let city = user?.Address?.City;            // None if any step is None
 let value = Parse(text)?;                  // return early on Err or None
+
+// Unfinished code: fits anywhere; `cairn check` warns with the type it needs (chapter 5)
+let path = todo("find the shortest path");
 ```
 
 ### Operators, highest precedence first

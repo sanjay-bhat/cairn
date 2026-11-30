@@ -490,8 +490,10 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 | 3.6 | The compiler compiled to Wasm, and a playground page | Try Cairn in a browser with nothing installed |
 | 3.7 | Size budget checked in CI | The build fails if hello world grows past 20 KB compressed |
 | 3.8 | Benchmarks in CI | Speed compared with TypeScript, Kotlin/Wasm and Rust; a 10% slowdown fails the build |
+| 3.9 | Typed holes: `todo()` | Write `todo()` where code isn't written yet; `cairn check` tells you (or an AI agent) the type it needs and which variables have it ([decision 0016](decisions/0016-ai-first-tooling.md)) |
+| 3.10 | `cairn mcp` | A server AI coding agents connect to, to ask the compiler for errors, types, definitions and test results instead of guessing |
 
-**Done when:** all nine editors show highlighting, errors with fixes, and hover types; the playground is live; benchmarks run in CI.
+**Done when:** all nine editors show highlighting, errors with fixes, and hover types; the playground is live; benchmarks run in CI; an agent fills in a `todo()` using `cairn mcp`.
 
 **You'll learn:** how editors talk to language tools (the Language Server Protocol), how formatters work, and how to measure performance fairly.
 
@@ -532,8 +534,10 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 | 5.1 | `uses Net`, `uses Llm`, `uses Fs` checked by the compiler | A function that fetches must say `uses Net`, and so must everything that calls it |
 | 5.2 | Hosts grant capabilities at load time | If the host didn't grant `Net`, a network call is refused while running, even if the compiler was bypassed |
 | 5.3 | Workers as actors, with a `Transferable` marker | Run work on other threads safely, passing only data that's safe to pass |
+| 5.4 | Budgets on capabilities | Whoever grants a capability can cap the calls and time it gets; going over returns an error instead of running on ([decision 0016](decisions/0016-ai-first-tooling.md)) |
+| 5.5 | Record and replay | Save everything a run read from the outside world, then rerun it exactly, as often as you like, without calling the network or a model again |
 
-**Done when:** code without `uses Net` can't fetch: it's a compile error, and a refusal if it's loaded anyway.
+**Done when:** code without `uses Net` can't fetch: it's a compile error, and a refusal if it's loaded anyway. A recorded run replays identically.
 
 **You'll learn:** capability-based security, and how to design a check that can't be skipped.
 
@@ -555,6 +559,7 @@ Status as of the end of November 2026: Phase 0 is done; Phase 1 is in progress.
 | 6.4 | Streaming as async streams | Show an answer as it arrives |
 | 6.5 | An agent-loop helper | The common "model calls tools until it's done" pattern, ready-made |
 | 6.6 | Adapters for several model providers | Switch providers without changing your code |
+| 6.7 | Token and money budgets for `Llm` | Cap what a program may spend on model calls, so a runaway agent stops |
 
 **Done when:** a tool-using agent with typed output fits in 50 lines.
 

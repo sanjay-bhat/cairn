@@ -72,6 +72,25 @@ The same error is available as JSON for tools and coding agents (`cairn check --
 - **The host grants capabilities at load time.** If it grants fewer than the program declares, loading fails with an error that names the missing ones. Nothing fails halfway through a run.
 - Hosts configure what a capability reaches: which model providers `Llm` routes to, which directory `Fs` sees, and in a later version which hosts `Net` may contact.
 
+## Budgets
+
+Whoever grants a capability can limit it: the host when it loads a program, or code that hands a narrower grant to code it calls, such as an agent loop. A limit can cap the number of calls, the total time, and for `Llm` the tokens and money spent (decision 0016).
+
+- A function declares only what it uses (`uses Llm`), never how much. The limit belongs to the grant.
+- A call past its budget returns a typed `BudgetExceeded` error, like a network failure, so the program can handle it.
+- The syntax is designed in Phase 5, together with scoped capabilities (below), which narrow a grant the same way.
+
+## Record and replay
+
+Every source of difference between two runs goes through a capability, so a host can record what each capability call returned and play it back:
+
+```text
+cairn run --record run.trace app.crn
+cairn replay run.trace
+```
+
+A replayed run makes no model calls or network requests and behaves exactly as the recorded one did, so a failure seen once can be reproduced as often as needed. `Ffi` results are recorded when they're plain data; a program that passes functions or live objects through `Ffi` can't be replayed exactly, and `cairn replay` says so. Traces hold whatever the program read, including secrets, so recording is off unless asked for (decision 0016).
+
 ## Tools and agents
 
 A function marked `[Tool]` exposes its capabilities to the agent loop (chapter 5). A host can require human approval before a model triggers any tool that uses `Net`, `Fs` or `Ffi`.
@@ -82,6 +101,6 @@ A package's manifest lists the capabilities its public API uses. The lockfile re
 
 ## Not in v0
 
-- Scoped capabilities: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved.
+- Scoped capabilities: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved, and is designed with budgets in Phase 5.
 - Capability polymorphism: a higher-order function that uses "whatever its argument uses".
 - User-defined capabilities.

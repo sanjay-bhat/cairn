@@ -204,7 +204,7 @@ svg .ttl-sm { font-size: 12px; }
       </g>
     </svg>
     <div>
-      <p class="eyebrow">Spec and roadmap · draft 3 · 28 Nov 2026</p>
+      <p class="eyebrow">Spec and roadmap · draft 4 · 30 Nov 2026</p>
       <h1>Cairn language specifications</h1>
     </div>
   </div>
@@ -212,7 +212,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>Phase 0 · spec v0 drafted</b></span>
+    <span class="chip"><span class="k">Now</span><b>Phase 2 · Phase 1 released as v0.0.7</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -221,8 +221,9 @@ svg .ttl-sm { font-size: 12px; }
     <span class="chip"><span class="k">Focus</span><b>AI apps, code AI can write safely</b></span>
   </div>
   <div class="changed">
-    <p class="eyebrow">What changed since draft 1</p>
+    <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 4: Phase 1 is done and released. New AI-first features from decision 0016: typed holes and an MCP server for coding agents (Phase 3), and budgets and record-and-replay on capabilities (Phases 5 and 6).</li>
       <li>The focus moved from a browser notebook to a general language for AI development. The notebook is now Phase 9, after the v0.1 release, and the C# and Python kernels are dropped.</li>
       <li>Fourteen phases: 0–8 lead to v0.1, and 9–13 (notebook, UI, WebGPU and Rust interop, data tables, native mobile apps) follow it.</li>
       <li>New phases for running on servers and edge platforms, declared permissions, an AI standard library, and evals.</li>
@@ -475,7 +476,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> String representation: JS String Builtins where supported, with a fallback</li>
         <li><span class="new">NEW</span> Size budget: 20 KB compressed for hello world, 3 MB for the compiler (decision 0007)</li>
         <li>Syntax, types and memory model as decided; <code>.crn</code> files</li>
-        <li><b>Status:</b> spec v0 drafted in <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">spec/</a>, with 9 decision records and 10 sample programs. In review.</li>
+        <li><b>Status:</b> done. The spec is in <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">spec/</a>, with its decision records and sample programs.</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Nothing</dd></div>
@@ -527,10 +528,12 @@ svg .ttl-sm { font-size: 12px; }
         <li>Compiler compiled to Wasm; a playground page</li>
         <li><span class="new">NEW</span> Size budget checked in CI</li>
         <li><span class="new">NEW</span> Benchmarks in CI against TypeScript, Kotlin/Wasm and Rust: BFS, JSON parsing, string-heavy AI work, start-up. A 10% slowdown fails CI (decision 0011)</li>
+        <li><span class="new">NEW</span> Typed holes: <code>todo()</code> fits anywhere, and <code>cairn check</code> says the type it needs and which names in scope have it, so an agent can outline first and fill in after (decision 0016)</li>
+        <li><span class="new">NEW</span> <code>cairn mcp</code>: an MCP server that lets coding agents ask the compiler for errors, types, definitions, references, docs and test results (decision 0016)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 2</dd></div>
-        <div><dt>Done when</dt><dd>All nine editors show highlighting, errors with fixes and hover types; the playground is live; benchmarks run in CI</dd></div>
+        <div><dt>Done when</dt><dd>All nine editors show highlighting, errors with fixes and hover types; the playground is live; benchmarks run in CI; an agent fills a <code>todo()</code> using <code>cairn mcp</code></dd></div>
       </dl>
     </article>
 
@@ -556,10 +559,12 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> <code>uses Net</code>, <code>uses Llm</code>, <code>uses Fs</code> on functions, checked by the compiler</li>
         <li><span class="new">NEW</span> The host grants capabilities when it loads a module; anything not granted is refused at run time</li>
         <li><span class="new">NEW</span> Workers as actors, with a <code>Transferable</code> marker for data that can cross threads</li>
+        <li><span class="new">NEW</span> Budgets on capability grants: number of calls and total time; going over returns a typed <code>BudgetExceeded</code> error (decision 0016)</li>
+        <li><span class="new">NEW</span> Record and replay: <code>cairn run --record</code> saves every capability call's result, and <code>cairn replay</code> reruns the program exactly, with no network or model calls (decision 0016)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 4</dd></div>
-        <div><dt>Done when</dt><dd>Code without <code>uses Net</code> can't fetch: a compile error, and a refusal if it's loaded anyway</dd></div>
+        <div><dt>Done when</dt><dd>Code without <code>uses Net</code> can't fetch: a compile error, and a refusal if it's loaded anyway. A recorded run replays identically</dd></div>
       </dl>
     </article>
 
@@ -571,6 +576,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> <code>Llm.Ask&lt;T&gt;</code>: typed structured output, or a typed <code>ModelError</code></li>
         <li><span class="new">NEW</span> <code>[Tool]</code> turns a function into a tool definition; tool calls run under the function's permissions</li>
         <li><span class="new">NEW</span> Streaming as async streams; an agent-loop helper; adapters for several model providers</li>
+        <li><span class="new">NEW</span> Token and money budgets on <code>Llm</code> grants, so a runaway agent loop stops (decision 0016)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 5</dd></div>

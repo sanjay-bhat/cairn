@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cairn: a language for building AI software</title>
+<meta name="description" content="C#-style syntax, Rust-style types, permissions on every function, compiled to WebAssembly. Built in the open.">
+<link rel="icon" href="brand/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<!--
+  The home page. Its data (demo programs, their compiled .wasm, real compiler errors and
+  fixes, milestone status) comes from data.json, which scripts/build-site.py makes by running
+  the compiler. Nothing about what Cairn does is typed into this file by hand.
+-->
+<style>
+:root {
+  --bg: #0d0f13; --bg-2: #11141a; --surface: #161a22; --surface-2: #1c212b; --line: #272d39; --line-2: #343b49;
+  --fg: #ece9e3; --muted: #9aa2b1; --faint: #6d7586;
+  --sand: #d8b46a; --sand-ink: #e3c27c; --quartz: #f3e2b8; --sand-tint: rgba(216, 180, 106, 0.12);
+  --ok: #5cc8a6; --ok-tint: rgba(92, 200, 166, 0.12); --bad: #f07a6b; --bad-tint: rgba(240, 122, 107, 0.13);
+  --cs: #b48cf2; --rs: #f0995a; --crn: var(--sand);
+  --tok-kw: #c49af7; --tok-ty: #7fc4e8; --tok-str: #a5d98a; --tok-num: #f2b77a; --tok-com: #6d7586; --tok-attr: #e48fb8;
+  --stone-1: #8794a6; --stone-2: #9aa6b6; --stone-3: #adb7c5; --stone-4: #bfc8d3; --stone-5: #d0d7e0;
+  --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 20px 50px -30px rgba(0,0,0,0.7);
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f6f4ef; --bg-2: #efece5; --surface: #ffffff; --surface-2: #f8f6f1; --line: #e1ddd3; --line-2: #cfc9bc;
+  --fg: #232a35; --muted: #5d6573; --faint: #8b92a0;
+  --sand: #b3862b; --sand-ink: #8f6716; --quartz: #f3e2b8; --sand-tint: rgba(179, 134, 43, 0.12);
+  --ok: #157a5c; --ok-tint: rgba(21, 122, 92, 0.1); --bad: #c0392b; --bad-tint: rgba(192, 57, 43, 0.1);
+  --cs: #7b4fc9; --rs: #c4581b;
+  --tok-kw: #7b3fc4; --tok-ty: #1f6f9e; --tok-str: #3f7d20; --tok-num: #b35c00; --tok-com: #8b92a0; --tok-attr: #b0306d;
+  --stone-1: #2f3946; --stone-2: #3b4656; --stone-3: #465263; --stone-4: #525f71; --stone-5: #5d6b7e;
+  --shadow: 0 1px 2px rgba(0,0,0,0.04), 0 18px 40px -28px rgba(40,30,10,0.35);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+code, kbd { font-family: var(--mono); font-size: 0.88em; }
+:not(pre) > code { background: var(--surface-2); border: 1px solid var(--line); padding: 0.05em 0.35em; border-radius: 5px; }
+h1, h2, h3 { font-family: var(--display); margin: 0; line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; }
+p { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.wrap { max-width: 1200px; margin: 0 auto; padding-inline: max(20px, env(safe-area-inset-left)); }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sand-ink); }
+.muted { color: var(--muted); }
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; border-radius: 6px; }
+
+/* ---------------------------------------------------------------- nav */
+nav.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.brand svg { width: 30px; height: auto; }
+.wordmark { font-family: var(--display); font-weight: 800; font-size: 24px; letter-spacing: -0.035em; }
+.navlinks { display: flex; gap: 20px; margin-left: 12px; font-size: 14.5px; }
+.navlinks a { text-decoration: none; color: var(--muted); }
+.navlinks a:hover { color: var(--fg); }
+.navright { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.iconbtn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); }
+.iconbtn svg { width: 17px; height: 17px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 600; font-size: 14.5px; text-decoration: none; border: 1px solid var(--line-2); background: var(--surface); white-space: nowrap; }
+.btn.primary { background: var(--sand); border-color: var(--sand); color: #1a1408; }
+:root[data-theme="light"] .btn.primary { color: #fff; }
+.btn:hover { filter: brightness(1.08); }
+@media (max-width: 820px) { .navlinks { display: none; } }
+
+/* ---------------------------------------------------------------- hero */
+.hero { padding: 64px 0 40px; position: relative; overflow: hidden; }
+.hero::before { content: ""; position: absolute; inset: -30% -10% auto 40%; height: 620px; background: radial-gradient(closest-side, var(--sand-tint), transparent); pointer-events: none; }
+.hero .wrap { display: grid; gap: 48px; grid-template-columns: minmax(0, 1fr); position: relative; }
+@media (min-width: 1000px) { .hero .wrap { grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr); align-items: start; } }
+.pill { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; padding: 5px 12px 5px 6px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); text-decoration: none; }
+.pill b { white-space: nowrap; background: var(--sand-tint); color: var(--sand-ink); padding: 1px 8px; border-radius: 999px; font-weight: 600; font-size: 12.5px; }
+.hero h1 { font-size: clamp(44px, 6.4vw, 78px); font-weight: 800; margin: 22px 0 18px; }
+.hero h1 em { font-style: italic; color: var(--sand); }
+.hero .lede { font-size: 18.5px; color: var(--muted); max-width: 34em; }
+.hero .lede b { color: var(--fg); font-weight: 600; }
+.install { margin-top: 28px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); max-width: 560px; overflow: hidden; }
+.install .tabs { display: flex; border-bottom: 1px solid var(--line); }
+.install .tabs button { background: none; border: 0; padding: 8px 14px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
+.install .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--sand); }
+.install .cmd { display: flex; align-items: center; gap: 12px; padding: 14px 16px; font-family: var(--mono); font-size: 14px; }
+.install .cmd .prompt { color: var(--sand); }
+.install .cmd code { flex: 1; overflow-x: auto; white-space: nowrap; background: none; border: 0; padding: 0; font-size: 14px; }
+.install .cmd a { color: var(--sand-ink); }
+.copy { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; color: var(--muted); }
+.copy.done { color: var(--ok); border-color: var(--ok); }
+.cta { display: flex; gap: 12px; margin-top: 22px; flex-wrap: wrap; }
+
+/* ---------------------------------------------------------------- shared code panes */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); min-width: 0; }
+.panehead { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; min-height: 44px; }
+.panehead .file { font-family: var(--mono); color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+pre.code { margin: 0; font: 13.2px/1.62 var(--mono); overflow: auto; padding: 10px 0; tab-size: 4; }
+pre.code .ln { display: flex; padding-right: 16px; min-width: max-content; border-left: 3px solid transparent; transition: background 0.15s, opacity 0.2s; }
+pre.code .no { width: 3.2em; flex: none; text-align: right; padding-right: 14px; color: var(--faint); user-select: none; }
+pre.code .ln.hl { background: var(--sand-tint); border-left-color: var(--sand); }
+pre.code .ln.soft { background: color-mix(in srgb, var(--sand-tint) 60%, transparent); }
+pre.code.focus .ln:not(.hl) { opacity: 0.42; }
+pre.code .ln.bad { background: var(--bad-tint); border-left-color: var(--bad); }
+pre.code .ln.good { background: var(--ok-tint); border-left-color: var(--ok); }
+.t-kw { color: var(--tok-kw); } .t-ty { color: var(--tok-ty); } .t-str { color: var(--tok-str); }
+.t-num { color: var(--tok-num); } .t-com { color: var(--tok-com); font-style: italic; } .t-attr { color: var(--tok-attr); }
+
+/* ---------------------------------------------------------------- hero runner */
+.runner { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: hidden; }
+.runner .demotabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.seg button, .runner .demotabs button { background: none; border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+.seg button[aria-selected="true"], .runner .demotabs button[aria-selected="true"] { background: var(--surface-2); border-color: var(--line-2); color: var(--fg); }
+.runner pre.code { height: 300px; }
+.runbar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.run { display: inline-flex; align-items: center; gap: 7px; background: var(--sand); color: #1a1408; border: 0; border-radius: 9px; padding: 7px 14px; font-weight: 600; font-size: 14px; }
+:root[data-theme="light"] .run { color: #fff; }
+.run svg { width: 12px; height: 12px; }
+.run[disabled] { opacity: 0.6; cursor: progress; }
+.stat { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.stat b { color: var(--fg); font-weight: 500; }
+.output { border-top: 1px solid var(--line); background: var(--bg-2); font: 13px/1.6 var(--mono); padding: 12px 16px; min-height: 110px; max-height: 220px; overflow: auto; white-space: pre-wrap; border-radius: 0 0 16px 16px; }
+.output .sys { color: var(--faint); }
+.output .err { color: var(--bad); }
+.blurb { padding: 10px 14px 0; font-size: 14px; color: var(--muted); }
+
+/* ---------------------------------------------------------------- sections */
+section.block { padding: 88px 0 24px; }
+.head { display: grid; gap: 12px; max-width: 760px; margin-bottom: 30px; }
+.head h2 { font-size: clamp(32px, 4.2vw, 50px); font-weight: 800; }
+.head p { color: var(--muted); font-size: 17.5px; }
+
+/* Two Sum, three ways */
+.controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin-bottom: 16px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line-2); background: var(--surface); border-radius: 999px; padding: 6px 13px; font-size: 13.5px; color: var(--muted); }
+.chip:hover { color: var(--fg); }
+.chip[aria-pressed="true"] { background: var(--sand-tint); border-color: var(--sand); color: var(--fg); }
+.panes { display: grid; gap: 14px; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); }
+.panes .card pre.code { height: 560px; }
+.panes[data-view="all"] pre.code { font-size: 12.2px; }
+.panes[data-view="all"] pre.code .no { width: 2.6em; padding-right: 10px; }
+.panes[data-view]:not([data-view="all"]) .card { display: none; }
+.panes[data-view="cs"] .card[data-lang="cs"], .panes[data-view="rs"] .card[data-lang="rs"], .panes[data-view="crn"] .card[data-lang="crn"] { display: block; }
+.panes[data-view]:not([data-view="all"]) { --cols: 1; }
+@media (max-width: 1000px) { .panes[data-view="all"] { --cols: 1; } .panes .card pre.code { height: auto; max-height: 520px; } }
+.lines { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.explain { margin-top: 16px; display: none; }
+.explain.on { display: block; }
+.explain .card { padding: 20px 22px; display: grid; gap: 16px; }
+.explain h3 { font-size: 24px; }
+.explain .cols { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 800px) { .explain .cols { grid-template-columns: 1fr; } }
+.explain .cols div { border-top: 2px solid var(--c); padding-top: 10px; font-size: 14.5px; }
+.explain .cols b { display: block; font-size: 12px; font-family: var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--c); margin-bottom: 4px; }
+.explain .take { color: var(--muted); }
+.glance { margin-top: 16px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14.5px; }
+th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { color: var(--muted); }
+td.crn { color: var(--fg); background: var(--sand-tint); }
+
+/* Break it */
+.breakit { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1000px) { .breakit { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+.mistakes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.mistake { text-align: left; border: 1px solid var(--line-2); background: var(--surface); border-radius: 12px; padding: 10px 14px; display: grid; gap: 2px; min-width: 170px; }
+.mistake b { font-size: 14.5px; }
+.mistake span { font-size: 12.5px; color: var(--muted); }
+.mistake[aria-pressed="true"] { border-color: var(--bad); background: var(--bad-tint); }
+.mistake.reset[aria-pressed="true"] { border-color: var(--ok); background: var(--ok-tint); }
+.breakit pre.code { height: 470px; }
+.diag { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.diag pre.out { margin: 0; padding: 14px 16px; font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow: auto; height: 400px; background: var(--bg-2); }
+.diag pre.out .e { color: var(--bad); font-weight: 500; }
+.diag pre.out .ok { color: var(--ok); }
+.diag pre.out .k { color: var(--tok-ty); }
+.diag pre.out .s { color: var(--tok-str); }
+.diag .foot { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.fix { background: var(--ok); color: #06231a; border: 0; border-radius: 9px; padding: 7px 14px; font-weight: 600; font-size: 14px; }
+.fix[disabled] { opacity: 0.35; cursor: default; }
+
+/* Why Cairn */
+.why { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1000px) { .why { grid-template-columns: 300px minmax(0, 1fr); } }
+.whytabs { display: grid; gap: 8px; align-content: start; }
+.whytab { text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 14px 16px; display: grid; gap: 4px; }
+.whytab b { font-family: var(--display); font-size: 19px; letter-spacing: -0.01em; }
+.whytab span { font-size: 13.5px; color: var(--muted); }
+.whytab[aria-selected="true"] { border-color: var(--sand); background: var(--sand-tint); }
+.whybody { display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
+.whybody .say { padding: 16px 18px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
+.whybody .say p { font-size: 15.5px; }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge { font: 500 12px var(--mono); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); }
+.badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); background: var(--ok-tint); }
+.badge.soon { color: var(--sand-ink); border-color: color-mix(in srgb, var(--sand) 50%, transparent); background: var(--sand-tint); }
+.whybody pre.code { height: 460px; }
+
+/* Progress */
+.track { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+.phase { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface); display: grid; gap: 6px; align-content: start; min-height: 112px; }
+.phase .n { font: 500 11.5px var(--mono); letter-spacing: 0.08em; color: var(--faint); }
+.phase b { font-size: 14.5px; line-height: 1.3; }
+.phase .st { font: 500 11.5px var(--mono); margin-top: auto; }
+.phase.done .st { color: var(--ok); }
+.phase.now { border-color: var(--sand); background: var(--sand-tint); }
+.phase.now .st { color: var(--sand-ink); }
+.phase.later .st { color: var(--faint); }
+.ms { margin-top: 14px; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.ms div { border: 1px dashed var(--line-2); border-radius: 10px; padding: 10px 12px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.ms div.done { border-style: solid; border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.ms i { font-style: normal; font-family: var(--mono); font-size: 12px; color: var(--faint); margin-left: auto; }
+.ms div.done i { color: var(--ok); }
+
+/* Compare + footer */
+.compare td:first-child { color: var(--fg); font-weight: 600; width: 18%; }
+footer { margin-top: 96px; border-top: 1px solid var(--line); padding: 36px 0 56px; color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; }
+footer nav { display: flex; gap: 18px; flex-wrap: wrap; margin-left: auto; }
+footer a { color: var(--muted); }
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s ease; }
+.reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .reveal { opacity: 1; transform: none; transition: none; } }
+.noscript { padding: 20px; border: 1px solid var(--line); border-radius: 12px; margin-top: 20px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="10 26 180 210">
+    <path fill="var(--stone-1)" d="M30,206 C40,198 80,195 112,196 C140,197 166,199 174,207 C178,215 172,224 150,227 C118,230 70,230 44,227 C30,224 25,214 30,206 Z"/>
+    <path fill="var(--stone-2)" d="M46,176 C56,168 86,166 108,167 C132,168 152,170 158,178 C161,186 150,192 124,193 C96,194 66,193 52,190 C42,187 40,181 46,176 Z"/>
+    <path fill="var(--stone-3)" d="M60,150 C68,142 90,140 110,141 C128,142 142,144 146,151 C148,158 136,162 114,163 C90,164 70,162 62,159 C56,156 56,153 60,150 Z"/>
+    <path fill="var(--stone-4)" d="M74,126 C80,120 94,118 106,118 C120,118 132,121 135,127 C137,133 126,137 108,137 C92,137 78,136 73,132 C70,130 71,128 74,126 Z"/>
+    <path fill="var(--stone-5)" d="M80,92 C78,74 90,62 105,62 C121,62 131,74 131,90 C131,106 119,115 105,115 C91,115 81,106 80,92 Z"/>
+    <path fill="#d8b46a" d="M83,112 C73,100 72,84 79,72 C85,62 95,56 104,55 C106,46 112,40 120,36 C117,44 116,50 117,54 C122,46 130,42 140,41 C134,46 130,52 128,57 C135,54 143,54 150,57 C143,60 138,64 135,67 C140,68 145,71 148,76 C141,76 136,77 132,78 C132,82 131,86 130,88 C121,80 107,78 97,82 C89,87 85,98 83,112 Z"/>
+    <g fill="none" stroke="#f3e2b8" stroke-linecap="round">
+      <path stroke-width="2.6" d="M93,63 C84,72 80,86 83,102"/>
+      <path stroke-width="2.2" d="M104,60 C97,66 93,72 92,80"/>
+      <path stroke-width="2" d="M113,52 C116,46 119,42 122,40"/>
+      <path stroke-width="2" d="M124,58 C130,54 136,51 141,49"/>
+    </g>
+  </symbol>
+</svg>
+
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="./"><svg role="img" aria-label="Cairn logo"><use href="#mark"/></svg><span class="wordmark">cairn</span></a>
+    <div class="navlinks">
+      <a href="#try">Try it</a>
+      <a href="#two-sum">Two Sum</a>
+      <a href="#break-it">Errors</a>
+      <a href="#why">Why Cairn</a>
+      <a href="roadmap/">Roadmap</a>
+      <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">Spec</a>
+    </div>
+    <div class="navright">
+      <button class="iconbtn" id="theme" aria-label="Switch between light and dark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <a class="btn" href="https://github.com/sanjay-bhat/cairn">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" id="try">
+  <div class="wrap">
+    <div>
+      <a class="pill" href="roadmap/"><b id="phase-pill">Phase 2</b><span>Being built in the open: see the roadmap →</span></a>
+      <h1>A language for building <em>AI software.</em></h1>
+      <p class="lede"><b>C#-style syntax. Rust-style types. Permissions on every function.</b> Compiled to WebAssembly, so the same code runs in the browser, on servers and at the edge. Easy for people to read, and for coding agents to write.</p>
+      <div class="install" role="group" aria-label="Install">
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected="true" data-i="0">From source</button>
+          <button role="tab" aria-selected="false" data-i="1">Prebuilt</button>
+          <button role="tab" aria-selected="false" data-i="2">Then</button>
+        </div>
+        <div class="cmd"><span class="prompt">$</span><code id="cmd"></code><button class="copy" id="copy">Copy</button></div>
+      </div>
+      <div class="cta">
+        <a class="btn primary" href="#two-sum">See Two Sum in three languages</a>
+        <a class="btn" href="https://github.com/sanjay-bhat/cairn/blob/main/docs/guide.md">Read the guide</a>
+      </div>
+    </div>
+
+    <div class="card runner" aria-label="Run Cairn programs in your browser">
+      <div class="demotabs" role="tablist" id="demotabs"></div>
+      <p class="blurb" id="demoblurb"></p>
+      <pre class="code" id="democode" tabindex="0"></pre>
+      <div>
+        <div class="runbar">
+          <button class="run" id="run"><svg viewBox="0 0 12 12"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>Run in your browser</button>
+          <span class="stat" id="demostat"></span>
+        </div>
+        <div class="output" id="demoout" aria-live="polite"><span class="sys">These programs were compiled to WebAssembly by today's Cairn compiler when this page was built. Press Run to execute one here, with Wasm GC.</span></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="block" id="two-sum">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">LeetCode #1, three ways</p>
+      <h2>Two Sum in C#, Rust and Cairn</h2>
+      <p>Find two numbers in a list that add up to a target, and return their positions. Pick an idea below to see how each language says it, or point at any line to find its match in the others.</p>
+    </div>
+    <div class="controls reveal">
+      <div class="seg" role="tablist" aria-label="Which languages" id="views">
+        <button role="tab" aria-selected="true" data-view="all">Side by side</button>
+        <button role="tab" aria-selected="false" data-view="cs">C#</button>
+        <button role="tab" aria-selected="false" data-view="rs">Rust</button>
+        <button role="tab" aria-selected="false" data-view="crn">Cairn</button>
+      </div>
+      <div class="chips" id="chips" aria-label="Ideas to compare"></div>
+    </div>
+    <div class="panes reveal" id="panes" data-view="all"></div>
+    <div class="explain" id="explain" aria-live="polite"><div class="card"></div></div>
+    <div class="card glance reveal">
+      <table>
+        <thead><tr><th>At a glance</th><th>C#</th><th>Rust</th><th>Cairn</th></tr></thead>
+        <tbody>
+          <tr><td>"No answer" is</td><td><code>null</code></td><td><code>None</code>, and the compiler makes you handle it</td><td class="crn"><code>None</code>, and the compiler makes you handle it. There is no <code>null</code></td></tr>
+          <tr><td>Memory</td><td>Garbage collected (.NET runtime)</td><td>Ownership and borrowing</td><td class="crn">Garbage collected by the host's Wasm GC, so there's no runtime to download</td></tr>
+          <tr><td>Tests</td><td>A separate package (xUnit)</td><td>Built in: <code>#[test]</code></td><td class="crn">Built in: <code>test "name" { ... }</code> next to the code</td></tr>
+          <tr><td>Compiles to</td><td>.NET IL</td><td>Native code, or Wasm</td><td class="crn">WebAssembly with GC: browsers, Node, Deno, Bun, edge workers</td></tr>
+          <tr><td>Errors for tools</td><td>Text, and SARIF</td><td>Text, and JSON</td><td class="crn">Text, or JSON where every fix is data a tool can apply (below)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="break-it">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Errors built for people and agents</p>
+      <h2>Make a mistake. Get the fix.</h2>
+      <p>Break the Cairn version of Two Sum the way people (and models) often do. Every message below is what <code>cairn check</code> really printed when this page was built, and every fix is data an editor or coding agent can apply without guessing.</p>
+    </div>
+    <div class="mistakes reveal" id="mistakes" role="group" aria-label="Mistakes to make"></div>
+    <div class="breakit reveal">
+      <div class="card">
+        <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file">two-sum.crn</span><span class="lines" id="bistate"></span></div>
+        <pre class="code" id="bicode" tabindex="0"></pre>
+      </div>
+      <div class="card diag">
+        <div class="panehead">
+          <span class="file">cairn check</span>
+          <div class="seg" role="tablist" aria-label="Output format" id="fmt" style="margin-left:auto">
+            <button role="tab" aria-selected="true" data-fmt="text">Text</button>
+            <button role="tab" aria-selected="false" data-fmt="json">JSON</button>
+          </div>
+        </div>
+        <pre class="out" id="biout" aria-live="polite"></pre>
+        <div class="foot">
+          <button class="fix" id="applyfix" disabled>Apply the fix</button>
+          <span class="stat" id="fixnote">Pick a mistake above.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="why">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Why Cairn</p>
+      <h2>Made for the software AI is changing</h2>
+      <p>Model calls, tools and evals are part of the language, so the compiler can check them. These programs pass <code>cairn check</code> today; the features they use compile in the phases shown.</p>
+    </div>
+    <div class="why reveal">
+      <div class="whytabs" role="tablist" id="whytabs"></div>
+      <div class="card whybody">
+        <div class="say" id="whysay"></div>
+        <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file" id="whyfile"></span></div>
+        <pre class="code" id="whycode" tabindex="0"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="progress">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Where it's at</p>
+      <h2>Built in the open, phase by phase</h2>
+      <p>Each phase ends on a test you can run. Phases 9 to 13 (notebooks, UI, WebGPU, data tables, native mobile apps) come after the v0.1 release.</p>
+    </div>
+    <div class="track reveal" id="track"></div>
+    <div class="ms reveal" id="ms"></div>
+    <p class="muted reveal" style="margin-top:16px">The full plan, with what each phase delivers and why: <a href="roadmap/">the roadmap</a>.</p>
+  </div>
+</section>
+
+<section class="block" id="compare">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Where Cairn fits</p>
+      <h2>Why not just use…</h2>
+    </div>
+    <div class="card compare reveal" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Instead of</th><th>Why pick Cairn</th><th>Why people stay</th></tr></thead>
+        <tbody>
+          <tr><td>TypeScript</td><td>Real enums with data, exhaustive <code>match</code>, no <code>undefined</code>, typed model calls without extra libraries</td><td>No friction with the DOM and npm; a huge ecosystem</td></tr>
+          <tr><td>Rust + Wasm</td><td>No borrow checker; graphs and trees without <code>Rc&lt;RefCell&gt;</code></td><td>Raw speed, SIMD, crates</td></tr>
+          <tr><td>C# and Blazor</td><td>Small downloads instead of a shipped .NET runtime</td><td>Real C#, NuGet, Microsoft support</td></tr>
+          <tr><td>Kotlin/Wasm</td><td>A lighter toolchain; AI building blocks in the language</td><td>Compose UI, multiplatform, JetBrains</td></tr>
+          <tr><td>MoonBit</td><td>Familiar C#-style syntax; model calls, tools and declared permissions in the language</td><td>Already does Rust-style types on Wasm GC with tiny binaries</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="./"><svg role="img" aria-label="Cairn logo" style="width:24px"><use href="#mark"/></svg><span class="wordmark" style="font-size:20px">cairn</span></a>
+    <span id="builtwith"></span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/sanjay-bhat/cairn">GitHub</a>
+      <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/guide.md">Guide</a>
+      <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">Spec</a>
+      <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/decisions/README.md">Decisions</a>
+      <a href="roadmap/">Roadmap</a>
+      <a href="brand/">Brand</a>
+      <span>MIT or Apache-2.0</span>
+    </nav>
+  </div>
+</footer>
+
+<noscript><div class="wrap"><p class="noscript">The examples on this page need JavaScript. The code is all in the <a href="https://github.com/sanjay-bhat/cairn">repository</a>.</p></div></noscript>
+
+<script type="module">
+// ------------------------------------------------------------------------------- utilities
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// Theme: the visitor's choice, else their system's.
+const root = document.documentElement;
+const saved = localStorage.getItem("cairn-theme");
+if (saved) root.dataset.theme = saved;
+else if (matchMedia("(prefers-color-scheme: light)").matches) root.dataset.theme = "light";
+$("#theme").onclick = () => {
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+  localStorage.setItem("cairn-theme", root.dataset.theme);
+};
+
+// Fade sections in as they scroll into view.
+const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && e.target.classList.add("in")), { threshold: 0.08 });
+document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+// ------------------------------------------------------------------------- highlighting
+const KEYWORDS = {
+  crn: "let var if else match when while for foreach in return break continue record class enum interface extend public static async await uses using test eval is with true false this panic new null",
+  cs: "using public static class void var for foreach if else return new null switch out int true false in is struct readonly namespace",
+  rs: "use fn let mut for in if else return match struct enum impl pub mod super self Some None Ok Err true false as ref",
+};
+const TYPES = /^(int|long|byte|float|double|bool|string|void|i32|i64|u8|usize|f64|str|Self|String)$/;
+const TOKEN = /(\/\/.*)|(\$?"(?:\\.|[^"\\])*")|(#\[[^\]]*\]|\[[A-Z][A-Za-z]*(?:\([^)\]]*\))?\])|(\b\d[\d_]*(?:\.\d+)?[A-Za-z]?\b)|([A-Za-z_]\w*!?)/g;
+
+function highlight(line, lang) {
+  const kw = new Set(KEYWORDS[lang].split(" "));
+  let out = "", last = 0;
+  for (const m of line.matchAll(TOKEN)) {
+    out += esc(line.slice(last, m.index));
+    const [t, com, str, attr, num, word] = m;
+    let cls = "";
+    if (com) cls = "t-com";
+    else if (str) cls = "t-str";
+    else if (attr) cls = "t-attr";
+    else if (num) cls = "t-num";
+    else if (word && kw.has(word)) cls = "t-kw";
+    else if (word && (TYPES.test(word) || /^[A-Z]/.test(word))) cls = "t-ty";
+    else if (word && word.endsWith("!")) cls = "t-attr";
+    out += cls ? `<span class="${cls}">${esc(t)}</span>` : esc(t);
+    last = m.index + t.length;
+  }
+  return out + esc(line.slice(last));
+}
+
+/** Code as numbered lines. `mark(i, text)` can return a class for line i (0-based). */
+function render(pre, source, lang, mark = () => "") {
+  const lines = source.replace(/\n$/, "").split("\n");
+  pre.innerHTML = lines
+    .map((l, i) => `<div class="ln ${mark(i, l)}" data-i="${i}"><span class="no">${i + 1}</span><span>${highlight(l, lang) || " "}</span></div>`)
+    .join("");
+  return lines;
+}
+
+function tabs(container, onSelect) {
+  container.addEventListener("click", (e) => {
+    const b = e.target.closest("[role=tab]");
+    if (!b) return;
+    container.querySelectorAll("[role=tab]").forEach((x) => x.setAttribute("aria-selected", x === b));
+    onSelect(b);
+  });
+}
+
+// --------------------------------------------------------------------------------- install
+const INSTALL = [
+  { cmd: "cargo install --git https://github.com/sanjay-bhat/cairn cairn" },
+  { html: 'Download <code>cairn</code> for macOS, Linux or Windows from <a href="https://github.com/sanjay-bhat/cairn/releases">GitHub Releases</a>' },
+  { cmd: "cairn run hello.crn" },
+];
+function showInstall(i) {
+  const it = INSTALL[i];
+  $("#cmd").innerHTML = it.cmd ? esc(it.cmd) : it.html;
+  $("#copy").hidden = !it.cmd;
+}
+tabs($(".install .tabs"), (b) => showInstall(+b.dataset.i));
+showInstall(0);
+$("#copy").onclick = async () => {
+  await navigator.clipboard.writeText($("#cmd").textContent);
+  $("#copy").textContent = "Copied";
+  $("#copy").classList.add("done");
+  setTimeout(() => { $("#copy").textContent = "Copy"; $("#copy").classList.remove("done"); }, 1400);
+};
+
+// ------------------------------------------------------------------------------ the data
+let data;
+try {
+  data = await (await fetch("data.json")).json();
+} catch {
+  $("#demoout").innerHTML = '<span class="err">Couldn\'t load the examples (data.json). Build the site with scripts/build-site.py.</span>';
+  throw new Error("no data.json");
+}
+$("#builtwith").textContent = `Examples built with the compiler at ${data.commit}.`;
+
+// --------------------------------------------------------------------- hero: run programs
+let demo = data.demos[0];
+const kb = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
+$("#demotabs").innerHTML = data.demos
+  .map((d, i) => `<button role="tab" aria-selected="${i === 0}" data-id="${d.id}">${esc(d.title)}</button>`)
+  .join("");
+function showDemo(d) {
+  demo = d;
+  render($("#democode"), d.source, "crn");
+  $("#demoblurb").innerHTML = d.blurb.replace(/`([^`]+)`/g, "<code>$1</code>");
+  $("#demostat").innerHTML = `<b>${d.id}.wasm</b> · ${kb(d.bytes)}`;
+  $("#demoout").innerHTML = `<span class="sys">Press Run to execute ${esc(d.id)}.wasm in this tab.</span>`;
+}
+tabs($("#demotabs"), (b) => showDemo(data.demos.find((d) => d.id === b.dataset.id)));
+showDemo(demo);
+
+$("#run").onclick = async () => {
+  const d = demo, out = $("#demoout"), btn = $("#run");
+  btn.disabled = true;
+  out.innerHTML = '<span class="sys">Loading…</span>';
+  // The loader prints with console.log in a browser; collect what it prints.
+  const lines = [];
+  const log = console.log;
+  try {
+    const mod = await import(`./${d.loader}`);
+    const { exports, output } = await mod.instantiate();
+    console.log = (s) => lines.push(String(s));
+    const t0 = performance.now();
+    let panic = null;
+    try {
+      exports.main();
+    } catch (e) {
+      panic = mod.asPanic(e) ?? e;
+    }
+    output.flush();
+    const ms = performance.now() - t0;
+    console.log = log;
+    out.innerHTML = esc(lines.join("\n")) + (panic ? `\n<span class="err">panic: ${esc(panic.message)}</span>` : "");
+    const same = lines.join("\n") === d.expected.replace(/\n$/, "");
+    $("#demostat").innerHTML = `<b>${d.id}.wasm</b> · ${kb(d.bytes)} · ran in <b>${ms < 1 ? ms.toFixed(2) : ms.toFixed(1)} ms</b>${same ? " · matches the test corpus ✓" : ""}`;
+  } catch (e) {
+    console.log = log;
+    out.innerHTML = `<span class="err">This browser couldn't run it: ${esc(String(e.message || e))}. Cairn needs WebAssembly GC (Chrome 119+, Firefox 120+, Safari 18.2+).</span>`;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// --------------------------------------------------------------------- Two Sum, three ways
+const LANGS = [
+  { id: "cs", name: "C#", file: "TwoSum.cs", color: "var(--cs)", src: data.twoSum.csharp },
+  { id: "rs", name: "Rust", file: "two_sum.rs", color: "var(--rs)", src: data.twoSum.rust },
+  { id: "crn", name: "Cairn", file: "two-sum.crn", color: "var(--crn)", src: data.twoSum.cairn },
+];
+// Each idea: which lines show it in each language, and what each language does.
+const IDEAS = [
+  { id: "setup", label: "Where it starts",
+    re: { cs: /^using |public static class Solution|public static void Main/, rs: /^use std|^fn main/, crn: /^let answer/ },
+    say: { cs: "A program lives in a class and starts at <code>Main</code>. Imports come first.", rs: "Execution starts at <code>fn main</code>; <code>HashMap</code> needs an import.", crn: "A file runs top to bottom, like a script: no class, no <code>main</code>, and <code>Console</code> and <code>Map</code> need no import." },
+    take: "Small programs stay small: the top-level code is the program." },
+  { id: "absence", label: "No answer",
+    re: { cs: /\(int, int\)\?|return null|null =>|Assert\.Null/, rs: /Option<|None/, crn: /\(int, int\)\?|None/ },
+    say: { cs: "<code>(int, int)?</code> is a nullable tuple, and <code>null</code> means \"no pair\".", rs: "<code>Option&lt;(usize, usize)&gt;</code>: <code>Some</code> or <code>None</code>, and the compiler makes callers handle both.", crn: "<code>(int, int)?</code> is short for <code>Option&lt;(int, int)&gt;</code>, as in Rust. There's no <code>null</code> in the language at all (try returning one below)." },
+    take: "Cairn has Rust's Option with C#'s short <code>T?</code> spelling." },
+  { id: "map", label: "The hash map",
+    re: { cs: /Dictionary|seen\[/, rs: /HashMap|seen\.insert/, crn: /Map<|seen\[/ },
+    say: { cs: "<code>new Dictionary&lt;int, int&gt;()</code>, then <code>seen[key] = value</code>.", rs: "<code>HashMap::new()</code>, then <code>seen.insert(key, value)</code>.", crn: "<code>[:]</code> is an empty map literal, and <code>seen[n] = i</code> sets a key. There's no <code>new</code>: you construct by calling the type." },
+    take: "Collections have literals: <code>[1, 2]</code> for lists, <code>[:]</code> and <code>[\"a\": 1]</code> for maps." },
+  { id: "loop", label: "Index and value",
+    re: { cs: /for \(int i/, rs: /enumerate/, crn: /foreach/ },
+    say: { cs: "A counting <code>for</code> loop, reading <code>nums[i]</code>.", rs: "<code>.iter().enumerate()</code> gives <code>(i, &amp;n)</code> pairs.", crn: "<code>foreach ((i, n) in nums.Indexed())</code> takes the tuple apart in the loop header." },
+    take: "Tuples and patterns work everywhere a name does." },
+  { id: "lookup", label: "Look it up",
+    re: { cs: /TryGetValue/, rs: /if let Some/, crn: /is Some/ },
+    say: { cs: "<code>TryGetValue</code> returns a <code>bool</code> and writes the value to an <code>out</code> parameter.", rs: "<code>if let Some(&amp;j) = seen.get(...)</code> matches and binds in one step.", crn: "<code>if (seen.Get(...) is Some(j))</code>: <code>Get</code> returns an Option, and <code>is</code> matches it and binds <code>j</code> for the <code>if</code>." },
+    take: "C#'s <code>is</code> keyword, with Rust's patterns behind it." },
+  { id: "answer", label: "Show the answer",
+    re: { cs: /answer switch|=> \$"|null => "/, rs: /match answer|=> format!|None => "|println!/, crn: /match answer|=> \$"|None => "|Console\.Print\(match/ },
+    say: { cs: "A <code>switch</code> expression with a positional pattern.", rs: "<code>match</code> with <code>format!</code> for the text.", crn: "<code>match</code> as an expression, with <code>$\"...\"</code> interpolation. Leaving out a case is an error that offers to add it." },
+    take: "<code>match</code> must cover every case, and the compiler can write the missing arms for you." },
+  { id: "tests", label: "Tests",
+    re: { cs: /using Xunit|\[Fact\]|Assert\.|class TwoSumTests|public void /, rs: /#\[cfg\(test\)\]|#\[test\]|assert_eq!|mod tests|use super|fn finds|fn uses/, crn: /^test |Assert\./ },
+    say: { cs: "xUnit: a separate package, usually in a separate test project.", rs: "Built in: <code>#[test]</code> functions in a <code>tests</code> module, run by <code>cargo test</code>.", crn: "Built in: <code>test \"name\" { ... }</code> blocks sit next to the code, with <code>Assert.Equal</code>. (<code>cairn test</code> runs them from Phase 3.)" },
+    take: "Tests read like sentences and need nothing installed." },
+];
+const panes = $("#panes");
+panes.innerHTML = LANGS.map((l) => {
+  const n = l.src.split("\n").filter((s) => s.trim()).length;
+  return `<div class="card" data-lang="${l.id}"><div class="panehead"><span class="dot" style="background:${l.color}"></span><b>${l.name}</b><span class="file">${l.file}</span><span class="lines">${n} lines</span></div><pre class="code" tabindex="0"></pre></div>`;
+}).join("");
+const lineIdeas = {}; // lang -> [ [idea ids] per line ]
+for (const l of LANGS) {
+  const pre = $(`[data-lang="${l.id}"] pre`, panes);
+  const lines = render(pre, l.src, l.id);
+  lineIdeas[l.id] = lines.map((text) => IDEAS.filter((d) => d.re[l.id].test(text)).map((d) => d.id));
+}
+$("#chips").innerHTML = IDEAS.map((d) => `<button class="chip" aria-pressed="false" data-id="${d.id}">${d.label}</button>`).join("");
+
+function markIdeas(ids, cls) {
+  for (const l of LANGS) {
+    const pre = $(`[data-lang="${l.id}"] pre`, panes);
+    pre.querySelectorAll(".ln").forEach((el, i) => {
+      el.classList.toggle(cls, lineIdeas[l.id][i].some((x) => ids.includes(x)));
+    });
+    if (cls === "hl") {
+      pre.classList.toggle("focus", ids.length > 0);
+      const first = pre.querySelector(".ln.hl");
+      if (first) pre.scrollTo({ top: Math.max(0, first.offsetTop - 80), behavior: "smooth" });
+    }
+  }
+}
+let idea = null;
+$("#chips").onclick = (e) => {
+  const b = e.target.closest(".chip");
+  if (!b) return;
+  idea = idea === b.dataset.id ? null : b.dataset.id;
+  $("#chips").querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", c.dataset.id === idea));
+  markIdeas(idea ? [idea] : [], "hl");
+  const box = $("#explain");
+  box.classList.toggle("on", !!idea);
+  if (!idea) return;
+  const d = IDEAS.find((x) => x.id === idea);
+  $(".card", box).innerHTML = `<h3>${d.label}</h3><div class="cols">${LANGS.map((l) => `<div style="--c:${l.color}"><b>${l.name}</b>${d.say[l.id]}</div>`).join("")}</div><p class="take">${d.take}</p>`;
+};
+panes.addEventListener("mouseover", (e) => {
+  const ln = e.target.closest(".ln");
+  const card = e.target.closest("[data-lang]");
+  if (!ln || !card) return;
+  markIdeas(lineIdeas[card.dataset.lang][+ln.dataset.i], "soft");
+});
+panes.addEventListener("mouseleave", () => markIdeas([], "soft"));
+tabs($("#views"), (b) => (panes.dataset.view = b.dataset.view));
+
+// ---------------------------------------------------------------------------- break it
+const MISTAKES = [{ id: "original", title: "The original", what: "As written in examples/02-two-sum.crn.", source: data.twoSum.cairn, text: data.twoSum.check, json: null }, ...data.mistakes];
+$("#mistakes").innerHTML = MISTAKES.map((m, i) =>
+  `<button class="mistake ${i === 0 ? "reset" : ""}" aria-pressed="${i === 0}" data-id="${m.id}"><b>${m.title.replace(/`([^`]+)`/g, "<code>$1</code>")}</b><span>${esc(m.what).replace(/`([^`]+)`/g, "<code>$1</code>")}</span></button>`).join("");
+let current = MISTAKES[0], fixed = false, fmt = "text";
+
+function colorText(t) {
+  return esc(t)
+    .replace(/^(error\[C\d+\]|warning\[C\d+\])/gm, '<span class="e">$1</span>')
+    .replace(/(Checked 1 file: no errors\.)/g, '<span class="ok">$1</span>')
+    .replace(/^(help: .*)$/gm, '<span class="ok">$1</span>');
+}
+function colorJson(j) {
+  return esc(JSON.stringify(j, null, 2))
+    .replace(/(&quot;[\w]+&quot;)(?=:)/g, '<span class="k">$1</span>')
+    .replace(/: (&quot;.*?&quot;)(,?)$/gm, ': <span class="s">$1</span>$2');
+}
+function showMistake() {
+  const m = current;
+  const bad = new Set(), good = new Set();
+  if (!fixed && m.json) m.json.diagnostics.forEach((d) => { for (let l = d.span.line; l <= d.span.endLine; l++) bad.add(l - 1); });
+  if (fixed) m.json.diagnostics.forEach((d) => d.fixes[0]?.edits.forEach((e) => good.add(e.span.line - 1)));
+  render($("#bicode"), fixed ? m.fixed : m.source, "crn", (i) => (bad.has(i) ? "bad" : good.has(i) ? "good" : ""));
+  const first = $("#bicode .bad, #bicode .good");
+  if (first) $("#bicode").scrollTo({ top: Math.max(0, first.offsetTop - 120), behavior: "smooth" });
+  const out = $("#biout"), btn = $("#applyfix");
+  if (fixed) {
+    out.innerHTML = colorText(m.fixedCheck);
+    $("#bistate").textContent = "fixed";
+    $("#fixnote").textContent = "Applied from the JSON: the span to change and the text to put there.";
+  } else if (!m.json) {
+    out.innerHTML = colorText(m.text);
+    $("#bistate").textContent = "";
+    $("#fixnote").textContent = "Pick a mistake above.";
+  } else {
+    out.innerHTML = fmt === "json" ? colorJson(m.json) : colorText(m.text);
+    $("#bistate").textContent = `${m.json.errors} error${m.json.errors === 1 ? "" : "s"}`;
+    const fx = m.json.diagnostics.find((d) => d.fixes.length)?.fixes[0];
+    $("#fixnote").innerHTML = fx ? `Fix offered: <b>${esc(fx.message)}</b>` : "No fix offered.";
+  }
+  btn.disabled = fixed || !m.json || !m.json.diagnostics.some((d) => d.fixes.length);
+}
+$("#mistakes").onclick = (e) => {
+  const b = e.target.closest(".mistake");
+  if (!b) return;
+  $("#mistakes").querySelectorAll(".mistake").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  current = MISTAKES.find((m) => m.id === b.dataset.id);
+  fixed = false;
+  showMistake();
+};
+$("#applyfix").onclick = () => { fixed = true; showMistake(); };
+tabs($("#fmt"), (b) => { fmt = b.dataset.fmt; if (!fixed) showMistake(); });
+showMistake();
+
+// ----------------------------------------------------------------------------- why cairn
+const WHY = {
+  "08-ai-triage": "<p>Ask a model for a <code>Review</code> and get a <code>Review</code> back. The JSON Schema sent to the model is generated from the type, doc comments included, and the reply is parsed into it, or the call returns a typed <code>ModelError</code>. No hand-written schema to drift out of date.</p>",
+  "09-ai-agent-tools": "<p>Mark a function <code>[Tool]</code> and it becomes a tool definition: its doc comment is the description, its parameters the schema. Every function says what it may touch with <code>uses</code>, so an agent can only do what its tools allow, and the host can ask a person before a tool goes online.</p>",
+  "10-ai-eval": "<p>An <code>eval</code> runs a prompt over a labelled dataset and fails CI if quality drops. Model calls are recorded and replayed, so CI needs no network or API key; a CSV column that doesn't match the record is a type error.</p>",
+};
+$("#whytabs").innerHTML = data.examples.map((x, i) =>
+  `<button class="whytab" role="tab" aria-selected="${i === 0}" data-id="${x.id}"><b>${esc(x.title)}</b><span>examples/${x.id}.crn</span></button>`).join("");
+function showWhy(x) {
+  $("#whysay").innerHTML = `${WHY[x.id] ?? ""}<div class="badges"><span class="badge ok">cairn check: no errors</span><span class="badge soon">runs from Phase ${x.phase}</span></div>`;
+  $("#whyfile").textContent = `examples/${x.id}.crn`;
+  render($("#whycode"), x.source, "crn");
+  $("#whycode").scrollTop = 0;
+}
+tabs($("#whytabs"), (b) => showWhy(data.examples.find((x) => x.id === b.dataset.id)));
+showWhy(data.examples[0]);
+
+// ------------------------------------------------------------------------------- progress
+const PHASES = [
+  ["Spec and decisions", "done"], ["Language core", "done"], ["Heap data on Wasm GC", "now"],
+  ["Tooling and playground", "later"], ["Runs everywhere", "later"], ["Permissions", "later"],
+  ["AI standard library", "later"], ["Evals and replay", "later"], ["Packages and v0.1", "later"],
+];
+$("#track").innerHTML = PHASES.map(([name, st], i) =>
+  `<div class="phase ${st}"><span class="n">PHASE ${i}</span><b>${name}</b><span class="st">${st === "done" ? "✓ done" : st === "now" ? "● now" : "planned"}</span></div>`).join("");
+const done = data.milestones.filter((m) => m.status === "Done").length;
+$("#phase-pill").textContent = `Phase 2 · ${done} of ${data.milestones.length}`;
+$("#ms").innerHTML = data.milestones.map((m) =>
+  `<div class="${m.status === "Done" ? "done" : ""}">${esc(m.name)}<i>${esc(m.status.toLowerCase())}</i></div>`).join("");
+</script>
+</body>
+</html>

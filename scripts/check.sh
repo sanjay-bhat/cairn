@@ -14,6 +14,10 @@ cargo clippy --all-targets --locked -- -D warnings
 step "Tests (cargo test)"
 cargo test --locked --quiet
 
+step "The website builds (scripts/build-site.py)"
+cargo build --quiet --locked -p cairn
+python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
+
 step "Every example is listed in spec/README.md"
 missing=0
 for f in examples/*.crn; do

@@ -1,10 +1,21 @@
 name: pages
 
-# Publishes the roadmap and brand pages to GitHub Pages.
+# Publishes the website to GitHub Pages: the home page (site/), the roadmap and the brand
+# sheet. The home page's demos and error messages come from running the compiler, so the
+# site is rebuilt when the compiler or the programs it shows change.
 on:
   push:
     branches: [main]
-    paths: [docs/**, brand/**, .github/workflows/pages.yml]
+    paths:
+      - site/**
+      - docs/**
+      - brand/**
+      - examples/**
+      - tests/corpus/run/**
+      - crates/**
+      - Cargo.lock
+      - scripts/build-site.py
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
@@ -23,25 +34,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Build the site
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # wasm-opt makes the demos as small as a release build would be.
+      - name: Install Binaryen (wasm-opt)
         run: |
-          mkdir -p _site/brand
-          # The pages are written as fragments (title, style and body content); wrap them in a document.
-          wrap() {
-            {
-              printf '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">\n'
-              printf '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
-              printf '<link rel="icon" href="%s">\n' "$3"
-              printf '<style>body{margin:0}img{max-width:100%%}</style></head><body>\n'
-              cat "$1"
-              printf '\n</body></html>\n'
-            } > "$2"
-          }
-          wrap docs/roadmap.html _site/index.html brand/favicon.ico
-          wrap brand/logo-sheet.html _site/brand/index.html favicon.ico
-          cp brand/*.svg brand/favicon.ico _site/brand/
-          cp brand/favicon.ico _site/brand/favicon.ico
-          mkdir -p _site/brand/png && cp brand/png/*.png _site/brand/png/
+          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
+          echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      - run: cargo build --release --locked -p cairn
+      - name: Build the site
+        run: python3 scripts/build-site.py --cairn target/release/cairn --out _site
       - uses: actions/upload-pages-artifact@v5
 
   deploy:

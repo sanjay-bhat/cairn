@@ -241,6 +241,7 @@ cairn/
 │       ├── src/diag.rs   Diagnostics: error messages, text and JSON
 │       └── tests/        Tests that run the compiler on small programs
 ├── tests/corpus/         Programs with their expected errors and output
+├── site/                 The website's home page (built by scripts/build-site.py)
 ├── brand/                The logo (locked; don't redesign it unless asked)
 ├── scripts/check.sh      Runs every check CI runs
 ├── .github/workflows/    CI, releases, the website, security scans

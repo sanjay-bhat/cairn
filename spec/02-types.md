@@ -25,7 +25,7 @@ Integer overflow traps. `Math.WrappingAdd` and friends opt in to wrapping. Integ
 
 Numbers never convert implicitly: `int` to `long` needs `long(x)`, `double` to `int` needs `int(x)` (which truncates and traps if out of range). Literals are the exception: a number literal takes the numeric type its position expects, so `Money(1999)` works when `Money` takes a `long`, and `1` can be a `double`.
 
-`while (true)` with no `break` never finishes, so, like `return`, it has the type `never` and can end a function that returns a value.
+`while (true)` and `for (;;)` with no `break` never finish, so, like `return`, they have the type `never` and can end a function that returns a value.
 
 ## Records, classes and enums
 

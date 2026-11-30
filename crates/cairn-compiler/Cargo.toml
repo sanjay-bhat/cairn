@@ -6,3 +6,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
+
+[dependencies]
+wasm-encoder = "0.263.0"
+wasmparser = "0.263.0"

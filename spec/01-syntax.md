@@ -128,6 +128,8 @@ break; continue; return value;
 
 `++` and `--` are statements, not expressions: `i++` can't appear inside another expression.
 
+`break` and `continue` leave the innermost loop around them, and only from its body: not from a loop's condition, step or range, where it would be unclear which loop they mean (as in Rust).
+
 A statement that starts with `match`, `if`, `while`, `for`, `foreach` or `{` ends at its closing brace and needs no `;`, as in Rust. So a following line that starts with `[` or `(` begins a new statement; it doesn't index or call the one before.
 
 ## Expressions

@@ -951,3 +951,145 @@ fn code_after_return_does_not_fall_off_the_end() {
     let src = "int F(int x) { return x; Console.Print(1); }\nlet f = (int x) => { return x; Console.Print(1); };";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
+
+#[test]
+fn numeric_conversions_have_their_target_type() {
+    let none: Vec<&str> = Vec::new();
+    // `long(x) * 2` is a `long`, so it can't be passed as an `int`.
+    assert_eq!(
+        codes("int Half(int x) => x / 2;\nlet x = 5;\nlet y = Half(long(x) * 2);"),
+        ["C0204"]
+    );
+    assert_eq!(
+        codes("let d: double = double(3) / 2.0;\nlet i: int = int(d);\nlet b: byte = byte(i);"),
+        none
+    );
+    // A literal argument takes the target type, so it's range-checked against it.
+    assert_eq!(codes("let big = long(3000000000);"), none);
+    assert_eq!(codes("let b = byte(300);"), ["C0227"]);
+    assert_eq!(codes("let s = int(\"12\");"), ["C0204"]);
+    assert_eq!(codes("let n = 5.ToString().Length + 1;"), none);
+    assert_eq!(codes("let n: string = 5.ToString().Length;"), ["C0204"]);
+}
+
+#[test]
+fn range_ends_share_a_type() {
+    let none: Vec<&str> = Vec::new();
+    // The literal end takes the other end's type.
+    assert_eq!(
+        codes("long Sum(long n) {\n    var t = 0L;\n    foreach (i in 0..n) { t += i; }\n    return t;\n}"),
+        none
+    );
+    assert_eq!(
+        codes("int F(int a, long b) {\n    foreach (i in a..b) { }\n    return 0;\n}"),
+        ["C0204"]
+    );
+}
+
+#[test]
+fn break_and_continue_need_a_loop_body() {
+    let none: Vec<&str> = Vec::new();
+    assert_eq!(codes("break;"), ["C0230"]);
+    assert_eq!(
+        codes("var n = 0;\nwhile (if (n > 3) { continue; } else { true }) { n++; }"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes("for (var i = 0; i < 3; i += if (i == 1) { continue; } else { 1 }) {}"),
+        ["C0230"]
+    );
+    // Not even inside another loop: which loop it would leave is unclear (Rust's E0590).
+    assert_eq!(
+        codes("foreach (j in 0..2) {\n    foreach (i in 0..(if (j == 0) { break; } else { 3 })) {}\n}"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes("var i = 0;\nwhile (i < 3) {\n    i++;\n    var j = 0;\n    while (j < 5 && (if (j == 1) { break } else { true })) { j++; }\n}"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes("foreach (k in 0..2) {\n    for (var j = 0; j < 3; j += if (j == 1) { break } else { 1 }) {}\n}"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes("foreach (i in 0..(if (true) { break; } else { 3 })) {}"),
+        ["C0230"]
+    );
+    // A lambda's body isn't inside the loop it's written in.
+    assert_eq!(
+        codes("foreach (i in 0..3) {\n    let f = () => { break; };\n}"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes(
+            "foreach (i in 0..3) {\n    while (true) { break; }\n    if (i == 1) { continue; }\n}"
+        ),
+        none
+    );
+}
+
+#[test]
+fn panic_takes_one_message() {
+    assert_eq!(codes("panic(5);"), ["C0204"]);
+    assert_eq!(codes("panic();"), ["C0205"]);
+    assert_eq!(codes("panic(\"a\", \"b\");"), ["C0205"]);
+    assert_eq!(
+        codes("int F(int x) => if (x > 0) x else panic($\"bad {x}\");"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn top_level_code_returns_nothing() {
+    assert_eq!(codes("Console.Print(1);\nreturn 3;"), ["C0213"]);
+    assert_eq!(codes("Console.Print(1);\nreturn;"), Vec::<&str>::new());
+}
+
+#[test]
+fn float_literals_must_be_finite() {
+    assert_eq!(codes("let x = 1e400;"), ["C0227"]);
+    assert_eq!(codes("let f = 1e39f;"), ["C0227"]);
+    assert_eq!(codes("let f: float = 1e39;"), ["C0227"]);
+    assert_eq!(codes("let x = 1e300;\nlet f = 3e38f;"), Vec::<&str>::new());
+}
+
+#[test]
+fn endless_for_loops_never_finish() {
+    assert_eq!(
+        codes("int F(int n) {\n    for (var i = 0; ; i++) {\n        if (i > n) { return i; }\n    }\n}"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn loops_that_break_from_inside_an_expression_can_finish() {
+    // The `break` is inside a call's argument, so the loop can end and `F` can fall off.
+    assert_eq!(
+        codes("int F() {\n    var i = 0;\n    for (;;) {\n        i++;\n        Console.Print(if (i == 3) { break } else { i });\n    }\n}"),
+        ["C0213"]
+    );
+    assert_eq!(
+        codes("int G() {\n    while (true) {\n        let s = $\"{if (true) { break } else { 1 }}\";\n    }\n}"),
+        ["C0213"]
+    );
+    // A `break` in a nested loop or a lambda doesn't leave the outer one.
+    assert_eq!(
+        codes("int H() {\n    while (true) {\n        while (true) { break; }\n    }\n}"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn type_names_are_not_functions() {
+    assert_eq!(codes("let s = string(5);"), ["C0207"]);
+    assert_eq!(codes("let b = bool(1);"), ["C0207"]);
+    assert_eq!(codes("let n = int(1, 2);"), ["C0205"]);
+    assert_eq!(codes("let n = int(x: 1);"), ["C0205"]);
+    assert_eq!(codes("let n = int(2.5);"), Vec::<&str>::new());
+}
+
+#[test]
+fn return_values_and_panic_messages() {
+    assert_eq!(codes("test \"t\" {\n    return 1;\n}"), ["C0213"]);
+    assert_eq!(codes("panic(message: \"a\");"), ["C0205"]);
+}

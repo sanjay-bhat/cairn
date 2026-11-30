@@ -2,8 +2,11 @@
 
 | Where | What |
 |---|---|
+| [guide.md](guide.md) | Start here if you're new: setting up, how we work, every phase step by step |
 | [../spec/](../spec/README.md) | The language specification (v0 draft) |
 | [decisions/](decisions/README.md) | Design decision records |
-| [roadmap.html](roadmap.html) | Roadmap: phases 0–12 with diagrams. Published at <https://sanjay-bhat.github.io/cairn/> |
-| [../examples/](../examples/) | Ten sample programs |
+| [roadmap.html](roadmap.html) | Roadmap: phases 0–13 with diagrams. Published at <https://sanjay-bhat.github.io/cairn/> |
+| [../examples/](../examples/) | Sample programs |
+| [phase-1.md](phase-1.md) | The current phase: milestones, status and known gaps |
+| [errors.md](errors.md) | Every error code |
 | [../brand/](../brand/BRAND.md) | Logo, colours and usage rules. Logo sheet at <https://sanjay-bhat.github.io/cairn/brand/> |

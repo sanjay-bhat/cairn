@@ -1,0 +1,31 @@
+# Phase 2 plan: heap data on Wasm GC
+
+Phase 1 compiles numbers, booleans, strings and control flow. Phase 2 adds the data that lives in memory: records, classes, enums, tuples, generics, interfaces, closures, the core of the standard library (`Option`, `Result`, `List`, `Map`, `Set`), and `Buffer<T>`/`Bytes` for sharing bytes with JavaScript. It's done on the `phase-2` branch and merged to `main` when the phase is done.
+
+The roadmap's goal: **two-sum, BFS on a grid and a linked list run, and bytes reach JavaScript without a copy.** In the repository that means `examples/02-two-sum.crn`, `examples/04-bfs-grid.crn` and `examples/06-generics.crn` run and print the right thing.
+
+| Milestone | Delivers | Done when |
+|---|---|---|
+| **M1. Objects** | Records, classes, enums with data and tuples as Wasm GC structs: constructors, fields, methods, properties, class fields that change, `with`, `match` and `is` on cases (nested too), `==` by value, and printing values | A linked list written as an enum runs; records and enums print and compare by value |
+| **M2. Generics and interfaces** | Generic functions and types compiled once per type (decision 0004), `where` bounds, interfaces with default methods and `extend`, interface values that carry their implementation | `Largest<T>` runs for `int` and a record; a `List<Display>`-style mix of types works through an interface |
+| **M3. Standard library core** | `Option` and `Result` with `?`, `??` and `?.`; `List<T>` and list literals; `foreach` over lists; more string methods; number formats like `{x:F2}`. The standard library gets real signatures, so the checker is strict about it too | Programs using `Option`, `Result` and `List` compile with no C0301 |
+| **M4. Closures and hashed collections** | Lambdas that capture variables, functions as values, `Map`, `Set` and `Deque`, `Hashable` and `Equatable` | `02-two-sum.crn`, `04-bfs-grid.crn` and `06-generics.crn` run |
+| **M5. Bytes** | `Buffer<T>` and `Bytes` in linear memory, viewed from JavaScript as typed arrays without copying (decision 0003) | A program fills a `Bytes` and JavaScript reads it without a copy |
+
+Each milestone ends with an independent review, as in Phase 1, and its programs join the test corpus (`tests/corpus/run/`).
+
+## How it's built
+
+- **No separate IR yet.** Decision 0013 expected one for Phase 2. M1 starts without it: code generation keeps reading the checker's types, and generic code (M2) is compiled per type by substituting type arguments into those types. If closures or pattern compilation make that awkward, an IR arrives through its own decision record.
+- **Representation** follows spec chapter 7: a record or class is a GC struct, an enum is one struct per case under a base struct with a tag, `List<T>` is a struct around a GC array, a closure is a struct with a function reference and its captured values, and an interface value is the object plus a table of its methods.
+- **Language questions** the phase has to settle go through decision records, starting with how values print and when `==` compares by value (M1).
+
+## Status
+
+| Milestone | Status |
+|---|---|
+| M1. Objects | In progress |
+| M2. Generics and interfaces | Not started |
+| M3. Standard library core | Not started |
+| M4. Closures and hashed collections | Not started |
+| M5. Bytes | Not started |

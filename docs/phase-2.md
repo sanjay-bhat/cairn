@@ -36,13 +36,16 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - **Construction**: `Point(1, 2)` with named and default arguments, class constructors (fields start at their initialisers, then the constructor's body runs; `return;` ends it early), `Shape.Circle(1.0)` and `Shape.Empty`.
 - **Members**: fields, methods (static or not, declared in the type or an `extend` block), properties, and fields used by name alone inside a method. Class fields can be assigned, including `+=` and `++`.
 - **`with`**, **tuples as values** (returned, stored, passed, destructured), and **patterns** in `match`, `is` and `let`, nested to any depth: cases, record deconstruction `Point(x, 0)`, tuples, literals and guards.
-- **Equality and printing** as decision 0015 says: `==` compares records, enums and tuples by value and classes by identity, and values print as the code that makes them (`Point(X: 1, Y: 2)`, strings quoted inside). A type's own `public string ToString()` replaces the text. The compiler generates an equality or printing function only for types a program compares or prints.
-- An error caused by a field's type, such as a record with a `List` field, is reported once, at that field.
-- Corpus: `run/linked-list`, `records`, `classes`, `enum-match`, `tuple-values` and `shapes-interface`.
+- **Equality and printing** as decision 0015 says: `==` compares records, enums and tuples by value and classes by identity, and values print as the code that makes them (`Point(X: 1, Y: 2)`). A string inside a value prints as a Cairn literal, so other control characters are escaped too (`\0`, `\u{7}`). A type's own `public string ToString()` replaces the text. The compiler generates an equality or printing function only for types a program compares or prints.
+- An error caused by a field's type, such as a record with a `List` field or an enum case holding one, is reported once, at that field.
+- Corpus: `run/linked-list`, `records`, `classes`, `enum-match`, `tuple-values`, `shapes-interface`, `is-scope`, `member-names`, `let-patterns`, `match-tuples`, `printing`, and `valid/enum-unsupported-case`.
+- **The review** found five bugs, all fixed: names bound by `is` leaking past their condition, globals hiding a type's own properties and methods, case names in a tuple `let` (a compiler panic), an enum with an uncompilable case giving an internal error when printed, and `match (a, b)` rejecting an arm that binds the pair.
 
 ## Known gaps after M1
 
 - **Generic types and methods** and **interface values**, including methods that come from an interface's default body, are M2.
 - **A class field the constructor never sets** reads as a null: it prints `null`, or stops the program when used. Cairn has no null, so the checker should reject such a class; that needs a rule for when a field counts as set (a decision record).
 - **Not compiled yet**: methods used as values, static properties, and fields declared inside a record's body.
+- **A top-level record or class read too early**, by a function called before its `let` runs, stops the program with a null-reference panic. (Phase 1 numbers read as 0.)
+- **Checker gaps the review noticed**: a static method can't call a sibling static method by its name alone; tuple literals don't adapt their number types on one side of `==` (`t == (1, 2)` with a `(long, long)` t); and a field named after its type (`Point Point`) hides the type inside the record.
 - Comparing or printing a very long list built from an enum recurses once per element, so tens of thousands of elements can overflow the stack.

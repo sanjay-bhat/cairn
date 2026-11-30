@@ -1,3 +1,8 @@
-// Lists type-check now but compile later in Phase 2 (milestone 3).
+// Lists type-check now but compile later in Phase 2 (milestone 3). Only the list is
+// reported: the lines after it still compile, and uses of `xs` stay quiet.
 let xs: List<int> = [1, 2, 3];
-Console.Print($"{xs.Count}");
+int F() => 1;
+let (q, r) = (F(), 2);
+var (x, y) = (1, 2);
+(x, y) = (y, x);
+Console.Print($"{xs.Count} {q} {r} {x} {y}");

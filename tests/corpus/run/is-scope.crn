@@ -1,0 +1,42 @@
+// Names bound by `is` are in scope only where the checker puts them: the right of `&&`, an
+// `if`'s `then`, a loop's body and a `match` arm after its guard. Elsewhere the same name
+// means the field or global it would mean anyway.
+enum Shape { Circle(double R), Empty }
+
+record Ring(double r) {
+    public double Check(Shape s) {
+        let big = s is Circle(r) && r > 1.0;
+        Console.Print(big);
+        return r;
+    }
+}
+
+class Kiln {
+    bool big = Shape.Circle(2.0) is Circle(r) && r > 1.0;
+    double r = 5.0;
+
+    public Kiln() {
+        Console.Print($"{big} {r}");
+    }
+}
+
+Console.Print(Ring(5.0).Check(Shape.Circle(2.0)));
+let r = 7.0;
+let ok = Shape.Circle(3.0) is Circle(r);
+Console.Print($"{ok} {r}");
+if (Shape.Circle(4.0) is Circle(r)) {
+    Console.Print(r);
+}
+Console.Print(r);
+if (!(Shape.Empty is Circle(r))) {
+    Console.Print(r);
+}
+Kiln();
+
+string Size(Shape s) => match s {
+    _ when s is Circle(r) && r > 10.0 => $"huge {r}",
+    Circle(_) => "a circle",
+    Empty => "nothing",
+};
+Console.Print(Size(Shape.Circle(11.0)));
+Console.Print(Size(Shape.Circle(1.0)));

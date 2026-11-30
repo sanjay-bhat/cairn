@@ -37,6 +37,17 @@ function floatToString(x) {
   return String(x);
 }
 
+const ESCAPES = { "\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t", "\0": "\\0" };
+
+/** A string as a Cairn literal, for printing it inside a value (decision 0015). */
+function quoteString(s) {
+  const body = s.replace(
+    /[\\"\x00-\x1f\x7f]/g,
+    (c) => ESCAPES[c] ?? `\\u{${c.charCodeAt(0).toString(16)}}`,
+  );
+  return '"' + body + '"';
+}
+
 // JS String Builtins, written in JavaScript for engines that don't provide them natively.
 const jsString = {
   concat: (a, b) => a + b,
@@ -108,7 +119,7 @@ export async function instantiate() {
     float_to_string: floatToString,
     double_to_string: (n) => String(n),
     fmod: (a, b) => a % b,
-    quote: (s) => JSON.stringify(s),
+    quote: quoteString,
   };
   const instance = await WebAssembly.instantiate(module, {
     cairn,

@@ -1,0 +1,22 @@
+// Destructuring in `let`, at the top level and inside functions, including case names in
+// a pattern and nested records.
+enum Unit { Only }
+record Pair(int A, (string, Unit) B);
+
+let (a, Only) = (1, Unit.Only);
+let (Only, b) = (Unit.Only, 2);
+let Pair(c, (d, Only)) = Pair(3, ("four", Unit.Only));
+let z = 5;
+
+int Inside() {
+    let (x, Only) = (10, Unit.Only);
+    let (p, q) = (x, 20);
+    let (r, s) = (q, p);
+    return x + r + s;
+}
+
+int Total() => a + b + c + z;
+
+Console.Print($"{a} {b} {c} {d} {z}");
+Console.Print(Total());
+Console.Print(Inside());

@@ -157,6 +157,8 @@ struct Gen<'a> {
     /// For a record, class or tuple that can't be compiled, the declaration of the field
     /// that stops it. Errors point there, so they're reported once.
     blame: HashMap<Ty, Span>,
+    /// The same for enum cases with data, by enum and case position.
+    case_blame: HashMap<(Ty, usize), Span>,
     diags: Vec<Diagnostic>,
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
@@ -193,6 +195,7 @@ impl<'a> Gen<'a> {
             gc: Vec::new(),
             gc_ids: HashMap::new(),
             blame: HashMap::new(),
+            case_blame: HashMap::new(),
             diags: Vec::new(),
             fns: Vec::new(),
             fn_names: HashMap::new(),
@@ -418,7 +421,12 @@ impl<'a> Gen<'a> {
                 Ok(true) => {}
                 // Dead code after a `return` or `panic`, or an error already reported.
                 Ok(false) => break,
-                Err(()) => {}
+                // The error may have left blocks open; the next statement is top-level.
+                Err(()) => {
+                    g.labels.clear();
+                    g.scopes.truncate(1);
+                    g.is_binds.clear();
+                }
             }
         }
         if g.m.diags.is_empty() {
@@ -665,7 +673,7 @@ fn type_feature(t: &Ty) -> (String, u8) {
         Ty::Func(..) => ("functions used as values", 2),
         Ty::Named(_, args) if !args.is_empty() => ("generic types", 2),
         Ty::Named(..) => ("interface values", 2),
-        Ty::Void => return ("fields of type `void`".into(), 2),
+        Ty::Void => return ("a `void` value stored in a tuple or a field".into(), 2),
         Ty::Param(_) => ("generic code", 2),
         Ty::Opaque(..) => ("this standard-library type", 2),
         Ty::Unknown | Ty::TypeName(_) => return ("code that uses the standard library".into(), 2),
@@ -720,6 +728,10 @@ struct FnGen<'g, 'a> {
     this: Option<u32>,
     /// A class constructor: `return` returns the new object.
     returns_this: bool,
+    /// Names bound by `is` in the condition being generated. As in the checker, they're in
+    /// scope on the right of `&&`, in an `if`'s `then`, a loop's body and a `match` arm
+    /// after its guard, and nowhere else.
+    is_binds: Vec<(String, u32, Ty)>,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -738,6 +750,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             owner: None,
             this: None,
             returns_this: false,
+            is_binds: Vec::new(),
         }
     }
 
@@ -828,6 +841,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
             .insert(name.to_string(), Var::Void);
     }
 
+    fn bind_all(&mut self, binds: Vec<(String, u32, Ty)>) {
+        for (name, idx, ty) in binds {
+            self.bind(&name, idx, ty);
+        }
+    }
+
     fn bind(&mut self, name: &str, idx: u32, ty: Ty) {
         self.scopes
             .last_mut()
@@ -844,7 +863,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if self.is_main {
             return None; // top-level bindings are in scope 0 once declared
         }
-        // Inside a method, the type's own fields come before top-level bindings.
+        // Inside a method, the type's own members come before top-level bindings. Fields are
+        // variables; properties and methods are handled by the caller.
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
             if let Some((field, ty)) = self.m.field_of(owner, name) {
                 return Some(Var::Field {
@@ -853,6 +873,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     field,
                     ty,
                 });
+            }
+            if self.m.property_of(owner, name).is_some() || self.m.method_sig(owner, name).is_some()
+            {
+                return None;
             }
         }
         self.m.global_names.get(name).map(|&i| Var::Global(i))
@@ -999,11 +1023,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 else {
                     return self.let_pattern(pat, init, top);
                 };
-                if top
-                    && pats
-                        .iter()
-                        .any(|p| !matches!(p.kind, PatternKind::Name(_) | PatternKind::Wild))
-                {
+                // Only plain names here; anything else, including a case name such as
+                // `Empty`, goes through the pattern compiler.
+                let plain = pats.iter().zip(elems).all(|(p, e)| match &p.kind {
+                    PatternKind::Wild => true,
+                    PatternKind::Name(id) => self.unit_case(&self.ty(e), &id.name).is_none(),
+                    _ => false,
+                });
+                if !plain {
                     return self.let_pattern(pat, init, top);
                 }
                 // Evaluate every element first, so `let (a, b) = (b, a)` swaps.
@@ -1040,13 +1067,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
                             }
                         }
                         (PatternKind::Wild, _) => {}
-                        (_, Some((tmp, t))) if !top => {
-                            let mut binds = Vec::new();
-                            self.pattern(p, tmp, &t, None, &mut binds)?;
-                            for (name, l, bt) in binds {
-                                self.bind(&name, l, bt);
-                            }
-                        }
                         _ => {
                             return self.unsupported("nested patterns in a `let`", 2, p.span);
                         }
@@ -1147,9 +1167,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 otherwise,
             } => {
                 // Names bound by `is` in the condition are in scope in `then`.
+                let mark = self.is_binds.len();
+                self.expr_as(cond, &Ty::Bool)?;
+                let bound = self.is_binds.split_off(mark);
                 self.scopes.push(HashMap::new());
                 let r = (|| {
-                    self.expr_as(cond, &Ty::Bool)?;
+                    self.bind_all(bound);
                     let bt = self.block_type(&t, e.span)?;
                     self.emit(Instruction::If(bt));
                     self.labels.push(Label::Plain);
@@ -1235,6 +1258,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.expr_as(base, &Ty::Str)?;
                     self.import(Import::Length);
                     return Ok(Ty::Int);
+                }
+                if matches!(base.kind, ExprKind::Generic { .. }) {
+                    return self.unsupported("generic types", 2, e.span);
                 }
                 if let Some(t) = self.member_value(base, name, e.span)? {
                     return Ok(t);
@@ -1628,7 +1654,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn unary(&mut self, op: UnOp, operand: &Expr, t: &Ty, span: Span) -> R<Ty> {
         match op {
             UnOp::Not => {
+                // Names bound under `!` are bound when it does NOT match: drop them.
+                let mark = self.is_binds.len();
                 self.expr_as(operand, &Ty::Bool)?;
+                self.is_binds.truncate(mark);
                 self.emit(Instruction::I32Eqz);
                 Ok(Ty::Bool)
             }
@@ -1671,17 +1700,27 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, t: &Ty, span: Span) -> R<Ty> {
         match op {
             BinOp::And | BinOp::Or => {
+                let mark = self.is_binds.len();
                 self.expr_as(lhs, &Ty::Bool)?;
                 self.emit(Instruction::If(BlockType::Result(ValType::I32)));
                 self.labels.push(Label::Plain);
                 if op == BinOp::And {
-                    self.expr_as(rhs, &Ty::Bool)?;
+                    // `a is Some(x) && x > 0`: names bound on the left are in scope on the
+                    // right, and after the `&&` wherever the whole condition's are.
+                    self.scopes.push(HashMap::new());
+                    let left = self.is_binds[mark..].to_vec();
+                    self.bind_all(left);
+                    let r = self.expr_as(rhs, &Ty::Bool);
+                    self.scopes.pop();
+                    r?;
                     self.emit(Instruction::Else);
                     self.emit(Instruction::I32Const(0));
                 } else {
                     self.emit(Instruction::I32Const(1));
                     self.emit(Instruction::Else);
                     self.expr_as(rhs, &Ty::Bool)?;
+                    // Either side may have failed, so neither side's names are bound.
+                    self.is_binds.truncate(mark);
                 }
                 self.labels.pop();
                 self.emit(Instruction::End);
@@ -1835,14 +1874,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.labels.push(Label::Break);
         self.emit(I::Loop(BlockType::Empty));
         self.labels.push(Label::Plain);
+        let mut bound = Vec::new();
         if let Some(c) = cond {
+            let mark = self.is_binds.len();
             self.expr_as(c, &Ty::Bool)?;
+            bound = self.is_binds.split_off(mark);
             self.emit(I::I32Eqz);
             self.emit(I::BrIf(1));
         }
         self.emit(I::Block(BlockType::Empty));
         self.labels.push(Label::Continue);
-        self.expr_as(body, &Ty::Void)?;
+        // Names bound by `is` in the condition are in scope in the body.
+        self.scopes.push(HashMap::new());
+        self.bind_all(bound);
+        let r = self.expr_as(body, &Ty::Void);
+        self.scopes.pop();
+        r?;
         self.labels.pop();
         self.emit(I::End);
         if let Some(s) = step {
@@ -2035,6 +2082,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         });
                         return Ok(Ty::Void);
                     }
+                }
+                if matches!(base.kind, ExprKind::Generic { .. }) {
+                    return self.unsupported("generic types", 2, callee.span);
                 }
                 let bt = self.ty(base);
                 // `Shape.Circle(1.0)` and `Counter.Create()`.

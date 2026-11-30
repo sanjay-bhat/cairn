@@ -1,0 +1,17 @@
+// `match (a, b)` with arms that bind the whole pair, guards and cases.
+enum Light { Red, Yellow, Green }
+
+string Next(Light l, bool emergency) => match (l, emergency) {
+    (_, true) => "red",
+    (Red, false) => "green",
+    (Green, _) => "yellow",
+    pair when pair == (Light.Yellow, false) => $"from {pair} to red",
+    pair => $"unreachable {pair}",
+};
+
+Console.Print(Next(Light.Red, true));
+Console.Print(Next(Light.Red, false));
+Console.Print(Next(Light.Green, false));
+Console.Print(Next(Light.Yellow, false));
+Console.Print((Light.Red, 1) != (Light.Red, 2));
+Console.Print(Light.Red != Light.Green);

@@ -356,12 +356,15 @@ impl<'a> Gen<'a> {
 
     /// Remembers that field `i` of a record, class or tuple is why it can't be compiled.
     fn blame_field(&mut self, key: &GcKey, i: usize, field_ty: &Ty) {
-        let owner = match key {
-            GcKey::Struct(t) => t.clone(),
-            GcKey::Tuple(ts) => Ty::Tuple(ts.clone()),
-            GcKey::Base(_) | GcKey::Case(..) => return,
-        };
+        let syms: &'a Symbols = self.syms;
         let span = self.blame.get(field_ty).copied().or_else(|| match key {
+            GcKey::Case(Ty::Named(n, _), k) => {
+                let case = &syms.types.get(n)?.cases.get(*k)?.name;
+                let param = self
+                    .case_params(&Ty::Named(n.clone(), Vec::new()), case)
+                    .get(i)?;
+                param.ty.as_ref().map(|t| t.span)
+            }
             GcKey::Struct(Ty::Named(n, _)) => {
                 let ast = self.type_asts.get(n)?;
                 let ty = match ast.record_params {
@@ -379,8 +382,18 @@ impl<'a> Gen<'a> {
             }
             _ => None,
         });
-        if let Some(span) = span {
-            self.blame.entry(owner).or_insert(span);
+        let Some(span) = span else { return };
+        match key {
+            GcKey::Struct(t) => {
+                self.blame.entry(t.clone()).or_insert(span);
+            }
+            GcKey::Tuple(ts) => {
+                self.blame.entry(Ty::Tuple(ts.clone())).or_insert(span);
+            }
+            GcKey::Case(t, k) => {
+                self.case_blame.entry((t.clone(), *k)).or_insert(span);
+            }
+            GcKey::Base(_) => {}
         }
     }
 
@@ -454,7 +467,7 @@ impl<'a> Gen<'a> {
             !m.is_static && m.params.is_empty() && m.ret == Ty::Str && m.generics.is_empty()
         }) && self
             .method_decl(t, "ToString")
-            .is_some_and(|(_, f)| f.body.is_some() && !f.is_async)
+            .is_some_and(|(item, f)| item.public && f.body.is_some() && !f.is_async)
     }
 
     /// The written parameters of a record's or class's constructor, for defaults and names.
@@ -660,7 +673,7 @@ impl<'a> Gen<'a> {
                             if fields.is_empty() {
                                 continue;
                             }
-                            let cs = g.m.case_type(t, k).ok()?;
+                            let cs = g.case_struct(t, k, def.span).ok()?;
                             g.emit(I::LocalGet(tag));
                             g.emit(I::I32Const(k as i32));
                             g.emit(I::I32Eq);
@@ -733,7 +746,7 @@ impl<'a> Gen<'a> {
                             match &case.fields {
                                 None => g.string_const(&case.name),
                                 Some(fields) => {
-                                    let cs = g.m.case_type(t, k).ok()?;
+                                    let cs = g.case_struct(t, k, def.span).ok()?;
                                     let c = g.cast_local(0, cs);
                                     g.string_const(&format!("{}(", case.name));
                                     let fields: Vec<(Option<&str>, Ty)> = fields
@@ -770,6 +783,23 @@ impl FnGen<'_, '_> {
         match self.valtype(t, span)? {
             Some(vt) => Ok(vt),
             None => self.unsupported("a `void` parameter", 2, span),
+        }
+    }
+
+    /// The struct type of case `k` of enum `t`, or an error at the field that stops it.
+    fn case_struct(&mut self, t: &Ty, k: usize, span: Span) -> R<u32> {
+        match self.m.case_type(t, k) {
+            Ok(cs) => Ok(cs),
+            Err(inner) => {
+                let (what, phase) = type_feature(&inner);
+                let span = self
+                    .m
+                    .case_blame
+                    .get(&(t.clone(), k))
+                    .copied()
+                    .unwrap_or(span);
+                self.unsupported(&what, phase, span)
+            }
         }
     }
 
@@ -901,13 +931,7 @@ impl FnGen<'_, '_> {
                 self.emit(I::StructNew(base));
             }
             Some(fields) => {
-                let cs = match self.m.case_type(t, k) {
-                    Ok(cs) => cs,
-                    Err(inner) => {
-                        let (what, phase) = type_feature(&inner);
-                        return self.unsupported(&what, phase, span);
-                    }
-                };
+                let cs = self.case_struct(t, k, span)?;
                 let params: Vec<Ty> = fields.iter().map(|f| f.ty.clone()).collect();
                 let written = self.m.case_params(t, &case.name);
                 self.emit(I::I32Const(k as i32));
@@ -1076,8 +1100,8 @@ impl FnGen<'_, '_> {
 
     // ---------------------------------------------------------------------------- patterns
 
-    /// `x is Circle(r)`. The names it binds stay in scope for the rest of the enclosing `if`
-    /// condition and its `then` branch, as the checker allows.
+    /// `x is Circle(r)`. The names it binds go to `is_binds`, which decides where they're in
+    /// scope.
     pub(super) fn is_expr(&mut self, expr: &Expr, pat: &Pattern) -> R<Ty> {
         let t = self.ty(expr);
         let Some(vt) = self.valtype(&t, expr.span)? else {
@@ -1102,9 +1126,7 @@ impl FnGen<'_, '_> {
         self.emit(I::I32Const(0));
         self.labels.pop();
         self.emit(I::End);
-        for (name, l, bt) in binds {
-            self.bind(&name, l, bt);
-        }
+        self.is_binds.extend(binds);
         Ok(Ty::Bool)
     }
 
@@ -1171,9 +1193,15 @@ impl FnGen<'_, '_> {
         self.labels.push(Label::Plain);
         let done = self.labels.len() - 1;
         for arm in arms {
+            // `pair => ...` after `match (a, b)` binds the whole tuple, so it's made here.
+            let mut whole = None;
             let pats: Vec<&Pattern> = match (&arm.pat.kind, tuple) {
                 (PatternKind::Tuple(ps), true) if ps.len() == cols.len() => ps.iter().collect(),
-                (PatternKind::Wild, true) => vec![&arm.pat; cols.len()],
+                (PatternKind::Wild, true) => Vec::new(),
+                (PatternKind::Name(id), true) => {
+                    whole = Some(id.name.clone());
+                    Vec::new()
+                }
                 (_, false) => vec![&arm.pat],
                 _ => return self.unsupported("this pattern", 2, arm.pat.span),
             };
@@ -1187,11 +1215,26 @@ impl FnGen<'_, '_> {
                 for (p, (col, ct)) in pats.iter().zip(&cols) {
                     tests += self.pattern(p, *col, ct, Some(next), &mut binds)?;
                 }
-                for (name, l, bt) in binds {
-                    self.bind(&name, l, bt);
+                self.bind_all(binds);
+                if let Some(name) = &whole {
+                    let tt = Ty::Tuple(cols.iter().map(|(_, t)| t.clone()).collect());
+                    let Some(vt) = self.valtype(&tt, arm.pat.span)? else {
+                        return Err(());
+                    };
+                    let s = self.m.struct_index(&tt);
+                    for (col, _) in &cols {
+                        self.emit(I::LocalGet(*col));
+                    }
+                    self.emit(I::StructNew(s));
+                    let l = self.new_local(vt);
+                    self.emit(I::LocalSet(l));
+                    self.bind(name, l, tt);
                 }
                 if let Some(g) = &arm.guard {
+                    let mark = self.is_binds.len();
                     self.expr_as(g, &Ty::Bool)?;
+                    let bound = self.is_binds.split_off(mark);
+                    self.bind_all(bound);
                     self.emit(I::I32Eqz);
                     let d = self.depth(next);
                     self.emit(I::BrIf(d));
@@ -1275,13 +1318,7 @@ impl FnGen<'_, '_> {
                             .map(|f| f.ty.clone())
                             .collect();
                         if args.iter().any(|a| !matches!(a.kind, PatternKind::Wild)) {
-                            let cs = match self.m.case_type(t, k) {
-                                Ok(cs) => cs,
-                                Err(inner) => {
-                                    let (what, phase) = type_feature(&inner);
-                                    return self.unsupported(&what, phase, p.span);
-                                }
-                            };
+                            let cs = self.case_struct(t, k, p.span)?;
                             let c = self.cast_local(v, cs);
                             tests += self.sub_patterns(args, &fields, c, cs, 1, fail, binds)?;
                         }
@@ -1331,7 +1368,7 @@ impl FnGen<'_, '_> {
     }
 
     /// The position of `name` if it's a case without data of the enum `t`.
-    fn unit_case(&self, t: &Ty, name: &str) -> Option<usize> {
+    pub(super) fn unit_case(&self, t: &Ty, name: &str) -> Option<usize> {
         let def = self.m.def_of(t).filter(|d| d.kind == DefKind::Enum)?;
         def.cases
             .iter()

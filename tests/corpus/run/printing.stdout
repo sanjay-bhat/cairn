@@ -1,0 +1,6 @@
+Text(S: "tab\t, quote \", backslash \\, newline\n, nul \0, bell \u{7}, é")
+<1>
+(<2>, Text(S: "x"))
+Hidden(X: 3)
+Box <4>
+<5>hidden

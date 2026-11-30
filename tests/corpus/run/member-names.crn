@@ -1,0 +1,14 @@
+// Inside a method, the type's own fields, properties and methods come before top-level
+// variables with the same name.
+let Count = "a global string";
+let Size = 3;
+let N = 100;
+
+record Bag(int N) {
+    public int Count => N * 2;
+    public int Size() => N + 1;
+    public int Get() => Count + Size();
+}
+
+Console.Print(Bag(5).Get());
+Console.Print($"{Count} {Size} {N}");

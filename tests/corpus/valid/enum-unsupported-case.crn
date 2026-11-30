@@ -1,0 +1,13 @@
+// An enum with a case that can't compile yet: the error is at the field, once, even though
+// the enum is only printed, compared and matched.
+enum Json { Num(double V), Arr(List<Json> Items), Null }
+
+string Kind(Json j) => match j {
+    Num(_) => "number",
+    Arr(items) => "array",
+    Null => "null",
+};
+
+Console.Print(Json.Null);
+Console.Print(Json.Null == Json.Num(1.0));
+Console.Print(Kind(Json.Num(1.0)));

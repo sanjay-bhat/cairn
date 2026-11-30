@@ -22,7 +22,7 @@ pub(super) enum Import {
     Equals,
     Compare,
     Length,
-    /// A string as Cairn code: quoted, with `"`, `\\` and control characters escaped.
+    /// A string as a Cairn literal: quoted, with `"`, `\\` and control characters escaped.
     Quote,
 }
 

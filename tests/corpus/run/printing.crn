@@ -1,0 +1,19 @@
+// Printing as decision 0015 says: strings inside a value are Cairn literals, a type's own
+// `public string ToString()` replaces the text, and a private one doesn't.
+record Text(string S);
+record Shown(int X) {
+    public string ToString() => $"<{X}>";
+}
+record Hidden(int X) {
+    string ToString() => "hidden";
+}
+class Box {
+    int n = 1;
+}
+
+Console.Print(Text("tab\t, quote \", backslash \\, newline\n, nul \0, bell \u{7}, é"));
+Console.Print(Shown(1));
+Console.Print((Shown(2), Text("x")));
+Console.Print(Hidden(3));
+Console.Print($"{Box()} {Shown(4)}");
+Console.Print(Shown(5).ToString() + Hidden(6).ToString());

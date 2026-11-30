@@ -1,0 +1,6 @@
+error[C0224]: `with` only works on records
+  --> errors/C0224-with-not-record.crn:5:9
+   |
+ 5 | let d = c with { n = 1 };
+   |         ^ 
+

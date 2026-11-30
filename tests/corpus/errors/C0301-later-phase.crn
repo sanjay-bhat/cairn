@@ -1,0 +1,4 @@
+// Records type-check in Phase 1 but compile in Phase 2.
+record Point(int X, int Y);
+let p = Point(1, 2);
+Console.Print($"{p.X}");

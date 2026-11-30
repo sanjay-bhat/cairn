@@ -1,0 +1,5 @@
+interface HasArea {
+    double Area();
+}
+record Square(double Side) : HasArea {
+}

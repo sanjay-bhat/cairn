@@ -32,6 +32,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [08-ai-triage.crn](../examples/08-ai-triage.crn) | **AI:** typed structured output, schemas from doc comments, replayed tests |
 | [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools |
 | [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores |
+| [11-numbers.crn](../examples/11-numbers.crn) | Numbers, loops and `match` on tuples: what `cairn run` compiles in Phase 1 |
 
 ## Open questions for v0
 
@@ -40,3 +41,4 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - Which model providers ship adapters in v0.1 ([chapter 5](05-ai.md#models-and-providers))
 - Whether Wasmtime is a v0.1 host ([chapter 7](07-runtime.md#hosts))
 - `yield` and stream producers ([chapter 4](04-async.md#streams))
+- Whether `+` with one string operand converts the other, as in C# (`"n = " + 5`). The checker and compiler allow it today; [chapter 2](02-types.md) says numbers never convert implicitly, and interpolation (`$"n = {n}"`) may be enough

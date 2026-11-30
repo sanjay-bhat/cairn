@@ -1,0 +1,6 @@
+error[C0221]: `this` only exists inside a type's methods
+  --> errors/C0221-this-outside-method.crn:1:9
+   |
+ 1 | let x = this;
+   |         ^^^^ no `this` here
+

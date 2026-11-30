@@ -1,0 +1,7 @@
+// A `match` that forgets a case; the fix inserts it.
+enum Shape { Circle(double R), Square(double Side), Empty }
+
+double Area(Shape s) => match s {
+    Circle(r) => 3.14 * r * r,
+    Square(side) => side * side,
+};

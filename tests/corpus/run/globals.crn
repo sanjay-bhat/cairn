@@ -1,0 +1,12 @@
+// Top-level `let` and `var` are globals that functions can read and change.
+let limit = 3;
+var calls = 0;
+
+int Count() {
+    calls += 1;
+    return calls;
+}
+
+while (Count() < limit) {
+}
+Console.Print($"{calls}");

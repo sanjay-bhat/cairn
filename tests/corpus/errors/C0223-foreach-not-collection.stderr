@@ -1,0 +1,6 @@
+error[C0223]: `foreach` needs a collection, found `int`
+  --> errors/C0223-foreach-not-collection.crn:1:15
+   |
+ 1 | foreach (x in 5) {
+   |               ^ 
+

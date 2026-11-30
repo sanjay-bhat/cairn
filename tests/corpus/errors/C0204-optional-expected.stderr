@@ -1,0 +1,7 @@
+error[C0204]: expected `int?`, found `int`
+  --> errors/C0204-optional-expected.crn:2:21
+   |
+ 2 | int? Find(int x) => x;
+   |                     ^ this is `int`
+help: wrap it in `Some(...)`
+

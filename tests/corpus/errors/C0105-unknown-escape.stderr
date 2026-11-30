@@ -1,0 +1,6 @@
+error[C0105]: `\q` isn't a known escape
+  --> errors/C0105-unknown-escape.crn:2:11
+   |
+ 2 | let s = "a\qb";
+   |           ^^ 
+

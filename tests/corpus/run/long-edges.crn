@@ -1,0 +1,6 @@
+// `long` at its limits: these fit, one more step wouldn't.
+let max = 9_223_372_036_854_775_807L;
+let min = -9_223_372_036_854_775_807L - 1L;
+Console.Print($"{max} {min}");
+Console.Print($"{max / -1L} {min + 1L}");
+Console.Print($"{3_037_000_499L * 3_037_000_499L}");

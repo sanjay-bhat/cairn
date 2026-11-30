@@ -1,0 +1,6 @@
+error[C0212]: an assignment or `++`/`--` can't be used as a value
+  --> errors/C0212-assignment-as-value.crn:2:9
+   |
+ 2 | let y = x++;
+   |         ^^^ make this its own statement
+

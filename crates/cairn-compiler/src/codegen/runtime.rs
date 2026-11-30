@@ -1,0 +1,296 @@
+//! What compiled code relies on: functions the host provides (imports), small Wasm helpers
+//! for checked arithmetic, and the JavaScript loader that runs a module.
+
+use super::{Body, Sig};
+use wasm_encoder::{BlockType, HeapType, Instruction as I, RefType, ValType};
+
+/// Functions the host provides. Strings use JS String Builtins (`wasm:js-string`), which
+/// engines implement natively; the loader supplies the same functions in JavaScript for
+/// engines that don't, so a module runs either way (decision 0006).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Import {
+    Print,
+    Write,
+    Panic,
+    Trap,
+    IntToString,
+    LongToString,
+    FloatToString,
+    DoubleToString,
+    Fmod,
+    Concat,
+    Equals,
+    Compare,
+    Length,
+}
+
+/// Why a helper stopped the program. The loader turns the code into a message.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum TrapCode {
+    Overflow = 0,
+    Conversion = 1,
+}
+
+fn string_type(nullable: bool) -> ValType {
+    ValType::Ref(RefType {
+        nullable,
+        heap_type: HeapType::EXTERN,
+    })
+}
+
+impl Import {
+    pub(super) fn name(self) -> (&'static str, &'static str) {
+        match self {
+            Import::Print => ("cairn", "print"),
+            Import::Write => ("cairn", "write"),
+            Import::Panic => ("cairn", "panic"),
+            Import::Trap => ("cairn", "trap"),
+            Import::IntToString => ("cairn", "int_to_string"),
+            Import::LongToString => ("cairn", "long_to_string"),
+            Import::FloatToString => ("cairn", "float_to_string"),
+            Import::DoubleToString => ("cairn", "double_to_string"),
+            Import::Fmod => ("cairn", "fmod"),
+            Import::Concat => ("wasm:js-string", "concat"),
+            Import::Equals => ("wasm:js-string", "equals"),
+            Import::Compare => ("wasm:js-string", "compare"),
+            Import::Length => ("wasm:js-string", "length"),
+        }
+    }
+
+    /// The signatures of the `wasm:js-string` functions are fixed by the JS String Builtins
+    /// proposal; an import with any other type isn't recognised as the builtin.
+    pub(super) fn sig(self) -> Sig {
+        let s = string_type(true);
+        match self {
+            Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
+            Import::Trap => (vec![ValType::I32], vec![]),
+            Import::IntToString => (vec![ValType::I32], vec![s]),
+            Import::LongToString => (vec![ValType::I64], vec![s]),
+            Import::FloatToString => (vec![ValType::F32], vec![s]),
+            Import::DoubleToString => (vec![ValType::F64], vec![s]),
+            Import::Fmod => (vec![ValType::F64, ValType::F64], vec![ValType::F64]),
+            Import::Concat => (vec![s, s], vec![string_type(false)]),
+            Import::Equals | Import::Compare => (vec![s, s], vec![ValType::I32]),
+            Import::Length => (vec![s], vec![ValType::I32]),
+        }
+    }
+}
+
+/// Small functions the generated code calls. Engines inline them, and so does `wasm-opt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Helper {
+    AddInt,
+    SubInt,
+    MulInt,
+    AddLong,
+    SubLong,
+    MulLong,
+    AddByte,
+    SubByte,
+    MulByte,
+    RemFloat,
+    IntToByte,
+    LongToByte,
+    LongToInt,
+}
+
+impl Helper {
+    fn name(self) -> &'static str {
+        match self {
+            Helper::AddInt => "cairn.add_int",
+            Helper::SubInt => "cairn.sub_int",
+            Helper::MulInt => "cairn.mul_int",
+            Helper::AddLong => "cairn.add_long",
+            Helper::SubLong => "cairn.sub_long",
+            Helper::MulLong => "cairn.mul_long",
+            Helper::AddByte => "cairn.add_byte",
+            Helper::SubByte => "cairn.sub_byte",
+            Helper::MulByte => "cairn.mul_byte",
+            Helper::RemFloat => "cairn.rem_float",
+            Helper::IntToByte => "cairn.int_to_byte",
+            Helper::LongToByte => "cairn.long_to_byte",
+            Helper::LongToInt => "cairn.long_to_int",
+        }
+    }
+}
+
+/// The body of a helper. `import` gives the (virtual) index of a host function.
+pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> Body {
+    let trap = |code: TrapCode, import: &mut dyn FnMut(Import) -> u32| {
+        vec![
+            I::If(BlockType::Empty),
+            I::I32Const(code as i32),
+            I::Call(import(Import::Trap)),
+            I::Unreachable,
+            I::End,
+        ]
+    };
+    let (i32x2, i64x2) = (
+        vec![ValType::I32, ValType::I32],
+        vec![ValType::I64, ValType::I64],
+    );
+    let (sig, locals, mut code): (Sig, Vec<ValType>, Vec<I<'static>>) = match h {
+        // Do it in 64 bits, then check the result fits in 32.
+        Helper::AddInt | Helper::SubInt | Helper::MulInt => {
+            let op = match h {
+                Helper::AddInt => I::I64Add,
+                Helper::SubInt => I::I64Sub,
+                _ => I::I64Mul,
+            };
+            let mut code = vec![
+                I::LocalGet(0),
+                I::I64ExtendI32S,
+                I::LocalGet(1),
+                I::I64ExtendI32S,
+                op,
+                I::LocalTee(2),
+                I::LocalGet(2),
+                I::I32WrapI64,
+                I::I64ExtendI32S,
+                I::I64Ne,
+            ];
+            code.extend(trap(TrapCode::Overflow, import));
+            code.extend([I::LocalGet(2), I::I32WrapI64]);
+            ((i32x2, vec![ValType::I32]), vec![ValType::I64], code)
+        }
+        // Bytes are 0 to 255 in an i32, so the i32 result can't overflow; check its range.
+        Helper::AddByte | Helper::SubByte | Helper::MulByte => {
+            let op = match h {
+                Helper::AddByte => I::I32Add,
+                Helper::SubByte => I::I32Sub,
+                _ => I::I32Mul,
+            };
+            let mut code = vec![
+                I::LocalGet(0),
+                I::LocalGet(1),
+                op,
+                I::LocalTee(2),
+                I::I32Const(255),
+                I::I32GtU,
+            ];
+            code.extend(trap(TrapCode::Overflow, import));
+            code.push(I::LocalGet(2));
+            ((i32x2, vec![ValType::I32]), vec![ValType::I32], code)
+        }
+        // Signed overflow happened when both operands' signs differ from the result's (add),
+        // or the operands' signs differ and the result's differs from the first (sub).
+        Helper::AddLong | Helper::SubLong => {
+            let add = h == Helper::AddLong;
+            let mut code = vec![
+                I::LocalGet(0),
+                I::LocalGet(1),
+                if add { I::I64Add } else { I::I64Sub },
+                I::LocalSet(2),
+            ];
+            if add {
+                code.extend([
+                    I::LocalGet(0),
+                    I::LocalGet(2),
+                    I::I64Xor,
+                    I::LocalGet(1),
+                    I::LocalGet(2),
+                    I::I64Xor,
+                ]);
+            } else {
+                code.extend([
+                    I::LocalGet(0),
+                    I::LocalGet(1),
+                    I::I64Xor,
+                    I::LocalGet(0),
+                    I::LocalGet(2),
+                    I::I64Xor,
+                ]);
+            }
+            code.extend([I::I64And, I::I64Const(0), I::I64LtS]);
+            code.extend(trap(TrapCode::Overflow, import));
+            code.push(I::LocalGet(2));
+            ((i64x2, vec![ValType::I64]), vec![ValType::I64], code)
+        }
+        // a * b overflowed unless (a * b) / b == a. Division needs b != 0, and
+        // i64::MIN * -1 needs its own check because i64::MIN / -1 traps.
+        Helper::MulLong => {
+            let mut code = vec![
+                I::LocalGet(1),
+                I::I64Eqz,
+                I::If(BlockType::Empty),
+                I::I64Const(0),
+                I::Return,
+                I::End,
+                I::LocalGet(1),
+                I::I64Const(-1),
+                I::I64Eq,
+                I::LocalGet(0),
+                I::I64Const(i64::MIN),
+                I::I64Eq,
+                I::I32And,
+            ];
+            code.extend(trap(TrapCode::Overflow, import));
+            code.extend([
+                I::LocalGet(0),
+                I::LocalGet(1),
+                I::I64Mul,
+                I::LocalTee(2),
+                I::LocalGet(1),
+                I::I64DivS,
+                I::LocalGet(0),
+                I::I64Ne,
+            ]);
+            code.extend(trap(TrapCode::Overflow, import));
+            code.push(I::LocalGet(2));
+            ((i64x2, vec![ValType::I64]), vec![ValType::I64], code)
+        }
+        // Wasm has no float remainder; fmod of the widened values is exact.
+        Helper::RemFloat => (
+            (vec![ValType::F32, ValType::F32], vec![ValType::F32]),
+            vec![],
+            vec![
+                I::LocalGet(0),
+                I::F64PromoteF32,
+                I::LocalGet(1),
+                I::F64PromoteF32,
+                I::Call(import(Import::Fmod)),
+                I::F32DemoteF64,
+            ],
+        ),
+        Helper::IntToByte => {
+            let mut code = vec![I::LocalGet(0), I::I32Const(255), I::I32GtU];
+            code.extend(trap(TrapCode::Conversion, import));
+            code.push(I::LocalGet(0));
+            ((vec![ValType::I32], vec![ValType::I32]), vec![], code)
+        }
+        Helper::LongToByte => {
+            let mut code = vec![I::LocalGet(0), I::I64Const(255), I::I64GtU];
+            code.extend(trap(TrapCode::Conversion, import));
+            code.extend([I::LocalGet(0), I::I32WrapI64]);
+            ((vec![ValType::I64], vec![ValType::I32]), vec![], code)
+        }
+        Helper::LongToInt => {
+            let mut code = vec![
+                I::LocalGet(0),
+                I::LocalGet(0),
+                I::I32WrapI64,
+                I::I64ExtendI32S,
+                I::I64Ne,
+            ];
+            code.extend(trap(TrapCode::Conversion, import));
+            code.extend([I::LocalGet(0), I::I32WrapI64]);
+            ((vec![ValType::I64], vec![ValType::I32]), vec![], code)
+        }
+    };
+    code.push(I::End);
+    Body {
+        sig,
+        locals,
+        code,
+        name: h.name().to_string(),
+    }
+}
+
+const LOADER: &str = include_str!("loader.mjs");
+
+/// The JavaScript loader for `<name>.wasm`. `cairn build` writes it next to the module as
+/// `<name>.mjs`; `node <name>.mjs` runs the program.
+pub fn loader_js(wasm_file_name: &str) -> String {
+    let quoted = crate::diag::json_str(wasm_file_name);
+    LOADER.replace("\"__CAIRN_WASM__\"", &quoted)
+}

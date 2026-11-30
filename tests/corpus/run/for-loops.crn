@@ -1,0 +1,15 @@
+// C-style `for`, including one with no condition that ends with `break`.
+var sum = 0;
+for (var i = 0; i < 10; i += 2) {
+    sum += i;
+}
+Console.Print($"{sum}");
+
+var n = 0;
+for (;;) {
+    n += 1;
+    if (n * n > 50) {
+        break;
+    }
+}
+Console.Print($"{n}");

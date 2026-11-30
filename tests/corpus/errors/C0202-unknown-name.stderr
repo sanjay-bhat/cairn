@@ -1,0 +1,7 @@
+error[C0202]: unknown name `totl`
+  --> errors/C0202-unknown-name.crn:3:15
+   |
+ 3 | let doubled = totl * 2;
+   |               ^^^^ not declared in this scope
+help: change it to `total`
+

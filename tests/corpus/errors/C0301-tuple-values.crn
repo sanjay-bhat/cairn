@@ -1,0 +1,7 @@
+// Tuples stored as values come in Phase 2. The lines after the failed `let` still compile:
+// only the first two lines are reported.
+(int, int) DivMod(int a, int b) => (a / b, a % b);
+let (q, r) = DivMod(17, 5);
+var (x, y) = (1, 2);
+(x, y) = (y, x);
+Console.Print($"{x} {y}");

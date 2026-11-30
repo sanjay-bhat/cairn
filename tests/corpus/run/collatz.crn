@@ -1,0 +1,21 @@
+// The longest Collatz chain below 10,000, with nested loops.
+int Steps(long start) {
+    var n = start;
+    var steps = 0;
+    while (n != 1L) {
+        n = if (n % 2L == 0L) n / 2L else 3L * n + 1L;
+        steps += 1;
+    }
+    return steps;
+}
+
+var best = 1;
+var bestSteps = 0;
+for (var i = 1; i < 10_000; i++) {
+    let s = Steps(long(i));
+    if (s > bestSteps) {
+        best = i;
+        bestSteps = s;
+    }
+}
+Console.Print($"{best} takes {bestSteps} steps");

@@ -1,0 +1,3 @@
+// Missing `;` between statements; the fix inserts it.
+let x = 1;
+let y = 2;

@@ -1,0 +1,12 @@
+error[C0205]: `Add` takes 2 arguments, found 1
+  --> errors/C0205-argument-count.crn:2:9
+   |
+ 2 | let x = Add(1);
+   |         ^^^^^^ missing b
+
+error[C0205]: `Add` takes 2 arguments, found 3
+  --> errors/C0205-argument-count.crn:3:9
+   |
+ 3 | let y = Add(1, 2, 3);
+   |         ^^^^^^^^^^^^ 
+

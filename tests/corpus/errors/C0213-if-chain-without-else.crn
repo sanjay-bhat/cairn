@@ -1,0 +1,4 @@
+// An `if` chain with no final `else` can fall through, even when every branch has a value.
+int Pick(bool b) {
+    if (b) { 1 } else if (!b) { 2 }
+}

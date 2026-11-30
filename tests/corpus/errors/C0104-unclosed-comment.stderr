@@ -1,0 +1,6 @@
+error[C0104]: this block comment is never closed
+  --> errors/C0104-unclosed-comment.crn:2:1
+   |
+ 2 | /* This comment never ends.
+   | ^^ 
+

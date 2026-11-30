@@ -1,0 +1,12 @@
+// A generic function with a bound.
+interface Show {
+    string Show();
+}
+
+record Pair(int A, int B) : Show {
+    public string Show() => $"({A}, {B})";
+}
+
+string ShowAll<T>(T x) where T : Show => x.Show();
+
+let s = ShowAll(Pair(1, 2));

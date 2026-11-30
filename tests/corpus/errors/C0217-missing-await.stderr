@@ -1,0 +1,7 @@
+error[C0217]: this is an async call; `await` it to get the `int`
+  --> errors/C0217-missing-await.crn:4:18
+   |
+ 4 |     let n: int = Load();
+   |                  ^^^^^^ this is `Task<int>`
+help: add `await`
+

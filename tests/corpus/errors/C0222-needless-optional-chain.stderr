@@ -1,0 +1,7 @@
+error[C0222]: `?.` needs an optional value, but this is `Point`
+  --> errors/C0222-needless-optional-chain.crn:4:10
+   |
+ 4 | let x = p?.X;
+   |          ^^ 
+help: use `.`
+

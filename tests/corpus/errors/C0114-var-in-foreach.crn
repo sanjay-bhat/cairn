@@ -1,0 +1,4 @@
+// `foreach` bindings are always new names; the fix removes `var`.
+foreach (var i in 0..3) {
+    Console.Print($"{i}");
+}

@@ -23,7 +23,30 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      # Wasm GC and JS String Builtins for the tests that run programs, and Binaryen's
+      # wasm-opt for the optimised builds.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install Binaryen (wasm-opt)
+        run: |
+          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
+          echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      - run: wasm-opt --version && node --version
+      # Fail, rather than skip, the tests that need Node or wasm-opt.
       - run: cargo test --locked
+        env:
+          CAIRN_REQUIRE_NODE: "1"
+          CAIRN_REQUIRE_WASM_OPT: "1"
+      - name: Run the examples that compile, with and without --release
+        run: |
+          for f in examples/01-hello.crn examples/11-numbers.crn; do
+            for mode in "" --release; do
+              out=$(cargo run --quiet --locked -- run $mode "$f" 2>&1) || { echo "$out"; exit 1; }
+              echo "$out" | tail -n 3
+              if grep -q "wasm-opt" <<< "$out"; then echo "wasm-opt failed on $f"; exit 1; fi
+            done
+          done
 
   spec:
     runs-on: ubuntu-latest

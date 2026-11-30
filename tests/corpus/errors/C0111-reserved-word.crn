@@ -1,0 +1,2 @@
+// `const` is reserved for a future version of Cairn, so it can't name anything.
+let const = 1;

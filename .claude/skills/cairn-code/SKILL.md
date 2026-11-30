@@ -5,7 +5,7 @@ description: Write, review or explain Cairn programs (.crn files) so they follow
 
 # Writing Cairn
 
-Cairn has no compiler yet (see the roadmap in `docs/roadmap.html`), so correctness means **agreeing with the spec**. Never invent syntax: if the spec doesn't cover something, say so and suggest the closest supported form, or offer to spec it with the `cairn-spec` skill.
+The compiler is partly built (see the roadmap in `docs/roadmap.html`): `cairn check` checks syntax and types, and `cairn run` runs numeric programs. Correctness still means **agreeing with the spec**. Never invent syntax: if the spec doesn't cover something, say so and suggest the closest supported form, or offer to spec it with the `cairn-spec` skill.
 
 ## Before writing
 
@@ -32,6 +32,6 @@ Cairn has no compiler yet (see the roadmap in `docs/roadmap.html`), so correctne
 
 ## After writing
 
-Check the code against each rule above and against the chapters you read. When reviewing someone else's Cairn, list every place it disagrees with the spec, citing the chapter.
+Run `cargo run -q -- check <file.crn>` (or `cairn check` if it's installed) and fix what it reports. For programs that only use numbers, functions and control flow, `cargo run -q -- run <file.crn>` runs them; it says which phase brings anything it can't compile yet. Then check the code against each rule above and against the chapters you read. When reviewing someone else's Cairn, list every place it disagrees with the spec, citing the chapter.
 
 If the user wants the program kept as an example, add it to `examples/` with the next number and list it in the table in `spec/README.md` (CI fails otherwise).

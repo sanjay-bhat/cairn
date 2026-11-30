@@ -1,0 +1,7 @@
+error[C0230]: `break` in a loop's condition, step or range
+  --> errors/C0230-break-in-header.crn:4:23
+   |
+ 4 |     while (if (i > 5) break else true) {
+   |                       ^^^^^ not allowed here
+   = note: which loop it would leave is unclear, so, as in Rust, only a loop's body can use `break` and `continue`
+

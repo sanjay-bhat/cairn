@@ -18,17 +18,20 @@ The release notes are those commit subjects, grouped by kind. Use `spec:` for ch
 
 ## Branches
 
-Nothing is committed straight to `main`.
-
 | Branch | For | Merges into |
 |---|---|---|
-| `phase-N` | One roadmap phase, for example `phase-1` | `main`, through one pull request when the phase is done |
-| `phase-N-<task>` | One milestone or sub-task of a phase, for example `phase-1-m2-checking` | Its `phase-N` branch |
-| `<topic>` | Work outside a phase: process, roadmap, docs, for example `process-ide-support` | `main`, through a pull request |
+| `phase-N` | One roadmap phase, for example `phase-1` | `main`, when the phase is done |
+| `phase-N-<task>` (optional) | A milestone or sub-task worth keeping apart, for example `phase-1-m2-checking` | Its `phase-N` branch |
+| `<topic>` | Work outside a phase: process, roadmap, docs, for example `process-ide-support` | `main` |
 
 Pushing a branch other than `main` never cuts a release.
 
-**Merging into `main` needs an approval from the code owner** ([@sanjay-bhat](https://github.com/sanjay-bhat), see `.github/CODEOWNERS`), and the `compiler`, `spec` and CodeQL checks must pass. GitHub doesn't let anyone approve their own pull request, so pull requests opened from the maintainer's account are merged by the maintainer using the admin bypass.
+**While Cairn is being built out, GitHub enforces nothing on these branches**: no required approvals, checks or pull requests. The maintainer and the project's AI agent push directly. Two habits replace the rules:
+
+- **`main` deploys on every push**, so it only gets work that's ready, with `scripts/check.sh` passing and CI green on the branch it came from.
+- **Each milestone gets an independent review** (someone, or a fresh AI agent, who didn't write it) before the work moves on.
+
+Contributors without write access open a pull request from a fork, as usual. When AI agents open pull requests, they do it as the `cairn-claude-agent` GitHub App. The earlier rules (the code owner's approval for `main`, no direct pushes to phase branches) are saved and will come back when others start contributing.
 
 CI runs on every branch push and pull request. CodeQL scans the Rust code and the workflows on pull requests into `main` and weekly, and Dependabot proposes dependency and action updates weekly. Instructions for AI coding agents are in [AGENTS.md](AGENTS.md).
 

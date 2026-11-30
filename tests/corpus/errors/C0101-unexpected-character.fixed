@@ -1,0 +1,2 @@
+// `&` alone isn't an operator; the fix offers `&&`.
+bool Both(bool a, bool b) => a && b;

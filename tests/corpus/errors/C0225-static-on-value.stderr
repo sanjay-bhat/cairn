@@ -1,0 +1,12 @@
+error[C0225]: `P.Get` isn't static; call it on a value
+  --> errors/C0225-static-on-value.crn:5:11
+   |
+ 5 | let a = P.Get();
+   |           ^^^ needs an instance
+
+error[C0225]: `P.Zero` is static; call it on the type: `P.Zero(...)`
+  --> errors/C0225-static-on-value.crn:6:14
+   |
+ 6 | let b = P(1).Zero();
+   |              ^^^^ 
+

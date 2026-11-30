@@ -1,0 +1,6 @@
+record P(int X) {
+    public static P Zero() => P(0);
+    public int Get() => X;
+}
+let a = P.Get();
+let b = P(1).Zero();

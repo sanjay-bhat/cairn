@@ -802,3 +802,40 @@ fn loader_handles_unusual_file_names() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn main_must_be_plain() {
+    for (src, what) in [
+        ("async void Main() {}", "`async`"),
+        ("void Main<T>() {}", "generic"),
+        ("void Main(int x) {}", "no parameters"),
+        ("string Main() => \"x\";", "`void` or `int`"),
+    ] {
+        let errors = build_errors(src);
+        assert_eq!(errors.len(), 1, "{src}: {errors:?}");
+        assert_eq!(errors[0].0, "C0302", "{src}");
+        assert!(errors[0].1.contains(what), "{src}: {}", errors[0].1);
+    }
+}
+
+#[test]
+fn nested_loops_break_the_right_one() {
+    prints(
+        "var i = 0;
+         while (i < 3) {
+             i++;
+             var j = 0;
+             while (j < 5) {
+                 if (j == 1) { break; }
+                 j++;
+             }
+             foreach (k in 0..4) {
+                 if (k == 1) { continue; }
+                 if (k == 3) { break; }
+                 Console.Write(k);
+             }
+             Console.Print(j);
+         }",
+        "021\n021\n021\n",
+    );
+}

@@ -998,10 +998,18 @@ fn break_and_continue_need_a_loop_body() {
         codes("for (var i = 0; i < 3; i += if (i == 1) { continue; } else { 1 }) {}"),
         ["C0230"]
     );
-    // A loop's range belongs to the loop around it, if there is one.
+    // Not even inside another loop: which loop it would leave is unclear (Rust's E0590).
     assert_eq!(
         codes("foreach (j in 0..2) {\n    foreach (i in 0..(if (j == 0) { break; } else { 3 })) {}\n}"),
-        none
+        ["C0230"]
+    );
+    assert_eq!(
+        codes("var i = 0;\nwhile (i < 3) {\n    i++;\n    var j = 0;\n    while (j < 5 && (if (j == 1) { break } else { true })) { j++; }\n}"),
+        ["C0230"]
+    );
+    assert_eq!(
+        codes("foreach (k in 0..2) {\n    for (var j = 0; j < 3; j += if (j == 1) { break } else { 1 }) {}\n}"),
+        ["C0230"]
     );
     assert_eq!(
         codes("foreach (i in 0..(if (true) { break; } else { 3 })) {}"),
@@ -1051,4 +1059,37 @@ fn endless_for_loops_never_finish() {
         codes("int F(int n) {\n    for (var i = 0; ; i++) {\n        if (i > n) { return i; }\n    }\n}"),
         Vec::<&str>::new()
     );
+}
+
+#[test]
+fn loops_that_break_from_inside_an_expression_can_finish() {
+    // The `break` is inside a call's argument, so the loop can end and `F` can fall off.
+    assert_eq!(
+        codes("int F() {\n    var i = 0;\n    for (;;) {\n        i++;\n        Console.Print(if (i == 3) { break } else { i });\n    }\n}"),
+        ["C0213"]
+    );
+    assert_eq!(
+        codes("int G() {\n    while (true) {\n        let s = $\"{if (true) { break } else { 1 }}\";\n    }\n}"),
+        ["C0213"]
+    );
+    // A `break` in a nested loop or a lambda doesn't leave the outer one.
+    assert_eq!(
+        codes("int H() {\n    while (true) {\n        while (true) { break; }\n    }\n}"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn type_names_are_not_functions() {
+    assert_eq!(codes("let s = string(5);"), ["C0207"]);
+    assert_eq!(codes("let b = bool(1);"), ["C0207"]);
+    assert_eq!(codes("let n = int(1, 2);"), ["C0205"]);
+    assert_eq!(codes("let n = int(x: 1);"), ["C0205"]);
+    assert_eq!(codes("let n = int(2.5);"), Vec::<&str>::new());
+}
+
+#[test]
+fn return_values_and_panic_messages() {
+    assert_eq!(codes("test \"t\" {\n    return 1;\n}"), ["C0213"]);
+    assert_eq!(codes("panic(message: \"a\");"), ["C0205"]);
 }

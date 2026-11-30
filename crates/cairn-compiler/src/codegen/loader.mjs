@@ -134,10 +134,12 @@ export function asPanic(error) {
 function cairnFrames(error) {
   const stack = (error.cause ?? error).stack ?? "";
   const lines = stack.split("\n");
-  // V8 stops recording after `Error.stackTraceLimit` frames.
-  const cut = lines.length > Error.stackTraceLimit;
+  // V8 stops recording after `Error.stackTraceLimit` frames. Frames were lost only if
+  // the oldest one it kept is still Cairn code.
+  const isWasm = (line) => line.includes("wasm://") || line.includes("wasm-function");
+  const cut = lines.length > Error.stackTraceLimit && isWasm(lines[lines.length - 1]);
   const frames = lines
-    .filter((line) => line.includes("wasm://") || line.includes("wasm-function"))
+    .filter(isWasm)
     .map((line) => line.trim().replace(/^at /, "").replace(/ \(.*\)$/, ""))
     // Release builds have no function names; their frames say only `wasm://...`.
     .filter((name) => !name.startsWith("cairn.") && !name.startsWith("wasm://"))

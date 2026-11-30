@@ -27,7 +27,7 @@ Phase 1 milestone 3 turns checked programs into WebAssembly: numbers, booleans, 
 
 **What `cairn build` writes:** `<name>.wasm` and a loader, `<name>.mjs`. `node <name>.mjs` runs the program, and JavaScript can `import { run, instantiate }` from it in Node or a browser. The module exports `main`, which runs the top-level statements or the `Main` function (an `int` result becomes the exit code), and every `public` function by name. A panic prints `panic: <message>` and the Cairn functions on the stack (up to 200 frames), and exits with code 101, as Rust does. `cairn run` refuses a module with nothing to run.
 
-**`wasm-opt` runs when it's installed:** `-O1` and function names for development builds, `-O3` for `--release`. Its output is validated again, and a failure keeps the unoptimised module with a warning. CI installs it and checks on every push that optimised builds print exactly what unoptimised ones do.
+**`wasm-opt` runs when it's installed:** `-O1` and function names for development builds, `-O3` for `--release`. Its output is validated again, and a failure keeps the unoptimised module with a warning. CI installs it and checks on every push that optimised builds of a sample program print exactly what unoptimised ones do.
 
 **Code that needs a later phase is an error, not a crash:** C0301 says what can't be compiled yet and which phase brings it, once per piece of code. `cairn check` still checks all of it.
 

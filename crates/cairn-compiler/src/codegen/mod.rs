@@ -253,7 +253,11 @@ impl<'a> Gen<'a> {
         } else if let Some(&i) = self.fn_names.get("Main") {
             let f = &self.fns[i];
             let ok_ret = matches!(f.ret, Ty::Void | Ty::Int);
-            let problem = if !f.params.is_empty() {
+            let problem = if f.decl.is_async {
+                Some("`Main` can't be `async` yet (Phase 4 brings `async`)")
+            } else if !f.decl.generics.is_empty() {
+                Some("`Main` can't be generic")
+            } else if !f.params.is_empty() {
                 Some("`Main` takes no parameters")
             } else if !ok_ret {
                 Some("`Main` must return `void` or `int`")

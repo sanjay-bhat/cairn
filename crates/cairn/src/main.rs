@@ -248,14 +248,22 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
         }
     }
     if let Some(out) = &o.out {
-        let p = Path::new(out);
-        if p.extension().is_none_or(|e| e != "wasm") {
+        let named = Path::new(out)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.len() > ".wasm".len() && n.ends_with(".wasm"));
+        if !named || out.ends_with('/') || out.ends_with('\\') {
             return Err(Outcome::fail(format!(
-                "error: `-o` names the `.wasm` file to write, so `{out}` should end in `.wasm` (the loader goes next to it as `.mjs`)"
+                "error: `-o` needs a file name ending in `.wasm`, like `-o out.wasm`, not `{out}` (the loader is written next to it as `.mjs`)"
             )));
         }
     }
     match file {
+        // Only `.crn` files: the outputs are written next to the input, so building
+        // `x.wasm` or `x.mjs` would overwrite it.
+        Some(f) if !f.ends_with(".crn") => Err(Outcome::fail(format!(
+            "error: Cairn source files end in `.crn`, and `{f}` doesn't"
+        ))),
         Some(f) => {
             o.file = f;
             Ok(o)
@@ -306,7 +314,8 @@ fn write_program(
     let fail = |e: std::io::Error, p: &Path| format!("error: can't write {}: {e}", p.display());
     std::fs::write(wasm_path, wasm).map_err(|e| fail(e, wasm_path))?;
     if !o.no_opt {
-        if let Some(note) = wasm_opt(wasm_path, o.release) {
+        let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
+        if let Some(note) = wasm_opt(wasm_path, o.release, &tool)? {
             notes.push_str(&note);
         }
     }
@@ -321,16 +330,15 @@ fn write_program(
 
 /// Runs Binaryen's `wasm-opt` on the module in place, if it's installed (decision 0011).
 /// Returns a warning when it fails; the unoptimised module is still usable.
-fn wasm_opt(path: &Path, release: bool) -> Option<String> {
-    let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
-    let found = Command::new(&tool)
+fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, String> {
+    let found = Command::new(tool)
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success());
     if !found {
-        return None;
+        return Ok(None);
     }
-    let mut cmd = Command::new(&tool);
+    let mut cmd = Command::new(tool);
     cmd.arg(path).arg("-o").arg(path);
     // Keep function names in development builds, for readable panics.
     cmd.args(if release {
@@ -346,21 +354,35 @@ fn wasm_opt(path: &Path, release: bool) -> Option<String> {
         "--enable-mutable-globals",
         "--enable-multivalue",
     ]);
-    let original = std::fs::read(path).ok()?;
-    let restore = |why: String| {
-        let _ = std::fs::write(path, &original);
-        Some(format!("warning: {why}, so the module isn't optimised\n"))
+    let original =
+        std::fs::read(path).map_err(|e| format!("error: can't read {}: {e}", path.display()))?;
+    // Put the unoptimised module back; if even that fails, the build has failed.
+    let restore = |why: String| -> Result<Option<String>, String> {
+        if path.is_dir() {
+            let _ = std::fs::remove_dir_all(path);
+        }
+        std::fs::write(path, &original).map_err(|e| {
+            format!("error: {why}, and the unoptimised module couldn't be put back: {e}\n")
+        })?;
+        Ok(Some(format!(
+            "warning: the module isn't optimised: {why}\n"
+        )))
     };
     match cmd.output() {
         Ok(out) if out.status.success() => match std::fs::read(path) {
-            Ok(bytes) if codegen::validate(&bytes).is_ok() => None,
+            Ok(bytes) if codegen::validate(&bytes).is_ok() => Ok(None),
             Ok(_) => restore("wasm-opt wrote an invalid module".into()),
             Err(e) => restore(format!("couldn't read wasm-opt's output ({e})")),
         },
-        Ok(out) => restore(format!(
-            "wasm-opt failed:\n{}\n",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )),
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let detail = if stderr.is_empty() {
+                String::new()
+            } else {
+                format!(":\n{stderr}")
+            };
+            restore(format!("wasm-opt failed ({}){detail}", out.status))
+        }
         Err(e) => restore(format!("couldn't run wasm-opt ({e})")),
     }
 }
@@ -387,11 +409,15 @@ fn build_command(args: &[String]) -> Outcome {
     match write_program(&wasm, &wasm_path, &o, &mut notes) {
         Ok(loader) => {
             let size = std::fs::metadata(&wasm_path).map_or(0, |m| m.len());
+            let next = if codegen::has_entry(&wasm) {
+                format!("Run it with `node {}`.", loader.display())
+            } else {
+                "It has no top-level statements or `Main`, so there's nothing to run; JavaScript can import its `public` functions.".into()
+            };
             notes.push_str(&format!(
-                "Built {} ({size} bytes) and its loader {}. Run it with `node {}`.\n",
+                "Built {} ({size} bytes) and its loader {}. {next}\n",
                 wasm_path.display(),
                 loader.display(),
-                loader.display()
             ));
             Outcome {
                 stderr: notes,
@@ -598,7 +624,7 @@ mod tests {
         for bad in ["x.mjs", "p.crn", "out"] {
             let out = run(&args(&["build", "-o", bad, &p]));
             assert!(
-                out.stderr.contains("should end in `.wasm`"),
+                out.stderr.contains("needs a file name ending in `.wasm`"),
                 "{bad}: {}",
                 out.stderr
             );
@@ -688,6 +714,64 @@ mod tests {
             "the release build should be smaller"
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn sources_must_be_crn_files() {
+        let path = temp_program("src.wasm", "Console.Print(1);\n");
+        let out = run(&args(&["build", &path.to_string_lossy()]));
+        assert!(out.stderr.contains("end in `.crn`"), "{}", out.stderr);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "Console.Print(1);\n"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A fake wasm-opt: a shell script that answers `--version` and then does `action`
+    /// to the output file (`$3`, after `<input> -o`).
+    #[cfg(unix)]
+    fn fake_wasm_opt(dir: &Path, name: &str, action: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(name);
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo fake; exit 0; fi\n{action}\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script.to_string_lossy().into_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_wasm_opt_keeps_the_unoptimised_module() {
+        let path = temp_program("p.crn", "Console.Print(1);\n");
+        let dir = path.parent().unwrap().to_path_buf();
+        let wasm_path = dir.join("p.wasm");
+        let module = {
+            let text = std::fs::read_to_string(&path).unwrap();
+            compile("p.crn", &text, &mut String::new()).unwrap()
+        };
+        for (name, action, warning) in [
+            ("fails", "echo broken >&2; exit 3", "wasm-opt failed"),
+            ("garbage", "printf junk > \"$3\"", "invalid module"),
+            ("empty", ": > \"$3\"", "invalid module"),
+            ("deletes", "rm \"$3\"", "couldn't read"),
+            ("directory", "rm \"$3\"; mkdir \"$3\"", "couldn't read"),
+        ] {
+            std::fs::write(&wasm_path, &module).unwrap();
+            let tool = fake_wasm_opt(&dir, name, action);
+            let note = wasm_opt(&wasm_path, false, &tool)
+                .unwrap()
+                .unwrap_or_default();
+            assert!(note.contains(warning), "{name}: {note}");
+            assert_eq!(std::fs::read(&wasm_path).unwrap(), module, "{name}");
+        }
+        // A wasm-opt that isn't there is simply skipped.
+        std::fs::write(&wasm_path, &module).unwrap();
+        assert_eq!(wasm_opt(&wasm_path, false, "/no/such/wasm-opt"), Ok(None));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

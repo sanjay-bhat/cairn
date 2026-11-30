@@ -13,8 +13,10 @@ CI runs it on every push (scripts/check.sh) and deploys it from `main` (pages.ym
 """
 
 import argparse
+import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -59,16 +61,92 @@ def read(path):
         return f.read()
 
 
-def wrap(fragment, out, icon):
+SITE = "https://sanjay-bhat.github.io/cairn/"
+REPO = "https://github.com/sanjay-bhat/cairn"
+
+
+def wrap(fragment, out, icon, title, description, path):
     """The roadmap and brand pages are fragments (title, style, body); wrap them in a document."""
     os.makedirs(os.path.dirname(out), exist_ok=True)
+    body = re.sub(r"<title>.*?</title>\s*", "", read(fragment), count=1, flags=re.S)
     with open(out, "w", encoding="utf-8") as f:
         f.write('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">\n')
         f.write('<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n')
+        f.write(f"<title>{html.escape(title)}</title>\n")
+        f.write(f'<meta name="description" content="{html.escape(description)}">\n')
+        f.write(f'<link rel="canonical" href="{SITE}{path}">\n')
+        f.write(f'<meta property="og:title" content="{html.escape(title)}">\n')
+        f.write(f'<meta property="og:description" content="{html.escape(description)}">\n')
+        f.write(f'<meta property="og:image" content="{SITE}og.png">\n')
         f.write(f'<link rel="icon" href="{icon}">\n')
         f.write("<style>body{margin:0}img{max-width:100%}</style></head><body>\n")
-        f.write(read(fragment))
+        f.write(body)
         f.write("\n</body></html>\n")
+
+
+# ----------------------------------------------------------------------------- highlighting
+# The same rules as the page's own script (`highlight` in site/index.html), so the HTML this
+# writes is what the script would draw: the page is complete before any script runs.
+
+KEYWORDS = {
+    "crn": "let var if else match when while for foreach in return break continue record class enum interface extend public static async await uses using test eval is with true false this panic new null where",
+    "cs": "using public static class void var for foreach if else return new null switch out int true false in is struct readonly namespace",
+    "rs": "use fn let mut for in if else return match struct enum impl pub mod super self Some None Ok Err true false as ref",
+}
+TYPES = re.compile(r"^(int|long|byte|float|double|bool|string|void|i32|i64|u8|usize|f64|str|Self|String)$")
+TOKEN = re.compile(
+    r'(//.*)|(\$?"(?:\\.|[^"\\])*")|(#\[[^\]]*\]|\[[A-Z][A-Za-z]*(?:\([^)\]]*\))?\])'
+    r"|(\b\d[\d_]*(?:\.\d+)?[A-Za-z]?\b)|([A-Za-z_]\w*!?)"
+)
+
+
+def esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def highlight(line, lang):
+    kw = set(KEYWORDS[lang].split())
+    out, last = "", 0
+    for m in TOKEN.finditer(line):
+        out += esc(line[last:m.start()])
+        t = m.group(0)
+        com, string, attr, num, word = m.groups()
+        cls = ""
+        if com:
+            cls = "t-com"
+        elif string:
+            cls = "t-str"
+        elif attr:
+            cls = "t-attr"
+        elif num:
+            cls = "t-num"
+        elif word and word in kw:
+            cls = "t-kw"
+        elif word and (TYPES.match(word) or word[0].isupper()):
+            cls = "t-ty"
+        elif word and word.endswith("!"):
+            cls = "t-attr"
+        out += f'<span class="{cls}">{esc(t)}</span>' if cls else esc(t)
+        last = m.end()
+    return out + esc(line[last:])
+
+
+def render(source, lang):
+    """Code as numbered lines, exactly as the page's `render` draws it."""
+    lines = re.sub(r"\n$", "", source).split("\n")
+    return "".join(
+        f'<div class="ln " data-i="{i}"><span class="no">{i + 1}</span><span>{highlight(l, lang) or " "}</span></div>'
+        for i, l in enumerate(lines)
+    )
+
+
+def ticks(s):
+    """`code` in a sentence."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", esc(s))
+
+
+def kb(n):
+    return f"{n} B" if n < 1024 else f"{n / 1024:.1f} KB"
 
 
 def main():
@@ -83,9 +161,14 @@ def main():
     os.makedirs(os.path.join(out, "demos"))
 
     # The home page and the pages it links to.
-    shutil.copy(os.path.join(ROOT, "site/index.html"), os.path.join(out, "index.html"))
-    wrap("docs/roadmap.html", os.path.join(out, "roadmap/index.html"), "../brand/favicon.ico")
-    wrap("brand/logo-sheet.html", os.path.join(out, "brand/index.html"), "favicon.ico")
+    wrap("docs/roadmap.html", os.path.join(out, "roadmap/index.html"), "../brand/favicon.ico",
+         "Cairn roadmap: phases 0 to 13",
+         "What each phase of the Cairn language delivers, what it needs, and where the work is now.",
+         "roadmap/")
+    wrap("brand/logo-sheet.html", os.path.join(out, "brand/index.html"), "favicon.ico",
+         "Cairn brand: logo and colours",
+         "The Cairn logo in every variant, its colours and the rules for using it.",
+         "brand/")
     for name in os.listdir(os.path.join(ROOT, "brand")):
         if name.endswith((".svg", ".ico")):
             shutil.copy(os.path.join(ROOT, "brand", name), os.path.join(out, "brand", name))
@@ -183,14 +266,82 @@ def main():
     if not data["milestones"]:
         sys.exit("couldn't read the milestone table in docs/phase-2.md")
 
+    # Phase names from the roadmap page, and which are done or current from the README.
+    names = dict(re.findall(r'<span class="num">Phase (\d+)</span>.*?<h3>(.*?)</h3>', read("docs/roadmap.html"), flags=re.S))
+    data["phases"] = []
+    for n, cell in re.findall(r"^\| \**(\d+)\** \| (.*?) \|", read("README.md"), flags=re.M):
+        state = "done" if "✅" in cell else "now" if "← now" in cell else "later"
+        data["phases"].append({"n": int(n), "name": names.get(n, cell), "state": state})
+    if not any(p["state"] == "now" for p in data["phases"]):
+        sys.exit("couldn't find the current phase in README.md's roadmap table")
+
+    # The newest release, for the download commands. Without `gh` (or offline) the page
+    # links to the releases instead.
+    r = run(["gh", "release", "list", "--repo", "sanjay-bhat/cairn", "--limit", "1", "--json", "tagName", "-q", ".[0].tagName"])
+    data["release"] = r.stdout.strip() if r.returncode == 0 and r.stdout.strip().startswith("v") else None
+
     version = run([cairn, "--version"]).stdout.strip()
     commit = run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT).stdout.strip()
     data["compiler"] = version
     data["commit"] = commit
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
+    write_pages(data, out)
     print(f"Built the site in {out} with {version}: {len(data['demos'])} demos, "
           f"{len(data['mistakes'])} mistakes.")
+
+
+def write_pages(data, out):
+    """Fills the home page's `{{placeholders}}` and writes the files search engines want."""
+    demo, example, now = data["demos"][0], data["examples"][0], next(p for p in data["phases"] if p["state"] == "now")
+    done = [m["name"].split(". ", 1)[1].lower() for m in data["milestones"] if m["status"] == "Done"]
+    todo = [m["name"].split(". ", 1)[1].lower() for m in data["milestones"] if m["status"] != "Done"]
+    langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
+    panes = ""
+    for lid, name, file, key in langs:
+        src = data["twoSum"][key]
+        count = len([l for l in src.split("\n") if l.strip()])
+        panes += (f'<div class="card" data-lang="{lid}"><div class="panehead"><span class="dot" style="background:var(--{lid})"></span>'
+                  f'<b>{name}</b><span class="file">{file}</span><span class="lines">{count} lines</span></div>'
+                  f'<pre class="code" tabindex="0" role="region" aria-label="Two Sum in {name}">{render(src, lid)}</pre></div>')
+    fill = {
+        "data": json.dumps(data).replace("</", "<\\/"),
+        "phase_pill": f"Phase {now['n']} · {len(done)} of {len(data['milestones'])}",
+        "today": (f"<b>Runs today:</b> numbers, strings, functions and control flow, plus {', '.join(done)}. "
+                  f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. "
+                  "Permissions arrive in Phase 5 and the AI library in Phase 6; until then the compiler checks them but can't run them."),
+        "demotabs": "".join(f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{d["id"]}">{esc(d["title"])}</button>' for i, d in enumerate(data["demos"])),
+        "demoblurb": ticks(demo["blurb"]),
+        "democode": render(demo["source"], "crn"),
+        "demostat": f'<b>{demo["id"]}.wasm</b> · {kb(demo["bytes"])}',
+        "panes": panes,
+        "bicode": render(data["twoSum"]["cairn"], "crn"),
+        "biout": esc(data["twoSum"]["check"]),
+        "whytabs": "".join(f'<button class="whytab" role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{x["id"]}"><b>{esc(x["title"])}</b><span>examples/{x["id"]}.crn</span></button>' for i, x in enumerate(data["examples"])),
+        "whyfile": f'examples/{example["id"]}.crn',
+        "whycode": render(example["source"], "crn"),
+        "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"] if p["n"] <= 8),
+        "ms": "".join(f'<div class="{"done" if m["status"] == "Done" else ""}">{esc(m["name"])}<i>{esc(m["status"].lower())}</i></div>' for m in data["milestones"]),
+        "commit": data["commit"],
+    }
+    page = read("site/index.html")
+    for key, value in fill.items():
+        if "{{" + key + "}}" not in page:
+            sys.exit(f"site/index.html has no {{{{{key}}}}} placeholder")
+        page = page.replace("{{" + key + "}}", value)
+    left = re.findall(r"\{\{\w+\}\}", page)
+    if left:
+        sys.exit(f"site/index.html has placeholders nothing fills: {left}")
+    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+    with open(os.path.join(out, "robots.txt"), "w") as f:
+        f.write(f"User-agent: *\nAllow: /\nSitemap: {SITE}sitemap.xml\n")
+    with open(os.path.join(out, "sitemap.xml"), "w") as f:
+        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "roadmap/", "brand/"])
+        f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
+    shutil.copy(os.path.join(ROOT, "site/404.html"), os.path.join(out, "404.html"))
+    if os.path.exists(os.path.join(ROOT, "site/og.png")):
+        shutil.copy(os.path.join(ROOT, "site/og.png"), os.path.join(out, "og.png"))
 
 
 if __name__ == "__main__":

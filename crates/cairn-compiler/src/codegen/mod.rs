@@ -373,6 +373,8 @@ impl<'a> Gen<'a> {
             .chain(std::iter::once(&decl.ret))
             .find(|t| scalar_type(t).is_none());
         if let Some(t) = later {
+            // Every written type that isn't a scalar is compiled in Phase 2. (An `async`
+            // function writes its result type, `int`, so it reaches the Phase 4 path below.)
             let what = format!("parameters and results of type `{}`", type_str(t));
             g.m.unsupported(&what, 2, t.span);
             return;
@@ -2129,7 +2131,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 }
 
-/// The names a pattern binds.
 /// How many globals a top-level `let` with this pattern has: one for a name, and one for
 /// each name directly inside a tuple. It must agree with `Gen::declare_global`.
 fn global_count(p: &Pattern) -> usize {
@@ -2143,6 +2144,7 @@ fn global_count(p: &Pattern) -> usize {
     }
 }
 
+/// The names a pattern binds.
 fn pattern_names(p: &Pattern, out: &mut Vec<String>) {
     match &p.kind {
         PatternKind::Name(id) if !is_case_name(&id.name) => out.push(id.name.clone()),

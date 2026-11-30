@@ -30,7 +30,7 @@ In Phase 1, a file depends only on its own text: there are no imports between Ca
 
 - `errors/`: at least one program for every error code in `docs/errors.md`, named after it (`C0204-type-mismatch.crn`). A test fails if a code has no program, or a program doesn't produce the code in its name. The exceptions are C0118, which needs an expression 20,000 levels deep (generated in `tests/check_errors.rs`), and C0399, an internal error no program should cause.
 - `run/`: programs that build and run in Node, with their expected output. A `//@ exit: N` line sets the expected exit code, and `//@ panic: message` the expected panic.
-- `valid/`: programs with no errors that use features Phase 1 can't compile yet, so their only messages are C0301.
+- `valid/`: programs with no errors that use features Phase 1 can't compile yet, so their only messages are C0301. One that builds fails the test: it belongs in `run/`.
 - `perf/`: large or deeply nested programs. Each corpus program must check and build in under 10 seconds in a debug build.
 
 Expected files are `.stderr` (the compiler's messages, exactly as `cairn check` prints them), `.stdout` (what the program prints), and `.fixed` (the source after applying every fix the messages offer). `CAIRN_BLESS=1 cargo test --test corpus` rewrites them, and the diff is reviewed like code. Every program without errors must build or say why not (C03xx), so an internal compiler error anywhere in the corpus fails the build.
@@ -40,10 +40,11 @@ Expected files are `.stderr` (the compiler's messages, exactly as `cairn check` 
 - The language server and the playground get a ready-made API, and the CLI already exercises it.
 - Results are only as fine-grained as a file. In Phase 1 that's enough. Finer queries (per function) come when profiling the language server says so.
 - The corpus is plain files a person can read, and other tools (the language server, the playground) can run it too. The existing Rust tests stay: they check details the corpus doesn't, such as JSON output and specific fixes.
-- Writing the corpus found and fixed six problems:
+- Writing the corpus found and fixed seven problems:
   - A top-level `let` that can't be compiled yet made later top-level variables take its storage, so they failed too.
   - A function with a tuple parameter or result was reported as using "the standard library".
   - A lone `&` or `|` gave three errors instead of one.
   - A malformed number like `0x` also got "doesn't fit in `int`".
   - "`Area` takes 2 arguments, found 2" for a misspelt named argument. It now says which argument is missing.
   - A function whose last `if` has no `else` got a type mismatch instead of "can reach its end without returning" (C0213).
+  - C0116 said "nested more than 1024 levels deep" for about 500 brackets, because each bracket takes two of the parser's levels.

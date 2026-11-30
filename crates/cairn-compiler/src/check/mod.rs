@@ -699,6 +699,8 @@ impl Checker<'_> {
                 let open_if = b.tail.as_deref().is_some_and(if_without_else);
                 let found = self.block(b, if open_if { None } else { expected });
                 match &b.tail {
+                    // Whatever its branches hold, the chain can fall through.
+                    Some(_) if open_if && returns_value => self.missing_return(f, sig, b),
                     Some(tail)
                         if returns_value && found == Ty::Void && tail.kind.is_block_like() =>
                     {
@@ -3656,7 +3658,6 @@ fn strip_comments(s: &str) -> String {
     out
 }
 
-/// Does this loop body contain a `break` for this loop (not for a nested loop or lambda)?
 /// An `if`, or an `else if` chain, with no final `else`.
 fn if_without_else(e: &Expr) -> bool {
     match &e.kind {
@@ -3670,6 +3671,7 @@ fn if_without_else(e: &Expr) -> bool {
     }
 }
 
+/// Does this loop body contain a `break` for this loop (not for a nested loop or lambda)?
 fn breaks_out(e: &Expr) -> bool {
     fn stmt(s: &Stmt) -> bool {
         match &s.kind {

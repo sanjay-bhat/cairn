@@ -2,7 +2,7 @@
 //! and the playground, ask the compiler about files. See decision 0014.
 //!
 //! Inputs are file texts, set with [`Database::set_file`]. Everything else is a query
-//! (`parse`, `analysis`, `diagnostics`, `outline`, `wasm`) computed the first time it's
+//! (`parse`, `analysis`, `diagnostics`, `outline`, `build`) computed the first time it's
 //! asked for and kept until the text it came from changes.
 //!
 //! Results are stored by the file's **content**, not its path: two files with the same text
@@ -89,7 +89,8 @@ impl Database {
             Some((t, _)) => t.clone(),
             None => Arc::from(text),
         };
-        self.recent.retain(|t| *t != text);
+        // Texts are stored once, so comparing pointers is comparing texts.
+        self.recent.retain(|t| !Arc::ptr_eq(t, &text));
         self.results.entry(text.clone()).or_default();
         if let Some(old) = self.files.insert(path.to_string(), text) {
             self.retire(old);
@@ -211,10 +212,10 @@ impl Database {
     /// A text a file no longer has: keep its results among the recent ones, unless another
     /// file still has it.
     fn retire(&mut self, text: Arc<str>) {
-        if self.files.values().any(|t| *t == text) {
+        if self.files.values().any(|t| Arc::ptr_eq(t, &text)) {
             return;
         }
-        self.recent.retain(|t| *t != text);
+        self.recent.retain(|t| !Arc::ptr_eq(t, &text));
         self.recent.push_back(text);
         while self.recent.len() > RECENT {
             if let Some(old) = self.recent.pop_front() {

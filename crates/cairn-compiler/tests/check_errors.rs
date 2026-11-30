@@ -1155,3 +1155,28 @@ fn an_if_chain_without_else_is_a_missing_return() {
         Vec::<&str>::new()
     );
 }
+
+#[test]
+fn an_if_chain_with_values_but_no_else_is_a_missing_return() {
+    // Found by the M4 review: with values in every branch, the first fix let this pass.
+    let src = "int F(bool b) {\n    if (b) { 1 } else if (!b) { 2 }\n}";
+    assert_eq!(codes(src), ["C0213"]);
+    let src = "string G(bool b) {\n    if (b) { \"s\" } else if (!b) { 2 }\n}";
+    assert_eq!(codes(src), ["C0213"]);
+}
+
+#[test]
+fn ampersand_recovery_only_between_operands() {
+    for src in [
+        "bool F(bool a, bool b) => a &&& b;",
+        "bool F(bool a, bool b) => a ||| b;",
+        "var x = 1;\nx &= 2;",
+    ] {
+        let (_, parse) = parse_file(src);
+        assert_eq!(
+            parse.iter().map(|d| d.code).collect::<Vec<_>>(),
+            ["C0101"],
+            "{src}"
+        );
+    }
+}

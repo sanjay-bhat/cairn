@@ -1,0 +1,6 @@
+error[C0213]: `Pick` returns `int`, but can reach its end without returning a value
+  --> errors/C0213-if-chain-without-else.crn:4:1
+   |
+ 4 | }
+   | ^ add a `return` before this
+

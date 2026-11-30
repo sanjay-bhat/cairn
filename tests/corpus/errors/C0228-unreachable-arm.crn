@@ -1,7 +1,6 @@
-// A warning: the second `A` arm can never match.
-enum E { A, B }
-int F(E e) => match e {
-    A => 1,
-    B => 2,
-    A => 3,
+// A warning: the arm for 2 can never match, because `n` already matches everything.
+int F(int x) => match x {
+    1 => 10,
+    n => n,
+    2 => 20,
 };

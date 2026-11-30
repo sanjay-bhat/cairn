@@ -195,18 +195,32 @@ impl Watcher {
         self.refresh(o, read);
         self.rounds += 1;
         if !o.watch {
-            if let Some((path, e)) = self.unreadable.iter().next() {
+            // The first file, in the order given, that couldn't be read.
+            if let Some((path, e)) = o
+                .files
+                .iter()
+                .find_map(|p| self.unreadable.get(p).map(|e| (p, e)))
+            {
                 return Outcome::fail(format!("error: can't read {path}: {e}"));
             }
         }
         let mut out = Outcome::default();
         let mut json_items = Vec::new();
+        let mut unreadable_json = Vec::new();
         let (mut errors, mut warnings) = (0, 0);
         for path in &o.files {
             if let Some(e) = self.unreadable.get(path) {
                 errors += 1;
-                out.stderr
-                    .push_str(&format!("error: can't read {path}: {e}\n\n"));
+                if o.json {
+                    unreadable_json.push(format!(
+                        "{{\"file\":{},\"message\":{}}}",
+                        json_str(path),
+                        json_str(&format!("can't read {path}: {e}"))
+                    ));
+                } else {
+                    out.stderr
+                        .push_str(&format!("error: can't read {path}: {e}\n\n"));
+                }
                 continue;
             }
             let diags = self.db.diagnostics(path);
@@ -229,8 +243,14 @@ impl Watcher {
         out.success = errors == 0;
         let n = o.files.len();
         if o.json {
+            // Files `--watch` couldn't read count as errors and are listed by name.
+            let unreadable = if unreadable_json.is_empty() {
+                String::new()
+            } else {
+                format!(",\"unreadable\":[{}]", unreadable_json.join(","))
+            };
             out.stdout = format!(
-                "{{\"files\":{n},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]}}\n",
+                "{{\"files\":{n},\"errors\":{errors},\"warnings\":{warnings},\"diagnostics\":[{}]{unreadable}}}\n",
                 json_items.join(",")
             );
         } else {
@@ -247,7 +267,6 @@ impl Watcher {
             };
             out.stderr.push_str(&summary);
         }
-        let _ = json_str; // re-exported for callers that build JSON by hand
         out
     }
 }
@@ -961,6 +980,31 @@ mod tests {
         assert!(w.refresh(&o, &read));
         assert!(w.round(&o, &read).success);
         assert_eq!(w.db.stats().checks, 1);
+    }
+
+    #[test]
+    fn the_first_unreadable_file_is_the_first_named() {
+        let out = check(&args(&["zz.crn", "aa.crn"]), &fake_fs);
+        assert_eq!(out.stderr, "error: can't read zz.crn: not found");
+    }
+
+    #[test]
+    fn watch_json_lists_unreadable_files() {
+        let fs = FakeFiles::new(&[("a.crn", "let x = 1;\n")]);
+        let read = |p: &str| fs.read(p);
+        let o = CheckOptions {
+            json: true,
+            ..watching(&["a.crn", "missing.crn"])
+        };
+        let out = Watcher::default().round(&o, &read);
+        assert_eq!(out.stderr, "");
+        assert!(
+            out.stdout.contains(
+                "\"errors\":1,\"warnings\":0,\"diagnostics\":[],\"unreadable\":[{\"file\":\"missing.crn\",\"message\":\"can't read missing.crn: No such file\"}]"
+            ),
+            "{}",
+            out.stdout
+        );
     }
 
     #[test]

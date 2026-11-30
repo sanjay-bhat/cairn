@@ -217,11 +217,24 @@ fn corpus() {
         // `errors/C0204-....crn` must produce C0204; `valid/` and `perf/` programs no errors
         // from checking (C03xx, for what Phase 1 can't compile yet, is fine).
         if let Some(code) = rel.strip_prefix("errors/").and_then(|n| n.get(..5)) {
-            if !stderr.contains(&format!("[{code}]")) {
+            if !message_codes(&stderr).any(|c| c == code) {
                 problems.push(format!("is named for {code} but doesn't produce it"));
             }
         } else if diags.iter().any(Diagnostic::is_error) {
             problems.push("isn't in errors/ but has errors".into());
+        }
+
+        // A `valid/` program only waits for a later phase: building it may fail only with
+        // C0301. (One that builds belongs in `run/`.)
+        if rel.starts_with("valid/") {
+            match &build {
+                Some(_) => problems.push("builds, so it belongs in run/".into()),
+                None => {
+                    if let Some(c) = message_codes(&stderr).find(|c| *c != "C0301") {
+                        problems.push(format!("is in valid/ but produces {c}"));
+                    }
+                }
+            }
         }
 
         if rel.starts_with("run/") {
@@ -313,10 +326,8 @@ fn every_error_code_has_an_example() {
     let mut seen = BTreeSet::new();
     let mut stderr_files = Vec::new();
     collect_stderr(&corpus_dir(), &mut stderr_files);
-    for text in stderr_files {
-        for (i, _) in text.match_indices("[C") {
-            seen.insert(text[i + 2..i + 6].to_string());
-        }
+    for text in &stderr_files {
+        seen.extend(message_codes(text).map(|c| c[1..].to_string()));
     }
     let missing: Vec<String> = codes
         .iter()
@@ -335,6 +346,17 @@ fn every_error_code_has_an_example() {
             "{code} is listed as not in the corpus, but a program produces it"
         );
     }
+}
+
+/// The code of each message in rendered output: `error[C0204]: ...` gives `C0204`. Only the
+/// first line of each message counts, not source lines quoted under it.
+fn message_codes(stderr: &str) -> impl Iterator<Item = &str> {
+    stderr.lines().filter_map(|l| {
+        let rest = l
+            .strip_prefix("error[")
+            .or_else(|| l.strip_prefix("warning["))?;
+        rest.get(..5).filter(|c| c.starts_with('C'))
+    })
 }
 
 fn collect_stderr(dir: &Path, out: &mut Vec<String>) {

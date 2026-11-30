@@ -40,7 +40,7 @@ Found by the independent reviews and left for later on purpose:
 
 - **The query database** (`src/db.rs`, decision 0014). Callers set each file's text and ask for its `parse`, `analysis`, `diagnostics`, `outline` or `build`. Each is computed once and kept until the text changes. Results are keyed by content, so an unchanged file, a file with the same text as another, or an edit that's undone costs nothing. `cairn check`, `cairn build` and `cairn run` use it, and the language server and playground will.
 - **`cairn check --watch`** checks again whenever a file changes, re-checking only the files that did.
-- **The test corpus** (`tests/corpus/`, run by `tests/corpus.rs`): 48 programs in `errors/` covering every error code, 27 in `run/` that run in Node and must print exactly the expected output, and programs in `valid/` and `perf/`. See `tests/corpus/README.md`.
+- **The test corpus** (`tests/corpus/`, run by `tests/corpus.rs`): 49 programs in `errors/` covering every error code, 27 in `run/` that run in Node and must print exactly the expected output, and programs in `valid/` and `perf/`. See `tests/corpus/README.md`.
 - **Fixes the corpus found**: later top-level variables broken by an earlier one that can't compile yet; tuple signatures blamed on "the standard library"; one typo (`&`, `|`, `0x`) giving several errors; "takes 2 arguments, found 2"; an `if` without `else` at the end of a function reported as a type mismatch instead of a missing `return`; and C0116 claiming "more than 1024 levels" for about 500 brackets.
 
 ## Known gaps after M4

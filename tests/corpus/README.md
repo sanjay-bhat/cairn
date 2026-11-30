@@ -6,14 +6,14 @@ Cairn programs, each next to what the compiler and the program should produce. `
 |---|---|---|
 | `errors/` | One or more programs for every error code in `docs/errors.md`, named after the code: `C0204-type-mismatch.crn` | Produce the code in their name |
 | `run/` | Programs Phase 1 compiles | Build, run in Node.js 22+, and print exactly their `.stdout` |
-| `valid/` | Programs with no errors that use features a later phase compiles | Have no errors from checking; only C0301 from building |
+| `valid/` | Programs with no errors that use features a later phase compiles | Have no errors from checking, and fail to build only with C0301 (a program that builds belongs in `run/`) |
 | `perf/` | Large or deeply nested programs | Check and build in under 10 seconds (debug build) |
 
 ## The files next to a program
 
 | File | Holds | When it's missing |
 |---|---|---|
-| `name.stderr` | Every message, exactly as `cairn check` prints it, followed by any code generation errors | The program must produce no messages |
+| `name.stderr` | Every message as `cairn check` prints it (without the `Checked 1 file` summary, and with the path relative to `tests/corpus/`), followed by any code generation errors | The program must produce no messages |
 | `name.stdout` | What a `run/` program prints | It must print nothing |
 | `name.fixed` | The program after applying the first fix of every message that offers one | No message may offer a fix |
 

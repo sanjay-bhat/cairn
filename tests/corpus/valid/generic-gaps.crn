@@ -1,0 +1,17 @@
+// Generic code that checks but isn't compiled yet: a static method of a generic type, and a
+// generic method called through an interface value.
+record Box<T>(T Value) {
+    public static int Zero() => 0;
+}
+
+interface Mapper {
+    T Apply<T>(T x);
+}
+
+record Same() : Mapper {
+    public T Apply<T>(T x) => x;
+}
+
+let z = Box<int>.Zero();
+let m: Mapper = Same();
+let n = m.Apply(1);

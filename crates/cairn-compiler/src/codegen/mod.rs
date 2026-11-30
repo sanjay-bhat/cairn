@@ -23,9 +23,10 @@ use objects::{GcDef, GcKey, Member, TypeAst};
 use runtime::{Helper, Import};
 use std::collections::HashMap;
 use wasm_encoder::{
-    BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, EntityType, ExportKind,
-    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, HeapType, ImportSection,
-    Instruction, Module, NameMap, NameSection, RefType, StructType, SubType, TypeSection, ValType,
+    BlockType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, ElementSection, Elements,
+    EntityType, ExportKind, ExportSection, FuncType, Function, FunctionSection, GlobalSection,
+    GlobalType, HeapType, ImportSection, Instruction, Module, NameMap, NameSection, RefType,
+    StructType, SubType, TypeSection, ValType,
 };
 
 pub use runtime::loader_js;
@@ -136,6 +137,9 @@ struct Body {
     locals: Vec<ValType>,
     code: Vec<Instruction<'static>>,
     name: String,
+    /// A function type in the struct types' group that this function must have exactly,
+    /// because it's stored in a vtable (`objects.rs`). Otherwise its type comes from `sig`.
+    type_index: Option<u32>,
 }
 
 struct Gen<'a> {
@@ -159,6 +163,10 @@ struct Gen<'a> {
     blame: HashMap<Ty, Span>,
     /// The same for enum cases with data, by enum and case position.
     case_blame: HashMap<(Ty, usize), Span>,
+    /// Each type's declaration with its type arguments filled in (`Gen::def_of`).
+    defs: std::cell::RefCell<HashMap<Ty, std::rc::Rc<crate::check::symbols::TypeDef>>>,
+    /// The types of each interface used as a value.
+    ifaces: HashMap<Ty, objects::Iface>,
     diags: Vec<Diagnostic>,
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
@@ -196,6 +204,8 @@ impl<'a> Gen<'a> {
             gc_ids: HashMap::new(),
             blame: HashMap::new(),
             case_blame: HashMap::new(),
+            defs: Default::default(),
+            ifaces: HashMap::new(),
             diags: Vec::new(),
             fns: Vec::new(),
             fn_names: HashMap::new(),
@@ -386,7 +396,7 @@ impl<'a> Gen<'a> {
     /// The type of the value a `let` binds.
     fn let_type(&self, ty: Option<&Type>, init: Option<&Expr>) -> Ty {
         match (ty, init) {
-            (Some(t), _) => self.resolve(t),
+            (Some(t), _) => self.resolve(t, &[]),
             (None, Some(e)) => self.types.of(e),
             (None, None) => Ty::Unknown,
         }
@@ -527,9 +537,12 @@ impl<'a> Gen<'a> {
 
         let mut functions = FunctionSection::new();
         let mut code = CodeSection::new();
+        // Functions whose reference is taken (for vtables) must be declared as such.
+        let mut referenced: Vec<u32> = Vec::new();
         let remap = |ins: &Instruction<'static>| -> Instruction<'static> {
             match ins {
                 Instruction::Call(v) => Instruction::Call(final_func[*v as usize]),
+                Instruction::RefFunc(v) => Instruction::RefFunc(final_func[*v as usize]),
                 Instruction::GlobalGet(v) => Instruction::GlobalGet(final_global[*v as usize]),
                 Instruction::GlobalSet(v) => Instruction::GlobalSet(final_global[*v as usize]),
                 other => other.clone(),
@@ -545,9 +558,15 @@ impl<'a> Gen<'a> {
         order.sort_by_key(|(i, _)| *i);
         for (index, key) in &order {
             let body = &self.bodies[key];
-            functions.function(sig_index(&body.sig, &mut sigs));
+            functions.function(match body.type_index {
+                Some(t) => t,
+                None => sig_index(&body.sig, &mut sigs),
+            });
             let mut f = Function::new_with_locals_types(body.locals.iter().copied());
             for ins in &body.code {
+                if let Instruction::RefFunc(v) = ins {
+                    referenced.push(final_func[*v as usize]);
+                }
                 f.instruction(&remap(ins));
             }
             code.function(&f);
@@ -615,9 +634,15 @@ impl<'a> Gen<'a> {
                 is_final: d.is_final,
                 supertype_idxs: d.supertype.into_iter().collect(),
                 composite_type: CompositeType {
-                    inner: CompositeInnerType::Struct(StructType {
-                        fields: d.fields.clone().into_boxed_slice(),
-                    }),
+                    inner: match &d.func {
+                        Some((params, results)) => CompositeInnerType::Func(FuncType::new(
+                            params.iter().copied(),
+                            results.iter().copied(),
+                        )),
+                        None => CompositeInnerType::Struct(StructType {
+                            fields: d.fields.clone().into_boxed_slice(),
+                        }),
+                    },
                     shared: false,
                     descriptor: None,
                     describes: None,
@@ -640,6 +665,13 @@ impl<'a> Gen<'a> {
         module.section(&functions);
         module.section(&globals);
         module.section(&exports);
+        if !referenced.is_empty() {
+            referenced.sort_unstable();
+            referenced.dedup();
+            let mut elements = ElementSection::new();
+            elements.declared(Elements::Functions(referenced.into()));
+            module.section(&elements);
+        }
         module.section(&code);
         module.section(&names);
         module.finish()
@@ -671,8 +703,10 @@ fn type_feature(t: &Ty) -> (String, u8) {
         Ty::Tuple(_) => ("tuples stored as values", 2),
         Ty::Task(_) => ("async code", 4),
         Ty::Func(..) => ("functions used as values", 2),
-        Ty::Named(_, args) if !args.is_empty() => ("generic types", 2),
-        Ty::Named(..) => ("interface values", 2),
+        Ty::Named(_, args) if !args.is_empty() => {
+            ("a generic type whose type arguments aren't all known", 2)
+        }
+        Ty::Named(..) => ("this type", 2),
         Ty::Void => return ("a `void` value stored in a tuple or a field".into(), 2),
         Ty::Param(_) => ("generic code", 2),
         Ty::Opaque(..) => ("this standard-library type", 2),
@@ -728,6 +762,10 @@ struct FnGen<'g, 'a> {
     this: Option<u32>,
     /// A class constructor: `return` returns the new object.
     returns_this: bool,
+    /// In generic code: what each generic parameter stands for in this copy.
+    subst: Vec<(String, Ty)>,
+    /// Expressions whose type arguments came from where they're used (see `expr_inner`).
+    refined: HashMap<(u32, u32), Ty>,
     /// Names bound by `is` in the condition being generated. As in the checker, they're in
     /// scope on the right of `&&`, in an `if`'s `then`, a loop's body and a `match` arm
     /// after its guard, and nowhere else.
@@ -750,6 +788,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             owner: None,
             this: None,
             returns_this: false,
+            subst: Vec::new(),
+            refined: HashMap::new(),
             is_binds: Vec::new(),
         }
     }
@@ -760,6 +800,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             locals: self.locals,
             code: self.code,
             name,
+            type_index: None,
         }
     }
 
@@ -798,8 +839,35 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.code.push(ins);
     }
 
+    /// The checked type of `e`, with this copy's types in place of generic parameters.
     fn ty(&self, e: &Expr) -> Ty {
-        self.m.types.of(e)
+        // In an interface's default body, `this` is the type the body is compiled for.
+        if let (ExprKind::This, Some(owner)) = (&e.kind, &self.owner) {
+            return owner.clone();
+        }
+        self.ty_at(e.span)
+    }
+
+    /// The type of the expression at `span`, for this copy of the code.
+    fn ty_at(&self, span: Span) -> Ty {
+        match self.refined.get(&(span.start, span.end)) {
+            Some(t) => t.clone(),
+            None => self.concrete(self.m.types.at(span)),
+        }
+    }
+
+    fn concrete(&self, t: Ty) -> Ty {
+        if self.subst.is_empty() {
+            t
+        } else {
+            t.subst(&self.subst)
+        }
+    }
+
+    /// A written type, such as the `T` in `let best: T = ...`.
+    fn written(&self, t: &Type) -> Ty {
+        let names: Vec<String> = self.subst.iter().map(|(n, _)| n.clone()).collect();
+        self.concrete(self.m.resolve(t, &names))
     }
 
     fn valtype(&mut self, t: &Ty, span: Span) -> R<Option<ValType>> {
@@ -969,13 +1037,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
         match &pat.kind {
             PatternKind::Name(id) => {
                 let t = match (ty, init) {
-                    (Some(t), _) => self.m.resolve(t),
+                    (Some(t), _) => self.written(t),
                     (None, Some(e)) => self.ty(e),
                     (None, None) => {
                         return self.unsupported("a `let` without a value", 2, pat.span)
                     }
                 };
                 let span = ty.map_or(pat.span, |t| t.span);
+                // A value whose type can't be compiled: what makes it usually says why
+                // better than its type does.
+                if let (Err(_), Some(e)) = (self.m.valtype_of(&t), init) {
+                    if !self.ty(e).is_vague() || !matches!(e.kind, ExprKind::Name(_)) {
+                        let before = self.code.len();
+                        self.expr(e)?;
+                        self.code.truncate(before);
+                    }
+                }
                 let Some(vt) = self.valtype(&t, span)? else {
                     // `let x = G();` with a `void` G: run it; `x` is `()` and needs no storage.
                     if let Some(e) = init {
@@ -1089,10 +1166,25 @@ impl<'g, 'a> FnGen<'g, 'a> {
             self.number_as(e, want)?;
             return Ok(want.clone());
         }
+        // `(Version(2, 0), Money(5))` where a `(Display, Display)` is wanted: each part is
+        // made as the type wanted there.
+        if let (ExprKind::Tuple(items), Ty::Tuple(ws)) = (&e.kind, want) {
+            if items.len() == ws.len() && self.ty(e) != *want {
+                return self.tuple(items, want, e.span);
+            }
+        }
         let t = self.expr_with(e, Some(want))?;
         let have = self.vt(&t);
         let need = self.valtype(want, e.span)?;
         match (have, need) {
+            // An object where an interface value is wanted: pair it with its vtable.
+            (Some(h), Some(n)) if h != n && self.m.is_interface(want) => {
+                self.as_interface(&t, want, e.span)?;
+                return Ok(want.clone());
+            }
+            (Some(h), Some(n)) if h != n => {
+                return self.unsupported(&format!("using a `{t}` as a `{want}` here"), 2, e.span);
+            }
             (Some(_), None) => self.emit(Instruction::Drop),
             // `e` never finishes (it returned or panicked), or the checker proved this point
             // unreachable (a function body whose every path returns).
@@ -1129,6 +1221,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn expr_inner(&mut self, e: &Expr, want: Option<&Ty>) -> R<Ty> {
         let mut t = self.ty(e);
+        // `Chain.End` passed where a `Chain<int>` is wanted: the checker typed it before it
+        // knew `T`, so take the type arguments from what's wanted here.
+        if let (Ty::Named(n, _), Some(w @ Ty::Named(m, _))) = (&t, want) {
+            if n == m && !objects::is_concrete(&t) && objects::is_concrete(w) {
+                t = w.clone();
+                self.refined.insert((e.span.start, e.span.end), t.clone());
+            }
+        }
         // An `if`, `match` or block whose value is thrown away is generated without one, so
         // `match x { 0 => Console.Print("zero"), ... }` works as a statement.
         let discarded = want == Some(&Ty::Void) && t != Ty::Never;
@@ -1260,7 +1360,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return Ok(Ty::Int);
                 }
                 if matches!(base.kind, ExprKind::Generic { .. }) {
-                    return self.unsupported("generic types", 2, e.span);
+                    return self.unsupported("members of a generic type used this way", 2, e.span);
                 }
                 if let Some(t) = self.member_value(base, name, e.span)? {
                     return Ok(t);
@@ -1632,9 +1732,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::Void => {
                 self.string_const("()");
             }
+            Ty::Named(..) if self.m.is_interface(t) => {
+                self.valtype(t, span)?;
+                self.interface_text(t)?;
+            }
             Ty::Named(..) | Ty::Tuple(_) if self.valtype(t, span).is_ok() => {
                 let key = match self.m.own_to_string(t) {
-                    true => Member::Method(t.clone(), "ToString".into()),
+                    true => Member::Method(t.clone(), "ToString".into(), Vec::new()),
                     false => Member::Str(t.clone()),
                 };
                 let key = self.m.member_key(key);
@@ -2015,6 +2119,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
     // ------------------------------------------------------------------------ calls
 
     fn call_expr(&mut self, callee: &Expr, args: &[Arg], span: Span) -> R<Ty> {
+        // `Id<int>(1)` and `Box<int>(1)`: the checker recorded the types with the call.
+        let callee = match &callee.kind {
+            ExprKind::Generic { base, .. } if matches!(base.kind, ExprKind::Name(_)) => base,
+            _ => callee,
+        };
+        // What the call makes, which says which copy of a generic type is meant.
+        let here = self.ty_at(span);
         match &callee.kind {
             ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
                 // Inside a method, the type's own methods come first, as in the checker.
@@ -2023,7 +2134,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         if !sig.is_static {
                             self.emit(Instruction::LocalGet(this));
                         }
-                        return self.method_call(&owner, &id.name, args, callee.span);
+                        return self.method_call(&owner, &id.name, args, callee.span, span);
                     }
                 }
                 if let Some(&i) = self.m.fn_names.get(&id.name) {
@@ -2031,10 +2142,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 if let Some(def) = self.m.syms.types.get(&id.name) {
                     if matches!(def.kind, DefKind::Record | DefKind::Class) {
-                        let ty = Ty::Named(id.name.clone(), Vec::new());
-                        if !def.generics.is_empty() {
-                            return self.unsupported("generic types", 2, callee.span);
-                        }
+                        let ty = match &here {
+                            Ty::Named(n, _) if *n == id.name => here.clone(),
+                            _ => Ty::Named(id.name.clone(), Vec::new()),
+                        };
                         return self.construct(&ty, args, callee.span);
                     }
                 }
@@ -2084,29 +2195,39 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 }
                 if matches!(base.kind, ExprKind::Generic { .. }) {
-                    return self.unsupported("generic types", 2, callee.span);
+                    return self.unsupported("static methods of a generic type", 2, callee.span);
                 }
                 let bt = self.ty(base);
                 // `Shape.Circle(1.0)` and `Counter.Create()`.
                 if let Ty::TypeName(tn) = &bt {
                     if let Some(def) = self.m.syms.types.get(tn) {
-                        let owner = Ty::Named(tn.clone(), Vec::new());
                         let generic = !def.generics.is_empty();
                         if let Some(k) = def.cases.iter().position(|c| c.name == name.name) {
-                            if generic {
-                                return self.unsupported("generic types", 2, callee.span);
-                            }
+                            let owner = match &here {
+                                Ty::Named(n, _) if n == tn => here.clone(),
+                                _ => Ty::Named(tn.clone(), Vec::new()),
+                            };
                             return self.case_value(&owner, k, Some(args), span);
                         }
+                        let owner = Ty::Named(tn.clone(), Vec::new());
                         if self.m.method_sig(&owner, &name.name).is_some() {
                             if generic {
-                                return self.unsupported("generic types", 2, callee.span);
+                                return self.unsupported(
+                                    "static methods of a generic type",
+                                    2,
+                                    callee.span,
+                                );
                             }
-                            return self.method_call(&owner, &name.name, args, callee.span);
+                            return self.method_call(&owner, &name.name, args, callee.span, span);
                         }
                     }
                 }
                 let own_method = self.m.method_sig(&bt, &name.name).is_some();
+                // Numbers and strings are `Comparable`: negative, zero or positive.
+                if name.name == "CompareTo" && args.len() == 1 && (bt.is_numeric() || bt == Ty::Str)
+                {
+                    return self.compare_to(base, &args[0].value, &bt);
+                }
                 if name.name == "ToString" && args.is_empty() && !own_method {
                     let printable =
                         scalar_valtype(&bt).is_ok() || matches!(bt, Ty::Named(..) | Ty::Tuple(_));
@@ -2123,7 +2244,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     if self.expr_as(base, &bt)? == Ty::Never {
                         return Ok(Ty::Never);
                     }
-                    return self.method_call(&bt, &name.name, args, callee.span);
+                    return self.method_call(&bt, &name.name, args, callee.span, span);
                 }
                 if !bt.is_vague() && !matches!(bt, Ty::TypeName(_)) {
                     self.expr(base)?;
@@ -2133,9 +2254,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         format!("`{}.{}`", b.name, name.name)
                     }
                     (_, t) if scalar_valtype(t).is_ok() => format!("`.{}()`", name.name),
-                    (_, Ty::Named(..)) if self.m.interface_method(&bt, &name.name) => {
-                        "methods from an interface's default bodies".to_string()
-                    }
                     (_, Ty::Named(..)) => format!("calling the field `{}`", name.name),
                     (_, t) => format!("methods on {}", type_feature(t).0),
                 };
@@ -2155,19 +2273,56 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if decl.is_async {
             return self.unsupported("async functions", 4, span);
         }
-        if !decl.generics.is_empty() {
-            return self.unsupported("generic functions", 2, span);
-        }
         if decl.body.is_none() {
             return self.unsupported("`extern` functions", 4, span);
         }
         let params = f.params.clone();
         let ret = f.ret.clone();
+        if decl.generics.is_empty() {
+            if !self.call_args(&decl.params, &params, args)? {
+                return Ok(Ty::Never);
+            }
+            self.call(FuncKey::User(i));
+            return Ok(ret);
+        }
+        // A generic function: call the copy for these types, making it if it's new.
+        let names: Vec<String> = decl.generics.iter().map(|g| g.name.name.clone()).collect();
+        let targs = self.type_args(&names, span, span)?;
+        let subst: Vec<(String, Ty)> = names.into_iter().zip(targs.clone()).collect();
+        let params: Vec<Ty> = params.iter().map(|p| p.subst(&subst)).collect();
         if !self.call_args(&decl.params, &params, args)? {
             return Ok(Ty::Never);
         }
-        self.call(FuncKey::User(i));
-        Ok(ret)
+        let key = self.m.member_key(Member::Fn(i, targs));
+        self.call(key);
+        Ok(ret.subst(&subst))
+    }
+
+    /// `a.CompareTo(b)` on numbers or strings: -1, 0 or 1.
+    fn compare_to(&mut self, a: &Expr, b: &Expr, t: &Ty) -> R<Ty> {
+        use Instruction as I;
+        let Some(vt) = self.valtype(t, a.span)? else {
+            return Err(());
+        };
+        for e in [a, b] {
+            if self.expr_as(e, t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        if *t == Ty::Str {
+            self.import(Import::Compare);
+            return Ok(Ty::Int);
+        }
+        let (x, y) = (self.new_local(vt), self.new_local(vt));
+        self.emit(I::LocalSet(y));
+        self.emit(I::LocalSet(x));
+        for op in [BinOp::Gt, BinOp::Lt] {
+            self.emit(I::LocalGet(x));
+            self.emit(I::LocalGet(y));
+            self.compare(op, t, a.span)?;
+        }
+        self.emit(I::I32Sub);
+        Ok(Ty::Int)
     }
 
     /// Leaves a call's arguments on the stack in parameter order: positional first, then by

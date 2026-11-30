@@ -1,0 +1,95 @@
+// Generics compiled once per type: functions, records, enums and classes, `where` bounds
+// (`Comparable` on numbers, strings and a record), default methods, and interface values.
+interface Display {
+    string ToDisplay();
+    string Shout() => ToDisplay() + "!";
+}
+
+interface HasArea {
+    double Area();
+    bool Bigger(double than) => Area() > than;
+}
+
+record Version(int Major, int Minor) : Comparable<Version>, Display {
+    public int CompareTo(Version other) =>
+        if (Major != other.Major) Major.CompareTo(other.Major) else Minor.CompareTo(other.Minor);
+    public string ToDisplay() => $"v{Major}.{Minor}";
+}
+
+record Money(long Cents) : Display {
+    public string ToDisplay() => $"${Cents / 100L}";
+    public string Shout() => "MONEY";
+}
+
+enum Shape { Circle(double R), Square(double Side) }
+extend Shape : HasArea {
+    public double Area() => match this {
+        Circle(r) => 3.0 * r * r,
+        Square(s) => s * s,
+    };
+}
+
+record Box<T>(T Value) {
+    public T Get() => Value;
+    public Box<T> With(T other) => Box(other);
+}
+
+enum Maybe<T> { Just(T Value), Nothing }
+
+class Stack<T> {
+    Maybe<T> top = Maybe.Nothing;
+    int count = 0;
+    public void Push(T item) { top = Maybe.Just(item); count++; }
+    public int Count => count;
+    public Maybe<T> Top => top;
+}
+
+T Largest<T>(T a, T b, T c) where T : Comparable<T> {
+    var best = a;
+    if (b.CompareTo(best) > 0) best = b;
+    if (c.CompareTo(best) > 0) best = c;
+    return best;
+}
+
+T Id<T>(T x) => x;
+(B, A) Swap<A, B>(A a, B b) => (b, a);
+string Show<T>(T x) where T : Display => x.ToDisplay() + " / " + x.Shout();
+string Describe(Display d) => $"<{d.ToDisplay()}>";
+
+Console.Print(Largest(3, 9, 4));
+Console.Print(Largest("pear", "apple", "zebra"));
+Console.Print(Largest(2.5, 1.5, 0.5));
+Console.Print(Largest(Version(1, 2), Version(1, 10), Version(0, 9)).ToDisplay());
+Console.Print(Id(7) + Id<int>(1));
+Console.Print(Id("s"));
+Console.Print(Swap(1, "one"));
+Console.Print(Show(Version(3, 1)));
+Console.Print(Show(Money(1999L)));
+
+let b = Box(41);
+Console.Print(b);
+Console.Print(b.Get() + 1);
+Console.Print(b.With(5) == Box(5));
+Console.Print(Box("text").Get().Length);
+Console.Print(Box(Box(1.5)));
+
+let s = Stack<string>();
+s.Push("a");
+s.Push("b");
+Console.Print($"{s.Count} {s.Top}");
+let m: Maybe<int> = Maybe.Nothing;
+Console.Print(m);
+Console.Print(match Maybe.Just(3) { Just(v) => v * 2, Nothing => 0 });
+
+let d: Display = Version(2, 0);
+Console.Print(d.ToDisplay());
+Console.Print(d.Shout());
+Console.Print(Describe(Money(500L)));
+Console.Print(Describe(d));
+let things: (Display, Display) = (Version(9, 9), Money(100L));
+let (t1, t2) = things;
+Console.Print($"{t1.Shout()} {t2.Shout()}");
+Console.Print(d);
+let shape: HasArea = Shape.Square(3.0);
+Console.Print(shape.Bigger(8.0));
+Console.Print(Shape.Circle(1.0).Bigger(8.0));

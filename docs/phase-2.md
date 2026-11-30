@@ -25,7 +25,7 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 | Milestone | Status |
 |---|---|
 | M1. Objects | Done |
-| M2. Generics and interfaces | Not started |
+| M2. Generics and interfaces | Done |
 | M3. Standard library core | Not started |
 | M4. Closures and hashed collections | Not started |
 | M5. Bytes | Not started |
@@ -50,3 +50,21 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - **Classes declared inside a block** (in a function or test) aren't checked at all yet, so C0232 doesn't reach them either; `cairn build` rejects them (C0301).
 - **Checker gaps the review noticed**: a static method can't call a sibling static method by its name alone; tuple literals don't adapt their number types on one side of `==` (`t == (1, 2)` with a `(long, long)` t); and a field named after its type (`Point Point`) hides the type inside the record.
 - Comparing or printing a very long list built from an enum recurses once per element, so tens of thousands of elements can overflow the stack.
+
+## What M2 adds
+
+- **Generic functions, records, enums and classes**, compiled once per set of concrete types (decision 0004): `Largest(3, 9, 4)` and `Largest("a", "b", "c")` are two functions in the module, and `Box<int>` and `Box<string>` two struct types. The checker records the type arguments it works out at each call, and code generation substitutes them into the checked types; a type's declaration is looked up already specialised (`Gen::def_of`). Generic methods on a type work too.
+- **`where` bounds.** After substitution a call like `item.CompareTo(best)` is an ordinary call on a concrete type, with no indirection.
+- **`CompareTo` on numbers and strings**, so `where T : Comparable<T>` works for built-in types as well as a record that declares `CompareTo`. This is the first piece of the standard library with a real signature; the rest is M3.
+- **Default methods.** An interface's default body is compiled for each type that uses it, with `this` as that type. A type can override it, and defaults can call each other.
+- **Interface values**: `let d: Display = Version(2, 0);`, also as parameters, results, fields and tuple parts. The value is the object and a vtable of function references (decision 0004), and a method call goes through the vtable. Records, classes and enums can all be interface values, and one can be passed to generic code (`T` is then the interface). Printing one prints the object.
+- Where the checker couldn't know a type argument yet (`Push(Chain.End, 1)` types `Chain.End` before it sees the `1`), code generation takes it from the type wanted at that place.
+- Corpus: `run/generics`, `run/interfaces`, `run/generic-bound`, and `valid/generic-gaps`.
+
+## Known gaps after M2
+
+- **Numbers and strings can't be interface values**, and `extend int : Display` isn't visible to callers yet: both need the standard library's signatures (M3).
+- **Not compiled yet**: static methods of a generic type (`Box<int>.Zero()`), a generic method called through an interface value, static methods in interfaces (`From`), and `==` on interface values.
+- **A vtable is built each time** an object becomes an interface value. Building each one once, as a constant, is an optimisation for later.
+- **Standard interfaces** other than `Comparable` (`Display`, `Equatable`, `Hashable`) have no signatures yet (M3 and M4). A program can declare its own `Display`, as `examples/06-generics.crn` does.
+- **A default body in a generic interface** (`interface Scorer<T> { int Twice(T x) => ...; }`) is checked with less precise types than the rest; simple ones work, but it isn't well tested.

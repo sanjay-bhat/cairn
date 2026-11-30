@@ -609,21 +609,18 @@ fn dead_code_after_return_still_validates() {
 fn later_phases_are_reported_not_crashed() {
     let cases = [
         (
-            "record Box<T>(T Value);\nlet b = Box(1);\nConsole.Print(b.Value);",
-            "generic types",
+            "T Pick<T>(T a, T b) => a;\nlet f = Pick;\nConsole.Print(1);",
+            "functions used as values",
         ),
         (
             "record Tags(List<string> Names);\nvoid Show(Tags t) { Console.Print(t); }",
             "lists (here `List<string>`)",
         ),
         ("let xs = [1, 2];\nConsole.Print(xs.Count);", "lists"),
+        ("let f = (int x) => x + 1;\nConsole.Print(f(1));", "lambdas"),
         (
-            "let f = (int x) => x + 1;\nConsole.Print(f(1));",
-            "functions used as values",
-        ),
-        (
-            "T Id<T>(T x) => x;\nConsole.Print(Id(1));",
-            "generic functions",
+            "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
+            "generic type",
         ),
         ("Console.Print(Math.Sqrt(2.0));", "`Math.Sqrt`"),
         ("Console.Print($\"{1.5:F2}\");", "format specifiers"),
@@ -848,9 +845,9 @@ fn nested_loops_break_the_right_one() {
 fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
     // Found by the M4 corpus: later globals took the failed one's slot and its type.
     let errors = build_errors(
-        "record Box<T>(T V);\nlet p = Box(1);\nint F() => 1;\nlet (q, r) = (F(), p.V);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
+        "record Box(List<int> V);\nlet p = Box([1]);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
     );
-    // Only `Box(1)`: uses of `p` stay quiet, and nothing after it is affected.
+    // Only `Box`'s list field: uses of `p` stay quiet, and nothing after it is affected.
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].0, "C0301");
 }

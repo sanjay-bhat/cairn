@@ -1,4 +1,5 @@
-//! Records, classes, enums and tuples as Wasm GC structs (Phase 2, milestone 1).
+//! Records, classes, enums, tuples, generics and interface values on Wasm GC (Phase 2,
+//! milestones 1 and 2).
 //!
 //! How values are laid out (spec chapter 7):
 //!
@@ -14,17 +15,30 @@
 //! tail). Values are nullable references, so locals and globals can start empty; Cairn code
 //! never sees a null.
 //!
+//! **Generics** (milestone 2) are compiled once per set of concrete types: `Box<int>` and
+//! `Box<string>` are two struct types, and each generic function or method is generated for
+//! the types it's called with. `Gen::def_of` gives a type's declaration with its type
+//! arguments filled in, and `FnGen::subst` says what each generic parameter stands for in
+//! the copy being generated.
+//!
+//! An **interface value** is a struct holding the object (as `eqref`) and a vtable: a struct
+//! of function references, one per method, plus one that gives the object's text. Each
+//! vtable entry is a small function that casts the object back to its type and calls the
+//! method (`Member::Thunk`). The function types of the entries live in the same recursive
+//! group as the structs, so the vtable's fields can name them.
+//!
 //! Each type's methods, properties and constructor become functions (`Member`), as do the
 //! equality and printing functions decisions 0015 asks for, which are made only for types a
 //! program compares or prints.
 
 use super::runtime::Import;
-use super::{scalar_valtype, type_feature, Body, FnGen, FuncKey, Gen, Label, R};
-use crate::check::symbols::{DefKind, FnSig, Resolver, Symbols};
+use super::{scalar_valtype, type_feature, Body, FnGen, FuncKey, Gen, Label, Sig, R};
+use crate::check::symbols::{DefKind, FnSig, Resolver, Symbols, TypeDef};
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
 use std::collections::HashMap;
+use std::rc::Rc;
 use wasm_encoder::{
     BlockType, FieldType, HeapType, Instruction as I, RefType, StorageType, ValType,
 };
@@ -39,6 +53,12 @@ pub(super) enum GcKey {
     /// An enum case with data, by its position.
     Case(Ty, usize),
     Tuple(Vec<Ty>),
+    /// An interface value: the object and its vtable.
+    Iface(Ty),
+    /// An interface's vtable: a function reference per method.
+    VTable(Ty),
+    /// The function type of one vtable entry.
+    Sig(Ty, String),
 }
 
 /// A struct type for the type section.
@@ -46,13 +66,22 @@ pub(super) struct GcDef {
     pub(super) fields: Vec<FieldType>,
     pub(super) is_final: bool,
     pub(super) supertype: Option<u32>,
+    /// A function type (for vtable entries) instead of a struct.
+    pub(super) func: Option<Sig>,
 }
 
 /// A function that belongs to a type. Interned so `FuncKey` stays `Copy`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Member {
-    /// A method, static or not, by name.
-    Method(Ty, String),
+    /// A method, static or not, by name, with the types its own generic parameters stand
+    /// for. The type is the one it's compiled for, which for an interface's default method
+    /// is the type that implements the interface.
+    Method(Ty, String, Vec<Ty>),
+    /// A generic top-level function (by its position in `Gen::fns`) for one set of types.
+    Fn(usize, Vec<Ty>),
+    /// A vtable entry: takes the object as `eqref`, casts it to the first type and calls
+    /// its method of the second type (an interface). `$str` is the entry that prints it.
+    Thunk(Ty, Ty, String),
     /// A property's body.
     Prop(Ty, String),
     /// A record's or class's constructor.
@@ -74,6 +103,43 @@ const TAG: FieldType = FieldType {
     element_type: StorageType::Val(ValType::I32),
     mutable: false,
 };
+
+/// A type with nothing left to fill in: no generic parameters and no unknown parts.
+pub(super) fn is_concrete(t: &Ty) -> bool {
+    match t {
+        Ty::Param(_) | Ty::Unknown | Ty::TypeName(_) => false,
+        Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => is_concrete(a),
+        Ty::Result(a, b) | Ty::Map(a, b) => is_concrete(a) && is_concrete(b),
+        Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().all(is_concrete),
+        Ty::Func(ps, r) => ps.iter().all(is_concrete) && is_concrete(r),
+        _ => true,
+    }
+}
+
+/// An interface's types: its value struct, its vtable struct, and for each method that can
+/// be called through a value, its name, vtable field, function type, parameters and result.
+#[derive(Clone)]
+pub(super) struct Iface {
+    pub(super) value: u32,
+    pub(super) vtable: u32,
+    /// The function type of the entry that gives the object's text.
+    pub(super) str_sig: u32,
+    pub(super) methods: Vec<IfaceMethod>,
+}
+
+#[derive(Clone)]
+pub(super) struct IfaceMethod {
+    pub(super) name: String,
+    pub(super) field: u32,
+    pub(super) sig: u32,
+    pub(super) params: Vec<Ty>,
+    pub(super) ret: Ty,
+}
+
+/// The vtable entry every interface has first: the object's text.
+pub(super) const STR_ENTRY: &str = "$str";
+
+const EQREF: ValType = ValType::Ref(RefType::EQREF);
 
 fn ref_to(idx: u32) -> ValType {
     ValType::Ref(RefType {
@@ -111,6 +177,15 @@ impl<'a> Gen<'a> {
                     members: e.members.iter().collect(),
                 },
             ),
+            // For the default bodies of its methods.
+            ItemKind::Interface(i) => (
+                &i.name.name,
+                TypeAst {
+                    record_params: None,
+                    cases: &[],
+                    members: i.members.iter().collect(),
+                },
+            ),
             _ => return,
         };
         if self.type_asts.contains_key(name) {
@@ -139,8 +214,10 @@ impl<'a> Gen<'a> {
             let Some(def) = syms.types.get(&name) else {
                 continue;
             };
-            if !def.generics.is_empty() {
-                continue; // compiled per type, in milestone 2
+            if !def.generics.is_empty() || def.kind == DefKind::Interface {
+                // A generic type is compiled per set of type arguments, and an interface's
+                // default bodies per type that uses them: both when something needs them.
+                continue;
             }
             let ty = Ty::Named(name.clone(), Vec::new());
             if matches!(def.kind, DefKind::Record | DefKind::Class) {
@@ -152,7 +229,7 @@ impl<'a> Gen<'a> {
                     ItemKind::Function(f)
                         if f.generics.is_empty() && !f.is_async && f.body.is_some() =>
                     {
-                        Member::Method(ty.clone(), f.name.name.clone())
+                        Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
                     }
                     ItemKind::Property(p) => Member::Prop(ty.clone(), p.name.name.clone()),
                     _ => continue,
@@ -221,11 +298,11 @@ impl<'a> Gen<'a> {
     }
 
     /// A written type, such as the `Point` in `let p: Point = ...`.
-    pub(super) fn resolve(&self, t: &Type) -> Ty {
+    pub(super) fn resolve(&self, t: &Type, generics: &[String]) -> Ty {
         Resolver {
             type_names: &self.type_names,
         }
-        .resolve(t, &[], &mut Vec::new())
+        .resolve(t, generics, &mut Vec::new())
     }
 
     pub(super) fn member_key(&mut self, m: Member) -> FuncKey {
@@ -251,9 +328,9 @@ impl<'a> Gen<'a> {
 
     /// The struct type of a record, class, enum (its base) or tuple.
     fn gc_type(&mut self, t: &Ty) -> Result<u32, Ty> {
-        let syms: &'a Symbols = self.syms;
         match t {
-            Ty::Named(n, args) if args.is_empty() => match syms.types.get(n) {
+            Ty::Named(..) if !is_concrete(t) => Err(t.clone()),
+            Ty::Named(..) => match self.def_of(t) {
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Class) => {
                     let fields = def.fields.iter().map(|f| f.ty.clone()).collect();
                     let mutable = def.kind == DefKind::Class;
@@ -274,6 +351,7 @@ impl<'a> Gen<'a> {
                     Vec::new(),
                     false,
                 ),
+                Some(def) if def.kind == DefKind::Interface => self.iface_type(t).map(|i| i.value),
                 _ => Err(t.clone()),
             },
             Ty::Tuple(ts) => self.gc_define(
@@ -291,11 +369,10 @@ impl<'a> Gen<'a> {
     /// The struct type of an enum case with data.
     pub(super) fn case_type(&mut self, t: &Ty, k: usize) -> Result<u32, Ty> {
         let base = self.gc_type(t)?;
-        let Ty::Named(n, _) = t else {
+        let Some(def) = self.def_of(t) else {
             return Err(t.clone());
         };
-        let syms: &'a Symbols = self.syms;
-        let fields = syms.types[n].cases[k]
+        let fields = def.cases[k]
             .fields
             .as_ref()
             .map(|fs| fs.iter().map(|f| f.ty.clone()).collect())
@@ -329,6 +406,7 @@ impl<'a> Gen<'a> {
             fields: prefix.clone(),
             is_final,
             supertype,
+            func: None,
         });
         self.gc_ids.insert(key.clone(), Ok(idx));
         let mut fields = prefix;
@@ -393,7 +471,7 @@ impl<'a> Gen<'a> {
             GcKey::Case(t, k) => {
                 self.case_blame.entry((t.clone(), *k)).or_insert(span);
             }
-            GcKey::Base(_) => {}
+            _ => {}
         }
     }
 
@@ -402,12 +480,69 @@ impl<'a> Gen<'a> {
         self.gc_type(t).unwrap_or(0)
     }
 
-    fn def_of(&self, t: &Ty) -> Option<&'a crate::check::symbols::TypeDef> {
-        let syms: &'a Symbols = self.syms;
-        match t {
-            Ty::Named(n, _) => syms.types.get(n),
-            _ => None,
+    /// A type's declaration with its generic parameters replaced by the type's arguments, so
+    /// `Box<int>`'s field is an `int`. Everything that reads fields, cases, constructors,
+    /// properties or method signatures goes through here.
+    pub(super) fn def_of(&self, t: &Ty) -> Option<Rc<TypeDef>> {
+        let Ty::Named(n, args) = t else {
+            return None;
+        };
+        if let Some(d) = self.defs.borrow().get(t) {
+            return Some(d.clone());
         }
+        let def = self.syms.types.get(n)?;
+        let mut d = def.clone();
+        if !def.generics.is_empty() {
+            let subst: Vec<(String, Ty)> = def
+                .generics
+                .iter()
+                .cloned()
+                .zip(args.iter().cloned().chain(std::iter::repeat(Ty::Unknown)))
+                .collect();
+            let params = |ps: &mut Vec<crate::check::symbols::ParamSig>| {
+                ps.iter_mut().for_each(|p| p.ty = p.ty.subst(&subst));
+            };
+            d.fields.iter_mut().for_each(|f| f.ty = f.ty.subst(&subst));
+            d.cases.iter_mut().for_each(|c| {
+                if let Some(fs) = &mut c.fields {
+                    params(fs);
+                }
+            });
+            if let Some(ps) = &mut d.ctor {
+                params(ps);
+            }
+            d.properties
+                .iter_mut()
+                .for_each(|(_, t)| *t = t.subst(&subst));
+            d.implements.iter_mut().for_each(|t| *t = t.subst(&subst));
+            for m in &mut d.methods {
+                params(&mut m.params);
+                m.ret = m.ret.subst(&subst);
+            }
+        }
+        let d = Rc::new(d);
+        self.defs.borrow_mut().insert(t.clone(), d.clone());
+        Some(d)
+    }
+
+    /// What a type's generic parameters stand for: `[("T", int)]` for `Box<int>`.
+    pub(super) fn subst_of(&self, t: &Ty) -> Vec<(String, Ty)> {
+        match t {
+            Ty::Named(n, args) => match self.syms.types.get(n) {
+                Some(def) => def
+                    .generics
+                    .iter()
+                    .cloned()
+                    .zip(args.iter().cloned())
+                    .collect(),
+                None => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn is_interface(&self, t: &Ty) -> bool {
+        self.def_of(t).is_some_and(|d| d.kind == DefKind::Interface)
     }
 
     /// A record's or class's field: its position in the struct and its type.
@@ -428,36 +563,51 @@ impl<'a> Gen<'a> {
             .map(|(_, t)| t.clone())
     }
 
-    /// A method the type declares itself, or in an `extend` block.
-    pub(super) fn method_sig(&self, t: &Ty, name: &str) -> Option<FnSig> {
-        self.def_of(t)?
-            .methods
+    /// The interface whose default body gives `t` the method `name`, if `t` doesn't
+    /// declare it itself.
+    fn default_from(&self, t: &Ty, name: &str) -> Option<Ty> {
+        let def = self.def_of(t)?;
+        if def.kind == DefKind::Interface || def.methods.iter().any(|m| m.name == name) {
+            return None;
+        }
+        def.implements
             .iter()
-            .find(|m| m.name == name)
+            .find(|i| {
+                self.def_of(i).is_some_and(|d| {
+                    d.kind == DefKind::Interface
+                        && d.methods.iter().any(|m| m.name == name && m.has_body)
+                })
+            })
             .cloned()
     }
 
+    /// A method of the type: one it declares (also in an `extend` block), or a default body
+    /// from an interface it implements. Parameter and result types are the type's own.
+    pub(super) fn method_sig(&self, t: &Ty, name: &str) -> Option<FnSig> {
+        let def = self.def_of(t)?;
+        if let Some(m) = def.methods.iter().find(|m| m.name == name) {
+            return Some(m.clone());
+        }
+        let iface = self.def_of(&self.default_from(t, name)?)?;
+        iface.methods.iter().find(|m| m.name == name).cloned()
+    }
+
     fn method_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
+        let find = |n: &str| {
+            self.type_asts.get(n)?.members.iter().find_map(|it| {
+                let it: &'a Item = it;
+                match &it.kind {
+                    ItemKind::Function(f) if f.name.name == name => Some((it, f)),
+                    _ => None,
+                }
+            })
+        };
         let Ty::Named(n, _) = t else {
             return None;
         };
-        self.type_asts.get(n)?.members.iter().find_map(|it| {
-            let it: &'a Item = it;
-            match &it.kind {
-                ItemKind::Function(f) if f.name.name == name => Some((it, f)),
-                _ => None,
-            }
-        })
-    }
-
-    /// Whether `name` comes from a default body in one of the type's interfaces.
-    pub(super) fn interface_method(&self, t: &Ty, name: &str) -> bool {
-        let Some(def) = self.def_of(t) else {
-            return false;
-        };
-        def.implements.iter().any(|i| {
-            self.def_of(i)
-                .is_some_and(|d| d.methods.iter().any(|m| m.name == name))
+        find(n).or_else(|| match self.default_from(t, name)? {
+            Ty::Named(i, _) => find(&i),
+            _ => None,
         })
     }
 
@@ -508,7 +658,9 @@ impl<'a> Gen<'a> {
 
     pub(super) fn member_body(&mut self, id: u32) {
         let body = match self.members[id as usize].clone() {
-            Member::Method(t, name) => self.method_body(&t, &name),
+            Member::Method(t, name, targs) => self.method_body(&t, &name, &targs),
+            Member::Fn(i, targs) => self.fn_body(i, &targs),
+            Member::Thunk(t, iface, name) => self.thunk_body(&t, &iface, &name),
             Member::Prop(t, name) => self.prop_body(&t, &name),
             Member::Ctor(t) => self.ctor_body(&t),
             Member::Eq(t) => self.eq_body(&t),
@@ -519,19 +671,169 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn method_body(&mut self, t: &Ty, name: &str) -> Option<Body> {
+    fn method_body(&mut self, t: &Ty, name: &str, targs: &[Ty]) -> Option<Body> {
         let (item, decl) = self.method_decl(t, name)?;
         let sig = self.method_sig(t, name)?;
-        let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.clone()).collect();
-        let mut g = FnGen::new(self, sig.ret.clone(), false);
+        // What every generic parameter in the body stands for: the method's own, the
+        // type's, and for a default body the interface's.
+        let mut subst: Vec<(String, Ty)> = sig
+            .generics
+            .iter()
+            .cloned()
+            .zip(targs.iter().cloned())
+            .collect();
+        subst.extend(self.subst_of(t));
+        if let Some(iface) = self.default_from(t, name) {
+            subst.extend(self.subst_of(&iface));
+        }
+        let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.subst(&subst)).collect();
+        let ret = sig.ret.subst(&subst);
+        let mut g = FnGen::new(self, ret.clone(), false);
         g.owner = Some(t.clone());
+        g.subst = subst;
         let mut first = Vec::new();
         if !item.is_static {
             first.push(g.param_vt(t, decl.name.span).ok()?);
             g.this = Some(0);
         }
-        let s = g.function(decl, &params, &sig.ret, first).ok()?;
+        let s = g.function(decl, &params, &ret, first).ok()?;
         Some(g.finish(s, format!("{t}.{name}")))
+    }
+
+    /// One copy of a generic top-level function, for one set of types.
+    fn fn_body(&mut self, i: usize, targs: &[Ty]) -> Option<Body> {
+        let f = &self.fns[i];
+        let decl = f.decl;
+        let subst: Vec<(String, Ty)> = decl
+            .generics
+            .iter()
+            .map(|g| g.name.name.clone())
+            .zip(targs.iter().cloned())
+            .collect();
+        let params: Vec<Ty> = f.params.iter().map(|p| p.subst(&subst)).collect();
+        let ret = f.ret.subst(&subst);
+        let list: Vec<String> = targs.iter().map(|t| t.to_string()).collect();
+        let name = format!("{}<{}>", decl.name.name, list.join(", "));
+        let mut g = FnGen::new(self, ret.clone(), false);
+        g.subst = subst;
+        let s = g.function(decl, &params, &ret, Vec::new()).ok()?;
+        Some(g.finish(s, name))
+    }
+
+    /// The struct and function types of an interface used as a value (decision 0004): the
+    /// value is the object, as `eqref`, and a vtable with a function reference per method.
+    pub(super) fn iface_type(&mut self, t: &Ty) -> Result<Iface, Ty> {
+        if let Some(i) = self.ifaces.get(t) {
+            return Ok(i.clone());
+        }
+        let def = self.def_of(t).ok_or_else(|| t.clone())?;
+        let reserve = |m: &mut Self, key: GcKey, func: Option<Sig>| {
+            let idx = m.gc.len() as u32;
+            m.gc.push(GcDef {
+                fields: Vec::new(),
+                is_final: true,
+                supertype: None,
+                func,
+            });
+            m.gc_ids.insert(key, Ok(idx));
+            idx
+        };
+        let field = |vt: ValType| FieldType {
+            element_type: StorageType::Val(vt),
+            mutable: false,
+        };
+        let value = reserve(self, GcKey::Iface(t.clone()), None);
+        let vtable = reserve(self, GcKey::VTable(t.clone()), None);
+        self.gc[value as usize].fields = vec![field(EQREF), field(ref_to(vtable))];
+        let mut info = Iface {
+            value,
+            vtable,
+            str_sig: 0,
+            methods: Vec::new(),
+        };
+        // Known before the methods are worked out, so one can take or return the interface.
+        self.ifaces.insert(t.clone(), info.clone());
+        info.str_sig = reserve(
+            self,
+            GcKey::Sig(t.clone(), STR_ENTRY.into()),
+            Some((vec![EQREF], vec![ValType::EXTERNREF])),
+        );
+        let mut fields = vec![field(ref_to(info.str_sig))];
+        for m in &def.methods {
+            if m.is_static || m.is_async || !m.generics.is_empty() {
+                continue;
+            }
+            // A method whose types can't be compiled yet is left out; calling it says so.
+            let mut params = vec![EQREF];
+            let mut ok = true;
+            for p in &m.params {
+                match self.valtype_of(&p.ty) {
+                    Ok(Some(vt)) => params.push(vt),
+                    _ => ok = false,
+                }
+            }
+            let Ok(ret) = self.valtype_of(&m.ret) else {
+                continue;
+            };
+            if !ok {
+                continue;
+            }
+            let sig = reserve(
+                self,
+                GcKey::Sig(t.clone(), m.name.clone()),
+                Some((params, ret.into_iter().collect())),
+            );
+            info.methods.push(IfaceMethod {
+                name: m.name.clone(),
+                field: fields.len() as u32,
+                sig,
+                params: m.params.iter().map(|p| p.ty.clone()).collect(),
+                ret: m.ret.clone(),
+            });
+            fields.push(field(ref_to(sig)));
+        }
+        self.gc[vtable as usize].fields = fields;
+        self.ifaces.insert(t.clone(), info.clone());
+        Ok(info)
+    }
+
+    /// A vtable entry for `t` as the interface `iface`.
+    fn thunk_body(&mut self, t: &Ty, iface: &Ty, name: &str) -> Option<Body> {
+        let info = self.iface_type(iface).ok()?;
+        let cs = self.gc_type(t).ok()?;
+        let span = Span::new(0, 0);
+        if name == STR_ENTRY {
+            let mut g = FnGen::new(self, Ty::Str, false);
+            g.nparams = 1;
+            g.emit(I::LocalGet(0));
+            g.emit(I::RefCastNullable(HeapType::Concrete(cs)));
+            g.stringify(t, span).ok()?;
+            g.emit(I::End);
+            let mut body = g.finish(
+                (vec![EQREF], vec![ValType::EXTERNREF]),
+                format!("cairn.as.{iface}.{t}.str"),
+            );
+            body.type_index = Some(info.str_sig);
+            return Some(body);
+        }
+        let m = info.methods.iter().find(|m| m.name == name)?.clone();
+        let mut g = FnGen::new(self, m.ret.clone(), false);
+        g.nparams = 1 + m.params.len() as u32;
+        g.emit(I::LocalGet(0));
+        g.emit(I::RefCastNullable(HeapType::Concrete(cs)));
+        for i in 0..m.params.len() {
+            g.emit(I::LocalGet(1 + i as u32));
+        }
+        let key =
+            g.m.member_key(Member::Method(t.clone(), name.to_string(), Vec::new()));
+        g.call(key);
+        g.emit(I::End);
+        let mut body = g.finish(
+            (Vec::new(), Vec::new()),
+            format!("cairn.as.{iface}.{t}.{name}"),
+        );
+        body.type_index = Some(m.sig);
+        Some(body)
     }
 
     fn prop_body(&mut self, t: &Ty, name: &str) -> Option<Body> {
@@ -544,7 +846,9 @@ impl<'a> Gen<'a> {
                 _ => None,
             }
         })?;
+        let subst = self.subst_of(t);
         let mut g = FnGen::new(self, ty.clone(), false);
+        g.subst = subst;
         if item.is_static {
             g.m.unsupported("static properties", 2, decl.name.span);
             return None;
@@ -567,7 +871,9 @@ impl<'a> Gen<'a> {
             Ty::Named(n, _) => self.type_asts.get(n)?.members.clone(),
             _ => return None,
         };
+        let subst = self.subst_of(t);
         let mut g = FnGen::new(self, Ty::Void, false);
+        g.subst = subst;
         g.owner = Some(t.clone());
         let vt = g.param_vt(t, def.span).ok()?;
         let s = g.m.struct_index(t);
@@ -833,13 +1139,14 @@ impl FnGen<'_, '_> {
             let Some(k) = def.cases.iter().position(|c| c.name == name.name) else {
                 return Ok(None);
             };
-            if !def.generics.is_empty() {
-                return self.unsupported("generic types", 2, span);
-            }
             if def.cases[k].fields.is_some() {
                 return self.unsupported("functions used as values", 2, span);
             }
-            let owner = Ty::Named(tn.clone(), Vec::new());
+            // The expression's own type says which copy of a generic enum this is.
+            let owner = match self.ty_at(span) {
+                t @ Ty::Named(..) => t,
+                _ => Ty::Named(tn.clone(), Vec::new()),
+            };
             return self.case_value(&owner, k, None, span).map(Some);
         }
         if let Some((field, ty)) = self.m.field_of(&bt, &name.name) {
@@ -861,38 +1168,160 @@ impl FnGen<'_, '_> {
     }
 
     /// Calls a method of `owner`. For an instance method, the object is already on the stack.
+    /// `call` is the call expression's span, where the checker recorded the types of the
+    /// method's own generic parameters.
     pub(super) fn method_call(
         &mut self,
         owner: &Ty,
         name: &str,
         args: &[Arg],
         span: Span,
+        call: Span,
     ) -> R<Ty> {
         let Some(sig) = self.m.method_sig(owner, name) else {
             return Err(());
         };
         let Some((_, decl)) = self.m.method_decl(owner, name) else {
-            return self.unsupported("methods from an interface's default bodies", 2, span);
+            return Err(());
         };
-        if !sig.generics.is_empty() {
-            return self.unsupported("generic methods", 2, span);
-        }
         if decl.is_async {
             return self.unsupported("async methods", 4, span);
+        }
+        self.valtype(owner, span)?;
+        if self.m.is_interface(owner) {
+            return self.interface_call(owner, name, decl, args, span);
         }
         if decl.body.is_none() {
             return self.unsupported("methods without a body", 2, span);
         }
-        self.valtype(owner, span)?;
-        let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.clone()).collect();
+        let targs = self.type_args(&sig.generics, call, span)?;
+        let subst: Vec<(String, Ty)> = sig.generics.iter().cloned().zip(targs.clone()).collect();
+        let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.subst(&subst)).collect();
         if !self.call_args(&decl.params, &params, args)? {
             return Ok(Ty::Never);
         }
         let key = self
             .m
-            .member_key(Member::Method(owner.clone(), name.to_string()));
+            .member_key(Member::Method(owner.clone(), name.to_string(), targs));
         self.call(key);
-        Ok(sig.ret.clone())
+        Ok(sig.ret.subst(&subst))
+    }
+
+    /// The types a generic function's or method's parameters stand for at the call at
+    /// `call`, as the checker worked them out, in terms of this copy's own types.
+    pub(super) fn type_args(&mut self, generics: &[String], call: Span, span: Span) -> R<Vec<Ty>> {
+        if generics.is_empty() {
+            return Ok(Vec::new());
+        }
+        let recorded = self.m.types.call_args(call).cloned().unwrap_or_default();
+        let targs: Vec<Ty> = recorded.into_iter().map(|t| self.concrete(t)).collect();
+        if targs.len() != generics.len() || !targs.iter().all(is_concrete) {
+            return self.unsupported(
+                "a generic call whose type arguments can't be worked out from its arguments",
+                2,
+                span,
+            );
+        }
+        for t in &targs {
+            self.valtype(t, span)?;
+        }
+        Ok(targs)
+    }
+
+    /// A method called through an interface value (already on the stack): the object goes
+    /// first, then the arguments, and the function comes from the value's vtable.
+    fn interface_call(
+        &mut self,
+        iface: &Ty,
+        name: &str,
+        decl: &FnDecl,
+        args: &[Arg],
+        span: Span,
+    ) -> R<Ty> {
+        let Ok(info) = self.m.iface_type(iface) else {
+            return Err(());
+        };
+        let Some(m) = info.methods.iter().find(|m| m.name == name).cloned() else {
+            return self.unsupported(
+                "calling this method through an interface value (it's static or generic, or uses types that don't compile yet)",
+                2,
+                span,
+            );
+        };
+        let v = self.new_local(ref_to(info.value));
+        self.emit(I::LocalSet(v));
+        self.emit(I::LocalGet(v));
+        self.emit(I::StructGet {
+            struct_type_index: info.value,
+            field_index: 0,
+        });
+        if !self.call_args(&decl.params, &m.params, args)? {
+            return Ok(Ty::Never);
+        }
+        self.emit(I::LocalGet(v));
+        self.emit(I::StructGet {
+            struct_type_index: info.value,
+            field_index: 1,
+        });
+        self.emit(I::StructGet {
+            struct_type_index: info.vtable,
+            field_index: m.field,
+        });
+        self.emit(I::CallRef(m.sig));
+        Ok(m.ret)
+    }
+
+    /// Turns the object on the stack, of type `have`, into a value of the interface
+    /// `iface`: the object and a vtable of `have`'s methods.
+    pub(super) fn as_interface(&mut self, have: &Ty, iface: &Ty, span: Span) -> R {
+        let implements = self
+            .m
+            .def_of(have)
+            .is_some_and(|d| d.kind != DefKind::Interface && d.implements.contains(iface));
+        if !implements {
+            return self.unsupported(&format!("using a `{have}` as a `{iface}` here"), 2, span);
+        }
+        let info = match self.m.iface_type(iface) {
+            Ok(info) => info,
+            Err(inner) => {
+                let (what, phase) = type_feature(&inner);
+                return self.unsupported(&what, phase, span);
+            }
+        };
+        let names = std::iter::once(STR_ENTRY.to_string())
+            .chain(info.methods.iter().map(|m| m.name.clone()));
+        for name in names {
+            let key = self
+                .m
+                .member_key(Member::Thunk(have.clone(), iface.clone(), name));
+            let id = self.m.func(key);
+            self.emit(I::RefFunc(id));
+        }
+        self.emit(I::StructNew(info.vtable));
+        self.emit(I::StructNew(info.value));
+        Ok(())
+    }
+
+    /// The text of the interface value on the stack: its object's text.
+    pub(super) fn interface_text(&mut self, iface: &Ty) -> R {
+        let Ok(info) = self.m.iface_type(iface) else {
+            return Err(());
+        };
+        let v = self.new_local(ref_to(info.value));
+        self.emit(I::LocalSet(v));
+        for field in [0, 1] {
+            self.emit(I::LocalGet(v));
+            self.emit(I::StructGet {
+                struct_type_index: info.value,
+                field_index: field,
+            });
+        }
+        self.emit(I::StructGet {
+            struct_type_index: info.vtable,
+            field_index: 0,
+        });
+        self.emit(I::CallRef(info.str_sig));
+        Ok(())
     }
 
     /// `Point(1, 2)`, `Counter()`.

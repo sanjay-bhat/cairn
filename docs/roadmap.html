@@ -212,7 +212,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>Phase 2 · milestone 1 of 5 done</b></span>
+    <span class="chip"><span class="k">Now</span><b>Phase 2 · milestones 1 and 2 of 5 done</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -223,6 +223,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 5, updated: generics and interfaces now compile too (Phase 2, milestone 2).</li>
       <li>Draft 5: Phase 2 has started. Records, classes, enums with data and tuples now compile and run; values print as code and compare by value (decision 0015), and a constructor must set every field before using the object (decision 0017).</li>
       <li>Draft 4: Phase 1 is done and released. New AI-first features from decision 0016: typed holes and an MCP server for coding agents (Phase 3), and budgets and record-and-replay on capabilities (Phases 5 and 6).</li>
       <li>The focus moved from a browser notebook to a general language for AI development. The notebook is now Phase 9, after the v0.1 release, and the C# and Python kernels are dropped.</li>
@@ -515,7 +516,7 @@ svg .ttl-sm { font-size: 12px; }
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 1</dd></div>
         <div><dt>Done when</dt><dd>Two-sum, BFS on a grid and a linked list run, and bytes reach JS without a copy</dd></div>
-        <div><dt>Status</dt><dd>In progress. Milestone 1 (records, classes, enums, tuples) is done, so the linked list runs; next is generics and interfaces. Details in <code>docs/phase-2.md</code> on the <code>phase-2</code> branch</dd></div>
+        <div><dt>Status</dt><dd>In progress. Milestones 1 (records, classes, enums, tuples) and 2 (generics and interfaces) are done, so the linked list and a generic <code>Largest</code> run; next is the standard library core: <code>Option</code>, <code>Result</code> and <code>List</code>. Details in <code>docs/phase-2.md</code> on the <code>phase-2</code> branch</dd></div>
       </dl>
     </article>
 

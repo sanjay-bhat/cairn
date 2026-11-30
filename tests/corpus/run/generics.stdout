@@ -1,0 +1,25 @@
+9
+zebra
+2.5
+v1.10
+8
+s
+("one", 1)
+v3.1 / v3.1!
+$19 / MONEY
+Box(Value: 41)
+42
+true
+4
+Box(Value: Box(Value: 1.5))
+2 Just(Value: "b")
+Nothing
+6
+v2.0
+v2.0!
+<$5>
+<v2.0>
+v9.9! MONEY
+Version(Major: 2, Minor: 0)
+true
+false

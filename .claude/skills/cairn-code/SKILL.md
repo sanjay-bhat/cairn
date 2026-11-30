@@ -33,6 +33,6 @@ The compiler is partly built (see the roadmap in `docs/roadmap.html`): `cairn ch
 
 ## After writing
 
-Run `cargo run -q -- check <file.crn>` (or `cairn check` if it's installed) and fix what it reports. For programs that use numbers, strings, functions, control flow, records, classes, enums and tuples, `cargo run -q -- run <file.crn>` runs them; it says which phase brings anything it can't compile yet. Then check the code against each rule above and against the chapters you read. When reviewing someone else's Cairn, list every place it disagrees with the spec, citing the chapter.
+Run `cargo run -q -- check <file.crn>` (or `cairn check` if it's installed) and fix what it reports. For programs that use numbers, strings, functions, control flow, records, classes, enums, tuples, generics and interfaces, `cargo run -q -- run <file.crn>` runs them; it says which phase brings anything it can't compile yet. Then check the code against each rule above and against the chapters you read. When reviewing someone else's Cairn, list every place it disagrees with the spec, citing the chapter.
 
 If the user wants the program kept as an example, add it to `examples/` with the next number and list it in the table in `spec/README.md` (CI fails otherwise).

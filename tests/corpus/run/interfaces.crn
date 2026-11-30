@@ -1,0 +1,84 @@
+// Interfaces: default methods that call each other, overrides, generic interfaces,
+// interface values in fields, generic methods, and a generic enum that refers to itself.
+interface Named {
+    string Name();
+    string Greeting() => "Hello, " + Name() + Suffix();
+    string Suffix() => ".";
+}
+
+interface Scorer<T> {
+    int Score(T item);
+}
+
+record Person(string First) : Named {
+    public string Name() => First;
+}
+
+class Robot : Named {
+    int id = 7;
+    public string Name() => $"unit {id}";
+    public string Suffix() => "!";
+}
+
+enum Pet { Dog(string Called), Fish }
+extend Pet : Named {
+    public string Name() => match this { Dog(n) => n, Fish => "a fish" };
+}
+
+record ByLength(int Bonus) : Scorer<string> {
+    public int Score(string item) => item.Length + Bonus;
+}
+
+enum Chain<T> { Link(T Head, Chain<T> Tail), End }
+
+int Count<T>(Chain<T> c) => match c {
+    Link(_, tail) => 1 + Count(tail),
+    End => 0,
+};
+
+Chain<T> Push<T>(Chain<T> c, T item) => Chain.Link(item, c);
+
+record Pair<A, B>(A First, B Second) {
+    public Pair<B, A> Flip() => Pair(Second, First);
+    public Pair<A, C> WithSecond<C>(C other) => Pair(First, other);
+}
+
+record Badge(Named Owner, int Level);
+
+class Registry {
+    Named current = Person("nobody");
+    int changes = 0;
+    public void Set(Named n) { current = n; changes++; }
+    public string Report() => $"{current.Greeting()} ({changes})";
+}
+
+string Greet<T>(T who) where T : Named => who.Greeting();
+int Best<T>(Scorer<T> s, T a, T b) => if (s.Score(a) > s.Score(b)) s.Score(a) else s.Score(b);
+bool Same<T>(T a, T b) => a == b;
+
+let c = Push(Push(Push(Chain.End, 1), 2), 3);
+Console.Print(c);
+Console.Print(Count(c));
+Console.Print(Count(Push(Chain.End, "x")));
+let p = Pair(1, "one");
+Console.Print(p.Flip());
+Console.Print(p.WithSecond(2.5));
+Console.Print(p.Flip().Flip() == p);
+
+Console.Print(Greet(Person("Ada")));
+Console.Print(Greet(Robot()));
+Console.Print(Greet(Pet.Dog("Rex")));
+let n: Named = Pet.Fish;
+Console.Print(Greet(n));
+let badge = Badge(Robot(), 3);
+Console.Print(badge.Owner.Greeting());
+Console.Print(badge);
+let r = Registry();
+Console.Print(r.Report());
+r.Set(Person("Lin"));
+r.Set(Pet.Dog("Odie"));
+Console.Print(r.Report());
+Console.Print(Best(ByLength(1), "kiwi", "banana"));
+Console.Print(Same(Person("a"), Person("a")));
+Console.Print(Same(1.5, 2.5));
+Console.Print(Same((1, "x"), (1, "x")));

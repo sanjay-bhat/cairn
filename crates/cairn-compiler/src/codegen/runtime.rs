@@ -287,6 +287,7 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
         locals,
         code,
         name: h.name().to_string(),
+        type_index: None,
     }
 }
 

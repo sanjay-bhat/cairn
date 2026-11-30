@@ -1,0 +1,18 @@
+Link(Head: 3, Tail: Link(Head: 2, Tail: Link(Head: 1, Tail: End)))
+3
+1
+Pair(First: "one", Second: 1)
+Pair(First: 1, Second: 2.5)
+true
+Hello, Ada.
+Hello, unit 7!
+Hello, Rex.
+Hello, a fish.
+Hello, unit 7!
+Badge(Owner: Robot, Level: 3)
+Hello, nobody. (0)
+Hello, Odie. (2)
+7
+true
+false
+true

@@ -16,7 +16,7 @@
 
 **A language for building AI software.** C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
 
-> **Status: Phase 2, heap data on Wasm GC.** The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums and tuples; lists, generics and the AI features come in later milestones and phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-2.md](docs/phase-2.md) has the current milestones, and the [roadmap](https://sanjay-bhat.github.io/cairn/roadmap/) shows what comes next. The [website](https://sanjay-bhat.github.io/cairn/) runs real Cairn programs in your browser.
+> **Status: Phase 2, heap data on Wasm GC.** The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums, tuples, generics and interfaces; lists, maps and the AI features come in later milestones and phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-2.md](docs/phase-2.md) has the current milestones, and the [roadmap](https://sanjay-bhat.github.io/cairn/roadmap/) shows what comes next. The [website](https://sanjay-bhat.github.io/cairn/) runs real Cairn programs in your browser.
 
 ## A taste
 
@@ -66,7 +66,7 @@ test "a broken lid is a problem" {
 |---|---|---|
 | 0 | Spec and decisions ✅ | Spec v0 with 10 sample programs, 3 of them AI |
 | 1 | Language core, incremental compiler, `wasm-opt` ✅ | Numeric programs run; a missing `match` case gives a JSON error with a fix |
-| **2** | **Heap data on Wasm GC** ← now (milestone 1 of 5 done) | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
+| **2** | **Heap data on Wasm GC** ← now (milestones 1 and 2 of 5 done) | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
 | 3 | Tooling, editors, playground, benchmarks | VS Code, JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text show errors and types; the playground is live; benchmarks run in CI |
 | 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
 | 5 | Permissions | Code without `uses Net` can't fetch |
@@ -89,7 +89,7 @@ cairn check --format json examples/*.crn
 
 `cairn check --watch` keeps checking: it reports again whenever a file changes, re-checking only what changed.
 
-`cairn build` compiles a program to WebAssembly plus a small JavaScript loader, and `cairn run` builds and runs it with Node.js 22 or later. That covers numbers, strings, functions and control flow (Phase 1, as in [examples/11-numbers.crn](examples/11-numbers.crn)) and records, classes, enums with data and tuples (Phase 2, milestone 1); code that needs a later milestone or phase gets an error that names it. [docs/phase-2.md](docs/phase-2.md) says what's next. If Binaryen's `wasm-opt` is installed, builds are optimised with it.
+`cairn build` compiles a program to WebAssembly plus a small JavaScript loader, and `cairn run` builds and runs it with Node.js 22 or later. That covers numbers, strings, functions and control flow (Phase 1, as in [examples/11-numbers.crn](examples/11-numbers.crn)) and records, classes, enums with data, tuples, generics and interfaces (Phase 2, milestones 1 and 2); code that needs a later milestone or phase gets an error that names it. [docs/phase-2.md](docs/phase-2.md) says what's next. If Binaryen's `wasm-opt` is installed, builds are optimised with it.
 
 ```bash
 cairn run examples/11-numbers.crn

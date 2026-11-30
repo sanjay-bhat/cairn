@@ -31,9 +31,24 @@ pub struct Analysis {
 
 /// The type of each checked expression, keyed by the expression's span.
 #[derive(Default)]
-pub struct Types(HashMap<(u32, u32), Ty>);
+pub struct Types(HashMap<(u32, u32), Ty>, HashMap<(u32, u32), Vec<Ty>>);
 
 impl Types {
+    /// The checked type of the expression at `span`.
+    pub fn at(&self, span: Span) -> Ty {
+        self.0
+            .get(&(span.start, span.end))
+            .cloned()
+            .unwrap_or(Ty::Unknown)
+    }
+
+    /// For a call to a generic function or method at `span`: the type each of its generic
+    /// parameters stands for there, in the order they're declared. They may mention the
+    /// caller's own generic parameters.
+    pub fn call_args(&self, span: Span) -> Option<&Vec<Ty>> {
+        self.1.get(&(span.start, span.end))
+    }
+
     /// The checked type of `e`, or `Unknown` if the checker never reached it.
     pub fn of(&self, e: &Expr) -> Ty {
         self.0
@@ -940,8 +955,26 @@ impl Checker<'_> {
             }
             return Ty::Unknown;
         }
-        let t = self.expr_inner(e, expected);
+        let mut t = self.expr_inner(e, expected);
         self.depth -= 1;
+        // `Maybe.Nothing` says nothing about `T`: take it from what's expected here, as
+        // `None` does.
+        if let (Ty::Named(n, args), Some(Ty::Named(m, wanted))) = (&t, expected) {
+            if n == m && args.len() == wanted.len() && args.contains(&Ty::Unknown) {
+                let filled = args
+                    .iter()
+                    .zip(wanted)
+                    .map(|(a, w)| {
+                        if *a == Ty::Unknown {
+                            w.clone()
+                        } else {
+                            a.clone()
+                        }
+                    })
+                    .collect();
+                t = Ty::Named(n.clone(), filled);
+            }
+        }
         self.types.0.insert((e.span.start, e.span.end), t.clone());
         t
     }
@@ -2510,6 +2543,12 @@ impl Checker<'_> {
         if scalar && name.name == "ToString" && args.is_empty() {
             return Ty::Str;
         }
+        // Numbers and strings are `Comparable` to their own type.
+        if (bt.is_numeric() || bt == Ty::Str) && name.name == "CompareTo" && args.len() == 1 {
+            let at = self.value(&args[0].value, Some(&bt));
+            self.expect_ty(args[0].value.span, &at, &bt);
+            return Ty::Int;
+        }
         match &bt {
             Ty::TypeName(tn) => {
                 let tn = tn.clone();
@@ -2618,10 +2657,30 @@ impl Checker<'_> {
                         span,
                     );
                 }
+                // Every value has `ToString()` (decision 0015).
+                if name.name == "ToString" && args.is_empty() {
+                    return Ty::Str;
+                }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
             }
-            Ty::Param(_) => {
+            Ty::Tuple(_) if name.name == "ToString" && args.is_empty() => Ty::Str,
+            Ty::Param(p) => {
+                // Every value has `ToString()`, and a `Comparable<T>` bound gives `CompareTo`.
+                if name.name == "ToString" && args.is_empty() {
+                    return Ty::Str;
+                }
+                let comparable = self.ctx.bounds.iter().any(|(n, bs)| {
+                    n == p
+                        && bs
+                            .iter()
+                            .any(|b| matches!(b, Ty::Opaque(i, _) if i == "Comparable"))
+                });
+                if comparable && name.name == "CompareTo" && args.len() == 1 {
+                    let at = self.value(&args[0].value, Some(&bt));
+                    self.expect_ty(args[0].value.span, &at, &bt);
+                    return Ty::Int;
+                }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
             }
@@ -2802,6 +2861,19 @@ impl Checker<'_> {
             .collect();
         subst.extend(leftover);
         self.check_bounds(sig, &subst, label, span);
+        if !sig.generics.is_empty() {
+            let args = sig
+                .generics
+                .iter()
+                .map(|g| {
+                    subst
+                        .iter()
+                        .find(|(n, _)| n == g)
+                        .map_or(Ty::Unknown, |(_, t)| t.clone())
+                })
+                .collect();
+            self.types.1.insert((span.start, span.end), args);
+        }
         sig.call_ret().subst(&subst)
     }
 

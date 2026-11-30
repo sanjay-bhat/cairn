@@ -1,7 +1,7 @@
-error[C0301]: lists (here `List<int>`) can't be compiled to WebAssembly yet
-  --> errors/C0301-later-phase.crn:3:9
+error[C0301]: lists can't be compiled to WebAssembly yet
+  --> errors/C0301-later-phase.crn:3:21
    |
  3 | let xs: List<int> = [1, 2, 3];
-   |         ^^^^^^^^^ not supported by `cairn build` yet
+   |                     ^^^^^^^^^ not supported by `cairn build` yet
    = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
 

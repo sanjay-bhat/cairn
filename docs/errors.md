@@ -34,7 +34,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0207 | Calling something that can't be called, such as `string(x)` | Remove `()` from a case without data |
 | C0209 | `match` doesn't handle every case | Insert the missing cases (a catch-all `_` when more than 12 are missing) |
 | C0210 | Assigning to a `let` binding | Declare it with `var` |
-| C0211 | Declared twice | |
+| C0211 | Declared twice, including a second constructor | |
 | C0212 | Assignment or `++`/`--` used as a value | |
 | C0213 | `return` with a missing or unwanted value (top-level code returns nothing), or a function or block lambda that can reach its end without returning | |
 | C0214 | `?` on something that isn't an Option or Result, or in a function that can't return it | |
@@ -52,7 +52,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0228 | **Warning:** a `match` arm that can never match | |
 | C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; or a generic argument that doesn't implement its `where` bound | |
 | C0230 | `break` or `continue` outside a loop, or in a loop's condition, step or range (even inside another loop), or in a lambda | |
-| C0232 | A class field that may be read before it's set: no initialiser and no direct assignment in the constructor's body; `this` used (a method, a property, a field not yet set, or `this` itself) or a `return` before every field is set; or an initialiser that reads a later field, a method or `this` (decision 0017) | |
+| C0232 | A field that may be read before it's set: a class field with no initialiser and no direct assignment in the constructor's body; `this` used (a method, a property, a field not yet set, or `this` itself) or a `return` before every field is set; an initialiser that reads a later field, a method or `this`; a `static` field; or a field without an initialiser in a record or enum (decision 0017) | |
 
 ## Code generation (C03xx)
 

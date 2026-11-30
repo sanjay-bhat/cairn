@@ -47,5 +47,6 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - **Generic types and methods** and **interface values**, including methods that come from an interface's default body, are M2.
 - **Not compiled yet**: methods used as values, static properties, and fields declared inside a record's body.
 - **A top-level record or class read too early**, by a function called before its `let` runs, stops the program with a null-reference panic. (Phase 1 numbers read as 0.)
+- **Classes declared inside a block** (in a function or test) aren't checked at all yet, so C0232 doesn't reach them either; `cairn build` rejects them (C0301).
 - **Checker gaps the review noticed**: a static method can't call a sibling static method by its name alone; tuple literals don't adapt their number types on one side of `==` (`t == (1, 2)` with a `(long, long)` t); and a field named after its type (`Point Point`) hides the type inside the record.
 - Comparing or printing a very long list built from an enum recurses once per element, so tens of thousands of elements can overflow the stack.

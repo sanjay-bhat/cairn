@@ -2,6 +2,6 @@ error[C0232]: `Log` is used before `owner` is set
   --> errors/C0232-used-before-set.crn:7:9
    |
  7 |         Log("opening");
-   |         ^^^ `owner` isn't set yet
-   = note: set every field without an initialiser first, with statements directly in the constructor's body
+   |         ^^^ uses `this`
+   = note: a method or property could read `owner`; set it first, with a statement directly in the constructor's body
 

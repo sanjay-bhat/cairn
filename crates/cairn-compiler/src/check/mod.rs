@@ -43,6 +43,20 @@ impl Types {
     }
 }
 
+/// What a name inside a type's member resolved to. Recorded for the class-field rule
+/// (`fields.rs`), so it sees exactly the scopes the checker used.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Resolved {
+    /// A local, parameter, pattern binding, local function or top-level binding.
+    Local,
+    /// One of the type's own fields.
+    Field,
+    /// A property or an instance method of the type: using it uses `this`.
+    Member,
+    /// A static method of the type.
+    Static,
+}
+
 /// Checks a parsed file and returns everything code generation needs.
 pub fn analyze(file: &File, src: &str) -> Analysis {
     crate::with_big_stack(|| {
@@ -67,6 +81,7 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             depth: 0,
             bind_mutable: false,
             types: Types::default(),
+            resolved: HashMap::new(),
         };
         c.file(file);
         let mut diags = c.diags;
@@ -156,6 +171,8 @@ struct Checker<'a> {
     bind_mutable: bool,
     /// The type of each expression checked so far.
     types: Types,
+    /// Inside a type's members: what each name resolved to, by the name's span.
+    resolved: HashMap<(u32, u32), Resolved>,
 }
 
 impl Checker<'_> {
@@ -398,6 +415,7 @@ impl Checker<'_> {
                 for m in &r.members {
                     self.item(m, Some(&r.name.name));
                 }
+                fields::check_body_fields(&r.name.name, "a record", &r.members, &mut self.diags);
             }
             ItemKind::Class(c) => {
                 self.missing_interface_methods(&c.name.name, c.name.span);
@@ -405,7 +423,7 @@ impl Checker<'_> {
                     self.item(m, Some(&c.name.name));
                 }
                 if let Some(def) = self.def(&c.name.name).cloned() {
-                    fields::check_class(c, &def, &mut self.diags);
+                    fields::check_class(c, &def, &self.resolved, &mut self.diags);
                 }
             }
             ItemKind::Enum(e) => {
@@ -413,6 +431,7 @@ impl Checker<'_> {
                 for m in &e.members {
                     self.item(m, Some(&e.name.name));
                 }
+                fields::check_body_fields(&e.name.name, "an enum", &e.members, &mut self.diags);
             }
             ItemKind::Interface(i) => {
                 for m in &i.members {
@@ -1520,9 +1539,14 @@ impl Checker<'_> {
 
     fn name(&mut self, id: &Ident, expected: Option<&Ty>) -> Ty {
         if let Some(l) = self.lookup_local(&id.name) {
-            return l.ty.clone();
+            let t = l.ty.clone();
+            self.resolve_as(id.span, Resolved::Local);
+            return t;
         }
         if let Some(t) = self.self_member(&id.name) {
+            if let Some(r) = self.self_member_kind(&id.name) {
+                self.resolve_as(id.span, r);
+            }
             return t;
         }
         if let Some(f) = self.syms.funcs.get(&id.name) {
@@ -1573,6 +1597,29 @@ impl Checker<'_> {
         }
         self.err(d);
         Ty::Unknown
+    }
+
+    fn resolve_as(&mut self, span: Span, r: Resolved) {
+        if self.ctx.self_def.is_some() {
+            self.resolved.insert((span.start, span.end), r);
+        }
+    }
+
+    /// What kind of member of the current type `name` is, if it is one.
+    fn self_member_kind(&self, name: &str) -> Option<Resolved> {
+        let def = self.def(self.ctx.self_def.as_ref()?)?;
+        if def.fields.iter().any(|f| f.name == name) {
+            return Some(Resolved::Field);
+        }
+        if def.properties.iter().any(|(n, _)| n == name) {
+            return Some(Resolved::Member);
+        }
+        let m = self.method_of(&def.name, name)?;
+        Some(if m.is_static {
+            Resolved::Static
+        } else {
+            Resolved::Member
+        })
     }
 
     /// An unqualified name inside a method that refers to the type's own member.
@@ -1946,6 +1993,7 @@ impl Checker<'_> {
         match &target.kind {
             ExprKind::Name(id) => {
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
+                    self.resolve_as(id.span, Resolved::Local);
                     if !local.mutable() {
                         let mut d = Diagnostic::error(
                             "C0210",
@@ -1973,10 +2021,12 @@ impl Checker<'_> {
                     .cloned()
                 {
                     if let Some(f) = def.fields.iter().find(|f| f.name == id.name) {
+                        self.resolve_as(id.span, Resolved::Field);
                         self.field_assign(&def, f.mutable, &id.name, id.span);
                         return f.ty.clone();
                     }
                     if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == id.name) {
+                        self.resolve_as(id.span, Resolved::Member);
                         self.computed_assign(&id.name, id.span);
                         return t.clone();
                     }
@@ -2193,6 +2243,7 @@ impl Checker<'_> {
         match &callee.kind {
             ExprKind::Name(id) => {
                 if let Some(LocalKind::Fn(i)) = self.lookup_local(&id.name).map(|l| l.kind) {
+                    self.resolve_as(id.span, Resolved::Local);
                     let sig = self.local_fns[i].clone();
                     return self.call_sig(&sig, &[], None, args, &id.name, span);
                 }
@@ -2201,6 +2252,9 @@ impl Checker<'_> {
                         return t;
                     }
                     if let Some(owner) = self.ctx.self_def.clone() {
+                        if let Some(r) = self.self_member_kind(&id.name) {
+                            self.resolve_as(id.span, r);
+                        }
                         if let Some(sig) = self.method_of(&owner, &id.name) {
                             let subst = match &self.ctx.self_ty {
                                 Some(Ty::Named(n, a)) => self.type_subst(n, a),

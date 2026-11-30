@@ -19,14 +19,16 @@ Chapter 1 said "every field must be set by its initialiser or by the constructor
 
 A class field with no initialiser must be set by the constructor:
 
-- **By an assignment written directly in the constructor's body**: `this.owner = owner;` or `owner = owner;`, not inside an `if`, loop, `match` or lambda. Because `if` and `match` are expressions, a choice is written `label = if (vip) "VIP" else name;`.
+- **By an assignment written directly in the constructor's body**: `this.owner = owner;` or `owner = name;`, not inside an `if`, loop, `match`, lambda or `{ }` block. Because `if` and `match` are expressions, a choice is written `label = if (vip) "VIP" else name;`.
 - **Before any `return`.**
-- **Before `this` is used for anything else.** Until every such field is set, the constructor can't read a field that isn't set yet, use a property, call an instance method (its own or by name alone), or pass `this` anywhere. Static methods and the constructor's parameters are fine.
+- **Before `this` is used for anything else.** Until every such field is set, the constructor can't read a field that isn't set yet (including with `+=` or `++`), use a property, call an instance method (its own, from an `extend` block or an interface's default body), or pass `this` anywhere. Static methods, locals and the constructor's parameters are fine, and so is a `return` inside a lambda.
 - **A class without a constructor** must give every field an initialiser.
+- **A class has one constructor**: default parameter values cover the cases overloads would (a second constructor is C0211).
+- **Fields can't be `static`** (chapter 1: there is no static state), and a field declared in a record's or enum's body needs an initialiser, since nothing else could set it.
 
-Field initialisers run in order, before the constructor's body. An initialiser can read the fields declared above it that have initialisers, but not later fields, fields without initialisers, properties, instance methods or `this`.
+Field initialisers run in order, before the constructor's body. An initialiser can read the fields declared above it that have initialisers (by name or as `this.x`), but not later fields, fields without initialisers, properties, instance methods or `this` itself.
 
-Breaking a rule is error C0232. It names the field, and says where to set it.
+Breaking a rule is error C0232. It names the field and says where to set it; for an assignment that doesn't count, it points at that assignment.
 
 ```cairn
 public class Account {
@@ -47,6 +49,7 @@ public class Account {
 - **One rule that fits in a sentence**: set your fields first, at the top of the constructor. People and coding agents can follow it without reasoning about paths, and the error can say exactly which line to add.
 - **`if` is an expression**, so the main thing the stricter rule gives up, setting a field differently in two branches, is one line either way.
 - It closes the only way a Cairn program could see a null.
+- The check uses what the checker resolved each name to, so a name bound by `is`, a local or a parameter that shares a field's name is never mistaken for the field.
 
 ## Consequences
 

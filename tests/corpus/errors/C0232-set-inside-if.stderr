@@ -1,7 +1,7 @@
 error[C0232]: the constructor of `Badge` never sets `label`
-  --> errors/C0232-set-inside-if.crn:3:12
+  --> errors/C0232-set-inside-if.crn:7:13
    |
- 3 |     string label;
-   |            ^^^^^ no initialiser, and not set by the constructor
-   = note: it's only set inside an `if`, loop, `match` or lambda; set it with a statement directly in the constructor, as in `label = if (...) a else b;`
+ 7 |             label = "VIP " + name;
+   |             ^^^^^ inside an `if`, so it doesn't count
+   = note: a field without an initialiser must be set by a statement directly in the constructor's body; choose the value in one statement: `label = if (...) a else b;`
 

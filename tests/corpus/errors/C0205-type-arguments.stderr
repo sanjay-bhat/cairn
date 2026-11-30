@@ -1,0 +1,18 @@
+error[C0205]: `Box` takes 1 type argument, found 2
+  --> errors/C0205-type-arguments.crn:7:9
+   |
+ 7 | let a = Box<int, string>(1);
+   |         ^^^ 
+
+error[C0205]: `Box` takes 1 type argument, found 0
+  --> errors/C0205-type-arguments.crn:8:8
+   |
+ 8 | let b: Box = Box(1);
+   |        ^^^ write its type arguments, as in `Box<int>`
+
+error[C0204]: expected `string`, found `int`
+  --> errors/C0205-type-arguments.crn:9:30
+   |
+ 9 | let c = Get(Maybe.Just("x"), 5);
+   |                              ^ this is `int`
+

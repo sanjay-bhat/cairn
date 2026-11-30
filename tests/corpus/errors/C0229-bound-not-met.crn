@@ -1,0 +1,15 @@
+// A generic call whose type argument doesn't meet the `where` bound: a record that isn't
+// `Comparable`, a `bool`, and a scorer of strings used to score an `int`.
+record P(int N);
+interface Scorer<T> { int Score(T item); }
+record ByLen(int B) : Scorer<string> {
+    public int Score(string item) => item.Length + B;
+}
+
+T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
+int Run<S, T>(S s, T x) where S : Scorer<T> => s.Score(x);
+
+let a = Max(P(1), P(2));
+let b = Max(true, false);
+let c = Run(ByLen(1), 5);
+let ok = Max(3, 4) + Run(ByLen(1), "four");

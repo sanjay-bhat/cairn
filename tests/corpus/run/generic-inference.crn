@@ -1,0 +1,65 @@
+// Cases the M2 review found: constructors passed straight into generic code, annotated
+// tuple lets of interface values, narrower results behind an interface, two interfaces
+// with a default of the same name, and explicit type arguments on methods.
+record Box<T>(T Value) {
+    public U Conv<U>(U u) => u;
+}
+enum Maybe<T> { Just(T Value), Nothing }
+record Wrap<T>(Box<T> Inner);
+record Util() {
+    public static T Id<T>(T x) => x;
+}
+
+T Unbox<T>(Box<T> b) => b.Value;
+T OrElse<T>(Maybe<T> m, T fallback) => match m { Just(v) => v, Nothing => fallback };
+T Second<T>(Box<T> b, T d) => d;
+
+interface Display { string Show(); }
+interface Maker { Display Make(); }
+record A(int X) : Display { public string Show() => $"A{X}"; }
+record Z() : Display { public string Show() => "Z"; }
+record M() : Maker { public A Make() => A(1); }
+
+interface Hi { string Hello() => "hi"; }
+interface Yo { string Hello() => "yo"; }
+record Both() : Hi, Yo;
+
+interface Scorer<T> {
+    int Score(T item);
+    int Twice(T x) => Score(x) * 2;
+}
+record P(int V) : Scorer<P> {
+    public int Score(P item) => V + item.V;
+}
+record ByInt(int N) : Comparable<int> {
+    public int CompareTo(int other) => N.CompareTo(other);
+}
+int Against<T>(T a, int n) where T : Comparable<int> => a.CompareTo(n);
+
+Console.Print(Unbox(Box("s")));
+Console.Print(Wrap(Box(1)));
+Console.Print(OrElse(Maybe.Just(7), 0));
+Console.Print(OrElse(Maybe.Nothing, "none"));
+Console.Print(Second(Box(2.5), 5) + 1.0);
+Console.Print(Box(1).Conv<double>(2));
+Console.Print(Util.Id<long>(3));
+
+let (a, b): (Display, Display) = (A(1), Z());
+Console.Print(a.Show() + b.Show());
+void Swap() {
+    var (x, y): (Display, Display) = (A(2), Z());
+    x = Z();
+    y = A(3);
+    Console.Print(x.Show() + y.Show());
+}
+Swap();
+
+let maker: Maker = M();
+Console.Print(maker.Make().Show());
+
+let hi: Hi = Both();
+let yo: Yo = Both();
+Console.Print(hi.Hello() + " " + yo.Hello());
+
+Console.Print(P(1).Twice(P(2)));
+Console.Print(Against(ByInt(9), 5));

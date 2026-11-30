@@ -1,0 +1,5 @@
+// A generic function that calls itself with a bigger type each time would need a copy for
+// every size: the compiler stops and says so, instead of running for ever.
+record Box<T>(T Value);
+int Depth<T>(T x, int n) => if (n == 0) 0 else 1 + Depth(Box(x), n - 1);
+let d = Depth(1, 3);

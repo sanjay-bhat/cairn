@@ -82,6 +82,10 @@ pub(super) enum Member {
     /// A vtable entry: takes the object as `eqref`, casts it to the first type and calls
     /// its method of the second type (an interface). `$str` is the entry that prints it.
     Thunk(Ty, Ty, String),
+    /// The default body of the second type's (an interface's) method, compiled for the
+    /// first type. `Method` finds a default by itself; this says which interface, for a
+    /// type with two interfaces that both have a default of that name.
+    Default(Ty, Ty, String),
     /// A property's body.
     Prop(Ty, String),
     /// A record's or class's constructor.
@@ -113,6 +117,22 @@ pub(super) fn is_concrete(t: &Ty) -> bool {
         Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().all(is_concrete),
         Ty::Func(ps, r) => ps.iter().all(is_concrete) && is_concrete(r),
         _ => true,
+    }
+}
+
+/// Types nested deeper than this stop generic code being copied: a function that calls
+/// itself with `Box<T>` would otherwise be copied for ever.
+const MAX_TYPE_DEPTH: usize = 24;
+
+fn depth(t: &Ty) -> usize {
+    match t {
+        Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => 1 + depth(a),
+        Ty::Result(a, b) | Ty::Map(a, b) => 1 + depth(a).max(depth(b)),
+        Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => {
+            1 + ts.iter().map(depth).max().unwrap_or(0)
+        }
+        Ty::Func(ps, r) => 1 + ps.iter().map(depth).max().unwrap_or(0).max(depth(r)),
+        _ => 0,
     }
 }
 
@@ -592,23 +612,23 @@ impl<'a> Gen<'a> {
         iface.methods.iter().find(|m| m.name == name).cloned()
     }
 
-    fn method_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
-        let find = |n: &str| {
-            self.type_asts.get(n)?.members.iter().find_map(|it| {
-                let it: &'a Item = it;
-                match &it.kind {
-                    ItemKind::Function(f) if f.name.name == name => Some((it, f)),
-                    _ => None,
-                }
-            })
-        };
+    /// The method as written in the type's (or interface's) own declaration.
+    fn own_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
         let Ty::Named(n, _) = t else {
             return None;
         };
-        find(n).or_else(|| match self.default_from(t, name)? {
-            Ty::Named(i, _) => find(&i),
-            _ => None,
+        self.type_asts.get(n)?.members.iter().find_map(|it| {
+            let it: &'a Item = it;
+            match &it.kind {
+                ItemKind::Function(f) if f.name.name == name => Some((it, f)),
+                _ => None,
+            }
         })
+    }
+
+    fn method_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
+        self.own_decl(t, name)
+            .or_else(|| self.own_decl(&self.default_from(t, name)?, name))
     }
 
     /// Whether the type chooses its own text with `public string ToString()`.
@@ -658,7 +678,8 @@ impl<'a> Gen<'a> {
 
     pub(super) fn member_body(&mut self, id: u32) {
         let body = match self.members[id as usize].clone() {
-            Member::Method(t, name, targs) => self.method_body(&t, &name, &targs),
+            Member::Method(t, name, targs) => self.method_body(&t, &name, &targs, None),
+            Member::Default(t, iface, name) => self.method_body(&t, &name, &[], Some(iface)),
             Member::Fn(i, targs) => self.fn_body(i, &targs),
             Member::Thunk(t, iface, name) => self.thunk_body(&t, &iface, &name),
             Member::Prop(t, name) => self.prop_body(&t, &name),
@@ -671,9 +692,17 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn method_body(&mut self, t: &Ty, name: &str, targs: &[Ty]) -> Option<Body> {
-        let (item, decl) = self.method_decl(t, name)?;
-        let sig = self.method_sig(t, name)?;
+    fn method_body(&mut self, t: &Ty, name: &str, targs: &[Ty], from: Option<Ty>) -> Option<Body> {
+        // The interface whose default body this is, if the type doesn't declare the method.
+        let from = from.or_else(|| self.default_from(t, name));
+        let home = from.as_ref().unwrap_or(t);
+        let (item, decl) = self.own_decl(home, name)?;
+        let sig = self
+            .def_of(home)?
+            .methods
+            .iter()
+            .find(|m| m.name == name)?
+            .clone();
         // What every generic parameter in the body stands for: the method's own, the
         // type's, and for a default body the interface's.
         let mut subst: Vec<(String, Ty)> = sig
@@ -683,8 +712,8 @@ impl<'a> Gen<'a> {
             .zip(targs.iter().cloned())
             .collect();
         subst.extend(self.subst_of(t));
-        if let Some(iface) = self.default_from(t, name) {
-            subst.extend(self.subst_of(&iface));
+        if let Some(iface) = &from {
+            subst.extend(self.subst_of(iface));
         }
         let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.subst(&subst)).collect();
         let ret = sig.ret.subst(&subst);
@@ -824,9 +853,30 @@ impl<'a> Gen<'a> {
         for i in 0..m.params.len() {
             g.emit(I::LocalGet(1 + i as u32));
         }
-        let key =
-            g.m.member_key(Member::Method(t.clone(), name.to_string(), Vec::new()));
+        // The type's own method, or else this interface's default body (another interface
+        // of the type may have a default with the same name).
+        let own =
+            g.m.def_of(t)?
+                .methods
+                .iter()
+                .find(|x| x.name == name)
+                .cloned();
+        let (key, ret) = match own {
+            Some(sig) => (
+                Member::Method(t.clone(), name.to_string(), Vec::new()),
+                sig.ret,
+            ),
+            None => (
+                Member::Default(t.clone(), iface.clone(), name.to_string()),
+                m.ret.clone(),
+            ),
+        };
+        let key = g.m.member_key(key);
         g.call(key);
+        // `A Make()` implementing `Display Make()`: the result becomes an interface value.
+        if ret != m.ret && g.m.is_interface(&m.ret) {
+            g.as_interface(&ret, &m.ret, span).ok()?;
+        }
         g.emit(I::End);
         let mut body = g.finish(
             (Vec::new(), Vec::new()),
@@ -1215,6 +1265,13 @@ impl FnGen<'_, '_> {
         }
         let recorded = self.m.types.call_args(call).cloned().unwrap_or_default();
         let targs: Vec<Ty> = recorded.into_iter().map(|t| self.concrete(t)).collect();
+        if targs.iter().any(|t| depth(t) > MAX_TYPE_DEPTH) {
+            return self.unsupported(
+                "a generic call that needs ever larger types (it calls itself with a bigger type each time)",
+                2,
+                span,
+            );
+        }
         if targs.len() != generics.len() || !targs.iter().all(is_concrete) {
             return self.unsupported(
                 "a generic call whose type arguments can't be worked out from its arguments",
@@ -1447,6 +1504,9 @@ impl FnGen<'_, '_> {
             Ty::Named(..) if self.m.def_of(t).is_some_and(|d| d.kind == DefKind::Class) => {
                 self.emit(I::RefEq)
             }
+            Ty::Named(..) if self.m.is_interface(t) => {
+                return self.unsupported("`==` on interface values", 2, span);
+            }
             Ty::Named(..) | Ty::Tuple(_) => {
                 self.valtype(t, span)?;
                 let key = self.m.member_key(Member::Eq(t.clone()));
@@ -1560,11 +1620,21 @@ impl FnGen<'_, '_> {
     }
 
     /// `let (a, b) = pair;`, `let Point(x, y) = p;`: a pattern that can't fail.
-    pub(super) fn let_pattern(&mut self, pat: &Pattern, init: Option<&Expr>, top: bool) -> R<bool> {
+    pub(super) fn let_pattern(
+        &mut self,
+        pat: &Pattern,
+        ty: Option<&Type>,
+        init: Option<&Expr>,
+        top: bool,
+    ) -> R<bool> {
         let Some(e) = init else {
             return self.unsupported("a `let` without a value", 2, pat.span);
         };
-        let t = self.ty(e);
+        // A written type decides what the names are: `let (a, b): (Display, Display) = ...`.
+        let t = match ty {
+            Some(t) => self.written(t),
+            None => self.ty(e),
+        };
         let Some(vt) = self.valtype(&t, e.span)? else {
             return self.unsupported("destructuring a `void` value", 2, e.span);
         };

@@ -59,12 +59,17 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - **Default methods.** An interface's default body is compiled for each type that uses it, with `this` as that type. A type can override it, and defaults can call each other.
 - **Interface values**: `let d: Display = Version(2, 0);`, also as parameters, results, fields and tuple parts. The value is the object and a vtable of function references (decision 0004), and a method call goes through the vtable. Records, classes and enums can all be interface values, and one can be passed to generic code (`T` is then the interface). Printing one prints the object.
 - Where the checker couldn't know a type argument yet (`Push(Chain.End, 1)` types `Chain.End` before it sees the `1`), code generation takes it from the type wanted at that place.
-- Corpus: `run/generics`, `run/interfaces`, `run/generic-bound`, and `valid/generic-gaps`.
+- **Bounds are enforced** at each call (C0229): a type argument has to implement the interface its `where` clause names, with the same type arguments, and `Comparable` is met by numbers, strings and types that declare it. The wrong number of type arguments on a generic type is C0205.
+- Corpus: `run/generics`, `run/interfaces`, `run/generic-bound`, `run/generic-inference`, `valid/generic-gaps`, `valid/generic-recursion`, and errors `C0229-bound-not-met` and `C0205-type-arguments`.
+- **The review** found ten bugs, all fixed. The most serious: a constructor passed straight into generic code (`Unbox(Box("s"))`) lost its type argument, which also let mismatched types through `cairn check`. The others: an annotated tuple `let` of interface values, a method whose result is narrower than its interface's, two interfaces with a default of the same name, a generic function that calls itself with ever larger types (the compiler hung; it now stops with an error), explicit type arguments on method calls, and bounds that weren't checked.
 
 ## Known gaps after M2
 
 - **Numbers and strings can't be interface values**, and `extend int : Display` isn't visible to callers yet: both need the standard library's signatures (M3).
 - **Not compiled yet**: static methods of a generic type (`Box<int>.Zero()`), a generic method called through an interface value, static methods in interfaces (`From`), and `==` on interface values.
 - **A vtable is built each time** an object becomes an interface value. Building each one once, as a constant, is an optimisation for later.
+- **Type arguments are worked out left to right**, so some orders need help: `if (c) Maybe.Nothing else Maybe.Just(1)` and `Maybe.Nothing == e` fail where the same code with the sides swapped works, and `Largest(1, 2L, 3)` types the `1` as an `int` before it sees the `long`. Writing the type (`let e: Maybe<int> = ...`) always works. `Maybe<int>.Nothing` isn't compiled yet either.
+- **A type with two interfaces that both have a default method of the same name** runs the right one through an interface value, but calling it on the type itself (`Both().Hello()`) silently picks the first; the checker should call that ambiguous.
+- **An error inside one copy of generic code** points at the generic declaration, not at the call that asked for that copy.
 - **Standard interfaces** other than `Comparable` (`Display`, `Equatable`, `Hashable`) have no signatures yet (M3 and M4). A program can declare its own `Display`, as `examples/06-generics.crn` does.
 - **A default body in a generic interface** (`interface Scorer<T> { int Twice(T x) => ...; }`) is checked with less precise types than the rest; simple ones work, but it isn't well tested.

@@ -147,7 +147,28 @@ impl Resolver<'_> {
                         None => Ty::Func(Vec::new(), Box::new(Ty::Void)),
                     },
                     _ if generics.contains(&name) => Ty::Param(name),
-                    _ if self.type_names.contains_key(&name) => Ty::Named(name, args),
+                    _ if self.type_names.contains_key(&name) => {
+                        let wanted = self.type_names[&name].1;
+                        if args.len() != wanted {
+                            diags.push(
+                                Diagnostic::error(
+                                    "C0205",
+                                    format!(
+                                        "`{name}` takes {wanted} type argument{}, found {}",
+                                        if wanted == 1 { "" } else { "s" },
+                                        args.len()
+                                    ),
+                                    t.span,
+                                )
+                                .with_label(if args.is_empty() {
+                                    "write its type arguments, as in `Box<int>`"
+                                } else {
+                                    "wrong number of type arguments"
+                                }),
+                            );
+                        }
+                        Ty::Named(name, args)
+                    }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ => {
                         let mut candidates: Vec<&str> =

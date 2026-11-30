@@ -1098,8 +1098,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     ..
                 }) = init
                 else {
-                    return self.let_pattern(pat, init, top);
+                    return self.let_pattern(pat, ty, init, top);
                 };
+                if ty.is_some() {
+                    return self.let_pattern(pat, ty, init, top);
+                }
                 // Only plain names here; anything else, including a case name such as
                 // `Empty`, goes through the pattern compiler.
                 let plain = pats.iter().zip(elems).all(|(p, e)| match &p.kind {
@@ -1108,7 +1111,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     _ => false,
                 });
                 if !plain {
-                    return self.let_pattern(pat, init, top);
+                    return self.let_pattern(pat, ty, init, top);
                 }
                 // Evaluate every element first, so `let (a, b) = (b, a)` swaps.
                 let mut temps = Vec::new();
@@ -1151,7 +1154,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 Ok(true)
             }
-            PatternKind::Case { .. } => self.let_pattern(pat, init, top),
+            PatternKind::Case { .. } => self.let_pattern(pat, ty, init, top),
             _ => self.unsupported("this pattern in a `let`", 2, pat.span),
         }
     }
@@ -2121,7 +2124,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn call_expr(&mut self, callee: &Expr, args: &[Arg], span: Span) -> R<Ty> {
         // `Id<int>(1)` and `Box<int>(1)`: the checker recorded the types with the call.
         let callee = match &callee.kind {
-            ExprKind::Generic { base, .. } if matches!(base.kind, ExprKind::Name(_)) => base,
+            ExprKind::Generic { base, .. }
+                if matches!(base.kind, ExprKind::Name(_) | ExprKind::Field { .. }) =>
+            {
+                base
+            }
             _ => callee,
         };
         // What the call makes, which says which copy of a generic type is meant.

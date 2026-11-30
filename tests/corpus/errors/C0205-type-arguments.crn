@@ -1,0 +1,9 @@
+// The wrong number of type arguments on a generic type, and a constructor argument whose
+// type disagrees with another argument's.
+record Box<T>(T Value);
+enum Maybe<T> { Just(T Value), Nothing }
+T Get<T>(Maybe<T> m, T fallback) => fallback;
+
+let a = Box<int, string>(1);
+let b: Box = Box(1);
+let c = Get(Maybe.Just("x"), 5);

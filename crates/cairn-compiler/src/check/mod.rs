@@ -301,10 +301,26 @@ impl Checker<'_> {
                 if n == m {
                     return a.iter().zip(b).all(|(x, y)| self.assignable(x, y));
                 }
-                self.implements(n, m)
+                self.implements_as(found, m, b)
             }
             _ => found == expected,
         }
+    }
+
+    /// Does the type `t` implement the interface `iface` with these type arguments?
+    /// `ByLength : Scorer<string>` is a `Scorer<string>`, not a `Scorer<int>`.
+    fn implements_as(&self, t: &Ty, iface: &str, want: &[Ty]) -> bool {
+        let Ty::Named(n, targs) = t else { return false };
+        let Some(def) = self.def(n) else { return false };
+        let subst = self.type_subst(n, targs);
+        def.implements.iter().any(|i| match i {
+            Ty::Named(m, have) if m == iface => have.iter().zip(want).all(|(h, w)| {
+                let h = h.subst(&subst);
+                w.is_vague() || matches!(w, Ty::Param(_)) || h.is_vague() || h == *w
+            }),
+            Ty::Opaque(m, _) => m == iface,
+            _ => false,
+        })
     }
 
     fn implements(&self, ty_name: &str, iface: &str) -> bool {
@@ -1702,7 +1718,14 @@ impl Checker<'_> {
                         .def(n)
                         .and_then(|d| d.methods.iter().find(|m| m.name == name))
                     {
-                        return Some(m.clone());
+                        // In terms of the type's own parameters: `Scorer<T>`'s `T` is
+                        // whatever the type said it implements `Scorer` for.
+                        let Ty::Named(_, iargs) = iface else { continue };
+                        let subst = self.type_subst(n, iargs);
+                        let mut m = m.clone();
+                        m.params.iter_mut().for_each(|p| p.ty = p.ty.subst(&subst));
+                        m.ret = m.ret.subst(&subst);
+                        return Some(m);
                     }
                 }
             }
@@ -2401,6 +2424,12 @@ impl Checker<'_> {
                             return self.call_sig(&sig, &subst, Some(&tys), args, &name.name, span);
                         }
                     }
+                    if let Ty::TypeName(tn) = &bt {
+                        let found = self.method_of(tn, &name.name).filter(|m| m.is_static);
+                        if let Some(sig) = found {
+                            return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
+                        }
+                    }
                     self.args_unknown(args);
                     return Ty::Unknown;
                 }
@@ -2544,10 +2573,8 @@ impl Checker<'_> {
             return Ty::Str;
         }
         // Numbers and strings are `Comparable` to their own type.
-        if (bt.is_numeric() || bt == Ty::Str) && name.name == "CompareTo" && args.len() == 1 {
-            let at = self.value(&args[0].value, Some(&bt));
-            self.expect_ty(args[0].value.span, &at, &bt);
-            return Ty::Int;
+        if (bt.is_numeric() || bt == Ty::Str) && name.name == "CompareTo" {
+            return self.compare_to(&bt, args, span);
         }
         match &bt {
             Ty::TypeName(tn) => {
@@ -2559,7 +2586,7 @@ impl Checker<'_> {
                                 let mut subst = Vec::new();
                                 if let Some(Ty::Named(n, a)) = expected {
                                     if *n == tn {
-                                        subst = self.type_subst(n, a);
+                                        subst = known(self.type_subst(n, a));
                                     }
                                 }
                                 let label = format!("{tn}.{}", case.name);
@@ -2670,16 +2697,18 @@ impl Checker<'_> {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
                 }
-                let comparable = self.ctx.bounds.iter().any(|(n, bs)| {
-                    n == p
-                        && bs
-                            .iter()
-                            .any(|b| matches!(b, Ty::Opaque(i, _) if i == "Comparable"))
+                let comparable = self.ctx.bounds.iter().find_map(|(n, bs)| {
+                    bs.iter().filter(|_| n == p).find_map(|b| match b {
+                        // `Comparable<int>` compares with an `int`; plain `Comparable`,
+                        // with its own type.
+                        Ty::Opaque(i, a) if i == "Comparable" => {
+                            Some(a.first().cloned().unwrap_or_else(|| bt.clone()))
+                        }
+                        _ => None,
+                    })
                 });
-                if comparable && name.name == "CompareTo" && args.len() == 1 {
-                    let at = self.value(&args[0].value, Some(&bt));
-                    self.expect_ty(args[0].value.span, &at, &bt);
-                    return Ty::Int;
+                if let (Some(other), "CompareTo") = (comparable, name.name.as_str()) {
+                    return self.compare_to(&other, args, span);
                 }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
@@ -2697,6 +2726,22 @@ impl Checker<'_> {
                 Ty::Unknown
             }
         }
+    }
+
+    /// `a.CompareTo(b)` from the standard `Comparable`: one argument of type `other`.
+    fn compare_to(&mut self, other: &Ty, args: &[Arg], span: Span) -> Ty {
+        if args.len() != 1 {
+            self.err(Diagnostic::error(
+                "C0205",
+                format!("`CompareTo` takes 1 argument, found {}", args.len()),
+                span,
+            ));
+            self.args_unknown(args);
+            return Ty::Int;
+        }
+        let at = self.value(&args[0].value, Some(other));
+        self.expect_ty(args[0].value.span, &at, other);
+        Ty::Int
     }
 
     /// `Some(x)`, `Ok(x)`, `Err(e)`.
@@ -2787,6 +2832,19 @@ impl Checker<'_> {
             }
             _ => {}
         }
+        if let Some(ts) = &targs {
+            if ts.len() != def.generics.len() {
+                self.err(Diagnostic::error(
+                    "C0205",
+                    format!(
+                        "`{tn}` takes {}, found {}",
+                        count(def.generics.len(), "type argument"),
+                        ts.len()
+                    ),
+                    name_span,
+                ));
+            }
+        }
         let mut subst: Vec<(String, Ty)> = match &targs {
             Some(ts) => def
                 .generics
@@ -2795,7 +2853,7 @@ impl Checker<'_> {
                 .zip(ts.iter().cloned())
                 .collect(),
             None => match expected {
-                Some(Ty::Named(n, a)) if n == tn => self.type_subst(n, a),
+                Some(Ty::Named(n, a)) if n == tn => known(self.type_subst(n, a)),
                 _ => Vec::new(),
             },
         };
@@ -2910,20 +2968,36 @@ impl Checker<'_> {
                 }
                 continue;
             }
-            let Some((_, Ty::Named(arg, _))) = subst.iter().find(|(n, _)| n == p) else {
+            let Some((_, arg)) = subst.iter().find(|(n, _)| n == p) else {
                 continue;
             };
-            if self.def(arg).is_none() {
+            if arg.is_vague() || *arg == Ty::Never {
                 continue;
             }
+            let arg = arg.clone();
             for b in bounds {
-                let Ty::Named(iface, _) = b else { continue };
-                if arg != iface && !self.implements(arg, iface) {
+                // `where S : Scorer<T>` with `T` worked out as `int` asks for a `Scorer<int>`.
+                let b = &b.subst(subst);
+                let ok = match (b, &arg) {
+                    // A program's own interface: only its own types can implement it.
+                    (Ty::Named(iface, want), Ty::Named(n, _)) => {
+                        n == iface || self.implements_as(&arg, iface, want)
+                    }
+                    (Ty::Named(..), _) => false,
+                    // The standard `Comparable`: numbers, strings, and types that say so.
+                    (Ty::Opaque(i, _), Ty::Named(n, _)) if i == "Comparable" => {
+                        self.def(n).is_none() || self.implements(n, i)
+                    }
+                    (Ty::Opaque(i, _), t) if i == "Comparable" => t.is_numeric() || *t == Ty::Str,
+                    // Other standard interfaces have no signatures yet.
+                    _ => true,
+                };
+                if !ok {
                     self.err(
                         Diagnostic::error(
                             "C0229",
                             format!(
-                                "`{label}` needs `{p}` to implement `{iface}`, but `{arg}` doesn't"
+                                "`{label}` needs `{p}` to implement `{b}`, but `{arg}` doesn't"
                             ),
                             span,
                         )
@@ -3694,6 +3768,22 @@ impl Ctors for Checker<'_> {
 }
 
 /// `1 parameter`, `2 parameters`.
+/// The entries of a substitution taken from an expected type that say something. `Box<_>`
+/// expected says nothing about `T`, and mustn't stop it being worked out from the arguments.
+fn known(subst: Vec<(String, Ty)>) -> Vec<(String, Ty)> {
+    fn has_unknown(t: &Ty) -> bool {
+        match t {
+            Ty::Unknown => true,
+            Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => has_unknown(a),
+            Ty::Result(a, b) | Ty::Map(a, b) => has_unknown(a) || has_unknown(b),
+            Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().any(has_unknown),
+            Ty::Func(ps, r) => ps.iter().any(has_unknown) || has_unknown(r),
+            _ => false,
+        }
+    }
+    subst.into_iter().filter(|(_, t)| !has_unknown(t)).collect()
+}
+
 fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }

@@ -1,0 +1,69 @@
+// The landscape on the home page, computed in Cairn.
+//
+// The page asks these functions for numbers and draws what they say: how high each ridge
+// is, and how each stone in the cairn bulges. Every visit starts from a different seed, so
+// no two visitors see the same mountains. Same seed, same mountains.
+
+/// One step of a random-number recipe: scrambles `s`, and keeps it below 2^31.
+long Step(long s) => (s * 48271L) % 2147483647L;
+
+/// Squares `s` (which is below 2^31, so the square fits in a `long`). Multiplying alone
+/// keeps neighbours in step with each other, and the stars came out in a straight line;
+/// squaring breaks the pattern.
+long Fold(long s) => (s * s + 1013904223L) % 2147483647L;
+
+/// A number from 0 to 1 that depends only on `seed` and `i`.
+public double Rand(int seed, int i) {
+    var s = (long(seed) * 7919L + long(i) * 104729L + 12345L) % 2147483647L;
+    s = Step(Fold(Step(Fold(s + 1L))));
+    return double(s) / 2147483647.0;
+}
+
+/// Eases from 0 to 1, slow at both ends, so joined curves have no corners.
+double Smooth(double t) => t * t * (3.0 - 2.0 * t);
+
+/// A smooth wavy line along `x`: random heights at whole numbers, eased in between.
+public double Noise(int seed, double x) {
+    let i = int(x);
+    let t = x - double(i);
+    let a = Rand(seed, i);
+    let b = Rand(seed, i + 1);
+    return a + (b - a) * Smooth(t);
+}
+
+/// Folds a wave at its middle, so its crests become sharp peaks: 0.5 gives 1, and 0 and 1
+/// both give 0.
+double Peak(double v) => if (v < 0.5) v * 2.0 else (1.0 - v) * 2.0;
+
+/// The height, from 0 to 1, of mountain ridge `layer` at `x` (0 is the left edge of the
+/// page, 1 the right). Four waves are added, each half the size and twice as busy as the
+/// last: big shapes first, then detail. Far ridges (low layers) are jagged peaks; near
+/// ones are rounded hills.
+public double Ridge(int seed, int layer, double x) {
+    let jagged = if (layer < 4) double(4 - layer) / 4.0 else 0.0;
+    var height = 0.0;
+    var size = 1.0;
+    var busy = 2.0 + double(layer);
+    for (var wave = 0; wave < 4; wave++) {
+        let v = Noise(seed + layer * 31 + wave * 7, x * busy);
+        height += (v + (Peak(v) - v) * jagged) * size;
+        size = size / 2.0;
+        busy = busy * 2.0;
+    }
+    return height / 1.875;
+}
+
+/// How far the edge of stone `i` is pushed out, from 0 to 1, at `angle` (0 to 1 is once
+/// round the stone). The start and the end meet, so the outline closes.
+public double Stone(int seed, int i, double angle) {
+    let x = angle * 5.0;
+    let k = int(x);
+    let t = x - double(k);
+    let s = seed * 13 + i * 101;
+    let a = Rand(s, k % 5);
+    let b = Rand(s, (k + 1) % 5);
+    return a + (b - a) * Smooth(t);
+}
+
+/// Where star `i` sits: `axis` 0 gives its x, 1 its y, 2 its brightness, all from 0 to 1.
+public double Star(int seed, int i, int axis) => Rand(seed + 977, i * 3 + axis);

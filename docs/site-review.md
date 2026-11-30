@@ -1,6 +1,6 @@
 # Website review: Cairn's home page compared with bun.com
 
-An independent review from 30 November 2026. The "Do first" list is done (the same day); the rest is a list to pick from. `site/og.html` is the source of the share image: open it at 1200 by 630 and take a screenshot to remake `site/og.png`. Everything is possible today unless marked.
+An independent review from 30 November 2026. The "Do first" list is done (the same day), and the hero has since become a generative landscape computed by a Cairn program (`site/art/`); the rest is a list to pick from. `site/og.html` is the source of the share image: open it at 1200 by 630 and take a screenshot to remake `site/og.png`. Everything is possible today unless marked.
 
 ## Do first
 

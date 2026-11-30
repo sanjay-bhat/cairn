@@ -1,0 +1,12 @@
+// A method is called before every field is set; it could read `owner` too early.
+class Account {
+    string owner;
+    long balance = 0L;
+
+    public Account(string owner) {
+        Log("opening");
+        this.owner = owner;
+    }
+
+    void Log(string what) => Console.Print($"{owner}: {what}");
+}

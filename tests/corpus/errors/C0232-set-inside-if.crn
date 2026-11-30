@@ -1,0 +1,12 @@
+// The constructor sets `label` only inside an `if`: it has to be a direct statement.
+class Badge {
+    string label;
+
+    public Badge(string name, bool vip) {
+        if (vip) {
+            label = "VIP " + name;
+        } else {
+            label = name;
+        }
+    }
+}

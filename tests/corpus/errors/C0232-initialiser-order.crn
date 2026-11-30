@@ -1,0 +1,6 @@
+// Initialisers run in order, so `total` can't read `tax`, which comes after it.
+class Invoice {
+    double net = 100.0;
+    double total = net + tax;
+    double tax = 20.0;
+}

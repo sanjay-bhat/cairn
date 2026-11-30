@@ -56,7 +56,9 @@ public record Point(double X, double Y) {
 
 // Class: mutable fields, reference identity. No inheritance.
 // A constructor has the class's name; `this` is the current object.
-// Every field must be set by its initialiser or by the constructor.
+// Every field must be set by its initialiser or by the constructor. The constructor sets
+// them with statements directly in its body, before any `return` and before using `this`
+// in any other way (decision 0017). Initialisers run in order, before the constructor.
 public class Counter {
     int count = 0;
     string label;

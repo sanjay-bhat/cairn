@@ -23,6 +23,7 @@ The compiler is partly built (see the roadmap in `docs/roadmap.html`): `cairn ch
 - **No `?:` ternary.** Use `if (c) a else b`, which is an expression.
 - **`let` is immutable, `var` is mutable.** `foreach (x in xs)` has no `var`.
 - **`match` must be exhaustive.** Case names can drop the enum prefix inside `match`.
+- **A class constructor sets its fields first.** Every field without an initialiser is assigned by a statement directly in the constructor body (`this.name = name;`, or `label = if (vip) a else b;`), before any `return`, method call or other use of `this` (C0232).
 - **Every function that does I/O declares `uses`.** Calling a `uses Net` function requires `uses Net` on the caller. The entry file declares its capabilities with a `uses ...;` line. `Console.Print` is pure.
 - **Model calls need `uses Llm`.** Use `Llm.Ask<T>` with a record or enum `T`; put descriptions in `///` doc comments, because they become the schema.
 - **Tools** are functions marked `[Tool]` with a `///` description; their parameters need doc comments too.
@@ -32,6 +33,6 @@ The compiler is partly built (see the roadmap in `docs/roadmap.html`): `cairn ch
 
 ## After writing
 
-Run `cargo run -q -- check <file.crn>` (or `cairn check` if it's installed) and fix what it reports. For programs that only use numbers, functions and control flow, `cargo run -q -- run <file.crn>` runs them; it says which phase brings anything it can't compile yet. Then check the code against each rule above and against the chapters you read. When reviewing someone else's Cairn, list every place it disagrees with the spec, citing the chapter.
+Run `cargo run -q -- check <file.crn>` (or `cairn check` if it's installed) and fix what it reports. For programs that use numbers, strings, functions, control flow, records, classes, enums and tuples, `cargo run -q -- run <file.crn>` runs them; it says which phase brings anything it can't compile yet. Then check the code against each rule above and against the chapters you read. When reviewing someone else's Cairn, list every place it disagrees with the spec, citing the chapter.
 
 If the user wants the program kept as an example, add it to `examples/` with the next number and list it in the table in `spec/README.md` (CI fails otherwise).

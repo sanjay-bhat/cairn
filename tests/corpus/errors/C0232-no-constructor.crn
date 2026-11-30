@@ -1,0 +1,5 @@
+// A field with no initialiser in a class with no constructor would read as nothing.
+class Tally {
+    string label;
+    int count = 0;
+}

@@ -52,6 +52,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0228 | **Warning:** a `match` arm that can never match | |
 | C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; or a generic argument that doesn't implement its `where` bound | |
 | C0230 | `break` or `continue` outside a loop, or in a loop's condition, step or range (even inside another loop), or in a lambda | |
+| C0232 | A class field that may be read before it's set: no initialiser and no direct assignment in the constructor's body; `this` used (a method, a property, a field not yet set, or `this` itself) or a `return` before every field is set; or an initialiser that reads a later field, a method or `this` (decision 0017) | |
 
 ## Code generation (C03xx)
 

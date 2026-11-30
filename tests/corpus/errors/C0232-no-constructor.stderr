@@ -1,0 +1,7 @@
+error[C0232]: `label` has no initialiser, and `Tally` has no constructor to set it
+  --> errors/C0232-no-constructor.crn:3:12
+   |
+ 3 |     string label;
+   |            ^^^^^ never set
+   = note: give it an initialiser, as in `string label = ...;`, or add a constructor that sets it
+

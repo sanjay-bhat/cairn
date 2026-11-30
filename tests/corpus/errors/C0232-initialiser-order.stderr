@@ -1,0 +1,7 @@
+error[C0232]: the initialiser of `total` reads `tax`, which isn't set yet
+  --> errors/C0232-initialiser-order.crn:4:26
+   |
+ 4 |     double total = net + tax;
+   |                          ^^^ not set yet
+   = note: initialisers run in order, before the constructor; they can read only the fields above them that have initialisers
+

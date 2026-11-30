@@ -5,6 +5,7 @@
 //! compatible with everything. See `ty.rs`.
 
 pub mod exhaust;
+pub mod fields;
 pub mod symbols;
 pub mod ty;
 
@@ -402,6 +403,9 @@ impl Checker<'_> {
                 self.missing_interface_methods(&c.name.name, c.name.span);
                 for m in &c.members {
                     self.item(m, Some(&c.name.name));
+                }
+                if let Some(def) = self.def(&c.name.name).cloned() {
+                    fields::check_class(c, &def, &mut self.diags);
                 }
             }
             ItemKind::Enum(e) => {

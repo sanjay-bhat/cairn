@@ -120,7 +120,12 @@ pub fn loader() -> String {
 
 /// The compiler's version, as `cairn --version` would say it.
 pub fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    // The website's build sets CAIRN_VERSION from the release, as the `cairn` command's
+    // does; a local build has the crate's version.
+    match option_env!("CAIRN_VERSION") {
+        Some(v) => v,
+        None => env!("CARGO_PKG_VERSION"),
+    }
 }
 
 // ------------------------------------------------------------------ the exported surface

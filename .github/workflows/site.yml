@@ -6,21 +6,13 @@ name: site
 #
 # Needs two repository secrets: CLOUDFLARE_API_TOKEN (a token allowed to edit Cloudflare
 # Pages) and CLOUDFLARE_ACCOUNT_ID. Without them the site is built but not published.
+# It runs after the release, never beside it: the page names the newest release (in its
+# download commands and as the compiler's version), which has to exist first. Every push
+# to main makes a release, so every push still rebuilds the site.
 on:
-  push:
-    branches: [main]
-    paths:
-      - site/**
-      - docs/**
-      - brand/**
-      - examples/**
-      - tests/corpus/run/**
-      - crates/**
-      - Cargo.lock
-      - README.md
-      - Cargo.toml
-      - scripts/build-site.py
-      - .github/workflows/site.yml
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +24,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Not after a release that failed: the site would name one that isn't there.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -45,6 +39,13 @@ jobs:
         run: |
           curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      # The compiler on the site says the version of the release it was built beside.
+      - name: Take the version from the newest release
+        run: |
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName -q '.[0].tagName')
+          case "$tag" in v[0-9]*) echo "CAIRN_VERSION=${tag#v}" >> "$GITHUB_ENV" ;; esac
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: cargo build --release --locked -p cairn
       - name: Build the site
         run: python3 scripts/build-site.py --cairn target/release/cairn --out _site

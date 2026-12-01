@@ -12,14 +12,16 @@
   @media (prefers-color-scheme: light) { body { background: #f6f4ef; color: #232a35; } }
   main { max-width: 30em; padding: 24px; text-align: center; }
   h1 { font-size: 40px; margin: 12px 0; letter-spacing: -0.02em; }
-  img { width: 72px; }
+  img { width: 72px; display: block; margin: 0 auto 4px; }
+  .home { text-decoration: none; display: inline-block; }
+  .home b { font: 800 30px system-ui, sans-serif; letter-spacing: -0.035em; }
   a { color: inherit; }
   p { margin: 8px 0; }
 </style>
 </head>
 <body>
 <main>
-  <img src="{{base}}brand/cairn-icon.svg" alt="Cairn logo">
+  <a class="home" href="{{base}}" aria-label="Cairn home"><img src="{{base}}brand/cairn-icon.svg" alt=""><b>cairn</b></a>
   <h1>No page here</h1>
   <p>This address isn't part of the Cairn site.</p>
   <p><a href="{{base}}">Home</a> · <a href="{{base}}roadmap/">Roadmap</a> · <a href="https://github.com/sanjay-bhat/cairn">GitHub</a></p>

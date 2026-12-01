@@ -126,6 +126,61 @@ def build_compiler(out):
     return size, packed, how
 
 
+def write_benchmarks(data, out, cairn):
+    """The benchmarks page: runs scripts/bench.mjs and shows what it measured. Without
+    Node the page says so, and the build goes on."""
+    os.makedirs(os.path.join(out, "bench"))
+    results = None
+    if shutil.which("node"):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "results.json")
+            r = run(["node", os.path.join(ROOT, "scripts/bench.mjs"), "--cairn", cairn, "--quick", "--json", path])
+            if r.returncode != 0:
+                sys.exit(f"the benchmarks didn't run:\n{r.stdout}{r.stderr}")
+            with open(path, encoding="utf-8") as f:
+                results = json.load(f)
+    data["bench"] = results
+    names = [("cairn", "Cairn"), ("typescript", "TypeScript"), ("rust", "Rust (Wasm)")]
+    ms = lambda t: f"{t:.2f} ms" if t < 10 else f"{t:.1f} ms" if t < 100 else f"{t:.0f} ms"
+    cards = ""
+    for r in (results or {}).get("results", []):
+        times = {k: r["times"][k]["min"] for k, _ in names if k in r["times"]}
+        longest = max(times.values())
+        rows = ""
+        for key, name in names:
+            if key not in times:
+                continue
+            # Cairn's own row keeps the space, so the times line up.
+            ratio = (f'<small>Cairn takes {times["cairn"] / times[key]:.2f}×</small>' if key != "cairn"
+                     else '<small style="visibility:hidden" aria-hidden="true">Cairn takes 0.00×</small>')
+            rows += (f'<div class="{key}"><span class="who">{name}</span>'
+                     f'<span class="track"><span class="fill" style="width:{100 * times[key] / longest:.1f}%;display:block"></span></span>'
+                     f'<span class="ms">{ms(times[key])}{ratio}</span></div>')
+        sizes = " · ".join(f"{name} {kb(r['bytes'][key])} of WebAssembly" for key, name in names if key in r["bytes"])
+        cards += (f'<section class="card"><h2>{esc(r["title"])}</h2>'
+                  f'<p>Measures {esc(r["measures"])}. Input: {esc(r["unit"])}.</p>'
+                  f'<div class="bars" role="group" aria-label="Time taken, by language">{rows}</div>'
+                  f'<p class="meta">{sizes}</p></section>')
+    if not results:
+        cards = '<section class="card"><p>This copy of the site was built without Node, so nothing was measured.</p></section>'
+    where = (f'On {esc(results["cpu"] or "an unnamed CPU")} ({esc(results["platform"])}), in Node {esc(results["node"])} (V8 {esc(results["v8"])}).'
+             if results else "Nowhere, this time.")
+    fill = {
+        "cards": cards,
+        "where": where,
+        "rounds": str(results["rounds"]) if results else "several",
+        "compiler": esc(data["compiler"]),
+        "built": esc(data["built"]),
+    }
+    page = read("site/bench/index.html")
+    for key, value in fill.items():
+        if "{{" + key + "}}" not in page:
+            sys.exit(f"site/bench/index.html has no {{{{{key}}}}} placeholder")
+        page = page.replace("{{" + key + "}}", value)
+    with open(os.path.join(out, "bench", "index.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+
+
 def write_playground(data, out, cairn):
     """The playground: its page, the scripts beside it, the compiler, and a loader."""
     os.makedirs(os.path.join(out, "play"))
@@ -202,6 +257,7 @@ try {{ var t = localStorage.getItem("cairn-theme"); if (t) document.documentElem
   </a>
   <a href="{home}">Home</a>
   <a href="{home}play/">Playground</a>
+  <a href="{home}bench/">Benchmarks</a>
   <a href="{home}roadmap/">Roadmap</a>
   <a href="{home}brand/">Brand</a>
   <a href="https://github.com/sanjay-bhat/cairn">GitHub</a>
@@ -446,6 +502,7 @@ def main():
     stamp = run(["git", "show", "-s", "--format=%cd", "--date=format:%-d %B %Y", "HEAD"], cwd=ROOT).stdout.strip()
     data["built"] = stamp
     write_playground(data, out, cairn)
+    write_benchmarks(data, out, cairn)
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     write_pages(data, out, args.base)
@@ -513,7 +570,7 @@ def write_pages(data, out, base):
     with open(os.path.join(out, "robots.txt"), "w") as f:
         f.write(f"User-agent: *\nAllow: /\nSitemap: {SITE}sitemap.xml\n")
     with open(os.path.join(out, "sitemap.xml"), "w") as f:
-        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "play/", "roadmap/", "brand/"])
+        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "play/", "bench/", "roadmap/", "brand/"])
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
     with open(os.path.join(out, "404.html"), "w", encoding="utf-8") as f:
         f.write(read("site/404.html").replace("{{base}}", base))

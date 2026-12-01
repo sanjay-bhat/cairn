@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cairn benchmarks: how fast Cairn runs, next to TypeScript and Rust</title>
+<meta name="description" content="The same programs in Cairn, TypeScript and Rust, run in one WebAssembly engine and measured every time this site is built.">
+<link rel="canonical" href="https://cairnlang.ing/bench/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cairn">
+<meta property="og:title" content="Cairn benchmarks">
+<meta property="og:description" content="The same programs in Cairn, TypeScript and Rust, measured every time this site is built.">
+<meta property="og:url" content="https://cairnlang.ing/bench/">
+<meta property="og:image" content="https://cairnlang.ing/og.png">
+<link rel="icon" href="../brand/favicon.ico" sizes="any">
+<link rel="icon" href="../brand/cairn-icon.svg" type="image/svg+xml">
+<script>
+// The same light or dark choice as the home page: the visitor's, else the time of day.
+(function () {
+  var root = document.documentElement;
+  try {
+    var saved = localStorage.getItem("cairn-theme");
+    var hour = new Date().getHours();
+    root.dataset.theme = saved || (hour >= 5 && hour < 17 ? "light" : "dark");
+  } catch (e) {
+    root.dataset.theme = "dark";
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<!--
+  The benchmarks page. scripts/build-site.py runs scripts/bench.mjs and fills the
+  double-brace placeholders with what it measured: nothing here is typed in by hand.
+-->
+<style>
+:root {
+  --bg: #0d0f13; --bg-2: #11141a; --surface: #161a22; --surface-2: #1c212b; --line: #272d39; --line-2: #343b49;
+  --fg: #ece9e3; --muted: #9aa2b1; --faint: #8891a1;
+  --sand: #d8b46a; --sand-ink: #e3c27c; --sand-tint: rgba(216, 180, 106, 0.12);
+  --ok: #5cc8a6; --ok-tint: rgba(92, 200, 166, 0.12); --bad: #f07a6b; --bad-tint: rgba(240, 122, 107, 0.13);
+  --warn: #e0b354; --warn-tint: rgba(224, 179, 84, 0.12);
+  --tok-kw: #c49af7; --tok-ty: #7fc4e8; --tok-str: #a5d98a; --tok-num: #f2b77a; --tok-com: #8891a1; --tok-attr: #e48fb8;
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f6f4ef; --bg-2: #efece5; --surface: #ffffff; --surface-2: #f8f6f1; --line: #e1ddd3; --line-2: #cfc9bc;
+  --fg: #232a35; --muted: #5d6573; --faint: #626977;
+  --sand: #b3862b; --sand-ink: #8f6716; --sand-tint: rgba(179, 134, 43, 0.12);
+  --ok: #157a5c; --ok-tint: rgba(21, 122, 92, 0.1); --bad: #c0392b; --bad-tint: rgba(192, 57, 43, 0.1);
+  --warn: #8a6200; --warn-tint: rgba(138, 98, 0, 0.1);
+  --tok-kw: #7b3fc4; --tok-ty: #1f6f9e; --tok-str: #3f7d20; --tok-num: #a85600; --tok-com: #626977; --tok-attr: #b0306d;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-2); border: 1px solid var(--line); padding: 0.05em 0.35em; border-radius: 5px; }
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; border-radius: 6px; }
+header { display: flex; align-items: center; gap: 18px; height: 56px; padding: 0 max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.brand img { width: 28px; height: auto; }
+.brand .dark, :root[data-theme="dark"] .brand .light { display: none; }
+:root[data-theme="dark"] .brand .dark { display: block; }
+.brand b { font: 800 24px var(--display); letter-spacing: -0.035em; }
+header nav { display: flex; gap: 18px; margin-left: auto; font-size: 14.5px; }
+header nav a { text-decoration: none; color: var(--muted); }
+header nav a:hover { color: var(--fg); }
+.iconbtn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; flex: none; }
+.iconbtn svg { width: 17px; height: 17px; }
+@media (max-width: 640px) { header nav a.wide { display: none; } }
+main { max-width: 920px; margin: 0 auto; padding: 44px max(20px, env(safe-area-inset-left)) 70px; }
+.eyebrow { font: 12px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--sand-ink); margin: 0; }
+h1 { font: 800 clamp(32px, 6vw, 46px)/1.05 var(--display); letter-spacing: -0.02em; margin: 8px 0 14px; text-wrap: balance; }
+h2 { font: 800 22px/1.2 var(--display); letter-spacing: -0.01em; margin: 0; }
+.lede { color: var(--muted); max-width: 64ch; margin: 0 0 30px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; margin-top: 16px; }
+.card p { margin: 6px 0 0; color: var(--muted); font-size: 14.5px; }
+.bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 9px 14px; align-items: center; margin-top: 18px; font-size: 14px; }
+.bars .who { font-weight: 500; }
+.bars .track { height: 14px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.bars .fill { height: 100%; border-radius: 4px; background: var(--line-2); min-width: 2px; }
+.bars .cairn .fill { background: var(--sand); }
+.bars .ms { font: 13px var(--mono); text-align: right; white-space: nowrap; }
+.bars .ms small { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.bars > div { display: contents; }
+.meta { font: 12.5px var(--mono); color: var(--muted); margin-top: 14px; }
+.meta a { color: var(--fg); }
+.notes { margin-top: 34px; }
+.notes h2 { margin-bottom: 10px; }
+.notes li { color: var(--muted); margin: 6px 0; max-width: 70ch; }
+.notes li b { color: var(--fg); font-weight: 600; }
+footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; font: 12.5px var(--mono); color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="../" aria-label="Cairn home">
+    <img class="light" src="../brand/cairn-mark.svg" alt=""><img class="dark" src="../brand/cairn-mark-dark.svg" alt="">
+    <b>cairn</b>
+  </a>
+  <nav aria-label="Site">
+    <a href="../">Home</a>
+    <a href="../play/">Playground</a>
+    <a class="wide" href="../roadmap/">Roadmap</a>
+    <a class="wide" href="https://github.com/sanjay-bhat/cairn">GitHub</a>
+  </nav>
+  <button class="iconbtn" id="theme" aria-label="Switch between light and dark">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</header>
+<main>
+  <p class="eyebrow">Benchmarks</p>
+  <h1>The same programs, three languages, one engine.</h1>
+  <p class="lede">Each benchmark is written in Cairn, TypeScript and Rust. Cairn and Rust are compiled to WebAssembly; all three then run in the same engine, and each returns one number that has to match the others before any time counts. These are the numbers from the build of this page: shorter bars are faster.</p>
+  {{cards}}
+  <section class="notes">
+    <h2>How to read these</h2>
+    <ul>
+      <li><b>Where they were measured.</b> {{where}} A shared machine is noisy, so each time is the best of {{rounds}} runs, with the languages taking turns.</li>
+      <li><b>What Cairn is today.</b> Version 0.0: the compiler aims to be correct first. It doesn't yet remove allocations it could, and a string method is a call into the host. The parsing benchmark shows that most.</li>
+      <li><b>Rust is the yardstick, not the rival.</b> It manages memory by hand and compiles to plain WebAssembly; Cairn uses the engine's garbage collector. TypeScript is the closest comparison: the same engine, the same collector.</li>
+      <li><b>Slower is caught.</b> On every change, the benchmarks run with the new compiler and the last release's, side by side. More than 10% slower fails the build unless the change says why.</li>
+      <li><b>Kotlin/Wasm</b> will join the comparison later.</li>
+    </ul>
+    <p class="meta">The programs: <a href="https://github.com/sanjay-bhat/cairn/tree/main/bench">bench/</a> · the runner: <a href="https://github.com/sanjay-bhat/cairn/blob/main/scripts/bench.mjs">scripts/bench.mjs</a></p>
+  </section>
+</main>
+<footer>{{compiler}} · built {{built}}</footer>
+<script>
+document.getElementById("theme").onclick = function () {
+  var root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+  try { localStorage.setItem("cairn-theme", root.dataset.theme); } catch (e) {}
+};
+</script>
+</body>
+</html>

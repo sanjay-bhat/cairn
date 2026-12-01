@@ -1,7 +1,7 @@
-error[C0301]: lists (here `List<Json>`) can't be compiled to WebAssembly yet
+error[C0301]: maps (here `Map<string, Json>`) can't be compiled to WebAssembly yet
   --> valid/enum-unsupported-case.crn:3:32
    |
- 3 | enum Json { Num(double V), Arr(List<Json> Items), Null }
-   |                                ^^^^^^^^^^ not supported by `cairn build` yet
+ 3 | enum Json { Num(double V), Obj(Map<string, Json> Fields), Null }
+   |                                ^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
    = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
 

@@ -1,10 +1,10 @@
 // An enum with a case that can't compile yet: the error is at the field, once, even though
 // the enum is only printed, compared and matched.
-enum Json { Num(double V), Arr(List<Json> Items), Null }
+enum Json { Num(double V), Obj(Map<string, Json> Fields), Null }
 
 string Kind(Json j) => match j {
     Num(_) => "number",
-    Arr(items) => "array",
+    Obj(fields) => "object",
     Null => "null",
 };
 

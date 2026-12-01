@@ -1,0 +1,116 @@
+//! Signatures of the standard library's built-in types: `List<T>` and `string`.
+//!
+//! The checker uses these to type member access and calls, and code generation compiles
+//! exactly these members (`codegen/lists.rs`, `codegen/strings.rs`). Keep the three in step.
+
+use super::ty::Ty;
+
+fn func(params: Vec<Ty>, ret: Ty) -> Ty {
+    Ty::Func(params, Box::new(ret))
+}
+
+fn opt(t: Ty) -> Ty {
+    Ty::Option(Box::new(t))
+}
+
+fn list(t: Ty) -> Ty {
+    Ty::List(Box::new(t))
+}
+
+/// `a..b` over `int`: what `Slice` takes.
+pub fn range() -> Ty {
+    Ty::Opaque("Range".into(), vec![Ty::Int])
+}
+
+/// The members of a `List<T>`, with `T` already filled in.
+fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
+    let e = || e.clone();
+    let mut members = vec![
+        ("Count", Ty::Int),
+        ("IsEmpty", Ty::Bool),
+        ("Add", func(vec![e()], Ty::Void)),
+        ("Insert", func(vec![Ty::Int, e()], Ty::Void)),
+        ("RemoveAt", func(vec![Ty::Int], e())),
+        ("RemoveLast", func(vec![], opt(e()))),
+        ("Clear", func(vec![], Ty::Void)),
+        ("First", func(vec![], opt(e()))),
+        ("Last", func(vec![], opt(e()))),
+        ("Contains", func(vec![e()], Ty::Bool)),
+        ("IndexOf", func(vec![e()], opt(Ty::Int))),
+        ("Slice", func(vec![range()], list(e()))),
+        ("Reverse", func(vec![], Ty::Void)),
+        ("Indexed", func(vec![], list(Ty::Tuple(vec![Ty::Int, e()])))),
+    ];
+    if e() == Ty::Str {
+        members.push(("Join", func(vec![Ty::Str], Ty::Str)));
+    }
+    members
+}
+
+fn string_members() -> Vec<(&'static str, Ty)> {
+    let s = || Ty::Str;
+    vec![
+        ("Length", Ty::Int),
+        ("IsEmpty", Ty::Bool),
+        ("Contains", func(vec![s()], Ty::Bool)),
+        ("StartsWith", func(vec![s()], Ty::Bool)),
+        ("EndsWith", func(vec![s()], Ty::Bool)),
+        ("IndexOf", func(vec![s()], opt(Ty::Int))),
+        ("Slice", func(vec![range()], s())),
+        ("ToUpper", func(vec![], s())),
+        ("ToLower", func(vec![], s())),
+        ("Trim", func(vec![], s())),
+        ("TrimStart", func(vec![], s())),
+        ("TrimEnd", func(vec![], s())),
+        ("Replace", func(vec![s(), s()], s())),
+        ("Repeat", func(vec![Ty::Int], s())),
+        ("PadLeft", func(vec![Ty::Int], s())),
+        ("PadRight", func(vec![Ty::Int], s())),
+        ("Split", func(vec![s()], list(s()))),
+    ]
+}
+
+/// List methods that take a function. They get signatures with closures (Phase 2, M4);
+/// until then the checker accepts them without checking their arguments.
+pub const LIST_LATER: &[&str] = &[
+    "Any", "All", "Where", "Map", "FlatMap", "Fold", "Sum", "Min", "Max", "MinBy", "MaxBy",
+    "Sort", "SortBy", "Find", "FindIndex", "CountWhere", "ForEach", "Zip", "ToSet", "ToMap",
+];
+
+/// The built-in members of `t`, or `None` if `t` isn't a type with signatures yet.
+pub fn members(t: &Ty) -> Option<Vec<(&'static str, Ty)>> {
+    match t {
+        Ty::List(e) => Some(list_members(e)),
+        Ty::Str => Some(string_members()),
+        _ => None,
+    }
+}
+
+/// The type of member `name` of a built-in type: a property's type, or a method's function
+/// type.
+pub fn member(t: &Ty, name: &str) -> Option<Ty> {
+    members(t)?
+        .into_iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| t)
+}
+
+/// Whether `spec` (the `F2` in `{x:F2}`) can format a value of type `t`. `Err` says why not.
+pub fn check_format(spec: &str, t: &Ty) -> Result<(), String> {
+    let mut chars = spec.chars();
+    let letter = chars.next().unwrap_or(' ');
+    let digits = chars.as_str();
+    let known = matches!(letter, 'F' | 'N' | 'D' | 'X' | 'x');
+    if !known || !digits.chars().all(|c| c.is_ascii_digit()) || digits.len() > 2 {
+        return Err(format!(
+            "`{spec}` isn't a format: use `F2` or `N2` (decimals), `D3` (digits) or `X` (hex)"
+        ));
+    }
+    if !t.is_numeric() {
+        return Err(format!("a format applies to numbers, and this is `{t}`"));
+    }
+    if matches!(letter, 'D' | 'X' | 'x') && !t.is_integer() {
+        return Err(format!("`{spec}` formats whole numbers, and this is `{t}`"));
+    }
+    Ok(())
+}

@@ -59,6 +59,10 @@ pub(super) enum GcKey {
     VTable(Ty),
     /// The function type of one vtable entry.
     Sig(Ty, String),
+    /// The array holding a list's elements, by element type.
+    Array(Ty),
+    /// A `List<T>`: its array and its count.
+    List(Ty),
 }
 
 /// A struct type for the type section.
@@ -68,6 +72,8 @@ pub(super) struct GcDef {
     pub(super) supertype: Option<u32>,
     /// A function type (for vtable entries) instead of a struct.
     pub(super) func: Option<Sig>,
+    /// An array type instead of a struct; `fields` holds its one element type.
+    pub(super) array: bool,
 }
 
 /// A function that belongs to a type. Interned so `FuncKey` stays `Copy`.
@@ -94,6 +100,8 @@ pub(super) enum Member {
     Eq(Ty),
     /// A value's text (decision 0015).
     Str(Ty),
+    /// A function of a list type (`codegen/lists.rs`).
+    List(Ty, super::lists::ListFn),
 }
 
 /// The syntax of a record, class or enum, with the members of its `extend` blocks.
@@ -161,7 +169,7 @@ pub(super) const STR_ENTRY: &str = "$str";
 
 const EQREF: ValType = ValType::Ref(RefType::EQREF);
 
-fn ref_to(idx: u32) -> ValType {
+pub(super) fn ref_to(idx: u32) -> ValType {
     ValType::Ref(RefType {
         nullable: true,
         heap_type: HeapType::Concrete(idx),
@@ -374,6 +382,7 @@ impl<'a> Gen<'a> {
                 Some(def) if def.kind == DefKind::Interface => self.iface_type(t).map(|i| i.value),
                 _ => Err(t.clone()),
             },
+            Ty::List(e) if is_concrete(t) => self.list_type(e),
             Ty::Tuple(ts) => self.gc_define(
                 GcKey::Tuple(ts.clone()),
                 None,
@@ -427,6 +436,7 @@ impl<'a> Gen<'a> {
             is_final,
             supertype,
             func: None,
+            array: false,
         });
         self.gc_ids.insert(key.clone(), Ok(idx));
         let mut fields = prefix;
@@ -726,6 +736,7 @@ impl<'a> Gen<'a> {
             Member::Ctor(t) => self.ctor_body(&t),
             Member::Eq(t) => self.eq_body(&t),
             Member::Str(t) => self.str_body(&t),
+            Member::List(t, f) => self.list_fn_body(&t, f),
         };
         if let Some(b) = body {
             self.bodies.insert(FuncKey::Member(id), b);
@@ -803,6 +814,7 @@ impl<'a> Gen<'a> {
                 is_final: true,
                 supertype: None,
                 func,
+                array: false,
             });
             m.gc_ids.insert(key, Ok(idx));
             idx
@@ -1021,6 +1033,9 @@ impl<'a> Gen<'a> {
 
     /// `(a, b) -> bool`: equal by value (decision 0015).
     fn eq_body(&mut self, t: &Ty) -> Option<Body> {
+        if matches!(t, Ty::List(_)) {
+            return self.list_eq_body(t);
+        }
         let mut g = FnGen::new(self, Ty::Bool, false);
         let vt = g.vt(t)?;
         g.nparams = 2;
@@ -1097,6 +1112,9 @@ impl<'a> Gen<'a> {
 
     /// `(value) -> string`: the code that would make the value (decision 0015).
     fn str_body(&mut self, t: &Ty) -> Option<Body> {
+        if matches!(t, Ty::List(_)) {
+            return self.list_str_body(t);
+        }
         let mut g = FnGen::new(self, Ty::Str, false);
         let vt = g.vt(t)?;
         g.nparams = 1;
@@ -1195,7 +1213,7 @@ impl FnGen<'_, '_> {
     }
 
     /// The struct type of case `k` of enum `t`, or an error at the field that stops it.
-    fn case_struct(&mut self, t: &Ty, k: usize, span: Span) -> R<u32> {
+    pub(super) fn case_struct(&mut self, t: &Ty, k: usize, span: Span) -> R<u32> {
         match self.m.case_type(t, k) {
             Ok(cs) => Ok(cs),
             Err(inner) => {
@@ -1781,7 +1799,7 @@ impl FnGen<'_, '_> {
             Ty::Named(..) if self.m.is_interface(t) => {
                 return self.unsupported("`==` on interface values", 2, span);
             }
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) => {
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_) => {
                 self.valtype(t, span)?;
                 let key = self.m.member_key(Member::Eq(t.clone()));
                 self.call(key);
@@ -1807,7 +1825,7 @@ impl FnGen<'_, '_> {
         Ok(())
     }
 
-    fn return_false_if(&mut self) {
+    pub(super) fn return_false_if(&mut self) {
         self.emit(I::If(BlockType::Empty));
         self.emit(I::I32Const(0));
         self.emit(I::Return);
@@ -1824,7 +1842,7 @@ impl FnGen<'_, '_> {
     }
 
     /// Adds `text` to the string on the stack.
-    fn append(&mut self, text: &str) {
+    pub(super) fn append(&mut self, text: &str) {
         self.string_const(text);
         self.import(Import::Concat);
     }
@@ -1851,7 +1869,7 @@ impl FnGen<'_, '_> {
     }
 
     /// The text of a value inside another one: strings are quoted.
-    fn stringify_inside(&mut self, t: &Ty) -> R {
+    pub(super) fn stringify_inside(&mut self, t: &Ty) -> R {
         match t {
             Ty::Str => {
                 self.import(Import::Quote);

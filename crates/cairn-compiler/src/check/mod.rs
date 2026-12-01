@@ -6,6 +6,7 @@
 
 pub mod exhaust;
 pub mod fields;
+pub mod stdlib;
 pub mod symbols;
 pub mod ty;
 
@@ -1334,8 +1335,10 @@ impl Checker<'_> {
             }
             ExprKind::Lambda { params, body } => self.lambda(params, body, expected),
             ExprKind::List(items) => {
+                // An element type that isn't known yet (`T` of the function being called)
+                // decides nothing: the items do.
                 let elem_expected = match expected {
-                    Some(Ty::List(t)) => Some((**t).clone()),
+                    Some(Ty::List(t)) if !t.has_unknown() => Some((**t).clone()),
                     _ => None,
                 };
                 let mut elem = elem_expected;
@@ -1552,8 +1555,16 @@ impl Checker<'_> {
             Lit::Unit => Ty::Void,
             Lit::Str(segments) => {
                 for s in segments {
-                    if let StrSegment::Expr { expr, .. } = s {
-                        self.value(expr, None);
+                    if let StrSegment::Expr { expr, format } = s {
+                        let t = self.value(expr, None);
+                        if let (Some(spec), false) = (format, t.is_vague()) {
+                            if let Err(why) = stdlib::check_format(spec, &t) {
+                                self.err(
+                                    Diagnostic::error("C0233", why, expr.span)
+                                        .with_label("can't be formatted this way"),
+                                );
+                            }
+                        }
                     }
                 }
                 Ty::Str
@@ -1841,7 +1852,42 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             Ty::Param(p) => self.param_member(p, name),
-            Ty::Str if name.name == "Length" => Ty::Int,
+            Ty::List(_) | Ty::Str => {
+                if let Some(t) = stdlib::member(base, &name.name) {
+                    return t;
+                }
+                // Members every value has, and ones an `extend` block may have added.
+                if ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name.name.as_str())
+                    || self.syms.std_extended
+                    || matches!(base, Ty::List(e) if e.is_vague())
+                    || (matches!(base, Ty::List(_))
+                        && stdlib::LIST_LATER.contains(&name.name.as_str()))
+                {
+                    return Ty::Unknown;
+                }
+                let members = stdlib::members(base).unwrap_or_default();
+                let what = match base {
+                    Ty::Str => "`string`".to_string(),
+                    t => format!("`{t}`"),
+                };
+                let mut d = Diagnostic::error(
+                    "C0203",
+                    format!("{what} has no member `{}`", name.name),
+                    name.span,
+                )
+                .with_label("not in the standard library");
+                if let Some(s) = suggest(&name.name, members.iter().map(|(n, _)| *n)) {
+                    d = d.with_fix(
+                        format!("change it to `{s}`"),
+                        vec![Edit {
+                            span: name.span,
+                            replacement: s,
+                        }],
+                    );
+                }
+                self.err(d);
+                Ty::Unknown
+            }
             _ => Ty::Unknown,
         }
     }
@@ -2720,6 +2766,14 @@ impl Checker<'_> {
             Ty::Result(inner, _) if name.name == "Unwrap" => {
                 self.args_unknown(args);
                 (**inner).clone()
+            }
+            // The standard library's own types (`check/stdlib.rs`).
+            Ty::List(_) | Ty::Str => {
+                if name.name == "ToString" && args.is_empty() {
+                    return Ty::Str;
+                }
+                let mt = self.member(&bt, name);
+                self.call_value(mt, args, &name.name, span)
             }
             _ => {
                 self.args_unknown(args);

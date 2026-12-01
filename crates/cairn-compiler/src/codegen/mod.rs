@@ -11,6 +11,7 @@
 //! bodies are generated, because imports must come first in Wasm's index spaces and we only
 //! know which imports a program needs once its code is generated. `finish` renumbers them.
 
+mod lists;
 mod objects;
 mod runtime;
 
@@ -639,6 +640,9 @@ impl<'a> Gen<'a> {
                             params.iter().copied(),
                             results.iter().copied(),
                         )),
+                        None if d.array && !d.fields.is_empty() => {
+                            CompositeInnerType::Array(wasm_encoder::ArrayType(d.fields[0]))
+                        }
                         None => CompositeInnerType::Struct(StructType {
                             fields: d.fields.clone().into_boxed_slice(),
                         }),
@@ -741,6 +745,13 @@ enum Var {
         obj: u32,
         owner: Ty,
         field: u32,
+        ty: Ty,
+    },
+    /// An element of the list array in local `arr`, at the index in local `index`.
+    Elem {
+        arr: u32,
+        index: u32,
+        array: u32,
         ty: Ty,
     },
 }
@@ -1232,7 +1243,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if let Some(w) = want {
             let same_kind = match (&t, w) {
                 (Ty::Named(n, _), Ty::Named(m, _)) => n == m,
-                (Ty::Option(_), Ty::Option(_)) | (Ty::Result(..), Ty::Result(..)) => true,
+                (Ty::Option(_), Ty::Option(_))
+                | (Ty::Result(..), Ty::Result(..))
+                | (Ty::List(_), Ty::List(_)) => true,
                 _ => false,
             };
             if same_kind && !objects::is_concrete(&t) && objects::is_concrete(w) {
@@ -1372,6 +1385,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Call { callee, args } => self.call_expr(callee, args, e.span),
             ExprKind::Field { base, name } => {
+                if matches!(self.ty(base), Ty::List(_)) {
+                    let bt = self.ty(base);
+                    return self.list_property(base, &bt, name);
+                }
                 if name.name == "Length" && self.ty(base) == Ty::Str {
                     self.expr_as(base, &Ty::Str)?;
                     self.import(Import::Length);
@@ -1407,11 +1424,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             },
             ExprKind::OptField { base, name, .. } => self.opt_member(base, name, None, e.span),
             ExprKind::Generic { .. } => self.unsupported("generic code", 2, e.span),
-            ExprKind::Index { .. } => self.unsupported("indexing", 2, e.span),
+            ExprKind::Index { base, index } => self.index(base, index, e.span),
             ExprKind::Try(inner) => self.try_(inner, e.span),
             ExprKind::Await(_) => self.unsupported("`await`", 4, e.span),
             ExprKind::Lambda { .. } => self.unsupported("lambdas", 2, e.span),
-            ExprKind::List(_) => self.unsupported("lists", 2, e.span),
+            ExprKind::List(items) => self.list_lit(items, &t, e.span),
             ExprKind::Map(_) => self.unsupported("maps", 2, e.span),
             ExprKind::Range { .. } => self.unsupported("a range outside a `foreach`", 2, e.span),
             ExprKind::Is { expr, pat } => self.is_expr(expr, pat),
@@ -1484,7 +1501,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Global(i) => self.m.globals[*i].ty.clone(),
             Var::Failed => Ty::Unknown,
             Var::Void => Ty::Void,
-            Var::Field { ty, .. } => ty.clone(),
+            Var::Field { ty, .. } | Var::Elem { ty, .. } => ty.clone(),
         }
     }
 
@@ -1500,6 +1517,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             } => {
                 self.emit(Instruction::LocalGet(*obj));
                 self.field_get(owner, *field);
+            }
+            Var::Elem {
+                arr, index, array, ..
+            } => {
+                self.emit(Instruction::LocalGet(*arr));
+                self.emit(Instruction::LocalGet(*index));
+                self.emit(Instruction::ArrayGet(*array));
             }
             Var::Failed | Var::Void => {}
         }
@@ -1529,6 +1553,20 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     struct_type_index: s,
                     field_index: *field,
                 });
+            }
+            Var::Elem {
+                arr,
+                index,
+                array,
+                ty,
+            } => {
+                let Some(vt) = self.vt(ty) else { return };
+                let tmp = self.new_local(vt);
+                self.emit(Instruction::LocalSet(tmp));
+                self.emit(Instruction::LocalGet(*arr));
+                self.emit(Instruction::LocalGet(*index));
+                self.emit(Instruction::LocalGet(tmp));
+                self.emit(Instruction::ArraySet(*array));
             }
             Var::Failed | Var::Void => {}
         }
@@ -1568,7 +1606,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     ty,
                 ))
             }
-            ExprKind::Index { .. } => self.unsupported("assigning to an element", 2, target.span),
+            ExprKind::Index { base, index } => self.index_target(base, index, target.span),
             _ => self.unsupported("this assignment", 2, target.span),
         }
     }
@@ -1754,7 +1792,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.valtype(t, span)?;
                 self.interface_text(t)?;
             }
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_)
                 if self.valtype(t, span).is_ok() =>
             {
                 let key = match self.m.own_to_string(t) {
@@ -1764,7 +1802,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let key = self.m.member_key(key);
                 self.call(key);
             }
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) => return Err(()),
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_) => {
+                return Err(())
+            }
             other => {
                 let (what, phase) = type_feature(other);
                 return self.unsupported(&format!("converting {what} to a string"), phase, span);
@@ -1868,7 +1908,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         // Both operands have the same type; a literal on either side took the other's.
         let mut operand = self.ty(lhs);
-        if operand == Ty::Never {
+        // `[] == xs`, `None == x`: the left side alone doesn't say its type; the right does.
+        if operand == Ty::Never
+            || (!objects::is_concrete(&operand) && objects::is_concrete(&self.ty(rhs)))
+        {
             operand = self.ty(rhs);
         }
         self.valtype(&operand, lhs.span)?;
@@ -1925,7 +1968,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         use Instruction as I;
         if matches!(
             t,
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_)
         ) && matches!(op, BinOp::Eq | BinOp::Ne)
         {
             self.equal(t, span)?;
@@ -2033,6 +2076,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn foreach(&mut self, pat: &Pattern, iter: &Expr, body: &Expr) -> R {
         use Instruction as I;
+        if matches!(self.ty(iter), Ty::List(_)) {
+            return self.foreach_list(pat, iter, body);
+        }
         let ExprKind::Range {
             start: Some(start),
             end: Some(end),
@@ -2258,6 +2304,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         }
                     }
                 }
+                if matches!(bt, Ty::List(_)) && name.name != "ToString" {
+                    return self.list_call(base, &bt, name, args, span);
+                }
                 if name.name == "Unwrap"
                     && args.is_empty()
                     && matches!(bt, Ty::Option(_) | Ty::Result(..))
@@ -2274,7 +2323,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     let printable = scalar_valtype(&bt).is_ok()
                         || matches!(
                             bt,
-                            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+                            Ty::Named(..)
+                                | Ty::Tuple(_)
+                                | Ty::Option(_)
+                                | Ty::Result(..)
+                                | Ty::List(_)
                         );
                     if printable {
                         let at = self.expr(base)?;

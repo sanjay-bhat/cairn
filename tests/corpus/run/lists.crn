@@ -1,0 +1,58 @@
+// `List<T>`: literals, indexing, `foreach`, and the methods of `check/stdlib.rs`.
+record Point(int X, int Y);
+
+int Sum(List<int> xs) {
+    var total = 0;
+    foreach (x in xs) { total += x; }
+    return total;
+}
+
+T Largest<T>(List<T> items, T start) where T : Comparable<T> {
+    var best = start;
+    foreach (x in items) {
+        if (x.CompareTo(best) > 0) { best = x; }
+    }
+    return best;
+}
+
+List<int> Squares(int n) {
+    let out: List<int> = [];
+    foreach (i in 1..=n) { out.Add(i * i); }
+    return out;
+}
+
+void Main() uses Console {
+    let primes = [2, 3, 5, 7];
+    Console.Print($"{primes} {primes.Count} {primes[2]} {Sum(primes)}");
+    let sq = Squares(10);
+    Console.Print($"{sq} {sq.Count}");
+    sq[0] = 100;
+    sq[1] += 5;
+    sq[2]++;
+    Console.Print($"{sq.First()} {sq.Last()} {sq[1]} {sq[2]}");
+    let names = ["ada", "grace"];
+    names.Add("edsger");
+    names.Insert(0, "alan");
+    Console.Print($"{names} {names.Join(", ")} {names.Contains("ada")} {names.IndexOf("grace")} {names.IndexOf("x")}");
+    Console.Print($"{names.RemoveAt(1)} {names.RemoveLast()} {names}");
+    names.Reverse();
+    Console.Print($"{names} {names.Slice(0..1)} {names[1..]} {names.IsEmpty}");
+    names.Clear();
+    Console.Print($"{names} {names.IsEmpty} {names.First()} {names.RemoveLast()}");
+    let pts = [Point(1, 2), Point(3, 4)];
+    foreach (Point(x, y) in pts) { Console.Print($"{x},{y}"); }
+    foreach ((i, p) in pts.Indexed()) { Console.Print($"{i}: {p}"); }
+    Console.Print($"{pts == [Point(1, 2), Point(3, 4)]} {pts == [Point(1, 2)]} {pts.Contains(Point(3, 4))}");
+    let grid = [[1, 2], [3, 4]];
+    grid[1][0] = 9;
+    Console.Print($"{grid} {grid[1][0]} {Largest([3, 9, 2], 0)} {Largest(["b", "a"], "")}");
+    let opts: List<int?> = [Some(1), None];
+    Console.Print($"{opts}");
+    var n = 0;
+    foreach (x in primes) {
+        if (x == 3) { continue; }
+        if (x == 7) { break; }
+        n += x;
+    }
+    Console.Print($"{n}");
+}

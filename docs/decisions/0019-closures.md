@@ -30,6 +30,7 @@ next(1);                                   // 11
 ```
 
 - A `let`, a parameter and a `foreach` variable can't change, so capturing one is capturing its value. Each turn of a `foreach` has its own variable, so lambdas made in a loop each keep their own.
+- The `var` in a `for (var i = 0; ...)` header is one variable for the whole loop, as in C#: lambdas made in the loop all see its last value.
 - Inside a method, a lambda can use `this` and the type's fields.
 - A top-level function's name is a value of its function type: `xs.Where(IsEven)`.
 - A function value is called like a function: `f(1)`, `Make()(1)`, `handler.Run(x)` for a field that holds one.
@@ -48,9 +49,9 @@ next(1);                                   // 11
 | `Sum()` | `T` | Only on a list of numbers; overflow panics |
 | `Min()`, `Max()` | `T?` | `None` on an empty list |
 | `MinBy(f)`, `MaxBy(f)` | `T?` | The first element with the smallest or largest key |
-| `Sort()`, `SortBy(f)` | `void` | In place, and stable: equal elements keep their order |
+| `Sort()`, `SortBy(f)` | `void` | In place, and stable: equal elements keep their order. `f` is called once per element |
 
-`Min`, `Max`, `Sort` and the keys of the `By` methods need an order: numbers, strings, or a type with `CompareTo` (error C0229 otherwise).
+`Min`, `Max`, `Sort` and the keys of the `By` methods need an order: numbers, strings, or a type with `CompareTo` (error C0229 otherwise). For ordering, `NaN` counts as the largest number and as equal to itself, so a sort puts it last. A list that changes length while it's being sorted (from inside `f` or `CompareTo`) is a panic.
 
 ## Why
 

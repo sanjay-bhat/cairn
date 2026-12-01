@@ -164,12 +164,15 @@ impl FnGen<'_, '_> {
         let Ty::Func(ptys, ret) = t else {
             return self.unsupported("a lambda whose type isn't known", 2, span);
         };
-        if !is_concrete(t) || ptys.len() != params.len() {
+        if !ptys.iter().all(is_concrete) || ptys.len() != params.len() {
             return self.unsupported(
                 "a lambda whose parameter types aren't known (write them: `(int x) => ...`)",
                 2,
                 span,
             );
+        }
+        if !is_concrete(ret) {
+            return self.unsupported("a lambda whose result type isn't known", 2, body.span);
         }
         self.valtype(t, span)?;
         let base = self.m.closure_type(t).map_err(|_| ())?;

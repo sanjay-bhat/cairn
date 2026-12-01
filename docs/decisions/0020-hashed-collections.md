@@ -30,7 +30,7 @@ Chapter 2 lists `Map<K, V>` and `Set<T>` as insertion-ordered hash collections, 
 
 **`Deque<T>`** is a queue with two ends: `Deque<T>()`, `PushBack(x)`, `PushFront(x)`, `PopFront()`, `PopBack()`, `PeekFront()`, `PeekBack()` (the last four give a `T?`), `Count`, `IsEmpty`, `Clear()`, `ToList()`, and `foreach` from front to back. It prints as `Deque[1, 2]`.
 
-A loop over a map or a set walks the entries that were there when it started: the body can add and remove without upsetting it, an entry added in the loop isn't visited, and one removed before its turn is skipped.
+A loop over a map or a set walks the entries that were there when it started: the body can add and remove without upsetting it, an entry added in the loop isn't visited, and one removed before its turn (by `Remove` or `Clear`) is skipped. A loop over a deque, like one over a list, follows it as it changes, so pushing in the loop can keep it going.
 
 ## Why
 

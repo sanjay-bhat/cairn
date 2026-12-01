@@ -287,6 +287,16 @@ impl FnGen<'_, '_> {
                     self.compare(op, t, SPAN)?;
                 }
                 self.emit(I::I32Sub);
+                // NaN isn't less or greater than anything, which would leave a sort in a
+                // muddle: it counts as the largest value, and equal to itself.
+                if matches!(t, Ty::Float | Ty::Double) {
+                    for (x, op) in [(a, I::I32Add), (b, I::I32Sub)] {
+                        self.emit(I::LocalGet(x));
+                        self.emit(I::LocalGet(x));
+                        self.compare(BinOp::Ne, t, SPAN)?;
+                        self.emit(op);
+                    }
+                }
             }
         }
         Ok(())
@@ -308,7 +318,8 @@ impl FnGen<'_, '_> {
 
     /// Sorts the list in local 0 in place with a merge sort, which keeps equal elements in
     /// their order. `by` is a function (its struct type and local) that gives each
-    /// element's key; without it the elements themselves are compared.
+    /// element's key: it's called once per element, and the keys move with the elements.
+    /// Without it the elements themselves are compared.
     fn sort(&mut self, lt: ListTy, kt: &Ty, by: Option<(u32, u32)>) -> R {
         let i32 = ValType::I32;
         let arr = ref_to(lt.array);
@@ -318,21 +329,71 @@ impl FnGen<'_, '_> {
             self.new_local(arr),
         );
         let [n, width, lo, mid, hi, a, b, k] = [(); 8].map(|()| self.new_local(i32));
-        let get = |g: &mut Self, array: u32, index: u32| {
-            g.emit(I::LocalGet(array));
-            g.emit(I::LocalGet(index));
-            g.emit(I::ArrayGet(lt.array));
-        };
-        // Leaves the key of `src[index]`.
-        let key = |g: &mut Self, index: u32| match by {
-            Some((base, f)) => {
-                g.emit(I::LocalGet(f));
-                get(g, src, index);
-                g.call_local(base, f);
+        // The keys, in arrays that are merged alongside the elements.
+        let keys = match by {
+            Some(_) => {
+                let ka = self.m.array_type(kt).map_err(|_| ())?;
+                let kv = ref_to(ka);
+                Some((
+                    ka,
+                    self.new_local(kv),
+                    self.new_local(kv),
+                    self.new_local(kv),
+                ))
             }
-            None => get(g, src, index),
+            None => None,
         };
-        // min(x + y, n) into `into`.
+        self.count(lt, 0);
+        self.emit(I::LocalSet(n));
+        self.arr(lt, 0);
+        self.emit(I::LocalSet(src));
+        self.emit(I::LocalGet(n));
+        self.emit(I::ArrayNewDefault(lt.array));
+        self.emit(I::LocalSet(dst));
+        if let (Some((ka, ksrc, kdst, _)), Some((base, f))) = (keys, by) {
+            self.emit(I::LocalGet(n));
+            self.emit(I::ArrayNewDefault(ka));
+            self.emit(I::LocalSet(ksrc));
+            self.emit(I::LocalGet(n));
+            self.emit(I::ArrayNewDefault(ka));
+            self.emit(I::LocalSet(kdst));
+            self.emit(I::I32Const(0));
+            self.emit(I::LocalSet(k));
+            self.loop_while(
+                |g| {
+                    g.emit(I::LocalGet(k));
+                    g.emit(I::LocalGet(n));
+                    g.emit(I::I32LtS);
+                },
+                |g| {
+                    g.emit(I::LocalGet(ksrc));
+                    g.emit(I::LocalGet(k));
+                    g.emit(I::LocalGet(f));
+                    g.emit(I::LocalGet(src));
+                    g.emit(I::LocalGet(k));
+                    g.emit(I::ArrayGet(lt.array));
+                    g.call_local(base, f);
+                    g.emit(I::ArraySet(ka));
+                    g.step(k, 1);
+                    Ok(())
+                },
+            )?;
+            self.changed_panic(lt, n);
+        }
+        // Leaves what element `index` is ordered by.
+        let key = |g: &mut Self, index: u32| match keys {
+            Some((ka, ksrc, ..)) => {
+                g.emit(I::LocalGet(ksrc));
+                g.emit(I::LocalGet(index));
+                g.emit(I::ArrayGet(ka));
+            }
+            None => {
+                g.emit(I::LocalGet(src));
+                g.emit(I::LocalGet(index));
+                g.emit(I::ArrayGet(lt.array));
+            }
+        };
+        // min(x + width, n), or with twice the width, into `into`.
         let capped = |g: &mut Self, x: u32, twice: bool, into: u32| {
             g.emit(I::LocalGet(x));
             g.emit(I::LocalGet(width));
@@ -349,13 +410,6 @@ impl FnGen<'_, '_> {
             g.emit(I::Select);
             g.emit(I::LocalSet(into));
         };
-        self.count(lt, 0);
-        self.emit(I::LocalSet(n));
-        self.arr(lt, 0);
-        self.emit(I::LocalSet(src));
-        self.emit(I::LocalGet(n));
-        self.emit(I::ArrayNewDefault(lt.array));
-        self.emit(I::LocalSet(dst));
         self.emit(I::I32Const(1));
         self.emit(I::LocalSet(width));
         self.loop_while(
@@ -415,8 +469,18 @@ impl FnGen<'_, '_> {
                                     }
                                     g.emit(I::LocalGet(dst));
                                     g.emit(I::LocalGet(k));
-                                    get(g, src, take);
+                                    g.emit(I::LocalGet(src));
+                                    g.emit(I::LocalGet(take));
+                                    g.emit(I::ArrayGet(lt.array));
                                     g.emit(I::ArraySet(lt.array));
+                                    if let Some((ka, ksrc, kdst, _)) = keys {
+                                        g.emit(I::LocalGet(kdst));
+                                        g.emit(I::LocalGet(k));
+                                        g.emit(I::LocalGet(ksrc));
+                                        g.emit(I::LocalGet(take));
+                                        g.emit(I::ArrayGet(ka));
+                                        g.emit(I::ArraySet(ka));
+                                    }
                                     g.step(take, 1);
                                 }
                                 g.emit(I::End);
@@ -433,6 +497,12 @@ impl FnGen<'_, '_> {
                     g.emit(I::LocalGet(from));
                     g.emit(I::LocalSet(to));
                 }
+                if let Some((_, ksrc, kdst, ktmp)) = keys {
+                    for (from, to) in [(ksrc, ktmp), (kdst, ksrc), (ktmp, kdst)] {
+                        g.emit(I::LocalGet(from));
+                        g.emit(I::LocalSet(to));
+                    }
+                }
                 g.emit(I::LocalGet(width));
                 g.emit(I::I32Const(1));
                 g.emit(I::I32Shl);
@@ -440,6 +510,8 @@ impl FnGen<'_, '_> {
                 Ok(())
             },
         )?;
+        // A `CompareTo` could have changed the list too.
+        self.changed_panic(lt, n);
         // The sorted elements are in `src`, which may be the new array.
         self.emit(I::LocalGet(0));
         self.emit(I::LocalGet(src));
@@ -448,6 +520,18 @@ impl FnGen<'_, '_> {
             field_index: 0,
         });
         Ok(())
+    }
+
+    /// Panics if the list in local 0 no longer has the `n` elements the sort started with.
+    fn changed_panic(&mut self, lt: ListTy, n: u32) {
+        self.count(lt, 0);
+        self.emit(I::LocalGet(n));
+        self.emit(I::I32Ne);
+        self.emit(I::If(BlockType::Empty));
+        self.string_const("the list changed while it was being sorted");
+        self.import(Import::Panic);
+        self.emit(I::Unreachable);
+        self.emit(I::End);
     }
 
     /// `xs.Where(f)` and the other list methods that take a function or order the elements.

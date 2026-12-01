@@ -1,0 +1,4 @@
+// A `for` loop's own `var` is one variable, shared by every lambda made in the loop.
+let fs: List<Func<int>> = [];
+for (var j = 0; j < 3; j++) { fs.Add(() => j); }
+Console.Print($"{fs[0]()} {fs[1]()} {fs[2]()}");

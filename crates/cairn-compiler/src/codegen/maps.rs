@@ -927,6 +927,16 @@ impl FnGen<'_, '_> {
                 }
                 let m = self.new_local(ref_to(mt.map));
                 self.emit(I::LocalSet(m));
+                // A loop that's part-way through this map sees its entries as removed.
+                self.each_entry(mt, m, |g, e| {
+                    g.emit(I::LocalGet(e));
+                    g.emit(I::I32Const(0));
+                    g.emit(I::StructSet {
+                        struct_type_index: mt.entry,
+                        field_index: ALIVE,
+                    });
+                    Ok(())
+                })?;
                 for (field, make) in [(ENTRIES, mt.entries), (INDEX, mt.index)] {
                     self.emit(I::LocalGet(m));
                     self.emit(I::I32Const(if field == ENTRIES { 4 } else { 8 }));

@@ -85,13 +85,17 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - **`Map<K, V>` and `Set<T>`** (`src/codegen/maps.rs`): one insertion-ordered hash table, an array of entries plus an index. Literals, `map[key]` (read, assign, `+=`), `Get`, `ContainsKey`, `Remove`, `Keys`, `Values`, `Clear`, `foreach`, `==` and printing; `Add`, `Contains`, `Remove` and `ToList` on sets, and `list.ToSet()`. A key is any type compared by value, and the compiler generates its hash to match `==` ([decision 0020](decisions/0020-hashed-collections.md)); a class or a list as a key is C0229.
 - **`Deque<T>`** (`src/codegen/deques.rs`): a ring in a GC array, with `PushBack`, `PushFront`, `PopFront`, `PopBack`, `PeekFront`, `PeekBack`, `ToList` and `foreach`.
 - **`examples/02-two-sum.crn` and `examples/04-bfs-grid.crn` run**, which was this milestone's goal and, for two-sum, Phase 1's original one. Both are on the website's "Try it" runner.
-- Corpus: `run/closures`, `run/list-functions`, `run/maps`, `run/collections-generic`, `run/two-sum`, `run/bfs-grid`, and the error `C0229-not-a-key`.
+- Corpus: `run/closures`, `run/list-functions`, `run/maps`, `run/collections-generic`, `run/two-sum`, `run/bfs-grid`, `run/m4-review`, `run/for-capture`, and the error `C0229-not-a-key`.
+- **The review** ran about 250 programs, including random tests of maps, deques and sorting against Python, and found no compiler crash. It found eleven problems, all fixed but the small ones listed below. Two were captures that weren't shared: a `var` declared by a tuple pattern (`var (a, b) = (1, 2);`), and the `var` of a `for` loop written outside a block. The others: `Clear()` inside a loop over the same map still visited the cleared entries; `SortBy` called its function once per comparison, and crashed the engine if that function grew the list (it's now called once per element, and a list that changes during a sort is a panic); `NaN` left a sort half done (it now sorts last); the checker accepted `(bool b) => if (b) 1 else "s"`, indexing a set, and a list as a key through `ToSet()` or a generic function; a map literal passed straight to a generic function didn't compile; and `(string s) => Console.Print(s)` didn't either.
 
 ## Known gaps after M4
 
 - **Methods as values** (`xs.Add`, `point.Distance`) and generic functions as values aren't compiled; wrap them in a lambda.
 - **A function value can't be printed or compared.**
 - **`Hashable` and `Equatable`** for a type's own hashing rule, and so classes as keys; set operations such as `Union`; `==` on deques.
+- **A function in a list method that never returns or returns nothing** (`xs.Select(x => panic("no"))`) passes the checker and fails to build.
+- **A function that runs before a top-level `let` it reads** sees it unset, and stops with "dereferencing a null pointer". The checker should reject the read.
+- **A generic function called with a type that can't be a key** is caught only when the `Map` or `Set` is in its signature; inside the body it's a build error, not a check error.
 - **A `test` block is checked but not run** (`cairn test` is Phase 3), so the examples' tests don't run yet.
 
 ## Known gaps after M3

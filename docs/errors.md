@@ -54,7 +54,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0230 | `break` or `continue` outside a loop, or in a loop's condition, step or range (even inside another loop), or in a lambda | |
 | C0232 | A field that may be read before it's set: a class field with no initialiser and no direct assignment in the constructor's body; `this` used (a method, a property, a field not yet set, or `this` itself) or a `return` before every field is set; an initialiser that reads a later field, a method or `this`; a `static` field; or a field without an initialiser in a record or enum (decision 0017) | |
 | C0233 | A format in a string that Cairn doesn't have (`{x:Q2}`), or that doesn't fit the value: only `F`, `N`, `D` and `X`, and `D` and `X` only on whole numbers (decision 0018) | |
-| C0234 | A `let` with no written type whose value doesn't say its full type: `let xs = [];`, `let o = None;`, `let r = Ok(1);` | |
+| C0234 | A `let` with no written type whose value doesn't say its full type: `let xs = [];`, `let m = [:];`, `let o = None;`, `let r = Ok(1);`, or a lambda with no parameter types (`let f = x => x + 1;`) | |
 
 ## Code generation (C03xx)
 

@@ -706,6 +706,19 @@ fn scalar_valtype(t: &Ty) -> Result<Option<ValType>, ()> {
 
 /// Which feature a type belongs to, and the phase that compiles it.
 fn type_feature(t: &Ty) -> (String, u8) {
+    // Generic code made for a type that can't be a key: the checker saw only `K`.
+    if let Ty::Map(k, _) | Ty::Set(k) = t {
+        if matches!(
+            **k,
+            Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Func(..)
+        ) || matches!(**k, Ty::Named(..))
+        {
+            let what = format!(
+                "`{t}`: `{k}` can't be a key, because keys are compared by value (decision 0020)"
+            );
+            return (what, 2);
+        }
+    }
     // `if (c) None else Some(1)`: the checker reads left to right and never learnt the type.
     if matches!(t, Ty::List(_) | Ty::Option(_) | Ty::Result(..)) && t.has_unknown() {
         let what = format!(
@@ -1194,7 +1207,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                                 self.emit(Instruction::LocalGet(tmp));
                                 self.emit(Instruction::GlobalSet(gv));
                             } else {
-                                self.bind(&id.name, tmp, t);
+                                self.declare(&id.name, tmp, t, p.span)?;
                             }
                         }
                         (PatternKind::Name(id), None) => {
@@ -1385,6 +1398,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 step,
                 body,
             } => {
+                // The loop's own `var` is shared with the lambdas in the loop, like any other.
+                let mut inside = std::collections::HashSet::new();
+                crate::syntax::walk::lambda_names(e, &mut inside);
+                self.captured.push(inside);
                 self.scopes.push(HashMap::new());
                 let r = (|| {
                     if let Some(s) = init {
@@ -1393,6 +1410,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.loop_(cond.as_deref(), step.as_deref(), body)
                 })();
                 self.scopes.pop();
+                self.captured.pop();
                 r?;
                 Ok(Ty::Void)
             }

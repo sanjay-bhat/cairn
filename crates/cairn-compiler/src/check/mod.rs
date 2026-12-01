@@ -1132,6 +1132,17 @@ impl Checker<'_> {
                         self.expect_ty(index.span, &it, &k);
                         *v
                     }
+                    Ty::Set(_) | Ty::Deque(_) => {
+                        self.value(index, None);
+                        self.err(
+                            Diagnostic::error("C0204", format!("`{bt}` can't be indexed"), e.span)
+                                .with_label("has no positions to index")
+                                .with_note(
+                                    "loop over it with `foreach`, or copy it with `ToList()`",
+                                ),
+                        );
+                        Ty::Unknown
+                    }
                     _ => {
                         self.value(index, None);
                         Ty::Unknown
@@ -1441,7 +1452,11 @@ impl Checker<'_> {
             }
             ExprKind::Map(entries) => {
                 let (mut kt, mut vt) = match expected {
-                    Some(Ty::Map(k, v)) => (Some((**k).clone()), Some((**v).clone())),
+                    // A part that isn't known yet (`K` of the function called) decides nothing.
+                    Some(Ty::Map(k, v)) => (
+                        Some((**k).clone()).filter(|t| !t.has_unknown()),
+                        Some((**v).clone()).filter(|t| !t.has_unknown()),
+                    ),
                     _ => (None, None),
                 };
                 for (k, v) in entries {
@@ -2315,20 +2330,38 @@ impl Checker<'_> {
     /// `let xs = [];`, `let o = None;`, `let r = Ok(1);`: nothing says what the list holds,
     /// what the Option would hold, or what the other half of the Result is.
     fn untyped_literal(&mut self, init: &Expr, found: &Ty) {
+        if let (ExprKind::Lambda { .. }, Ty::Func(ps, _)) = (&init.kind, found) {
+            if ps.iter().any(Ty::has_unknown) {
+                self.err(
+                    Diagnostic::error(
+                        "C0234",
+                        "can't tell this lambda's parameter types",
+                        init.span,
+                    )
+                    .with_label("write them")
+                    .with_note("as in `let f = (int x) => x + 1;`"),
+                );
+            }
+            return;
+        }
         let literal = match &init.kind {
-            ExprKind::List(_) => true,
+            ExprKind::List(_) | ExprKind::Map(_) => true,
             ExprKind::Name(id) => id.name == "None",
             ExprKind::Call { callee, .. } => {
                 matches!(&callee.kind, ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()))
             }
             _ => false,
         };
-        let shape = matches!(found, Ty::List(_) | Ty::Option(_) | Ty::Result(..));
+        let shape = matches!(
+            found,
+            Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Map(..)
+        );
         if !literal || !shape || !found.has_unknown() || self.syms.std_extended {
             return;
         }
         let example = match found {
             Ty::List(_) => "let xs: List<int> = [];",
+            Ty::Map(..) => "let m: Map<string, int> = [:];",
             Ty::Option(_) => "let x: int? = None;",
             _ => "let r: Result<int, string> = Ok(1);",
         };
@@ -2501,7 +2534,9 @@ impl Checker<'_> {
         let saved_header = std::mem::replace(&mut self.ctx.in_header, false);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
         let saved_returns = std::mem::take(&mut self.returns);
-        let saved_value = std::mem::replace(&mut self.value_ctx, false);
+        // `x => if (c) a else b` is used for its value, unless the lambda gives nothing back.
+        let for_value = !matches!(body.kind, ExprKind::Block(_)) && exp_ret != Some(Ty::Void);
+        let saved_value = std::mem::replace(&mut self.value_ctx, for_value);
         // A `void` lambda's value is discarded, so nothing is expected of it.
         let body_expected = exp_ret.as_ref().filter(|r| **r != Ty::Void);
         let body_ty = self.expr(body, body_expected);
@@ -2705,6 +2740,12 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             ExprKind::Field { base, name } => {
+                let console = matches!(&base.kind, ExprKind::Name(id)
+                    if id.name == "Console" && self.lookup_local("Console").is_none());
+                if console && ["Print", "Write"].contains(&name.name.as_str()) {
+                    self.args_unknown(args);
+                    return Ty::Void;
+                }
                 let bt = self.value(base, None);
                 self.method_call(bt, name, args, expected, span)
             }
@@ -3039,7 +3080,9 @@ impl Checker<'_> {
                     // the function this code is in.
                     let unknown: Vec<(String, Ty)> =
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
-                    return ret.subst(&inferred).subst(&unknown);
+                    let made = ret.subst(&inferred).subst(&unknown);
+                    self.check_keys(&made, name.span);
+                    return made;
                 }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
@@ -3254,6 +3297,11 @@ impl Checker<'_> {
                 })
                 .collect();
             self.types.1.insert((span.start, span.end), args);
+            // `Tally<K>` returns a `Map<K, int>`: the `K` this call chose has to be a key.
+            for p in &sig.params {
+                self.check_keys(&p.ty.subst(&subst), span);
+            }
+            self.check_keys(&sig.call_ret().subst(&subst), span);
         }
         sig.call_ret().subst(&subst)
     }

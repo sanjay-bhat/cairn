@@ -1,6 +1,6 @@
-// Maps type-check now but compile later in Phase 2 (milestone 4). Only the map is
+// `Bytes` type-checks now but compiles later in Phase 2 (milestone 5). Only that is
 // reported: the lines after it still compile, and uses of `xs` stay quiet.
-let xs: Map<int, int> = [1: 2];
+let xs = Bytes(4);
 int F() => 1;
 let (q, r) = (F(), 2);
 var (x, y) = (1, 2);

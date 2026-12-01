@@ -120,6 +120,14 @@ const stringMethods = {
     const next = from + (s.codePointAt(from) > 0xffff ? 2 : 1);
     return next >= s.length ? -1 : next;
   },
+  // FNV-1a over the string's UTF-16 units: equal strings hash the same.
+  str_hash: (s) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+      h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    }
+    return h | 0;
+  },
   format_double: formatNumber,
   format_long: formatNumber,
 };

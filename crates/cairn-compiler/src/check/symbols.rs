@@ -144,6 +144,7 @@ impl Resolver<'_> {
                     "List" => Ty::List(arg(0)),
                     "Map" => Ty::Map(arg(0), arg(1)),
                     "Set" => Ty::Set(arg(0)),
+                    "Deque" => Ty::Deque(arg(0)),
                     "Task" => Ty::Task(arg(0)),
                     "Func" => match args.split_last() {
                         Some((ret, params)) => Ty::Func(params.to_vec(), Box::new(ret.clone())),

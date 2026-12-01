@@ -1,0 +1,15 @@
+["ada": 37, "alan": 41, "grace": 85] 3 41 Some(37) None true
+["ada", "alan", "grace"] [37, 41, 85] true false ["ada": 37, "grace": 85]
+ada is 37
+grace is 85
+[:] true ["a": 3, "b": 2, "c": 1]
+[Cell(Row: 0, Col: 0): Red, Cell(Row: 1, Col: 2): Custom(R: 1, G: 2)] Some(Custom(R: 1, G: 2)) None
+2 true 1.5 1 None
+true false false
+1500 1 None 499 1124750
+true true false Set[3, 4] 2 true true false
+Set["b", "a", "c"] ["b", "a", "c"] true
+b a c 
+Deque[0, 1, 2] 3 Some(0) Some(2) Some(0) Some(2) Deque[1] [1]
+34 64 Some(-19) Some(19)
+Deque[] true None

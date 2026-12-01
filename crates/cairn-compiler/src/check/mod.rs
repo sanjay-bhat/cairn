@@ -208,7 +208,69 @@ impl Checker<'_> {
             type_names: &self.type_names,
         };
         let generics = self.ctx.generics.clone();
-        r.resolve(t, &generics, &mut self.diags)
+        let ty = r.resolve(t, &generics, &mut self.diags);
+        self.check_keys(&ty, t.span);
+        ty
+    }
+
+    /// Whether values of `t` can be keys of a `Map` or elements of a `Set`: types compared
+    /// by value. `depth` stops at a type that contains itself.
+    fn hashable(&self, t: &Ty, depth: usize) -> bool {
+        if depth > 8 {
+            return true;
+        }
+        match t {
+            Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, depth + 1)),
+            Ty::Option(a) => self.hashable(a, depth + 1),
+            Ty::Result(a, b) => self.hashable(a, depth + 1) && self.hashable(b, depth + 1),
+            Ty::Named(n, args) => match self.def(n) {
+                Some(def) if matches!(def.kind, DefKind::Record | DefKind::Enum) => {
+                    let subst = self.type_subst(n, args);
+                    let fields = def.fields.iter().map(|f| &f.ty);
+                    let in_cases = def
+                        .cases
+                        .iter()
+                        .flat_map(|c| c.fields.iter().flatten().map(|f| &f.ty));
+                    fields
+                        .chain(in_cases)
+                        .all(|ft| self.hashable(&ft.subst(&subst), depth + 1))
+                }
+                Some(_) => false,
+                None => true,
+            },
+            Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Func(..) | Ty::Task(_) => {
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// Reports a `Map` or `Set` inside `t` whose key type can't be hashed.
+    fn check_keys(&mut self, t: &Ty, span: Span) {
+        let key = match t {
+            Ty::Map(k, _) | Ty::Set(k) => Some(k),
+            _ => None,
+        };
+        if let Some(k) = key {
+            if !self.hashable(k, 0) {
+                let what = if matches!(t, Ty::Map(..)) {
+                    "a key of a `Map`"
+                } else {
+                    "in a `Set`"
+                };
+                self.err(
+                    Diagnostic::error("C0229", format!("`{k}` can't be {what}"), span)
+                        .with_label("needs a type compared by value")
+                        .with_note(
+                            "numbers, strings, tuples, records and enums can; classes, lists and functions can't",
+                        ),
+                );
+                return;
+            }
+        }
+        for part in t.parts() {
+            self.check_keys(part, span);
+        }
     }
 
     fn def(&self, name: &str) -> Option<&TypeDef> {
@@ -291,6 +353,7 @@ impl Checker<'_> {
             (Ty::Option(a), Ty::Option(b))
             | (Ty::List(a), Ty::List(b))
             | (Ty::Set(a), Ty::Set(b))
+            | (Ty::Deque(a), Ty::Deque(b))
             | (Ty::Task(a), Ty::Task(b)) => self.assignable(a, b),
             (Ty::Result(a, e), Ty::Result(b, f)) | (Ty::Map(a, e), Ty::Map(b, f)) => {
                 self.assignable(a, b) && self.assignable(e, f)
@@ -413,6 +476,7 @@ impl Checker<'_> {
             (Ty::Option(p), Ty::Option(a))
             | (Ty::List(p), Ty::List(a))
             | (Ty::Set(p), Ty::Set(a))
+            | (Ty::Deque(p), Ty::Deque(a))
             | (Ty::Task(p), Ty::Task(a)) => self.unify(p, a, subst),
             (Ty::Result(p, q), Ty::Result(a, b)) | (Ty::Map(p, q), Ty::Map(a, b)) => {
                 self.unify(p, a, subst);
@@ -1392,10 +1456,14 @@ impl Checker<'_> {
                         None => vt = Some(b),
                     }
                 }
-                Ty::Map(
+                let made = Ty::Map(
                     Box::new(kt.unwrap_or(Ty::Unknown)),
                     Box::new(vt.unwrap_or(Ty::Unknown)),
-                )
+                );
+                if expected.is_none() {
+                    self.check_keys(&made, e.span);
+                }
+                made
             }
             ExprKind::Tuple(items) => {
                 let exp: Option<Vec<Ty>> = match expected {
@@ -1906,14 +1974,14 @@ impl Checker<'_> {
                 self.err(d);
                 Ty::Unknown
             }
-            Ty::List(_) | Ty::Str => {
+            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) => {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
                 }
                 // Members every value has, and ones an `extend` block may have added.
                 if ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name.name.as_str())
                     || self.syms.std_extended
-                    || matches!(base, Ty::List(e) if e.is_vague())
+                    || base.has_unknown()
                 {
                     return Ty::Unknown;
                 }
@@ -2396,7 +2464,7 @@ impl Checker<'_> {
 
     fn elem_ty(&self, t: &Ty) -> Ty {
         match t {
-            Ty::List(e) | Ty::Set(e) => (**e).clone(),
+            Ty::List(e) | Ty::Set(e) | Ty::Deque(e) => (**e).clone(),
             Ty::Map(k, v) => Ty::Tuple(vec![(**k).clone(), (**v).clone()]),
             Ty::Opaque(n, args) if n == "Range" => args.first().cloned().unwrap_or(Ty::Int),
             Ty::Str => Ty::Str,
@@ -2597,6 +2665,7 @@ impl Checker<'_> {
                         let made = match id.name.as_str() {
                             "List" => Some(Ty::List(arg(0))),
                             "Set" => Some(Ty::Set(arg(0))),
+                            "Deque" => Some(Ty::Deque(arg(0))),
                             "Map" => Some(Ty::Map(arg(0), arg(1))),
                             _ => None,
                         };
@@ -2911,7 +2980,7 @@ impl Checker<'_> {
                 self.call_value(mt, args, &name.name, span)
             }
             // The standard library's own types (`check/stdlib.rs`).
-            Ty::List(_) | Ty::Str => {
+            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) => {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
                 }
@@ -4016,7 +4085,7 @@ fn known(subst: Vec<(String, Ty)>) -> Vec<(String, Ty)> {
     fn has_unknown(t: &Ty) -> bool {
         match t {
             Ty::Unknown => true,
-            Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => has_unknown(a),
+            Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Deque(a) | Ty::Task(a) => has_unknown(a),
             Ty::Result(a, b) | Ty::Map(a, b) => has_unknown(a) || has_unknown(b),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().any(has_unknown),
             Ty::Func(ps, r) => ps.iter().any(has_unknown) || has_unknown(r),

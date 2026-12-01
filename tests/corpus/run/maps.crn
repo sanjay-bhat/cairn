@@ -1,0 +1,55 @@
+// `Map`, `Set` and `Deque`: literals, lookups, removal, `foreach` in insertion order,
+// keys of every hashable kind, growth, and printing.
+record Cell(int Row, int Col);
+enum Color { Red, Green, Custom(int R, int G) }
+
+Map<string, int> WordCounts(string text) {
+    let counts: Map<string, int> = [:];
+    foreach (w in text.Split(" ")) {
+        counts[w] = (counts.Get(w) ?? 0) + 1;
+    }
+    return counts;
+}
+
+void Main() uses Console {
+    let ages = ["ada": 36, "alan": 41];
+    ages["grace"] = 85;
+    ages["ada"] += 1;
+    Console.Print($"{ages} {ages.Count} {ages["alan"]} {ages.Get("ada")} {ages.Get("bob")} {ages.ContainsKey("grace")}");
+    Console.Print($"{ages.Keys} {ages.Values} {ages.Remove("alan")} {ages.Remove("alan")} {ages}");
+    foreach ((name, age) in ages) { Console.Print($"{name} is {age}"); }
+    let empty: Map<int, string> = [:];
+    Console.Print($"{empty} {empty.IsEmpty} {WordCounts("a b a c b a")}");
+    let grid: Map<Cell, Color> = [:];
+    grid[Cell(0, 0)] = Color.Red;
+    grid[Cell(1, 2)] = Color.Custom(1, 2);
+    Console.Print($"{grid} {grid.Get(Cell(1, 2))} {grid.Get(Cell(9, 9))}");
+    let byColor: Map<Color, int> = [Color.Red: 1, Color.Custom(1, 2): 2];
+    let byPair: Map<(int, string), bool> = [(1, "a"): true];
+    let byLong: Map<long, double> = [5000000000L: 1.5];
+    let byDouble: Map<double, int> = [0.5: 1];
+    Console.Print($"{byColor[Color.Custom(1, 2)]} {byPair[(1, "a")]} {byLong[5000000000L]} {byDouble[0.5]} {byColor.Get(Color.Green)}");
+    Console.Print($"{["a": 1, "b": 2] == ["b": 2, "a": 1]} {["a": 1] == ["a": 2]} {["a": 1] == ["a": 1, "b": 2]}");
+    let big: Map<int, int> = [:];
+    foreach (i in 0..2000) { big[i * 7] = i; }
+    foreach (i in 0..2000) { if (i % 2 == 0) { big.Remove(i * 7); } }
+    foreach (i in 0..500) { big[-i - 1] = i; }
+    var sum = 0;
+    foreach ((k, v) in big) { sum += v; }
+    Console.Print($"{big.Count} {big[7]} {big.Get(0)} {big[-500]} {sum}");
+    let seen = Set<int>();
+    Console.Print($"{seen.Add(3)} {seen.Add(4)} {seen.Add(3)} {seen} {seen.Count} {seen.Contains(4)} {seen.Remove(4)} {seen.Contains(4)}");
+    let letters = ["b", "a", "b", "c"].ToSet();
+    Console.Print($"{letters} {letters.ToList()} {letters == ["c", "b", "a"].ToSet()}");
+    foreach (x in letters) { Console.Write($"{x} "); }
+    Console.Print("");
+    let q = Deque<int>();
+    q.PushBack(1); q.PushBack(2); q.PushFront(0);
+    Console.Print($"{q} {q.Count} {q.PeekFront()} {q.PeekBack()} {q.PopFront()} {q.PopBack()} {q} {q.ToList()}");
+    foreach (i in 0..20) { q.PushBack(i); q.PushFront(-i); if (i % 3 == 0) { q.PopFront(); } }
+    var total = 0;
+    foreach (x in q) { total += x; }
+    Console.Print($"{q.Count} {total} {q.PeekFront()} {q.PeekBack()}");
+    q.Clear();
+    Console.Print($"{q} {q.IsEmpty} {q.PopFront()}");
+}

@@ -12,8 +12,10 @@
 //! know which imports a program needs once its code is generated. `finish` renumbers them.
 
 mod closures;
+mod deques;
 mod list_fns;
 mod lists;
+mod maps;
 mod objects;
 mod runtime;
 mod strings;
@@ -766,6 +768,13 @@ enum Var {
         idx: u32,
         ty: Ty,
     },
+    /// The value under a key of a map: the map and the key are in locals.
+    Entry {
+        map: u32,
+        key: u32,
+        map_ty: Ty,
+        ty: Ty,
+    },
     /// An element of the list in local `list`, at the index in local `index`.
     Elem {
         list: u32,
@@ -1281,6 +1290,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 (Ty::Option(_), Ty::Option(_))
                 | (Ty::Result(..), Ty::Result(..))
                 | (Ty::List(_), Ty::List(_))
+                | (Ty::Map(..), Ty::Map(..))
+                | (Ty::Set(_), Ty::Set(_))
+                | (Ty::Deque(_), Ty::Deque(_))
                 | (Ty::Func(..), Ty::Func(..)) => true,
                 _ => false,
             };
@@ -1421,9 +1433,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Call { callee, args } => self.call_expr(callee, args, e.span),
             ExprKind::Field { base, name } => {
-                if matches!(self.ty(base), Ty::List(_)) {
-                    let bt = self.ty(base);
-                    return self.list_property(base, &bt, name);
+                match self.ty(base) {
+                    bt @ Ty::List(_) => return self.list_property(base, &bt, name),
+                    bt @ (Ty::Map(..) | Ty::Set(_)) => return self.map_property(base, &bt, name),
+                    bt @ Ty::Deque(_) => return self.deque_property(base, &bt, name),
+                    _ => {}
                 }
                 if self.ty(base) == Ty::Str {
                     return self.string_property(base, name);
@@ -1458,12 +1472,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
             },
             ExprKind::OptField { base, name, .. } => self.opt_member(base, name, None, e.span),
             ExprKind::Generic { .. } => self.unsupported("generic code", 2, e.span),
+            ExprKind::Index { base, index } if matches!(self.ty(base), Ty::Map(..)) => {
+                let bt = self.ty(base);
+                self.map_index(base, index, &bt)
+            }
             ExprKind::Index { base, index } => self.index(base, index, e.span),
             ExprKind::Try(inner) => self.try_(inner, e.span),
             ExprKind::Await(_) => self.unsupported("`await`", 4, e.span),
             ExprKind::Lambda { params, body } => self.lambda(params, body, &t, e.span),
             ExprKind::List(items) => self.list_lit(items, &t, e.span),
-            ExprKind::Map(_) => self.unsupported("maps", 2, e.span),
+            ExprKind::Map(entries) => self.map_lit(entries, &t, e.span),
             ExprKind::Range { .. } => self.unsupported("a range outside a `foreach`", 2, e.span),
             ExprKind::Is { expr, pat } => self.is_expr(expr, pat),
             ExprKind::With { base, fields } => self.with(base, fields, e.span),
@@ -1543,7 +1561,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Global(i) => self.m.globals[*i].ty.clone(),
             Var::Failed => Ty::Unknown,
             Var::Void => Ty::Void,
-            Var::Field { ty, .. } | Var::Elem { ty, .. } | Var::Boxed { ty, .. } => ty.clone(),
+            Var::Field { ty, .. }
+            | Var::Elem { ty, .. }
+            | Var::Boxed { ty, .. }
+            | Var::Entry { ty, .. } => ty.clone(),
         }
     }
 
@@ -1563,6 +1584,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Elem {
                 list, index, lt, ..
             } => self.elem_get(*lt, *list, *index),
+            Var::Entry {
+                map, key, map_ty, ..
+            } => self.entry_get(*map, *key, map_ty),
             Var::Boxed { local, idx, .. } => {
                 self.emit(Instruction::LocalGet(*local));
                 self.emit(Instruction::StructGet {
@@ -1602,6 +1626,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Elem {
                 list, index, lt, ..
             } => self.elem_set(*lt, *list, *index),
+            Var::Entry {
+                map,
+                key,
+                map_ty,
+                ty,
+            } => self.entry_set(*map, *key, map_ty, ty),
             Var::Boxed { local, idx, ty } => {
                 let Some(vt) = self.vt(ty) else { return };
                 let tmp = self.new_local(vt);
@@ -1650,6 +1680,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     },
                     ty,
                 ))
+            }
+            ExprKind::Index { base, index } if matches!(self.ty(base), Ty::Map(..)) => {
+                let bt = self.ty(base);
+                self.map_target(base, index, &bt)
             }
             ExprKind::Index { base, index } => self.index_target(base, index, target.span),
             _ => self.unsupported("this assignment", 2, target.span),
@@ -1837,7 +1871,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.valtype(t, span)?;
                 self.interface_text(t)?;
             }
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_)
+            Ty::Named(..)
+            | Ty::Tuple(_)
+            | Ty::Option(_)
+            | Ty::Result(..)
+            | Ty::List(_)
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_)
                 if self.valtype(t, span).is_ok() =>
             {
                 let key = match self.m.own_to_string(t) {
@@ -1847,9 +1888,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let key = self.m.member_key(key);
                 self.call(key);
             }
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_) => {
-                return Err(())
-            }
+            Ty::Named(..)
+            | Ty::Tuple(_)
+            | Ty::Option(_)
+            | Ty::Result(..)
+            | Ty::List(_)
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_) => return Err(()),
             other => {
                 let (what, phase) = type_feature(other);
                 return self.unsupported(&format!("converting {what} to a string"), phase, span);
@@ -2013,7 +2059,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         use Instruction as I;
         if matches!(
             t,
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_)
+            Ty::Named(..)
+                | Ty::Tuple(_)
+                | Ty::Option(_)
+                | Ty::Result(..)
+                | Ty::List(_)
+                | Ty::Map(..)
+                | Ty::Set(_)
+                | Ty::Deque(_)
         ) && matches!(op, BinOp::Eq | BinOp::Ne)
         {
             self.equal(t, span)?;
@@ -2121,8 +2174,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn foreach(&mut self, pat: &Pattern, iter: &Expr, body: &Expr) -> R {
         use Instruction as I;
-        if matches!(self.ty(iter), Ty::List(_)) {
-            return self.foreach_list(pat, iter, body);
+        match self.ty(iter) {
+            Ty::List(_) => return self.foreach_list(pat, iter, body),
+            Ty::Map(..) | Ty::Set(_) => return self.foreach_map(pat, iter, body),
+            Ty::Deque(_) => return self.foreach_deque(pat, iter, body),
+            _ => {}
         }
         let ExprKind::Range {
             start: Some(start),
@@ -2245,6 +2301,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         // What the call makes, which says which copy of a generic type is meant.
         let here = self.ty_at(span);
+        // `Set<int>()`, `Deque<Job>()`, `Map<string, int>()`, `List<int>()`: an empty one.
+        if let (ExprKind::Name(id), true) = (&callee.kind, args.is_empty()) {
+            if self.lookup(&id.name).is_none() {
+                match (id.name.as_str(), &here) {
+                    ("Map", Ty::Map(..)) | ("Set", Ty::Set(_)) => return self.new_map(&here, span),
+                    ("Deque", Ty::Deque(_)) => return self.new_deque(&here, span),
+                    ("List", Ty::List(_)) => return self.list_lit(&[], &here, span),
+                    _ => {}
+                }
+            }
+        }
         match &callee.kind {
             ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
                 // Inside a method, the type's own methods come first, as in the checker.
@@ -2349,8 +2416,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         }
                     }
                 }
-                if matches!(bt, Ty::List(_)) && name.name != "ToString" {
-                    return self.list_call(base, &bt, name, args, span);
+                if name.name != "ToString" {
+                    match &bt {
+                        Ty::List(_) if name.name == "ToSet" && args.is_empty() => {
+                            return self.list_to_set(base, &bt, span)
+                        }
+                        Ty::List(_) => return self.list_call(base, &bt, name, args, span),
+                        Ty::Map(..) | Ty::Set(_) => {
+                            return self.map_call(base, &bt, name, args, span)
+                        }
+                        Ty::Deque(_) => return self.deque_call(base, &bt, name, args, span),
+                        _ => {}
+                    }
                 }
                 if bt == Ty::Str && !["ToString", "CompareTo"].contains(&name.name.as_str()) {
                     return self.string_call(base, name, args, span);

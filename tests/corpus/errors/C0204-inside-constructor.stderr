@@ -4,11 +4,11 @@ error[C0204]: expected `int`, found `string`
  9 |             return Some((j, "i"));
    |                             ^^^ this is `string`
 
-error[C0204]: expected `(int, int)`, found a tuple of 3 values
+error[C0204]: expected `(int, int)`, found `(int, int, int)`
   --> errors/C0204-inside-constructor.crn:18:21
    |
 18 |         return Some((j, 1, 2));
-   |                     ^^^^^^^^^ this is a tuple of 3 values
+   |                     ^^^^^^^^^ this is `(int, int, int)`
 
 error[C0204]: expected `string`, found `int`
   --> errors/C0204-inside-constructor.crn:23:49

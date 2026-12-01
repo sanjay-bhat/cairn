@@ -109,7 +109,7 @@ impl Gen<'_> {
         Ok(idx)
     }
 
-    fn list_ty(&mut self, t: &Ty) -> Option<(ListTy, Ty)> {
+    pub(super) fn list_ty(&mut self, t: &Ty) -> Option<(ListTy, Ty)> {
         let Ty::List(e) = t else { return None };
         let list = self.list_type(e).ok()?;
         let array = self.array_type(e).ok()?;
@@ -530,7 +530,7 @@ impl FnGen<'_, '_> {
     }
 
     /// Leaves the count of the list in local `l`.
-    fn count(&mut self, lt: ListTy, l: u32) {
+    pub(super) fn count(&mut self, lt: ListTy, l: u32) {
         self.emit(I::LocalGet(l));
         self.emit(I::StructGet {
             struct_type_index: lt.list,
@@ -539,7 +539,7 @@ impl FnGen<'_, '_> {
     }
 
     /// Leaves the array of the list in local `l`.
-    fn arr(&mut self, lt: ListTy, l: u32) {
+    pub(super) fn arr(&mut self, lt: ListTy, l: u32) {
         self.emit(I::LocalGet(l));
         self.emit(I::StructGet {
             struct_type_index: lt.list,
@@ -565,7 +565,7 @@ impl FnGen<'_, '_> {
         });
     }
 
-    fn step(&mut self, i: u32, by: i32) {
+    pub(super) fn step(&mut self, i: u32, by: i32) {
         self.emit(I::LocalGet(i));
         self.emit(I::I32Const(by));
         self.emit(I::I32Add);
@@ -582,7 +582,13 @@ impl FnGen<'_, '_> {
     }
 
     /// Runs `body` with local `i` going from 0 to the count of the list in local `l`.
-    fn each(&mut self, lt: ListTy, l: u32, i: u32, body: impl FnOnce(&mut Self) -> R) -> R {
+    pub(super) fn each(
+        &mut self,
+        lt: ListTy,
+        l: u32,
+        i: u32,
+        body: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         self.emit(I::I32Const(0));
         self.emit(I::LocalSet(i));
         self.emit(I::Block(BlockType::Empty));
@@ -861,6 +867,9 @@ impl FnGen<'_, '_> {
         args: &[Arg],
         span: Span,
     ) -> R<Ty> {
+        if let Some(t) = self.list_hof(base, bt, name, args, span)? {
+            return Ok(t);
+        }
         let (lt, e) = self.list_parts(bt, base.span)?;
         let opt = Ty::Option(Box::new(e.clone()));
         let (f, params, ret): (ListFn, Vec<Ty>, Ty) = match name.name.as_str() {

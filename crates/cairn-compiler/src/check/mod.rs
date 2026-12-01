@@ -1914,8 +1914,6 @@ impl Checker<'_> {
                 if ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name.name.as_str())
                     || self.syms.std_extended
                     || matches!(base, Ty::List(e) if e.is_vague())
-                    || (matches!(base, Ty::List(_))
-                        && stdlib::LIST_LATER.contains(&name.name.as_str()))
                 {
                     return Ty::Unknown;
                 }
@@ -1940,6 +1938,7 @@ impl Checker<'_> {
                     (Ty::Str, "ToUpperCase") => Some("ToUpper".to_string()),
                     (Ty::Str, "ToLowerCase") => Some("ToLower".to_string()),
                     (Ty::Str, "Substring") => Some("Slice".to_string()),
+                    (Ty::List(_), other) => stdlib::alias(other).map(str::to_string),
                     _ => None,
                 };
                 // `Remove(x)` takes a value in C#; `RemoveAt` takes an index, so it's no fix.
@@ -2276,6 +2275,14 @@ impl Checker<'_> {
         );
     }
 
+    /// Whether values of `t` have an order: numbers, strings, and types with a `CompareTo`.
+    fn can_order(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Named(n, _) => self.method_of(n, "CompareTo").is_some(),
+            t => t.is_numeric() || *t == Ty::Str || t.has_unknown(),
+        }
+    }
+
     /// A slice takes a range over `int`: `xs[1..3]`, `s.Slice(..2)`.
     fn expect_int_range(&mut self, span: Span, found: &Ty) {
         let message = match found {
@@ -2402,6 +2409,8 @@ impl Checker<'_> {
             Some(Ty::Func(ps, r)) => (ps.clone(), Some((**r).clone())),
             _ => (Vec::new(), None),
         };
+        // A result type that isn't known yet (`U` of `Select<U>`) is for the lambda to say.
+        let exp_ret = exp_ret.filter(|r| !r.has_unknown());
         let mut ptys = Vec::new();
         self.push();
         for (i, p) in params.iter().enumerate() {
@@ -2910,6 +2919,46 @@ impl Checker<'_> {
                     let at = self.value(&args[0].value, Some(&stdlib::range()));
                     self.expect_int_range(args[0].value.span, &at);
                     return bt;
+                }
+                if let (Ty::List(e), Some(Ty::Func(ps, ret))) =
+                    (&bt, stdlib::member(&bt, &name.name))
+                {
+                    // `Select<U>`, `SortBy<K>`: work the type out from the arguments.
+                    let generics: Vec<String> = stdlib::generics(&name.name)
+                        .iter()
+                        .map(|g| g.to_string())
+                        .collect();
+                    let params: Vec<ParamSig> = ps
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| ParamSig {
+                            name: format!("#{i}"),
+                            ty: t.clone(),
+                            has_default: false,
+                        })
+                        .collect();
+                    let inferred = self.check_args(&params, &[], args, &name.name, span, &generics);
+                    if stdlib::needs_order(&name.name) {
+                        let ordered = match inferred.first() {
+                            Some((_, k)) => k.clone(),
+                            None if generics.is_empty() => (**e).clone(),
+                            None => Ty::Unknown,
+                        };
+                        if !self.can_order(&ordered) {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0229",
+                                    format!(
+                                        "`{}` needs values that can be put in order, and `{ordered}` can't",
+                                        name.name
+                                    ),
+                                    name.span,
+                                )
+                                .with_label("needs numbers, strings or a type with `CompareTo`"),
+                            );
+                        }
+                    }
+                    return ret.subst(&inferred).erase_params();
                 }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)

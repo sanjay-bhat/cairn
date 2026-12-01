@@ -109,6 +109,9 @@ pub(super) enum Member {
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
     Split,
+    /// A list method that takes a function or orders the elements, for one list type and
+    /// one result or key type (`codegen/list_fns.rs`).
+    ListHof(Ty, String, Ty),
     /// A lambda's code, by the order lambdas were met.
     Lambda(u32),
     /// The wrapper that makes a top-level function a function value.
@@ -753,6 +756,7 @@ impl<'a> Gen<'a> {
             // Generated where the lambda is written, while its surroundings are known.
             Member::Lambda(_) => None,
             Member::FnValue(i) => self.fn_value_body(i),
+            Member::ListHof(t, name, x) => self.list_hof_body(&t, &name, &x),
         };
         if let Some(b) = body {
             self.bodies.insert(FuncKey::Member(id), b);

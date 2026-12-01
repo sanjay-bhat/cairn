@@ -1,0 +1,44 @@
+// List methods that take a function or order the elements: `Where`, `Select`, `Fold`, `Sort`.
+record Person(string Name, int Age);
+
+record Version(int Major, int Minor) {
+    public int CompareTo(Version other) =>
+        if (Major != other.Major) Major.CompareTo(other.Major) else Minor.CompareTo(other.Minor);
+}
+
+bool IsEven(int n) => n % 2 == 0;
+
+void Main() uses Console {
+    let xs = [5, 3, 8, 1, 9, 2];
+    Console.Print($"{xs.Where(x => x > 2)} {xs.Where(IsEven)} {xs.Select(x => x * 10)} {xs.Select(x => $"<{x}>")}");
+    Console.Print($"{xs.Any(x => x > 8)} {xs.Any(x => x > 9)} {xs.All(x => x > 0)} {xs.All(IsEven)}");
+    Console.Print($"{xs.Find(x => x > 5)} {xs.Find(x => x > 50)} {xs.FindIndex(x => x == 1)} {xs.FindIndex(x => x == 7)} {xs.CountWhere(IsEven)}");
+    Console.Print($"{xs.Fold(0, (acc, x) => acc + x)} {xs.Fold("", (acc, x) => acc + x.ToString())} {xs.Sum()} {[1.5, 2.5].Sum()} {xs.Min()} {xs.Max()}");
+    let people = [Person("ada", 36), Person("alan", 41), Person("grace", 36), Person("edsger", 72)];
+    Console.Print($"{people.MaxBy(p => p.Age)} {people.MinBy(p => p.Age)} {people.MinBy(p => p.Name)}");
+    people.SortBy(p => p.Age);
+    Console.Print($"{people.Select(p => p.Name)}");
+    people.SortBy(p => p.Name);
+    Console.Print($"{people.Select(p => p.Name).Join(" ")}");
+    xs.Sort();
+    let words = ["pear", "apple", "fig"];
+    words.Sort();
+    let vs = [Version(2, 0), Version(1, 10), Version(1, 2)];
+    vs.Sort();
+    Console.Print($"{xs} {words} {vs} {vs.Max()}");
+    var seen = 0;
+    xs.ForEach(x => { seen += x; });
+    let empty: List<int> = [];
+    empty.Sort();
+    Console.Print($"{seen} {empty.Min()} {empty.Sum()} {empty.Select(x => x + 1)} {empty} {[7].Max()}");
+    let big: List<int> = [];
+    var r = 12345;
+    foreach (i in 0..1000) { r = (r * 1103 + 12345) % 100003; big.Add(r); }
+    big.Sort();
+    var ok = true;
+    foreach (i in 1..1000) { if (big[i - 1] > big[i]) { ok = false; } }
+    Console.Print($"{ok} {big.Count} {big[0]} {big[999]}");
+    let threshold = 4;
+    let total = xs.Where(x => x > threshold).Select(x => x * 2).Fold(0, (a, b) => a + b);
+    Console.Print($"{total}");
+}

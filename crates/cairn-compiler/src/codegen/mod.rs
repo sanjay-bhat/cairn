@@ -12,6 +12,7 @@
 //! know which imports a program needs once its code is generated. `finish` renumbers them.
 
 mod closures;
+mod list_fns;
 mod lists;
 mod objects;
 mod runtime;

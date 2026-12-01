@@ -69,7 +69,30 @@ match nickname {
 }
 ```
 
-Every API that can find nothing returns an Option: `List.First()`, `Map.Get(key)`, `string.IndexOf(x)`.
+Every API that can find nothing returns an Option: `List.First()`, `Map.Get(key)`, `string.IndexOf(x)`. An index that's out of range is a bug, so `list[i]` panics instead.
+
+## Lists and strings
+
+`List<T>` is a growable list held by reference. [Decision 0018](../docs/decisions/0018-standard-library-core.md) has the full table.
+
+```csharp
+let primes = [2, 3, 5];
+primes.Add(7);                              // also Insert(i, x), RemoveAt(i), Clear(), Reverse()
+let n = primes.Count;                       // also IsEmpty
+let third = primes[2];                      // panics when out of range; primes[2] = 6 assigns
+let firstTwo = primes[..2];                 // a new list; the same as primes.Slice(0..2)
+let last = primes.Last() ?? 0;              // First(), Last(), RemoveLast() give an Option
+let where = primes.IndexOf(5);              // int?; Contains(5) gives a bool
+foreach ((i, p) in primes.Indexed()) { }    // the position with each element
+
+let s = "  Ada Lovelace ".Trim();           // also TrimStart(), TrimEnd(), ToUpper(), ToLower()
+let parts = s.Split(" ");                   // List<string>; ["a", "b"].Join(", ") goes back
+let ok = s.StartsWith("Ada");               // also EndsWith, Contains; IndexOf gives an int?
+let padded = "7".PadLeft(3);                // also PadRight, Repeat(n), Replace(from, to), Slice(a..b)
+let price = $"{19.989:F2} {1234567:N0} {7:D3} {255:X}";   // 19.99 1,234,567 007 FF
+```
+
+Two lists are equal when their elements are, in order, and a list prints as `[2, 3, 5]`. Methods that take a function (`Where`, `Any`, `MaxBy`) arrive with closures.
 
 ## Errors: Result
 

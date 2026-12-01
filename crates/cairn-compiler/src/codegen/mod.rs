@@ -320,8 +320,21 @@ impl<'a> Gen<'a> {
             })
             .collect();
         if !stmts.is_empty() {
+            // Top-level `let`s beside a `Main` are the program's globals: they're set, then
+            // `Main` runs. With other statements, those are the program (the checker warns
+            // that `Main` isn't called).
+            let only_lets = stmts.iter().all(|s| matches!(s.kind, StmtKind::Let { .. }));
+            let then_main = self.fn_names.get("Main").copied().filter(|&i| {
+                let f = &self.fns[i];
+                only_lets
+                    && !f.decl.is_async
+                    && f.decl.generics.is_empty()
+                    && f.params.is_empty()
+                    && matches!(f.ret, Ty::Void | Ty::Int)
+                    && self.bodies.contains_key(&FuncKey::User(i))
+            });
             self.func(FuncKey::Main);
-            self.main_body(&stmts);
+            self.main_body(&stmts, then_main);
             self.entry = Some(FuncKey::Main);
         } else if let Some(&i) = self.fn_names.get("Main") {
             let f = &self.fns[i];
@@ -433,7 +446,7 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn main_body(&mut self, stmts: &[&Stmt]) {
+    fn main_body(&mut self, stmts: &[&Stmt], then_main: Option<usize>) {
         let mut g = FnGen::new(self, Ty::Void, true);
         for s in stmts {
             match g.stmt(s) {
@@ -448,9 +461,16 @@ impl<'a> Gen<'a> {
                 }
             }
         }
+        let mut results = Vec::new();
+        if let Some(i) = then_main {
+            g.call(FuncKey::User(i));
+            if g.m.fns[i].ret == Ty::Int {
+                results.push(ValType::I32);
+            }
+        }
         if g.m.diags.is_empty() {
             g.code.push(Instruction::End);
-            let body = g.finish((Vec::new(), Vec::new()), "main".into());
+            let body = g.finish((Vec::new(), results), "main".into());
             self.bodies.insert(FuncKey::Main, body);
         }
     }

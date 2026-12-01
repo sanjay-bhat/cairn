@@ -4,6 +4,7 @@
 //! library, which has no signatures yet: anything from it has type `Unknown`, which is
 //! compatible with everything. See `ty.rs`.
 
+pub mod early;
 pub mod exhaust;
 pub mod fields;
 pub mod stdlib;
@@ -103,6 +104,8 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             resolved: HashMap::new(),
         };
         c.file(file);
+        c.main_beside_statements(file);
+        c.diags.extend(early::early_reads(file));
         let mut diags = c.diags;
         diags.sort_by_key(|d| d.span.start);
         Analysis {
@@ -211,6 +214,27 @@ impl Checker<'_> {
         let ty = r.resolve(t, &generics, &mut self.diags);
         self.check_keys(&ty, t.span);
         ty
+    }
+
+    /// A `Main` function in a file that also has top-level statements other than `let`s
+    /// isn't the entry point: the statements are.
+    fn main_beside_statements(&mut self, file: &File) {
+        let statement = file.decls.iter().find_map(|d| match d {
+            TopDecl::Stmt(s) if !matches!(s.kind, StmtKind::Let { .. }) => Some(s.span),
+            _ => None,
+        });
+        let main = self.syms.funcs.get("Main").map(|f| f.span);
+        if let (Some(_), Some(main)) = (statement, main) {
+            self.diags.push(
+                Diagnostic::warning(
+                    "C0235",
+                    "`Main` isn't called: this file's top-level statements are the program",
+                    main,
+                )
+                .with_label("never runs")
+                .with_note("call `Main()` yourself after them, or move the statements into it"),
+            );
+        }
     }
 
     /// Whether values of `t` can be keys of a `Map` or elements of a `Set`: types compared
@@ -1444,7 +1468,13 @@ impl Checker<'_> {
                     let item = &items[i];
                     let t = self.value(item, elem.as_ref());
                     match &elem {
-                        Some(et) => self.expect_ty(item.span, &t, et),
+                        Some(et) => {
+                            self.expect_ty(item.span, &t, et);
+                            // `[None, Some(1)]`: a later item fills in what the first left open.
+                            if et.has_unknown() && self.assignable(&t, et) {
+                                elem = Some(et.fill_unknown(&t));
+                            }
+                        }
                         None => elem = Some(t),
                     }
                 }
@@ -1590,11 +1620,13 @@ impl Checker<'_> {
             match &result {
                 None => result = Some(t.clone()),
                 Some(r) => {
+                    // What one branch leaves open (`None`, `[]`), another may say.
                     if self.assignable(t, r) {
+                        result = Some(r.fill_unknown(t));
                         continue;
                     }
                     if self.assignable(r, t) {
-                        result = Some(t.clone());
+                        result = Some(t.fill_unknown(r));
                         continue;
                     }
                     if self.value_ctx {
@@ -3093,6 +3125,17 @@ impl Checker<'_> {
                     // the function this code is in.
                     let unknown: Vec<(String, Ty)> =
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
+                    if let Some((_, t)) = inferred.iter().find(|(_, t)| matches!(t, Ty::Void | Ty::Never)) {
+                        let why = if *t == Ty::Void { "gives nothing back" } else { "never returns" };
+                        self.err(
+                            Diagnostic::error(
+                                "C0204",
+                                format!("`{}` needs a function that gives a value, and this one {why}", name.name),
+                                args.last().map_or(span, |a| a.value.span),
+                            )
+                            .with_label(why),
+                        );
+                    }
                     let made = ret.subst(&inferred).subst(&unknown);
                     self.check_keys(&made, name.span);
                     return made;

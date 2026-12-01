@@ -1689,7 +1689,11 @@ impl FnGen<'_, '_> {
 
     /// `a ?? b`: what `a` holds, or `b` (worked out only then) if `a` is `None`.
     pub(super) fn coalesce(&mut self, lhs: &Expr, rhs: &Expr, span: Span) -> R<Ty> {
-        let t = self.ty(lhs);
+        let mut t = self.ty(lhs);
+        // `None ?? 1`: the fallback says what the Option would hold.
+        if matches!(t, Ty::Option(_)) && !is_concrete(&t) {
+            t = Ty::Option(Box::new(self.ty(rhs)));
+        }
         let Ty::Option(inner) = &t else {
             return self.unsupported("`??` on this", 2, span);
         };

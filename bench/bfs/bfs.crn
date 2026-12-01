@@ -1,0 +1,43 @@
+// Benchmark: breadth-first search over a square grid with random walls.
+// Measures allocation, records as set elements, and the queue (decision 0011).
+
+using Std.Collections;
+
+record Cell(int Row, int Col);
+
+/// Searches a `size` by `size` grid from the top-left corner. The answer packs how many
+/// cells were reached and how far the farthest one was, so every language's version can
+/// be checked against the others.
+public long Run(int size) {
+    // The same numbers in every language: a small generator that fits in 53 bits.
+    var seed = 12345L;
+    let walls: List<bool> = [];
+    foreach (i in 0..size * size) {
+        seed = seed * 48271L % 2147483647L;
+        walls.Add(seed % 100L < 28L);
+    }
+    walls[0] = false;
+
+    var queue = Deque<(Cell, int)>();
+    var visited = Set<Cell>();
+    let start = Cell(0, 0);
+    queue.PushBack((start, 0));
+    visited.Add(start);
+    var reached = 0L;
+    var farthest = 0;
+    while (queue.PopFront() is Some((cell, steps))) {
+        reached += 1L;
+        if (steps > farthest) { farthest = steps; }
+        let around = [
+            Cell(cell.Row - 1, cell.Col), Cell(cell.Row + 1, cell.Col),
+            Cell(cell.Row, cell.Col - 1), Cell(cell.Row, cell.Col + 1),
+        ];
+        foreach (next in around) {
+            let inside = next.Row >= 0 && next.Row < size && next.Col >= 0 && next.Col < size;
+            if (inside && !walls[next.Row * size + next.Col] && visited.Add(next)) {
+                queue.PushBack((next, steps + 1));
+            }
+        }
+    }
+    return reached * 100000L + long(farthest);
+}

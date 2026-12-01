@@ -51,7 +51,7 @@ jobs:
       - name: The examples' and the corpus's test blocks pass
         run: cargo run --quiet --locked -- test examples tests/corpus/run
       - name: The examples and the corpus are formatted
-        run: cargo run --quiet --locked -- fmt --check examples tests/corpus/run site
+        run: cargo run --quiet --locked -- fmt --check examples tests/corpus/run site bench
       # The home page's demos, errors and fixes all come from running the compiler.
       # Building it also builds the compiler for the browser and checks the size budgets
       # (decision 0007).
@@ -59,6 +59,54 @@ jobs:
         run: python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
       - name: The playground's compiler checks, builds, formats and runs programs
         run: node scripts/test-playground.mjs target/site
+
+  # Decision 0011: the same programs in Cairn, TypeScript and Rust, and a guard against
+  # Cairn getting slower. The new compiler and the newest release's build the benchmarks,
+  # and the two results run side by side on this machine, so its speed doesn't matter.
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags, and the commits since the last one (`Bench-slower:`)
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install Binaryen (wasm-opt)
+        run: |
+          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
+          echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      - run: cargo build --release --locked -p cairn
+      - name: Fetch the newest release's compiler, to compare with
+        run: |
+          mkdir baseline
+          # By its tag: until v0.1 every release is a pre-release, and a download without
+          # a tag only looks at full releases. A failure here fails the job: only a
+          # repository with no releases at all goes on without the guard.
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName -q '.[0].tagName')
+          if [ -z "$tag" ]; then
+            echo "::warning::There is no release to compare with: the benchmarks run without the guard."
+            exit 0
+          fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'cairn-v*-linux-x64.tar.gz' --dir baseline
+          tar xzf baseline/*.tar.gz -C baseline --strip-components 1
+          baseline/cairn --version
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: The benchmarks agree, and Cairn is no more than 10% slower than the last release
+        run: |
+          if [ -x baseline/cairn ]; then
+            node scripts/bench.mjs --require-all --baseline baseline/cairn --check --json bench-results.json
+          else
+            node scripts/bench.mjs --require-all --json bench-results.json
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-results
+          path: bench-results.json
+          if-no-files-found: ignore
 
   spec:
     runs-on: ubuntu-latest

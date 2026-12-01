@@ -14,6 +14,9 @@ cargo clippy --all-targets --locked -- -D warnings
 step "Tests (cargo test)"
 cargo test --locked --quiet
 
+# Building the site also runs the benchmarks (scripts/bench.mjs), which checks that the
+# Cairn, TypeScript and Rust versions of each agree. The 10% guard against the last
+# release runs in CI, where that release's compiler is at hand.
 step "The website builds (scripts/build-site.py)"
 cargo build --quiet --locked -p cairn
 python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
@@ -29,7 +32,7 @@ step "The examples' tests pass (cairn test)"
 target/debug/cairn test examples tests/corpus/run | tail -1
 
 step "The examples and the corpus are formatted (cairn fmt --check)"
-target/debug/cairn fmt --check examples tests/corpus/run site | tail -1
+target/debug/cairn fmt --check examples tests/corpus/run site bench | tail -1
 
 step "Every example is listed in spec/README.md"
 missing=0

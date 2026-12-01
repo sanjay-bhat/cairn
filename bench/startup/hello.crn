@@ -1,0 +1,2 @@
+// Benchmark: start-up. How long from the module's bytes to "Hello" being printed.
+Console.Print("Hello, world");

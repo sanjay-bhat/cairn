@@ -34,6 +34,10 @@ jobs:
       - uses: actions/checkout@v7
       # The WebAssembly target is for the playground: the compiler itself, built for the browser.
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      # The benchmarks on the site need a Node that runs Wasm GC and TypeScript.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       # wasm-opt makes the demos as small as a release build would be.
       - name: Install Binaryen (wasm-opt)
         run: |

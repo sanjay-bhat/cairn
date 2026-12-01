@@ -30,7 +30,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M4. Language server | Not started |
 | M5. Grammars and editors | Not started |
 | M6. Typed holes and the MCP server | Not started |
-| M7. Benchmarks | Not started |
+| M7. Benchmarks | Done |
 
 ## What M1 adds
 
@@ -60,6 +60,26 @@ M1 comes first because every later milestone is tested with it, and because the 
 - **The command** takes paths (it won't format the current folder unasked), rewrites only `.crn` files, doesn't follow links inside a folder, carries on past a file it can't read, and says how many files it left alone.
 - The examples, the programs the corpus runs and the website's landscape program are in the style (two files changed), and `scripts/check.sh` and CI run `cairn fmt --check` on them.
 - Tests (`tests/format.rs`): over every program in the repository, formatting changes only white space and is stable; a deliberately messy program comes out as expected, and so does everything the independent review found (blocks on continuation lines, `if`/`else` without braces, standalone blocks, tokens that must stay apart).
+
+## What M7 adds
+
+M7 was done before M4: nothing waits on it, and its numbers were wanted early.
+
+- **Four benchmarks** in `bench/`, each in Cairn, TypeScript and Rust: shortest paths on a grid, parsing JSON by hand, building prompts and reading replies, and the start-up of hello world ([decision 0027](decisions/0027-benchmarks.md)).
+- **One engine**: Cairn and Rust are compiled to WebAssembly and TypeScript runs as JavaScript, all in the same Node. Every version returns a number for the work it did, and nothing is timed until they agree.
+- **The runner** (`scripts/bench.mjs`) takes the best of 15 runs with the versions taking turns, prints a table, and writes the results as JSON.
+- **The guard** (the `bench` job in CI): the new compiler and the newest release's both build the benchmarks, and the two run side by side. More than 10% slower, confirmed by measuring again in fresh processes, fails the job unless a commit since that release has a `Bench-slower(<benchmark>): <why>` line. With nothing to compare (no download, a baseline that can't build), it fails.
+- **The website** has a benchmarks page, `/bench/`, filled with what the site's own build measured.
+- **First numbers** (an Intel laptop, Node 24): against TypeScript, Cairn takes about 1.1 times as long on the grid search, 1.2 times on prompts and 2.4 times on parsing. Rust in WebAssembly, written for speed, takes about a quarter of Cairn's time on the grid and on parsing. Start-up is about 0.1 ms, under Rust's.
+- **The independent review changed the numbers**: the first version timed a file read as Cairn's start-up, and gave Rust its slow default hasher, which made Cairn look closer to Rust than it is. Both are fixed, and where the versions differ the page now says so.
+
+## Known gaps after M7
+
+- **Kotlin/Wasm isn't in the comparison yet** (decision 0011 lists it): it needs its own toolchain and CI job.
+- **Parsing is slow because reading one character makes a string** (`s.Slice(i..i + 1)`), through the host. Cairn has no cheaper way yet.
+- **The `bench` job isn't one of the checks `main` requires**: a failure shows on the pull request and stops the release, but doesn't block the merge until the maintainer adds it to the branch rule.
+- **Start-up in a browser** (download included) isn't measured, and a slowdown spread thinly over many releases isn't caught: the guard compares with the newest release only, and only best times.
+- **A new or changed benchmark** fails the guard until a release can build it, unless a commit carries its `Bench-slower` line.
 
 ## What M3 adds
 

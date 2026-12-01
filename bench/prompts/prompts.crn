@@ -1,0 +1,43 @@
+// Benchmark: the string work of an AI app. Build a prompt from pieces, then read a
+// structured reply back: split, trim, search, change case, parse numbers.
+// Measures strings, most of which cross into the host's string functions (decision 0011).
+
+public long Run(int count) {
+    var seed = 77L;
+    let labels = ["billing", "bug", "feature", "question"];
+    let choices = labels.Join(", ");
+    var total = 0L;
+    foreach (i in 0..count) {
+        seed = seed * 48271L % 2147483647L;
+        let label = labels[int(seed % 4L)];
+        let confidence = int(seed % 100L);
+
+        // The prompt a model would get.
+        let ticket = $"  Ticket {i}: the {label} page shows error {seed % 500L} when I press Save.  ";
+        let prompt = $"You are a support triage assistant.\nClassify the ticket below as one of: {choices}.\n\n{ticket.Trim()}\n\nAnswer as label: <label>; confidence: <0-99>; reasons: a|b|c.";
+
+        // The reply a model would send, and reading it back.
+        let reply = $"  Label: {label.ToUpper()} ; confidence: {confidence}; reasons: mentions {label}|error code|needs follow-up  ";
+        var gotLabel = "";
+        var gotConfidence = 0;
+        var reasons = 0;
+        foreach (part in reply.Trim().Split(";")) {
+            let piece = part.Trim();
+            if (piece.IndexOf(":") is Some(colon)) {
+                let key = piece.Slice(0..colon).Trim().ToLower();
+                let value = piece.Slice(colon + 1..piece.Length).Trim();
+                if (key == "label") {
+                    gotLabel = value.ToLower();
+                } else if (key == "confidence") {
+                    gotConfidence = int.Parse(value) ?? 0;
+                } else if (key == "reasons") {
+                    reasons = value.Split("|").Count;
+                }
+            }
+        }
+        let agrees = gotLabel == label && prompt.Contains(gotLabel);
+        let reworded = prompt.Replace("ticket", "issue");
+        total += long(prompt.Length + reworded.Length + gotConfidence + reasons) + (if (agrees) 1L else 0L);
+    }
+    return total;
+}

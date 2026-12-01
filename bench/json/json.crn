@@ -1,0 +1,103 @@
+// Benchmark: build a JSON text, parse it by hand into a tree, and add the tree up.
+// Measures strings, recursion and enums (decision 0011).
+
+enum Json {
+    Null,
+    Bool(bool Value),
+    Num(int Value),
+    Str(string Value),
+    Arr(List<Json> Items),
+    Obj(Map<string, Json> Fields),
+}
+
+bool IsDigit(string c) => "0123456789".Contains(c);
+
+/// The text between the quote at `at - 1` and the next one, and where to read on.
+(string, int) ParseString(string s, int at) {
+    var end = at;
+    while (s.Slice(end..end + 1) != "\"") { end += 1; }
+    return (s.Slice(at..end), end + 1);
+}
+
+(Json, int) ParseArray(string s, int at) {
+    let items: List<Json> = [];
+    if (s.Slice(at..at + 1) == "]") return (Json.Arr(items), at + 1);
+    var pos = at;
+    while (true) {
+        let (item, next) = ParseValue(s, pos);
+        items.Add(item);
+        pos = next + 1;
+        if (s.Slice(next..next + 1) == "]") return (Json.Arr(items), pos);
+    }
+}
+
+(Json, int) ParseObject(string s, int at) {
+    var fields: Map<string, Json> = [:];
+    if (s.Slice(at..at + 1) == "}") return (Json.Obj(fields), at + 1);
+    var pos = at;
+    while (true) {
+        // A key in quotes, a colon, a value, then `,` or `}`.
+        let (key, afterKey) = ParseString(s, pos + 1);
+        let (value, next) = ParseValue(s, afterKey + 1);
+        fields[key] = value;
+        pos = next + 1;
+        if (s.Slice(next..next + 1) == "}") return (Json.Obj(fields), pos);
+    }
+}
+
+/// The value that starts at `at`, and where to read on.
+(Json, int) ParseValue(string s, int at) {
+    let c = s.Slice(at..at + 1);
+    if (c == "{") return ParseObject(s, at + 1);
+    if (c == "[") return ParseArray(s, at + 1);
+    if (c == "\"") {
+        let (text, next) = ParseString(s, at + 1);
+        return (Json.Str(text), next);
+    }
+    if (c == "t") return (Json.Bool(true), at + 4);
+    if (c == "f") return (Json.Bool(false), at + 5);
+    if (c == "n") return (Json.Null, at + 4);
+    var end = at;
+    while (end < s.Length && IsDigit(s.Slice(end..end + 1))) { end += 1; }
+    return (Json.Num(int.Parse(s.Slice(at..end)).Unwrap()), end);
+}
+
+/// One number for the whole tree, so every language's version can be checked.
+long Weigh(Json value) {
+    match value {
+        Null => { return 1L; },
+        Bool(b) => { return if (b) 2L else 3L; },
+        Num(n) => { return long(n); },
+        Str(text) => { return long(text.Length); },
+        Arr(items) => {
+            var sum = long(items.Count);
+            foreach (item in items) { sum += Weigh(item); }
+            return sum;
+        },
+        Obj(fields) => {
+            var sum = 0L;
+            foreach ((key, field) in fields) { sum += long(key.Length) + Weigh(field); }
+            return sum;
+        },
+    }
+}
+
+string Document(int count) {
+    var seed = 2024L;
+    let parts: List<string> = ["["];
+    foreach (i in 0..count) {
+        seed = seed * 48271L % 2147483647L;
+        let score = seed % 1000L;
+        let active = if (seed % 2L == 0L) "true" else "false";
+        if (i > 0) { parts.Add(","); }
+        parts.Add($"{{\"id\":{i},\"name\":\"item-{i}\",\"tags\":[\"red\",\"green\",\"blue\"],\"score\":{score},\"active\":{active},\"meta\":{{\"depth\":{i % 7},\"note\":null}}}}");
+    }
+    parts.Add("]");
+    return parts.Join("");
+}
+
+public long Run(int count) {
+    let text = Document(count);
+    let (tree, end) = ParseValue(text, 0);
+    return Weigh(tree) * 10L + long(end % 10);
+}

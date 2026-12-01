@@ -141,7 +141,7 @@ impl Gen<'_> {
         ] {
             let key = self.member_key(Member::Buf(f, t));
             self.func(key);
-            self.host_exports.push((name, key));
+            self.host_exports.push((name.to_string(), key));
         }
         idx
     }
@@ -1117,4 +1117,4 @@ impl FnGen<'_, '_> {
 }
 
 /// The key of the `(FuncKey, name)` the host can call.
-pub(super) type HostExport = (&'static str, FuncKey);
+pub(super) type HostExport = (String, FuncKey);

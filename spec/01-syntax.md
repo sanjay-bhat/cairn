@@ -242,4 +242,4 @@ pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns "
 | Class inheritance | Interfaces and composition | Simpler model, Wasm GC-friendly |
 | `foreach (var x in xs)` | `foreach (x in xs)` | The binding is always immutable |
 | `x++` as an expression | Statement only | No order-of-evaluation puzzles |
-| `Assert.Equal` from a test library | Built in: `test` blocks and `Assert` | Tests ship with the language |
+| `Assert.Equal` from a test library | Built in: `test` blocks and `Assert` | Tests ship with the language; `cairn test` gives each one a fresh copy of the program ([decision 0024](../docs/decisions/0024-tests.md)) |

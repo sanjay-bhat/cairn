@@ -62,6 +62,8 @@ pub(super) enum Import {
     Utf8Write,
     /// `(address, length) -> string`, or null if the bytes aren't UTF-8.
     Utf8Read,
+    /// `(kind, left, right, offset)`: an `Assert` that didn't hold. Doesn't return.
+    AssertFail,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -118,6 +120,7 @@ impl Import {
             Import::Utf8Length => ("cairn", "utf8_length"),
             Import::Utf8Write => ("cairn", "utf8_write"),
             Import::Utf8Read => ("cairn", "utf8_read"),
+            Import::AssertFail => ("cairn", "assert_fail"),
             Import::Concat => ("wasm:js-string", "concat"),
             Import::Equals => ("wasm:js-string", "equals"),
             Import::Compare => ("wasm:js-string", "compare"),
@@ -163,6 +166,7 @@ impl Import {
             Import::Utf8Length => (vec![s], vec![ValType::I32]),
             Import::Utf8Write => (vec![s, ValType::I32], vec![]),
             Import::Utf8Read => (vec![ValType::I32, ValType::I32], vec![s]),
+            Import::AssertFail => (vec![ValType::I32, s, s, ValType::I32], vec![]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),

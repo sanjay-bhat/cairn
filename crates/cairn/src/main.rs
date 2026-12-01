@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod test_cmd;
+
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
 const VERSION: &str = match option_env!("CAIRN_VERSION") {
     Some(v) => v,
@@ -35,7 +37,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 ];
 
 /// Commands that work today.
-const AVAILABLE: &[&str] = &["check", "build", "run"];
+const AVAILABLE: &[&str] = &["check", "build", "run", "test"];
 
 /// What a command printed and how it ended, so tests can check it without a process.
 #[derive(Debug, Default)]
@@ -81,6 +83,7 @@ fn usage() -> String {
     out.push_str("\ncairn check [--format text|json] [--emit outline] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
+    out.push_str("cairn test [--format text|json] [file.crn or folder]...\n");
     out
 }
 
@@ -91,6 +94,7 @@ fn run(args: &[String]) -> Outcome {
         Some("check") => check(&args[1..], &|path| std::fs::read_to_string(path)),
         Some("build") => build_command(&args[1..]),
         Some("run") => run_command(&args[1..]),
+        Some("test") => test_cmd::test_command(&args[1..]),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
             Some((name, _, phase)) => Outcome::fail(format!(
                 "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
@@ -690,6 +694,87 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, src).unwrap();
         path
+    }
+
+    #[test]
+    fn test_runs_test_blocks_and_doc_examples() {
+        if node_problem("node").is_some() {
+            return;
+        }
+        let src = concat!(
+            "/// Twice a number.\n///\n/// ```\n/// Assert.Equal(Twice(2), 4);\n/// ```\n",
+            "int Twice(int n) => n * 2;\n",
+            "var calls = 0;\n",
+            "int Next() { calls += 1; return calls; }\n",
+            "Console.Print(\"not run by tests\");\n",
+            "test \"starts fresh\" { Assert.Equal(Next(), 1); }\n",
+            "test \"still fresh\" { Assert.Equal(Next(), 1); }\n",
+            "test \"wrong\" {\n    Assert.Equal(Twice(2), 5);\n}\n",
+        );
+        let path = temp_program("t.crn", src);
+        let p = path.to_string_lossy().into_owned();
+        let out = run(&args(&["test", &p]));
+        assert!(!out.success, "{}", out.stdout);
+        for want in [
+            "  ok    starts fresh",
+            "  ok    still fresh",
+            "  ok    doc example (line 4)",
+            "  FAIL  wrong",
+            "t.crn:13:5",
+            "left:  4",
+            "right: 5",
+            "4 tests: 3 passed, 1 failed.",
+        ] {
+            assert!(
+                out.stdout.contains(want),
+                "missing {want:?} in:\n{}",
+                out.stdout
+            );
+        }
+        assert!(!out.stdout.contains("not run by tests"), "{}", out.stdout);
+        let json = run(&args(&["test", "--format", "json", &p]));
+        assert!(
+            json.stdout.starts_with("{\"passed\":3,\"failed\":1,"),
+            "{}",
+            json.stdout
+        );
+        assert!(
+            json.stdout
+                .contains("\"at\":{\"line\":13,\"column\":5},\"left\":\"4\",\"right\":\"5\""),
+            "{}",
+            json.stdout
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn test_skips_what_a_later_phase_compiles_and_fails_what_is_wrong() {
+        if node_problem("node").is_some() {
+            return;
+        }
+        let later = temp_program(
+            "later.crn",
+            "async int F() => 1;\ntest \"waits\" { let x = await F(); Assert.Equal(x, 1); }\n",
+        );
+        let out = run(&args(&["test", &later.to_string_lossy()]));
+        assert!(out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("  skip  not compiled yet"),
+            "{}",
+            out.stdout
+        );
+        assert!(out.stdout.contains("1 file skipped."), "{}", out.stdout);
+        let wrong = temp_program("wrong.crn", "test \"typo\" { Assert.Equal(1, \"one\"); }\n");
+        let out = run(&args(&["test", &wrong.to_string_lossy()]));
+        assert!(!out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("FAIL  (doesn't build)"),
+            "{}",
+            out.stdout
+        );
+        assert!(out.stdout.contains("C0204"), "{}", out.stdout);
+        let _ = std::fs::remove_dir_all(later.parent().unwrap());
+        let _ = std::fs::remove_dir_all(wrong.parent().unwrap());
     }
 
     #[test]

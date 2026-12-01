@@ -17,6 +17,8 @@ export class CairnPanic extends Error {
   }
 }
 
+const ASSERTS = ["Equal", "NotEqual", "True", "False", "Near", "Fail"];
+
 const TRAPS = ["integer overflow", "number out of range for the conversion"];
 
 // Wasm's own traps, in the words Cairn's spec uses.
@@ -226,6 +228,17 @@ export async function instantiate() {
       return n >= -(1n << bits) && n < 1n << bits ? 1 : 0;
     },
     parse_long: (s) => BigInt(s),
+    assert_fail: (kind, left, right, offset) => {
+      const name = ASSERTS[kind] ?? "Assert";
+      const lines =
+        kind === 5 ? [left] : kind >= 2 && kind <= 3 ? [] : [`  left:  ${left}`, `  right: ${right}`];
+      const panic = new CairnPanic(
+        kind === 5 ? `Assert.Fail: ${left}` : [`Assert.${name} failed`, ...lines].join("\n"),
+      );
+      // For `cairn test`: what failed, and where in the source.
+      panic.assert = { name, left, right, offset };
+      throw panic;
+    },
     // Buffers: their numbers are in the module's memory, outside the collector's reach, so
     // each buffer is registered here and its block released when the buffer is collected.
     // (Addresses arrive as signed 32-bit numbers; `>>> 0` makes them offsets again.)
@@ -344,7 +357,7 @@ export function asPanic(error) {
 }
 
 /** The Cairn functions on the stack, innermost first. */
-function cairnFrames(error) {
+export function cairnFrames(error) {
   const stack = (error.cause ?? error).stack ?? "";
   const lines = stack.split("\n");
   // V8 stops recording after `Error.stackTraceLimit` frames. Frames were lost only if

@@ -38,10 +38,38 @@ use wasm_encoder::{
 
 pub use runtime::loader_js;
 
+/// A `test` block in a module built by `compile_tests`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestInfo {
+    pub name: String,
+    /// The function to call to run it.
+    pub export: String,
+    /// Where the block starts in the source.
+    pub offset: u32,
+}
+
+/// A module built for `cairn test`, and the tests in it.
+pub type TestBuild = (Vec<u8>, Vec<TestInfo>);
+
 /// The WebAssembly module for a program, or the reasons it can't be built yet.
 pub fn compile(file: &File, analysis: &Analysis) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    compile_with(file, analysis, false).map(|(wasm, _)| wasm)
+}
+
+/// The module `cairn test` runs: the program's top-level `let`s are its entry (other
+/// statements and `Main` are left out), and each `test` block is an exported function.
+pub fn compile_tests(file: &File, analysis: &Analysis) -> Result<TestBuild, Vec<Diagnostic>> {
+    compile_with(file, analysis, true)
+}
+
+fn compile_with(
+    file: &File,
+    analysis: &Analysis,
+    tests: bool,
+) -> Result<TestBuild, Vec<Diagnostic>> {
     crate::with_big_stack(|| {
         let mut m = Gen::new(file, &analysis.types, &analysis.syms);
+        m.test_mode = tests;
         m.program();
         if !m.diags.is_empty() {
             let mut diags = m.diags;
@@ -57,13 +85,14 @@ pub fn compile(file: &File, analysis: &Analysis) -> Result<Vec<u8>, Vec<Diagnost
                 "no code was generated for {k:?}"
             ))]);
         }
+        let tests = m.tests.clone();
         let bytes = m.finish();
         if let Err(e) = validate(&bytes) {
             return Err(vec![internal_error(&format!(
                 "the generated WebAssembly is invalid: {e}"
             ))]);
         }
-        Ok(bytes)
+        Ok((bytes, tests))
     })
 }
 
@@ -192,6 +221,11 @@ struct Gen<'a> {
     uses_memory: bool,
     /// Functions the loader calls by name, such as the one that releases a buffer.
     host_exports: Vec<buffers::HostExport>,
+    /// Building for `cairn test`: `test` blocks are compiled, and only the top-level
+    /// `let`s run first.
+    test_mode: bool,
+    tests: Vec<TestInfo>,
+    test_decls: Vec<&'a TestDecl>,
     /// The function the entry export points at: `Main` for top-level statements, or the
     /// user's `Main` function.
     entry: Option<FuncKey>,
@@ -233,6 +267,9 @@ impl<'a> Gen<'a> {
             lambdas: 0,
             uses_memory: false,
             host_exports: Vec::new(),
+            test_mode: false,
+            tests: Vec::new(),
+            test_decls: Vec::new(),
             entry: None,
         }
     }
@@ -328,11 +365,35 @@ impl<'a> Gen<'a> {
             .decls
             .iter()
             .filter_map(|d| match d {
-                TopDecl::Stmt(s) => Some(s),
+                // A test starts from the program's globals, not from what the program does.
+                TopDecl::Stmt(s) if !self.test_mode || matches!(s.kind, StmtKind::Let { .. }) => {
+                    Some(s)
+                }
                 _ => None,
             })
             .collect();
-        if !stmts.is_empty() {
+        if self.test_mode {
+            for d in &file.decls {
+                let TopDecl::Item(item) = d else { continue };
+                let ItemKind::Test(t) = &item.kind else {
+                    continue;
+                };
+                let i = self.test_decls.len() as u32;
+                self.test_decls.push(t);
+                let export = format!("cairn.test.{i}");
+                let key = self.member_key(Member::Test(i));
+                self.func(key);
+                self.host_exports.push((export.clone(), key));
+                self.tests.push(TestInfo {
+                    name: t.name.clone(),
+                    export,
+                    offset: item.span.start,
+                });
+            }
+            self.func(FuncKey::Main);
+            self.main_body(&stmts, None);
+            self.entry = Some(FuncKey::Main);
+        } else if !stmts.is_empty() {
             // Top-level `let`s beside a `Main` are the program's globals: they're set, then
             // `Main` runs. With other statements, those are the program (the checker warns
             // that `Main` isn't called).
@@ -464,6 +525,15 @@ impl<'a> Gen<'a> {
             let body = g.finish(sig, name);
             self.bodies.insert(FuncKey::User(i), body);
         }
+    }
+
+    /// The body of `test` block `i`.
+    fn test_body(&mut self, i: u32) -> Option<Body> {
+        let t = *self.test_decls.get(i as usize)?;
+        let mut g = FnGen::new(self, Ty::Void, false);
+        g.block(&t.body, &Ty::Void).ok()?;
+        g.code.push(Instruction::End);
+        Some(g.finish((Vec::new(), Vec::new()), format!("test {:?}", t.name)))
     }
 
     /// Why function `i` can't be the entry point, if it can't.
@@ -1107,6 +1177,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         self.m.global_names.get(name).map(|&i| Var::Global(i))
+    }
+
+    /// A standard-library name such as `Assert`, unless the program has its own.
+    fn is_std(&self, base: &Expr, name: &str) -> bool {
+        matches!(&base.kind, ExprKind::Name(id)
+            if id.name == name
+                && self.lookup(name).is_none()
+                && !self.m.type_names.contains_key(name))
     }
 
     /// `Math`, unless the program has something of its own by that name.
@@ -2740,6 +2818,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 if self.is_math(base) {
                     return self.math_call(name, args, &here, span);
+                }
+                if self.is_std(base, "Assert") {
+                    return self.assert_call(name, args, span);
                 }
                 if let (ExprKind::Name(b), "Parse") = (&base.kind, name.name.as_str()) {
                     if ["int", "long", "double"].contains(&b.name.as_str()) {

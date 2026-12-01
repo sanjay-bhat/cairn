@@ -24,10 +24,25 @@ M1 comes first because every later milestone is tested with it, and because the 
 
 | Milestone | Status |
 |---|---|
-| M1. Tests | In progress |
+| M1. Tests | Done |
 | M2. Formatter | Not started |
 | M3. Playground | Not started |
 | M4. Language server | Not started |
 | M5. Grammars and editors | Not started |
 | M6. Typed holes and the MCP server | Not started |
 | M7. Benchmarks | Not started |
+
+## What M1 adds
+
+- **`cairn test`** (`crates/cairn/src/test_cmd.rs`) runs the `test` blocks of the files or folders it's given. The compiler builds a test module (`codegen::compile_tests`): the top-level `let`s are its entry, and each `test` block is an exported function. A small JavaScript runner gives every test a fresh instance, so no test sees another's changes. A panic fails its own test and the rest still run.
+- **`Assert`** has real signatures in the checker and compiles: `Equal`, `NotEqual`, `True`, `False`, `Near` and `Fail` ([decision 0024](decisions/0024-tests.md)). A failure is a panic carrying both values and where the `Assert` is.
+- **The report** says, for a failed `Assert.Equal`, both values, the file, line and column, and for long values where they first differ. `--format json` has the same as data, for coding agents.
+- **Doc examples run as tests**: code between two lines of three backticks in a `///` comment.
+- **A file that needs a later phase** is skipped, not failed, and the summary says how many were.
+- The examples' tests, written in Phase 0, run for the first time: `cairn test examples` passes ten tests and skips the three files that need `async`. `scripts/check.sh` and CI run it, with the corpus's tests.
+
+## Known gaps after M1
+
+- **A panic that isn't an `Assert`** (an index out of range, say) is reported with its message and the functions on the stack, but no line.
+- **`Assert.Panics`** needs catchable panics. Filtering tests by name and running them in parallel aren't there either.
+- **Tests inside a type or a function** aren't run: only top-level `test` blocks and doc examples.

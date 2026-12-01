@@ -160,6 +160,18 @@ impl Database {
             .clone()
     }
 
+    /// The module `cairn test` runs, and the tests in it. Not cached: it's built once.
+    pub fn build_tests(&self, path: &str) -> Result<codegen::TestBuild, Arc<[Diagnostic]>> {
+        let (text, r) = self.text_and_results(path);
+        let diags = self.diagnostics_of(&text, &r);
+        if diags.iter().any(Diagnostic::is_error) {
+            return Err(diags);
+        }
+        let parsed = self.parse_of(&text, &r);
+        let analysis = self.analysis_of(&text, &r);
+        codegen::compile_tests(&parsed.file, &analysis).map_err(Arc::from)
+    }
+
     /// How many times each query has run since the database was made.
     pub fn stats(&self) -> Stats {
         Stats {

@@ -4,21 +4,13 @@ name: pages
 # cairnlang.ing: see site.yml): the home page (site/), the roadmap and the brand
 # sheet. The home page's demos and error messages come from running the compiler, so the
 # site is rebuilt when the compiler or the programs it shows change.
+# It runs after the release, never beside it: the page names the newest release (in its
+# download commands and as the compiler's version), which has to exist first. Every push
+# to main makes a release, so every push still rebuilds the site.
 on:
-  push:
-    branches: [main]
-    paths:
-      - site/**
-      - docs/**
-      - brand/**
-      - examples/**
-      - tests/corpus/run/**
-      - crates/**
-      - Cargo.lock
-      - README.md
-      - Cargo.toml
-      - scripts/build-site.py
-      - .github/workflows/pages.yml
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -34,6 +26,8 @@ jobs:
   # Two jobs, as in GitHub's own Pages template: deploying from the job that uploaded the
   # site can miss the upload, because the artifact list isn't updated straight away.
   build:
+    # Not after a release that failed: the site would name one that isn't there.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +38,13 @@ jobs:
         run: |
           curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
+      # The compiler on the site says the version of the release it was built beside.
+      - name: Take the version from the newest release
+        run: |
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName -q '.[0].tagName')
+          case "$tag" in v[0-9]*) echo "CAIRN_VERSION=${tag#v}" >> "$GITHUB_ENV" ;; esac
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: cargo build --release --locked -p cairn
       - name: Build the site
         run: python3 scripts/build-site.py --cairn target/release/cairn --out _site --base /cairn/
@@ -53,6 +54,8 @@ jobs:
 
   deploy:
     needs: build
+    # Not after a release that failed: the site would name one that isn't there.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

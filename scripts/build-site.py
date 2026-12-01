@@ -145,30 +145,42 @@ def write_benchmarks(data, out, cairn):
     cards = ""
     for r in (results or {}).get("results", []):
         times = {k: r["times"][k]["min"] for k, _ in names if k in r["times"]}
-        longest = max(times.values())
+        longest = max(times.values()) or 1
         rows = ""
         for key, name in names:
             if key not in times:
                 continue
-            # Cairn's own row keeps the space, so the times line up.
-            ratio = (f'<small>Cairn takes {times["cairn"] / times[key]:.2f}×</small>' if key != "cairn"
-                     else '<small style="visibility:hidden" aria-hidden="true">Cairn takes 0.00×</small>')
-            rows += (f'<div class="{key}"><span class="who">{name}</span>'
-                     f'<span class="track"><span class="fill" style="width:{100 * times[key] / longest:.1f}%;display:block"></span></span>'
-                     f'<span class="ms">{ms(times[key])}{ratio}</span></div>')
-        sizes = " · ".join(f"{name} {kb(r['bytes'][key])} of WebAssembly" for key, name in names if key in r["bytes"])
+            # How Cairn compares, in words: a ratio under one would read as a riddle.
+            if key == "cairn":
+                versus = ""
+            elif times["cairn"] <= times[key]:
+                versus = f'Cairn is {times[key] / max(times["cairn"], 1e-9):.2f}× faster'
+            else:
+                versus = f'Cairn takes {times["cairn"] / max(times[key], 1e-9):.2f}× as long'
+            rows += (f'<div class="row {key}"><span class="who">{name}</span><span class="ms">{ms(times[key])}</span>'
+                     f'<span class="vs">{versus}</span>'
+                     f'<span class="track"><span class="fill" style="width:{100 * times[key] / longest:.1f}%"></span></span></div>')
+        # Left out of this build, and why: a missing row is never silent.
+        missing = "".join(f"<p>{esc(name)} isn't shown: {esc(r['skipped'][key])}.</p>" for key, name in names
+                          if key in r["skipped"] and not (r["id"] == "startup" and key == "typescript"))
+        b = r["bytes"]
+        sizes = f'Cairn ships {kb(b["cairn"])} ({kb(b["cairnWasm"])} of WebAssembly and a {kb(b["cairnLoader"])} loader)'
+        if "rust" in b:
+            sizes += f' · Rust ships {kb(b["rust"])} of WebAssembly'
         cards += (f'<section class="card"><h2>{esc(r["title"])}</h2>'
-                  f'<p>Measures {esc(r["measures"])}. Input: {esc(r["unit"])}.</p>'
+                  f'<p>Measures {esc(r["measures"])}. {"Timed:" if r["id"] == "startup" else "Input:"} {esc(r["unit"])}.</p>'
                   f'<div class="bars" role="group" aria-label="Time taken, by language">{rows}</div>'
-                  f'<p class="meta">{sizes}</p></section>')
+                  f'{missing}<p>{esc(r["note"])}</p><p class="meta">{sizes}</p></section>')
     if not results:
         cards = '<section class="card"><p>This copy of the site was built without Node, so nothing was measured.</p></section>'
-    where = (f'On {esc(results["cpu"] or "an unnamed CPU")} ({esc(results["platform"])}), in Node {esc(results["node"])} (V8 {esc(results["v8"])}).'
+    where = (f'On {esc(results["cpu"] or "an unnamed CPU")} ({esc(results["platform"])}), in Node {esc(results["node"])} (V8 {esc(results["v8"])}). '
+             + ("Both compilers' output went through <code>wasm-opt</code>." if results["wasmOpt"]
+                else "<code>wasm-opt</code> wasn't installed, so nothing was optimised after the compilers.")
              if results else "Nowhere, this time.")
     fill = {
         "cards": cards,
         "where": where,
-        "rounds": str(results["rounds"]) if results else "several",
+        "rounds": f'{results["rounds"]} runs ({results["startupRounds"]} for start-up)' if results else "several runs",
         "compiler": esc(data["compiler"]),
         "built": esc(data["built"]),
     }

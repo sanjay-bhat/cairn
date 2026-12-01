@@ -63,14 +63,24 @@ bool IsDigit(string c) => "0123456789".Contains(c);
 }
 
 /// One number for the whole tree, so every language's version can be checked.
-long Weigh(Json value) => match value {
-    Null => 1L,
-    Bool(b) => if (b) 2L else 3L,
-    Num(n) => long(n),
-    Str(text) => long(text.Length),
-    Arr(items) => items.Fold(long(items.Count), (sum, item) => sum + Weigh(item)),
-    Obj(fields) => fields.Keys.Fold(0L, (sum, key) => sum + long(key.Length) + Weigh(fields.Get(key).Unwrap())),
-};
+long Weigh(Json value) {
+    match value {
+        Null => { return 1L; },
+        Bool(b) => { return if (b) 2L else 3L; },
+        Num(n) => { return long(n); },
+        Str(text) => { return long(text.Length); },
+        Arr(items) => {
+            var sum = long(items.Count);
+            foreach (item in items) { sum += Weigh(item); }
+            return sum;
+        },
+        Obj(fields) => {
+            var sum = 0L;
+            foreach ((key, field) in fields) { sum += long(key.Length) + Weigh(field); }
+            return sum;
+        },
+    }
+}
 
 string Document(int count) {
     var seed = 2024L;

@@ -81,20 +81,25 @@ jobs:
       - name: Fetch the newest release's compiler, to compare with
         run: |
           mkdir baseline
-          if gh release download --repo "$GITHUB_REPOSITORY" --pattern 'cairn-v*-linux-x64.tar.gz' --dir baseline; then
-            tar xzf baseline/*.tar.gz -C baseline --strip-components 1
-            baseline/cairn --version
-          else
-            echo "::warning::No release to compare with: the benchmarks run without the check."
+          # By its tag: until v0.1 every release is a pre-release, and a download without
+          # a tag only looks at full releases. A failure here fails the job: only a
+          # repository with no releases at all goes on without the guard.
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName -q '.[0].tagName')
+          if [ -z "$tag" ]; then
+            echo "::warning::There is no release to compare with: the benchmarks run without the guard."
+            exit 0
           fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'cairn-v*-linux-x64.tar.gz' --dir baseline
+          tar xzf baseline/*.tar.gz -C baseline --strip-components 1
+          baseline/cairn --version
         env:
           GH_TOKEN: ${{ github.token }}
       - name: The benchmarks agree, and Cairn is no more than 10% slower than the last release
         run: |
           if [ -x baseline/cairn ]; then
-            node scripts/bench.mjs --baseline baseline/cairn --check --json bench-results.json
+            node scripts/bench.mjs --require-all --baseline baseline/cairn --check --json bench-results.json
           else
-            node scripts/bench.mjs --json bench-results.json
+            node scripts/bench.mjs --require-all --json bench-results.json
           fi
       - uses: actions/upload-artifact@v7
         if: always()

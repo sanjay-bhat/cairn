@@ -2,6 +2,39 @@
 // Compiled to WebAssembly (wasm32-unknown-unknown) and run in the same engine as Cairn.
 
 use std::collections::{HashSet, VecDeque};
+use std::hash::{BuildHasherDefault, Hasher};
+
+// Rust's own hasher is built to resist attackers who choose the keys, and is slow for it.
+// This is the simple multiply-and-rotate one that rustc itself uses, so the comparison is
+// with Rust written for speed.
+#[derive(Default)]
+struct Fx(u64);
+
+impl Hasher for Fx {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(*b as u64);
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(n as u64);
+    }
+    fn write_i32(&mut self, n: i32) {
+        self.write_u64(n as u64);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+    fn write_u8(&mut self, n: u8) {
+        self.write_u64(n as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Cell {
@@ -20,7 +53,7 @@ pub extern "C" fn run(size: i32) -> i64 {
     walls[0] = false;
 
     let mut queue: VecDeque<(Cell, i32)> = VecDeque::new();
-    let mut visited: HashSet<Cell> = HashSet::new();
+    let mut visited: HashSet<Cell, BuildHasherDefault<Fx>> = HashSet::default();
     let start = Cell { row: 0, col: 0 };
     queue.push_back((start, 0));
     visited.insert(start);

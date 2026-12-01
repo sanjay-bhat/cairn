@@ -80,14 +80,15 @@ h2 { font: 800 22px/1.2 var(--display); letter-spacing: -0.01em; margin: 0; }
 .lede { color: var(--muted); max-width: 64ch; margin: 0 0 30px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; margin-top: 16px; }
 .card p { margin: 6px 0 0; color: var(--muted); font-size: 14.5px; }
-.bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 9px 14px; align-items: center; margin-top: 18px; font-size: 14px; }
+.bars { margin-top: 18px; display: grid; gap: 12px; font-size: 14px; }
+.bars .row { display: grid; grid-template-columns: 7.5em max-content minmax(0, 1fr); gap: 5px 14px; align-items: baseline; }
 .bars .who { font-weight: 500; }
-.bars .track { height: 14px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
-.bars .fill { height: 100%; border-radius: 4px; background: var(--line-2); min-width: 2px; }
+.bars .ms { font: 500 13.5px var(--mono); }
+.bars .vs { font: 12.5px var(--mono); color: var(--muted); }
+.bars .track { grid-column: 1 / -1; height: 12px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--line); overflow: hidden; }
+.bars .fill { display: block; height: 100%; min-width: 2px; background: var(--muted); }
 .bars .cairn .fill { background: var(--sand); }
-.bars .ms { font: 13px var(--mono); text-align: right; white-space: nowrap; }
-.bars .ms small { color: var(--muted); font-size: 12px; margin-left: 6px; }
-.bars > div { display: contents; }
+@media (max-width: 520px) { .bars .row { grid-template-columns: 1fr max-content; } .bars .vs { grid-column: 1 / -1; } }
 .meta { font: 12.5px var(--mono); color: var(--muted); margin-top: 14px; }
 .meta a { color: var(--fg); }
 .notes { margin-top: 34px; }
@@ -116,15 +117,16 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; f
 <main>
   <p class="eyebrow">Benchmarks</p>
   <h1>The same programs, three languages, one engine.</h1>
-  <p class="lede">Each benchmark is written in Cairn, TypeScript and Rust. Cairn and Rust are compiled to WebAssembly; all three then run in the same engine, and each returns one number that has to match the others before any time counts. These are the numbers from the build of this page: shorter bars are faster.</p>
+  <p class="lede">Each benchmark is the same program in Cairn, TypeScript and Rust (start-up has no TypeScript version). Cairn and Rust are compiled to WebAssembly, and everything runs in one engine. The versions have to give the same answer before any time counts. These are the numbers from the build of this page: shorter bars are faster.</p>
   {{cards}}
   <section class="notes">
     <h2>How to read these</h2>
     <ul>
-      <li><b>Where they were measured.</b> {{where}} A shared machine is noisy, so each time is the best of {{rounds}} runs, with the languages taking turns.</li>
+      <li><b>Where they were measured.</b> {{where}} A shared machine is noisy, so each time is the best of {{rounds}}, with the languages taking turns.</li>
       <li><b>What Cairn is today.</b> Version 0.0: the compiler aims to be correct first. It doesn't yet remove allocations it could, and a string method is a call into the host. The parsing benchmark shows that most.</li>
-      <li><b>Rust is the yardstick, not the rival.</b> It manages memory by hand and compiles to plain WebAssembly; Cairn uses the engine's garbage collector. TypeScript is the closest comparison: the same engine, the same collector.</li>
-      <li><b>Slower is caught.</b> On every change, the benchmarks run with the new compiler and the last release's, side by side. More than 10% slower fails the build unless the change says why.</li>
+      <li><b>Rust is the yardstick, not the rival.</b> It manages memory by hand, compiles to plain WebAssembly, and here uses a fast hasher in place of its safe default. Cairn uses the engine's garbage collector. TypeScript is the closest comparison: the same engine, the same collector.</li>
+      <li><b>What ships.</b> A Cairn module comes with a loader, a JavaScript file of about 16 KB that holds what every Cairn program shares; a Rust module carries its own allocator and formatting code inside it. The sizes above count both.</li>
+      <li><b>Slower is watched for.</b> On every change, a check builds the benchmarks with the new compiler and with the last release's and runs them side by side. More than 10% slower fails that check, and stops the next release, unless the change says why.</li>
       <li><b>Kotlin/Wasm</b> will join the comparison later.</li>
     </ul>
     <p class="meta">The programs: <a href="https://github.com/sanjay-bhat/cairn/tree/main/bench">bench/</a> · the runner: <a href="https://github.com/sanjay-bhat/cairn/blob/main/scripts/bench.mjs">scripts/bench.mjs</a></p>

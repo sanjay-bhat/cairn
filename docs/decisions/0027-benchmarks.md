@@ -21,11 +21,21 @@ Decision 0011 promised a benchmark suite in CI from Phase 3: four benchmarks, ea
 
 **One engine.** Cairn and Rust are compiled to WebAssembly (Rust for `wasm32-unknown-unknown`), TypeScript runs as JavaScript, and all three run in the same Node. So the comparison is between compilers and languages, not between runtimes.
 
-**Answers first.** Every version returns one number for the work it did, and the runner (`scripts/bench.mjs`) refuses to time anything until they agree. Inputs come from the same small generator in each program, so there are no files to read.
+**Rust is written for speed**, since it's the measure of what the engine can do: full optimisation, one code generation unit, link-time optimisation, the simple hasher rustc itself uses in place of the default (which is built to resist chosen keys, and is two times slower here), and `wasm-opt` afterwards when it's installed, as Cairn's release builds get.
 
-**Times** are the best of 15 runs (5 for the website), with the versions taking turns so that whatever else the machine is doing falls on all of them alike. The best is used because noise only ever makes a run slower.
+**Where the versions differ, the page says so**, beside the benchmark: TypeScript's set of visited cells holds numbers, because JavaScript's `Set` compares objects by identity; the JSON parser is hand-written in all three; start-up has no TypeScript version.
 
-**The guard.** CI downloads the newest release's compiler, builds the Cairn benchmarks with it and with the new one, and runs both side by side. If the new compiler's program is more than 10% slower, the benchmark is measured again (twice at most, the best showing counts), and if it still is, CI fails. A commit since the last release with a line `Bench-slower: <why>` turns the failure into a warning: that's the "unless the commit explains why" of decision 0011. Differences under 0.15 ms are ignored, which matters only for start-up.
+**Sizes count what ships**: for Cairn, the module and the loader beside it (about 16 KB of JavaScript that every Cairn program shares); for Rust, the module, which carries its own allocator and formatting.
+
+**Answers first.** Every version returns one number for the work it did (for start-up, the line it prints), and the runner (`scripts/bench.mjs`) refuses to time anything until they agree. Inputs come from the same small generator in each program, so there are no files to read.
+
+**Start-up** is timed from a module's bytes, already in memory, to its line printed. The bytes are made different each time, because the engine keeps the code of a module it has seen.
+
+**Times** are the best of 15 runs (5 for the website; four times as many for start-up), with the versions taking turns, and who goes first moving on each round, so that whatever else the machine is doing falls on all of them alike. The best is used because noise only ever makes a run slower.
+
+**The guard.** CI downloads the newest release's compiler, builds the Cairn benchmarks with it and with the new one, and runs both side by side. If the new compiler's program is more than 10% slower, the benchmark is measured again, twice at most and each time in a fresh process; it fails only if it's slower every time. A commit since that release with a line `Bench-slower(<benchmark>): <why>` turns the failure for that one benchmark into a warning: that's the "unless the commit explains why" of decision 0011. Differences under 0.02 ms are ignored, which matters only for start-up.
+
+The guard fails, not passes, when it has nothing to compare: a release that can't be downloaded, or a baseline compiler that can't build a benchmark. CI also requires all three languages to have run.
 
 **The website** has a page, `/bench/`, with the numbers from the build of the site, the machine they were measured on, and how to read them.
 
@@ -40,8 +50,10 @@ Decision 0011 promised a benchmark suite in CI from Phase 3: four benchmarks, ea
 ## Consequences
 
 - TypeScript is the fair comparison (same engine, same garbage collector); Rust in WebAssembly, which manages memory by hand, is the yardstick for what the engine can do.
-- The first numbers (an Intel laptop, Node 24, no `wasm-opt`): Cairn is about level with TypeScript on the grid search, about 1.2 times slower on prompt handling, and about 2.5 times slower on parsing, where each character is a call into the host for a one-character string. Rust is 1.6 to 2.6 times faster than Cairn. Cairn's modules are a tenth the size of Rust's.
-- A benchmark that the last release's compiler can't build (it uses something newer) is timed without the guard, and the run says so.
+- The first numbers (an Intel laptop, Node 24, no `wasm-opt`): against TypeScript, Cairn takes about 1.1 times as long on the grid search, 1.2 times on prompt handling, and 2.4 times on parsing, where each character is a call into the host for a one-character string. Rust takes about a quarter of Cairn's time on the grid and on parsing, and 60% on prompts. Start-up is about 0.1 ms for Cairn, under Rust's 0.17 ms.
+- What ships is about the same size: 19 KB for Cairn's grid search (a 2.7 KB module and the 16 KB loader), 20 KB for Rust's.
+- A benchmark that the last release's compiler can't build (it uses something newer) fails the guard until a release that can build it exists. Adding or changing a benchmark therefore needs a `Bench-slower` line or a release in between: the price of a guard that can't pass by having nothing to check.
+- A failure of the `bench` job on `main` stops the release, as any failed check does.
 - The guard compares with the newest release, so a slowdown spread over many releases, each under 10%, isn't caught. The page keeps the absolute numbers in view.
 
 ## Open
@@ -49,3 +61,4 @@ Decision 0011 promised a benchmark suite in CI from Phase 3: four benchmarks, ea
 - **Kotlin/Wasm**, with its own CI job.
 - **Reading a string a character at a time** has no direct way in Cairn yet (`s.Slice(i..i + 1)` makes a string per character). The parsing benchmark is the measure for whatever replaces it.
 - **Start-up in a browser** (download and compile of a real page) isn't measured: only compiling and starting the module in Node.
+- **The guard looks at the best time only**, so a change that makes runs more uneven (longer pauses, the same best case) isn't caught.

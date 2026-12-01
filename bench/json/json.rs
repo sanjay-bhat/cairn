@@ -3,6 +3,41 @@
 
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::hash::{BuildHasherDefault, Hasher};
+
+// Rust's own hasher is built to resist attackers who choose the keys, and is slow for it.
+// This is the simple multiply-and-rotate one that rustc itself uses, so the comparison is
+// with Rust written for speed.
+#[derive(Default)]
+struct Fx(u64);
+
+impl Hasher for Fx {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(*b as u64);
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(n as u64);
+    }
+    fn write_i32(&mut self, n: i32) {
+        self.write_u64(n as u64);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+    fn write_u8(&mut self, n: u8) {
+        self.write_u64(n as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type Fields = HashMap<String, Json, BuildHasherDefault<Fx>>;
 
 enum Json {
     Null,
@@ -10,7 +45,7 @@ enum Json {
     Num(i32),
     Str(String),
     Arr(Vec<Json>),
-    Obj(HashMap<String, Json>),
+    Obj(Fields),
 }
 
 fn parse_string(s: &[u8], at: usize) -> (String, usize) {
@@ -38,7 +73,7 @@ fn parse_array(s: &[u8], at: usize) -> (Json, usize) {
 }
 
 fn parse_object(s: &[u8], at: usize) -> (Json, usize) {
-    let mut fields = HashMap::new();
+    let mut fields = Fields::default();
     if s[at] == b'}' {
         return (Json::Obj(fields), at + 1);
     }

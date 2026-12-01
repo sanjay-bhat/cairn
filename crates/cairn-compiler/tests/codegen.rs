@@ -616,10 +616,7 @@ fn later_phases_are_reported_not_crashed() {
             "record Tags(Bytes Data);\nvoid Show(Tags t) { Console.Print(t); }",
             "type (here `Bytes`)",
         ),
-        (
-            "let xs = Bytes(4);\nConsole.Print(1);",
-            "`Bytes`",
-        ),
+        ("let xs = Bytes(4);\nConsole.Print(1);", "`Bytes`"),
         ("let f = (int x) => x + 1;\nConsole.Print(f);", "converting"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",

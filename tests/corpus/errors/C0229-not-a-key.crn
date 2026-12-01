@@ -1,0 +1,11 @@
+// A map's keys and a set's elements are compared by value, so a class, a list or a
+// function can't be one. And `Sort` needs elements that have an order.
+class Account { int Balance = 0; }
+record Point(int X, int Y);
+
+let byAccount: Map<Account, int> = [:];
+let seen = Set<List<int>>();
+let fine: Map<Point, string> = [Point(0, 0): "origin"];
+let points = [Point(2, 1), Point(0, 0)];
+points.Sort();
+points.SortBy(p => p.X);

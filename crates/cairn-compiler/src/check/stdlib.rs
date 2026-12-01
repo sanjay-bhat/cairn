@@ -10,19 +10,20 @@ fn func(params: Vec<Ty>, ret: Ty) -> Ty {
     Ty::Func(params, Box::new(ret))
 }
 
+// The `$` keeps these apart from a `U` or `K` of the program's own.
 fn u() -> Ty {
-    Ty::Param("U".into())
+    Ty::Param("$U".into())
 }
 
 fn k() -> Ty {
-    Ty::Param("K".into())
+    Ty::Param("$K".into())
 }
 
 /// The generic parameters of a list method: `Select<U>`, `SortBy<K>`.
 pub fn generics(name: &str) -> &'static [&'static str] {
     match name {
-        "Select" | "Fold" => &["U"],
-        "MinBy" | "MaxBy" | "SortBy" => &["K"],
+        "Select" | "Fold" => &["$U"],
+        "MinBy" | "MaxBy" | "SortBy" => &["$K"],
         _ => &[],
     }
 }

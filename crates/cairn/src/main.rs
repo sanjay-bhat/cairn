@@ -712,10 +712,7 @@ mod tests {
 
     #[test]
     fn build_reports_type_errors_and_later_phases() {
-        let path = temp_program(
-            "bad.crn",
-            "let x: int = \"no\";\nlet xs = Bytes(4);\n",
-        );
+        let path = temp_program("bad.crn", "let x: int = \"no\";\nlet xs = Bytes(4);\n");
         let out = run(&args(&["build", &path.to_string_lossy()]));
         assert!(!out.success);
         assert!(out.stderr.contains("error[C0204]"), "{}", out.stderr);

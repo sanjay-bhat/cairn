@@ -2347,6 +2347,13 @@ impl Checker<'_> {
     fn can_order(&self, t: &Ty) -> bool {
         match t {
             Ty::Named(n, _) => self.method_of(n, "CompareTo").is_some(),
+            // A generic parameter can, if its bound says so.
+            Ty::Param(p) => self.ctx.bounds.iter().any(|(n, bs)| {
+                n == p
+                    && bs.iter().any(
+                        |b| matches!(b, Ty::Opaque(i, _) | Ty::Named(i, _) if i == "Comparable"),
+                    )
+            }),
             t => t.is_numeric() || *t == Ty::Str || t.has_unknown(),
         }
     }
@@ -2671,6 +2678,7 @@ impl Checker<'_> {
                         };
                         if let Some(t) = made {
                             self.args_unknown(args);
+                            self.check_keys(&t, callee.span);
                             return t;
                         }
                     }
@@ -3027,7 +3035,11 @@ impl Checker<'_> {
                             );
                         }
                     }
-                    return ret.subst(&inferred).erase_params();
+                    // Only the method's own `U` or `K` can be left over: a `T` here belongs to
+                    // the function this code is in.
+                    let unknown: Vec<(String, Ty)> =
+                        generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
+                    return ret.subst(&inferred).subst(&unknown);
                 }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)

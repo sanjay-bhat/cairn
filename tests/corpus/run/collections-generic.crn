@@ -1,0 +1,11 @@
+// Lists and maps in generic code: the library's own type parameters stay apart from the program's.
+List<U> Twice<T, U>(List<T> xs, Func<T, U> f) => xs.Select(f).Select(x => x);
+T? Best<T>(List<T> xs) where T : Comparable<T> => xs.Max();
+Map<K, int> Tally<K>(List<K> xs) {
+    let out: Map<K, int> = [:];
+    foreach (x in xs) { out[x] = (out.Get(x) ?? 0) + 1; }
+    return out;
+}
+void Main() uses Console {
+    Console.Print($"{Twice([1, 2], x => $"n{x}")} {Best(["b", "c", "a"])} {Tally(["a", "b", "a"])} {Tally([1, 1, 2])}");
+}

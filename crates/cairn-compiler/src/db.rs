@@ -326,10 +326,7 @@ mod tests {
     fn code_generation_errors_come_back_from_build() {
         let mut db = Database::new();
         // Bytes are checked now but compiled later in Phase 2.
-        db.set_file(
-            "a.crn",
-            "let xs = Bytes(4);\nConsole.Print(xs);\n",
-        );
+        db.set_file("a.crn", "let xs = Bytes(4);\nConsole.Print(xs);\n");
         assert!(db.diagnostics("a.crn").iter().all(|d| !d.is_error()));
         let errs = db.build("a.crn").unwrap_err();
         assert_eq!(errs[0].code, "C0301");

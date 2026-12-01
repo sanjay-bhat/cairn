@@ -1,0 +1,20 @@
+error[C0229]: `Account` can't be a key of a `Map`
+  --> errors/C0229-not-a-key.crn:6:16
+   |
+ 6 | let byAccount: Map<Account, int> = [:];
+   |                ^^^^^^^^^^^^^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: `List<int>` can't be in a `Set`
+  --> errors/C0229-not-a-key.crn:7:12
+   |
+ 7 | let seen = Set<List<int>>();
+   |            ^^^^^^^^^^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+
+error[C0229]: `Sort` needs values that can be put in order, and `Point` can't
+  --> errors/C0229-not-a-key.crn:10:8
+   |
+10 | points.Sort();
+   |        ^^^^ needs numbers, strings or a type with `CompareTo`
+

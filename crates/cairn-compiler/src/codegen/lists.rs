@@ -784,23 +784,58 @@ impl FnGen<'_, '_> {
         Ok(e)
     }
 
-    /// `list[i]` as the target of an assignment.
+    /// `list[i]` as the target of an assignment. The index is checked when the element is
+    /// read and again when it's written, since the value assigned may have changed the list
+    /// (`xs[0] = Grow(xs)`).
     pub(super) fn index_target(&mut self, base: &Expr, index: &Expr, span: Span) -> R<(Var, Ty)> {
-        if !matches!(self.ty(base), Ty::List(_)) {
+        let bt = self.ty(base);
+        if !matches!(bt, Ty::List(_)) {
             return self.unsupported("assigning to an element of this", 2, span);
         }
-        let Some((lt, e, a, i)) = self.element(base, index)? else {
-            return Err(());
-        };
+        let (lt, e) = self.list_parts(&bt, base.span)?;
+        // If either part never finishes (`xs[return 1] = 2`), what follows is dead code.
+        self.expr_as(base, &bt)?;
+        let list = self.new_local(ref_to(lt.list));
+        self.emit(I::LocalSet(list));
+        self.expr_as(index, &Ty::Int)?;
+        let i = self.new_local(ValType::I32);
+        self.emit(I::LocalSet(i));
         Ok((
             Var::Elem {
-                arr: a,
+                list,
                 index: i,
-                array: lt.array,
+                lt,
                 ty: e.clone(),
             },
             e,
         ))
+    }
+
+    /// Panics unless the index in local `i` is inside the list in local `l`.
+    fn check_index(&mut self, lt: ListTy, l: u32, i: u32) {
+        self.emit(I::LocalGet(i));
+        self.count(lt, l);
+        // Unsigned, so a negative index is out of range too.
+        self.emit(I::I32GeU);
+        self.index_panic_if(lt, l, i);
+    }
+
+    pub(super) fn elem_get(&mut self, lt: ListTy, l: u32, i: u32) {
+        self.check_index(lt, l, i);
+        self.arr(lt, l);
+        self.emit(I::LocalGet(i));
+        self.emit(I::ArrayGet(lt.array));
+    }
+
+    /// Stores the value on the stack.
+    pub(super) fn elem_set(&mut self, lt: ListTy, l: u32, i: u32) {
+        let tmp = self.new_local(lt.elem);
+        self.emit(I::LocalSet(tmp));
+        self.check_index(lt, l, i);
+        self.arr(lt, l);
+        self.emit(I::LocalGet(i));
+        self.emit(I::LocalGet(tmp));
+        self.emit(I::ArraySet(lt.array));
     }
 
     fn list_slice(&mut self, base: &Expr, bt: &Ty, range: &Expr) -> R<Ty> {

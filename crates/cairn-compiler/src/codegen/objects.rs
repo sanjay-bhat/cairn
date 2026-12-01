@@ -1658,9 +1658,8 @@ impl FnGen<'_, '_> {
         ) else {
             return self.unsupported("`?.` on a value that holds nothing", 2, span);
         };
-        let Some(rvt) = self.valtype(&result, span)? else {
-            return self.unsupported("`?.` to a member that gives nothing back", 2, span);
-        };
+        // A method that gives nothing back (`log?.Add(x)`) is just run when there's a value.
+        let rvt = self.valtype(&result, span)?;
         if self.expr_as(base, &t)? == Ty::Never {
             return Ok(Ty::Never);
         }
@@ -1669,7 +1668,10 @@ impl FnGen<'_, '_> {
         // The value inside goes in a local the member code can name.
         let x = self.new_local(ivt);
         self.has_value(&t, v);
-        self.emit(I::If(BlockType::Result(rvt)));
+        self.emit(I::If(match rvt {
+            Some(rvt) => BlockType::Result(rvt),
+            None => BlockType::Empty,
+        }));
         self.labels.push(Label::Plain);
         self.held(&t, v, 0, span)?;
         self.emit(I::LocalSet(x));
@@ -1703,6 +1705,11 @@ impl FnGen<'_, '_> {
         };
         self.scopes.pop();
         let got = got?;
+        if rvt.is_none() {
+            self.labels.pop();
+            self.emit(I::End);
+            return Ok(result);
+        }
         // Wrap it in `Some`, unless the member is an `Option` already.
         if got != result {
             let Ty::Option(_) = &result else {

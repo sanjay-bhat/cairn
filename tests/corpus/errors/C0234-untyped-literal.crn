@@ -1,0 +1,6 @@
+// Nothing says what the list holds, what the Option would hold, or the Result's other half.
+let xs = [];
+let o = None;
+let r = Ok(1);
+let fine: List<int> = [];
+let alsoFine = [1, 2];

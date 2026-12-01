@@ -82,7 +82,7 @@ let n = primes.Count;                       // also IsEmpty
 let third = primes[2];                      // panics when out of range; primes[2] = 6 assigns
 let firstTwo = primes[..2];                 // a new list; the same as primes.Slice(0..2)
 let last = primes.Last() ?? 0;              // First(), Last(), RemoveLast() give an Option
-let where = primes.IndexOf(5);              // int?; Contains(5) gives a bool
+let at = primes.IndexOf(5);                 // int?; Contains(5) gives a bool
 foreach ((i, p) in primes.Indexed()) { }    // the position with each element
 
 let s = "  Ada Lovelace ".Trim();           // also TrimStart(), TrimEnd(), ToUpper(), ToLower()

@@ -27,7 +27,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 |---|---|---|
 | C0201 | Unknown type | The closest type name |
 | C0202 | Unknown name | The closest name in scope |
-| C0203 | No such member, case or static method | The closest member |
+| C0203 | No such member, case or static method. That includes members of `List` and `string` (decision 0018), and any member but `Unwrap()` on an Option or a Result | The closest member; `?.` on an Option |
 | C0204 | Type mismatch | Wrap in `Some(...)` when an optional is expected |
 | C0205 | Wrong number of arguments, fields or pattern parts, including `int(...)` with other than one number | Add `(_)` to a case that carries data |
 | C0206 | Unknown or repeated named argument | The closest parameter name |
@@ -37,7 +37,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0211 | Declared twice, including a second constructor | |
 | C0212 | Assignment or `++`/`--` used as a value | |
 | C0213 | `return` with a missing or unwanted value (top-level code returns nothing), or a function or block lambda that can reach its end without returning | |
-| C0214 | `?` on something that isn't an Option or Result, or in a function that can't return it | |
+| C0214 | `?` on something that isn't an Option or Result, in a function that can't return it, or in top-level code | |
 | C0216 | `await` on something that isn't async | |
 | C0217 | Async call used without `await` | Add `await` |
 | C0219 | Assigning to a record field or read-only field | |
@@ -54,6 +54,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0230 | `break` or `continue` outside a loop, or in a loop's condition, step or range (even inside another loop), or in a lambda | |
 | C0232 | A field that may be read before it's set: a class field with no initialiser and no direct assignment in the constructor's body; `this` used (a method, a property, a field not yet set, or `this` itself) or a `return` before every field is set; an initialiser that reads a later field, a method or `this`; a `static` field; or a field without an initialiser in a record or enum (decision 0017) | |
 | C0233 | A format in a string that Cairn doesn't have (`{x:Q2}`), or that doesn't fit the value: only `F`, `N`, `D` and `X`, and `D` and `X` only on whole numbers (decision 0018) | |
+| C0234 | A `let` with no written type whose value doesn't say its full type: `let xs = [];`, `let o = None;`, `let r = Ok(1);` | |
 
 ## Code generation (C03xx)
 

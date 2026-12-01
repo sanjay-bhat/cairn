@@ -174,7 +174,12 @@ impl FnGen<'_, '_> {
             (Ty::Int | Ty::Byte, true) => self.emit(I::I64ExtendI32S),
             (Ty::Long, true) => {}
             (Ty::Int | Ty::Byte, false) => self.emit(I::F64ConvertI32S),
-            (Ty::Long, false) => self.emit(I::F64ConvertI64S),
+            // A `long` keeps every digit: a `double` holds only about 16 of them.
+            (Ty::Long, false) => {
+                self.string_const(spec);
+                self.import(Import::FormatLong);
+                return Ok(());
+            }
             (Ty::Float, false) => self.emit(I::F64PromoteF32),
             (Ty::Double, false) => {}
             _ => return self.unsupported(&format!("the format `{spec}` on `{t}`"), 2, span),

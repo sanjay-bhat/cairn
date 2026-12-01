@@ -699,6 +699,13 @@ fn scalar_valtype(t: &Ty) -> Result<Option<ValType>, ()> {
 
 /// Which feature a type belongs to, and the phase that compiles it.
 fn type_feature(t: &Ty) -> (String, u8) {
+    // `if (c) None else Some(1)`: the checker reads left to right and never learnt the type.
+    if matches!(t, Ty::List(_) | Ty::Option(_) | Ty::Result(..)) && t.has_unknown() {
+        let what = format!(
+            "a value whose full type isn't known (`{t}`; say the type where it's declared, as in `let xs: List<int> = ...`)"
+        );
+        return (what, 2);
+    }
     let (what, phase) = match t {
         Ty::Option(_) => ("optional values", 2),
         Ty::Result(..) => ("`Result` values", 2),
@@ -748,11 +755,11 @@ enum Var {
         field: u32,
         ty: Ty,
     },
-    /// An element of the list array in local `arr`, at the index in local `index`.
+    /// An element of the list in local `list`, at the index in local `index`.
     Elem {
-        arr: u32,
+        list: u32,
         index: u32,
-        array: u32,
+        lt: lists::ListTy,
         ty: Ty,
     },
 }
@@ -1518,12 +1525,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.field_get(owner, *field);
             }
             Var::Elem {
-                arr, index, array, ..
-            } => {
-                self.emit(Instruction::LocalGet(*arr));
-                self.emit(Instruction::LocalGet(*index));
-                self.emit(Instruction::ArrayGet(*array));
-            }
+                list, index, lt, ..
+            } => self.elem_get(*lt, *list, *index),
             Var::Failed | Var::Void => {}
         }
     }
@@ -1554,19 +1557,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 });
             }
             Var::Elem {
-                arr,
-                index,
-                array,
-                ty,
-            } => {
-                let Some(vt) = self.vt(ty) else { return };
-                let tmp = self.new_local(vt);
-                self.emit(Instruction::LocalSet(tmp));
-                self.emit(Instruction::LocalGet(*arr));
-                self.emit(Instruction::LocalGet(*index));
-                self.emit(Instruction::LocalGet(tmp));
-                self.emit(Instruction::ArraySet(*array));
-            }
+                list, index, lt, ..
+            } => self.elem_set(*lt, *list, *index),
             Var::Failed | Var::Void => {}
         }
     }

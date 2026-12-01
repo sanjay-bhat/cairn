@@ -89,7 +89,10 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             diags,
             scopes: Vec::new(),
             globals: HashMap::new(),
-            ctx: FnCtx::default(),
+            ctx: FnCtx {
+                top_level: true,
+                ..FnCtx::default()
+            },
             is_bindings: Vec::new(),
             local_fns: Vec::new(),
             value_ctx: false,
@@ -162,6 +165,8 @@ struct FnCtx {
     /// Checking a loop's condition, step, initialiser or range, where `break` and
     /// `continue` aren't allowed.
     in_header: bool,
+    /// The file's top-level statements (not a function, a test or an eval).
+    top_level: bool,
 }
 
 struct Checker<'a> {
@@ -858,6 +863,9 @@ impl Checker<'_> {
                     }
                     None => Ty::Unknown,
                 };
+                if let (None, Some(e)) = (&declared, init) {
+                    self.untyped_literal(e, &found);
+                }
                 let ty = declared.unwrap_or(found);
                 match &pat.kind {
                     PatternKind::Name(id) if !self.is_case_name(&id.name, &ty) => {
@@ -1045,11 +1053,13 @@ impl Checker<'_> {
                 let is_range = matches!(index.kind, ExprKind::Range { .. });
                 match bt {
                     Ty::List(t) => {
-                        let it = self.value(index, Some(&Ty::Int));
                         if !is_range {
+                            let it = self.value(index, Some(&Ty::Int));
                             self.expect_ty(index.span, &it, &Ty::Int);
                             *t
                         } else {
+                            let it = self.value(index, Some(&stdlib::range()));
+                            self.expect_int_range(index.span, &it);
                             Ty::List(t)
                         }
                     }
@@ -1852,6 +1862,50 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             Ty::Param(p) => self.param_member(p, name),
+            // An Option or a Result has `Unwrap()` and nothing else: what's inside is reached
+            // with `?.`, `??`, `?` or `match`.
+            Ty::Option(inner) | Ty::Result(inner, _) => {
+                if name.name == "Unwrap" {
+                    return Ty::Func(Vec::new(), inner.clone());
+                }
+                if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str())
+                    || self.syms.std_extended
+                    || base.has_unknown()
+                {
+                    return Ty::Unknown;
+                }
+                let is_option = matches!(base, Ty::Option(_));
+                let (why, how) = if is_option {
+                    (
+                        "it may be `None`",
+                        "use `?.`, or get the value with `??`, `match` or `Unwrap()`",
+                    )
+                } else {
+                    (
+                        "it may be an `Err`",
+                        "get the value with `?`, `match` or `Unwrap()`",
+                    )
+                };
+                let mut d = Diagnostic::error(
+                    "C0203",
+                    format!("`{base}` has no member `{}`: {why}", name.name),
+                    name.span,
+                )
+                .with_label(how);
+                // `x.Name` → `x?.Name`, when the dot is right before the name.
+                let dot = name.span.start as usize;
+                if is_option && dot > 0 && self.src.as_bytes().get(dot - 1) == Some(&b'.') {
+                    d = d.with_fix(
+                        "use `?.`",
+                        vec![Edit {
+                            span: Span::new(dot - 1, dot),
+                            replacement: "?.".into(),
+                        }],
+                    );
+                }
+                self.err(d);
+                Ty::Unknown
+            }
             Ty::List(_) | Ty::Str => {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
@@ -1882,10 +1936,17 @@ impl Checker<'_> {
                     (Ty::Str, "Count" | "Size") => Some("Length".to_string()),
                     (Ty::List(_), "Push" | "Append") => Some("Add".to_string()),
                     (Ty::List(_), "Pop") => Some("RemoveLast".to_string()),
+                    (Ty::List(_), "Len" | "Lenght") => Some("Count".to_string()),
+                    (Ty::Str, "ToUpperCase") => Some("ToUpper".to_string()),
+                    (Ty::Str, "ToLowerCase") => Some("ToLower".to_string()),
+                    (Ty::Str, "Substring") => Some("Slice".to_string()),
                     _ => None,
                 };
-                let suggestion =
-                    alias.or_else(|| suggest(&name.name, members.iter().map(|(n, _)| *n)));
+                // `Remove(x)` takes a value in C#; `RemoveAt` takes an index, so it's no fix.
+                let near = (name.name != "Remove")
+                    .then(|| suggest(&name.name, members.iter().map(|(n, _)| *n)))
+                    .flatten();
+                let suggestion = alias.or(near);
                 if let Some(s) = suggestion {
                     d = d.with_fix(
                         format!("change it to `{s}`"),
@@ -2100,7 +2161,7 @@ impl Checker<'_> {
     fn operands(&mut self, lhs: &Expr, rhs: &Expr, hint: Option<&Ty>) -> (Ty, Ty) {
         if literal_rank(lhs) > literal_rank(rhs) {
             let r = self.value(rhs, hint);
-            let want = if r.is_numeric() {
+            let want = if r.is_numeric() || decides(&r) {
                 Some(r.clone())
             } else {
                 hint.cloned()
@@ -2109,7 +2170,7 @@ impl Checker<'_> {
             (l, r)
         } else {
             let l = self.value(lhs, hint);
-            let want = if l.is_numeric() {
+            let want = if l.is_numeric() || decides(&l) {
                 Some(l.clone())
             } else {
                 hint.cloned()
@@ -2175,10 +2236,58 @@ impl Checker<'_> {
                         }
                     }
                 }
+                if stdlib::member(&bt, &name.name).is_some() {
+                    self.computed_assign(&name.name, name.span);
+                }
                 self.member(&bt, name)
             }
             _ => self.value(target, None),
         }
+    }
+
+    /// `let xs = [];`, `let o = None;`, `let r = Ok(1);`: nothing says what the list holds,
+    /// what the Option would hold, or what the other half of the Result is.
+    fn untyped_literal(&mut self, init: &Expr, found: &Ty) {
+        let literal = match &init.kind {
+            ExprKind::List(_) => true,
+            ExprKind::Name(id) => id.name == "None",
+            ExprKind::Call { callee, .. } => {
+                matches!(&callee.kind, ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()))
+            }
+            _ => false,
+        };
+        let shape = matches!(found, Ty::List(_) | Ty::Option(_) | Ty::Result(..));
+        if !literal || !shape || !found.has_unknown() || self.syms.std_extended {
+            return;
+        }
+        let example = match found {
+            Ty::List(_) => "let xs: List<int> = [];",
+            Ty::Option(_) => "let x: int? = None;",
+            _ => "let r: Result<int, string> = Ok(1);",
+        };
+        self.err(
+            Diagnostic::error(
+                "C0234",
+                format!("can't tell the full type of this value: it's `{found}`"),
+                init.span,
+            )
+            .with_label("write the type on the `let`")
+            .with_note(format!("as in `{example}`")),
+        );
+    }
+
+    /// A slice takes a range over `int`: `xs[1..3]`, `s.Slice(..2)`.
+    fn expect_int_range(&mut self, span: Span, found: &Ty) {
+        let message = match found {
+            Ty::Unknown => return,
+            t if *t == stdlib::range() => return,
+            Ty::Opaque(n, args) if n == "Range" => match args.first() {
+                Some(t) if !t.is_vague() => format!("a slice's range counts in `int`, not `{t}`"),
+                _ => return,
+            },
+            t => format!("a slice takes a range such as `1..3`, found `{t}`"),
+        };
+        self.err(Diagnostic::error("C0204", message, span).with_label("not a range of `int`"));
     }
 
     fn computed_assign(&mut self, name: &str, span: Span) {
@@ -2214,7 +2323,23 @@ impl Checker<'_> {
     }
 
     fn check_try_context(&mut self, span: Span, is_option: bool) {
-        let Some(ret) = &self.ctx.ret else { return };
+        let Some(ret) = &self.ctx.ret else {
+            // Top-level code has nothing to return to.
+            if self.ctx.top_level && !self.ctx.infer_returns {
+                self.err(
+                    Diagnostic::error(
+                        "C0214",
+                        "`?` can't be used in top-level code: there's no function to return from",
+                        span,
+                    )
+                    .with_label("needs a function that returns an Option or a Result")
+                    .with_note(
+                        "use `match`, `??` or `Unwrap()` here, or move the code into a function",
+                    ),
+                );
+            }
+            return;
+        };
         let ok = match ret {
             Ty::Option(_) => is_option,
             Ty::Result(..) => !is_option,
@@ -2769,18 +2894,22 @@ impl Checker<'_> {
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
             }
-            Ty::Option(inner) if name.name == "Unwrap" => {
-                self.args_unknown(args);
-                (**inner).clone()
-            }
-            Ty::Result(inner, _) if name.name == "Unwrap" => {
-                self.args_unknown(args);
-                (**inner).clone()
+            Ty::Option(_) | Ty::Result(..) => {
+                if name.name == "ToString" && args.is_empty() {
+                    return Ty::Str;
+                }
+                let mt = self.member(&bt, name);
+                self.call_value(mt, args, &name.name, span)
             }
             // The standard library's own types (`check/stdlib.rs`).
             Ty::List(_) | Ty::Str => {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
+                }
+                if name.name == "Slice" && args.len() == 1 {
+                    let at = self.value(&args[0].value, Some(&stdlib::range()));
+                    self.expect_int_range(args[0].value.span, &at);
+                    return bt;
                 }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
@@ -3880,6 +4009,15 @@ fn lit_key(lit: &Lit) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Whether one side of `==` says what the other is: `bs == [6]` makes the `6` a `byte`
+/// when `bs` is a `List<byte>`.
+fn decides(t: &Ty) -> bool {
+    matches!(
+        t,
+        Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Tuple(_)
+    ) && !t.has_unknown()
 }
 
 /// Codes that mean a pattern itself was wrong, after which exhaustiveness would mislead.

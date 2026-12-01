@@ -1,0 +1,4 @@
+// A format has to be one Cairn knows, and has to fit the value's type.
+let pi = 3.14159;
+let name = "ada";
+Console.Print($"{pi:Q2} {name:F2} {pi:D3} {pi:F2}");

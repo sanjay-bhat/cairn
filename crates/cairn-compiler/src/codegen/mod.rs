@@ -14,6 +14,7 @@
 mod lists;
 mod objects;
 mod runtime;
+mod strings;
 
 use crate::check::symbols::{DefKind, Symbols};
 use crate::check::ty::{Ty, PRIMITIVE_NAMES};
@@ -1389,10 +1390,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     let bt = self.ty(base);
                     return self.list_property(base, &bt, name);
                 }
-                if name.name == "Length" && self.ty(base) == Ty::Str {
-                    self.expr_as(base, &Ty::Str)?;
-                    self.import(Import::Length);
-                    return Ok(Ty::Int);
+                if self.ty(base) == Ty::Str {
+                    return self.string_property(base, name);
                 }
                 if matches!(base.kind, ExprKind::Generic { .. }) {
                     return self.unsupported("members of a generic type used this way", 2, e.span);
@@ -1748,14 +1747,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             match seg {
                 StrSegment::Text(s) => self.string_const(s),
                 StrSegment::Expr { expr, format } => {
-                    if format.is_some() {
-                        return self.unsupported("format specifiers such as `:F2`", 2, expr.span);
-                    }
                     let t = self.expr(expr)?;
                     if t == Ty::Never {
                         return Ok(());
                     }
-                    self.stringify(&t, expr.span)?;
+                    match format {
+                        Some(spec) => self.format(&t, spec, expr.span)?,
+                        None => self.stringify(&t, expr.span)?,
+                    }
                 }
             }
             if !first {
@@ -2306,6 +2305,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 if matches!(bt, Ty::List(_)) && name.name != "ToString" {
                     return self.list_call(base, &bt, name, args, span);
+                }
+                if bt == Ty::Str && !["ToString", "CompareTo"].contains(&name.name.as_str()) {
+                    return self.string_call(base, name, args, span);
                 }
                 if name.name == "Unwrap"
                     && args.is_empty()

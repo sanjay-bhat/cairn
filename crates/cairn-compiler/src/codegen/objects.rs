@@ -102,6 +102,8 @@ pub(super) enum Member {
     Str(Ty),
     /// A function of a list type (`codegen/lists.rs`).
     List(Ty, super::lists::ListFn),
+    /// `string.Split`.
+    Split,
 }
 
 /// The syntax of a record, class or enum, with the members of its `extend` blocks.
@@ -737,6 +739,7 @@ impl<'a> Gen<'a> {
             Member::Eq(t) => self.eq_body(&t),
             Member::Str(t) => self.str_body(&t),
             Member::List(t, f) => self.list_fn_body(&t, f),
+            Member::Split => self.split_body(),
         };
         if let Some(b) = body {
             self.bodies.insert(FuncKey::Member(id), b);

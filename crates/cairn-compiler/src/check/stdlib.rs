@@ -73,8 +73,26 @@ fn string_members() -> Vec<(&'static str, Ty)> {
 /// List methods that take a function. They get signatures with closures (Phase 2, M4);
 /// until then the checker accepts them without checking their arguments.
 pub const LIST_LATER: &[&str] = &[
-    "Any", "All", "Where", "Map", "FlatMap", "Fold", "Sum", "Min", "Max", "MinBy", "MaxBy",
-    "Sort", "SortBy", "Find", "FindIndex", "CountWhere", "ForEach", "Zip", "ToSet", "ToMap",
+    "Any",
+    "All",
+    "Where",
+    "Map",
+    "FlatMap",
+    "Fold",
+    "Sum",
+    "Min",
+    "Max",
+    "MinBy",
+    "MaxBy",
+    "Sort",
+    "SortBy",
+    "Find",
+    "FindIndex",
+    "CountWhere",
+    "ForEach",
+    "Zip",
+    "ToSet",
+    "ToMap",
 ];
 
 /// The built-in members of `t`, or `None` if `t` isn't a type with signatures yet.

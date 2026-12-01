@@ -1876,7 +1876,17 @@ impl Checker<'_> {
                     name.span,
                 )
                 .with_label("not in the standard library");
-                if let Some(s) = suggest(&name.name, members.iter().map(|(n, _)| *n)) {
+                // The other collection's word for the same thing is the likeliest slip.
+                let alias = match (base, name.name.as_str()) {
+                    (Ty::List(_), "Length" | "Size") => Some("Count".to_string()),
+                    (Ty::Str, "Count" | "Size") => Some("Length".to_string()),
+                    (Ty::List(_), "Push" | "Append") => Some("Add".to_string()),
+                    (Ty::List(_), "Pop") => Some("RemoveLast".to_string()),
+                    _ => None,
+                };
+                let suggestion =
+                    alias.or_else(|| suggest(&name.name, members.iter().map(|(n, _)| *n)));
+                if let Some(s) = suggestion {
                     d = d.with_fix(
                         format!("change it to `{s}`"),
                         vec![Edit {

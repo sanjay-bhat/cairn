@@ -1,13 +1,23 @@
-// Strings: interpolation, `+`, comparison, `Length` and `ToString()`.
-let name = "Cairn";
-let greeting = "Hello, " + name + "!";
-Console.Print(greeting);
-Console.Print($"{name.Length} {greeting.Length}");
-Console.Print($"{name == "Cairn"} {name != "cairn"} {"apple" < "banana"}");
-Console.Print(42.ToString() + " " + (2.5).ToString() + " " + true.ToString());
-var s = "";
-foreach (i in 0..5) {
-    s += $"{i}";
+// `string` methods and number formats such as `{x:F2}`.
+string Initials(string name) {
+    var out = "";
+    foreach (part in name.Split(" ")) {
+        if (!part.IsEmpty) { out += part.Slice(0..1).ToUpper(); }
+    }
+    return out;
 }
-Console.Print(s);
-Console.Print($"braces: {{ and }}");
+
+void Main() uses Console {
+    let s = "  Hello, Cairn  ";
+    let t = s.Trim();
+    Console.Print($"[{t}] [{s.TrimStart()}] [{s.TrimEnd()}] {t.Length} {"".IsEmpty}");
+    Console.Print($"{t.ToUpper()} {t.ToLower()} {t.Contains("Cairn")} {t.StartsWith("Hello")} {t.EndsWith("x")}");
+    Console.Print($"{t.IndexOf("Cairn")} {t.IndexOf("zzz")} {t.Replace("l", "L")} {"ab".Repeat(3)}|{"7".PadLeft(3)}|{"7".PadRight(3)}|");
+    Console.Print($"{t.Slice(7..)} {t.Slice(..5)} {t.Slice(0..=0)}");
+    Console.Print($"{"a,b,,c".Split(",")} {"abc".Split("")} {"".Split(",")} {"one".Split("--")}");
+    Console.Print($"{Initials("ada  lovelace king")} {["x", "y"].Join("-")} {"a-b".Split("-").Count}");
+    let pi = 3.14159;
+    let n = 42;
+    let big = 1234567.891;
+    Console.Print($"{pi:F2} {pi:F0} {n:D5} {-n:D4} {n:F1} {big:N2} {1234567:N0} {255:X} {255:x4} {-1:X} {10000000000L:D} {2.5f:F3}");
+}

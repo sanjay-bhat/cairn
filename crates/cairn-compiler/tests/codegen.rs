@@ -616,14 +616,20 @@ fn later_phases_are_reported_not_crashed() {
             "record Tags(Set<string> Names);\nvoid Show(Tags t) { Console.Print(t); }",
             "sets (here `Set<string>`)",
         ),
-        ("let xs: Map<int, int> = [:];\nConsole.Print(xs.Count);", "maps"),
+        (
+            "let xs: Map<int, int> = [:];\nConsole.Print(xs.Count);",
+            "maps",
+        ),
         ("let f = (int x) => x + 1;\nConsole.Print(f(1));", "lambdas"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
             "generic type",
         ),
         ("Console.Print(Math.Sqrt(2.0));", "`Math.Sqrt`"),
-        ("Console.Print($\"{1.5:F2}\");", "format specifiers"),
+        (
+            "let s = \"abc\";\nConsole.Print(s[0]);",
+            "indexing a string",
+        ),
         ("async int F() => 1;\nlet x = await F();", "`await`"),
         (
             "void F() { int G() => 1; Console.Print(G()); }\nF();",

@@ -599,7 +599,7 @@ impl FnGen<'_, '_> {
         Ok(())
     }
 
-    fn list_fn(&mut self, t: &Ty, f: ListFn) {
+    pub(super) fn list_fn(&mut self, t: &Ty, f: ListFn) {
         // The panics don't depend on the element type: one copy serves every list.
         let t = match f {
             ListFn::IndexPanic | ListFn::SlicePanic => Ty::Void,

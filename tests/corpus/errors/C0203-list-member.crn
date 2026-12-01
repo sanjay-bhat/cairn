@@ -1,0 +1,5 @@
+// Lists and strings have real members now, so a misspelt one is an error with a fix.
+let xs = [1, 2, 3];
+let s = "hello";
+Console.Print($"{xs.Length} {xs.Cont(2)} {s.ToUper()} {xs.Count}");
+xs.Add("four");

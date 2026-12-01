@@ -24,6 +24,27 @@ pub(super) enum Import {
     Length,
     /// A string as a Cairn literal: quoted, with `"`, `\\` and control characters escaped.
     Quote,
+    // String methods (`codegen/strings.rs`), done by the host's own string functions.
+    StrContains,
+    StrStartsWith,
+    StrEndsWith,
+    StrIndexOf,
+    StrUpper,
+    StrLower,
+    StrTrim,
+    StrTrimStart,
+    StrTrimEnd,
+    StrReplace,
+    StrRepeat,
+    StrPadLeft,
+    StrPadRight,
+    /// `(s, start, end)`: panics if the range is outside the string.
+    StrSlice,
+    /// `(s, separator, from) -> int`: where the next separator starts, or -1.
+    StrSplitNext,
+    /// `(number, format)`: `{x:F2}`.
+    FormatDouble,
+    FormatLong,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -53,6 +74,23 @@ impl Import {
             Import::DoubleToString => ("cairn", "double_to_string"),
             Import::Fmod => ("cairn", "fmod"),
             Import::Quote => ("cairn", "quote"),
+            Import::StrContains => ("cairn", "str_contains"),
+            Import::StrStartsWith => ("cairn", "str_starts_with"),
+            Import::StrEndsWith => ("cairn", "str_ends_with"),
+            Import::StrIndexOf => ("cairn", "str_index_of"),
+            Import::StrUpper => ("cairn", "str_upper"),
+            Import::StrLower => ("cairn", "str_lower"),
+            Import::StrTrim => ("cairn", "str_trim"),
+            Import::StrTrimStart => ("cairn", "str_trim_start"),
+            Import::StrTrimEnd => ("cairn", "str_trim_end"),
+            Import::StrReplace => ("cairn", "str_replace"),
+            Import::StrRepeat => ("cairn", "str_repeat"),
+            Import::StrPadLeft => ("cairn", "str_pad_left"),
+            Import::StrPadRight => ("cairn", "str_pad_right"),
+            Import::StrSlice => ("cairn", "str_slice"),
+            Import::StrSplitNext => ("cairn", "str_split_next"),
+            Import::FormatDouble => ("cairn", "format_double"),
+            Import::FormatLong => ("cairn", "format_long"),
             Import::Concat => ("wasm:js-string", "concat"),
             Import::Equals => ("wasm:js-string", "equals"),
             Import::Compare => ("wasm:js-string", "compare"),
@@ -68,7 +106,24 @@ impl Import {
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),
-            Import::Quote => (vec![s], vec![s]),
+            Import::Quote
+            | Import::StrUpper
+            | Import::StrLower
+            | Import::StrTrim
+            | Import::StrTrimStart
+            | Import::StrTrimEnd => (vec![s], vec![s]),
+            Import::StrContains
+            | Import::StrStartsWith
+            | Import::StrEndsWith
+            | Import::StrIndexOf => (vec![s, s], vec![ValType::I32]),
+            Import::StrReplace => (vec![s, s, s], vec![s]),
+            Import::StrRepeat | Import::StrPadLeft | Import::StrPadRight => {
+                (vec![s, ValType::I32], vec![s])
+            }
+            Import::StrSlice => (vec![s, ValType::I32, ValType::I32], vec![s]),
+            Import::StrSplitNext => (vec![s, s, ValType::I32], vec![ValType::I32]),
+            Import::FormatDouble => (vec![ValType::F64, s], vec![s]),
+            Import::FormatLong => (vec![ValType::I64, s], vec![s]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),

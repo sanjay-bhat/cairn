@@ -7,7 +7,7 @@ The roadmap's goal: **all nine editors show highlighting, errors with fixes and 
 | Milestone | Delivers | Done when |
 |---|---|---|
 | **M1. Tests** | `cairn test` runs `test` blocks, each on a fresh copy of the program; `Assert` with real signatures and failures that show both values; results as text or JSON; code examples in doc comments run as tests | `cairn test examples/` passes, and a failing `Assert.Equal` shows what differed and where |
-| **M2. Formatter** | `cairn fmt`: one style, no options (decision 0001); `--check` for CI; formatting keeps comments and is stable (formatting twice changes nothing) | Every example and corpus program formats to itself after one pass |
+| **M2. Formatter** | `cairn fmt`: one style, no options (decision 0001); `--check` for CI; formatting keeps comments and is stable (formatting twice changes nothing) | Every example and every program the corpus runs is in the formatter's style, and CI checks it |
 | **M3. Playground** | The compiler built to WebAssembly; a playground page on the website that checks and runs what the visitor types; the size budget (decision 0007) checked in CI | The website's "break it" section takes typed input, and the compiler's Wasm is under 3 MB compressed |
 | **M4. Language server** | `cairn lsp`: errors with quick fixes, hover types, completion, go to definition, rename, outline and formatting, all from the query database (`db.rs`) | An editor shows a type error with its fix, and hover shows a type |
 | **M5. Grammars and editors** | TextMate and tree-sitter grammars (decision 0012); packages for VS Code (and Cursor), JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text | Each of the nine shows highlighting, errors with fixes and hover types |
@@ -25,7 +25,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | Milestone | Status |
 |---|---|
 | M1. Tests | Done |
-| M2. Formatter | Not started |
+| M2. Formatter | Done |
 | M3. Playground | Not started |
 | M4. Language server | Not started |
 | M5. Grammars and editors | Not started |
@@ -50,3 +50,20 @@ M1 comes first because every later milestone is tested with it, and because the 
 - **Stopping `cairn test` with a signal** leaves its temporary folder behind.
 - **`Assert.Panics`** needs catchable panics. Filtering tests by name and running them in parallel aren't there either.
 - **Tests inside a type or a function** aren't run: only top-level `test` blocks and doc examples.
+
+## What M2 adds
+
+- **`cairn fmt`** (`crates/cairn-compiler/src/syntax/format.rs`, `crates/cairn/src/fmt_cmd.rs`) formats files in place; `--check` lists what would change and fails, for CI. The style is in [decision 0025](decisions/0025-formatter.md).
+- **It works on tokens**: every token and comment is kept as written and in order, and only the white space between them is decided. The result is checked against the source, token by token and comment by comment, so the formatter can't change what a program means; if the check ever fails, the file is left as it was and the command reports an internal error.
+- **It decides** indentation, the space between tokens, where `{` and `else` go, and blank lines. **It keeps** the author's line breaks and the position of comments at the ends of lines.
+- **The parser tells it** which `<` and `>` enclose type arguments and which `:` comes before interfaces or bounds, which `??` is two optionals and which `-` negates, so `a<b` becomes `a < b`, `List < int >` becomes `List<int>` and `if (c) -1` keeps its sign. A file that doesn't parse is still formatted, with `<`, `>`, `:` and `??` left as written.
+- **The command** takes paths (it won't format the current folder unasked), rewrites only `.crn` files, doesn't follow links inside a folder, carries on past a file it can't read, and says how many files it left alone.
+- The examples, the programs the corpus runs and the website's landscape program are in the style (two files changed), and `scripts/check.sh` and CI run `cairn fmt --check` on them.
+- Tests (`tests/format.rs`): over every program in the repository, formatting changes only white space and is stable; a deliberately messy program comes out as expected, and so does everything the independent review found (blocks on continuation lines, `if`/`else` without braces, standalone blocks, tokens that must stay apart).
+
+## Known gaps after M2
+
+- **No line wrapping**: a long line stays long, and where to break is the author's.
+- **The error corpus isn't formatted**: its programs are wrong on purpose and their expected messages depend on positions.
+- **Line ends become `\n`**, except inside a string over several lines, which keeps what it has.
+- **No formatting from standard input** yet; the language server (M4) will call the library.

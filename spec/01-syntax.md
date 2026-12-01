@@ -19,7 +19,7 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 /// and used as the description in generated JSON schemas.
 ```
 
-**Identifiers** are letters, digits and `_`, not starting with a digit. Types, functions, properties and enum cases are `PascalCase`; locals and parameters are `camelCase`. The formatter (Phase 3) warns on the wrong case; the compiler doesn't reject it.
+**Identifiers** are letters, digits and `_`, not starting with a digit. Types, functions, properties and enum cases are `PascalCase`; locals and parameters are `camelCase`. The compiler doesn't reject the wrong case; a warning for it is planned ([decision 0025](../docs/decisions/0025-formatter.md), which has the rest of the style `cairn fmt` applies).
 
 **Keywords:**
 `async await break class continue else enum eval extend extern false for foreach if in interface is let match public record return static test this true uses using var when where while with`

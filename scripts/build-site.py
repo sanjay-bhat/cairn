@@ -354,8 +354,10 @@ def main():
 def write_pages(data, out, base):
     """Fills the home page's `{{placeholders}}` and writes the files search engines want."""
     demo, example, now = data["demos"][0], data["examples"][0], next(p for p in data["phases"] if p["state"] == "now")
-    done = [m["name"].split(". ", 1)[1].lower() for m in data["milestones"] if m["status"] == "Done"]
-    todo = [m["name"].split(". ", 1)[1].lower() for m in data["milestones"] if m["status"] != "Done"]
+    # A milestone's name inside a sentence: its first letter in lower case, the rest as written.
+    plain = lambda m: (lambda n: n[:1].lower() + n[1:])(m["name"].split(". ", 1)[1])
+    done = [plain(m) for m in data["milestones"] if m["status"] == "Done"]
+    todo = [plain(m) for m in data["milestones"] if m["status"] != "Done"]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     for lid, name, file, key in langs:

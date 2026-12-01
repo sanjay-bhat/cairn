@@ -12,6 +12,21 @@ use crate::diag::{Diagnostic, Edit, Span};
 type PResult<T> = Result<T, ()>;
 
 /// Parses a whole file. Always returns a tree; errors are in the diagnostics.
+/// What the formatter can't tell from tokens alone, as the places of the tokens meant:
+/// the `<` and `>` that enclose type arguments (not the ones that compare), the `:`
+/// before interfaces and `where` bounds (not the one in `x: int`), a `??` that is two
+/// optionals (`int??`), and a `-` that negates in an expression. `None` if the file
+/// doesn't parse.
+pub fn type_brackets(src: &str) -> Option<Vec<u32>> {
+    crate::with_big_stack(|| {
+        let (toks, diags) = super::lexer::lex(src);
+        let mut p = Parser::new(src, toks);
+        p.file();
+        let clean = !diags.iter().chain(&p.diags).any(Diagnostic::is_error);
+        clean.then_some(p.angles)
+    })
+}
+
 pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
     crate::with_big_stack(|| {
         let (toks, mut diags) = super::lexer::lex(src);
@@ -44,6 +59,8 @@ struct Parser<'a> {
     in_guard: bool,
     /// After a "nested too deeply" error, the rest of that declaration's errors are noise.
     quiet: bool,
+    /// Where each `<` or `>` used as a type bracket starts.
+    angles: Vec<u32>,
 }
 
 /// What kind of body a member is being parsed in; decides which member forms are allowed.
@@ -68,6 +85,7 @@ impl<'a> Parser<'a> {
             chain_depth: 0,
             in_guard: false,
             quiet: false,
+            angles: Vec::new(),
         }
     }
 
@@ -193,6 +211,14 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// A `<` or `>` that encloses types, not one that compares; or a `:` before the
+    /// interfaces a type implements or a parameter is bound by.
+    fn angle(&mut self, p: P) -> PResult<Span> {
+        let span = self.expect(p)?;
+        self.angles.push(span.start);
+        Ok(span)
+    }
+
     fn expect_kw(&mut self, k: Kw) -> PResult<Span> {
         if self.at_kw(k) {
             Ok(self.bump().span)
@@ -237,13 +263,14 @@ impl<'a> Parser<'a> {
     /// Runs `f`; if it fails, rewinds the tokens and drops its diagnostics (and the
     /// `quiet` they may have set, or the real parse would report nothing).
     fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> Option<T> {
-        let (pos, n, quiet) = (self.pos, self.diags.len(), self.quiet);
+        let (pos, n, quiet, angles) = (self.pos, self.diags.len(), self.quiet, self.angles.len());
         match f(self) {
             Ok(v) => Some(v),
             Err(()) => {
                 self.pos = pos;
                 self.diags.truncate(n);
                 self.quiet = quiet;
+                self.angles.truncate(angles);
                 None
             }
         }
@@ -251,8 +278,9 @@ impl<'a> Parser<'a> {
 
     /// Runs `f` to look ahead only: always rewinds.
     fn lookahead(&mut self, f: impl FnOnce(&mut Self) -> PResult<()>) -> bool {
-        let (pos, n, quiet) = (self.pos, self.diags.len(), self.quiet);
+        let (pos, n, quiet, angles) = (self.pos, self.diags.len(), self.quiet, self.angles.len());
         let ok = f(self).is_ok();
+        self.angles.truncate(angles);
         self.pos = pos;
         self.diags.truncate(n);
         self.quiet = quiet;
@@ -623,7 +651,8 @@ impl<'a> Parser<'a> {
 
     fn generics(&mut self) -> PResult<Vec<GenericParam>> {
         let mut out = Vec::new();
-        if self.eat(P::Lt) {
+        if self.at(P::Lt) {
+            self.angle(P::Lt)?;
             loop {
                 out.push(GenericParam {
                     name: self.ident()?,
@@ -632,14 +661,16 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            self.expect(P::Gt)?;
+            self.angle(P::Gt)?;
         }
         Ok(out)
     }
 
     fn implements(&mut self) -> PResult<Vec<Type>> {
         let mut out = Vec::new();
-        if self.eat(P::Colon) {
+        if self.at(P::Colon) {
+            // `record Sq(...) : Shape`: this colon stands apart, unlike `x: int`.
+            self.angle(P::Colon)?;
             loop {
                 out.push(self.ty()?);
                 if !self.eat(P::Comma) {
@@ -668,7 +699,7 @@ impl<'a> Parser<'a> {
         let mut where_clauses = Vec::new();
         while self.eat_kw(Kw::Where) {
             let param = self.ident()?;
-            self.expect(P::Colon)?;
+            self.angle(P::Colon)?;
             let mut bounds = vec![self.ty()?];
             while self.eat(P::Comma) {
                 bounds.push(self.ty()?);
@@ -903,6 +934,10 @@ impl<'a> Parser<'a> {
         // `int??` reads as one `??` token: in a type it's two `?`.
         while self.at(P::Question) || self.at(P::QuestionQuestion) {
             let twice = self.at(P::QuestionQuestion);
+            if twice {
+                // Two optionals written together, not the `??` operator.
+                self.angles.push(self.span().start);
+            }
             self.bump();
             for _ in 0..=usize::from(twice) {
                 ty = Type {
@@ -915,12 +950,12 @@ impl<'a> Parser<'a> {
     }
 
     fn type_args(&mut self) -> PResult<Vec<Type>> {
-        self.expect(P::Lt)?;
+        self.angle(P::Lt)?;
         let mut args = vec![self.ty()?];
         while self.eat(P::Comma) {
             args.push(self.ty()?);
         }
-        self.expect(P::Gt)?;
+        self.angle(P::Gt)?;
         Ok(args)
     }
 
@@ -1344,7 +1379,10 @@ impl<'a> Parser<'a> {
 
     fn unary_inner(&mut self) -> PResult<Expr> {
         let start = self.span();
-        if self.eat(P::Minus) {
+        if self.at(P::Minus) {
+            // A `-` that negates, not one that subtracts.
+            self.angles.push(start.start);
+            self.bump();
             let e = self.unary()?;
             return Ok(self.mk(
                 ExprKind::Unary {

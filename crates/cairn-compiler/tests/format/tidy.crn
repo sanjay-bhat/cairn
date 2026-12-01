@@ -1,0 +1,51 @@
+record Point(int X, int Y);
+enum Shape { Circle(double R), Rect(double W, double H), Empty }
+
+/// Area of a shape.
+double Area(Shape s) => match (s) {
+    Circle(r) => Math.PI * r * r,   // round
+    Rect(w, h) => w * h,
+    Empty => 0.0,
+};
+
+class Counter {
+    int count = 0;
+    public int Next() {
+        count += 1;
+
+        return count;
+    }
+}
+
+int Sum(List<int> xs) {
+    var total = 0;
+    foreach (x in xs) { if (x < 0) { continue; }
+        total += x; }
+    return total;
+}
+T Largest<T>(List<T> items, T start)
+    where T : Comparable<T> {
+    var best = start;
+    foreach (x in items) { if (x.CompareTo(best) > 0) { best = x; } }
+    return best;
+}
+
+void Main() uses Console {
+    let p = Point(1, -2);
+    let xs = [1, 2, 3];
+    let m = ["a": 1, "b": 2];
+    let f = (int x) => x * 2;
+    let o: int? = if (xs.Count > 2) Some(xs[0] - 1) else None;
+    Console.Print($"{p} {Sum(xs)} {m["a"]} {f(-3)} {o??0} {!xs.IsEmpty}");
+    let big = xs
+        .Where(x => x > 1)
+        .Select(x => x * x);
+    if (big.Count == 0)
+        Console.Print("none");
+    else {
+        Console.Print($"{big}");
+    }
+    /* a block
+       comment */
+    for (var i = 0; i < 3; i++) { Console.Write($"{i}"); }
+}

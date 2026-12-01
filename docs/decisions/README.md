@@ -28,5 +28,6 @@ Each record states one design decision, the options that were considered and why
 | [0022](0022-buffers.md) | `Bytes` and `Buffer<T>`: released by the collector or by `Free()`, and seen from JavaScript without a copy | Accepted (v0) |
 | [0023](0023-scoped-buffers.md) | Buffers are freed at the end of their block (by the compiler or `using`), views survive memory growth, and large blocks are exact-size | Accepted (v0) |
 | [0024](0024-tests.md) | `cairn test`: a fresh copy of the program per test, six `Assert` members, doc examples as tests | Accepted (v0) |
+| [0025](0025-formatter.md) | `cairn fmt` works on tokens: it decides white space and keeps the author's line breaks | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

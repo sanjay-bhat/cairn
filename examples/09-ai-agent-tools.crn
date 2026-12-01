@@ -24,8 +24,7 @@ extend OrderError : From<HttpError> {
 [Tool]
 async Result<Order, OrderError> GetOrder(
     /// The order id, like "A-1042".
-    [Pattern("^A-[0-9]+$")] string id) uses Net
-{
+    [Pattern("^A-[0-9]+$")] string id) uses Net {
     let response = await Http.Get($"https://orders.example.com/v1/orders/{id}")?;
     if (response.Status == 404) return Err(OrderError.NotFound(id));
     return Ok(response.Json<Order>()?);

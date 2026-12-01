@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod fmt_cmd;
 mod test_cmd;
 
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
@@ -37,7 +38,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 ];
 
 /// Commands that work today.
-const AVAILABLE: &[&str] = &["check", "build", "run", "test"];
+const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt"];
 
 /// What a command printed and how it ended, so tests can check it without a process.
 #[derive(Debug, Default)]
@@ -84,6 +85,7 @@ fn usage() -> String {
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [file.crn or folder]...\n");
+    out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out
 }
 
@@ -95,6 +97,7 @@ fn run(args: &[String]) -> Outcome {
         Some("build") => build_command(&args[1..]),
         Some("run") => run_command(&args[1..]),
         Some("test") => test_cmd::test_command(&args[1..]),
+        Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
             Some((name, _, phase)) => Outcome::fail(format!(
                 "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
@@ -680,9 +683,16 @@ mod tests {
 
     #[test]
     fn planned_command_names_its_phase() {
-        let out = run(&args(&["fmt"]));
+        let out = run(&args(&["eval"]));
         assert!(!out.success);
-        assert!(out.stderr.contains("Phase 3"), "{}", out.stderr);
+        assert!(out.stderr.contains("Phase 7"), "{}", out.stderr);
+        // `cairn fmt` rewrites files, so it wants to be told which.
+        let out = run(&args(&["fmt"]));
+        assert!(
+            !out.success && out.stderr.contains("Usage: cairn fmt"),
+            "{}",
+            out.stderr
+        );
     }
 
     /// A fresh directory with `name` containing `src`.
@@ -694,6 +704,96 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, src).unwrap();
         path
+    }
+
+    #[test]
+    fn fmt_formats_in_place_and_check_reports() {
+        let path = temp_program("f.crn", "int  F( int a ){return a+1;}\n");
+        let p = path.to_string_lossy().into_owned();
+        let out = run(&args(&["fmt", "--check", &p]));
+        assert!(!out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("f.crn:1: would be reformatted"),
+            "{}",
+            out.stdout
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "int  F( int a ){return a+1;}\n"
+        );
+        let out = run(&args(&["fmt", &p]));
+        assert!(out.success, "{}", out.stderr);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "int F(int a) { return a + 1; }\n"
+        );
+        let out = run(&args(&["fmt", "--check", &p]));
+        assert!(
+            out.success && out.stdout.contains("already formatted"),
+            "{}",
+            out.stdout
+        );
+        // A file that can't be split into tokens is left alone, and that's a failure.
+        std::fs::write(&path, "let s = \"open;\n").unwrap();
+        let out = run(&args(&["fmt", &p]));
+        assert!(
+            !out.success && out.stderr.contains("wasn't formatted"),
+            "{}",
+            out.stderr
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "let s = \"open;\n");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn fmt_touches_only_cairn_files_it_was_pointed_at() {
+        let path = temp_program("a.crn", "let  a = 1;\n");
+        let dir = path.parent().unwrap().to_path_buf();
+        let notes = dir.join("notes.txt");
+        std::fs::write(&notes, "not  cairn\n").unwrap();
+        // A file named outright that isn't Cairn is refused, not rewritten.
+        let out = run(&args(&["fmt", &notes.to_string_lossy()]));
+        assert!(
+            !out.success && out.stderr.contains("isn't a Cairn file"),
+            "{}",
+            out.stderr
+        );
+        assert_eq!(std::fs::read_to_string(&notes).unwrap(), "not  cairn\n");
+        // A link inside a folder isn't followed.
+        #[cfg(unix)]
+        {
+            let outside = temp_program("b.crn", "let  b = 1;\n");
+            let inner = dir.join("inner");
+            std::fs::create_dir_all(&inner).unwrap();
+            std::os::unix::fs::symlink(outside.parent().unwrap(), inner.join("link")).unwrap();
+            std::fs::write(inner.join("c.crn"), "let  c = 1;\n").unwrap();
+            let out = run(&args(&["fmt", &inner.to_string_lossy()]));
+            assert!(
+                out.success && out.stdout.contains("1 file checked"),
+                "{}",
+                out.stdout
+            );
+            assert_eq!(std::fs::read_to_string(&outside).unwrap(), "let  b = 1;\n");
+            let _ = std::fs::remove_dir_all(outside.parent().unwrap());
+        }
+        // A missing path is an error but doesn't stop the others; `--` ends the options;
+        // and the summary counts only what was looked at.
+        let out = run(&args(&[
+            "fmt",
+            "--check",
+            "--",
+            &dir.join("gone.crn").to_string_lossy(),
+            &path.to_string_lossy(),
+        ]));
+        assert!(!out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("a.crn:1: would be reformatted")
+                && out.stdout.contains("1 file checked: 1 would change")
+                && out.stdout.contains("1 file left alone"),
+            "{}",
+            out.stdout
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

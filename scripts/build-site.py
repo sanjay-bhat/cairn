@@ -297,6 +297,9 @@ def main():
     commit = run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT).stdout.strip()
     data["compiler"] = version
     data["commit"] = commit
+    # When the commit was made, as "30 November 2026".
+    stamp = run(["git", "show", "-s", "--format=%cd", "--date=format:%-d %B %Y", "HEAD"], cwd=ROOT).stdout.strip()
+    data["built"] = stamp
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     write_pages(data, out, args.base)
@@ -335,7 +338,11 @@ def write_pages(data, out, base):
         "whycode": render(example["source"], "crn"),
         "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"] if p["n"] <= 8),
         "ms": "".join(f'<div class="{"done" if m["status"] == "Done" else ""}">{esc(m["name"])}<i>{esc(m["status"].lower())}</i></div>' for m in data["milestones"]),
-        "commit": data["commit"],
+        "built": (
+            "The Cairn compiler made every example, error message and landscape on this page."
+            + f' Built {data["built"]} from <a href="{REPO}/commit/{data["commit"]}">this change</a>.'
+            + (f' Newest release: <a href="{REPO}/releases/tag/{data["release"]}">{data["release"]}</a>.' if data["release"] else "")
+        ),
         "artcode": render(data["art"]["source"], "crn"),
         "artbytes": kb(data["art"]["bytes"]),
     }

@@ -8,27 +8,58 @@ const TAU = Math.PI * 2;
 const LAYERS = 5;
 const SAMPLES = 140;
 
-// Two palettes: the light theme is dawn, the dark theme is night.
+// Four skies. Dawn and day go with the page's light theme, dusk and night with the dark
+// one; the sky's top colour is the page's background, so the scene has no edge.
+const STONES_DARK = ["#2f3946", "#3b4656", "#465263", "#525f71", "#5d6b7e"];
+const STONES_PALE = ["#7c899b", "#8b97a8", "#9aa5b4", "#aab3c0", "#b9c1cc"];
+export const TIMES = ["dawn", "day", "dusk", "night"];
+export const WEATHERS = ["clear", "mist", "snow", "rain"];
 const SKIES = {
-  light: {
+  dawn: {
+    theme: "light",
     sky: ["#f6f4ef", "#f5ead3", "#f1d3a6", "#e9b98a"],
     ridges: ["#e3cfb6", "#c9bcb4", "#9fa3ae", "#6f7a8b", "#3f4a59"],
-    mist: "rgba(255, 244, 226, 0.5)",
-    orb: "#fff6dc", orbGlow: "rgba(255, 214, 140, 0.55)",
-    stones: ["#2f3946", "#3b4656", "#465263", "#525f71", "#5d6b7e"],
-    stoneLight: "rgba(255, 255, 255, 0.16)", stoneShade: "rgba(20, 24, 32, 0.28)",
-    sand: "#d8b46a", stars: 0,
+    mist: [255, 244, 226, 0.5], orb: "#fff6dc", orbGlow: "rgba(255, 214, 140, 0.55)", orbHigh: 0.06,
+    stones: STONES_DARK, stoneLight: "rgba(255, 255, 255, 0.16)", stoneShade: "rgba(20, 24, 32, 0.28)",
+    flake: "rgba(255, 255, 255, 0.95)", rain: "rgba(70, 86, 108, 0.4)", stars: 0,
   },
-  dark: {
+  day: {
+    theme: "light",
+    sky: ["#f6f4ef", "#e9f0f2", "#cfe3ee", "#b9d5e6"],
+    ridges: ["#c6d6de", "#a7bcc9", "#8198a8", "#5a7285", "#3a4a59"],
+    mist: [255, 255, 255, 0.42], orb: "#fffbe8", orbGlow: "rgba(255, 240, 190, 0.6)", orbHigh: 0.62,
+    stones: STONES_DARK, stoneLight: "rgba(255, 255, 255, 0.2)", stoneShade: "rgba(20, 24, 32, 0.26)",
+    flake: "rgba(255, 255, 255, 0.95)", rain: "rgba(60, 84, 110, 0.4)", stars: 0,
+  },
+  dusk: {
+    theme: "dark",
+    sky: ["#0d0f13", "#1c1830", "#4f2c4c", "#b85a40"],
+    ridges: ["#5b3a55", "#452d4a", "#30223a", "#1d1728", "#0d0f13"],
+    mist: [255, 150, 110, 0.1], orb: "#ffd9a6", orbGlow: "rgba(255, 140, 80, 0.4)", orbHigh: 0.02,
+    stones: STONES_PALE, stoneLight: "rgba(255, 220, 190, 0.22)", stoneShade: "rgba(10, 6, 14, 0.42)",
+    flake: "rgba(255, 240, 235, 0.85)", rain: "rgba(230, 190, 200, 0.3)", stars: 50,
+  },
+  night: {
+    theme: "dark",
     sky: ["#0d0f13", "#111624", "#1c2238", "#33304a"],
     ridges: ["#3d4666", "#313a57", "#252d45", "#191f31", "#0d0f13"],
-    mist: "rgba(140, 155, 200, 0.1)",
-    orb: "#f3ecd8", orbGlow: "rgba(190, 200, 255, 0.22)",
-    stones: ["#7c899b", "#8b97a8", "#9aa5b4", "#aab3c0", "#b9c1cc"],
-    stoneLight: "rgba(255, 255, 255, 0.22)", stoneShade: "rgba(5, 8, 14, 0.4)",
-    sand: "#d8b46a", stars: 150,
+    mist: [140, 155, 200, 0.1], orb: "#f3ecd8", orbGlow: "rgba(190, 200, 255, 0.22)", orbHigh: 0.2,
+    stones: STONES_PALE, stoneLight: "rgba(255, 255, 255, 0.22)", stoneShade: "rgba(5, 8, 14, 0.4)",
+    flake: "rgba(240, 244, 255, 0.85)", rain: "rgba(170, 190, 230, 0.3)", stars: 150,
   },
 };
+const SAND = "#d8b46a";
+
+/** The sky that fits the hour: dawn from 5, day from 10, dusk from 17, night from 20. */
+export function timeForHour(hour) {
+  return hour >= 5 && hour < 10 ? "dawn" : hour >= 10 && hour < 17 ? "day" : hour >= 17 && hour < 20 ? "dusk" : "night";
+}
+
+/** The sky for a page theme the visitor picked: the one of that theme nearest the hour. */
+export function timeForTheme(theme, hour) {
+  if (theme === "light") return hour >= 10 && hour < 17 ? "day" : "dawn";
+  return hour >= 16 && hour < 21 ? "dusk" : "night";
+}
 
 /** The same recipes as landscape.crn, for browsers that can't run it (no Wasm GC). */
 function standIn() {
@@ -67,6 +98,12 @@ function standIn() {
       return a + (b - a) * smooth(t);
     },
     Star: (seed, i, axis) => Rand(seed + 977, i * 3 + axis),
+    Weather(seed) {
+      const roll = Rand(seed, 950);
+      return roll < 0.5 ? 0 : roll < 0.72 ? 1 : roll < 0.87 ? 2 : 3;
+    },
+    Flake: (seed, i, axis) => Rand(seed + 4219, i * 3 + axis),
+    Trail: (seed, step) => Noise(seed + 61, step),
   };
 }
 
@@ -75,7 +112,7 @@ function standIn() {
  * `foot` gives the height of the strip at the bottom to keep clear.
  * Returns controls for the page: reseed, add a stone, and what to show in the caption.
  */
-export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 }) {
+export async function startArt({ canvas, loader, seed, time, onChange, foot = () => 0 }) {
   let fns, real = true;
   try {
     const mod = await import(loader);
@@ -91,6 +128,7 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
   const state = {
     seed, w: 0, h: 0, dpr: 1, ridges: [], stars: [], pointer: 0, pointerTo: 0,
     stones: [], falling: null, toppling: null, lean: 0, visible: true, t: 0,
+    time, weather: "clear", flakes: [], shooting: null, nextShot: 6,
     stacked: +(localStorage.getItem("cairn-stacked") || 0),
     tallest: +(localStorage.getItem("cairn-tallest") || 0),
     note: "",
@@ -109,6 +147,11 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
       state.stars.push([fns.Star(state.seed, i, 0), fns.Star(state.seed, i, 1), fns.Star(state.seed, i, 2)]);
     }
     state.orb = [fns.Rand(state.seed, 900) * 0.5, fns.Rand(state.seed, 901)];
+    state.weather = WEATHERS[fns.Weather(state.seed)];
+    state.flakes = [];
+    for (let i = 0; i < 170; i++) {
+      state.flakes.push([fns.Flake(state.seed, i, 0), fns.Flake(state.seed, i, 1), fns.Flake(state.seed, i, 2)]);
+    }
     baseCairn();
   }
 
@@ -185,7 +228,7 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
   }
 
   function palette() {
-    return SKIES[document.documentElement.dataset.theme === "light" ? "light" : "dark"];
+    return SKIES[state.time];
   }
 
   /** Where the scene sits: the horizon band is the bottom part of the canvas. */
@@ -220,7 +263,7 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
     s.pts.forEach(([px, py], k) => (k ? ctx.lineTo(px * rx, py * ry) : ctx.moveTo(px * rx, py * ry)));
     ctx.closePath();
     // The first five are the brand's five stones; stones you add take a sand tint in turn.
-    ctx.fillStyle = s.index < 5 ? P.stones[s.index] : s.index % 4 === 1 ? P.sand : P.stones[(s.index * 2) % 5];
+    ctx.fillStyle = s.index < 5 ? P.stones[s.index] : s.index % 4 === 1 ? SAND : P.stones[(s.index * 2) % 5];
     ctx.fill();
     ctx.save();
     ctx.clip();
@@ -262,8 +305,8 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
     // Above the far peaks: the low sun at dawn, a higher moon at night.
     // On a wide page it stays right of the text column, so nothing is read through it.
     const ox = (w < 900 ? 0.15 + state.orb[0] * 1.2 : 0.44 + state.orb[0] * 0.36) * w + state.pointer * 6;
-    const oy = L.top - L.band * (P.stars ? 0.12 + state.orb[1] * 0.16 : 0.02 + state.orb[1] * 0.12);
-    const or = Math.max(18, L.band * (P.stars ? 0.06 : 0.09));
+    const oy = L.top - L.band * (P.orbHigh + state.orb[1] * 0.12);
+    const or = Math.max(18, L.band * (state.time === "night" ? 0.06 : state.time === "day" ? 0.07 : 0.09));
     const glow = ctx.createRadialGradient(ox, oy, or * 0.4, ox, oy, or * 6);
     glow.addColorStop(0, P.orbGlow);
     glow.addColorStop(1, "rgba(0,0,0,0)");
@@ -274,6 +317,22 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
     ctx.arc(ox, oy, or, 0, TAU);
     ctx.fill();
 
+    if (state.shooting) {
+      const sh = state.shooting, k = sh.t / 0.8;
+      const hx = sh.x + sh.dx * k * w * 0.3, hy = sh.y + k * L.band * 0.35;
+      const trail = ctx.createLinearGradient(hx, hy, hx - sh.dx * 90, hy - 50);
+      trail.addColorStop(0, `rgba(255,255,255,${0.9 * (1 - k)})`);
+      trail.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.lineTo(hx - sh.dx * 90, hy - 50);
+      ctx.stroke();
+    }
+
+    const misty = state.weather === "mist" ? 2.4 : state.weather === "clear" ? 0.7 : 1.2;
+    const mistColor = (a) => `rgba(${P.mist[0]}, ${P.mist[1]}, ${P.mist[2]}, ${Math.min(0.9, P.mist[3] * misty * a)})`;
     for (let l = 0; l < LAYERS; l++) {
       const shift = state.pointer * (l + 1) * 3.2;
       ctx.beginPath();
@@ -289,7 +348,7 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
         const drift = still ? 0 : Math.sin(state.t * 0.07 + l * 1.7) * 60;
         const mist = ctx.createLinearGradient(0, my - L.band * 0.1, 0, my + L.band * 0.16);
         mist.addColorStop(0, "rgba(0,0,0,0)");
-        mist.addColorStop(0.55, P.mist);
+        mist.addColorStop(0.55, mistColor(1));
         mist.addColorStop(1, "rgba(0,0,0,0)");
         ctx.save();
         ctx.translate(drift, 0);
@@ -316,6 +375,38 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
     if (state.falling) {
       const f = state.falling;
       drawStone(f, x + f.dx * L.unit, y - (f.height * L.unit) / 2 + f.y * L.unit, L.unit, P);
+    }
+
+    // Snow or rain, over the mountains only: the words above stay clear to read.
+    if (state.weather === "snow" || state.weather === "rain") {
+      const snow = state.weather === "snow";
+      const from = L.top - L.band * 0.55, span = h - from;
+      const n = snow ? 150 : 170;
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = P.rain;
+      ctx.fillStyle = P.flake;
+      for (let i = 0; i < n; i++) {
+        const [fx, fy, fs] = state.flakes[i];
+        const speed = snow ? 0.035 + fs * 0.05 : 0.5 + fs * 0.5;
+        const p = (fy + (still ? 0 : state.t * speed)) % 1;
+        const py = from + p * span;
+        const fade = Math.min(1, p * 5);
+        if (snow) {
+          const px = ((fx + Math.sin(state.t * 0.5 + i) * 0.012 + state.t * 0.004) % 1) * w;
+          ctx.globalAlpha = fade * (0.45 + fs * 0.55);
+          ctx.beginPath();
+          ctx.arc(px, py, 1 + fs * 1.8, 0, TAU);
+          ctx.fill();
+        } else {
+          const px = ((fx + p * 0.06) % 1) * w;
+          ctx.globalAlpha = fade;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + 4, py + 13 + fs * 9);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -360,6 +451,19 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
       }
       busy = true;
     }
+    // On a clear night, a shooting star now and then.
+    if (!still && state.time === "night" && state.weather === "clear") {
+      state.nextShot -= dt;
+      if (state.shooting) {
+        state.shooting.t += dt;
+        if (state.shooting.t > 0.8) state.shooting = null;
+      } else if (state.nextShot < 0) {
+        state.nextShot = 7 + Math.random() * 14;
+        state.shooting = { t: 0, x: (0.2 + Math.random() * 0.6) * state.w, y: 70 + Math.random() * 140, dx: Math.random() < 0.5 ? -1 : 1 };
+      }
+    } else {
+      state.shooting = null;
+    }
     draw();
     running = state.visible && (busy || !still);
     if (running) requestAnimationFrame(frame);
@@ -375,7 +479,7 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
   function info() {
     return {
       real, seed: state.seed, height: state.stones.length, stacked: state.stacked,
-      tallest: state.tallest, note: state.note,
+      tallest: state.tallest, note: state.note, time: state.time, weather: state.weather,
     };
   }
 
@@ -386,7 +490,15 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
     state.visible = e.isIntersecting;
     if (state.visible) kick();
   }).observe(canvas);
-  new MutationObserver(kick).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  // The page's light/dark switch moves the sky to the nearest one of that theme.
+  new MutationObserver(() => {
+    const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    if (SKIES[state.time].theme !== theme) {
+      state.time = timeForTheme(theme, new Date().getHours());
+      onChange?.(info());
+    }
+    kick();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   if (!still) {
     addEventListener("pointermove", (e) => {
       state.pointerTo = (e.clientX / innerWidth - 0.5) * -2;
@@ -396,7 +508,23 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
 
   return {
     info,
+    fns,
     addStone,
+    /** Moves to another sky; the page's theme follows it. */
+    setTime(next) {
+      state.time = next;
+      document.documentElement.dataset.theme = SKIES[next].theme;
+      try {
+        localStorage.setItem("cairn-theme", SKIES[next].theme);
+      } catch {}
+      kick();
+      onChange?.(info());
+    },
+    setWeather(next) {
+      state.weather = next;
+      kick();
+      onChange?.(info());
+    },
     reseed(next) {
       state.seed = next;
       state.note = "";
@@ -406,4 +534,17 @@ export async function startArt({ canvas, loader, seed, onChange, foot = () => 0 
       onChange?.(info());
     },
   };
+}
+
+/** The outline of stone `index`, as an SVG path centred on (cx, cy): the trail's cairns. */
+export function stonePath(fns, seed, index, cx, cy, rx, ry) {
+  let d = "";
+  for (let k = 0; k < 28; k++) {
+    const a = k / 28, bulge = 0.86 + fns.Stone(seed, index, a) * 0.28;
+    const c = Math.cos(a * TAU), s = Math.sin(a * TAU);
+    const x = cx + Math.sign(c) * Math.pow(Math.abs(c), 0.72) * bulge * rx;
+    const y = cy + Math.sign(s) * Math.pow(Math.abs(s), 0.82) * (0.9 + (bulge - 1) * 0.5) * ry;
+    d += `${k ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  return d + "Z";
 }

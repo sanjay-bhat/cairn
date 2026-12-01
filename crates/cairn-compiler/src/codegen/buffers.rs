@@ -88,6 +88,14 @@ fn kind(t: &Ty) -> Option<(i32, u32, ValType)> {
     })
 }
 
+fn buffer_fields() -> Vec<FieldType> {
+    let field = |mutable| FieldType {
+        element_type: StorageType::Val(ValType::I32),
+        mutable,
+    };
+    vec![field(true), field(true), field(false)]
+}
+
 fn elem_of(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Buffer(e) => Some((**e).clone()),
@@ -96,23 +104,16 @@ fn elem_of(t: &Ty) -> Option<Ty> {
 }
 
 impl Gen<'_> {
-    /// The struct type of every buffer. Asking for it gives the module a memory and the
-    /// functions the host needs.
-    pub(super) fn buffer_type(&mut self, elem: &Ty) -> Result<u32, Ty> {
-        if kind(elem).is_none() {
-            return Err(Ty::Buffer(Box::new(elem.clone())));
-        }
+    /// The struct every buffer type starts from: an address, a length and a kind. Asking
+    /// for it gives the module a memory and the functions the host needs.
+    fn buffer_base(&mut self) -> u32 {
         if let Some(Ok(i)) = self.gc_ids.get(&GcKey::Buffer) {
-            return Ok(*i);
+            return *i;
         }
-        let field = |mutable| FieldType {
-            element_type: StorageType::Val(ValType::I32),
-            mutable,
-        };
         let idx = self.gc.len() as u32;
         self.gc.push(GcDef {
-            fields: vec![field(true), field(true), field(false)],
-            is_final: true,
+            fields: buffer_fields(),
+            is_final: false,
             supertype: None,
             func: None,
             array: false,
@@ -131,14 +132,43 @@ impl Gen<'_> {
             self.func(key);
             self.host_exports.push((name, key));
         }
+        idx
+    }
+
+    /// The struct type of a `Buffer<T>`. Each element type has its own, a subtype of the
+    /// common one with nothing added, so that the engine itself refuses a `Bytes` where a
+    /// `Buffer<double>` is wanted, including when the host passes one in.
+    pub(super) fn buffer_type(&mut self, elem: &Ty) -> Result<u32, Ty> {
+        if kind(elem).is_none() {
+            return Err(Ty::Buffer(Box::new(elem.clone())));
+        }
+        let key = GcKey::BufferOf(elem.clone());
+        if let Some(Ok(i)) = self.gc_ids.get(&key) {
+            return Ok(*i);
+        }
+        let base = self.buffer_base();
+        let idx = self.gc.len() as u32;
+        self.gc.push(GcDef {
+            fields: buffer_fields(),
+            is_final: true,
+            supertype: Some(base),
+            func: None,
+            array: false,
+        });
+        self.gc_ids.insert(key, Ok(idx));
         Ok(idx)
     }
 
     pub(super) fn buf_fn_body(&mut self, f: BufFn, t: &Ty) -> Option<Body> {
         let i32 = ValType::I32;
-        let b = *self.gc_ids.get(&GcKey::Buffer)?.as_ref().ok()?;
-        let bv = ref_to(b);
         let elem = elem_of(t);
+        // A function for one element type works on that type's struct; one for every
+        // buffer, on the struct they all start from.
+        let b = match &elem {
+            Some(e) => self.buffer_type(e).ok()?,
+            None => self.buffer_base(),
+        };
+        let bv = ref_to(b);
         let name = match &elem {
             Some(_) => format!("cairn.buffer.{f:?}.{t}"),
             None => format!("cairn.buffer.{f:?}"),
@@ -464,7 +494,7 @@ impl Gen<'_> {
                 let out = g.new_local(bv);
                 g.emit(I::LocalGet(0));
                 g.import(Import::Utf8Length);
-                g.buf_fn(BufFn::New, &Ty::Buffer(Box::new(Ty::Byte)));
+                g.buf_fn(BufFn::New, t);
                 g.emit(I::LocalSet(out));
                 g.emit(I::LocalGet(0));
                 g.field(b, out, PTR);
@@ -757,9 +787,9 @@ impl FnGen<'_, '_> {
             }
         }
         let _ = b;
-        // `Free` and `ToText` are the same code for every element type.
+        // `Free` is the same code for every element type.
         let key_ty = match f {
-            BufFn::Free | BufFn::ToText => Ty::Void,
+            BufFn::Free => Ty::Void,
             _ => bt.clone(),
         };
         self.buf_fn(f, &key_ty);
@@ -853,12 +883,7 @@ impl FnGen<'_, '_> {
     pub(super) fn make_buffer(&mut self, f: BufFn, elem: &Ty, span: Span) -> R<Ty> {
         let t = Ty::Buffer(Box::new(elem.clone()));
         self.buffer_parts(&t, span)?;
-        let key_ty = if f == BufFn::FromText {
-            Ty::Void
-        } else {
-            t.clone()
-        };
-        self.buf_fn(f, &key_ty);
+        self.buf_fn(f, &t);
         Ok(t)
     }
 

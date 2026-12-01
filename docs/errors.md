@@ -40,7 +40,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0214 | `?` on something that isn't an Option or Result, in a function that can't return it, or in top-level code | |
 | C0216 | `await` on something that isn't async | |
 | C0217 | Async call used without `await` | Add `await` |
-| C0219 | Assigning to a record field or read-only field | |
+| C0219 | Assigning to a record field or read-only field, or to a slice (`xs[0..2] = ...`) | |
 | C0220 | Constructor not named after its class | Rename it |
 | C0221 | `this` outside a method | |
 | C0222 | `?.` or `??` on a value that's never `None` | Use `.`; remove the `?? ...` |

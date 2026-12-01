@@ -192,7 +192,8 @@ export async function instantiate() {
   // The instance's exports, once there is one: the functions below need its memory.
   let wasm = {};
   const utf8 = new TextEncoder();
-  const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+  // Strict, and a byte-order mark is a character like any other, so text survives the trip.
+  const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const registry =
     typeof FinalizationRegistry === "function"
       ? new FinalizationRegistry(({ ptr, bytes }) => wasm["cairn.release"]?.(ptr, bytes))
@@ -227,15 +228,16 @@ export async function instantiate() {
     parse_long: (s) => BigInt(s),
     // Buffers: their numbers are in the module's memory, outside the collector's reach, so
     // each buffer is registered here and its block released when the buffer is collected.
-    track: (buffer, ptr, bytes) => registry?.register(buffer, { ptr, bytes }, buffer),
+    // (Addresses arrive as signed 32-bit numbers; `>>> 0` makes them offsets again.)
+    track: (buffer, ptr, bytes) => registry?.register(buffer, { ptr: ptr >>> 0, bytes }, buffer),
     untrack: (buffer) => registry?.unregister(buffer),
     utf8_length: (s) => utf8.encode(s).length,
     utf8_write: (s, ptr) => {
-      utf8.encodeInto(s, new Uint8Array(wasm.memory.buffer, ptr));
+      utf8.encodeInto(s, new Uint8Array(wasm.memory.buffer, ptr >>> 0));
     },
     utf8_read: (ptr, length) => {
       try {
-        return strictUtf8.decode(new Uint8Array(wasm.memory.buffer, ptr, length));
+        return strictUtf8.decode(new Uint8Array(wasm.memory.buffer, ptr >>> 0, length));
       } catch {
         return null;
       }
@@ -255,16 +257,23 @@ export async function instantiate() {
 
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
 
+// Each view keeps its buffer alive: the collector releases a buffer's memory when the
+// buffer is dropped, and a view over released memory would read whatever comes next.
+const viewed = new WeakMap();
+
 /**
  * A typed array over a Cairn `Bytes` or `Buffer<T>`, without copying: writes on either
  * side are seen by the other. Take a new view after calling into Cairn again, since
- * growing the memory detaches old ones.
+ * growing the memory detaches old ones. Keep the view itself (not just its `.buffer`, or
+ * a `subarray` of it) for as long as you use the memory.
  */
 export function view(exports, buffer) {
-  const ptr = exports["cairn.buffer_ptr"](buffer);
+  const ptr = exports["cairn.buffer_ptr"](buffer) >>> 0;
   const length = exports["cairn.buffer_len"](buffer);
   const View = VIEWS[exports["cairn.buffer_kind"](buffer)];
-  return new View(exports.memory.buffer, ptr, length);
+  const array = new View(exports.memory.buffer, ptr, length);
+  viewed.set(array, buffer);
+  return array;
 }
 
 /** A new Cairn `Bytes` of `length` zero bytes, to fill through `view` and pass to Cairn. */

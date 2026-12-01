@@ -1,0 +1,14 @@
+error[C0219]: can't assign to a slice
+  --> errors/C0219-slice-assign.crn:3:1
+   |
+ 3 | xs[0..2] = [4];
+   | ^^^^^^^^ a slice is a copy
+   = note: assign the elements one at a time, or use `CopyFrom` on a buffer
+
+error[C0219]: can't assign to a slice
+  --> errors/C0219-slice-assign.crn:5:1
+   |
+ 5 | b[0..2] = Bytes(2);
+   | ^^^^^^^ a slice is a copy
+   = note: assign the elements one at a time, or use `CopyFrom` on a buffer
+

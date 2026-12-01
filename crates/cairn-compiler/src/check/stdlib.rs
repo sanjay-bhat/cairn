@@ -91,7 +91,7 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("Max", func(vec![], opt(e()))),
         ("Sort", func(vec![], Ty::Void)),
     ];
-    if buffer_element(&e()) {
+    if buffer_element(&e()) || matches!(e(), Ty::Param(_)) {
         members.push(("ToBuffer", func(vec![], Ty::Buffer(Box::new(e())))));
     }
     if e().is_numeric() {

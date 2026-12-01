@@ -18,3 +18,21 @@ for (let i = 0; i < 40; i++) {
   await new Promise((r) => setTimeout(r, 0));
 }
 console.log("memory MB after 2000 x 1 MB buffers:", Math.round(exports.memory.buffer.byteLength / 1048576));
+// A buffer of one element type isn't accepted where another is wanted: the engine refuses
+// it at the boundary, so `Sum` can't read doubles as bytes or run past the end.
+let refused = false;
+try {
+  exports.Sum(exports.Samples(4));
+} catch (e) {
+  refused = e instanceof TypeError;
+}
+console.log("wrong element type refused:", refused);
+// A view keeps its buffer alive: the buffer object is dropped here, the collector runs,
+// and the bytes are still the ones Cairn wrote.
+const kept = view(exports, exports.Make(64));
+for (let i = 0; i < 3; i++) {
+  await new Promise((r) => setTimeout(r, 0));
+  globalThis.gc?.();
+  await new Promise((r) => setTimeout(r, 5));
+}
+console.log("view intact after gc:", Array.from(kept.slice(0, 4)).join(","));

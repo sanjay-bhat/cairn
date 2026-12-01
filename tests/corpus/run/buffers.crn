@@ -40,4 +40,14 @@ void Main() uses Console {
     b.Free();
     b.Free();
     Console.Print($"{b.Count}");
+    Generic();
+}
+
+// Found by the M5 review: buffers made in generic code, and a byte-order mark in text.
+Buffer<T> Zeros<T>(int n) => Buffer<T>(n);
+Buffer<T> Packed<T>(List<T> xs) => xs.ToBuffer();
+
+void Generic() uses Console {
+    let marked = "\u{FEFF}x";
+    Console.Print($"{Zeros<double>(2)} {Packed([1, 2])} {Zeros<byte>(1)} {marked.ToBytes().ToText() == Some(marked)}");
 }

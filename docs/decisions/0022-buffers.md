@@ -34,7 +34,7 @@ Decision 0003 set aside a second kind of memory: `Buffer<T>` and `Bytes` live in
 
 `foreach` goes over a buffer in order. Two buffers are `==` when they hold the same numbers, and they print as `Bytes[1, 2]` and `Buffer[1.5, 2]`.
 
-**Releasing.** A buffer's memory is given back when the collector drops the last reference to it, like any other Cairn value. `buf.Free()` gives it back now. A freed buffer is empty: its `Count` is 0, and indexing it panics with "this buffer was freed". Calling `Free()` twice does nothing the second time.
+**Releasing.** A buffer's memory is given back when the collector drops the last reference to it, like any other Cairn value. `buf.Free()` gives it back now. A freed buffer is empty: its `Count` is 0, a loop over it does nothing, and indexing it panics with "this buffer was freed". Calling `Free()` twice does nothing the second time.
 
 **The host's side.** The loader exports two functions beside `instantiate`:
 
@@ -51,7 +51,12 @@ view(exports, input).set(data);
 exports.Process(input);
 ```
 
-`view` gives a `Uint8Array`, `Int32Array`, `BigInt64Array`, `Float32Array` or `Float64Array`, by the buffer's element type. A view is good until Cairn code runs again: a new buffer can grow the memory, which detaches every earlier view, so take a fresh one after each call.
+`view` gives a `Uint8Array`, `Int32Array`, `BigInt64Array`, `Float32Array` or `Float64Array`, by the buffer's element type. Two rules for the host:
+
+- **A view is good until Cairn code runs again.** A new buffer can grow the memory, which detaches every earlier view, so take a fresh one after each call.
+- **Keep the view itself.** The view holds its buffer alive; its `.buffer` or a `subarray` of it doesn't, and once the buffer is collected its memory is reused.
+
+Each element type is its own Wasm type, so the engine refuses a `Bytes` passed where a `Buffer<double>` is wanted (a `TypeError` in JavaScript). Text goes through strict UTF-8 in both directions: a byte-order mark is kept as a character, and a lone surrogate in a string becomes U+FFFD in `ToBytes()`.
 
 ## Why
 

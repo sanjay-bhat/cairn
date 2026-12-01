@@ -2490,6 +2490,17 @@ impl Checker<'_> {
 
     /// Checks an assignment target and returns its type.
     fn assign_target(&mut self, target: &Expr) -> Ty {
+        if let ExprKind::Index { index, .. } = &target.kind {
+            if matches!(index.kind, ExprKind::Range { .. }) {
+                self.err(
+                    Diagnostic::error("C0219", "can't assign to a slice", target.span)
+                        .with_label("a slice is a copy")
+                        .with_note(
+                            "assign the elements one at a time, or use `CopyFrom` on a buffer",
+                        ),
+                );
+            }
+        }
         match &target.kind {
             ExprKind::Name(id) => {
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
@@ -2949,7 +2960,9 @@ impl Checker<'_> {
                         }
                         if id.name == "Buffer" {
                             let elem = tys.first().cloned().unwrap_or(Ty::Unknown);
-                            if !stdlib::buffer_element(&elem) && !elem.has_unknown() {
+                            // In generic code `T` is checked when the code is made for a type.
+                            let later = elem.has_unknown() || matches!(elem, Ty::Param(_));
+                            if !stdlib::buffer_element(&elem) && !later {
                                 self.err(
                                     Diagnostic::error(
                                         "C0229",

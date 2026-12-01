@@ -914,4 +914,16 @@ fn javascript_shares_bytes_without_a_copy() {
         mb < 400,
         "the collector didn't release the buffers: {mb} MB in use"
     );
+    // Found by the M5 review: a `Buffer<double>` passed as `Bytes` read out of bounds, and
+    // a view whose buffer object was dropped had its memory released under it.
+    assert_eq!(
+        lines.next(),
+        Some("wrong element type refused: true"),
+        "{stderr}"
+    );
+    assert_eq!(
+        lines.next(),
+        Some("view intact after gc: 0,3,6,9"),
+        "{stderr}"
+    );
 }

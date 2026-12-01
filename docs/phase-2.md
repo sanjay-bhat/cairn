@@ -91,10 +91,11 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 ## What M5 adds
 
 - **`Buffer<T>` and `Bytes`** (`src/codegen/buffers.rs`): a GC struct that says where its numbers are in the module's linear memory, how many, and of what kind. Indexing reads and writes that memory directly, with a bounds check; `Fill`, `Slice`, `CopyFrom`, `ToList`, `list.ToBuffer()`, `foreach`, `==` and printing work on it; `text.ToBytes()` and `bytes.ToText()` go between strings and UTF-8.
-- **An allocator in linear memory**: blocks are powers of two (16 bytes and up), each size has a list of freed blocks, and the memory grows a page at a time when no list has one. A module that never uses a buffer has no memory at all.
+- **An allocator in linear memory**: blocks are powers of two (16 bytes and up), each size has a list of freed blocks, and the memory grows by as many pages as it needs when no list has one. A module that never uses a buffer has no memory at all.
 - **Release** as [decision 0022](decisions/0022-buffers.md) says: the loader registers each buffer with a `FinalizationRegistry` and gives its block back when the collector drops it; `Free()` does it at once. A freed buffer has length 0, so using it is a bounds panic ("this buffer was freed"), never a read of someone else's memory.
 - **Shared with JavaScript without a copy.** The loader exports `view(exports, buffer)`, a typed array on the same memory, and `newBytes(exports, length)`. `tests/host/shared-bytes.crn` and its `.mjs` are the proof: JavaScript writes a byte and Cairn's `Sum` sees it, and 2,000 buffers of 1 MB that the program never frees leave the memory far below 2 GB.
-- Corpus: `run/buffers` and the error `C0229-buffer-element`.
+- Corpus: `run/buffers`, and the errors `C0229-buffer-element` and `C0219-slice-assign`.
+- **The review** found no out-of-bounds access, use-after-free or double release inside Cairn code, including a 60,000-step random test of the allocator. Its findings were at the JavaScript boundary, all fixed: every buffer type shared one Wasm type, so JavaScript could pass a `Bytes` where a `Buffer<double>` was wanted and read past its end (each element type is now its own type, and the engine refuses the wrong one); a view whose buffer object JavaScript had dropped lost its memory to the collector (a view now keeps its buffer alive); addresses above 2 GB arrived in the loader as negative numbers; `ToText()` dropped a leading byte-order mark; `Buffer<T>(n)` and `ToBuffer()` were rejected in generic code; and `b[0..2] = x` passed the checker (it's now C0219).
 
 That was Phase 2's last milestone. Its goal was "two-sum, BFS on a grid and a linked list run, and bytes reach JavaScript without a copy", and all four do.
 
@@ -115,7 +116,8 @@ A pass over the lists below, before M5. Each of these was a known gap:
 ## Known gaps after M5
 
 - **Release isn't prompt without `Free()`.** A host's finalizers run between tasks, so a loop that makes buffers and never returns to the host releases none of them; it has to call `Free()`, or it stops with "out of memory for buffers" at 4 GB.
-- **A view goes stale** when a later buffer grows the memory: JavaScript has to call `view` again after each call into Cairn.
+- **A view goes stale** when a later buffer grows the memory: JavaScript has to call `view` again after each call into Cairn. And only the view itself keeps its buffer alive, not its `.buffer` or a `subarray`.
+- **`null` from JavaScript** where a buffer (or any Cairn object) is wanted stops with the engine's "dereferencing a null pointer", not a Cairn message.
 - **Not yet**: a view of part of a buffer without a copy, reading other number types at a byte offset, and buffers over 1 GB.
 
 ## Known gaps after M4

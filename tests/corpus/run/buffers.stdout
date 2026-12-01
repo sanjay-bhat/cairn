@@ -5,3 +5,4 @@ Bytes[1, 7, 0, 250, 0, 0] [1, 7, 0, 250] Buffer[1, 2, 3] Buffer[1.5, 2.5] true f
 1999000
 Bytes[] 0 Some("")
 0
+Buffer[0, 0] Buffer[1, 2] Bytes[0] true

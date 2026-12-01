@@ -74,8 +74,11 @@ pub(super) enum GcKey {
     /// An array of `int`s.
     IntArray,
     DequeOf(Ty),
-    /// Every `Buffer<T>`: where its numbers are in linear memory, how many, and their kind.
+    /// What every buffer starts from: where its numbers are in linear memory, how many,
+    /// and their kind.
     Buffer,
+    /// The buffer type for one element type: a subtype of `Buffer` with nothing added.
+    BufferOf(Ty),
 }
 
 /// A struct type for the type section.

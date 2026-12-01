@@ -1,0 +1,6 @@
+error[C0204]: a tuple pattern can't match `(bool, bool)`
+  --> errors/C0204-tuple-pattern-size.crn:5:5
+   |
+ 5 |     (c, d, false) => "three parts",
+   |     ^^^^^^^^^^^^^ 
+

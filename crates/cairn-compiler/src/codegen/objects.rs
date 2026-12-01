@@ -578,12 +578,14 @@ impl<'a> Gen<'a> {
                 .into_iter()
                 .map(|(case, data)| CaseSig {
                     name: case.to_string(),
+                    span: crate::diag::Span::new(0, 0),
                     fields: data.map(|ty| {
                         let held = !matches!(ty, Ty::Void);
                         held.then(|| ParamSig {
                             name: String::new(),
                             ty: ty.clone(),
                             has_default: false,
+                            span: crate::diag::Span::new(0, 0),
                         })
                         .into_iter()
                         .collect()

@@ -77,7 +77,7 @@ test "a broken lid is a problem" {
 
 ## The command-line tool
 
-Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` reports syntax and type errors as text, or as JSON with machine-applicable fixes for tools and coding agents. `cairn test` runs `test` blocks and the code examples in doc comments, each on a fresh copy of the program, and reports as text or JSON. `cairn fmt` formats files in the one style (`--check` for CI). Other commands say which phase brings them.
+Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` reports syntax and type errors as text, or as JSON with machine-applicable fixes for tools and coding agents. `cairn test` runs `test` blocks and the code examples in doc comments, each on a fresh copy of the program, and reports as text or JSON. `cairn fmt` formats files in the one style (`--check` for CI). `cairn lsp` is the language server for editors: errors with quick fixes, hover, go to definition, rename and completion ([how to set it up](docs/editors.md)). Other commands say which phase brings them.
 
 How fast it runs, next to TypeScript and Rust, is measured on every build: see the [benchmarks](https://cairnlang.ing/bench/).
 

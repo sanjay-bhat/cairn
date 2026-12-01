@@ -27,7 +27,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M1. Tests | Done |
 | M2. Formatter | Done |
 | M3. Playground | Done |
-| M4. Language server | Not started |
+| M4. Language server | Done |
 | M5. Grammars and editors | Not started |
 | M6. Typed holes and the MCP server | Not started |
 | M7. Benchmarks | Done |
@@ -60,6 +60,28 @@ M1 comes first because every later milestone is tested with it, and because the 
 - **The command** takes paths (it won't format the current folder unasked), rewrites only `.crn` files, doesn't follow links inside a folder, carries on past a file it can't read, and says how many files it left alone.
 - The examples, the programs the corpus runs and the website's landscape program are in the style (two files changed), and `scripts/check.sh` and CI run `cairn fmt --check` on them.
 - Tests (`tests/format.rs`): over every program in the repository, formatting changes only white space and is stable; a deliberately messy program comes out as expected, and so does everything the independent review found (blocks on continuation lines, `if`/`else` without braces, standalone blocks, tokens that must stay apart).
+
+## What M4 adds
+
+- **`cairn lsp`** (`crates/cairn/src/lsp.rs`): the language server, over standard input and output ([decision 0028](decisions/0028-language-server.md)). It answers from the same query database as `cairn check`, using the text the editor holds.
+- **What it does**: errors and warnings as you type, each `cairn check` fix as a quick fix; hover (a declaration with its doc comment, or an expression's type); go to definition; find references; rename; completion (members after a dot, otherwise what's in scope); the file's outline; formatting.
+- **The checker records what names mean** as it resolves them: where each local is declared and how far it's visible, and what every bare name is. `ide.rs`, in the compiler, answers the editor's questions from that, so later tools (the MCP server of M6, the playground) can ask the same ones.
+- **Rename checks its own work**: the change is made on a copy and checked, and it's only handed to the editor if there are no new errors and every name still means what it meant. Names the language looks for (`ToString`, `CompareTo`, `Main` and the like) can't be renamed or renamed to; a member that implements an interface's is renamed with it and with every other implementer; a function or type is renamed in doc-comment examples too.
+- **The independent review found rename unsafe in its first version**: an enum case called `None` dragged Option's `None` with it, two enums sharing a case name were mixed up, argument labels were missed, and a rename to a name already in scope silently changed the program's output. The fix was to stop guessing: the checker now says what each pattern and label means, and every rename is verified.
+- **A compiler panic** found by the review's fuzzing (a tuple pattern with one part too many) is fixed, and a panic no longer ends the server.
+- **No new dependencies**: the JSON reader and writer are in `crates/cairn/src/json.rs`.
+- **How to use it today** is in [docs/editors.md](editors.md); the packaged editor support is M5.
+- Tests: `tests/ide.rs` asks every question at every place in every program of the repository (the error corpus included), and renames every name in every runnable program, checking each result still compiles. `lsp.rs` has whole conversations in the protocol, through the real message framing.
+
+## Known gaps after M4
+
+- **No real editor has been tried**: the server is tested in the protocol and as a real process over pipes. M5 is where it meets editors, and the settings in `docs/editors.md` are untested.
+- **Not in this version** (decision 0012 lists them): semantic highlighting, inlay hints, signature help.
+- **One file at a time**, until the language has modules.
+- **It slows down on very large files**: every request reads the whole file, so a hover takes about 70 ms at 5,000 lines and half a second at 19,000.
+- **Rename's limits**: a field, method or case isn't followed into doc-comment examples; generic parameters can't be renamed; a type named inside a string's `{...}` makes the rename refuse.
+- **Completion's limits**: nothing after a dot on a value of a generic type; a `let` is offered inside its own initialiser; a pattern's names are offered to the end of the block.
+- **Compiler bugs the review met, not fixed here**: an implementing method whose parameter is named differently from the interface's, called with a label from the interface's default method, passes `cairn check` and fails `cairn build` (C0399); a wrong label on a call through a generic bound says "takes 1 argument, found 1"; a capitalised name that isn't a case is accepted as a catch-all when matching an Option.
 
 ## What M7 adds
 

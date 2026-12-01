@@ -4,6 +4,7 @@ pub mod check;
 pub mod codegen;
 pub mod db;
 pub mod diag;
+pub mod ide;
 pub mod syntax;
 
 /// Runs `f` on a thread with a large stack. The parser and checker recurse once per level of

@@ -11,6 +11,8 @@ pub struct ParamSig {
     pub name: String,
     pub ty: Ty,
     pub has_default: bool,
+    /// Where the name is written (empty for a parameter with no name of its own).
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -53,11 +55,15 @@ pub struct FieldSig {
     pub name: String,
     pub ty: Ty,
     pub mutable: bool,
+    /// Where the name is written.
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
 pub struct CaseSig {
     pub name: String,
+    /// Where the name is written.
+    pub span: Span,
     /// `None` for a case without data.
     pub fields: Option<Vec<ParamSig>>,
 }
@@ -323,6 +329,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
                             name: p.name.clone(),
                             ty: p.ty.clone(),
                             mutable: false,
+                            span: p.span,
                         })
                         .collect(),
                     cases: Vec::new(),
@@ -390,6 +397,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
                     }
                     cases.push(CaseSig {
                         name: c.name.name.clone(),
+                        span: c.name.span,
                         fields: c
                             .params
                             .as_ref()
@@ -496,6 +504,7 @@ fn param_sigs(
                 .map(|t| r.resolve(t, generics, diags))
                 .unwrap_or(Ty::Unknown),
             has_default: p.default.is_some(),
+            span: p.name.span,
         });
     }
     out
@@ -562,6 +571,7 @@ fn members(
                 name: fd.name.name.clone(),
                 ty: r.resolve(&fd.ty, generics, diags),
                 mutable: def.kind == DefKind::Class,
+                span: fd.name.span,
             }),
             ItemKind::Property(p) => def
                 .properties

@@ -19,16 +19,19 @@
 <link rel="icon" href="brand/cairn-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="brand/png/cairn-icon-180.png">
 <script>
-// Before anything is drawn: the theme (the visitor's choice, else their system's), and a
+// Before anything is drawn: the theme (the visitor's choice, else the time of day), and a
 // mark that scripts run, which the fade-in styles depend on.
 (function () {
   var root = document.documentElement;
   root.classList.add("js");
   try {
     var saved = localStorage.getItem("cairn-theme");
-    if (saved) root.dataset.theme = saved;
-    else if (matchMedia("(prefers-color-scheme: light)").matches) root.dataset.theme = "light";
-  } catch (e) {}
+    // Without a choice, the page follows the visitor's clock: light by day, dark from dusk.
+    var hour = new Date().getHours();
+    root.dataset.theme = saved || (hour >= 5 && hour < 17 ? "light" : "dark");
+  } catch (e) {
+    root.dataset.theme = "dark";
+  }
 })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -117,6 +120,22 @@ nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
 .scenebar button { font: 500 13px var(--body); color: var(--fg); background: color-mix(in srgb, var(--surface) 78%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--line-2); border-radius: 999px; padding: 7px 13px; cursor: pointer; list-style: none; }
 .scenebar button:hover, .scenebar button[aria-expanded="true"] { border-color: var(--sand); }
 .scenebar .stat { background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(8px); border-radius: 999px; padding: 6px 12px; }
+.scenebar .sep { width: 1px; height: 18px; background: var(--line-2); margin: 0 2px; }
+/* The trail: a path down the left of the page that fills in as you scroll, with a cairn
+   built at each section. Drawn by the page's script from the Cairn program's numbers. */
+main { position: relative; }
+#trail { position: absolute; top: 0; left: max(8px, calc((100vw - 1200px) / 2 - 34px)); width: 56px; pointer-events: none; display: none; overflow: visible; }
+@media (min-width: 1100px) {
+  #trail { display: block; }
+  main > section.block > .wrap { padding-left: max(38px, calc(80px - max(0px, (100vw - 1200px) / 2))); }
+}
+#trail .path { fill: none; stroke: var(--line-2); stroke-width: 1.5; stroke-dasharray: 2 7; stroke-linecap: round; }
+#trail .walked { fill: none; stroke: var(--sand); stroke-width: 2; stroke-linecap: round; }
+#trail .mark path { fill: var(--stone-3); opacity: 0; transform: translateY(-14px); transform-box: fill-box; transition: opacity 0.45s ease, transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1); transition-delay: calc(var(--i) * 90ms); }
+#trail .mark.on path { opacity: 1; transform: none; }
+#trail .mark path.top { fill: var(--sand); }
+#trail .here { fill: var(--sand); }
+@media (prefers-reduced-motion: reduce) { #trail .mark path { transition: none; } }
 .artpanel { padding-top: 22px; }
 .artpanel .say { padding: 16px 18px; font-size: 15px; border-bottom: 1px solid var(--line); max-width: 78ch; }
 .artpanel pre.code { max-height: 420px; }
@@ -385,10 +404,15 @@ footer a { color: var(--muted); }
     <button id="stack" title="Or click the landscape">+ Stack a stone</button>
     <button id="reseed">New landscape</button>
     <button id="sharescene" title="Copy a link to this landscape"></button>
+    <span class="sep" aria-hidden="true"></span>
+    <button id="skytime" title="Change the time of day"></button>
+    <button id="skyweather" title="Change the weather"></button>
+    <span class="sep" aria-hidden="true"></span>
     <span class="stat" id="scenestat" aria-live="polite"></span>
     <button id="artbtn" aria-expanded="false" aria-controls="artpanel">Drawn by <code>landscape.crn</code> · {{artbytes}} of Wasm</button>
   </div>
 </section>
+<svg id="trail" aria-hidden="true"></svg>
 <div class="wrap artpanel" id="artpanel" hidden>
   <div class="card">
     <p class="say">These mountains, stars and stones aren't a picture. This Cairn program computes them: it was compiled to WebAssembly when the page was built, and your browser runs it to work out each ridge and each stone. The page's script only draws what it returns.</p>
@@ -841,30 +865,42 @@ showMistake();
 
 // --------------------------------------------------------------------------- the landscape
 // Not awaited: the rest of the page doesn't wait for the art.
-import("./art.js").then(async ({ startArt }) => {
+import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATHERS }) => {
   const asked = +new URLSearchParams(location.search).get("scene");
   const seed = asked > 0 && asked < 100000 ? Math.floor(asked) : 1 + Math.floor(Math.random() * 99998);
+  const title = (w) => w[0].toUpperCase() + w.slice(1);
   const show = (i) => {
     $("#sharescene").textContent = `Landscape #${i.seed}`;
+    $("#skytime").textContent = title(i.time);
+    $("#skyweather").textContent = title(i.weather);
     const yours = i.stacked ? ` · you've stacked ${i.stacked}, tallest ${i.tallest}` : "";
     $("#scenestat").textContent = (i.note || `A cairn of ${i.height} stones`) + yours;
     if (!i.real) $("#artbtn").innerHTML = "Drawn by a JavaScript stand-in for <code>landscape.crn</code> (this browser can't run Wasm GC)";
+    showTheme();
   };
   const bar = $(".scenebar");
   const art = await startArt({
     canvas: $("#scene"), loader: "./art/landscape.mjs", seed, onChange: show,
+    time: timeForTheme(root.dataset.theme === "light" ? "light" : "dark", new Date().getHours()),
     foot: () => bar.offsetHeight + 30,
   });
   show(art.info());
+  const next = (list, now) => list[(list.indexOf(now) + 1) % list.length];
+  $("#skytime").onclick = () => art.setTime(next(TIMES, art.info().time));
+  $("#skyweather").onclick = () => art.setWeather(next(WEATHERS, art.info().weather));
   $("#artbtn").onclick = () => {
     const panel = $("#artpanel");
     panel.hidden = !panel.hidden;
     $("#artbtn").setAttribute("aria-expanded", !panel.hidden);
     if (!panel.hidden) panel.scrollIntoView({ block: "nearest" });
+    drawTrail();
   };
   $("#stack").onclick = art.addStone;
   $("#scene").onclick = art.addStone;
-  $("#reseed").onclick = () => art.reseed(1 + Math.floor(Math.random() * 99998));
+  $("#reseed").onclick = () => {
+    art.reseed(1 + Math.floor(Math.random() * 99998));
+    drawTrail();
+  };
   $("#sharescene").onclick = async () => {
     const url = `${location.origin}${location.pathname}?scene=${art.info().seed}`;
     try {
@@ -874,6 +910,62 @@ import("./art.js").then(async ({ startArt }) => {
       $("#scenestat").textContent = url;
     }
   };
+
+  // The trail: a winding line from the landscape to the foot of the page, with a small
+  // cairn at each section. How it winds and how each stone bulges come from the same
+  // Cairn program, so every landscape has its own trail.
+  const trail = $("#trail"), main = $("#main");
+  let length = 0, marks = [];
+  function drawTrail() {
+    const fns = art.fns, seedNow = art.info().seed;
+    const top = $(".hero").offsetHeight + 8, height = main.offsetHeight - top - 30;
+    if (height < 200) return;
+    trail.style.top = `${top}px`;
+    trail.setAttribute("width", 56);
+    trail.setAttribute("height", height);
+    trail.setAttribute("viewBox", `0 0 56 ${height}`);
+    const xAt = (y) => 10 + fns.Trail(seedNow, y / 130) * 36;
+    let d = "";
+    for (let y = 0; y <= height; y += 14) d += `${y ? "L" : "M"}${xAt(y).toFixed(1)} ${y}`;
+    let html = `<path class="path" d="${d}"/><path class="walked" d="${d}"/>`;
+    marks = [];
+    [...main.querySelectorAll("section.block")].forEach((sec, n) => {
+      const y = sec.offsetTop - top + 104, x = xAt(y);
+      const count = 3 + ((seedNow + n) % 3);
+      let stones = "", sy = y + 12;
+      for (let k = 0; k < count; k++) {
+        const rx = 19 - k * (14 / count), ry = 5.8 - k * 0.6;
+        stones += `<path style="--i:${k}" class="${k === count - 1 ? "top" : ""}" d="${stonePath(fns, seedNow, n * 7 + k, x, sy - ry, rx, ry)}"/>`;
+        sy -= ry * 1.75;
+      }
+      html += `<g class="mark" data-y="${y}">${stones}</g>`;
+    });
+    html += `<circle class="here" r="4"/>`;
+    trail.innerHTML = html;
+    const walked = $(".walked", trail);
+    length = walked.getTotalLength();
+    walked.style.strokeDasharray = length;
+    marks = [...trail.querySelectorAll(".mark")];
+    walk();
+  }
+  function walk() {
+    if (!length) return;
+    const top = trail.getBoundingClientRect().top, height = +trail.getAttribute("height");
+    // How far down the trail the middle of the window is.
+    const at = Math.min(height, Math.max(0, innerHeight * 0.55 - top));
+    const walked = $(".walked", trail);
+    const done = (at / height) * length;
+    walked.style.strokeDashoffset = length - done;
+    const p = walked.getPointAtLength(done);
+    const here = $(".here", trail);
+    here.setAttribute("cx", p.x);
+    here.setAttribute("cy", p.y);
+    here.style.opacity = at > 4 && at < height - 4 ? 1 : 0;
+    marks.forEach((m) => m.classList.toggle("on", +m.dataset.y <= at + 30));
+  }
+  drawTrail();
+  addEventListener("scroll", walk, { passive: true });
+  new ResizeObserver(drawTrail).observe(main);
 });
 
 // ----------------------------------------------------------------------------- why cairn

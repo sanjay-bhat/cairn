@@ -67,3 +67,19 @@ public double Stone(int seed, int i, double angle) {
 
 /// Where star `i` sits: `axis` 0 gives its x, 1 its y, 2 its brightness, all from 0 to 1.
 public double Star(int seed, int i, int axis) => Rand(seed + 977, i * 3 + axis);
+
+/// This landscape's weather: 0 is clear, 1 mist, 2 snow, 3 rain. About half are clear.
+public int Weather(int seed) {
+    let roll = Rand(seed, 950);
+    if (roll < 0.5) return 0;
+    if (roll < 0.72) return 1;
+    if (roll < 0.87) return 2;
+    return 3;
+}
+
+/// Snowflake or raindrop `i`: `axis` 0 gives where it starts across the page, 1 how far
+/// down it starts, 2 how fast it falls, all from 0 to 1.
+public double Flake(int seed, int i, int axis) => Rand(seed + 4219, i * 3 + axis);
+
+/// How far the trail down the page swings left or right, from 0 to 1, at `step` along it.
+public double Trail(int seed, double step) => Noise(seed + 61, step);

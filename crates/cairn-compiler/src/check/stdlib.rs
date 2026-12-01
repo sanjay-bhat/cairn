@@ -91,6 +91,9 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("Max", func(vec![], opt(e()))),
         ("Sort", func(vec![], Ty::Void)),
     ];
+    if buffer_element(&e()) || matches!(e(), Ty::Param(_)) {
+        members.push(("ToBuffer", func(vec![], Ty::Buffer(Box::new(e())))));
+    }
     if e().is_numeric() {
         members.push(("Sum", func(vec![], e())));
     }
@@ -120,6 +123,7 @@ fn string_members() -> Vec<(&'static str, Ty)> {
         ("PadLeft", func(vec![Ty::Int], s())),
         ("PadRight", func(vec![Ty::Int], s())),
         ("Split", func(vec![s()], list(s()))),
+        ("ToBytes", func(vec![], Ty::Buffer(Box::new(Ty::Byte)))),
     ]
 }
 
@@ -180,6 +184,29 @@ fn deque_members(e: &Ty) -> Vec<(&'static str, Ty)> {
     ]
 }
 
+/// A `Buffer<T>`; `Bytes` is the `byte` one, and has `ToText` as well.
+fn buffer_members(e: &Ty) -> Vec<(&'static str, Ty)> {
+    let buf = || Ty::Buffer(Box::new(e.clone()));
+    let mut members = vec![
+        ("Count", Ty::Int),
+        ("IsEmpty", Ty::Bool),
+        ("Fill", func(vec![e.clone()], Ty::Void)),
+        ("Slice", func(vec![range()], buf())),
+        ("CopyFrom", func(vec![buf()], Ty::Void)),
+        ("ToList", func(vec![], list(e.clone()))),
+        ("Free", func(vec![], Ty::Void)),
+    ];
+    if *e == Ty::Byte {
+        members.push(("ToText", func(vec![], opt(Ty::Str))));
+    }
+    members
+}
+
+/// The number types a `Buffer` can hold.
+pub fn buffer_element(t: &Ty) -> bool {
+    matches!(t, Ty::Byte | Ty::Int | Ty::Long | Ty::Float | Ty::Double)
+}
+
 /// The built-in members of `t`, or `None` if `t` isn't a type with signatures yet.
 pub fn members(t: &Ty) -> Option<Vec<(&'static str, Ty)>> {
     match t {
@@ -187,6 +214,7 @@ pub fn members(t: &Ty) -> Option<Vec<(&'static str, Ty)>> {
         Ty::Map(k, v) => Some(map_members(k, v)),
         Ty::Set(e) => Some(set_members(e)),
         Ty::Deque(e) => Some(deque_members(e)),
+        Ty::Buffer(e) => Some(buffer_members(e)),
         Ty::Str => Some(string_members()),
         _ => None,
     }

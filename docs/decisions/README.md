@@ -25,5 +25,6 @@ Each record states one design decision, the options that were considered and why
 | [0019](0019-closures.md) | A lambda shares the variables it captures, and the list methods that take a function | Accepted (v0) |
 | [0020](0020-hashed-collections.md) | `Map`, `Set` and `Deque`: their members, and keys are any type compared by value | Accepted (v0) |
 | [0021](0021-math-parsing-and-main.md) | `Math`, `int.Parse` and friends return an Option, and `Main` runs after top-level `let`s | Accepted (v0) |
+| [0022](0022-buffers.md) | `Bytes` and `Buffer<T>`: released by the collector or by `Free()`, and seen from JavaScript without a copy | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

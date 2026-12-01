@@ -212,7 +212,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>Phase 2 · milestones 1 to 4 of 5 done</b></span>
+    <span class="chip"><span class="k">Now</span><b>Phase 2 · all 5 milestones done</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -223,6 +223,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 5, updated: <code>Bytes</code> and <code>Buffer&lt;T&gt;</code> live in linear memory and JavaScript reads them without a copy (decision 0022). That completes Phase 2's milestones.</li>
       <li>Draft 5, updated: lambdas (a captured <code>var</code> is shared, decision 0019), list methods such as <code>Where</code> and <code>Sort</code>, and <code>Map</code>, <code>Set</code> and <code>Deque</code> (decision 0020) now compile. Two Sum and BFS on a grid run (Phase 2, milestone 4).</li>
       <li>Draft 5, updated: <code>Option</code> and <code>Result</code> (with <code>?</code>, <code>??</code> and <code>?.</code>), lists, string methods and number formats now compile (Phase 2, milestone 3; decision 0018).</li>
       <li>Draft 5, updated: generics and interfaces now compile too (Phase 2, milestone 2).</li>
@@ -518,7 +519,7 @@ svg .ttl-sm { font-size: 12px; }
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 1</dd></div>
         <div><dt>Done when</dt><dd>Two-sum, BFS on a grid and a linked list run, and bytes reach JS without a copy</dd></div>
-        <div><dt>Status</dt><dd>In progress. Milestones 1 (records, classes, enums, tuples), 2 (generics and interfaces), 3 (<code>Option</code>, <code>Result</code>, lists and strings) and 4 (closures, <code>Map</code>, <code>Set</code>, <code>Deque</code>) are done, so two-sum, BFS on a grid and the linked list all run; what's left is milestone 5, bytes that reach JavaScript without a copy. Details in <code>docs/phase-2.md</code> on the <code>phase-2</code> branch</dd></div>
+        <div><dt>Status</dt><dd>All five milestones are done. Milestones 1 (records, classes, enums, tuples), 2 (generics and interfaces), 3 (<code>Option</code>, <code>Result</code>, lists and strings), 4 (closures, <code>Map</code>, <code>Set</code>, <code>Deque</code>) and 5 (<code>Bytes</code> and <code>Buffer</code>): two-sum, BFS on a grid and the linked list run, and bytes reach JavaScript without a copy. Details in <code>docs/phase-2.md</code> on the <code>phase-2</code> branch</dd></div>
       </dl>
     </article>
 

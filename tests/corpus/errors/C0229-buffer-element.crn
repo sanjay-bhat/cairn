@@ -1,0 +1,8 @@
+// A buffer holds numbers, so JavaScript can see them as a typed array.
+let names = Buffer<string>(4);
+let flags = Buffer<bool>(4);
+let fine = Buffer<double>(4);
+let bytes = Bytes(4);
+let wrong = Bytes("four");
+bytes[0] = 300;
+bytes.Fill("x");

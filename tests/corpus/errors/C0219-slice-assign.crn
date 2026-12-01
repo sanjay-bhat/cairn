@@ -1,0 +1,5 @@
+// A slice is a copy, so assigning to one would change nothing.
+let xs = [1, 2, 3];
+xs[0..2] = [4];
+let b = Bytes(3);
+b[0..2] = Bytes(2);

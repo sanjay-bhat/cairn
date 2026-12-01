@@ -216,6 +216,27 @@ impl Checker<'_> {
         ty
     }
 
+    /// The one argument of `Bytes(n)` and `Buffer<T>(n)`: how many elements.
+    fn buffer_length(&mut self, args: &[Arg], what: &str, span: Span) {
+        if args.len() != 1 {
+            self.err(
+                Diagnostic::error(
+                    "C0205",
+                    format!(
+                        "`{what}(...)` takes 1 argument, its length, found {}",
+                        args.len()
+                    ),
+                    span,
+                )
+                .with_note(format!("as in `{what}(1024)`")),
+            );
+            self.args_unknown(args);
+            return;
+        }
+        let t = self.value(&args[0].value, Some(&Ty::Int));
+        self.expect_ty(args[0].value.span, &t, &Ty::Int);
+    }
+
     /// `Math`, unless the program has something of its own by that name.
     fn is_math(&self, base: &Expr) -> bool {
         matches!(&base.kind, ExprKind::Name(id)
@@ -362,9 +383,13 @@ impl Checker<'_> {
                 Some(_) => false,
                 None => true,
             },
-            Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Func(..) | Ty::Task(_) => {
-                false
-            }
+            Ty::List(_)
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_)
+            | Ty::Buffer(_)
+            | Ty::Func(..)
+            | Ty::Task(_) => false,
             _ => true,
         }
     }
@@ -478,6 +503,7 @@ impl Checker<'_> {
             | (Ty::List(a), Ty::List(b))
             | (Ty::Set(a), Ty::Set(b))
             | (Ty::Deque(a), Ty::Deque(b))
+            | (Ty::Buffer(a), Ty::Buffer(b))
             | (Ty::Task(a), Ty::Task(b)) => self.assignable(a, b),
             (Ty::Result(a, e), Ty::Result(b, f)) | (Ty::Map(a, e), Ty::Map(b, f)) => {
                 self.assignable(a, b) && self.assignable(e, f)
@@ -601,6 +627,7 @@ impl Checker<'_> {
             | (Ty::List(p), Ty::List(a))
             | (Ty::Set(p), Ty::Set(a))
             | (Ty::Deque(p), Ty::Deque(a))
+            | (Ty::Buffer(p), Ty::Buffer(a))
             | (Ty::Task(p), Ty::Task(a)) => self.unify(p, a, subst),
             (Ty::Result(p, q), Ty::Result(a, b)) | (Ty::Map(p, q), Ty::Map(a, b)) => {
                 self.unify(p, a, subst);
@@ -1275,6 +1302,17 @@ impl Checker<'_> {
                 let bt = self.value(base, None);
                 let is_range = matches!(index.kind, ExprKind::Range { .. });
                 match bt {
+                    Ty::Buffer(t) => {
+                        if !is_range {
+                            let it = self.value(index, Some(&Ty::Int));
+                            self.expect_ty(index.span, &it, &Ty::Int);
+                            *t
+                        } else {
+                            let it = self.value(index, Some(&stdlib::range()));
+                            self.expect_int_range(index.span, &it);
+                            Ty::Buffer(t)
+                        }
+                    }
                     Ty::List(t) => {
                         if !is_range {
                             let it = self.value(index, Some(&Ty::Int));
@@ -2177,7 +2215,7 @@ impl Checker<'_> {
                 self.err(d);
                 Ty::Unknown
             }
-            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) => {
+            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
                 }
@@ -2452,6 +2490,17 @@ impl Checker<'_> {
 
     /// Checks an assignment target and returns its type.
     fn assign_target(&mut self, target: &Expr) -> Ty {
+        if let ExprKind::Index { index, .. } = &target.kind {
+            if matches!(index.kind, ExprKind::Range { .. }) {
+                self.err(
+                    Diagnostic::error("C0219", "can't assign to a slice", target.span)
+                        .with_label("a slice is a copy")
+                        .with_note(
+                            "assign the elements one at a time, or use `CopyFrom` on a buffer",
+                        ),
+                );
+            }
+        }
         match &target.kind {
             ExprKind::Name(id) => {
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
@@ -2692,7 +2741,7 @@ impl Checker<'_> {
 
     fn elem_ty(&self, t: &Ty) -> Ty {
         match t {
-            Ty::List(e) | Ty::Set(e) | Ty::Deque(e) => (**e).clone(),
+            Ty::List(e) | Ty::Set(e) | Ty::Deque(e) | Ty::Buffer(e) => (**e).clone(),
             Ty::Map(k, v) => Ty::Tuple(vec![(**k).clone(), (**v).clone()]),
             Ty::Opaque(n, args) if n == "Range" => args.first().cloned().unwrap_or(Ty::Int),
             Ty::Str => Ty::Str,
@@ -2840,6 +2889,11 @@ impl Checker<'_> {
                         self.panic_args(args, span);
                         return Ty::Never;
                     }
+                    // `Bytes(1024)`: that many zero bytes.
+                    if id.name == "Bytes" && !self.syms.types.contains_key("Bytes") {
+                        self.buffer_length(args, "Bytes", span);
+                        return Ty::Buffer(Box::new(Ty::Byte));
+                    }
                     if let Some(t) = self.conversion(&id.name, args) {
                         return t;
                     }
@@ -2903,6 +2957,24 @@ impl Checker<'_> {
                             self.args_unknown(args);
                             self.check_keys(&t, callee.span);
                             return t;
+                        }
+                        if id.name == "Buffer" {
+                            let elem = tys.first().cloned().unwrap_or(Ty::Unknown);
+                            // In generic code `T` is checked when the code is made for a type.
+                            let later = elem.has_unknown() || matches!(elem, Ty::Param(_));
+                            if !stdlib::buffer_element(&elem) && !later {
+                                self.err(
+                                    Diagnostic::error(
+                                        "C0229",
+                                        format!("a `Buffer` holds numbers, not `{elem}`"),
+                                        callee.span,
+                                    )
+                                    .with_label("needs `byte`, `int`, `long`, `float` or `double`")
+                                    .with_note("use a `List` for anything else"),
+                                );
+                            }
+                            self.buffer_length(args, "Buffer", span);
+                            return Ty::Buffer(Box::new(elem));
                         }
                     }
                 }
@@ -3247,7 +3319,7 @@ impl Checker<'_> {
                 self.call_value(mt, args, &name.name, span)
             }
             // The standard library's own types (`check/stdlib.rs`).
-            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) => {
+            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
                 }
@@ -4384,7 +4456,12 @@ fn known(subst: Vec<(String, Ty)>) -> Vec<(String, Ty)> {
     fn has_unknown(t: &Ty) -> bool {
         match t {
             Ty::Unknown => true,
-            Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Deque(a) | Ty::Task(a) => has_unknown(a),
+            Ty::Option(a)
+            | Ty::List(a)
+            | Ty::Set(a)
+            | Ty::Deque(a)
+            | Ty::Buffer(a)
+            | Ty::Task(a) => has_unknown(a),
             Ty::Result(a, b) | Ty::Map(a, b) => has_unknown(a) || has_unknown(b),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().any(has_unknown),
             Ty::Func(ps, r) => ps.iter().any(has_unknown) || has_unknown(r),

@@ -11,6 +11,7 @@
 //! bodies are generated, because imports must come first in Wasm's index spaces and we only
 //! know which imports a program needs once its code is generated. `finish` renumbers them.
 
+mod buffers;
 mod closures;
 mod deques;
 mod list_fns;
@@ -187,6 +188,10 @@ struct Gen<'a> {
     next_global: usize,
     /// How many lambdas have been compiled.
     lambdas: u32,
+    /// The program uses buffers, so the module has a linear memory.
+    uses_memory: bool,
+    /// Functions the loader calls by name, such as the one that releases a buffer.
+    host_exports: Vec<buffers::HostExport>,
     /// The function the entry export points at: `Main` for top-level statements, or the
     /// user's `Main` function.
     entry: Option<FuncKey>,
@@ -226,6 +231,8 @@ impl<'a> Gen<'a> {
             bodies: HashMap::new(),
             next_global: 0,
             lambdas: 0,
+            uses_memory: false,
+            host_exports: Vec::new(),
             entry: None,
         }
     }
@@ -266,9 +273,15 @@ impl<'a> Gen<'a> {
                 span,
             )
             .with_label("not supported by `cairn build` yet")
-            .with_note(format!(
-                "Phase {phase} of the roadmap adds this; `cairn check` already checks it"
-            )),
+            // Phase 0 stands for parts of the standard library that arrive with several
+            // later phases (the network, tests, the AI library).
+            .with_note(match phase {
+                0 => "a later phase of the roadmap adds this; `cairn check` already checks it"
+                    .to_string(),
+                _ => format!(
+                    "Phase {phase} of the roadmap adds this; `cairn check` already checks it"
+                ),
+            }),
         );
     }
 
@@ -680,6 +693,24 @@ impl<'a> Gen<'a> {
             }
         }
 
+        for (name, key) in &self.host_exports {
+            if let (Some(&v), true) = (self.func_ids.get(key), self.bodies.contains_key(key)) {
+                exports.export(name, ExportKind::Func, final_func[v as usize]);
+            }
+        }
+        let mut memories = wasm_encoder::MemorySection::new();
+        if self.uses_memory {
+            // One page to start with; the allocator grows it.
+            memories.memory(wasm_encoder::MemoryType {
+                minimum: 1,
+                maximum: None,
+                memory64: false,
+                shared: false,
+                page_size_log2: None,
+            });
+            exports.export("memory", ExportKind::Memory, 0);
+        }
+
         let mut types = TypeSection::new();
         if !self.gc.is_empty() {
             types.ty().rec(self.gc.iter().map(|d| SubType {
@@ -718,6 +749,9 @@ impl<'a> Gen<'a> {
         module.section(&types);
         module.section(&imports);
         module.section(&functions);
+        if self.uses_memory {
+            module.section(&memories);
+        }
         module.section(&globals);
         module.section(&exports);
         if !referenced.is_empty() {
@@ -784,8 +818,8 @@ fn type_feature(t: &Ty) -> (String, u8) {
         Ty::Named(..) => ("this type", 2),
         Ty::Void => return ("a `void` value stored in a tuple or a field".into(), 2),
         Ty::Param(_) => ("generic code", 2),
-        Ty::Opaque(..) => ("this standard-library type", 2),
-        Ty::Unknown | Ty::TypeName(_) => return ("code that uses the standard library".into(), 2),
+        Ty::Opaque(..) => ("this standard-library type", 0),
+        Ty::Unknown | Ty::TypeName(_) => return ("code that uses the standard library".into(), 0),
         _ => ("this", 2),
     };
     (format!("{what} (here `{t}`)"), phase)
@@ -822,6 +856,13 @@ enum Var {
     Boxed {
         local: u32,
         idx: u32,
+        ty: Ty,
+    },
+    /// An element of the buffer in local `buf`, at the index in local `index`.
+    BufElem {
+        buf: u32,
+        index: u32,
+        b: u32,
         ty: Ty,
     },
     /// The value under a key of a map: the map and the key are in locals.
@@ -1361,6 +1402,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 | (Ty::Map(..), Ty::Map(..))
                 | (Ty::Set(_), Ty::Set(_))
                 | (Ty::Deque(_), Ty::Deque(_))
+                | (Ty::Buffer(_), Ty::Buffer(_))
                 | (Ty::Func(..), Ty::Func(..)) => true,
                 _ => false,
             };
@@ -1510,6 +1552,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     bt @ Ty::List(_) => return self.list_property(base, &bt, name),
                     bt @ (Ty::Map(..) | Ty::Set(_)) => return self.map_property(base, &bt, name),
                     bt @ Ty::Deque(_) => return self.deque_property(base, &bt, name),
+                    bt @ Ty::Buffer(_) => return self.buffer_property(base, &bt, name),
                     _ => {}
                 }
                 if self.ty(base) == Ty::Str {
@@ -1536,7 +1579,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     },
                     other => type_feature(&other).0,
                 };
-                self.unsupported(&what, 2, e.span)
+                self.unsupported(&what, 0, e.span)
             }
             ExprKind::Tuple(items) => self.tuple(items, &t, e.span),
             ExprKind::This => match (self.this, self.owner.clone()) {
@@ -1551,6 +1594,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Index { base, index } if matches!(self.ty(base), Ty::Map(..)) => {
                 let bt = self.ty(base);
                 self.map_index(base, index, &bt)
+            }
+            ExprKind::Index { base, index } if matches!(self.ty(base), Ty::Buffer(_)) => {
+                self.buffer_index(base, index)
             }
             ExprKind::Index { base, index } => self.index(base, index, e.span),
             ExprKind::Try(inner) => self.try_(inner, e.span),
@@ -1646,6 +1692,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Field { ty, .. }
             | Var::Elem { ty, .. }
             | Var::Boxed { ty, .. }
+            | Var::BufElem { ty, .. }
             | Var::Entry { ty, .. } => ty.clone(),
         }
     }
@@ -1669,6 +1716,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Entry {
                 map, key, map_ty, ..
             } => self.entry_get(*map, *key, map_ty),
+            Var::BufElem { buf, index, b, ty } => self.buffer_get(*b, *buf, *index, ty),
             Var::Boxed { local, idx, .. } => {
                 self.emit(Instruction::LocalGet(*local));
                 self.emit(Instruction::StructGet {
@@ -1714,6 +1762,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 map_ty,
                 ty,
             } => self.entry_set(*map, *key, map_ty, ty),
+            Var::BufElem { buf, index, b, ty } => self.buffer_set(*b, *buf, *index, ty),
             Var::Boxed { local, idx, ty } => {
                 let Some(vt) = self.vt(ty) else { return };
                 let tmp = self.new_local(vt);
@@ -1766,6 +1815,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Index { base, index } if matches!(self.ty(base), Ty::Map(..)) => {
                 let bt = self.ty(base);
                 self.map_target(base, index, &bt)
+            }
+            ExprKind::Index { base, index } if matches!(self.ty(base), Ty::Buffer(_)) => {
+                self.buffer_target(base, index)
             }
             ExprKind::Index { base, index } => self.index_target(base, index, target.span),
             _ => self.unsupported("this assignment", 2, target.span),
@@ -1961,6 +2013,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             | Ty::Map(..)
             | Ty::Set(_)
             | Ty::Deque(_)
+            | Ty::Buffer(_)
                 if self.valtype(t, span).is_ok() =>
             {
                 let key = match self.m.own_to_string(t) {
@@ -1977,7 +2030,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             | Ty::List(_)
             | Ty::Map(..)
             | Ty::Set(_)
-            | Ty::Deque(_) => return Err(()),
+            | Ty::Deque(_)
+            | Ty::Buffer(_) => return Err(()),
             other => {
                 let (what, phase) = type_feature(other);
                 return self.unsupported(&format!("converting {what} to a string"), phase, span);
@@ -2149,6 +2203,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 | Ty::Map(..)
                 | Ty::Set(_)
                 | Ty::Deque(_)
+                | Ty::Buffer(_)
         ) && matches!(op, BinOp::Eq | BinOp::Ne)
         {
             self.equal(t, span)?;
@@ -2260,6 +2315,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::List(_) => return self.foreach_list(pat, iter, body),
             Ty::Map(..) | Ty::Set(_) => return self.foreach_map(pat, iter, body),
             Ty::Deque(_) => return self.foreach_deque(pat, iter, body),
+            Ty::Buffer(_) => return self.foreach_buffer(pat, iter, body),
             _ => {}
         }
         let ExprKind::Range {
@@ -2383,6 +2439,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         // What the call makes, which says which copy of a generic type is meant.
         let here = self.ty_at(span);
+        // `Bytes(1024)`, `Buffer<double>(n)`: that many zeros.
+        if let (ExprKind::Name(id), [length], Ty::Buffer(_)) = (&callee.kind, args, &here) {
+            if ["Bytes", "Buffer"].contains(&id.name.as_str()) && self.lookup(&id.name).is_none() {
+                return self.new_buffer(&here, &length.value, span);
+            }
+        }
         // `Set<int>()`, `Deque<Job>()`, `Map<string, int>()`, `List<int>()`: an empty one.
         if let (ExprKind::Name(id), true) = (&callee.kind, args.is_empty()) {
             if self.lookup(&id.name).is_none() {
@@ -2503,11 +2565,25 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         Ty::List(_) if name.name == "ToSet" && args.is_empty() => {
                             return self.list_to_set(base, &bt, span)
                         }
+                        Ty::List(e) if name.name == "ToBuffer" && args.is_empty() => {
+                            self.valtype(&bt, base.span)?;
+                            if self.expr_as(base, &bt)? == Ty::Never {
+                                return Ok(Ty::Never);
+                            }
+                            return self.make_buffer(buffers::BufFn::FromList, e, span);
+                        }
                         Ty::List(_) => return self.list_call(base, &bt, name, args, span),
                         Ty::Map(..) | Ty::Set(_) => {
                             return self.map_call(base, &bt, name, args, span)
                         }
                         Ty::Deque(_) => return self.deque_call(base, &bt, name, args, span),
+                        Ty::Buffer(_) => return self.buffer_call(base, &bt, name, args, span),
+                        Ty::Str if name.name == "ToBytes" && args.is_empty() => {
+                            if self.expr_as(base, &Ty::Str)? == Ty::Never {
+                                return Ok(Ty::Never);
+                            }
+                            return self.make_buffer(buffers::BufFn::FromText, &Ty::Byte, span);
+                        }
                         _ => {}
                     }
                 }
@@ -2579,7 +2655,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     (_, Ty::Named(..)) => format!("calling the field `{}`", name.name),
                     (_, t) => format!("methods on {}", type_feature(t).0),
                 };
-                self.unsupported(&what, 2, callee.span)
+                self.unsupported(&what, 0, callee.span)
             }
             ExprKind::OptField { base, name, .. } => {
                 self.opt_member(base, name, Some((args, span)), callee.span)

@@ -1,7 +1,7 @@
-error[C0301]: this standard-library type (here `Bytes`) can't be compiled to WebAssembly yet
+error[C0301]: this standard-library type (here `HttpError`) can't be compiled to WebAssembly yet
   --> valid/enum-unsupported-case.crn:3:32
    |
- 3 | enum Json { Num(double V), Raw(Bytes Data), Null }
-   |                                ^^^^^ not supported by `cairn build` yet
-   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+ 3 | enum Json { Num(double V), Raw(HttpError Cause), Null }
+   |                                ^^^^^^^^^ not supported by `cairn build` yet
+   = note: a later phase of the roadmap adds this; `cairn check` already checks it
 

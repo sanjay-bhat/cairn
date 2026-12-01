@@ -1,0 +1,131 @@
+// A small JSON parser: a recursive enum, a class with mutable state,
+// Result for expected failures and `?` to pass them up.
+
+public enum Json {
+    Null,
+    Bool(bool Value),
+    Number(double Value),
+    Text(string Value),
+    Array(List<Json> Items),
+    Object(Map<string, Json> Fields),
+}
+
+public enum ParseError {
+    UnexpectedEnd,
+    Unexpected(string Found, int Offset),
+    BadNumber(string Text, int Offset),
+}
+
+class Parser {
+    string text;
+    int pos = 0;
+
+    public Parser(string text) { this.text = text; }
+
+    public Result<Json, ParseError> ParseDocument() {
+        let value = ParseValue()?;
+        SkipSpace();
+        if (pos < text.Length) return Err(ParseError.Unexpected(Peek(), pos));
+        return Ok(value);
+    }
+
+    Result<Json, ParseError> ParseValue() {
+        SkipSpace();
+        if (pos >= text.Length) return Err(ParseError.UnexpectedEnd);
+        return match Peek() {
+            "n" => Keyword("null", Json.Null),
+            "t" => Keyword("true", Json.Bool(true)),
+            "f" => Keyword("false", Json.Bool(false)),
+            "\"" => Ok(Json.Text(ParseString()?)),
+            "[" => ParseArray(),
+            "{" => ParseObject(),
+            _ => ParseNumber(),
+        };
+    }
+
+    Result<Json, ParseError> ParseArray() {
+        pos++;                                  // [
+        var items: List<Json> = [];
+        SkipSpace();
+        if (Eat("]")) return Ok(Json.Array(items));
+        while (true) {
+            items.Add(ParseValue()?);
+            SkipSpace();
+            if (Eat("]")) return Ok(Json.Array(items));
+            Expect(",")?;
+        }
+    }
+
+    Result<Json, ParseError> ParseObject() {
+        pos++;                                  // {
+        var fields: Map<string, Json> = [:];
+        SkipSpace();
+        if (Eat("}")) return Ok(Json.Object(fields));
+        while (true) {
+            SkipSpace();
+            let key = ParseString()?;
+            SkipSpace();
+            Expect(":")?;
+            fields[key] = ParseValue()?;
+            SkipSpace();
+            if (Eat("}")) return Ok(Json.Object(fields));
+            Expect(",")?;
+        }
+    }
+
+    Result<string, ParseError> ParseString() {
+        Expect("\"")?;
+        let start = pos;
+        while (pos < text.Length && Peek() != "\"") pos++;   // escapes left out to keep the example short
+        if (pos >= text.Length) return Err(ParseError.UnexpectedEnd);
+        let s = text.Slice(start..pos);
+        pos++;                                  // closing quote
+        return Ok(s);
+    }
+
+    Result<Json, ParseError> ParseNumber() {
+        let start = pos;
+        while (pos < text.Length && "-+.eE0123456789".Contains(Peek())) pos++;
+        let raw = text.Slice(start..pos);
+        return match double.Parse(raw) {
+            Some(n) => Ok(Json.Number(n)),
+            None => Err(ParseError.BadNumber(raw, start)),
+        };
+    }
+
+    Result<Json, ParseError> Keyword(string word, Json value) {
+        if (!text.Slice(pos..).StartsWith(word)) return Err(ParseError.Unexpected(Peek(), pos));
+        pos += word.Length;
+        return Ok(value);
+    }
+
+    Result<void, ParseError> Expect(string s) =>
+        if (Eat(s)) Ok(()) else if (pos >= text.Length) Err(ParseError.UnexpectedEnd) else Err(ParseError.Unexpected(Peek(), pos));
+
+    bool Eat(string s) {
+        if (pos < text.Length && Peek() == s) { pos++; return true; }
+        return false;
+    }
+
+    string Peek() => text.Slice(pos..pos + 1);
+
+    void SkipSpace() {
+        while (pos < text.Length && " \t\r\n".Contains(Peek())) pos++;
+    }
+}
+
+public Result<Json, ParseError> Parse(string text) => Parser(text).ParseDocument();
+
+match Parse("""{"name": "cairn", "stones": [1, 2, 3], "stable": false}""") {
+    Ok(json) => Console.Print($"parsed: {json}"),
+    Err(e) => Console.Print($"error: {e}"),
+}
+
+test "nested values" {
+    let json = Parse("""{"a": [true, null, 2.5]}""").Unwrap();
+    Assert.Equal(json, Json.Object(["a": Json.Array([Json.Bool(true), Json.Null, Json.Number(2.5)])]));
+}
+
+test "trailing garbage is an error" {
+    Assert.Equal(Parse("[1] x"), Err(ParseError.Unexpected("x", 4)));
+}

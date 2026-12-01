@@ -1,0 +1,36 @@
+// Found by the review of the gap fixes: two interfaces with a property of the same name,
+// a stored field as the object's own property, a default in a generic interface, and a
+// default used by its bare name inside the implementing type.
+interface A { string Name => "A"; }
+interface B { string Name => "B"; string Title => $"title {Name}"; }
+record OnlyB(int X) : B { }
+record Both(int X) : A, B { }
+record Rev(int X) : B, A { }
+
+interface Named { string Label => "named"; }
+interface Sized { int Size => 5; string Hello() => "hi"; }
+record Thing(int X) : Named, Sized {
+    public int Twice() => Size * 2 + Hello().Length;
+}
+record Stored(string Label) : Named { }
+
+interface Container<T> {
+    List<T> Items();
+    T? First => if (Items().Count == 0) None else Some(Items()[0]);
+}
+record Ints(List<int> Xs) : Container<int> { public List<int> Items() => Xs; }
+
+void Main() uses Console {
+    let b: B = Both(1);
+    let r: B = Rev(1);
+    let ra: A = Rev(1);
+    let o: B = OnlyB(1);
+    Console.Print($"{b.Name} | {b.Title} | {r.Name} | {ra.Name} | {o.Title}");
+    let n: Named = Thing(1);
+    let s: Sized = Thing(1);
+    let st: Named = Stored("mine");
+    Console.Print($"{n.Label} {s.Size} {Thing(1).Twice()} {st.Label} {Stored("own").Label}");
+    let i: Container<int> = Ints([4]);
+    let none: Container<int> = Ints([]);
+    Console.Print($"{i.First} {Ints([5]).First} {none.First}");
+}

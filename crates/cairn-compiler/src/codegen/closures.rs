@@ -239,6 +239,7 @@ impl FnGen<'_, '_> {
             g.subst = self.subst.clone();
             g.refined = self.refined.clone();
             g.owner = self.owner.clone();
+            g.home = self.home.clone();
             g.hidden = self.hidden;
             g.nparams = sig_params.len() as u32;
             for (i, (p, pt)) in params.iter().zip(ptys).enumerate() {

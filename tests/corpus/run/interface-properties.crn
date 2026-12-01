@@ -1,0 +1,29 @@
+// A property through an interface value is the object's own, or the interface's default.
+interface Shape {
+    double Area();
+    string Name => "shape";
+    string Label => $"{Name} of area {Area()}";
+}
+class Ci : Shape {
+    public double R;
+    public Ci(double r) { this.R = r; }
+    public double Area() => 3.0 * R * R;
+    public string Name => "circle";
+}
+record Sq(double S) : Shape {
+    public double Area() => S * S;
+    public string Name => "square";
+}
+record Blob(double A) : Shape { public double Area() => A; }
+
+string Describe<T>(T s) where T : Shape => s.Label;
+
+void Main() uses Console {
+    let s: Shape = Ci(1.0);
+    let q: Shape = Sq(2.0);
+    let b: Shape = Blob(5.0);
+    Console.Print($"{s.Name} {q.Name} {b.Name} {Ci(1.0).Name} {Sq(1.0).Name} {Blob(1.0).Name}");
+    Console.Print($"{s.Label} | {q.Label} | {b.Label} | {Blob(2.0).Label}");
+    let all: List<Shape> = [s, q, b];
+    Console.Print($"{all.Select(x => x.Name)} {Describe(Sq(3.0))} {Describe(b)}");
+}

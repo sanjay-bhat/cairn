@@ -1,0 +1,13 @@
+// A function called before a top-level `let` it reads has run.
+class Logger { public void Note(string s) { log.Add(s); } }
+void Record(string s) { Logger().Note(s); }
+int Next() { counter += 1; return counter; }
+int Local() { let counter = 5; return counter; }
+
+Console.Print($"{Local()}");
+Record("too early");
+let first = Next();
+let log: List<string> = [];
+var counter = 0;
+Record("fine");
+Console.Print($"{Next()} {log}");

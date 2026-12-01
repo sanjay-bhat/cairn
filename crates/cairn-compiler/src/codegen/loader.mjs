@@ -203,6 +203,21 @@ export async function instantiate() {
     float_to_string: floatToString,
     double_to_string: (n) => String(n),
     fmod: (a, b) => a % b,
+    pow: Math.pow,
+    // Whole numbers: digits with an optional sign. Decimals: as Cairn writes them.
+    parse_ok: (s, kind) => {
+      // A number too big for a `double` doesn't fit the type, so it isn't one.
+      if (kind === 2) {
+        const ok = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) && Number.isFinite(Number(s));
+        return ok ? 1 : 0;
+      }
+      if (!/^[+-]?\d+$/.test(s)) return 0;
+      const n = BigInt(s);
+      const bits = kind === 0 ? 31n : 63n;
+      return n >= -(1n << bits) && n < 1n << bits ? 1 : 0;
+    },
+    parse_long: (s) => BigInt(s),
+    parse_double: (s) => Number(s),
     quote: quoteString,
     ...stringMethods,
   };

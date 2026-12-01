@@ -1,0 +1,1 @@
+parsed: Object(Fields: ["name": Text(Value: "cairn"), "stones": Array(Items: [Number(Value: 1), Number(Value: 2), Number(Value: 3)]), "stable": Bool(Value: false)])

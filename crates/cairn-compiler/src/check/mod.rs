@@ -4,6 +4,7 @@
 //! library, which has no signatures yet: anything from it has type `Unknown`, which is
 //! compatible with everything. See `ty.rs`.
 
+pub mod early;
 pub mod exhaust;
 pub mod fields;
 pub mod stdlib;
@@ -103,6 +104,8 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             resolved: HashMap::new(),
         };
         c.file(file);
+        c.main_beside_statements(file);
+        c.diags.extend(early::early_reads(file));
         let mut diags = c.diags;
         diags.sort_by_key(|d| d.span.start);
         Analysis {
@@ -211,6 +214,127 @@ impl Checker<'_> {
         let ty = r.resolve(t, &generics, &mut self.diags);
         self.check_keys(&ty, t.span);
         ty
+    }
+
+    /// `Math`, unless the program has something of its own by that name.
+    fn is_math(&self, base: &Expr) -> bool {
+        matches!(&base.kind, ExprKind::Name(id)
+            if id.name == "Math"
+                && self.lookup_local("Math").is_none()
+                && self.self_member("Math").is_none()
+                && !self.syms.types.contains_key("Math"))
+    }
+
+    fn math_unknown(&mut self, name: &Ident) -> Ty {
+        let mut d = Diagnostic::error(
+            "C0203",
+            format!("`Math` has no member `{}`", name.name),
+            name.span,
+        )
+        .with_label("not in the standard library");
+        if let Some(s) = suggest(&name.name, stdlib::MATH.iter().copied()) {
+            d = d.with_fix(
+                format!("change it to `{s}`"),
+                vec![Edit {
+                    span: name.span,
+                    replacement: s,
+                }],
+            );
+        }
+        self.err(d);
+        Ty::Unknown
+    }
+
+    /// `Math.Sqrt(x)` and the rest (decision 0021). `Abs`, `Min` and `Max` work on any
+    /// number type and give the same type back; the others are on `double`.
+    fn math_call(&mut self, name: &Ident, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
+        let (count, same_type) = match name.name.as_str() {
+            "Sqrt" | "Floor" | "Ceil" | "Round" => (1, false),
+            "Pow" => (2, false),
+            "Abs" => (1, true),
+            "Min" | "Max" => (2, true),
+            _ => {
+                self.args_unknown(args);
+                return self.math_unknown(name);
+            }
+        };
+        if args.len() != count {
+            self.err(Diagnostic::error(
+                "C0205",
+                format!(
+                    "`Math.{}` takes {count} argument{}, found {}",
+                    name.name,
+                    if count == 1 { "" } else { "s" },
+                    args.len()
+                ),
+                span,
+            ));
+            self.args_unknown(args);
+            return if same_type { Ty::Unknown } else { Ty::Double };
+        }
+        if !same_type {
+            for a in args {
+                let t = self.value(&a.value, Some(&Ty::Double));
+                self.expect_ty(a.value.span, &t, &Ty::Double);
+            }
+            return Ty::Double;
+        }
+        // The number type comes from what's wanted, else from the arguments.
+        let hint = expected.filter(|t| t.is_numeric()).cloned();
+        let (first, rest) = if args.len() == 2 {
+            let (l, r) = self.operands(&args[0].value, &args[1].value, hint.as_ref());
+            (l, Some(r))
+        } else {
+            (self.value(&args[0].value, hint.as_ref()), None)
+        };
+        if !first.is_numeric() && !first.is_vague() {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`Math.{}` needs a number, found `{first}`", name.name),
+                    args[0].value.span,
+                )
+                .with_label(format!("this is `{first}`")),
+            );
+            return Ty::Unknown;
+        }
+        if let Some(r) = rest {
+            self.expect_ty(args[1].value.span, &r, &first);
+        }
+        first
+    }
+
+    /// A `Main` function in a file that also has top-level statements other than `let`s
+    /// isn't the entry point: the statements are.
+    fn main_beside_statements(&mut self, file: &File) {
+        let statement = file.decls.iter().find_map(|d| match d {
+            TopDecl::Stmt(s) if !matches!(s.kind, StmtKind::Let { .. }) => Some(s.span),
+            _ => None,
+        });
+        // A statement that mentions `Main` calls it itself.
+        let mut mentioned = std::collections::HashSet::new();
+        for d in &file.decls {
+            if let TopDecl::Stmt(s) = d {
+                match &s.kind {
+                    StmtKind::Let { init: Some(e), .. } | StmtKind::Expr { expr: e, .. } => {
+                        crate::syntax::walk::names(e, &mut mentioned)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let main = self.syms.funcs.get("Main").map(|f| f.span);
+        if let (Some(_), Some(main), false) = (statement, main, mentioned.contains("Main")) {
+            self.diags.push(
+                Diagnostic::warning(
+                    "C0235",
+                    "`Main` isn't called: this file's top-level statements are the program",
+                    main,
+                )
+                .with_label("never runs")
+                .with_note("call `Main()` yourself after them, or move the statements into it"),
+            );
+        }
     }
 
     /// Whether values of `t` can be keys of a `Map` or elements of a `Set`: types compared
@@ -690,6 +814,35 @@ impl Checker<'_> {
                 Ty::Named(n, args) => self.type_subst(n, args),
                 _ => Vec::new(),
             };
+            // The type's own property or field of the same name has to be the same type.
+            for (pname, pty) in &idef.properties {
+                let want = pty.subst(&subst);
+                let own = def
+                    .properties
+                    .iter()
+                    .find(|(n, _)| n == pname)
+                    .map(|(_, t)| t.clone())
+                    .or_else(|| {
+                        def.fields
+                            .iter()
+                            .find(|f| f.name == *pname)
+                            .map(|f| f.ty.clone())
+                    });
+                if let Some(have) = own {
+                    if have != want && !have.has_unknown() && !want.has_unknown() {
+                        self.err(
+                            Diagnostic::error(
+                                "C0229",
+                                format!(
+                                    "`{ty_name}.{pname}` is `{have}`, but `{iname}` says it's `{want}`"
+                                ),
+                                span,
+                            )
+                            .with_label("doesn't match the interface"),
+                        );
+                    }
+                }
+            }
             for m in &idef.methods {
                 if let Some(x) = def.methods.iter().find(|x| x.name == m.name) {
                     self.compare_to_interface(ty_name, x, iface, m, &subst);
@@ -1087,6 +1240,12 @@ impl Checker<'_> {
                 }
             },
             ExprKind::Field { base, name } => {
+                if self.is_math(base) {
+                    return match name.name.as_str() {
+                        "PI" | "E" => Ty::Double,
+                        _ => self.math_unknown(name),
+                    };
+                }
                 let bt = self.value(base, None);
                 self.member(&bt, name)
             }
@@ -1444,7 +1603,13 @@ impl Checker<'_> {
                     let item = &items[i];
                     let t = self.value(item, elem.as_ref());
                     match &elem {
-                        Some(et) => self.expect_ty(item.span, &t, et),
+                        Some(et) => {
+                            self.expect_ty(item.span, &t, et);
+                            // `[None, Some(1)]`: a later item fills in what the first left open.
+                            if et.has_unknown() && self.assignable(&t, et) {
+                                elem = Some(et.fill_unknown(&t));
+                            }
+                        }
                         None => elem = Some(t),
                     }
                 }
@@ -1590,11 +1755,13 @@ impl Checker<'_> {
             match &result {
                 None => result = Some(t.clone()),
                 Some(r) => {
+                    // What one branch leaves open (`None`, `[]`), another may say.
                     if self.assignable(t, r) {
+                        result = Some(r.fill_unknown(t));
                         continue;
                     }
                     if self.assignable(r, t) {
-                        result = Some(t.clone());
+                        result = Some(t.fill_unknown(r));
                         continue;
                     }
                     if self.value_ctx {
@@ -1783,7 +1950,9 @@ impl Checker<'_> {
         if def.fields.iter().any(|f| f.name == name) {
             return Some(Resolved::Field);
         }
-        if def.properties.iter().any(|(n, _)| n == name) {
+        if def.properties.iter().any(|(n, _)| n == name)
+            || self.inherited_property(def, name).is_some()
+        {
             return Some(Resolved::Member);
         }
         let m = self.method_of(&def.name, name)?;
@@ -1803,10 +1972,26 @@ impl Checker<'_> {
         if let Some((_, t)) = def.properties.iter().find(|(n, _)| n == name) {
             return Some(t.clone());
         }
+        if let Some(t) = self.inherited_property(def, name) {
+            return Some(t);
+        }
         if let Some(m) = self.method_of(&def.name, name) {
             return Some(m.func_ty());
         }
         None
+    }
+
+    /// A property that `def` gets from the default body of an interface it implements, in
+    /// `def`'s own terms.
+    fn inherited_property(&self, def: &TypeDef, name: &str) -> Option<Ty> {
+        def.implements.iter().find_map(|i| {
+            let Ty::Named(iname, iargs) = i else {
+                return None;
+            };
+            let idef = self.def(iname)?;
+            let (_, t) = idef.properties.iter().find(|(n, _)| n == name)?;
+            Some(t.subst(&self.type_subst(iname, iargs)))
+        })
     }
 
     /// A method of a type, including default methods of user interfaces it implements.
@@ -1911,6 +2096,9 @@ impl Checker<'_> {
                     return f.ty.subst(&subst);
                 }
                 if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                    return t.subst(&subst);
+                }
+                if let Some(t) = self.inherited_property(&def, &name.name) {
                     return t.subst(&subst);
                 }
                 if let Some(m) = self.method_of(tn, &name.name) {
@@ -2746,6 +2934,36 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Void;
                 }
+                if self.is_math(base) {
+                    return self.math_call(name, args, expected, span);
+                }
+                // `int.Parse(text)`: the number, or `None` if the text isn't one.
+                if let (ExprKind::Name(id), "Parse") = (&base.kind, name.name.as_str()) {
+                    let number = match id.name.as_str() {
+                        "int" => Some(Ty::Int),
+                        "long" => Some(Ty::Long),
+                        "double" => Some(Ty::Double),
+                        _ => None,
+                    };
+                    if let Some(t) = number {
+                        if args.len() != 1 {
+                            self.err(Diagnostic::error(
+                                "C0205",
+                                format!(
+                                    "`{}.Parse` takes 1 argument, found {}",
+                                    id.name,
+                                    args.len()
+                                ),
+                                span,
+                            ));
+                            self.args_unknown(args);
+                        } else {
+                            let at = self.value(&args[0].value, Some(&Ty::Str));
+                            self.expect_ty(args[0].value.span, &at, &Ty::Str);
+                        }
+                        return Ty::Option(Box::new(t));
+                    }
+                }
                 let bt = self.value(base, None);
                 self.method_call(bt, name, args, expected, span)
             }
@@ -3080,6 +3298,27 @@ impl Checker<'_> {
                     // the function this code is in.
                     let unknown: Vec<(String, Ty)> =
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
+                    if let Some((_, t)) = inferred
+                        .iter()
+                        .find(|(_, t)| matches!(t, Ty::Void | Ty::Never))
+                    {
+                        let why = if *t == Ty::Void {
+                            "gives nothing back"
+                        } else {
+                            "never returns"
+                        };
+                        self.err(
+                            Diagnostic::error(
+                                "C0204",
+                                format!(
+                                    "`{}` needs a function that gives a value, and this one {why}",
+                                    name.name
+                                ),
+                                args.last().map_or(span, |a| a.value.span),
+                            )
+                            .with_label(why),
+                        );
+                    }
                     let made = ret.subst(&inferred).subst(&unknown);
                     self.check_keys(&made, name.span);
                     return made;

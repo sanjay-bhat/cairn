@@ -1,0 +1,7 @@
+error[C0302]: `Main` takes no parameters
+  --> errors/C0302-main-beside-lets.crn:3:6
+   |
+ 3 | void Main(List<string> args) uses Console { Console.Print("main"); }
+   |      ^^^^ the program's entry point
+   = note: write `void Main()`, or `int Main()` to set the exit code
+

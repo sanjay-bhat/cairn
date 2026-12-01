@@ -1,0 +1,12 @@
+error[C0229]: `Square.Name` is `int`, but `Shape` says it's `string`
+  --> errors/C0229-property-type.crn:3:8
+   |
+ 3 | record Square(int S) : Shape { public int Name => 5; }
+   |        ^^^^^^ doesn't match the interface
+
+error[C0229]: `Circle.Name` is `int`, but `Shape` says it's `string`
+  --> errors/C0229-property-type.crn:4:8
+   |
+ 4 | record Circle(int Name) : Shape { }
+   |        ^^^^^^ doesn't match the interface
+

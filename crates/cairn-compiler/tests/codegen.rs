@@ -622,7 +622,7 @@ fn later_phases_are_reported_not_crashed() {
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
             "generic type",
         ),
-        ("Console.Print(Math.Sqrt(2.0));", "`Math.Sqrt`"),
+        ("Console.Print(Duration.Seconds(2));", "`Duration.Seconds`"),
         (
             "let s = \"abc\";\nConsole.Print(s[0]);",
             "indexing a string",

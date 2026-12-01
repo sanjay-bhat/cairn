@@ -1,0 +1,9 @@
+// Top-level `let`s beside a `Main` are globals: they are set, then `Main` runs.
+let log: List<string> = [];
+var count = 2;
+void Note(string s) { log.Add(s); }
+int Main() uses Console {
+    Note("a"); count += 1;
+    Console.Print($"{log} {count}");
+    return 0;
+}

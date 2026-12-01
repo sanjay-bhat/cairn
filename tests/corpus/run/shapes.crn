@@ -1,0 +1,47 @@
+// Enums with data, exhaustive match, interfaces and `extend`.
+
+public enum Shape {
+    Circle(double Radius),
+    Rect(double Width, double Height),
+    Triangle(double A, double B, double C),
+}
+
+public interface HasArea {
+    double Area();
+
+    // Default method: every implementer gets it for free.
+    string Describe() => $"area {Area():F2}";
+}
+
+extend Shape : HasArea {
+    public double Area() => match this {
+        Circle(r) => Math.PI * r * r,
+        Rect(w, h) => w * h,
+        Triangle(a, b, c) => {
+            // Heron's formula
+            let s = (a + b + c) / 2.0;
+            Math.Sqrt(s * (s - a) * (s - b) * (s - c))
+        },
+    };
+}
+
+let shapes = [
+    Shape.Circle(1.0),
+    Shape.Rect(2.0, 3.0),
+    Shape.Triangle(3.0, 4.0, 5.0),
+];
+
+foreach (shape in shapes) {
+    Console.Print($"{shape}: {shape.Describe()}");
+}
+
+let largest = shapes.MaxBy(s => s.Area()).Unwrap();
+Console.Print($"Largest: {largest}");
+
+test "rectangle area" {
+    Assert.Equal(Shape.Rect(2.0, 3.0).Area(), 6.0);
+}
+
+test "3-4-5 triangle has area 6" {
+    Assert.Near(Shape.Triangle(3.0, 4.0, 5.0).Area(), 6.0, 1e-9);
+}

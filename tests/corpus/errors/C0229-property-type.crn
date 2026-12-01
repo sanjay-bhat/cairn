@@ -1,0 +1,5 @@
+// A type's own property or field has to have the type its interface gives that name.
+interface Shape { string Name => "shape"; }
+record Square(int S) : Shape { public int Name => 5; }
+record Circle(int Name) : Shape { }
+record Fine(string Name) : Shape { }

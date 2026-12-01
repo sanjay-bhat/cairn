@@ -1,0 +1,14 @@
+warning[C0236]: `Record` reaches `Logger`, which reads `log` before its `let` has run
+  --> errors/C0236-early-read.crn:8:1
+   |
+ 8 | Record("too early");
+   | ^^^^^^^^^^^^^^^^^^^ `log` isn't set yet here
+   = note: top-level statements run in order: move the `let log` above this line
+
+warning[C0236]: `Next` reads `counter` before its `let` has run
+  --> errors/C0236-early-read.crn:9:13
+   |
+ 9 | let first = Next();
+   |             ^^^^^^ `counter` isn't set yet here
+   = note: top-level statements run in order: move the `let counter` above this line
+

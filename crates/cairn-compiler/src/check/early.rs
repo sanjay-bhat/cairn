@@ -56,6 +56,15 @@ fn block_declared(b: &Block, out: &mut HashSet<String>) {
 }
 
 impl Unit {
+    /// A type reaches the default bodies of the interfaces it implements.
+    fn implements(&mut self, interfaces: &[Type]) {
+        for i in interfaces {
+            if let TypeKind::Named { path, .. } = &i.kind {
+                self.mentions.insert(path.to_string());
+            }
+        }
+    }
+
     fn add(&mut self, body: &Expr, params: &[Param]) {
         let mut names = HashSet::new();
         walk::names(body, &mut names);
@@ -81,7 +90,22 @@ impl Unit {
         }
     }
 
-    fn add_members(&mut self, members: &[Item]) {
+    /// A type's members. Its own fields (and `fields`, a record's components) are in scope
+    /// by name inside them, so those names aren't globals there.
+    fn add_members(&mut self, members: &[Item], fields: &[Param]) {
+        let mut own: HashSet<String> = fields.iter().map(|p| p.name.name.clone()).collect();
+        for m in members {
+            if let ItemKind::Field(f) = &m.kind {
+                own.insert(f.name.name.clone());
+            }
+        }
+        let mut inside = Unit::default();
+        inside.add_members_inner(members);
+        self.mentions
+            .extend(inside.mentions.difference(&own).cloned());
+    }
+
+    fn add_members_inner(&mut self, members: &[Item]) {
         for m in members {
             match &m.kind {
                 ItemKind::Function(f) => self.add_fn(f),
@@ -107,31 +131,33 @@ pub fn early_reads(file: &File) -> Vec<Diagnostic> {
             ItemKind::Function(f) => units.entry(f.name.name.clone()).or_default().add_fn(f),
             ItemKind::Record(r) => {
                 let u = units.entry(r.name.name.clone()).or_default();
-                u.add_members(&r.members);
+                u.add_members(&r.members, &r.params);
+                u.implements(&r.implements);
                 for p in &r.params {
                     if let Some(d) = &p.default {
                         u.add(d, &[]);
                     }
                 }
             }
-            ItemKind::Class(c) => units
-                .entry(c.name.name.clone())
-                .or_default()
-                .add_members(&c.members),
-            ItemKind::Enum(e) => units
-                .entry(e.name.name.clone())
-                .or_default()
-                .add_members(&e.members),
-            ItemKind::Interface(i) => units
-                .entry(i.name.name.clone())
-                .or_default()
-                .add_members(&i.members),
+            ItemKind::Class(c) => {
+                let u = units.entry(c.name.name.clone()).or_default();
+                u.add_members(&c.members, &[]);
+                u.implements(&c.implements);
+            }
+            ItemKind::Enum(e) => {
+                let u = units.entry(e.name.name.clone()).or_default();
+                u.add_members(&e.members, &[]);
+                u.implements(&e.implements);
+            }
+            ItemKind::Interface(i) => {
+                let u = units.entry(i.name.name.clone()).or_default();
+                u.add_members(&i.members, &[]);
+            }
             ItemKind::Extend(x) => {
                 if let TypeKind::Named { path, .. } = &x.target.kind {
-                    units
-                        .entry(path.to_string())
-                        .or_default()
-                        .add_members(&x.members);
+                    let u = units.entry(path.to_string()).or_default();
+                    u.add_members(&x.members, &[]);
+                    u.implements(&x.implements);
                 }
             }
             _ => {}

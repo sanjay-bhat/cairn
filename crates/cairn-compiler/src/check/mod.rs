@@ -221,6 +221,7 @@ impl Checker<'_> {
         matches!(&base.kind, ExprKind::Name(id)
             if id.name == "Math"
                 && self.lookup_local("Math").is_none()
+                && self.self_member("Math").is_none()
                 && !self.syms.types.contains_key("Math"))
     }
 
@@ -310,8 +311,20 @@ impl Checker<'_> {
             TopDecl::Stmt(s) if !matches!(s.kind, StmtKind::Let { .. }) => Some(s.span),
             _ => None,
         });
+        // A statement that mentions `Main` calls it itself.
+        let mut mentioned = std::collections::HashSet::new();
+        for d in &file.decls {
+            if let TopDecl::Stmt(s) = d {
+                match &s.kind {
+                    StmtKind::Let { init: Some(e), .. } | StmtKind::Expr { expr: e, .. } => {
+                        crate::syntax::walk::names(e, &mut mentioned)
+                    }
+                    _ => {}
+                }
+            }
+        }
         let main = self.syms.funcs.get("Main").map(|f| f.span);
-        if let (Some(_), Some(main)) = (statement, main) {
+        if let (Some(_), Some(main), false) = (statement, main, mentioned.contains("Main")) {
             self.diags.push(
                 Diagnostic::warning(
                     "C0235",
@@ -801,6 +814,35 @@ impl Checker<'_> {
                 Ty::Named(n, args) => self.type_subst(n, args),
                 _ => Vec::new(),
             };
+            // The type's own property or field of the same name has to be the same type.
+            for (pname, pty) in &idef.properties {
+                let want = pty.subst(&subst);
+                let own = def
+                    .properties
+                    .iter()
+                    .find(|(n, _)| n == pname)
+                    .map(|(_, t)| t.clone())
+                    .or_else(|| {
+                        def.fields
+                            .iter()
+                            .find(|f| f.name == *pname)
+                            .map(|f| f.ty.clone())
+                    });
+                if let Some(have) = own {
+                    if have != want && !have.has_unknown() && !want.has_unknown() {
+                        self.err(
+                            Diagnostic::error(
+                                "C0229",
+                                format!(
+                                    "`{ty_name}.{pname}` is `{have}`, but `{iname}` says it's `{want}`"
+                                ),
+                                span,
+                            )
+                            .with_label("doesn't match the interface"),
+                        );
+                    }
+                }
+            }
             for m in &idef.methods {
                 if let Some(x) = def.methods.iter().find(|x| x.name == m.name) {
                     self.compare_to_interface(ty_name, x, iface, m, &subst);
@@ -1908,7 +1950,9 @@ impl Checker<'_> {
         if def.fields.iter().any(|f| f.name == name) {
             return Some(Resolved::Field);
         }
-        if def.properties.iter().any(|(n, _)| n == name) {
+        if def.properties.iter().any(|(n, _)| n == name)
+            || self.inherited_property(def, name).is_some()
+        {
             return Some(Resolved::Member);
         }
         let m = self.method_of(&def.name, name)?;
@@ -1928,10 +1972,26 @@ impl Checker<'_> {
         if let Some((_, t)) = def.properties.iter().find(|(n, _)| n == name) {
             return Some(t.clone());
         }
+        if let Some(t) = self.inherited_property(def, name) {
+            return Some(t);
+        }
         if let Some(m) = self.method_of(&def.name, name) {
             return Some(m.func_ty());
         }
         None
+    }
+
+    /// A property that `def` gets from the default body of an interface it implements, in
+    /// `def`'s own terms.
+    fn inherited_property(&self, def: &TypeDef, name: &str) -> Option<Ty> {
+        def.implements.iter().find_map(|i| {
+            let Ty::Named(iname, iargs) = i else {
+                return None;
+            };
+            let idef = self.def(iname)?;
+            let (_, t) = idef.properties.iter().find(|(n, _)| n == name)?;
+            Some(t.subst(&self.type_subst(iname, iargs)))
+        })
     }
 
     /// A method of a type, including default methods of user interfaces it implements.
@@ -2038,21 +2098,8 @@ impl Checker<'_> {
                 if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
                     return t.subst(&subst);
                 }
-                // A property with a default body in an interface the type implements.
-                for i in &def.implements {
-                    let Ty::Named(iname, iargs) = i.subst(&subst) else {
-                        continue;
-                    };
-                    let isubst = self.type_subst(&iname, &iargs);
-                    let found = self.def(&iname).and_then(|idef| {
-                        idef.properties
-                            .iter()
-                            .find(|(n, _)| *n == name.name)
-                            .cloned()
-                    });
-                    if let Some((_, t)) = found {
-                        return t.subst(&isubst);
-                    }
+                if let Some(t) = self.inherited_property(&def, &name.name) {
+                    return t.subst(&subst);
                 }
                 if let Some(m) = self.method_of(tn, &name.name) {
                     return m.func_ty().subst(&subst);

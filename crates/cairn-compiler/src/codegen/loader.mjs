@@ -206,7 +206,11 @@ export async function instantiate() {
     pow: Math.pow,
     // Whole numbers: digits with an optional sign. Decimals: as Cairn writes them.
     parse_ok: (s, kind) => {
-      if (kind === 2) return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) ? 1 : 0;
+      // A number too big for a `double` doesn't fit the type, so it isn't one.
+      if (kind === 2) {
+        const ok = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) && Number.isFinite(Number(s));
+        return ok ? 1 : 0;
+      }
       if (!/^[+-]?\d+$/.test(s)) return 0;
       const n = BigInt(s);
       const bits = kind === 0 ? 31n : 63n;

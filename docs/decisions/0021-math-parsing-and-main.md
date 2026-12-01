@@ -19,12 +19,14 @@ Three small things the examples use and the spec never pinned down. `examples/03
 | `Abs(x)` | the type of `x` | Any number type. `Math.Abs` of `int`'s minimum panics, like any overflow |
 | `Min(a, b)`, `Max(a, b)` | the type of `a` and `b` | Any number type; both the same |
 
-**`int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)`** return an Option: the number, or `None` when the text isn't one or doesn't fit the type. No spaces, no separators: `int.Parse(" 1")` is `None`. A program that wants to be lenient calls `Trim()` first.
+**`int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)`** return an Option: the number, or `None` when the text isn't one or doesn't fit the type (`double.Parse("1e999")` is `None`, not infinity). No spaces, no separators: `int.Parse(" 1")` is `None`. A program that wants to be lenient calls `Trim()` first.
 
 **The entry point.** A file's top-level statements run in order. If the file also has a `Main`:
 
 - when the statements are all `let`s and `var`s, they are the program's globals: they're set, and then `Main` runs (its `int` result is the exit code);
-- when there are other statements, those are the program and `Main` isn't called. The checker warns (C0235).
+- when there are other statements, those are the program and `Main` isn't called. The checker warns (C0235), unless a statement calls `Main` itself.
+
+A `Main` that runs has to be a valid entry point (no parameters, `void` or `int`), or it's error C0302. A statement that mentions `Main` always means the program calls it itself, so it isn't called a second time.
 
 A statement that calls a function which reads a top-level `let` further down gets a warning too (C0236): that `let` hasn't run yet.
 

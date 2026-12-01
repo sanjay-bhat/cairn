@@ -92,14 +92,15 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 
 A pass over the lists below, before M5. Each of these was a known gap:
 
-- **A property through an interface value** is now the object's own (it was the interface's default, a wrong answer). Properties have vtable slots like methods, and a type that doesn't declare one gets the interface's default.
+- **A property through an interface value** is now the object's own (it was the interface's default, a wrong answer): a property it declares, or a stored field or record component of that name. Properties have vtable slots like methods, and a type that declares neither gets the default of the interface the value is held as. A type's own property or field with a different type than the interface's is error C0229.
 - **A branch or item that leaves its type open takes it from the others**: `[None, Some(1)]`, `if (c) None else Some(1)`, `if (xs.IsEmpty) [] else xs`, a `match` whose first arm is `None`, and the same for a program's own generic enums.
 - **`Math`** (`PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Abs`, `Min`, `Max`) and **`int.Parse`, `long.Parse`, `double.Parse`**, which return an Option ([decision 0021](decisions/0021-math-parsing-and-main.md)).
 - **`Main` beside top-level `let`s** runs after them; beside other statements it isn't called, and the checker now says so (warning C0235).
 - **A function that reads a top-level `let` before it has run** gets a warning (C0236). It follows names, not types, so it can miss a read through a stored function value.
 - **`xs.Select(x => panic("no"))`** and a function that gives nothing back are checker errors.
 - `examples/03-shapes.crn` and `examples/05-json-parser.crn` run. Every example that doesn't need `async` or the AI library now does: 01 to 06, and 11.
-- Corpus: `run/interface-properties`, `run/inference-joins`, `run/math`, `run/parse-numbers`, `run/main-with-globals`, `run/shapes`, `run/json-parser`, and the warnings `C0235-main-not-called` and `C0236-early-read`.
+- **The review** of this pass found thirteen problems, eleven of them fixed. Two were compiler crashes in the new property code (two interfaces with a same-named property of different types, which was a regression, and a type whose property has a different type than its interface's). The others: a `Main` with parameters beside top-level `let`s was silently ignored (now C0302); the default of the wrong interface when two share a property name; a stored field not counting as the object's own property; a default property of a generic interface; a field named `Math`; the C0235 warning when the statements call `Main` themselves; C0236 firing on a type's own field names and missing interface defaults; a default property not usable by its bare name; and `double.Parse("1e999")` giving infinity. Left as they are: C0236 can still fire when an object is made early and its method called late, and `Fold` with a function that never returns is accepted (the start value gives the type).
+- Corpus: `run/interface-properties`, `run/interface-properties-shared`, `run/inference-joins`, `run/math`, `run/parse-numbers`, `run/main-with-globals`, `run/shapes`, `run/json-parser`, the warnings `C0235-main-not-called` and `C0236-early-read`, and the errors `C0229-property-type` and `C0302-main-beside-lets`.
 
 ## Known gaps after M4
 

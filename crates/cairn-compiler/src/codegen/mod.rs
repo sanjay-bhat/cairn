@@ -324,35 +324,42 @@ impl<'a> Gen<'a> {
             // `Main` runs. With other statements, those are the program (the checker warns
             // that `Main` isn't called).
             let only_lets = stmts.iter().all(|s| matches!(s.kind, StmtKind::Let { .. }));
-            let then_main = self.fn_names.get("Main").copied().filter(|&i| {
-                let f = &self.fns[i];
-                only_lets
-                    && !f.decl.is_async
-                    && f.decl.generics.is_empty()
-                    && f.params.is_empty()
-                    && matches!(f.ret, Ty::Void | Ty::Int)
-                    && self.bodies.contains_key(&FuncKey::User(i))
-            });
+            // A statement that mentions `Main` calls it itself.
+            let mut mentioned = std::collections::HashSet::new();
+            for st in &stmts {
+                match &st.kind {
+                    StmtKind::Let { init: Some(e), .. } | StmtKind::Expr { expr: e, .. } => {
+                        crate::syntax::walk::names(e, &mut mentioned)
+                    }
+                    _ => {}
+                }
+            }
+            let main = self.fn_names.get("Main").copied();
+            let then_main = match main {
+                Some(i) if only_lets && !mentioned.contains("Main") => {
+                    if let Some(message) = self.main_problem(i) {
+                        let span = self.fns[i].span;
+                        self.diags.push(
+                            Diagnostic::error("C0302", message, span)
+                                .with_label("the program's entry point")
+                                .with_note(
+                                    "write `void Main()`, or `int Main()` to set the exit code",
+                                ),
+                        );
+                        None
+                    } else {
+                        Some(i).filter(|i| self.bodies.contains_key(&FuncKey::User(*i)))
+                    }
+                }
+                _ => None,
+            };
             self.func(FuncKey::Main);
             self.main_body(&stmts, then_main);
             self.entry = Some(FuncKey::Main);
         } else if let Some(&i) = self.fn_names.get("Main") {
-            let f = &self.fns[i];
-            let ok_ret = matches!(f.ret, Ty::Void | Ty::Int);
-            let problem = if f.decl.is_async {
-                Some("`Main` can't be `async` yet (Phase 4 brings `async`)")
-            } else if !f.decl.generics.is_empty() {
-                Some("`Main` can't be generic")
-            } else if !f.params.is_empty() {
-                Some("`Main` takes no parameters")
-            } else if !ok_ret {
-                Some("`Main` must return `void` or `int`")
-            } else {
-                None
-            };
-            match problem {
+            match self.main_problem(i) {
                 Some(message) => {
-                    let span = f.span;
+                    let span = self.fns[i].span;
                     self.diags.push(
                         Diagnostic::error("C0302", message, span)
                             .with_label("the program's entry point")
@@ -443,6 +450,22 @@ impl<'a> Gen<'a> {
         if let Ok(sig) = g.function(decl, &params, &ret, Vec::new()) {
             let body = g.finish(sig, name);
             self.bodies.insert(FuncKey::User(i), body);
+        }
+    }
+
+    /// Why function `i` can't be the entry point, if it can't.
+    fn main_problem(&self, i: usize) -> Option<&'static str> {
+        let f = &self.fns[i];
+        if f.decl.is_async {
+            Some("`Main` can't be `async` yet (Phase 4 brings `async`)")
+        } else if !f.decl.generics.is_empty() {
+            Some("`Main` can't be generic")
+        } else if !f.params.is_empty() {
+            Some("`Main` takes no parameters")
+        } else if !matches!(f.ret, Ty::Void | Ty::Int) {
+            Some("`Main` must return `void` or `int`")
+        } else {
+            None
         }
     }
 
@@ -832,6 +855,9 @@ struct FnGen<'g, 'a> {
     owner: Option<Ty>,
     /// The local holding `this`, outside static methods.
     this: Option<u32>,
+    /// In an interface's default body: that interface. Its other defaults come first when
+    /// the type gets a member of the same name from two interfaces.
+    home: Option<Ty>,
     /// A class constructor: `return` returns the new object.
     returns_this: bool,
     /// In generic code: what each generic parameter stands for in this copy.
@@ -865,6 +891,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             code: Vec::new(),
             owner: None,
             this: None,
+            home: None,
             returns_this: false,
             subst: Vec::new(),
             refined: HashMap::new(),
@@ -1586,7 +1613,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let (owner, ty) = self.own_property(&id.name).expect("checked");
                 let this = self.this.expect("only methods have properties in scope");
                 self.emit(Instruction::LocalGet(this));
-                let key = self.m.member_key(Member::Prop(owner, id.name.clone()));
+                let key = match self.home.clone() {
+                    Some(home) if self.m.inherits_property(&owner, &home, &id.name) => {
+                        Member::PropFrom(owner, home, id.name.clone())
+                    }
+                    _ => Member::Prop(owner, id.name.clone()),
+                };
+                let key = self.m.member_key(key);
                 self.call(key);
                 Ok(ty)
             }

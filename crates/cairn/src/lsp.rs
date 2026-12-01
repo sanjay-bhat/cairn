@@ -19,6 +19,7 @@ const PARSE_ERROR: i32 = -32700;
 const INVALID_REQUEST: i32 = -32600;
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
+const INTERNAL_ERROR: i32 = -32603;
 const NOT_INITIALIZED: i32 = -32002;
 const REQUEST_FAILED: i32 = -32803;
 
@@ -32,8 +33,14 @@ struct Text<'a> {
 
 impl<'a> Text<'a> {
     fn new(text: &'a str) -> Text<'a> {
+        // A line ends at `\n`, `\r\n`, or a `\r` on its own: the protocol's three.
+        let bytes = text.as_bytes();
         let mut lines = vec![0];
-        lines.extend(text.match_indices('\n').map(|(i, _)| i + 1));
+        for (i, b) in bytes.iter().enumerate() {
+            if *b == b'\n' || (*b == b'\r' && bytes.get(i + 1) != Some(&b'\n')) {
+                lines.push(i + 1);
+            }
+        }
         Text { text, lines }
     }
 
@@ -68,10 +75,14 @@ impl<'a> Text<'a> {
         let Some(&start) = self.lines.get(line) else {
             return Some(self.text.len() as u32);
         };
-        let end = self
-            .lines
-            .get(line + 1)
-            .map_or(self.text.len(), |next| next - 1);
+        // Where the line's own text ends: before whatever ends the line.
+        let mut end = self.lines.get(line + 1).copied().unwrap_or(self.text.len());
+        if self.lines.get(line + 1).is_some() {
+            let bytes = self.text.as_bytes();
+            while end > start && matches!(bytes[end - 1], b'\n' | b'\r') {
+                end -= 1;
+            }
+        }
         let mut units = 0;
         for (i, c) in self.text[start..end].char_indices() {
             if units >= character {
@@ -220,11 +231,20 @@ impl Server {
     /// Takes one message from the editor and returns the messages to send back: the
     /// answer to a request, and any notifications (a file's diagnostics).
     pub fn handle(&mut self, msg: &Value) -> Vec<Value> {
+        // Several messages in one array: the protocol's base allows it, editors don't
+        // send it, and this server doesn't take it.
+        if matches!(msg, Value::Arr(_)) {
+            return vec![error(
+                &Value::Null,
+                INVALID_REQUEST,
+                "messages have to be sent one at a time",
+            )];
+        }
         let id = msg.get("id");
         let params = msg.get("params");
         let Some(method) = msg.get("method").as_str() else {
-            // An answer to something the server asked (it asks nothing), or not a message.
-            return if id.is_null() || !msg.get("result").is_null() || !msg.get("error").is_null() {
+            // An answer to something the server asked, or not a message at all.
+            return if id.is_null() || msg.has("result") || msg.has("error") {
                 Vec::new()
             } else {
                 vec![error(id, INVALID_REQUEST, "the message has no method")]
@@ -233,6 +253,13 @@ impl Server {
         let is_request = !id.is_null();
         match method {
             "initialize" => {
+                if self.initialized {
+                    return vec![error(
+                        id,
+                        INVALID_REQUEST,
+                        "the server is already initialized",
+                    )];
+                }
                 self.initialized = true;
                 return vec![response(id, capabilities())];
             }
@@ -279,13 +306,25 @@ impl Server {
                 };
                 // The server asks for whole documents: the last change is the new text.
                 match params.get("contentChanges").as_array().last() {
-                    Some(change) if change.get("range").is_null() => {
+                    Some(change) if !change.has("range") => {
                         match change.get("text").as_str() {
                             Some(text) => self.set_text(uri, text.to_string()),
                             None => Vec::new(),
                         }
                     }
-                    _ => Vec::new(),
+                    // A change to part of the document, which the server said it doesn't
+                    // take: applying it wrongly would be worse than saying so.
+                    Some(_) => vec![notification(
+                        "window/logMessage",
+                        obj([
+                            ("type", 2u32.into()),
+                            (
+                                "message",
+                                format!("cairn lsp takes whole documents (it says so when it starts): a change to part of {uri} was ignored, and what it shows for that file is out of date").into(),
+                            ),
+                        ]),
+                    )],
+                    None => Vec::new(),
                 }
             }
             "textDocument/didClose" => {
@@ -384,6 +423,12 @@ impl Server {
                 ) else {
                     return Err((INVALID_PARAMS, "the request has no range".to_string()));
                 };
+                // The editor may ask for certain kinds only; fixes are "quickfix".
+                let only = params.get("context").get("only");
+                let wanted = |k: &Value| matches!(k.as_str(), Some("quickfix" | ""));
+                if only.has_items() && !only.as_array().iter().any(wanted) {
+                    return Ok(Vec::new().into());
+                }
                 // Every fix `cairn check` offers for a problem that touches the range.
                 let mut actions = Vec::new();
                 for d in self.db.diagnostics(uri).iter() {
@@ -564,7 +609,21 @@ pub fn serve(input: &mut impl BufRead, output: &mut impl Write) -> std::io::Resu
         let replies = match read_message(input)? {
             // The editor went away without saying so.
             None => return Ok(1),
-            Some(Ok(msg)) => server.handle(&msg),
+            // A bug in the compiler mustn't take the editor's language support with it:
+            // the request is answered with an error, and the server carries on.
+            Some(Ok(msg)) => {
+                let handled =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.handle(&msg)));
+                match handled {
+                    Ok(replies) => replies,
+                    Err(_) if msg.get("id").is_null() => Vec::new(),
+                    Err(_) => vec![error(
+                        msg.get("id"),
+                        INTERNAL_ERROR,
+                        "the compiler stopped unexpectedly on this file: that's a bug in Cairn, worth reporting with the file",
+                    )],
+                }
+            }
             Some(Err(why)) => vec![error(&Value::Null, PARSE_ERROR, &why)],
         };
         for reply in replies {
@@ -1129,5 +1188,124 @@ mod tests {
         // The editor going away without a word ends the server too.
         let gone = Session::new();
         assert_eq!(gone.run().0, 1);
+    }
+
+    #[test]
+    fn what_the_first_review_found_stays_fixed() {
+        let mut s = Session::new();
+        // A second `initialize` is refused.
+        let again = s.request("initialize", obj([("capabilities", obj([]))]));
+        // An answer to something the server never asked is let pass, null result and all.
+        s.send(obj([
+            ("jsonrpc", "2.0".into()),
+            ("id", 99u32.into()),
+            ("result", Value::Null),
+        ]));
+        // Messages in an array aren't taken.
+        s.sent.extend(b"Content-Length: 2\r\n\r\n[]");
+        let text = "int? F() {\n    return null;\n}\n";
+        s.open(text);
+        // A change to part of the document is refused out loud, not applied wrongly.
+        s.notify(
+            "textDocument/didChange",
+            obj([
+                ("textDocument", obj([("uri", URI.into())])),
+                (
+                    "contentChanges",
+                    vec![obj([
+                        (
+                            "range",
+                            obj([
+                                (
+                                    "start",
+                                    obj([("line", 0u32.into()), ("character", 0u32.into())]),
+                                ),
+                                (
+                                    "end",
+                                    obj([("line", 0u32.into()), ("character", 0u32.into())]),
+                                ),
+                            ]),
+                        ),
+                        ("text", "x".into()),
+                    ])]
+                    .into(),
+                ),
+            ]),
+        );
+        let range = obj([
+            (
+                "start",
+                obj([("line", 1u32.into()), ("character", 11u32.into())]),
+            ),
+            (
+                "end",
+                obj([("line", 1u32.into()), ("character", 15u32.into())]),
+            ),
+        ]);
+        let action = |s: &mut Session, only: &str| {
+            s.request(
+                "textDocument/codeAction",
+                obj([
+                    ("textDocument", obj([("uri", URI.into())])),
+                    ("range", range.clone()),
+                    (
+                        "context",
+                        obj([
+                            ("diagnostics", Vec::new().into()),
+                            ("only", vec![only.into()].into()),
+                        ]),
+                    ),
+                ]),
+            )
+        };
+        let fixes = action(&mut s, "quickfix");
+        let other = action(&mut s, "source.organizeImports");
+        let (code, messages) = s.finish();
+        assert_eq!(code, 0);
+        let error_of = |id: u32| {
+            messages
+                .iter()
+                .find(|m| m.get("id").as_u32() == Some(id))
+                .unwrap()
+                .get("error")
+                .get("code")
+                .to_json()
+        };
+        assert_eq!(error_of(again), "-32600");
+        assert!(!messages.iter().any(|m| m.get("id").as_u32() == Some(99)));
+        assert!(messages.iter().any(|m| m.get("id").is_null()
+            && m.get("error").get("message").as_str()
+                == Some("messages have to be sent one at a time")));
+        let logged: Vec<_> = messages
+            .iter()
+            .filter(|m| m.get("method").as_str() == Some("window/logMessage"))
+            .collect();
+        assert_eq!(logged.len(), 1);
+        assert!(logged[0]
+            .get("params")
+            .get("message")
+            .as_str()
+            .unwrap()
+            .contains("takes whole documents"));
+        // The text is still what was opened: the fix is still there to offer.
+        assert_eq!(result(&messages, fixes).as_array().len(), 1);
+        assert_eq!(result(&messages, other).as_array().len(), 0);
+    }
+
+    #[test]
+    fn every_kind_of_line_ending_is_a_line_ending() {
+        for ending in ["\n", "\r\n", "\r"] {
+            let text = format!("let a = 1;{ending}let b: int = \"x\";{ending}");
+            let lines = Text::new(&text);
+            let at = text.find("\"x\"").unwrap() as u32;
+            assert_eq!(
+                lines.position(at).to_json(),
+                r#"{"line":1,"character":13}"#,
+                "{ending:?}"
+            );
+            // Past the end of the first line is its end, before whatever ends it.
+            let far = obj([("line", 0u32.into()), ("character", 99u32.into())]);
+            assert_eq!(lines.offset(&far), Some(10), "{ending:?}");
+        }
     }
 }

@@ -66,6 +66,8 @@ pub enum Named {
     Type(String),
     /// A field, property or method of the type the code is in: (the type, the member).
     Member(String, String),
+    /// An enum case named in a pattern: (the enum, the case).
+    Case(String, String),
 }
 
 /// The type of each checked expression, keyed by the expression's span.
@@ -2628,11 +2630,19 @@ impl Checker<'_> {
                 Ty::Named(iface, args) => {
                     let subst = self.type_subst(iface, args);
                     if let Some(m) = self.method_of(iface, &name.name) {
+                        // Which interface's member this is, for editors: the bound says.
+                        self.locals
+                            .names
+                            .push((name.span, Named::Member(iface.clone(), name.name.clone())));
                         return m.func_ty().subst(&subst);
                     }
                     if let Some(def) = self.def(iface) {
                         if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
-                            return t.subst(&subst);
+                            let t = t.subst(&subst);
+                            self.locals
+                                .names
+                                .push((name.span, Named::Member(iface.clone(), name.name.clone())));
+                            return t;
                         }
                         candidates.extend(def.methods.iter().map(|m| m.name.clone()));
                         candidates.extend(def.properties.iter().map(|(n, _)| n.clone()));
@@ -4114,6 +4124,14 @@ impl Checker<'_> {
             t.subst(subst).subst(&pending)
         };
         for a in args {
+            // An argument's label is a use of the parameter (or record field) it names.
+            if let Some(n) = &a.name {
+                if let Some(p) = params.iter().find(|p| p.name == n.name) {
+                    if !p.span.is_empty() {
+                        self.locals.uses.push((n.span, p.span));
+                    }
+                }
+            }
             let idx = match &a.name {
                 Some(n) => match params.iter().position(|p| p.name == n.name) {
                     Some(i) => Some(i),
@@ -4459,6 +4477,13 @@ impl Checker<'_> {
             }
             PatternKind::Name(id) => {
                 if let Some(c) = self.unit_case(&id.name, ty) {
+                    // Which enum's case this is, for editors: decided by the type being
+                    // matched, never by the name alone (`None` may be an Option's).
+                    if let Ty::Named(n, _) = ty {
+                        self.locals
+                            .names
+                            .push((id.span, Named::Case(n.clone(), id.name.clone())));
+                    }
                     return c;
                 }
                 if let Some(arity) = self.case_with_data(&id.name, ty) {
@@ -4527,7 +4552,13 @@ impl Checker<'_> {
                             format!("a tuple pattern can't match `{t}`"),
                             p.span,
                         ));
-                        vec![Ty::Unknown; ps.len()]
+                        // Its parts are still checked (and their names bound), but a
+                        // pattern of the wrong size takes no part in working out which
+                        // cases are covered: that reasoning goes by the value's shape.
+                        for part in ps {
+                            self.pattern(part, &Ty::Unknown);
+                        }
+                        return Pat::Partial;
                     }
                 };
                 let args: Vec<Pat> = ps
@@ -4581,6 +4612,10 @@ impl Checker<'_> {
             ([case], Ty::Named(n, targs)) => {
                 match self.def(n).map(|d| (d.kind, d.case(case).cloned())) {
                     Some((DefKind::Enum, Some(c))) => {
+                        self.locals.names.push((
+                            path.segments[0].span,
+                            Named::Case(n.clone(), c.name.clone()),
+                        ));
                         let subst = self.type_subst(n, targs);
                         let fields = c.fields.clone().unwrap_or_default();
                         (
@@ -4594,6 +4629,9 @@ impl Checker<'_> {
                     }
                     _ => match self.def(n).cloned() {
                         Some(def) if def.kind == DefKind::Record && def.name == *case => {
+                            self.locals
+                                .names
+                                .push((path.segments[0].span, Named::Type(def.name.clone())));
                             let subst = self.type_subst(n, targs);
                             let fields = def.ctor.clone().unwrap_or_default();
                             (
@@ -4616,6 +4654,13 @@ impl Checker<'_> {
                     }
                     match def.case(case) {
                         Some(c) => {
+                            self.locals
+                                .names
+                                .push((path.segments[0].span, Named::Type(def.name.clone())));
+                            self.locals.names.push((
+                                path.segments[1].span,
+                                Named::Case(def.name.clone(), c.name.clone()),
+                            ));
                             let subst = match ty {
                                 Ty::Named(n, targs) => self.type_subst(n, targs),
                                 _ => Vec::new(),

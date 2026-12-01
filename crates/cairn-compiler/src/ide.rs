@@ -6,13 +6,13 @@
 //! (`cairn lsp`) is one caller; it turns offsets into an editor's lines and columns.
 
 use crate::check::stdlib;
-use crate::check::symbols::DefKind;
 use crate::check::ty::Ty;
-use crate::check::{Analysis, Named};
+use crate::check::{analyze, Analysis, Named};
 use crate::diag::Span;
 use crate::syntax::ast::*;
 use crate::syntax::lexer::{lex, Kw, Token, TokenKind, P};
 use crate::syntax::outline::type_str;
+use crate::syntax::parse_file;
 use crate::syntax::walk;
 use std::collections::{HashMap, HashSet};
 
@@ -336,36 +336,20 @@ impl<'a> Ide<'a> {
     // ------------------------------------------------------------------------ uses
 
     fn collect_uses(&mut self) {
-        let mut seen: HashSet<(u32, u32)> = HashSet::new();
-        let mut out: Vec<(Span, Target)> = Vec::new();
-        let mut add = |span: Span, target: Target, out: &mut Vec<(Span, Target)>| {
-            if !span.is_empty() && seen.insert((span.start, span.end)) {
-                out.push((span, target));
-            }
-        };
-        // Locals first: the checker knows exactly which declaration each use means.
-        for d in &self.analysis.locals.defs {
-            add(d.span, Target::Local(d.span), &mut out);
-        }
-        for (at, def) in &self.analysis.locals.uses {
-            add(*at, Target::Local(*def), &mut out);
-        }
-        for (at, named) in &self.analysis.locals.names {
-            let target = match named {
-                Named::Func(n) => Target::Func(n.clone()),
-                Named::Type(n) => Target::Type(n.clone()),
-                Named::Member(o, n) => Target::Member(o.clone(), n.clone()),
-            };
-            add(*at, target, &mut out);
-        }
-        for d in &self.decls {
-            add(d.name, d.target.clone(), &mut out);
-        }
-        // Members and cases written after a dot, or in a pattern: found in the tree.
+        let analysis = self.analysis;
+        // Members and labels written in the tree, and the places a type's name can't be.
         let mut found = Found {
-            analysis: self.analysis,
+            analysis,
+            local_names: analysis
+                .locals
+                .defs
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect(),
             uses: Vec::new(),
             std_members: Vec::new(),
+            not_types: HashSet::new(),
+            generic_scopes: Vec::new(),
         };
         for d in &self.file.decls {
             match d {
@@ -374,45 +358,129 @@ impl<'a> Ide<'a> {
                 TopDecl::Using(..) | TopDecl::Uses(..) => {}
             }
         }
-        for (span, target) in found.uses {
+
+        let mut seen: HashSet<(u32, u32)> = HashSet::new();
+        let mut out: Vec<(Span, Target)> = Vec::new();
+        let mut add = |span: Span, target: Target, out: &mut Vec<(Span, Target)>| {
+            if !span.is_empty() && seen.insert((span.start, span.end)) {
+                out.push((span, target));
+            }
+        };
+        // A declaration that isn't a local has a target of its own: a record's field is
+        // also what its constructor's parameter is.
+        let by_span: HashMap<(u32, u32), Target> = self
+            .decls
+            .iter()
+            .map(|d| ((d.name.start, d.name.end), d.target.clone()))
+            .collect();
+        let declared_at = |def: Span| {
+            by_span
+                .get(&(def.start, def.end))
+                .cloned()
+                .unwrap_or(Target::Local(def))
+        };
+        // First what the checker recorded as it resolved each name: it knows exactly.
+        for d in &analysis.locals.defs {
+            add(d.span, declared_at(d.span), &mut out);
+        }
+        for (at, def) in &analysis.locals.uses {
+            add(*at, declared_at(*def), &mut out);
+            // A parameter with no body to be a local in (an interface's, an enum case's)
+            // is still declared where it's written.
+            add(*def, declared_at(*def), &mut out);
+        }
+        for (at, named) in &analysis.locals.names {
+            let target = match named {
+                Named::Func(n) => Target::Func(n.clone()),
+                Named::Type(n) => Target::Type(n.clone()),
+                Named::Member(o, n) => Target::Member(o.clone(), n.clone()),
+                Named::Case(o, n) => Target::Case(o.clone(), n.clone()),
+            };
+            add(*at, target, &mut out);
+        }
+        for d in &self.decls {
+            add(d.name, d.target.clone(), &mut out);
+        }
+        for (span, target) in std::mem::take(&mut found.uses) {
             add(span, target, &mut out);
         }
-        self.std_members = found.std_members;
-        // A method that implements an interface's is the same name as the interface's:
-        // they're found, and renamed, together.
-        let analysis = self.analysis;
-        let through_interface = |target: Target| match &target {
-            Target::Member(owner, name) => match interface_with(analysis, owner, name) {
-                Some(interface) => Target::Member(interface, name.clone()),
-                None => target,
-            },
-            _ => target,
-        };
-        let out: Vec<(Span, Target)> = out
-            .into_iter()
-            .map(|(span, target)| (span, through_interface(target)))
-            .collect();
-        let mut out = out;
-        for d in &mut self.decls {
-            d.target = through_interface(d.target.clone());
-        }
-        // Types named in annotations (`List<Cell>`, `Cell c`): any name that is a type of
-        // this file and isn't something else already. Not after a dot: that's a member.
-        let types = &self.analysis.syms.types;
+        self.std_members = std::mem::take(&mut found.std_members);
+        // Types named in annotations (`List<Cell>`, `Cell c`): a name that is a type of
+        // this file, isn't something else already, isn't after a dot (a member), isn't
+        // where a parameter, field or label is being named, and isn't inside something
+        // generic over a parameter of that name.
+        let types = &analysis.syms.types;
         for (i, t) in self.tokens.iter().enumerate() {
             let TokenKind::Ident(name) = &t.kind else {
                 continue;
             };
+            if !types.contains_key(name) || found.not_types.contains(&(t.span.start, t.span.end)) {
+                continue;
+            }
             let after_dot = i > 0
                 && matches!(
                     self.tokens[i - 1].kind,
                     TokenKind::Punct(P::Dot | P::QuestionDot)
                 );
-            if !after_dot && types.contains_key(name) {
+            let generic = found.generic_scopes.iter().any(|(scope, g)| {
+                g == name && scope.start <= t.span.start && t.span.end <= scope.end
+            });
+            if !after_dot && !generic {
                 add(t.span, Target::Type(name.clone()), &mut out);
             }
         }
-        self.uses = out;
+
+        // A member that implements an interface's is the same name as the interface's,
+        // and so is every other member that implements it: they're found, and renamed,
+        // together. Each group goes by whichever of its declarations comes first.
+        let position: HashMap<&Target, u32> = self
+            .decls
+            .iter()
+            .map(|d| (&d.target, d.name.start))
+            .collect();
+        let mut group: HashMap<Target, Target> = HashMap::new();
+        fn root(group: &HashMap<Target, Target>, t: &Target) -> Target {
+            let mut at = t.clone();
+            while let Some(next) = group.get(&at) {
+                if *next == at {
+                    break;
+                }
+                at = next.clone();
+            }
+            at
+        }
+        for def in types.values() {
+            for i in &def.implements {
+                let Ty::Named(interface, _) = i else { continue };
+                let Some(idef) = types.get(interface) else {
+                    continue;
+                };
+                let names = idef
+                    .methods
+                    .iter()
+                    .map(|m| &m.name)
+                    .chain(idef.properties.iter().map(|(p, _)| p));
+                for name in names {
+                    let a = root(&group, &Target::Member(def.name.clone(), name.clone()));
+                    let b = root(&group, &Target::Member(interface.clone(), name.clone()));
+                    if a == b {
+                        continue;
+                    }
+                    let rank = |t: &Target| position.get(t).copied().unwrap_or(u32::MAX);
+                    let (first, second) = if rank(&a) <= rank(&b) { (a, b) } else { (b, a) };
+                    group.insert(second, first);
+                }
+            }
+        }
+        let grouped: Vec<(Span, Target)> = out
+            .into_iter()
+            .map(|(span, target)| (span, root(&group, &target)))
+            .collect();
+        drop(position);
+        for d in &mut self.decls {
+            d.target = root(&group, &d.target);
+        }
+        self.uses = grouped;
     }
 
     /// The name at `offset` that means something declared in this file.
@@ -468,7 +536,8 @@ impl<'a> Ide<'a> {
             });
         }
         let (span, ty) = self.analysis.types.smallest_at(offset)?;
-        if matches!(ty, Ty::Unknown | Ty::Never) {
+        // "void" for the whole of a statement says nothing worth a pop-up.
+        if matches!(ty, Ty::Unknown | Ty::Never | Ty::Void) {
             return None;
         }
         Some(Hover {
@@ -506,24 +575,68 @@ impl<'a> Ide<'a> {
         out
     }
 
-    /// The name at `offset` if it can be renamed: one declared in this file.
+    /// The name at `offset` if it can be renamed: one declared in this file, and not one
+    /// the language itself looks for.
     pub fn can_rename(&self, offset: u32) -> Option<Span> {
         let (span, target) = self.at(offset)?;
         let declared = match target {
             Target::Local(_) => true,
             Target::Member(_, name) if KNOWN_METHODS.contains(&name.as_str()) => false,
+            // The function a program starts at.
+            Target::Func(name) if name == "Main" => false,
             other => self.decl(other).is_some(),
         };
         declared.then_some(*span)
     }
 
+    /// Where `name` is written in the examples of doc comments (the code between ``` lines
+    /// of `///` comments), which `cairn test` runs: a function or a type renamed in the
+    /// code has to be renamed there too.
+    fn in_doc_examples(&self, name: &str) -> Vec<Span> {
+        let mut out = Vec::new();
+        let mut fenced = false;
+        let mut at = 0;
+        for line in self.src.split_inclusive('\n') {
+            let start = at;
+            at += line.len();
+            let trimmed = line.trim_start();
+            let Some(text) = trimmed.strip_prefix("///") else {
+                fenced = false;
+                continue;
+            };
+            if text.trim_start().starts_with("```") {
+                fenced = !fenced;
+                continue;
+            }
+            if !fenced {
+                continue;
+            }
+            let base = start + (line.len() - trimmed.len()) + 3;
+            let is_word = |c: char| c.is_alphanumeric() || c == '_';
+            for (i, _) in text.match_indices(name) {
+                let before = text[..i].chars().next_back().is_some_and(is_word);
+                let after = text[i + name.len()..].chars().next().is_some_and(is_word);
+                // Not part of a longer name, and not a member of something else.
+                let member = text[..i].trim_end().ends_with('.');
+                if !before && !after && !member {
+                    out.push(Span::new(base + i, base + i + name.len()));
+                }
+            }
+        }
+        out
+    }
+
     /// The edits that rename the name at `offset` everywhere, or why it can't be done.
+    ///
+    /// A rename is only handed back if the renamed program means what it did: the result
+    /// is checked, and every name in it has to be the same thing it was before.
     pub fn rename(&self, offset: u32, new_name: &str) -> Result<Vec<(Span, String)>, String> {
         if self.can_rename(offset).is_none() {
             return Err("there is nothing here that can be renamed".to_string());
         }
         let (tokens, diags) = lex(new_name);
         let is_name = diags.is_empty()
+            && new_name != "_"
             && matches!(
                 tokens.as_slice(),
                 [Token { kind: TokenKind::Ident(n), .. }, Token { kind: TokenKind::Eof, .. }] if n == new_name
@@ -536,11 +649,136 @@ impl<'a> Ide<'a> {
             };
             return Err(format!("`{new_name}` {why}"));
         }
-        Ok(self
-            .references(offset, true)
+        let (_, target) = self.at(offset).expect("checked above");
+        let old_name = match target {
+            Target::Local(def) => self.src[def.start as usize..def.end as usize].to_string(),
+            Target::Func(n) | Target::Type(n) | Target::Member(_, n) | Target::Case(_, n) => {
+                n.clone()
+            }
+        };
+        if new_name == old_name {
+            return Ok(Vec::new());
+        }
+        // Names the language finds by what they're called: giving one to something else
+        // would change what the program does.
+        if matches!(target, Target::Member(..)) && KNOWN_METHODS.contains(&new_name) {
+            return Err(format!(
+                "`{new_name}` is a name the language looks for on every type"
+            ));
+        }
+        if matches!(target, Target::Func(_)) && new_name == "Main" {
+            return Err("`Main` is where a program starts".to_string());
+        }
+        // In a file that doesn't parse, part of the code isn't in the tree, and a use in
+        // it would be missed.
+        if parse_file(self.src).1.iter().any(|d| d.is_error()) {
+            return Err("fix the syntax errors first: a rename could miss names in the code that doesn't parse".to_string());
+        }
+        let mut spans = self.references(offset, true);
+        if matches!(target, Target::Func(_) | Target::Type(_)) {
+            spans.extend(self.in_doc_examples(&old_name));
+        }
+        spans.sort_by_key(|s| s.start);
+        spans.dedup();
+        self.same_meaning_after(&spans, target, new_name)?;
+        Ok(spans
             .into_iter()
             .map(|s| (s, new_name.to_string()))
             .collect())
+    }
+
+    /// Checks a rename by doing it: the renamed text is checked, and has to have no new
+    /// errors and exactly the names the old text had, each meaning what it meant.
+    fn same_meaning_after(
+        &self,
+        spans: &[Span],
+        target: &Target,
+        new_name: &str,
+    ) -> Result<(), String> {
+        let mut renamed = String::with_capacity(self.src.len());
+        let mut last = 0;
+        for s in spans {
+            renamed.push_str(&self.src[last..s.start as usize]);
+            renamed.push_str(new_name);
+            last = s.end as usize;
+        }
+        renamed.push_str(&self.src[last..]);
+        // Where a place in the old text is in the new one.
+        let moved = |at: u32, is_end: bool| -> u32 {
+            let mut shift: i64 = 0;
+            for s in spans {
+                if s.end <= at && !(s.end == at && s.start == at) {
+                    if s.start < at || is_end {
+                        shift += new_name.len() as i64 - s.len() as i64;
+                    }
+                } else if s.start < at {
+                    // Inside a renamed name: its end.
+                    return (s.start as i64 + shift + new_name.len() as i64) as u32;
+                }
+            }
+            (at as i64 + shift) as u32
+        };
+        let span_moved =
+            |s: Span| Span::new(moved(s.start, false) as usize, moved(s.end, true) as usize);
+        let name_moved = |n: &String, is_this: bool| {
+            if is_this {
+                new_name.to_string()
+            } else {
+                n.clone()
+            }
+        };
+        // A target of the old text, as the new text would say it.
+        let target_moved = |t: &Target| -> Target {
+            let this = t == target;
+            // A renamed type is also the owner of its members and cases.
+            let owner = |o: &String| match target {
+                Target::Type(old) if old == o => new_name.to_string(),
+                _ => o.clone(),
+            };
+            match t {
+                Target::Local(def) => Target::Local(span_moved(*def)),
+                Target::Func(n) => Target::Func(name_moved(n, this)),
+                Target::Type(n) => Target::Type(name_moved(n, this)),
+                Target::Member(o, n) => Target::Member(owner(o), name_moved(n, this)),
+                Target::Case(o, n) => Target::Case(owner(o), name_moved(n, this)),
+            }
+        };
+        let (file, syntax) = parse_file(&renamed);
+        let analysis = analyze(&file, &renamed);
+        let errors =
+            |diags: &[crate::diag::Diagnostic]| diags.iter().filter(|d| d.is_error()).count();
+        let before = errors(&self.analysis.diags);
+        if errors(&syntax) > 0 || errors(&analysis.diags) > before {
+            let first = syntax
+                .iter()
+                .chain(&analysis.diags)
+                .find(|d| d.is_error())
+                .map(|d| d.message.clone())
+                .unwrap_or_default();
+            return Err(format!(
+                "renaming it to `{new_name}` would break the program: {first}"
+            ));
+        }
+        let after = Ide::new(&renamed, &file, &analysis);
+        let key = |uses: &[(Span, Target)]| {
+            let mut all: Vec<(u32, u32, Target)> = uses
+                .iter()
+                .map(|(s, t)| (s.start, s.end, t.clone()))
+                .collect();
+            all.sort_by_key(|u| (u.0, u.1));
+            all
+        };
+        let expected: Vec<(Span, Target)> = self
+            .uses
+            .iter()
+            .map(|(s, t)| (span_moved(*s), target_moved(t)))
+            .collect();
+        if key(&expected) != key(&after.uses) {
+            return Err(format!(
+                "renaming it to `{new_name}` would change what another name means: `{new_name}` is already something else here"
+            ));
+        }
+        Ok(())
     }
 
     /// The members a value of type `ty` has: (name, kind, detail).
@@ -620,6 +858,39 @@ impl<'a> Ide<'a> {
         out
     }
 
+    /// Whether `at` is inside a comment, or inside the text of a string (not inside the
+    /// `{...}` of one, which is code).
+    fn in_comment_or_text(&self, at: usize) -> bool {
+        let at32 = at as u32;
+        if let Some(t) = self
+            .tokens
+            .iter()
+            .find(|t| t.span.start < at32 && at32 < t.span.end)
+        {
+            return match &t.kind {
+                TokenKind::Str { parts, .. } => !parts.iter().any(|p| match p {
+                    crate::syntax::lexer::StrPart::Expr { span, .. } => {
+                        span.start <= at32 && at32 <= span.end
+                    }
+                    _ => false,
+                }),
+                _ => false,
+            };
+        }
+        // Between tokens: what's been written since the last one ended.
+        let from = self
+            .tokens
+            .iter()
+            .filter(|t| t.span.end <= at32 && !matches!(t.kind, TokenKind::Eof))
+            .map(|t| t.span.end as usize)
+            .max()
+            .unwrap_or(0);
+        let gap = &self.src[from.min(at)..at];
+        let line_comment = gap.rfind("//").is_some_and(|i| !gap[i..].contains('\n'));
+        let block_comment = gap.rfind("/*").is_some_and(|i| !gap[i..].contains("*/"));
+        line_comment || block_comment
+    }
+
     /// The type whose body `offset` is inside, if any.
     fn type_around(&self, offset: u32) -> Option<&str> {
         self.file.decls.iter().find_map(|d| match d {
@@ -628,6 +899,13 @@ impl<'a> Ide<'a> {
                     ItemKind::Record(r) => Some(r.name.name.as_str()),
                     ItemKind::Class(c) => Some(c.name.name.as_str()),
                     ItemKind::Enum(e) => Some(e.name.name.as_str()),
+                    // Members added to a type from outside it see the type's own.
+                    ItemKind::Extend(x) => match &x.target.kind {
+                        TypeKind::Named { path, .. } => {
+                            path.segments.last().map(|s| s.name.as_str())
+                        }
+                        _ => None,
+                    },
                     _ => None,
                 }
             }
@@ -640,12 +918,25 @@ impl<'a> Ide<'a> {
     /// own words. The editor narrows the list as the name is typed.
     pub fn completions(&self, offset: u32) -> Vec<Completion> {
         let bytes = self.src.as_bytes();
-        let at = (offset as usize).min(bytes.len());
-        // Back over the part of a name already typed.
-        let mut start = at;
-        while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
-            start -= 1;
+        let mut at = (offset as usize).min(bytes.len());
+        while !self.src.is_char_boundary(at) {
+            at -= 1;
         }
+        // Nothing is offered in a comment, or in the text of a string.
+        if self.in_comment_or_text(at) {
+            return Vec::new();
+        }
+        // Back over the part of a name already typed.
+        let word = |c: char| c.is_alphanumeric() || c == '_';
+        let back = |from: usize| {
+            from - self.src[..from]
+                .chars()
+                .rev()
+                .take_while(|c| word(*c))
+                .map(char::len_utf8)
+                .sum::<usize>()
+        };
+        let start = back(at);
         let after_dot = start > 0 && bytes[start - 1] == b'.';
         // `0..` is a range, not a member.
         if after_dot && start > 1 && bytes[start - 2] == b'.' {
@@ -657,34 +948,79 @@ impl<'a> Ide<'a> {
             if optional {
                 dot -= 1;
             }
+            let name = &self.src[back(dot)..dot];
+            let local = |name: &str| {
+                self.locals_at(dot as u32)
+                    .into_iter()
+                    .rev()
+                    .find(|d| d.name == name)
+            };
+            // The standard library's modules, unless the file has its own thing so named.
+            let own = local(name).is_some() || self.analysis.syms.types.contains_key(name);
+            let module: &[&str] = match name {
+                _ if own => &[],
+                "Console" => &["Print", "Write"],
+                "Math" => stdlib::MATH,
+                "Assert" => stdlib::ASSERT,
+                _ => &[],
+            };
+            if !module.is_empty() {
+                return module
+                    .iter()
+                    .map(|m| Completion {
+                        label: m.to_string(),
+                        kind: if matches!(*m, "PI" | "E") {
+                            "field"
+                        } else {
+                            "function"
+                        },
+                        detail: format!("{name}.{m}"),
+                    })
+                    .collect();
+            }
+            let known = |t: &Ty| !matches!(t, Ty::Unknown);
             let mut ty = self
                 .analysis
                 .types
                 .ending_at(dot as u32)
                 .map(|(_, t)| t)
-                .filter(|t| !matches!(t, Ty::Unknown));
-            if ty.is_none() {
-                // Mid-edit the line may not parse: fall back on the name before the dot.
-                let mut from = dot;
-                while from > 0
-                    && (bytes[from - 1].is_ascii_alphanumeric() || bytes[from - 1] == b'_')
-                {
-                    from -= 1;
+                .filter(known);
+            if ty.is_none() && start == at {
+                // A line that ends at its dot doesn't parse, so what's before the dot
+                // was never checked. With a name put where the cursor is, it does: the
+                // same file, checked once more, says what the dot follows.
+                // A second try ends the statement too: mid-edit its `;` often isn't
+                // written yet.
+                for hole in ["cairnHole", "cairnHole;"] {
+                    let patched = format!("{}{hole}{}", &self.src[..at], &self.src[at..]);
+                    let (file, _) = parse_file(&patched);
+                    let analysis = analyze(&file, &patched);
+                    let found = analysis
+                        .types
+                        .ending_at(dot as u32)
+                        .map(|(_, t)| t)
+                        .filter(known);
+                    if let Some(mut found) = found {
+                        if optional {
+                            if let Ty::Option(inner) = found {
+                                found = *inner;
+                            }
+                        }
+                        // The members come from the patched file too: in the broken
+                        // one, the type they belong to may not have parsed at all.
+                        return Ide::new(&patched, &file, &analysis).members_of(&found);
+                    }
                 }
-                let name = &self.src[from..dot];
-                ty = self
-                    .locals_at(from as u32)
-                    .into_iter()
-                    .rev()
-                    .find(|d| d.name == name)
-                    .map(|d| d.ty.clone())
-                    .or_else(|| {
-                        self.analysis
-                            .syms
-                            .types
-                            .contains_key(name)
-                            .then(|| Ty::TypeName(name.to_string()))
-                    });
+            }
+            if ty.is_none() {
+                // Still nothing: the name before the dot, if it's a local or a type.
+                ty = local(name).map(|d| d.ty.clone()).or_else(|| {
+                    self.analysis
+                        .syms
+                        .types
+                        .contains_key(name)
+                        .then(|| Ty::TypeName(name.to_string()))
+                });
             }
             let Some(mut ty) = ty else {
                 return Vec::new();
@@ -708,6 +1044,7 @@ impl<'a> Ide<'a> {
                     });
                 }
             };
+        let at = at;
         for d in self.locals_at(start as u32).into_iter().rev() {
             let kind = if d.kind == "function" {
                 "function"
@@ -836,6 +1173,9 @@ fn symbol(item: &Item) -> Option<Symbol> {
             s.children = children(&x.members);
             s
         }
+        // An outline entry has to be called something.
+        ItemKind::Test(t) if t.name.trim().is_empty() => unnamed("(unnamed test)", "test"),
+        ItemKind::Eval(e) if e.name.trim().is_empty() => unnamed("(unnamed eval)", "eval"),
         ItemKind::Test(t) => unnamed(&t.name, "test"),
         ItemKind::Eval(e) => unnamed(&e.name, "eval"),
         ItemKind::Field(f) => make(&f.name, "field", type_str(&f.ty), Vec::new()),
@@ -849,26 +1189,48 @@ fn symbol(item: &Item) -> Option<Symbol> {
     })
 }
 
-/// Walks the tree for the names the checker doesn't record one by one: members after a
-/// dot, fields in `with`, and cases in patterns.
+/// Walks the tree for what the checker doesn't record one by one: members after a dot
+/// and fields in `with`. It also notes where a name is being given to something (a
+/// parameter, a label), which is never a use of a type that happens to share the name.
 struct Found<'a> {
     analysis: &'a Analysis,
+    /// Every name some local of the file has.
+    local_names: HashSet<&'a str>,
     uses: Vec<(Span, Target)>,
     std_members: Vec<(Span, String)>,
+    not_types: HashSet<(u32, u32)>,
+    /// A declaration generic over a parameter: inside it, that name is the parameter.
+    generic_scopes: Vec<(Span, String)>,
 }
 
 impl Found<'_> {
-    fn item(&mut self, item: &Item) {
-        let params = |me: &mut Self, ps: &[Param]| {
-            for p in ps {
-                if let Some(d) = &p.default {
-                    me.expr(d);
-                }
+    /// A name being given to something here: not a use of anything.
+    fn naming(&mut self, id: &Ident) {
+        self.not_types.insert((id.span.start, id.span.end));
+    }
+
+    fn params(&mut self, ps: &[Param]) {
+        for p in ps {
+            self.naming(&p.name);
+            if let Some(d) = &p.default {
+                self.expr(d);
             }
-        };
+        }
+    }
+
+    fn generics(&mut self, gs: &[GenericParam], scope: Span) {
+        for g in gs {
+            self.naming(&g.name);
+            self.generic_scopes.push((scope, g.name.name.clone()));
+        }
+    }
+
+    fn item(&mut self, item: &Item) {
         match &item.kind {
             ItemKind::Function(f) | ItemKind::Extern(f) => {
-                params(self, &f.params);
+                self.naming(&f.name);
+                self.generics(&f.generics, item.span);
+                self.params(&f.params);
                 match &f.body {
                     Some(FnBody::Expr(e)) => self.expr(e),
                     Some(FnBody::Block(b)) => self.block(b),
@@ -876,27 +1238,46 @@ impl Found<'_> {
                 }
             }
             ItemKind::Record(r) => {
-                params(self, &r.params);
+                self.generics(&r.generics, item.span);
+                self.params(&r.params);
                 r.members.iter().for_each(|m| self.item(m));
             }
-            ItemKind::Class(c) => c.members.iter().for_each(|m| self.item(m)),
-            ItemKind::Enum(e) => e.members.iter().for_each(|m| self.item(m)),
-            ItemKind::Interface(i) => i.members.iter().for_each(|m| self.item(m)),
+            ItemKind::Class(c) => {
+                self.generics(&c.generics, item.span);
+                c.members.iter().for_each(|m| self.item(m));
+            }
+            ItemKind::Enum(e) => {
+                self.generics(&e.generics, item.span);
+                for c in &e.cases {
+                    self.naming(&c.name);
+                    if let Some(ps) = &c.params {
+                        self.params(ps);
+                    }
+                }
+                e.members.iter().for_each(|m| self.item(m));
+            }
+            ItemKind::Interface(i) => {
+                self.generics(&i.generics, item.span);
+                i.members.iter().for_each(|m| self.item(m));
+            }
             ItemKind::Extend(x) => x.members.iter().for_each(|m| self.item(m)),
             ItemKind::Test(t) => self.block(&t.body),
             ItemKind::Eval(e) => {
-                self.pattern(&e.pat);
                 self.expr(&e.source);
                 self.block(&e.body);
             }
             ItemKind::Field(f) => {
+                self.naming(&f.name);
                 if let Some(e) = &f.init {
                     self.expr(e);
                 }
             }
-            ItemKind::Property(p) => self.expr(&p.body),
+            ItemKind::Property(p) => {
+                self.naming(&p.name);
+                self.expr(&p.body);
+            }
             ItemKind::Constructor(c) => {
-                params(self, &c.params);
+                self.params(&c.params);
                 self.block(&c.body);
             }
         }
@@ -904,8 +1285,7 @@ impl Found<'_> {
 
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
-            StmtKind::Let { pat, init, .. } => {
-                self.pattern(pat);
+            StmtKind::Let { init, .. } => {
                 if let Some(e) = init {
                     self.expr(e);
                 }
@@ -921,57 +1301,6 @@ impl Found<'_> {
         }
         if let Some(t) = &b.tail {
             self.expr(t);
-        }
-    }
-
-    /// The enum a case named `name` belongs to, when the name alone says: exactly one
-    /// enum of the file has it.
-    fn enum_of(&self, name: &str) -> Option<String> {
-        let mut owners = self
-            .analysis
-            .syms
-            .types
-            .values()
-            .filter(|d| d.kind == DefKind::Enum && d.case(name).is_some());
-        let first = owners.next()?;
-        owners.next().is_none().then(|| first.name.clone())
-    }
-
-    fn pattern(&mut self, p: &Pattern) {
-        match &p.kind {
-            PatternKind::Name(id) => {
-                // A lone name is a binding unless it's a case; bindings are locals, which
-                // the checker recorded, and those come first when the lists are joined.
-                if let Some(owner) = self.enum_of(&id.name) {
-                    self.uses
-                        .push((id.span, Target::Case(owner, id.name.clone())));
-                }
-            }
-            PatternKind::Case { path, args } => {
-                if let Some(last) = path.segments.last() {
-                    let owner = match path.segments.len() {
-                        1 => self.enum_of(&last.name),
-                        n => Some(path.segments[n - 2].name.clone()),
-                    };
-                    if let Some(owner) = owner {
-                        if self
-                            .analysis
-                            .syms
-                            .types
-                            .get(&owner)
-                            .is_some_and(|d| d.case(&last.name).is_some())
-                        {
-                            self.uses
-                                .push((last.span, Target::Case(owner, last.name.clone())));
-                        }
-                    }
-                }
-                for a in args.iter().flatten() {
-                    self.pattern(a);
-                }
-            }
-            PatternKind::Tuple(ps) => ps.iter().for_each(|p| self.pattern(p)),
-            PatternKind::Wild | PatternKind::Lit(_) => {}
         }
     }
 
@@ -1009,81 +1338,14 @@ impl Found<'_> {
                     }
                 }
             }
-            // A value of a generic type: its methods come from the interfaces it's
-            // bound by. The one interface of the file with a method of this name is it.
-            Ty::Param(_) => {
-                let mut owners = types.values().filter(|d| {
-                    d.kind == DefKind::Interface
-                        && (d.methods.iter().any(|m| m.name == name.name)
-                            || d.properties.iter().any(|(p, _)| *p == name.name))
-                });
-                if let (Some(owner), None) = (owners.next(), owners.next()) {
-                    self.uses.push((
-                        name.span,
-                        Target::Member(owner.name.clone(), name.name.clone()),
-                    ));
-                }
-            }
+            // A value of a generic type: the checker recorded which interface's member
+            // it is, from the parameter's bounds.
+            Ty::Param(_) => {}
             other => {
                 if let Some(t) = stdlib::member(other, &name.name) {
-                    self.std_members
-                        .push((name.span, format!("{other}.{}: {t}", name.name)));
-                }
-            }
-        }
-    }
-
-    /// `Person(Name: "Ada")`, `Scale(by: 2)`: an argument's name is the name of the field
-    /// or parameter it fills.
-    fn named_args(&mut self, callee: &Expr, args: &[Arg]) {
-        let syms = &self.analysis.syms;
-        let callee = match &callee.kind {
-            ExprKind::Generic { base, .. } => base,
-            _ => callee,
-        };
-        // The parameters being filled, and the record whose fields they are, if they are.
-        let (params, record): (Vec<_>, Option<&str>) = match &callee.kind {
-            ExprKind::Name(id) => {
-                let shadowed = self.analysis.locals.defs.iter().any(|d| d.name == id.name);
-                if let Some(def) = syms.types.get(&id.name) {
-                    // A record's parameters are its fields; a class's constructor has
-                    // parameters of its own.
-                    match &def.ctor {
-                        Some(ctor) if def.kind != DefKind::Record => (ctor.clone(), None),
-                        _ => (Vec::new(), Some(def.name.as_str())),
-                    }
-                } else if let (Some(f), false) = (syms.funcs.get(&id.name), shadowed) {
-                    (f.params.clone(), None)
-                } else {
-                    return;
-                }
-            }
-            ExprKind::Field { base, name } => {
-                let owner = match self.analysis.types.of(base) {
-                    Ty::Named(owner, _) | Ty::TypeName(owner) => owner,
-                    _ => return,
-                };
-                match syms
-                    .types
-                    .get(&owner)
-                    .and_then(|d| d.methods.iter().find(|m| m.name == name.name))
-                {
-                    Some(m) => (m.params.clone(), None),
-                    None => return,
-                }
-            }
-            _ => return,
-        };
-        for arg in args {
-            let Some(name) = &arg.name else { continue };
-            if let Some(owner) = record {
-                self.uses.push((
-                    name.span,
-                    Target::Member(owner.to_string(), name.name.clone()),
-                ));
-            } else if let Some(p) = params.iter().find(|p| p.name == name.name) {
-                if !p.span.is_empty() {
-                    self.uses.push((name.span, Target::Local(p.span)));
+                    // `$U` is how the library writes "whatever the lambda gives back".
+                    let shown = format!("{other}.{}: {t}", name.name).replace('$', "");
+                    self.std_members.push((name.span, shown));
                 }
             }
         }
@@ -1092,7 +1354,7 @@ impl Found<'_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Block(b) => {
-                // Statements carry patterns and declarations the generic walk skips.
+                // Statements carry declarations the generic walk skips.
                 self.block(b);
                 return;
             }
@@ -1101,38 +1363,33 @@ impl Found<'_> {
             // found, when no local anywhere in the file could be what it means.
             ExprKind::Name(id) => {
                 let syms = &self.analysis.syms;
-                let shadowed = self.analysis.locals.defs.iter().any(|d| d.name == id.name);
+                let shadowed = self.local_names.contains(id.name.as_str());
                 if !shadowed && syms.funcs.contains_key(&id.name) {
                     self.uses.push((id.span, Target::Func(id.name.clone())));
                 } else if !shadowed && syms.types.contains_key(&id.name) {
                     self.uses.push((id.span, Target::Type(id.name.clone())));
                 }
             }
-            ExprKind::Call { callee, args } if args.iter().any(|a| a.name.is_some()) => {
-                self.named_args(callee, args);
+            ExprKind::Call { args, .. } => {
+                // A label names a parameter; the checker recorded which.
+                for id in args.iter().filter_map(|a| a.name.as_ref()) {
+                    self.naming(id);
+                }
             }
+            ExprKind::Lambda { params, .. } => self.params(params),
             ExprKind::Field { base, name } => self.member(base, name, false),
             ExprKind::OptField { base, name, .. } => self.member(base, name, true),
             ExprKind::With { base, fields } => {
-                if let Ty::Named(owner, _) = self.analysis.types.of(base) {
-                    for (name, _) in fields {
+                let owner = match self.analysis.types.of(base) {
+                    Ty::Named(owner, _) => Some(owner),
+                    _ => None,
+                };
+                for (name, _) in fields {
+                    self.naming(name);
+                    if let Some(owner) = &owner {
                         self.uses
                             .push((name.span, Target::Member(owner.clone(), name.name.clone())));
                     }
-                }
-            }
-            ExprKind::Match { arms, .. } => {
-                for arm in arms {
-                    self.pattern(&arm.pat);
-                }
-            }
-            ExprKind::Is { pat, .. } => self.pattern(pat),
-            ExprKind::Foreach { pat, .. } => self.pattern(pat),
-            ExprKind::For {
-                init: Some(init), ..
-            } => {
-                if let StmtKind::Let { pat, .. } = &init.kind {
-                    self.pattern(pat);
                 }
             }
             _ => {}

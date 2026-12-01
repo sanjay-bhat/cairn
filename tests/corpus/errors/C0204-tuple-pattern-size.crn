@@ -1,0 +1,8 @@
+// A tuple pattern with one part too many: reported, and the rest of the match is still
+// checked (this used to stop the compiler).
+string Both(bool a, bool b) => match (a, b) {
+    (true, true) => "both",
+    (c, d, false) => "three parts",
+    _ => "other",
+};
+Console.Print(Both(true, false));

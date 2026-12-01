@@ -361,6 +361,7 @@ fn every_question_has_an_answer_everywhere_in_every_program() {
             );
         };
         ide.symbols();
+        let mut renamed = std::collections::HashSet::new();
         for offset in 0..=src.len() {
             if !src.is_char_boundary(offset) {
                 continue;
@@ -376,15 +377,25 @@ fn every_question_has_an_answer_everywhere_in_every_program() {
             ide.references(o, true).into_iter().for_each(ok);
             if let Some(r) = ide.can_rename(o) {
                 ok(r);
-                // Renaming touches the declaration and every use, each exactly once.
-                let edits = ide.rename(o, "renamedHere").unwrap();
-                let mut spans: Vec<_> = edits.iter().map(|(s, _)| (s.start, s.end)).collect();
-                spans.sort();
-                assert!(
-                    spans.windows(2).all(|w| w[0].1 <= w[1].0),
-                    "{}: overlapping edits at {offset}",
-                    path.display()
-                );
+                // Once per name: a rename checks its own result, which takes a while.
+                // It may be refused (a file with errors); if it's done, it touches the
+                // declaration and every use, each exactly once.
+                let first = ide.references(o, true).first().map(|s| s.start);
+                if renamed.insert(first) {
+                    if let Ok(edits) = ide.rename(o, "renamedHere") {
+                        let mut spans: Vec<_> =
+                            edits.iter().map(|(s, _)| (s.start, s.end)).collect();
+                        spans.sort();
+                        for (a, b) in &spans {
+                            ok(cairn_compiler::diag::Span::new(*a as usize, *b as usize));
+                        }
+                        assert!(
+                            spans.windows(2).all(|w| w[0].1 <= w[1].0),
+                            "{}: overlapping edits at {offset}",
+                            path.display()
+                        );
+                    }
+                }
             }
             ide.completions(o);
             asked += 1;
@@ -419,12 +430,18 @@ fn renaming_any_name_in_a_working_program_leaves_it_working() {
             let Some(at) = ide.can_rename(offset as u32) else {
                 continue;
             };
-            let mut edits = ide.rename(offset as u32, "zzRenamed9").unwrap();
-            edits.sort_by_key(|(s, _)| s.start);
-            // Once per name, not once per place it's written.
-            if !done.insert(edits.iter().map(|(s, _)| s.start).collect::<Vec<_>>()) {
+            // Once per name, not once per place it's written: all its places are found
+            // from any one of them.
+            let places: Vec<u32> = ide
+                .references(offset as u32, true)
+                .iter()
+                .map(|s| s.start)
+                .collect();
+            if !done.insert(places) {
                 continue;
             }
+            let mut edits = ide.rename(offset as u32, "zzRenamed9").unwrap();
+            edits.sort_by_key(|(s, _)| s.start);
             let mut out = src.clone();
             for (span, new) in edits.iter().rev() {
                 out.replace_range(span.start as usize..span.end as usize, new);
@@ -446,4 +463,281 @@ fn renaming_any_name_in_a_working_program_leaves_it_working() {
         }
     }
     assert!(renames > 300, "only {renames} renames tried");
+}
+
+/// Renames the name at the `nth` place `needle` is written, and returns the new program,
+/// or why the rename was refused.
+fn renamed(src: &str, needle: &str, nth: usize, new: &str) -> Result<String, String> {
+    let (file, _) = parse_file(src);
+    let analysis = analyze(&file, src);
+    let offset = src
+        .match_indices(needle)
+        .nth(nth)
+        .unwrap_or_else(|| panic!("no place {nth} for `{needle}`"))
+        .0;
+    let mut edits = Ide::new(src, &file, &analysis).rename(offset as u32, new)?;
+    edits.sort_by_key(|(s, _)| std::cmp::Reverse(s.start));
+    let mut out = src.to_string();
+    for (span, text) in edits {
+        out.replace_range(span.start as usize..span.end as usize, &text);
+    }
+    Ok(out)
+}
+
+// What the first independent review of the language server found. Each program worked,
+// and a rename broke it or quietly changed what it did.
+
+#[test]
+fn a_case_called_none_is_not_an_options_none() {
+    let src = "enum Level { None, Low }\nstring Name(Level l) => match l { None => \"none\", Low => \"low\" };\nlet x: int? = Some(5);\nif (x is None) { Console.Print(\"empty\"); }\nConsole.Print(Name(Level.None));\n";
+    let out = renamed(src, "None", 0, "Off").unwrap();
+    // The enum's case, in its declaration, the match and `Level.None`; never `x is None`.
+    assert!(
+        out.contains("enum Level { Off, Low }")
+            && out.contains("match l { Off =>")
+            && out.contains("Level.Off")
+    );
+    assert!(out.contains("if (x is None)"), "{out}");
+    // And from the Option's side there is nothing of this file's to rename.
+    assert!(renamed(src, "None) {", 0, "Off").is_err());
+}
+
+#[test]
+fn cases_with_one_name_in_two_enums_stay_apart() {
+    let src = "enum Color { Red, Green }\nenum Light { Red, Amber }\nstring A(Color c) => match c { Red => \"r\", Green => \"g\" };\nstring B(Light l) => match l { Red => \"stop\", Amber => \"wait\" };\nConsole.Print(A(Color.Red) + B(Light.Red));\n";
+    let out = renamed(src, "Red", 0, "Crimson").unwrap();
+    assert!(
+        out.contains("enum Color { Crimson, Green }")
+            && out.contains("match c { Crimson =>")
+            && out.contains("Color.Crimson")
+    );
+    assert!(
+        out.contains("enum Light { Red, Amber }")
+            && out.contains("match l { Red =>")
+            && out.contains("Light.Red"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_record_pattern_is_the_record_not_a_case_of_the_same_name() {
+    let src = "record Circle(int R);\nenum Shape { Circle(Circle C), Dot }\nint Size(Circle c) => match c { Circle(r) => r };\nConsole.Print(Size(Circle(3)));\n";
+    let out = renamed(src, "Circle", 0, "Ring").unwrap();
+    assert!(
+        out.contains("record Ring(int R)")
+            && out.contains("Circle(Ring C)")
+            && out.contains("match c { Ring(r)")
+            && out.contains("Size(Ring(3))"),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_arguments_label_follows_the_parameter_it_names() {
+    // A function, with a local of the function's name elsewhere in the file.
+    let src = "int Sub(int a, int b) => a - b;\nint Other() {\n    let Sub = 3;\n    return Sub;\n}\nConsole.Print(Sub(b: 1, a: 10) + Other());\n";
+    assert!(renamed(src, "a", 0, "left")
+        .unwrap()
+        .contains("Sub(b: 1, left: 10)"));
+    // A method called bare from inside its type, beside a function of the same name.
+    let src = "int Sub(int a, int b) => a - b;\nrecord Calc(int Base) {\n    public int Sub(int a, int b) => Base + a - b;\n    public int Run() => Sub(a: 2, b: 3);\n}\nConsole.Print(Sub(a: 9, b: 1) + Calc(1).Run());\n";
+    let method = renamed(src, "a, int b) => Base", 0, "x").unwrap();
+    assert!(
+        method.contains("Run() => Sub(x: 2, b: 3)")
+            && method.contains("Console.Print(Sub(a: 9, b: 1)"),
+        "{method}"
+    );
+    let function = renamed(src, "a, int b) => a", 0, "x").unwrap();
+    assert!(
+        function.contains("Run() => Sub(a: 2, b: 3)")
+            && function.contains("Console.Print(Sub(x: 9, b: 1)"),
+        "{function}"
+    );
+    // An interface's method with no body, and an enum case's data.
+    let src = "interface Job { int Run(int steps); }\nrecord Slow(int N) : Job { public int Run(int steps) => N * steps; }\nenum Shape { Circle(double Radius) }\nlet j: Job = Slow(2);\nConsole.Print(j.Run(steps: 3));\nConsole.Print(Shape.Circle(Radius: 2.0));\n";
+    assert!(renamed(src, "steps", 0, "times")
+        .unwrap()
+        .contains("j.Run(times: 3)"));
+    assert!(renamed(src, "Radius", 0, "R")
+        .unwrap()
+        .contains("Shape.Circle(R: 2.0)"));
+}
+
+#[test]
+fn a_method_two_interfaces_ask_for_is_renamed_in_both() {
+    let src = "interface Named { string Name(); }\ninterface Tagged { string Name(); }\nrecord Both(string N) : Named, Tagged { public string Name() => N; }\nstring F<T>(T x) where T : Named => x.Name();\nConsole.Print(F(Both(\"a\")));\n";
+    for nth in [0, 1, 2] {
+        let out = renamed(src, "Name()", nth, "Label").unwrap();
+        assert_eq!(out.matches("Label()").count(), 4, "{out}");
+        assert!(!out.contains("Name()"));
+    }
+}
+
+#[test]
+fn a_rename_that_would_change_what_a_name_means_is_refused() {
+    let clash = |src: &str, needle: &str, nth: usize, new: &str| {
+        let why = renamed(src, needle, nth, new).unwrap_err();
+        assert!(
+            why.contains("would change what another name means")
+                || why.contains("would break the program"),
+            "{why}"
+        );
+    };
+    // A parameter renamed to a top-level name it's used beside.
+    clash(
+        "var total = 1;\nint F(int n) {\n    return n + total;\n}\nConsole.Print(F(100));\n",
+        "n)",
+        0,
+        "total",
+    );
+    // A field renamed to a parameter's name.
+    clash("class Counter {\n    int count = 5;\n    public int Add(int n) => count + n;\n}\nConsole.Print(Counter().Add(1));\n", "count", 0, "n");
+    // An inner `let` renamed to an outer parameter's name.
+    clash(
+        "int G(int a) {\n    let c = a + 1;\n    return c + a;\n}\nConsole.Print(G(1));\n",
+        "c =",
+        0,
+        "a",
+    );
+    // A binding renamed to a case's name: the catch-all would become that case.
+    clash("enum Color { Red, Green }\nstring N(Color c) => match c { Red => \"r\", other => \"x\" };\nConsole.Print(N(Color.Green));\n", "other", 0, "Green");
+    // Names the language looks for, and names that aren't.
+    let p = "record P(int X) { public string Describe() => $\"P{X}\"; }\nint Start() => 1;\nConsole.Print(P(1).Describe() + $\"{Start()}\");\n";
+    assert_eq!(
+        renamed(p, "Describe", 0, "ToString").unwrap_err(),
+        "`ToString` is a name the language looks for on every type"
+    );
+    assert_eq!(
+        renamed(p, "Start", 0, "Main").unwrap_err(),
+        "`Main` is where a program starts"
+    );
+    assert_eq!(renamed(p, "Start", 0, "_").unwrap_err(), "`_` isn't a name");
+    // The same name again changes nothing.
+    assert_eq!(renamed(p, "Start", 0, "Start").unwrap(), p);
+}
+
+#[test]
+fn main_and_code_that_does_not_parse_are_left_alone() {
+    assert!(renamed(
+        "void Main() {\n    Console.Print(1);\n}\n",
+        "Main",
+        0,
+        "Start"
+    )
+    .is_err());
+    let broken = "int G(int count) {\n    let y = count +;\n    return count * 2;\n}\n";
+    assert!(renamed(broken, "count", 0, "n")
+        .unwrap_err()
+        .starts_with("fix the syntax errors first"));
+}
+
+#[test]
+fn a_types_name_is_not_every_place_the_word_is_written() {
+    // A case's field named after its type, and the label that fills it.
+    let src = "record Center(int X);\nenum Shape { Circle(Center Center, int R) }\nConsole.Print(Shape.Circle(Center: Center(1), R: 2));\n";
+    let out = renamed(src, "Center", 0, "Point").unwrap();
+    assert_eq!(out, "record Point(int X);\nenum Shape { Circle(Point Center, int R) }\nConsole.Print(Shape.Circle(Center: Point(1), R: 2));\n");
+    // A generic parameter that shares a type's name is the parameter.
+    let src = "record T(int V);\nT Id<T>(T x) => x;\nlet t = T(1);\nConsole.Print(Id(t).V);\n";
+    let out = renamed(src, "T", 0, "Box").unwrap();
+    assert_eq!(
+        out,
+        "record Box(int V);\nT Id<T>(T x) => x;\nlet t = Box(1);\nConsole.Print(Id(t).V);\n"
+    );
+}
+
+#[test]
+fn examples_in_doc_comments_are_renamed_with_the_code() {
+    let src = "/// Twice the number.\n///\n/// ```\n/// Assert.Equal(Double(2), 4);\n/// ```\n/// `Double` is prose here, not code.\nint Double(int n) => n * 2;\nConsole.Print(Double(1));\n";
+    let out = renamed(src, "Double(int", 0, "Twice").unwrap();
+    assert!(
+        out.contains("/// Assert.Equal(Twice(2), 4);")
+            && out.contains("int Twice(int n)")
+            && out.contains("Console.Print(Twice(1))")
+    );
+    assert!(out.contains("`Double` is prose here"), "{out}");
+}
+
+#[test]
+fn completion_works_after_any_expression_and_not_in_comments_or_text() {
+    let labels = |src: &str, cursor: &str| {
+        let offset = src.find(cursor).unwrap_or_else(|| panic!("no `{cursor}`")) + cursor.len();
+        let (file, _) = parse_file(src);
+        let analysis = analyze(&file, src);
+        Ide::new(src, &file, &analysis)
+            .completions(offset as u32)
+            .into_iter()
+            .map(|c| c.label)
+            .collect::<Vec<_>>()
+    };
+    let head = "record P(int X, int Y) {\n    public int Sum() => X + Y;\n    public P Twin() => this;\n}\nlet p = P(1, 2);\nlet xs = [p];\nlet o: P? = Some(p);\n";
+    // Mid-edit: each of these lines ends at its dot, so the file doesn't parse.
+    for (line, want) in [
+        ("let a = p.Twin().", "Sum"),
+        ("let a = xs[0].", "Sum"),
+        ("let a = (p).", "X"),
+        ("let a = o.Unwrap().", "Y"),
+        ("let a = \"text\".", "ToUpper"),
+        ("let a = xs.", "Count"),
+        ("let a = p.Sum().", "ToString"),
+    ] {
+        let src = format!("{head}{line}\n");
+        let got = labels(&src, line);
+        if want == "ToString" {
+            // An `int` has no members to offer yet; nothing wrong is offered either.
+            assert!(!got.contains(&"Sum".to_string()), "{line}: {got:?}");
+        } else {
+            assert!(got.contains(&want.to_string()), "{line}: {got:?}");
+        }
+    }
+    // Inside a method, `this.` reaches the type's own members.
+    let inside = "record P(int X) {\n    public int Twice() => this.\n}\n";
+    assert_eq!(labels(inside, "this."), ["X", "Twice"]);
+    // The standard library's modules.
+    assert_eq!(
+        labels(&format!("{head}Console.\n"), "Console."),
+        ["Print", "Write"]
+    );
+    assert!(labels(&format!("{head}let r = Math.\n"), "Math.").contains(&"Sqrt".to_string()));
+    assert!(labels(&format!("{head}Assert.\n"), "Assert.").contains(&"Equal".to_string()));
+    // A name that isn't ASCII.
+    assert!(
+        labels(&format!("{head}let café = p;\nlet a = café.\n"), "café.")
+            .contains(&"X".to_string())
+    );
+    // Not in a comment, a doc comment, or the text of a string; but yes inside `{...}`.
+    assert!(labels(&format!("{head}// see p.\n"), "see p.").is_empty());
+    assert!(labels(&format!("{head}/// uses p.\nint F() => 1;\n"), "uses p.").is_empty());
+    assert!(labels(&format!("{head}/* about p. */\n"), "about p.").is_empty());
+    assert!(labels(&format!("{head}let s = \"about p. here\";\n"), "about p.").is_empty());
+    assert!(labels(&format!("{head}let s = \"word here\";\n"), "wor").is_empty());
+    assert_eq!(
+        labels(&format!("{head}let s = $\"sum {{p.Sum()}}\";\n"), "{p."),
+        ["X", "Y", "Sum", "Twin"]
+    );
+    // Members added from outside the type see the type's own.
+    let extended = "record P(int X);\nextend P {\n    public int Twice() => 0;\n}\n";
+    assert!(labels(extended, "Twice() => ").contains(&"X".to_string()));
+}
+
+#[test]
+fn hover_says_nothing_rather_than_something_empty() {
+    let src = "let xs = [1, 2];\nif (xs.Count > 1) {\n    Console.Print(xs.Select(x => x * 2).Count);\n}\ntest \"\" { Assert.True(true); }\n";
+    let (file, _) = parse_file(src);
+    let analysis = analyze(&file, src);
+    let ide = Ide::new(src, &file, &analysis);
+    let at = |needle: &str| {
+        ide.hover(src.find(needle).unwrap() as u32 + 1)
+            .map(|h| h.code)
+    };
+    // A statement's "void" isn't worth a pop-up.
+    assert_eq!(at("if (xs"), None);
+    assert_eq!(at("Console"), None);
+    // A library method reads as Cairn, without the library's own notation.
+    assert_eq!(
+        at("Select").unwrap(),
+        "List<int>.Select: Func<Func<int, U>, List<U>>"
+    );
+    // A test with no name still has an outline entry with one.
+    assert!(ide.symbols().iter().any(|s| s.name == "(unnamed test)"));
 }

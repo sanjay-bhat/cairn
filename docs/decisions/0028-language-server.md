@@ -36,12 +36,24 @@ For the protocol:
 - errors and warnings as you type, with quick fixes;
 - hover: a declaration with its doc comment, or the type of an expression;
 - go to definition and find references;
-- rename, checked first: the new name has to be a name, and names the language itself looks for (`ToString`, `CompareTo`) can't be renamed;
+- rename, which checks its own work (below);
 - completion: members after a dot, otherwise what's in scope, the file's functions and types, and the language's words;
 - the outline of the file;
 - formatting, through `cairn fmt`'s formatter.
 
-**A method that implements an interface's method is the same name as the interface's**: found together and renamed together.
+**A member that implements an interface's is the same name as the interface's**, and as every other member that implements it: found together and renamed together, across however many interfaces ask for it.
+
+**A rename is only handed to the editor if the renamed program means what it did.** The server makes the change on a copy, checks the copy, and compares: no new errors, and every name in it has to be the same thing it was before. A rename that would make another name mean something else (a parameter renamed to a name it's used beside, a binding renamed to a case's name) is refused with the reason. So is one:
+
+- to something that isn't a name, or is one the language looks for (`ToString`, `Equals`, `GetHashCode`, `CompareTo`, `Main`);
+- of one of those names;
+- in a file with syntax errors, where part of the code isn't in the tree and a use in it would be missed.
+
+A function or type renamed in the code is renamed in the examples of doc comments too, since `cairn test` runs them.
+
+**The checker says what a pattern and an argument's label mean**, as it does for bare names: which enum's case a pattern names is decided by the type being matched (never by the name alone: `None` may be an Option's), and a label is a use of the parameter or field it fills.
+
+**A bug in the compiler doesn't end the server**: the request is answered with an error and the next one is taken.
 
 **Positions are UTF-16**, the protocol's default and the one encoding every editor speaks.
 
@@ -56,13 +68,15 @@ For the protocol:
 ## Consequences
 
 - One file at a time, as the language is today: there are no modules yet (the database's design note says what changes when there are).
-- Every request builds its answers from the whole file. For the sizes of file that exist this takes well under a millisecond; a cache per text belongs in the database when files grow.
-- Tests rename every name in every runnable program of the corpus, one at a time, and check each result: a rename that misses a use or catches a stranger fails them.
+- Every request builds its answers from the whole file. That is under a millisecond for the examples (0.9 ms for the 130-line JSON parser), about 70 ms at 5,000 lines and half a second at 19,000, which is more than checking the file takes. A cache per text belongs in the database before files get that large.
+- A rename costs a second check of the file. It's the one request that changes code, so it's the one worth being sure of.
+- Tests rename every name in every runnable program of the corpus, one at a time, and check that each result compiles; the shapes the first review found broken (cases that share a name, labels, members through two interfaces, renames that would change another name's meaning) each have a test of their own.
 
 ## Open
 
 - **From decision 0012, not in this version:** semantic highlighting, inlay hints for inferred types, and signature help while typing a call.
-- **Types named inside a string's `{...}`** (a lambda's parameter type, say) aren't seen by rename, which looks for type names among the file's tokens.
-- **Names bound by a pattern** are offered by completion to the end of the block they're in, which can be a little past where they stop being usable.
-- **Renaming to a name that's already taken** isn't refused: the compiler reports the clash afterwards.
-- **No real editor has been tried.** The server is tested by whole conversations in the protocol, and as a process over pipes. The editor packages (milestone 5) are where it meets them.
+- **Types named inside a string's `{...}`** (a lambda's parameter type, say) aren't seen by rename, which looks for type names among the file's tokens. The check then refuses the rename, since the program would break.
+- **Doc-comment examples** are followed for functions and types only: a field, method or case renamed in the code isn't renamed in an example that uses it, and `cairn test` will say so.
+- **Generic parameters** (`T`) have no hover, definition or rename.
+- **Completion** offers a pattern's names to the end of the block they're in, a `let` inside its own initialiser, and instance members inside a static method; it offers nothing after a dot on a value of a generic type.
+- **No real editor has been tried.** The server is tested by whole conversations in the protocol and as a real process over pipes. The editor packages (milestone 5) are where it meets them.

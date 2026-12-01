@@ -22,13 +22,20 @@ impl Value {
     /// A field of an object, or `Null` if this isn't an object or has no such field.
     pub fn get(&self, key: &str) -> &Value {
         match self {
+            // A name written twice means its last value, as JSON readers agree.
             Value::Obj(fields) => fields
                 .iter()
+                .rev()
                 .find(|(k, _)| k == key)
                 .map(|(_, v)| v)
                 .unwrap_or(&Value::Null),
             _ => &Value::Null,
         }
+    }
+
+    /// Whether this is an object with a field called `key`, whatever its value.
+    pub fn has(&self, key: &str) -> bool {
+        matches!(self, Value::Obj(fields) if fields.iter().any(|(k, _)| k == key))
     }
 
     pub fn as_str(&self) -> Option<&str> {
@@ -60,6 +67,11 @@ impl Value {
             Value::Arr(items) => items,
             _ => &[],
         }
+    }
+
+    /// Whether this is an array with something in it.
+    pub fn has_items(&self) -> bool {
+        matches!(self, Value::Arr(items) if !items.is_empty())
     }
 
     pub fn is_null(&self) -> bool {

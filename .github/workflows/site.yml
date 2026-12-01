@@ -50,10 +50,8 @@ jobs:
           GH_TOKEN: ${{ github.token }} # to read the newest release for the download commands
       - name: Publish to Cloudflare Pages
         if: env.CLOUDFLARE_API_TOKEN != ''
-        run: |
-          # The project is made on the first run; after that this says it exists.
-          npx --yes wrangler@4 pages project create cairn --production-branch main || true
-          npx --yes wrangler@4 pages deploy _site --project-name cairn --branch main --commit-dirty=true
+        # The Pages project `cairn` was made once by hand in the Cloudflare dashboard.
+        run: npx --yes wrangler@4 pages deploy _site --project-name cairn --branch main --commit-dirty=true
       - name: Not published
         if: env.CLOUDFLARE_API_TOKEN == ''
         run: echo "::warning::CLOUDFLARE_API_TOKEN isn't set, so the site was built but not published."

@@ -157,8 +157,11 @@ def main():
     args = ap.parse_args()
     cairn = os.path.abspath(args.cairn)
     out = os.path.abspath(args.out)
-    if os.path.exists(out):
-        shutil.rmtree(out)
+    # Emptied rather than removed, so a local server pointed at the folder keeps working.
+    os.makedirs(out, exist_ok=True)
+    for name in os.listdir(out):
+        path = os.path.join(out, name)
+        shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
     os.makedirs(os.path.join(out, "demos"))
 
     # The home page and the pages it links to.
@@ -193,6 +196,15 @@ def main():
             "loader": f"demos/{slug}.mjs",
             "bytes": os.path.getsize(wasm),
         })
+
+    # The landscape on the home page is computed by a Cairn program, run in the browser.
+    os.makedirs(os.path.join(out, "art"))
+    art_wasm = os.path.join(out, "art", "landscape.wasm")
+    r = run([cairn, "build", os.path.join(ROOT, "site/art/landscape.crn"), "--release", "-o", art_wasm])
+    if r.returncode != 0:
+        sys.exit(f"site/art/landscape.crn didn't build:\n{r.stdout}{r.stderr}")
+    shutil.copy(os.path.join(ROOT, "site/art.js"), os.path.join(out, "art.js"))
+    data["art"] = {"source": read("site/art/landscape.crn"), "bytes": os.path.getsize(art_wasm)}
 
     two_sum = read("examples/02-two-sum.crn")
     r = run([cairn, "check", os.path.join(ROOT, "examples/02-two-sum.crn")])
@@ -324,6 +336,8 @@ def write_pages(data, out, base):
         "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"] if p["n"] <= 8),
         "ms": "".join(f'<div class="{"done" if m["status"] == "Done" else ""}">{esc(m["name"])}<i>{esc(m["status"].lower())}</i></div>' for m in data["milestones"]),
         "commit": data["commit"],
+        "artcode": render(data["art"]["source"], "crn"),
+        "artbytes": kb(data["art"]["bytes"]),
     }
     page = read("site/index.html")
     for key, value in fill.items():

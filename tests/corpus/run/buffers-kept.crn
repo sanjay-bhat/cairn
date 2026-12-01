@@ -36,7 +36,7 @@ Bytes Shadowed(Bytes p) {
 int InLoop(Bytes p) {
     let b = Bytes(4);
     b[0] = 1;
-    for (let b = p; b.Count > 100; ) { }
+    for (let b = p; b.Count > 100;) { }
     return int(b[0]);
 }
 

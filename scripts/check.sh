@@ -21,6 +21,9 @@ python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
 step "The examples' tests pass (cairn test)"
 target/debug/cairn test examples tests/corpus/run | tail -1
 
+step "The examples and the corpus are formatted (cairn fmt --check)"
+target/debug/cairn fmt --check examples tests/corpus/run site | tail -1
+
 step "Every example is listed in spec/README.md"
 missing=0
 for f in examples/*.crn; do

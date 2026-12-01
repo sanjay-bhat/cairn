@@ -1,0 +1,16 @@
+// `using` frees a buffer when its block ends, so it's for buffers, one name at a time,
+// inside a function.
+using let top = Bytes(4);
+
+void Work() {
+    using let names = ["a", "b"];
+    using let (a, b) = (Bytes(1), Bytes(2));
+    using let fine = Bytes(8);
+    using (let also = Buffer<double>(2)) {
+        also[0] = 1.5;
+    }
+}
+
+void NoValue() {
+    using let later: Bytes;
+}

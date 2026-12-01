@@ -57,6 +57,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0234 | A `let` with no written type whose value doesn't say its full type: `let xs = [];`, `let m = [:];`, `let o = None;`, `let r = Ok(1);`, or a lambda with no parameter types (`let f = x => x + 1;`) | |
 | C0235 | **Warning:** a `Main` function that never runs, because the file has top-level statements other than `let`s (decision 0021) | |
 | C0236 | **Warning:** a top-level statement calls a function that reads a top-level `let` further down, which hasn't run yet (decision 0021) | |
+| C0237 | `using` on something that isn't a `Bytes` or `Buffer`, on a pattern, or on a top-level `let` (decision 0023) | |
 
 ## Code generation (C03xx)
 

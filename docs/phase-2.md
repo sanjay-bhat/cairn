@@ -113,12 +113,23 @@ A pass over the lists below, before M5. Each of these was a known gap:
 - **The review** of this pass found thirteen problems, eleven of them fixed. Two were compiler crashes in the new property code (two interfaces with a same-named property of different types, which was a regression, and a type whose property has a different type than its interface's). The others: a `Main` with parameters beside top-level `let`s was silently ignored (now C0302); the default of the wrong interface when two share a property name; a stored field not counting as the object's own property; a default property of a generic interface; a field named `Math`; the C0235 warning when the statements call `Main` themselves; C0236 firing on a type's own field names and missing interface defaults; a default property not usable by its bare name; and `double.Parse("1e999")` giving infinity. Left as they are: C0236 can still fire when an object is made early and its method called late, and `Fold` with a function that never returns is accepted (the start value gives the type).
 - Corpus: `run/interface-properties`, `run/interface-properties-shared`, `run/inference-joins`, `run/math`, `run/parse-numbers`, `run/main-with-globals`, `run/shapes`, `run/json-parser`, the warnings `C0235-main-not-called` and `C0236-early-read`, and the errors `C0229-property-type` and `C0302-main-beside-lets`.
 
+## Buffers after M5
+
+The three limits M5 shipped with, closed by [decision 0023](decisions/0023-scoped-buffers.md):
+
+- **Freed at the end of the block.** A buffer that the compiler can see never leaves its block (`syntax/walk.rs` looks at how the name is used) is freed when the block ends, with nothing written. `using let b = Bytes(n);` and `using (let b = ...) { }` do the same for a buffer that's passed around. Both free on every way out: the block's end, `return`, `break`, `continue` and `?`. A loop that makes 3,000 buffers of 1 MB now runs in 2 MB.
+- **Views that stay attached.** The module's memory declares its maximum, so an engine with resizable memory gives the loader a buffer that grows in place, and `view`'s typed arrays stay good. For other engines the loader has `live(exports, buffer)`, whose `array` is rebuilt when the memory moves.
+- **Exact-size large blocks.** A block over 64 KB is its size rounded to a page, and freed ones are kept in address order and joined to their neighbours. A buffer can be up to just under 4 GB.
+- Corpus: `run/using-buffers`, `run/buffers-kept`, `run/buffer-allocator` (a random allocate, check and free of small and large buffers), and the error `C0237-using`.
+- **The review** found the automatic free releasing buffers that were still held, by two routes, both from deciding by name: a user's own method called `ToBytes`, `ToBuffer` or `Slice` was taken for the built-in that makes a new buffer, and when two `let`s in a block shared a name, both were freed if either made a buffer. The compiler now goes by the type of what the method is called on and by the exact `let`. Also fixed: a `live` handle kept reading a freed buffer's block, and `using let b: Bytes;` with no value passed the checker. The allocator, the frees on `return`, `break`, `continue` and `?`, and the 4 GB limits held up under random tests in both memory modes.
+
 ## Known gaps after M5
 
-- **Release isn't prompt without `Free()`.** A host's finalizers run between tasks, so a loop that makes buffers and never returns to the host releases none of them; it has to call `Free()`, or it stops with "out of memory for buffers" at 4 GB.
-- **A view goes stale** when a later buffer grows the memory: JavaScript has to call `view` again after each call into Cairn. And only the view itself keeps its buffer alive, not its `.buffer` or a `subarray`.
+- **A buffer the compiler can't see through** (passed to a function, stored, captured) without `using` waits for the collector, and a host's finalizers run only between tasks.
+- **A `using` buffer that's returned or stored** is handed over freed; the checker doesn't warn.
+- **Without resizable memory**, a plain `view` still goes stale when the memory grows; `live` is the answer there. And only the view itself keeps its buffer alive, not its `.buffer` or a `subarray`.
 - **`null` from JavaScript** where a buffer (or any Cairn object) is wanted stops with the engine's "dereferencing a null pointer", not a Cairn message.
-- **Not yet**: a view of part of a buffer without a copy, reading other number types at a byte offset, and buffers over 1 GB.
+- **Not yet**: a view of part of a buffer without a copy, reading other number types at a byte offset, and buffers over 4 GB.
 
 ## Known gaps after M4
 

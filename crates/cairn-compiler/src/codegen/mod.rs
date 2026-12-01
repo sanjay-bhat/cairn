@@ -700,10 +700,12 @@ impl<'a> Gen<'a> {
         }
         let mut memories = wasm_encoder::MemorySection::new();
         if self.uses_memory {
-            // One page to start with; the allocator grows it.
+            // One page to start with; the allocator grows it. The maximum is all a 32-bit
+            // memory can have: declaring it lets the host see the memory as a buffer that
+            // grows in place.
             memories.memory(wasm_encoder::MemoryType {
                 minimum: 1,
-                maximum: None,
+                maximum: Some(65536),
                 memory64: false,
                 shared: false,
                 page_size_log2: None,
@@ -915,6 +917,12 @@ struct FnGen<'g, 'a> {
     captured: Vec<std::collections::HashSet<String>>,
     /// The `let` being generated says `var`.
     let_mutable: bool,
+    /// For each block being generated: its `let`s (by where the name is written) whose
+    /// value never leaves the block.
+    local_lets: Vec<std::collections::HashSet<(u32, u32)>>,
+    /// Buffers to free when their block ends, by any way out of it: the local holding
+    /// each, and how many scopes and labels were open where it was declared.
+    scoped: Vec<(u32, usize, usize)>,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -940,6 +948,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             is_binds: Vec::new(),
             captured: Vec::new(),
             let_mutable: false,
+            local_lets: Vec::new(),
+            scoped: Vec::new(),
         }
     }
 
@@ -1126,6 +1136,56 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// Branch depth from here to the innermost label of `kind`.
+    /// Whether `e` makes a buffer of its own, which nothing else can be holding: `Bytes(n)`,
+    /// `Buffer<T>(n)`, a string's `ToBytes()`, a list's `ToBuffer()`, or a slice of a
+    /// buffer. A user's method of the same name isn't one of these: it may hand back a
+    /// buffer it keeps.
+    fn makes_buffer(&self, e: &Expr) -> bool {
+        let builtin = |name: &str| {
+            self.lookup(name).is_none()
+                && !self.m.fn_names.contains_key(name)
+                && !self.m.type_names.contains_key(name)
+        };
+        match &e.kind {
+            ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1 && builtin("Bytes"),
+                ExprKind::Generic { base, .. } => {
+                    matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && builtin("Buffer"))
+                }
+                ExprKind::Field { base, name } => matches!(
+                    (self.ty(base), name.name.as_str()),
+                    (Ty::Str, "ToBytes") | (Ty::List(_), "ToBuffer") | (Ty::Buffer(_), "Slice")
+                ),
+                _ => false,
+            },
+            ExprKind::Index { base, index } => {
+                matches!(index.kind, ExprKind::Range { .. })
+                    && matches!(self.ty(base), Ty::Buffer(_))
+            }
+            _ => false,
+        }
+    }
+
+    /// Frees the buffer in a local.
+    fn free_local(&mut self, local: u32) {
+        self.emit(Instruction::LocalGet(local));
+        self.buf_fn(buffers::BufFn::Free, &Ty::Void);
+    }
+
+    /// Frees the scoped buffers declared with at least `labels` labels open: all of them
+    /// for a `return`, the ones inside a loop's body for a `break` or `continue`.
+    fn free_scoped(&mut self, labels: usize) {
+        let locals: Vec<u32> = self
+            .scoped
+            .iter()
+            .filter(|s| s.2 >= labels)
+            .map(|s| s.0)
+            .collect();
+        for local in locals {
+            self.free_local(local);
+        }
+    }
+
     fn depth_of(&self, kind: Label) -> Option<u32> {
         let i = self.labels.iter().rposition(|l| *l == kind)?;
         Some((self.labels.len() - 1 - i) as u32)
@@ -1152,10 +1212,32 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 ty,
                 init,
                 mutable,
+                scoped,
             } => {
                 let saved = std::mem::replace(&mut self.let_mutable, *mutable);
                 let r = self.let_stmt(pat, ty.as_ref(), init.as_ref());
                 self.let_mutable = saved;
+                if let (Ok(true), PatternKind::Name(id)) = (&r, &pat.kind) {
+                    // `using`, or a buffer made right here that the compiler can see never
+                    // leaves the block.
+                    let local = !*mutable
+                        && self
+                            .local_lets
+                            .last()
+                            .is_some_and(|lets| lets.contains(&(id.span.start, id.span.end)))
+                        && init.as_ref().is_some_and(|e| self.makes_buffer(e));
+                    if *scoped || local {
+                        match self.lookup(&id.name) {
+                            Some(Var::Local(l, Ty::Buffer(_))) => {
+                                self.scoped.push((l, self.scopes.len(), self.labels.len()));
+                            }
+                            _ if *scoped => {
+                                return self.unsupported("`using` here", 2, s.span);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 r
             }
             StmtKind::Item(item) => {
@@ -1531,6 +1613,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if let (true, Some(this)) = (self.returns_this, self.this) {
                     self.emit(Instruction::LocalGet(this));
                 }
+                self.free_scoped(0);
                 self.emit(Instruction::Return);
                 Ok(Ty::Never)
             }
@@ -1543,6 +1626,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let depth = self
                     .depth_of(kind)
                     .expect("the checker allows it only in loops");
+                // Buffers declared inside the loop's body go with this turn of it.
+                self.free_scoped(self.labels.len() - depth as usize);
                 self.emit(Instruction::Br(depth));
                 Ok(Ty::Never)
             }
@@ -1618,9 +1703,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
             crate::syntax::walk::lambda_names(c, &mut inside)
         });
         self.captured.push(inside);
+        self.local_lets.push(crate::syntax::walk::local_lets(b));
         self.scopes.push(HashMap::new());
         let r = self.block_inner(b, t);
+        // The block's own buffers are freed here; `return`, `break` and `continue` free
+        // them on their way out.
+        let depth = self.scopes.len();
+        let mine: Vec<u32> = self
+            .scoped
+            .iter()
+            .filter(|s| s.1 == depth)
+            .map(|s| s.0)
+            .collect();
+        self.scoped.retain(|s| s.1 != depth);
+        if r.is_ok() {
+            for local in mine {
+                self.free_local(local);
+            }
+        }
         self.scopes.pop();
+        self.local_lets.pop();
         self.captured.pop();
         r
     }

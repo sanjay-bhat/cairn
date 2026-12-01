@@ -12,15 +12,21 @@ public Buffer<double> Samples(int n) {
     return s;
 }
 
+public void Drop(Bytes b) { b.Free(); }
+
 public int Sum(Bytes b) {
     var total = 0;
     foreach (x in b) { total += int(x); }
     return total;
 }
 
+// The buffers go into a list, so the compiler can't free them at the end of the loop's
+// body: they wait for the collector.
 public void Churn(int rounds) {
+    let kept: List<Bytes> = [];
     foreach (i in 0..rounds) {
         let b = Bytes(1000000);
         b[0] = 1;
+        kept.Add(b);
     }
 }

@@ -1,0 +1,85 @@
+// Buffers freed when their block ends: by `using`, or by the compiler when it can see
+// the buffer never leaves the block. `return`, `break`, `continue` and `?` free them too.
+record Holder(Bytes Data);
+
+int Sum(Bytes b) {
+    var total = 0;
+    foreach (x in b) { total += int(x); }
+    return total;
+}
+
+// A buffer that stays local is freed by the compiler: nothing to write.
+int Local(int n) {
+    let b = Bytes(n);
+    b.Fill(2);
+    b[0] = 5;
+    var total = 0;
+    foreach (x in b) { total += int(x); }
+    return total;
+}
+
+// Passed to a function, so the compiler can't tell: `using` says when.
+int Passed(int n) {
+    using let b = Bytes(n);
+    b.Fill(3);
+    return Sum(b);
+}
+
+int Blocked(int n) {
+    var result = 0;
+    using (let b = Bytes(n)) {
+        b.Fill(1);
+        result = Sum(b);
+    }
+    return result;
+}
+
+int? Early(int n) {
+    using let b = Bytes(8);
+    if (n < 0) { return None; }
+    let h = int.Parse(if (n == 0) "x" else "7")?;
+    b[0] = byte(h);
+    return Some(int(b[0]) + n);
+}
+
+Bytes Kept(int n) {
+    let b = Bytes(n);
+    b[0] = 9;
+    return b;
+}
+
+Holder Stored() {
+    let b = Bytes(2);
+    b[1] = 4;
+    return Holder(b);
+}
+
+void Main() uses Console {
+    Console.Print($"{Local(4)} {Passed(4)} {Blocked(4)} {Early(1)} {Early(0)} {Early(-1)}");
+    let kept = Kept(3);
+    let held = Stored();
+    Console.Print($"{kept} {held.Data} {kept.Count}");
+    var total = 0L;
+    foreach (i in 0..3000) {
+        let big = Buffer<long>(200000);
+        big[0] = long(i);
+        if (i % 7 == 0) { continue; }
+        if (i == 2999) { break; }
+        total += big[0];
+    }
+    foreach (i in 0..3000) {
+        using let big = Bytes(1000000);
+        big[0] = 1;
+        total += long(Sum(big.Slice(0..1)));
+    }
+    Console.Print($"{total}");
+    let after: Bytes = Bytes(1);
+    using (let scoped = Bytes(1)) {
+        scoped[0] = 3;
+        after[0] = scoped[0];
+    }
+    let leaked = Bytes(1);
+    let alias = leaked;
+    alias[0] = 8;
+    Console.Print($"{after} {leaked}");
+}

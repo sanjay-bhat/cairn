@@ -34,6 +34,8 @@ pub(super) enum BufFn {
     Alloc,
     /// `(address, bytes)`: gives a block back.
     Release,
+    /// `(size) -> address`: more memory at the end.
+    Extend,
     /// `(length) -> buffer`
     New,
     Free,
@@ -60,11 +62,20 @@ const PTR: u32 = 0;
 const LEN: u32 = 1;
 const KIND: u32 = 2;
 
-/// Where the allocator keeps the end of the used memory, and where blocks start.
+/// Where the allocator keeps the end of the used memory, the list of large freed blocks,
+/// and where blocks start.
 const TOP: i32 = 128;
+const LARGE: i32 = 132;
 const HEAP: i32 = 256;
-/// The largest buffer, in bytes.
-const MAX_BYTES: i32 = 1 << 30;
+/// Blocks up to this size are powers of two; larger ones are whole pages.
+const SMALL_MAX: i32 = 1 << 16;
+/// The largest buffer, in bytes: what a 32-bit memory can hold, less a little room.
+const MAX_BYTES: u32 = 0xFFE0_0000;
+
+/// A word at an offset from the address on the stack.
+fn at(offset: u64) -> MemArg {
+    MemArg { offset, ..word() }
+}
 
 fn word() -> MemArg {
     MemArg {
@@ -177,12 +188,16 @@ impl Gen<'_> {
         let sig: (Vec<ValType>, Vec<ValType>) = match f {
             BufFn::Alloc => {
                 g.nparams = 1;
-                let [c, size, ptr, top] = [(); 4].map(|()| g.new_local(i32));
-                let (need, have) = (g.new_local(ValType::I64), g.new_local(ValType::I64));
+                let [c, size, ptr, link, cur, block] = [(); 6].map(|()| g.new_local(i32));
                 g.emit(I::LocalGet(0));
-                g.emit(I::I32Const(MAX_BYTES));
+                g.emit(I::I32Const(MAX_BYTES as i32));
                 g.emit(I::I32GtU);
-                g.panic_if("a buffer can't be larger than 1 GB");
+                g.panic_if("a buffer can't be larger than 4 GB");
+                g.emit(I::LocalGet(0));
+                g.emit(I::I32Const(SMALL_MAX));
+                g.emit(I::I32LeU);
+                g.emit(I::If(BlockType::Empty));
+                // A small block: a power of two, from the list for its size if it has one.
                 g.class_of(0, c);
                 g.emit(I::I32Const(1));
                 g.emit(I::LocalGet(c));
@@ -192,12 +207,91 @@ impl Gen<'_> {
                 g.emit(I::I32Load(word()));
                 g.emit(I::LocalTee(ptr));
                 g.emit(I::If(BlockType::Empty));
-                // A freed block of this size: its first word is the next one in the list.
+                // Its first word is the next block in the list.
                 g.head(c);
                 g.emit(I::LocalGet(ptr));
                 g.emit(I::I32Load(word()));
                 g.emit(I::I32Store(word()));
+                g.emit(I::End);
                 g.emit(I::Else);
+                // A large block: whole pages, from the first freed block that's big enough.
+                // What's left of that block stays in the list.
+                g.page_round(0, size);
+                g.emit(I::I32Const(LARGE));
+                g.emit(I::LocalSet(link));
+                g.emit(I::Block(BlockType::Empty));
+                g.emit(I::Loop(BlockType::Empty));
+                g.emit(I::LocalGet(link));
+                g.emit(I::I32Load(word()));
+                g.emit(I::LocalTee(cur));
+                g.emit(I::I32Eqz);
+                g.emit(I::BrIf(1));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::I32Load(at(4)));
+                g.emit(I::LocalTee(block));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32GeU);
+                g.emit(I::If(BlockType::Empty));
+                g.emit(I::LocalGet(block));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Eq);
+                g.emit(I::If(BlockType::Empty));
+                g.emit(I::LocalGet(link));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::I32Load(word()));
+                g.emit(I::I32Store(word()));
+                g.emit(I::Else);
+                // The rest of the block: its link, its size, and the list points at it.
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Add);
+                g.emit(I::LocalGet(cur));
+                g.emit(I::I32Load(word()));
+                g.emit(I::I32Store(word()));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Add);
+                g.emit(I::LocalGet(block));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Sub);
+                g.emit(I::I32Store(at(4)));
+                g.emit(I::LocalGet(link));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Add);
+                g.emit(I::I32Store(word()));
+                g.emit(I::End);
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalSet(ptr));
+                g.emit(I::Br(2));
+                g.emit(I::End);
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalSet(link));
+                g.emit(I::Br(0));
+                g.emit(I::End);
+                g.emit(I::End);
+                g.emit(I::End);
+                // Nothing freed fits: cut the block from the end of the memory.
+                g.emit(I::LocalGet(ptr));
+                g.emit(I::I32Eqz);
+                g.emit(I::If(BlockType::Empty));
+                g.emit(I::LocalGet(size));
+                g.buf_fn(BufFn::Extend, &Ty::Void);
+                g.emit(I::LocalSet(ptr));
+                g.emit(I::End);
+                g.emit(I::LocalGet(ptr));
+                g.emit(I::I32Const(0));
+                g.emit(I::LocalGet(size));
+                g.emit(I::MemoryFill(0));
+                g.emit(I::LocalGet(ptr));
+                (vec![i32], vec![i32])
+            }
+            BufFn::Extend => {
+                // `(size) -> address`: a block at the end of the used memory, growing the
+                // memory if it has to.
+                g.nparams = 1;
+                let top = g.new_local(i32);
+                let (need, have) = (g.new_local(ValType::I64), g.new_local(ValType::I64));
                 g.emit(I::I32Const(TOP));
                 g.emit(I::I32Load(word()));
                 g.emit(I::LocalTee(top));
@@ -207,10 +301,8 @@ impl Gen<'_> {
                 g.emit(I::LocalSet(top));
                 g.emit(I::End);
                 g.emit(I::LocalGet(top));
-                g.emit(I::LocalSet(ptr));
-                g.emit(I::LocalGet(top));
                 g.emit(I::I64ExtendI32U);
-                g.emit(I::LocalGet(size));
+                g.emit(I::LocalGet(0));
                 g.emit(I::I64ExtendI32U);
                 g.emit(I::I64Add);
                 g.emit(I::LocalSet(need));
@@ -219,7 +311,7 @@ impl Gen<'_> {
                 g.emit(I::I64Const(16));
                 g.emit(I::I64Shl);
                 g.emit(I::LocalSet(have));
-                // Wasm memory stops at 4 GB; stay a page short so addresses fit an `int`.
+                // Wasm memory stops at 4 GB; stay a page short so addresses fit 32 bits.
                 g.emit(I::LocalGet(need));
                 g.emit(I::I64Const(0xFFFF_0000));
                 g.emit(I::I64GtU);
@@ -245,17 +337,16 @@ impl Gen<'_> {
                 g.emit(I::LocalGet(need));
                 g.emit(I::I32WrapI64);
                 g.emit(I::I32Store(word()));
-                g.emit(I::End);
-                g.emit(I::LocalGet(ptr));
-                g.emit(I::I32Const(0));
-                g.emit(I::LocalGet(size));
-                g.emit(I::MemoryFill(0));
-                g.emit(I::LocalGet(ptr));
+                g.emit(I::LocalGet(top));
                 (vec![i32], vec![i32])
             }
             BufFn::Release => {
                 g.nparams = 2;
-                let c = g.new_local(i32);
+                let [c, size, link, cur, next] = [(); 5].map(|()| g.new_local(i32));
+                g.emit(I::LocalGet(1));
+                g.emit(I::I32Const(SMALL_MAX));
+                g.emit(I::I32LeU);
+                g.emit(I::If(BlockType::Empty));
                 g.class_of(1, c);
                 g.emit(I::LocalGet(0));
                 g.head(c);
@@ -264,6 +355,85 @@ impl Gen<'_> {
                 g.head(c);
                 g.emit(I::LocalGet(0));
                 g.emit(I::I32Store(word()));
+                g.emit(I::Else);
+                // The large list is in address order, so a freed block can join the ones
+                // on either side of it and big blocks come back together.
+                g.page_round(1, size);
+                g.emit(I::I32Const(LARGE));
+                g.emit(I::LocalSet(link));
+                g.emit(I::Block(BlockType::Empty));
+                g.emit(I::Loop(BlockType::Empty));
+                g.emit(I::LocalGet(link));
+                g.emit(I::I32Load(word()));
+                g.emit(I::LocalTee(cur));
+                g.emit(I::I32Eqz);
+                g.emit(I::BrIf(1));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalGet(0));
+                g.emit(I::I32GeU);
+                g.emit(I::BrIf(1));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalSet(link));
+                g.emit(I::Br(0));
+                g.emit(I::End);
+                g.emit(I::End);
+                // Join the block after it, if they touch.
+                g.emit(I::LocalGet(cur));
+                g.emit(I::LocalSet(next));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::If(BlockType::Empty));
+                g.emit(I::LocalGet(0));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Add);
+                g.emit(I::LocalGet(cur));
+                g.emit(I::I32Eq);
+                g.emit(I::If(BlockType::Empty));
+                g.emit(I::LocalGet(size));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::I32Load(at(4)));
+                g.emit(I::I32Add);
+                g.emit(I::LocalSet(size));
+                g.emit(I::LocalGet(cur));
+                g.emit(I::I32Load(word()));
+                g.emit(I::LocalSet(next));
+                g.emit(I::End);
+                g.emit(I::End);
+                // Join the block before it, if there is one and they touch; else link in.
+                g.emit(I::LocalGet(link));
+                g.emit(I::I32Const(LARGE));
+                g.emit(I::I32Ne);
+                g.emit(I::If(BlockType::Result(i32)));
+                g.emit(I::LocalGet(link));
+                g.emit(I::LocalGet(link));
+                g.emit(I::I32Load(at(4)));
+                g.emit(I::I32Add);
+                g.emit(I::LocalGet(0));
+                g.emit(I::I32Eq);
+                g.emit(I::Else);
+                g.emit(I::I32Const(0));
+                g.emit(I::End);
+                g.emit(I::If(BlockType::Empty));
+                g.emit(I::LocalGet(link));
+                g.emit(I::LocalGet(link));
+                g.emit(I::I32Load(at(4)));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Add);
+                g.emit(I::I32Store(at(4)));
+                g.emit(I::LocalGet(link));
+                g.emit(I::LocalGet(next));
+                g.emit(I::I32Store(word()));
+                g.emit(I::Else);
+                g.emit(I::LocalGet(0));
+                g.emit(I::LocalGet(next));
+                g.emit(I::I32Store(word()));
+                g.emit(I::LocalGet(0));
+                g.emit(I::LocalGet(size));
+                g.emit(I::I32Store(at(4)));
+                g.emit(I::LocalGet(link));
+                g.emit(I::LocalGet(0));
+                g.emit(I::I32Store(word()));
+                g.emit(I::End);
+                g.emit(I::End);
                 (vec![i32, i32], vec![])
             }
             BufFn::New => {
@@ -276,9 +446,9 @@ impl Gen<'_> {
                 g.emit(I::I32LtS);
                 g.panic_if("a buffer's length can't be negative");
                 g.emit(I::LocalGet(0));
-                g.emit(I::I32Const(MAX_BYTES >> shift));
+                g.emit(I::I32Const((MAX_BYTES >> shift) as i32));
                 g.emit(I::I32GtU);
-                g.panic_if("a buffer can't be larger than 1 GB");
+                g.panic_if("a buffer can't be larger than 4 GB");
                 g.emit(I::LocalGet(0));
                 g.emit(I::I32Const(shift as i32));
                 g.emit(I::I32Shl);
@@ -635,6 +805,16 @@ impl FnGen<'_, '_> {
         self.emit(I::I32Clz);
         self.emit(I::I32Sub);
         self.emit(I::LocalSet(c));
+    }
+
+    /// The size in local `bytes` rounded up to whole pages, into local `size`.
+    fn page_round(&mut self, bytes: u32, size: u32) {
+        self.emit(I::LocalGet(bytes));
+        self.emit(I::I32Const(65535));
+        self.emit(I::I32Add);
+        self.emit(I::I32Const(-65536));
+        self.emit(I::I32And);
+        self.emit(I::LocalSet(size));
     }
 
     /// Leaves the address of the list head for the class in local `c`.

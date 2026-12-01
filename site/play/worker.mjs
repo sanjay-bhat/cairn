@@ -1,0 +1,122 @@
+// The playground's worker: compiles and runs what the page sends it, off the page's own
+// thread, so a program that never finishes can be stopped by ending the worker.
+//
+//   in:  { id, kind: "check" | "format" | "run", source, name }
+//   out: { type: "ready", version } once, or { type: "failed", message }
+//        { id, type: "checked", report, ms }      every kind but format
+//        { id, type: "output", text }             while a program runs
+//        { id, type: "done", ... }                the last message for a request
+
+import { loadCompiler, CompilerCrash } from "./compiler.mjs";
+import { instantiate, asPanic, cairnFrames } from "./loader.mjs";
+
+// What a program may print before it's stopped: a page can't show more anyway.
+const MAX_OUTPUT = 200_000;
+
+let compiler;
+const ready = loadCompiler().then(
+  (c) => {
+    compiler = c;
+    postMessage({ type: "ready", version: c.version });
+  },
+  (error) => {
+    postMessage({ type: "failed", message: String(error.message ?? error) });
+    throw error;
+  },
+);
+
+class OutputLimit extends Error {}
+
+/** Collects what the program prints and sends it on in pieces. */
+function makeOutput(id) {
+  let line = "", pending = "", total = 0, sent = performance.now();
+  const flush = () => {
+    if (pending) postMessage({ id, type: "output", text: pending });
+    pending = "";
+    sent = performance.now();
+  };
+  const add = (s) => {
+    total += s.length;
+    pending += s;
+    if (total > MAX_OUTPUT) {
+      flush();
+      throw new OutputLimit();
+    }
+    // The page hears nothing while the program runs unless it's told now.
+    if (pending.length > 8192 || performance.now() - sent > 60) flush();
+  };
+  return {
+    print: (s) => {
+      add(line + s + "\n");
+      line = "";
+    },
+    write: (s) => {
+      line += s;
+    },
+    flush: () => {
+      if (line) add(line + "\n");
+      line = "";
+      flush();
+    },
+  };
+}
+
+async function runProgram(id, wasm) {
+  const output = makeOutput(id);
+  let instance;
+  try {
+    instance = await instantiate({ bytes: wasm, output });
+  } catch (error) {
+    // The compiler's output needs Wasm GC; the compiler itself doesn't.
+    return { exit: 1, unsupported: String(error.message ?? error) };
+  }
+  const started = performance.now();
+  const took = () => performance.now() - started;
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 200;
+  try {
+    const result = instance.exports.main();
+    output.flush();
+    return { exit: typeof result === "number" ? result : 0, ms: took() };
+  } catch (error) {
+    if (error instanceof OutputLimit) return { exit: 1, ms: took(), truncated: true };
+    try {
+      output.flush();
+    } catch {
+      return { exit: 1, ms: took(), truncated: true };
+    }
+    const panic = asPanic(error);
+    if (!panic) throw error;
+    return { exit: 101, ms: took(), panic: { message: panic.message, frames: cairnFrames(panic) } };
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+}
+
+onmessage = async ({ data: { id, kind, source, name = "main.crn" } }) => {
+  try {
+    await ready;
+    if (kind === "format") {
+      postMessage({ id, type: "done", ...(await compiler.format(source, name)) });
+      return;
+    }
+    const started = performance.now();
+    const report = await (kind === "run" ? compiler.build(source, name) : compiler.check(source, name));
+    const wasm = report.wasm;
+    delete report.wasm;
+    postMessage({ id, type: "checked", report, ms: performance.now() - started });
+    if (kind !== "run" || !report.built) {
+      postMessage({ id, type: "done" });
+    } else if (!report.runs) {
+      postMessage({ id, type: "done", nothing: true });
+    } else {
+      postMessage({ id, type: "done", ...(await runProgram(id, wasm)) });
+    }
+  } catch (error) {
+    postMessage({
+      id,
+      type: "done",
+      crash: error instanceof CompilerCrash ? error.message : String(error?.message ?? error),
+    });
+  }
+};

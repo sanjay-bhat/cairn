@@ -58,6 +58,105 @@ MISTAKES = [
 ]
 
 
+# The playground's first programs: (id, title, where it is). The demos follow them.
+PLAYGROUND = [
+    ("hello", "Hello", "site/play/hello.crn"),
+    ("two-sum", "Two Sum", "examples/02-two-sum.crn"),
+]
+
+# Decision 0007: what the compiler may weigh as WebAssembly, Brotli-compressed and not.
+COMPILER_BUDGET = (3 * 1024 * 1024, 10 * 1024 * 1024)
+
+
+# And a hello world: its .wasm plus the JavaScript beside it.
+HELLO_BUDGET = (20 * 1024, 50 * 1024)
+
+
+def packed_size(paths):
+    """The files' size once compressed, and what compressed them. Brotli is what the
+    budgets are in and what the site is served with. Where the tool isn't installed, gzip
+    stands in: it compresses less, so passing with it is passing."""
+    total, how = 0, "Brotli" if shutil.which("brotli") else "gzip"
+    for path in paths:
+        if how == "Brotli":
+            total += len(subprocess.run(["brotli", "-q", "11", "-c", path], capture_output=True).stdout)
+        else:
+            import gzip
+            with open(path, "rb") as f:
+                total += len(gzip.compress(f.read(), 9))
+    return total, how
+
+
+def check_hello_budget(cairn):
+    """Decision 0007's first row: hello world, as `cairn build --release` writes it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wasm = os.path.join(tmp, "hello.wasm")
+        r = run([cairn, "build", os.path.join(ROOT, "examples/01-hello.crn"), "--release", "-o", wasm])
+        if r.returncode != 0:
+            sys.exit(f"examples/01-hello.crn didn't build:\n{r.stdout}{r.stderr}")
+        files = [wasm, os.path.join(tmp, "hello.mjs")]
+        size = sum(os.path.getsize(f) for f in files)
+        packed, how = packed_size(files)
+    limit, ceiling = HELLO_BUDGET
+    if packed > limit or size > ceiling:
+        sys.exit(f"hello world is over its size budget (decision 0007): {size} bytes, "
+                 f"{packed} with {how}; the budget is {ceiling} and {limit}")
+    return {"bytes": size, "compressed": packed, "compression": how}
+
+
+def build_compiler(out):
+    """Builds the compiler for the browser (crates/cairn-wasm) into the playground's folder
+    and checks it against the size budget. Returns its size and its compressed size."""
+    r = run(["cargo", "build", "--quiet", "--locked", "-p", "cairn-wasm",
+             "--target", "wasm32-unknown-unknown", "--profile", "browser"], cwd=ROOT)
+    if r.returncode != 0:
+        hint = ("\nThe playground needs Rust's WebAssembly target: "
+                "run `rustup target add wasm32-unknown-unknown`." if "wasm32" in r.stderr else "")
+        sys.exit(f"the compiler didn't build for the browser:\n{r.stderr}{hint}")
+    built = os.path.join(ROOT, "target/wasm32-unknown-unknown/browser/cairn_wasm.wasm")
+    wasm = os.path.join(out, "play", "compiler.wasm")
+    shutil.copy(built, wasm)
+    size = os.path.getsize(wasm)
+    packed, how = packed_size([wasm])
+    limit, ceiling = COMPILER_BUDGET
+    if packed > limit or size > ceiling:
+        sys.exit(f"compiler.wasm is over its size budget (decision 0007): {size} bytes, "
+                 f"{packed} with {how}; the budget is {ceiling} and {limit}")
+    return size, packed, how
+
+
+def write_playground(data, out, cairn):
+    """The playground: its page, the scripts beside it, the compiler, and a loader."""
+    os.makedirs(os.path.join(out, "play"))
+    size, packed, how = build_compiler(out)
+    data["compilerWasm"] = {"bytes": size, "compressed": packed, "compression": how}
+    data["helloWorld"] = check_hello_budget(cairn)
+    for name in ("compiler.mjs", "worker.mjs", "client.mjs"):
+        shutil.copy(os.path.join(ROOT, "site/play", name), os.path.join(out, "play", name))
+    # The loader every compiled program runs with: the one `cairn build` writes.
+    with tempfile.TemporaryDirectory() as tmp:
+        r = run([cairn, "build", os.path.join(ROOT, "site/play/hello.crn"), "-o", os.path.join(tmp, "program.wasm")])
+        if r.returncode != 0:
+            sys.exit(f"site/play/hello.crn didn't build:\n{r.stdout}{r.stderr}")
+        shutil.copy(os.path.join(tmp, "program.mjs"), os.path.join(out, "play", "loader.mjs"))
+    examples = [{"id": i, "title": t, "source": read(path)} for i, t, path in PLAYGROUND]
+    seen = {x["id"] for x in examples}
+    examples += [{"id": d["id"], "title": d["title"], "source": d["source"], "blurb": re.sub(r"`", "", d["blurb"])}
+                 for d in data["demos"] if d["id"] not in seen]
+    fill = {
+        "examples": json.dumps(examples).replace("</", "<\\/"),
+        "compiler": esc(data["compiler"]),
+        "bytes": f"{packed / 1024:.0f} KB",
+    }
+    page = read("site/play/index.html")
+    for key, value in fill.items():
+        if "{{" + key + "}}" not in page:
+            sys.exit(f"site/play/index.html has no {{{{{key}}}}} placeholder")
+        page = page.replace("{{" + key + "}}", value)
+    with open(os.path.join(out, "play", "index.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+
+
 def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
@@ -101,6 +200,7 @@ try {{ var t = localStorage.getItem("cairn-theme"); if (t) document.documentElem
     <b>cairn</b>
   </a>
   <a href="{home}">Home</a>
+  <a href="{home}play/">Playground</a>
   <a href="{home}roadmap/">Roadmap</a>
   <a href="{home}brand/">Brand</a>
   <a href="https://github.com/sanjay-bhat/cairn">GitHub</a>
@@ -344,11 +444,15 @@ def main():
     # When the commit was made, as "30 November 2026".
     stamp = run(["git", "show", "-s", "--format=%cd", "--date=format:%-d %B %Y", "HEAD"], cwd=ROOT).stdout.strip()
     data["built"] = stamp
+    write_playground(data, out, cairn)
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     write_pages(data, out, args.base)
+    c = data["compilerWasm"]
     print(f"Built the site in {out} with {version}: {len(data['demos'])} demos, "
-          f"{len(data['mistakes'])} mistakes.")
+          f"{len(data['mistakes'])} mistakes, and the playground "
+          f"(compiler.wasm: {c['bytes'] // 1024} KB, {c['compressed'] // 1024} KB with {c['compression']}; "
+          f"hello world: {data['helloWorld']['compressed'] / 1024:.1f} KB).")
 
 
 def write_pages(data, out, base):
@@ -408,7 +512,7 @@ def write_pages(data, out, base):
     with open(os.path.join(out, "robots.txt"), "w") as f:
         f.write(f"User-agent: *\nAllow: /\nSitemap: {SITE}sitemap.xml\n")
     with open(os.path.join(out, "sitemap.xml"), "w") as f:
-        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "roadmap/", "brand/"])
+        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "play/", "roadmap/", "brand/"])
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
     with open(os.path.join(out, "404.html"), "w", encoding="utf-8") as f:
         f.write(read("site/404.html").replace("{{base}}", base))

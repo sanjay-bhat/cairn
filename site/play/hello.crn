@@ -1,0 +1,18 @@
+// Welcome to the Cairn playground. The compiler runs in your browser:
+// errors show as you type, and Run compiles this to WebAssembly.
+
+record Stone(string Name, int Weight);
+
+string Describe(Stone s) =>
+    if (s.Weight > 10) $"{s.Name} (heavy)"
+    else s.Name;
+
+let stones = [Stone("granite", 14), Stone("slate", 6), Stone("quartz", 9)];
+stones.SortBy(s => s.Weight);
+
+foreach (s in stones) {
+    Console.Print(Describe(s));
+}
+
+let total = stones.Select(s => s.Weight).Sum();
+Console.Print($"{stones.Count} stones, {total} kg");

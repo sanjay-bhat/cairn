@@ -1706,6 +1706,20 @@ impl Checker<'_> {
                         format!("`foreach` needs a collection, found `{it}`"),
                         iter.span,
                     ));
+                } else if !*is_await && it == Ty::Void {
+                    // `foreach (x in xs.Sort())`: the call changes the list and gives
+                    // nothing back.
+                    self.err(
+                        Diagnostic::error(
+                            "C0223",
+                            "`foreach` needs a collection, and this gives nothing back",
+                            iter.span,
+                        )
+                        .with_label("this is `void`")
+                        .with_note(
+                            "a method like `Sort` or `SortBy` changes the list it's called on: call it first, then loop over the list",
+                        ),
+                    );
                 }
                 self.push();
                 self.binding_pattern(pat, &elem, false);

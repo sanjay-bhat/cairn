@@ -20,7 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      # The WebAssembly target is for the playground: the compiler itself, built for the browser.
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable && rustup target add wasm32-unknown-unknown
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       # Wasm GC and JS String Builtins for the tests that run programs, and Binaryen's
@@ -52,8 +53,12 @@ jobs:
       - name: The examples and the corpus are formatted
         run: cargo run --quiet --locked -- fmt --check examples tests/corpus/run site
       # The home page's demos, errors and fixes all come from running the compiler.
-      - name: The website builds
+      # Building it also builds the compiler for the browser and checks the size budgets
+      # (decision 0007).
+      - name: The website builds, within the size budgets
         run: python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
+      - name: The playground's compiler checks, builds, formats and runs programs
+        run: node scripts/test-playground.mjs target/site
 
   spec:
     runs-on: ubuntu-latest

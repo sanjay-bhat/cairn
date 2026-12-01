@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cairn playground: write, check and run Cairn in your browser</title>
+<meta name="description" content="The Cairn compiler, running in your browser: type a program, see its errors and fixes as you type, format it and run it. Nothing is sent to a server.">
+<link rel="canonical" href="https://cairnlang.ing/play/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cairn">
+<meta property="og:title" content="Cairn playground">
+<meta property="og:description" content="The Cairn compiler, running in your browser: write, check, format and run Cairn programs.">
+<meta property="og:url" content="https://cairnlang.ing/play/">
+<meta property="og:image" content="https://cairnlang.ing/og.png">
+<meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<link rel="icon" href="../brand/favicon.ico" sizes="any">
+<link rel="icon" href="../brand/cairn-icon.svg" type="image/svg+xml">
+<script>
+// The same light or dark choice as the home page: the visitor's, else the time of day.
+(function () {
+  var root = document.documentElement;
+  try {
+    var saved = localStorage.getItem("cairn-theme");
+    var hour = new Date().getHours();
+    root.dataset.theme = saved || (hour >= 5 && hour < 17 ? "light" : "dark");
+  } catch (e) {
+    root.dataset.theme = "dark";
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<!--
+  The playground. scripts/build-site.py fills the double-brace placeholders (the example
+  programs and the compiler's name and size) and puts compiler.wasm and loader.mjs beside
+  this page. Everything happens in the visitor's browser: compiler.mjs loads the compiler,
+  worker.mjs runs it and the programs it builds, client.mjs talks to the worker.
+-->
+<style>
+:root {
+  --bg: #0d0f13; --bg-2: #11141a; --surface: #161a22; --surface-2: #1c212b; --line: #272d39; --line-2: #343b49;
+  --fg: #ece9e3; --muted: #9aa2b1; --faint: #8891a1;
+  --sand: #d8b46a; --sand-ink: #e3c27c; --sand-tint: rgba(216, 180, 106, 0.12);
+  --ok: #5cc8a6; --ok-tint: rgba(92, 200, 166, 0.12); --bad: #f07a6b; --bad-tint: rgba(240, 122, 107, 0.13);
+  --warn: #e0b354; --warn-tint: rgba(224, 179, 84, 0.12);
+  --tok-kw: #c49af7; --tok-ty: #7fc4e8; --tok-str: #a5d98a; --tok-num: #f2b77a; --tok-com: #8891a1; --tok-attr: #e48fb8;
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f6f4ef; --bg-2: #efece5; --surface: #ffffff; --surface-2: #f8f6f1; --line: #e1ddd3; --line-2: #cfc9bc;
+  --fg: #232a35; --muted: #5d6573; --faint: #626977;
+  --sand: #b3862b; --sand-ink: #8f6716; --sand-tint: rgba(179, 134, 43, 0.12);
+  --ok: #157a5c; --ok-tint: rgba(21, 122, 92, 0.1); --bad: #c0392b; --bad-tint: rgba(192, 57, 43, 0.1);
+  --warn: #8a6200; --warn-tint: rgba(138, 98, 0, 0.1);
+  --tok-kw: #7b3fc4; --tok-ty: #1f6f9e; --tok-str: #3f7d20; --tok-num: #a85600; --tok-com: #626977; --tok-attr: #b0306d;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--body); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+a { color: inherit; }
+button, select { font: inherit; color: inherit; cursor: pointer; }
+code, kbd { font-family: var(--mono); font-size: 0.9em; }
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; border-radius: 6px; }
+.skip { position: absolute; left: -999px; top: 8px; z-index: 30; background: var(--sand); color: #1a1408; padding: 8px 14px; border-radius: 8px; }
+.skip:focus { left: 12px; }
+
+/* ------------------------------------------------------------------ top bar */
+header { flex: none; display: flex; align-items: center; gap: 18px; height: 56px; padding: 0 max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.brand img { width: 28px; height: auto; }
+.brand .dark, :root[data-theme="dark"] .brand .light { display: none; }
+:root[data-theme="dark"] .brand .dark { display: block; }
+.brand b { font: 800 24px var(--display); letter-spacing: -0.035em; }
+.brand span { font: 500 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--sand-ink); padding-top: 5px; }
+header nav { display: flex; gap: 18px; margin-left: auto; font-size: 14.5px; }
+header nav a { text-decoration: none; color: var(--muted); }
+header nav a:hover { color: var(--fg); }
+.iconbtn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); flex: none; }
+.iconbtn svg { width: 17px; height: 17px; }
+@media (max-width: 640px) { header nav a.wide { display: none; } }
+
+/* ------------------------------------------------------------------ toolbar */
+.bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px max(16px, env(safe-area-inset-left)); flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 9px; font-weight: 600; font-size: 14px; border: 1px solid var(--line-2); background: var(--surface); white-space: nowrap; }
+.btn:hover { filter: brightness(1.08); }
+.btn[disabled] { opacity: 0.45; cursor: default; filter: none; }
+.btn.primary { background: var(--sand); border-color: var(--sand); color: #1a1408; min-width: 92px; justify-content: center; }
+:root[data-theme="light"] .btn.primary { color: #fff; background: var(--sand-ink); border-color: var(--sand-ink); }
+.btn.primary.stop { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn kbd { font-size: 11.5px; opacity: 0.7; font-weight: 400; }
+select.btn { padding-right: 10px; font-weight: 500; max-width: 46vw; }
+.bar .note { margin-left: auto; font: 12.5px var(--mono); color: var(--muted); min-height: 1.4em; }
+
+/* ------------------------------------------------------------------ the two panes */
+main { flex: 1; min-height: 0; display: grid; gap: 12px; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); padding: 0 max(16px, env(safe-area-inset-left)) 14px; }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1.1fr) minmax(220px, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.panehead { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 13px; min-height: 44px; }
+.panehead .file { font-family: var(--mono); color: var(--muted); }
+.panehead .state { margin-left: auto; font: 12px var(--mono); color: var(--faint); }
+.panehead .state.bad { color: var(--bad); }
+.panehead .state.ok { color: var(--ok); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--sand); }
+
+/* The editor: a transparent textarea over the same text, coloured. They share one font,
+   one padding and one scroll position, so each letter sits on its coloured twin. */
+.editor { position: relative; flex: 1; min-height: 0; --gutter: 3.4em; font: 13.5px/1.62 var(--mono); tab-size: 4; }
+.editor pre, .editor textarea { position: absolute; inset: 0; margin: 0; border: 0; padding: 10px 16px 10px calc(var(--gutter) + 10px); font: inherit; tab-size: inherit; white-space: pre; overflow-wrap: normal; letter-spacing: 0; }
+.editor pre { overflow: hidden; pointer-events: none; }
+.editor textarea { overflow: auto; resize: none; background: none; color: transparent; caret-color: var(--fg); outline: none; }
+.editor textarea::selection { background: color-mix(in srgb, var(--sand) 32%, transparent); }
+.editor .ln { min-height: 1.62em; min-width: max-content; margin: 0 -16px 0 calc(-1 * var(--gutter) - 10px); padding: 0 16px 0 calc(var(--gutter) + 7px); border-left: 3px solid transparent; }
+.editor .ln.bad { background: var(--bad-tint); border-left-color: var(--bad); }
+.editor .ln.warn { background: var(--warn-tint); border-left-color: var(--warn); }
+.editor .gutter { position: absolute; top: 0; left: 0; bottom: 0; width: var(--gutter); overflow: hidden; pointer-events: none; background: var(--surface); border-right: 1px solid var(--line); }
+.editor .gutter div { padding: 10px 10px 10px 0; text-align: right; color: var(--faint); user-select: none; white-space: pre; }
+.t-kw { color: var(--tok-kw); } .t-ty { color: var(--tok-ty); } .t-str { color: var(--tok-str); }
+.t-num { color: var(--tok-num); } .t-com { color: var(--tok-com); font-style: italic; } .t-attr { color: var(--tok-attr); }
+
+.seg { display: inline-flex; gap: 2px; }
+.seg button { background: none; border: 1px solid transparent; border-radius: 8px; padding: 5px 11px; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+.seg button[aria-selected="true"] { background: var(--surface-2); border-color: var(--line-2); color: var(--fg); }
+.seg .n { font: 500 11.5px var(--mono); margin-left: 5px; padding: 1px 6px; border-radius: 999px; background: var(--bad-tint); color: var(--bad); }
+.seg .n.warn { background: var(--warn-tint); color: var(--warn); }
+.seg .n:empty { display: none; }
+.view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.view[hidden] { display: none; }
+pre.out { flex: 1; min-height: 0; margin: 0; padding: 14px 16px; font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; background: var(--bg-2); contain: content; }
+pre.out .e { color: var(--bad); font-weight: 500; }
+pre.out .w { color: var(--warn); font-weight: 500; }
+pre.out .ok { color: var(--ok); }
+pre.out .k { color: var(--tok-ty); }
+pre.out .s { color: var(--tok-str); }
+pre.out .dim { color: var(--muted); }
+.fixes { flex: none; display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--line); align-items: center; }
+.fixes:empty { display: none; }
+.fix { background: var(--ok); color: #06231a; border: 0; border-radius: 9px; padding: 6px 12px; font-weight: 600; font-size: 13.5px; text-align: left; }
+:root[data-theme="light"] .fix { color: #fff; }
+.foot { flex: none; display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--line); font: 12px var(--mono); color: var(--muted); }
+.foot b { color: var(--fg); font-weight: 500; }
+.foot .right { margin-left: auto; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<a class="skip" href="#source">Skip to the editor</a>
+<header>
+  <a class="brand" href="../" aria-label="Cairn home">
+    <img class="light" src="../brand/cairn-mark.svg" alt=""><img class="dark" src="../brand/cairn-mark-dark.svg" alt="">
+    <b>cairn</b><span>playground</span>
+  </a>
+  <nav aria-label="Site">
+    <a href="../">Home</a>
+    <a class="wide" href="../roadmap/">Roadmap</a>
+    <a class="wide" href="https://github.com/sanjay-bhat/cairn/blob/main/docs/guide.md">Guide</a>
+    <a class="wide" href="https://github.com/sanjay-bhat/cairn">GitHub</a>
+  </nav>
+  <button class="iconbtn" id="theme" aria-label="Switch between light and dark">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</header>
+
+<div class="bar" role="toolbar" aria-label="Playground">
+  <button class="btn primary" id="run" disabled>Run <kbd id="runkey">Ctrl+Enter</kbd></button>
+  <button class="btn" id="format" disabled>Format</button>
+  <button class="btn" id="share">Copy link</button>
+  <label class="sr" for="examples">Load an example</label>
+  <select class="btn" id="examples"><option value="">Examples…</option></select>
+  <span class="note" id="note" role="status">Loading the compiler…</span>
+</div>
+
+<main>
+  <section class="card" aria-label="Program">
+    <div class="panehead"><span class="dot"></span><span class="file">main.crn</span><span class="state" id="state"></span></div>
+    <div class="editor">
+      <pre id="paint" aria-hidden="true"></pre>
+      <div class="gutter" aria-hidden="true"><div id="numbers"></div></div>
+      <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Cairn program" aria-describedby="keys"></textarea>
+    </div>
+    <p class="sr" id="keys">Tab indents. Press Escape, then Tab, to leave the editor. Control or Command with Enter runs the program.</p>
+  </section>
+  <section class="card" aria-label="Results">
+    <div class="panehead">
+      <div class="seg" role="tablist" aria-label="Results" id="tabs">
+        <button role="tab" aria-selected="true" data-view="output" id="tab-output" aria-controls="view-output">Output</button>
+        <button role="tab" aria-selected="false" data-view="problems" id="tab-problems" aria-controls="view-problems">Problems<span class="n" id="count"></span></button>
+        <button role="tab" aria-selected="false" data-view="json" id="tab-json" aria-controls="view-json">JSON</button>
+      </div>
+    </div>
+    <div class="view" id="view-output" role="tabpanel" aria-labelledby="tab-output">
+      <pre class="out" id="out" tabindex="0" aria-live="polite"><span class="dim">Press Run to compile this program to WebAssembly and run it here, in your browser.</span></pre>
+    </div>
+    <div class="view" id="view-problems" role="tabpanel" aria-labelledby="tab-problems" hidden>
+      <pre class="out" id="problems" tabindex="0"></pre>
+      <div class="fixes" id="fixes"></div>
+    </div>
+    <div class="view" id="view-json" role="tabpanel" aria-labelledby="tab-json" hidden>
+      <pre class="out" id="json" tabindex="0"></pre>
+    </div>
+    <div class="foot"><span id="timing"></span><span class="right">{{compiler}} · compiler.wasm <b>{{bytes}}</b></span></div>
+  </section>
+</main>
+
+<script type="application/json" id="data">{{examples}}</script>
+<script type="module">
+import { Playground, applyFixes } from "./client.mjs";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const root = document.documentElement;
+const EXAMPLES = JSON.parse($("#data").textContent);
+const KEY = "cairn-play-source";
+const NAME = "main.crn";
+
+// ------------------------------------------------------------------------------- theme
+$("#theme").onclick = () => {
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+  try { localStorage.setItem("cairn-theme", root.dataset.theme); } catch {}
+};
+
+// ------------------------------------------------------------------------ highlighting
+// The same rules as the home page's (`highlight` in site/index.html).
+const KEYWORDS = new Set("let var if else match when while for foreach in return break continue record class enum interface extend public static async await uses using test eval is with true false this panic new null where".split(" "));
+const TYPES = /^(int|long|byte|float|double|bool|string|void)$/;
+const TOKEN = /(\/\/.*)|(\$?"(?:\\.|[^"\\])*")|(\[[A-Z][A-Za-z]*(?:\([^)\]]*\))?\])|(\b\d[\d_]*(?:\.\d+)?[A-Za-z]?\b)|([A-Za-z_]\w*!?)/g;
+function highlight(line) {
+  let out = "", last = 0;
+  for (const m of line.matchAll(TOKEN)) {
+    out += esc(line.slice(last, m.index));
+    const [t, com, str, attr, num, word] = m;
+    let cls = "";
+    if (com) cls = "t-com";
+    else if (str) cls = "t-str";
+    else if (attr) cls = "t-attr";
+    else if (num) cls = "t-num";
+    else if (word && KEYWORDS.has(word)) cls = "t-kw";
+    else if (word && (TYPES.test(word) || /^[A-Z]/.test(word))) cls = "t-ty";
+    out += cls ? `<span class="${cls}">${esc(t)}</span>` : esc(t);
+    last = m.index + t.length;
+  }
+  return out + esc(line.slice(last));
+}
+
+// ------------------------------------------------------------------------------ editor
+const source = $("#source"), paint = $("#paint"), numbers = $("#numbers");
+// Line → "bad" or "warn", from the last check of exactly this text.
+let marks = new Map();
+
+function draw() {
+  const lines = source.value.split("\n");
+  paint.innerHTML = lines.map((l, i) => `<div class="ln ${marks.get(i + 1) ?? ""}">${highlight(l)}</div>`).join("");
+  numbers.textContent = lines.map((_, i) => i + 1).join("\n");
+  follow();
+}
+function follow() {
+  paint.scrollTop = source.scrollTop;
+  paint.scrollLeft = source.scrollLeft;
+  numbers.style.transform = `translateY(${-source.scrollTop}px)`;
+}
+source.addEventListener("scroll", follow);
+
+/** Replaces the selection, keeping the browser's undo history where it can. */
+function insert(text, start = source.selectionStart, end = source.selectionEnd) {
+  source.setSelectionRange(start, end);
+  if (!document.execCommand?.("insertText", false, text)) {
+    source.setRangeText(text, start, end, "end");
+    source.dispatchEvent(new Event("input"));
+  }
+}
+
+let leaving = false;
+source.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    e.preventDefault();
+    $("#run").click();
+    return;
+  }
+  // Escape lets the next Tab leave the editor, for people who move with the keyboard.
+  if (e.key === "Escape") { leaving = true; return; }
+  if (e.key === "Tab" && !leaving && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    const { selectionStart: a, selectionEnd: b, value } = source;
+    const first = value.lastIndexOf("\n", a - 1) + 1;
+    if (a === b && !e.shiftKey) {
+      insert(" ".repeat(4 - ((a - first) % 4)));
+    } else {
+      // Indent or outdent every line the selection touches.
+      const block = value.slice(first, b);
+      const changed = e.shiftKey ? block.replace(/^( {1,4}|\t)/gm, "") : block.replace(/^(?=.)/gm, "    ");
+      insert(changed, first, b);
+      source.setSelectionRange(first, first + changed.length);
+    }
+  } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    // A new line starts where this one did, one step in after an opening brace.
+    e.preventDefault();
+    const { selectionStart: a, value } = source;
+    const line = value.slice(value.lastIndexOf("\n", a - 1) + 1, a);
+    const indent = line.match(/^[ \t]*/)[0] + (/[{(\[]\s*$/.test(line) ? "    " : "");
+    insert("\n" + indent);
+  }
+  if (e.key !== "Shift") leaving = false;
+});
+
+// ----------------------------------------------------------------------------- results
+const views = ["output", "problems", "json"];
+function show(view) {
+  for (const v of views) {
+    $(`#view-${v}`).hidden = v !== view;
+    $(`#tab-${v}`).setAttribute("aria-selected", v === view);
+  }
+}
+$("#tabs").onclick = (e) => {
+  const b = e.target.closest("[role=tab]");
+  if (b) show(b.dataset.view);
+};
+$("#tabs").onkeydown = (e) => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const now = views.findIndex((v) => $(`#tab-${v}`).getAttribute("aria-selected") === "true");
+  const next = views[(now + (e.key === "ArrowRight" ? 1 : views.length - 1)) % views.length];
+  show(next);
+  $(`#tab-${next}`).focus();
+};
+
+const ms = (n) => (n < 10 ? `${n.toFixed(1)} ms` : `${Math.round(n)} ms`);
+const kb = (n) => (n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(1)} KB`);
+function colorText(t) {
+  return esc(t)
+    .replace(/^(error\[C\d+\])/gm, '<span class="e">$1</span>')
+    .replace(/^(warning\[C\d+\])/gm, '<span class="w">$1</span>')
+    .replace(/(Checked 1 file: no errors[^\n]*)/g, '<span class="ok">$1</span>')
+    .replace(/^(help: .*)$/gm, '<span class="ok">$1</span>');
+}
+function colorJson(j) {
+  return esc(JSON.stringify(j, null, 2))
+    .replace(/(&quot;[\w]+&quot;)(?=:)/g, '<span class="k">$1</span>')
+    .replace(/: (&quot;.*?&quot;)(,?)$/gm, ': <span class="s">$1</span>$2');
+}
+
+// The report for the text in the editor now, or null while it's being checked.
+let report = null;
+function showReport(r, took) {
+  report = r;
+  marks = new Map();
+  for (const d of r.diagnostics) {
+    const kind = d.severity === "error" ? "bad" : "warn";
+    for (let l = d.span.line; l <= d.span.endLine; l++) if (marks.get(l) !== "bad") marks.set(l, kind);
+  }
+  draw();
+  $("#problems").innerHTML = colorText(r.text);
+  const { text, ...data } = r;
+  $("#json").innerHTML = colorJson(data);
+  const count = $("#count");
+  count.textContent = r.errors || r.warnings || "";
+  count.classList.toggle("warn", !r.errors);
+  const state = $("#state");
+  state.textContent = r.errors ? `${r.errors} error${r.errors === 1 ? "" : "s"}` : r.warnings ? `${r.warnings} warning${r.warnings === 1 ? "" : "s"}` : "no errors";
+  state.className = "state " + (r.errors ? "bad" : r.warnings ? "" : "ok");
+  // One button for each fix the compiler offers, and one for all of them.
+  const fixable = r.diagnostics.filter((d) => d.fixes.length);
+  $("#fixes").innerHTML =
+    fixable.map((d, i) => `<button class="fix" data-i="${i}">Line ${d.span.line}: ${esc(d.fixes[0].message)}</button>`).join("") +
+    (fixable.length > 1 ? `<button class="btn" data-i="all">Apply all ${fixable.length}</button>` : "");
+  $("#fixes").onclick = (e) => {
+    const b = e.target.closest("[data-i]");
+    if (!b) return;
+    const chosen = b.dataset.i === "all" ? fixable : [fixable[+b.dataset.i]];
+    setSource(applyFixes(source.value, chosen).source);
+    source.focus();
+  };
+  if (took !== undefined) $("#timing").innerHTML = `Checked in <b>${ms(took)}</b>`;
+}
+
+// ------------------------------------------------------------------------ the compiler
+const note = (text) => ($("#note").textContent = text);
+const play = new Playground({
+  onReady: () => {
+    $("#run").disabled = $("#format").disabled = false;
+    if (!play.running) note("");
+  },
+  onFailed: (message) => note(`The compiler didn't load: ${message}`),
+});
+
+let round = 0, timer;
+async function check() {
+  const mine = ++round, text = source.value;
+  const r = await play.check(text, NAME);
+  // Typed over, or cut short by a stopped program: the newer check answers instead.
+  if (mine !== round) return;
+  if (r.stopped) return check();
+  if (r.crash) return note(r.crash);
+  if (text === source.value) showReport(r.report, r.checkMs);
+}
+function changed() {
+  report = null;
+  draw();
+  try { localStorage.setItem(KEY, source.value); } catch {}
+  clearTimeout(timer);
+  timer = setTimeout(check, 180);
+}
+source.addEventListener("input", () => {
+  // Marks belong to the text they were made for.
+  marks = new Map();
+  changed();
+});
+function setSource(text) {
+  source.focus();
+  source.select();
+  insert(text);
+  source.setSelectionRange(0, 0);
+  source.scrollTop = 0;
+  if (source.value !== text) {
+    source.value = text;
+    marks = new Map();
+    changed();
+  }
+}
+
+const runBtn = $("#run"), out = $("#out");
+$("#runkey").textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘↵" : "Ctrl+Enter";
+function line(cls, text) {
+  const span = document.createElement("span");
+  span.className = cls;
+  span.textContent = text;
+  out.append(span);
+}
+// What the program has printed but the page hasn't drawn yet. Drawn a few times a second,
+// not once per message: laying out a long output again and again is what makes a page slow.
+let waiting = "", paintTimer = null;
+function paintOutput() {
+  clearTimeout(paintTimer);
+  paintTimer = null;
+  if (!waiting) return;
+  const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 8;
+  out.append(waiting);
+  waiting = "";
+  if (atEnd) out.scrollTop = out.scrollHeight;
+}
+runBtn.onclick = async () => {
+  if (play.running) return play.stop();
+  const mine = ++round;
+  clearTimeout(timer);
+  out.textContent = "";
+  runBtn.firstChild.textContent = "Stop ";
+  runBtn.classList.add("stop");
+  note("Running…");
+  let checked = 0, printed = false;
+  const r = await play.run(source.value, NAME, {
+    onChecked: (rep, took) => {
+      checked = took;
+      if (mine === round) showReport(rep);
+      show(rep.built ? "output" : "problems");
+    },
+    onOutput: (text) => {
+      printed = true;
+      waiting += text;
+      paintTimer ??= setTimeout(paintOutput, 80);
+    },
+  });
+  paintOutput();
+  runBtn.firstChild.textContent = "Run ";
+  runBtn.classList.remove("stop");
+  note("");
+  const rep = r.report;
+  if (r.crash) {
+    line("e", `${r.crash}\n`);
+  } else if (r.stopped) {
+    line("e", `\nStopped: the program ran for more than ${play.timeout / 1000} seconds, or you stopped it.\n`);
+  } else if (rep && !rep.built) {
+    line("dim", rep.errors ? "The program has errors, so there's nothing to run. They're under Problems.\n" : "This program checks, but uses something the compiler can't build yet. See Problems.\n");
+  } else if (r.nothing) {
+    line("dim", "This program has nothing to run: add top-level statements or a `Main` function.\n");
+  } else if (r.unsupported) {
+    line("e", `This browser can't run the compiled program (it needs WebAssembly GC): ${r.unsupported}\n`);
+  } else {
+    if (r.truncated) line("e", "\nStopped: the program printed more than this page shows.\n");
+    if (r.panic) line("e", `${printed ? "\n" : ""}panic: ${r.panic.message}\n${r.panic.frames.map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`)).join("\n")}\n`);
+    else if (!printed && !r.truncated) line("dim", "The program ran and printed nothing.\n");
+    if (r.exit && !r.panic && !r.truncated) line("dim", `\nExit code ${r.exit}.\n`);
+  }
+  out.scrollTop = out.scrollHeight;
+  if (rep?.built && r.ms !== undefined) {
+    $("#timing").innerHTML = `Compiled in <b>${ms(checked)}</b> to <b>${kb(rep.bytes)}</b> of WebAssembly · ran in <b>${ms(r.ms)}</b>`;
+  }
+};
+
+$("#format").onclick = async () => {
+  const text = source.value;
+  const r = await play.format(text, NAME);
+  if (r.stopped || text !== source.value) return;
+  if (r.crash) return note(r.crash);
+  if (!r.ok) {
+    $("#problems").innerHTML = colorText(r.text);
+    show("problems");
+    return note("Not formatted: see Problems.");
+  }
+  if (r.text === text) return note("Already formatted.");
+  const at = source.selectionStart;
+  setSource(r.text);
+  source.setSelectionRange(Math.min(at, r.text.length), Math.min(at, r.text.length));
+  note("Formatted.");
+};
+
+// ------------------------------------------------------------------- sharing, examples
+// A link carries the program after the `#`, which browsers don't send to any server.
+const toLink = (text) => btoa(Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function fromLink(code) {
+  try {
+    const bin = atob(code.replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+$("#share").onclick = async () => {
+  let code;
+  try { code = toLink(source.value); } catch { code = null; }
+  if (!code || code.length > 30000) return note("This program is too long to fit in a link.");
+  const url = `${location.origin}${location.pathname}#code=${code}`;
+  history.replaceState(null, "", url);
+  try {
+    await navigator.clipboard.writeText(url);
+    note("Link copied: it holds the whole program.");
+  } catch {
+    note("The link is in the address bar.");
+  }
+};
+
+const picker = $("#examples");
+for (const x of EXAMPLES) picker.add(new Option(x.title, x.id));
+picker.onchange = () => {
+  const x = EXAMPLES.find((x) => x.id === picker.value);
+  picker.value = "";
+  if (!x) return;
+  history.replaceState(null, "", location.pathname);
+  setSource(x.source);
+  note(x.blurb ?? "");
+};
+
+function open() {
+  const linked = location.hash.startsWith("#code=") ? fromLink(location.hash.slice(6)) : null;
+  let saved = null;
+  try { saved = localStorage.getItem(KEY); } catch {}
+  source.value = linked ?? saved ?? EXAMPLES[0].source;
+  draw();
+  check();
+}
+addEventListener("hashchange", () => {
+  const linked = location.hash.startsWith("#code=") ? fromLink(location.hash.slice(6)) : null;
+  if (linked !== null && linked !== source.value) setSource(linked);
+});
+open();
+</script>
+<noscript><p style="padding:20px">The playground runs the Cairn compiler in your browser, so it needs JavaScript.</p></noscript>
+</body>
+</html>

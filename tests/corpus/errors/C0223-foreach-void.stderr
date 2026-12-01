@@ -1,0 +1,7 @@
+error[C0223]: `foreach` needs a collection, and this gives nothing back
+  --> errors/C0223-foreach-void.crn:3:15
+   |
+ 3 | foreach (x in xs.SortBy(x => x)) {
+   |               ^^^^^^^^^^^^^^^^^ this is `void`
+   = note: a method like `Sort` or `SortBy` changes the list it's called on: call it first, then loop over the list
+

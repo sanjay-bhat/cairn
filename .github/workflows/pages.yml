@@ -16,6 +16,7 @@ on:
       - crates/**
       - Cargo.lock
       - README.md
+      - Cargo.toml
       - scripts/build-site.py
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -36,7 +37,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # The WebAssembly target is for the playground: the compiler itself, built for the browser.
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
       # wasm-opt makes the demos as small as a release build would be.
       - name: Install Binaryen (wasm-opt)
         run: |

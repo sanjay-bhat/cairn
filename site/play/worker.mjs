@@ -27,7 +27,7 @@ const ready = loadCompiler().then(
 
 class OutputLimit extends Error {}
 
-/** Collects what the program prints and sends it on in pieces. */
+/** Collects what the program prints and sends it on in pieces, up to the limit. */
 function makeOutput(id) {
   let line = "", pending = "", total = 0, sent = performance.now();
   const flush = () => {
@@ -36,26 +36,39 @@ function makeOutput(id) {
     sent = performance.now();
   };
   const add = (s) => {
-    total += s.length;
-    pending += s;
-    if (total > MAX_OUTPUT) {
+    const room = MAX_OUTPUT - total;
+    if (s.length > room) {
+      // Only as much as fits is sent, however much one `Print` holds.
+      pending += s.slice(0, room);
+      total = MAX_OUTPUT;
       flush();
       throw new OutputLimit();
     }
+    total += s.length;
+    pending += s;
     // The page hears nothing while the program runs unless it's told now.
     if (pending.length > 8192 || performance.now() - sent > 60) flush();
   };
   return {
     print: (s) => {
-      add(line + s + "\n");
+      const whole = line + s + "\n";
       line = "";
+      add(whole);
     },
     write: (s) => {
+      // A line being written counts before it's finished, so one that never ends
+      // can't grow without limit.
       line += s;
+      if (total + line.length > MAX_OUTPUT) {
+        const whole = line;
+        line = "";
+        add(whole);
+      }
     },
     flush: () => {
-      if (line) add(line + "\n");
+      const rest = line;
       line = "";
+      if (rest) add(rest + "\n");
       flush();
     },
   };

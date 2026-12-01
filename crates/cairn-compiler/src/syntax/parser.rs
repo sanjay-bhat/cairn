@@ -39,13 +39,24 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
 }
 
 /// How deeply expressions, blocks, patterns and types may nest before the parser gives up.
+#[cfg(not(target_family = "wasm"))]
 const MAX_NESTING: usize = 1024;
+
+/// In the browser the compiler runs on the engine's own stack, which is far smaller than
+/// the one `cairn` gives itself and can't be asked for: the limits are lower there, so
+/// that deep code gets this error and not a stopped compiler.
+#[cfg(target_family = "wasm")]
+const MAX_NESTING: usize = 200;
 
 /// How deep the syntax tree may get in all, counting each operator or `.member` in a chain
 /// (`a + b + ...`) as a level. Chains are parsed in a loop but still build a tree as deep as
 /// they are long, which the checker walks and Rust drops recursively; this keeps both well
 /// inside their stacks, including chains inside chains.
+#[cfg(not(target_family = "wasm"))]
 const MAX_CHAIN: usize = 10_000;
+
+#[cfg(target_family = "wasm")]
+const MAX_CHAIN: usize = 500;
 
 struct Parser<'a> {
     src: &'a str,
@@ -102,7 +113,8 @@ impl<'a> Parser<'a> {
                     Diagnostic::error("C0116", "this is nested too deeply", self.span())
                         .with_label("split it into smaller pieces")
                         .with_note(format!(
-                            "the parser stops at {MAX_NESTING} levels, and a bracket or block can take more than one (about 500 brackets inside each other is the most)"
+                            "the parser stops at {MAX_NESTING} levels, and a bracket or block can take more than one (about {} brackets inside each other is the most)",
+                            MAX_NESTING / 2 - 12
                         )),
                 );
             }

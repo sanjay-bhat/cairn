@@ -12,7 +12,7 @@ repository = "https://github.com/sanjay-bhat/cairn"
 lto = true
 codegen-units = 1
 
-# The compiler built for the browser (`scripts/build-playground.sh`): small first.
+# The compiler built for the browser (`scripts/build-site.py` builds it): small first.
 [profile.browser]
 inherits = "release"
 opt-level = "z"

@@ -47,12 +47,18 @@ export async function loadCompiler(source = new URL("./compiler.wasm", import.me
   };
   // Copied out: the slot is reused by the next request.
   const slot = (n) => new Uint8Array(x.memory.buffer, x.cairn_out_ptr(n), x.cairn_out_len(n)).slice();
+  // Settled when there's an instance fit to use: after a trap, when its replacement is up.
+  let fresh = Promise.resolve();
   const guarded = async (work) => {
+    await fresh;
     try {
       return work();
     } catch (error) {
-      // A trap leaves the instance in an unknown state: start a fresh one for next time.
-      x = (await WebAssembly.instantiate(module, {})).exports;
+      // A trap leaves the instance in an unknown state: nothing more runs on it. The
+      // next request waits for a new one.
+      fresh = WebAssembly.instantiate(module, {}).then((instance) => {
+        x = instance.exports;
+      });
       throw new CompilerCrash(error);
     }
   };

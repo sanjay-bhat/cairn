@@ -79,7 +79,8 @@ def packed_size(paths):
     total, how = 0, "Brotli" if shutil.which("brotli") else "gzip"
     for path in paths:
         if how == "Brotli":
-            total += len(subprocess.run(["brotli", "-q", "11", "-c", path], capture_output=True).stdout)
+            # check=True: a compressor that failed would report nothing, and nothing fits any budget.
+            total += len(subprocess.run(["brotli", "-q", "11", "-c", path], capture_output=True, check=True).stdout)
         else:
             import gzip
             with open(path, "rb") as f:

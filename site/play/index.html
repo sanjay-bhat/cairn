@@ -115,6 +115,7 @@ main { flex: 1; min-height: 0; display: grid; gap: 12px; grid-template-columns: 
 .editor pre { overflow: hidden; pointer-events: none; }
 .editor textarea { overflow: auto; resize: none; background: none; color: transparent; caret-color: var(--fg); outline: none; }
 .editor textarea::selection { background: color-mix(in srgb, var(--sand) 32%, transparent); }
+#paint { width: max-content; min-width: 100%; will-change: transform; }
 .editor .ln { min-height: 1.62em; min-width: max-content; margin: 0 -16px 0 calc(-1 * var(--gutter) - 10px); padding: 0 16px 0 calc(var(--gutter) + 7px); border-left: 3px solid transparent; }
 .editor .ln.bad { background: var(--bad-tint); border-left-color: var(--bad); }
 .editor .ln.warn { background: var(--warn-tint); border-left-color: var(--warn); }
@@ -179,7 +180,7 @@ pre.out .dim { color: var(--muted); }
   <section class="card" aria-label="Program">
     <div class="panehead"><span class="dot"></span><span class="file">main.crn</span><span class="state" id="state"></span></div>
     <div class="editor">
-      <pre id="paint" aria-hidden="true"></pre>
+      <pre aria-hidden="true"><div id="paint"></div></pre>
       <div class="gutter" aria-hidden="true"><div id="numbers"></div></div>
       <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Cairn program" aria-describedby="keys"></textarea>
     </div>
@@ -189,21 +190,21 @@ pre.out .dim { color: var(--muted); }
     <div class="panehead">
       <div class="seg" role="tablist" aria-label="Results" id="tabs">
         <button role="tab" aria-selected="true" data-view="output" id="tab-output" aria-controls="view-output">Output</button>
-        <button role="tab" aria-selected="false" data-view="problems" id="tab-problems" aria-controls="view-problems">Problems<span class="n" id="count"></span></button>
-        <button role="tab" aria-selected="false" data-view="json" id="tab-json" aria-controls="view-json">JSON</button>
+        <button role="tab" aria-selected="false" tabindex="-1" data-view="problems" id="tab-problems" aria-controls="view-problems">Problems<span class="n" id="count"></span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" data-view="json" id="tab-json" aria-controls="view-json">JSON</button>
       </div>
     </div>
     <div class="view" id="view-output" role="tabpanel" aria-labelledby="tab-output">
-      <pre class="out" id="out" tabindex="0" aria-live="polite"><span class="dim">Press Run to compile this program to WebAssembly and run it here, in your browser.</span></pre>
+      <pre class="out" id="out" tabindex="0" aria-label="What the program printed"><span class="dim">Press Run to compile this program to WebAssembly and run it here, in your browser.</span></pre>
     </div>
     <div class="view" id="view-problems" role="tabpanel" aria-labelledby="tab-problems" hidden>
-      <pre class="out" id="problems" tabindex="0"></pre>
+      <pre class="out" id="problems" tabindex="0" aria-label="What the compiler reports"></pre>
       <div class="fixes" id="fixes"></div>
     </div>
     <div class="view" id="view-json" role="tabpanel" aria-labelledby="tab-json" hidden>
-      <pre class="out" id="json" tabindex="0"></pre>
+      <pre class="out" id="json" tabindex="0" aria-label="The compiler's report as JSON"></pre>
     </div>
-    <div class="foot"><span id="timing"></span><span class="right">{{compiler}} · compiler.wasm <b>{{bytes}}</b></span></div>
+    <div class="foot"><span id="timing"></span><span class="right">{{compiler}} · compiler.wasm <b>{{bytes}}</b> compressed</span></div>
   </section>
 </main>
 
@@ -259,8 +260,9 @@ function draw() {
   follow();
 }
 function follow() {
-  paint.scrollTop = source.scrollTop;
-  paint.scrollLeft = source.scrollLeft;
+  // Moved, not scrolled: the coloured text can then never stop short of where the
+  // textarea is, whatever room the textarea's scrollbars take.
+  paint.style.transform = `translate(${-source.scrollLeft}px, ${-source.scrollTop}px)`;
   numbers.style.transform = `translateY(${-source.scrollTop}px)`;
 }
 source.addEventListener("scroll", follow);
@@ -283,6 +285,7 @@ source.addEventListener("keydown", (e) => {
   }
   // Escape lets the next Tab leave the editor, for people who move with the keyboard.
   if (e.key === "Escape") { leaving = true; return; }
+  if (e.isComposing) return;
   if (e.key === "Tab" && !leaving && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     const { selectionStart: a, selectionEnd: b, value } = source;
@@ -293,8 +296,10 @@ source.addEventListener("keydown", (e) => {
       // Indent or outdent every line the selection touches.
       const block = value.slice(first, b);
       const changed = e.shiftKey ? block.replace(/^( {1,4}|\t)/gm, "") : block.replace(/^(?=.)/gm, "    ");
-      insert(changed, first, b);
-      source.setSelectionRange(first, first + changed.length);
+      if (changed !== block) {
+        insert(changed, first, b);
+        source.setSelectionRange(first, first + changed.length);
+      }
     }
   } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     // A new line starts where this one did, one step in after an opening brace.
@@ -313,6 +318,8 @@ function show(view) {
   for (const v of views) {
     $(`#view-${v}`).hidden = v !== view;
     $(`#tab-${v}`).setAttribute("aria-selected", v === view);
+    // One tab stop for the three: the arrow keys move between them.
+    $(`#tab-${v}`).tabIndex = v === view ? 0 : -1;
   }
 }
 $("#tabs").onclick = (e) => {
@@ -320,9 +327,11 @@ $("#tabs").onclick = (e) => {
   if (b) show(b.dataset.view);
 };
 $("#tabs").onkeydown = (e) => {
-  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
   const now = views.findIndex((v) => $(`#tab-${v}`).getAttribute("aria-selected") === "true");
-  const next = views[(now + (e.key === "ArrowRight" ? 1 : views.length - 1)) % views.length];
+  const to = { ArrowRight: now + 1, ArrowLeft: now + views.length - 1, Home: 0, End: views.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  const next = views[to % views.length];
   show(next);
   $(`#tab-${next}`).focus();
 };
@@ -343,7 +352,19 @@ function colorJson(j) {
 }
 
 // The report for the text in the editor now, or null while it's being checked.
-let report = null;
+let report = null, crashed = false;
+/** The compiler stopped on this text: nothing known about it is shown as if it were. */
+function showCrash(message) {
+  report = null;
+  crashed = true;
+  note(message);
+  $("#state").textContent = "";
+  $("#state").className = "state";
+  $("#problems").textContent = message;
+  $("#json").textContent = "";
+  $("#fixes").innerHTML = "";
+  $("#count").textContent = "";
+}
 function showReport(r, took) {
   report = r;
   marks = new Map();
@@ -358,6 +379,9 @@ function showReport(r, took) {
   const count = $("#count");
   count.textContent = r.errors || r.warnings || "";
   count.classList.toggle("warn", !r.errors);
+  $("#tab-problems").setAttribute("aria-label", r.errors || r.warnings ? `Problems: ${r.errors} errors, ${r.warnings} warnings` : "Problems: none");
+  if (crashed) note("");
+  crashed = false;
   const state = $("#state");
   state.textContent = r.errors ? `${r.errors} error${r.errors === 1 ? "" : "s"}` : r.warnings ? `${r.warnings} warning${r.warnings === 1 ? "" : "s"}` : "no errors";
   state.className = "state " + (r.errors ? "bad" : r.warnings ? "" : "ok");
@@ -369,9 +393,10 @@ function showReport(r, took) {
   $("#fixes").onclick = (e) => {
     const b = e.target.closest("[data-i]");
     if (!b) return;
+    // A fix says which bytes to change, so it's only good for the text it was made for.
+    if (report !== r) return;
     const chosen = b.dataset.i === "all" ? fixable : [fixable[+b.dataset.i]];
-    setSource(applyFixes(source.value, chosen).source);
-    source.focus();
+    setSource(applyFixes(source.value, chosen).source, source.selectionStart);
   };
   if (took !== undefined) $("#timing").innerHTML = `Checked in <b>${ms(took)}</b>`;
 }
@@ -393,11 +418,18 @@ async function check() {
   // Typed over, or cut short by a stopped program: the newer check answers instead.
   if (mine !== round) return;
   if (r.stopped) return check();
-  if (r.crash) return note(r.crash);
+  if (r.crash) return showCrash(r.crash);
   if (text === source.value) showReport(r.report, r.checkMs);
 }
 function changed() {
+  // What was known was about the text before: the fixes go, and the rest waits.
   report = null;
+  $("#fixes").innerHTML = "";
+  $("#state").textContent = "checking…";
+  $("#state").className = "state";
+  // A program opened from a link is the visitor's own once they change it: the link
+  // goes from the address, so a reload brings back their text, not the link's.
+  if (location.hash.startsWith("#code=")) history.replaceState(null, "", location.pathname);
   draw();
   try { localStorage.setItem(KEY, source.value); } catch {}
   clearTimeout(timer);
@@ -408,12 +440,15 @@ source.addEventListener("input", () => {
   marks = new Map();
   changed();
 });
-function setSource(text) {
+/** Replaces the program. `caret` keeps the visitor's place; without it, the top. */
+function setSource(text, caret) {
+  const top = source.scrollTop;
   source.focus();
   source.select();
   insert(text);
-  source.setSelectionRange(0, 0);
-  source.scrollTop = 0;
+  const at = Math.min(caret ?? 0, text.length);
+  source.setSelectionRange(at, at);
+  source.scrollTop = caret === undefined ? 0 : top;
   if (source.value !== text) {
     source.value = text;
     marks = new Map();
@@ -465,10 +500,11 @@ runBtn.onclick = async () => {
   paintOutput();
   runBtn.firstChild.textContent = "Run ";
   runBtn.classList.remove("stop");
-  note("");
+  note(r.stopped || r.truncated ? "Stopped." : r.crash || !r.report?.built ? "" : "Finished.");
   const rep = r.report;
   if (r.crash) {
     line("e", `${r.crash}\n`);
+    showCrash(r.crash);
   } else if (r.stopped) {
     line("e", `\nStopped: the program ran for more than ${play.timeout / 1000} seconds, or you stopped it.\n`);
   } else if (rep && !rep.built) {
@@ -500,9 +536,7 @@ $("#format").onclick = async () => {
     return note("Not formatted: see Problems.");
   }
   if (r.text === text) return note("Already formatted.");
-  const at = source.selectionStart;
-  setSource(r.text);
-  source.setSelectionRange(Math.min(at, r.text.length), Math.min(at, r.text.length));
+  setSource(r.text, source.selectionStart);
   note("Formatted.");
 };
 
@@ -546,13 +580,14 @@ function open() {
   const linked = location.hash.startsWith("#code=") ? fromLink(location.hash.slice(6)) : null;
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch {}
-  source.value = linked ?? saved ?? EXAMPLES[0].source;
+  source.value = linked || saved || EXAMPLES[0].source;
   draw();
   check();
 }
 addEventListener("hashchange", () => {
   const linked = location.hash.startsWith("#code=") ? fromLink(location.hash.slice(6)) : null;
-  if (linked !== null && linked !== source.value) setSource(linked);
+  // An empty `#code=` is a broken link, not a wish for an empty program.
+  if (linked && linked !== source.value) setSource(linked);
 });
 open();
 </script>

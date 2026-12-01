@@ -8,12 +8,12 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
 const site = resolve(process.argv[2] ?? "target/site");
 const at = (name) => pathToFileURL(resolve(site, "play", name)).href;
-const { loadCompiler, CompilerCrash } = await import(at("compiler.mjs"));
+const { loadCompiler } = await import(at("compiler.mjs"));
 const { instantiate, asPanic } = await import(at("loader.mjs"));
 const { applyFixes } = await import(at("client.mjs"));
 
@@ -98,14 +98,37 @@ await test("a panic in the program is a Cairn panic", async () => {
   assert.ok(panic, "expected a panic");
 });
 
-await test("code nested too deeply stops the compiler, which then carries on", async () => {
-  const deep = "let x = " + "(".repeat(200000) + "1" + ")".repeat(200000) + ";\n";
-  await assert.rejects(compiler.check(deep), CompilerCrash);
-  assert.equal((await compiler.check("Console.Print(1);\n")).errors, 0);
+await test("code nested too deeply is an error, not a stopped compiler", async () => {
+  // The browser's stack is small, so the limits are lower there than for `cairn`.
+  // Asked several times: the stack a level takes changes as the engine warms up.
+  for (let round = 0; round < 30; round++) {
+    for (const n of [150, 400, 5000, 200000]) {
+      const r = await compiler.check("let x = " + "(".repeat(n) + "1" + ")".repeat(n) + ";\n");
+      assert.match(r.text, /C0116/, `${n} brackets`);
+    }
+    const chain = await compiler.check("let x = 1" + " + 1".repeat(3000) + ";\n");
+    assert.match(chain.text, /C0116/);
+    const list = await compiler.check("let x = " + "[".repeat(300) + "1" + "]".repeat(300) + ";\n");
+    assert.match(list.text, /C0116/);
+  }
+  // And what's inside the limits still builds and runs.
+  assert.match(await run("Console.Print(" + "(".repeat(60) + "7" + ")".repeat(60) + " + 1" + " + 1".repeat(300) + ");\n"), /^308\n$/);
+});
+
+await test("a fix that touches another's text waits for the next round", async () => {
+  const d = (...edits) => ({ fixes: [{ message: "", edits: edits.map(([start, end, replacement]) => ({ span: { start, end }, replacement })) }] });
+  // An insertion where a replacement starts: the second is left, nothing is lost.
+  assert.deepEqual(applyFixes("0123456789", [d([3, 3, "INS"]), d([3, 8, "R"])]), { source: "012INS3456789", applied: 1 });
+  // A fix of two edits is one stretch: `Some(` ... `)` isn't cut by a later fix inside it.
+  assert.deepEqual(applyFixes("0123456789", [d([3, 3, "Some("], [4, 4, ")"]), d([3, 4, "X"])]), { source: "012Some(3)456789", applied: 1 });
+  // Fixes apart from each other all apply.
+  assert.deepEqual(applyFixes("0123456789", [d([0, 1, "a"]), d([5, 6, "b"])]), { source: "a1234b6789", applied: 2 });
+  // Offsets from another text change nothing.
+  assert.deepEqual(applyFixes("abc", [d([10, 12, "x"])]), { source: "abc", applied: 0 });
 });
 
 await test("what checks but can't be built yet says so", async () => {
-  const r = await compiler.build(readFileSync(resolve(site, "..", "..", "examples", "08-ai-triage.crn"), "utf8"));
+  const r = await compiler.build(readFileSync(fileURLToPath(new URL("../examples/08-ai-triage.crn", import.meta.url)), "utf8"));
   if (r.built) return; // The day it builds, this test has nothing left to say.
   assert.equal(r.built, false);
   assert.match(r.text, /C0301/);

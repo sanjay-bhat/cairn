@@ -824,51 +824,68 @@ let current = MISTAKES[0], fixed = false, fmt = "text";
 
 // ------------------------------------------------------------------ break it, typed
 const typed = $("#bitype");
-let own = null; // { play, applyFixes, report } once the compiler is asked for
+// Once the compiler is asked for: { loading, play, applyFixes, report, checked, failed }.
+// `report` is what the compiler said about `checked`, and only about that text.
+let own = null;
 let typedRound = 0, typedTimer;
 function showTyped() {
-  const r = own?.report;
+  if (typed.hidden) return;
+  const current = own?.report && own.checked === typed.value ? own.report : null;
   const out = $("#biout"), btn = $("#applyfix");
-  if (!r) {
-    out.textContent = own?.failed ?? "Loading the compiler…";
-    $("#bistate").textContent = "";
+  if (!current) {
+    if (own?.failed) out.textContent = own.failed;
+    else if (!own?.report) out.textContent = "Loading the compiler…";
+    $("#bistate").textContent = own?.failed ? "" : "checking…";
     btn.disabled = true;
     return;
   }
-  const { text, ...json } = r;
+  const { text, ...json } = current;
   out.innerHTML = fmt === "json" ? colorJson(json) : colorText(text);
-  $("#bistate").textContent = r.errors ? `${r.errors} error${r.errors === 1 ? "" : "s"}` : "no errors";
-  const fx = r.diagnostics.find((d) => d.fixes.length)?.fixes[0];
-  $("#fixnote").innerHTML = fx ? `Fix offered: <b>${esc(fx.message)}</b>` : r.errors ? "No fix offered for this one." : "Checked in your browser.";
+  $("#bistate").textContent = current.errors ? `${current.errors} error${current.errors === 1 ? "" : "s"}` : "no errors";
+  const fx = current.diagnostics.find((d) => d.fixes.length)?.fixes[0];
+  $("#fixnote").innerHTML = fx ? `Fix offered: <b>${esc(fx.message)}</b>` : current.errors ? "No fix offered for this one." : "Checked in your browser.";
   btn.disabled = !fx;
 }
 async function checkTyped() {
   const mine = ++typedRound, text = typed.value;
+  await own.loading;
+  if (!own.play || mine !== typedRound) return;
   const r = await own.play.check(text, "two-sum.crn");
-  if (mine !== typedRound || text !== typed.value) return;
-  if (r.crash) own.failed = r.crash;
+  if (mine !== typedRound || typed.hidden) return;
+  if (r.stopped) return checkTyped();
+  own.failed = r.crash ?? null;
   own.report = r.report ?? null;
+  own.checked = text;
   showTyped();
 }
-async function startTyping() {
+function startTyping() {
+  // Already typing: what's typed stays.
+  if (!typed.hidden) return;
   typed.value = fixed ? current.fixed : current.source;
   $("#bicode").hidden = true;
   typed.hidden = false;
+  own ??= {
+    report: null,
+    loading: import("./play/client.mjs").then(
+      ({ Playground, applyFixes }) => {
+        own.applyFixes = applyFixes;
+        own.play = new Playground({ onFailed: (message) => { own.failed = `The compiler didn't load: ${message}`; showTyped(); } });
+      },
+      (error) => { own.failed = `The compiler didn't load: ${error.message}`; },
+    ),
+  };
   showTyped();
-  if (!own) {
-    own = { report: null };
-    try {
-      const { Playground, applyFixes } = await import("./play/client.mjs");
-      own.applyFixes = applyFixes;
-      own.play = new Playground({ onFailed: (message) => { own.failed = `The compiler didn't load: ${message}`; showTyped(); } });
-    } catch (error) {
-      own.failed = `The compiler didn't load: ${error.message}`;
-      return showTyped();
-    }
-  }
   checkTyped();
 }
+/** Back to the prepared mistakes: nothing still on its way may write over them. */
+function stopTyping() {
+  clearTimeout(typedTimer);
+  typedRound++;
+  typed.hidden = true;
+  $("#bicode").hidden = false;
+}
 typed.addEventListener("input", () => {
+  showTyped();
   clearTimeout(typedTimer);
   typedTimer = setTimeout(checkTyped, 180);
 });
@@ -923,8 +940,7 @@ $("#mistakes").onclick = (e) => {
   if (!b) return;
   $("#mistakes").querySelectorAll(".mistake").forEach((x) => x.setAttribute("aria-pressed", x === b));
   if (b.dataset.id === OWN.id) return startTyping();
-  typed.hidden = true;
-  $("#bicode").hidden = false;
+  stopTyping();
   current = MISTAKES.find((m) => m.id === b.dataset.id);
   fixed = false;
   showMistake();
@@ -932,8 +948,11 @@ $("#mistakes").onclick = (e) => {
 $("#applyfix").onclick = () => {
   if (!typed.hidden) {
     // The first fix on offer, applied from its data, then checked again.
+    // A fix says which bytes to change: it's only good for the text it was made for.
+    if (!own?.report || own.checked !== typed.value) return;
     const d = own.report.diagnostics.find((d) => d.fixes.length);
     typed.value = own.applyFixes(typed.value, [d]).source;
+    showTyped();
     return checkTyped();
   }
   fixed = true;

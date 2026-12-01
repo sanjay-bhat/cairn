@@ -24,7 +24,7 @@ For packaging:
 
 ## Decision
 
-**The compiler is built for the browser** as `compiler.wasm` (`crates/cairn-wasm`, target `wasm32-unknown-unknown`). It is the same library the `cairn` command uses, so the playground reports exactly what `cairn check` reports. It exports functions to check, build and format a program; text crosses as UTF-8 written into the module's memory, and the reply is a JSON report plus, after a build, the program's WebAssembly.
+**The compiler is built for the browser** as `compiler.wasm` (`crates/cairn-wasm`, target `wasm32-unknown-unknown`). It is the same library the `cairn` command uses, so the playground reports what `cairn check` reports (but for the nesting limits below). It exports functions to check, build and format a program; text crosses as UTF-8 written into the module's memory, and the reply is a JSON report plus, after a build, the program's WebAssembly.
 
 **Everything happens in the visitor's browser.** No program is sent anywhere; the site stays a folder of static files.
 
@@ -32,8 +32,8 @@ For packaging:
 
 - Typing is checked as it happens, without holding up the page.
 - A program that runs for more than five seconds is stopped by ending the worker, and a new one is started. The visitor can stop it sooner.
-- A program that prints more than the page can show (200,000 characters) is stopped.
-- If the compiler itself stops (a bug, or code nested more deeply than the browser's stack allows), the page says which, and the compiler is started again.
+- A program that prints more than the page can show (200,000 characters, whether in many lines or one) is stopped.
+- If the compiler itself stops (a bug), the page says so, shows nothing stale about the text, and the compiler is started again. One that doesn't answer in 25 seconds is restarted too.
 
 **The page** (`/play/`) has an editor, Run, Format, examples, and a link that holds the whole program after the `#` (the part of an address browsers don't send to a server). It shows output, problems as text with a button for each fix the compiler offers, and the same report as JSON. The home page's errors section uses the same compiler for mistakes the visitor types.
 
@@ -49,8 +49,9 @@ For packaging:
 ## Consequences
 
 - Building the site needs Rust's `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`).
-- In the browser the compiler has no threads, so it can't give itself the large stack it uses natively. It's linked with a 16 MB stack; code nested thousands of levels deep stops it there instead of getting the "nested too deeply" error.
-- Running a compiled program needs a browser with WebAssembly GC (Chrome 119, Firefox 120, Safari 18.2). The compiler itself runs in older browsers, so checking and formatting still work there, and the page says why Run doesn't.
+- In the browser the compiler has no threads, so it can't give itself the large stack it uses natively: it runs on the engine's own, which is much smaller and can't be asked for. The parser's limits are therefore lower there: about 90 brackets inside each other and 500 operations in one chain, against about 500 and 10,000 for `cairn`. Past them a program gets the same "nested too deeply" error (C0116). This is the one place the playground and `cairn check` can disagree.
+- Running a compiled program needs a browser with WebAssembly GC (Chrome 119, Firefox 120, Safari 18.2). The compiler itself needs only workers that load modules (Firefox 114, Safari 15), so in between, checking and formatting work and the page says why Run doesn't.
+- A fix is offsets into the text that was checked. The pages apply one only to exactly that text: once the visitor types, the buttons go until the next check.
 - The loader (`.mjs`) accepts a module the caller already holds (`instantiate({ bytes })`), which is how the playground runs what it just compiled.
 
 ## Open

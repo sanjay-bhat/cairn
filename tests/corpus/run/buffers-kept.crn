@@ -1,0 +1,61 @@
+// Found by the review of scoped buffers: the compiler must not free a buffer that
+// something still holds. A user's own `ToBytes` or `Slice` may hand back a buffer it
+// keeps, and two `let`s can share a name while only one of them makes a buffer.
+class Cache {
+    Bytes data = Bytes(4);
+    public Bytes ToBytes() => data;
+    public Bytes Slice(int from) => data;
+    public int First() => int(data[0]);
+    public void Set(int x) { data[0] = byte(x); }
+}
+
+record Wrapper(Func<Bytes> ToBuffer);
+
+int Checksum(Cache c) {
+    let b = c.ToBytes();
+    let s = c.Slice(0);
+    var total = 0;
+    foreach (x in b) { total += int(x); }
+    foreach (x in s) { total += int(x); }
+    return total;
+}
+
+int Through(Wrapper w) {
+    let b = w.ToBuffer();
+    return int(b[0]);
+}
+
+Bytes Shadowed(Bytes p) {
+    let b = Bytes(4);
+    b[0] = 1;
+    let b = p;
+    b[1] = 7;
+    return Bytes(1);
+}
+
+int InLoop(Bytes p) {
+    let b = Bytes(4);
+    b[0] = 1;
+    for (let b = p; b.Count > 100; ) { }
+    return int(b[0]);
+}
+
+void Main() uses Console {
+    let c = Cache();
+    c.Set(5);
+    Console.Print($"{Checksum(c)} {c.First()} {Checksum(c)}");
+    let kept = Bytes(2);
+    kept[0] = 9;
+    let w = Wrapper(() => kept);
+    Console.Print($"{Through(w)} {Through(w)} {kept}");
+    let p = Bytes(4);
+    p[0] = 3;
+    let made = Shadowed(p);
+    Console.Print($"{p} {made.Count} {InLoop(p)} {p.Count}");
+    // Fresh buffers of the same sizes don't land on the kept ones.
+    foreach (i in 0..8) {
+        let other = Bytes(4);
+        other.Fill(99);
+    }
+    Console.Print($"{c.First()} {kept[0]} {p[0]}");
+}

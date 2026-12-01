@@ -1047,7 +1047,10 @@ impl<'a> Parser<'a> {
         self.bump();
         let own_block = self.eat(P::LParen);
         if !self.at_kw(Kw::Let) {
-            self.error_expected("`let`");
+            // C# writes `using var`; here the name can't be reassigned, so it's `let`.
+            self.error_expected(
+                "`let` (write `using let b = ...;`: a `using` name is never reassigned)",
+            );
             return Err(());
         }
         let mut decl = self.let_stmt(!own_block)?;

@@ -12,10 +12,17 @@ error[C0237]: `using` is for a `Bytes` or a `Buffer`, and this is `List<string>`
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ can't be `using`
    = note: the collector releases everything else by itself: write a plain `let`
 
-error[C0237]: `using` is for a `Bytes` or a `Buffer`, and this is `(Bytes, Bytes)`
+error[C0237]: `using` declares one name
   --> errors/C0237-using.crn:7:5
    |
  7 |     using let (a, b) = (Bytes(1), Bytes(2));
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ can't be `using`
-   = note: the collector releases everything else by itself: write a plain `let`
+   = note: as in `using let pixels = Bytes(1024);`
+
+error[C0237]: `using` needs the buffer it's for
+  --> errors/C0237-using.crn:15:5
+   |
+15 |     using let later: Bytes;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^ can't be `using`
+   = note: as in `using let pixels = Bytes(1024);`
 

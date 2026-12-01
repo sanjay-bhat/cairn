@@ -196,6 +196,8 @@ pub fn escapes(name: &str, e: &Expr) -> bool {
             names(body, &mut mentioned);
             mentioned.contains(name)
         }
+        // A function or type declared inside could hand the buffer out; not looked into.
+        ExprKind::Block(b) if b.stmts.iter().any(|s| matches!(s.kind, StmtKind::Item(_))) => true,
         ExprKind::Index { base, index } if is_name(base, name) => escapes(name, index),
         ExprKind::Field { base, name: member } if is_name(base, name) => {
             !["Count", "IsEmpty"].contains(&member.name.as_str())
@@ -225,16 +227,18 @@ pub fn escapes(name: &str, e: &Expr) -> bool {
     }
 }
 
-/// The `let`s directly in `b` that make a new buffer and never let it out of the block:
-/// the compiler frees those when the block ends.
-pub fn local_buffers(b: &Block) -> HashSet<String> {
+/// The `let`s directly in `b` whose name never lets its value out of the block, by where
+/// each name is written (two `let`s can share a name). Whether such a `let` makes a new
+/// buffer, and so can be freed when the block ends, is for the caller to say: that takes
+/// types.
+pub fn local_lets(b: &Block) -> HashSet<(u32, u32)> {
     let mut found = HashSet::new();
     for s in &b.stmts {
         let StmtKind::Let {
             mutable: false,
             scoped: false,
             pat,
-            init: Some(init),
+            init: Some(_),
             ..
         } = &s.kind
         else {
@@ -243,34 +247,11 @@ pub fn local_buffers(b: &Block) -> HashSet<String> {
         let PatternKind::Name(id) = &pat.kind else {
             continue;
         };
-        if !makes_buffer(init) {
-            continue;
-        }
         let mut out = false;
         block_children(b, &mut |c| out = out || escapes(&id.name, c));
         if !out {
-            found.insert(id.name.clone());
+            found.insert((id.span.start, id.span.end));
         }
     }
     found
-}
-
-/// Whether `e` is written as something that makes a buffer of its own: `Bytes(n)`,
-/// `Buffer<T>(n)`, `x.ToBytes()`, `x.ToBuffer()`, or a slice. (The type is checked where
-/// this is used; a call to some other function may hand back a buffer it still holds.)
-fn makes_buffer(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Call { callee, args } => match &callee.kind {
-            ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1,
-            ExprKind::Generic { base, .. } => {
-                matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer")
-            }
-            ExprKind::Field { name, .. } => {
-                ["ToBytes", "ToBuffer", "Slice"].contains(&name.name.as_str())
-            }
-            _ => false,
-        },
-        ExprKind::Index { index, .. } => matches!(index.kind, ExprKind::Range { .. }),
-        _ => false,
-    }
 }

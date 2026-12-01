@@ -933,4 +933,5 @@ fn javascript_shares_bytes_without_a_copy() {
         Some("stable views stay attached: true"),
         "{stderr}"
     );
+    assert_eq!(lines.next(), Some("live after Free: 0 3"), "{stderr}");
 }

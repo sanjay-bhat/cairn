@@ -305,15 +305,21 @@ export function view(exports, buffer) {
 }
 
 /**
- * A handle on a Cairn buffer whose `array` is always a usable typed array: the same one
- * each time, until the memory moves, and then a new one over the same numbers.
+ * A handle on a Cairn buffer whose `array` is always a typed array over what the buffer
+ * holds now: the same array each time, until the memory moves or the buffer is freed, and
+ * then a new one (empty, once it's freed).
  */
 export function live(exports, buffer) {
   let array = view(exports, buffer);
   return {
     buffer,
     get array() {
-      if (array.buffer !== memoryBuffer(exports)) array = view(exports, buffer);
+      const moved = array.buffer !== memoryBuffer(exports);
+      const ptr = exports["cairn.buffer_ptr"](buffer) >>> 0;
+      const length = exports["cairn.buffer_len"](buffer);
+      if (moved || array.byteOffset !== ptr || array.length !== length) {
+        array = view(exports, buffer);
+      }
       return array;
     },
   };

@@ -917,8 +917,9 @@ struct FnGen<'g, 'a> {
     captured: Vec<std::collections::HashSet<String>>,
     /// The `let` being generated says `var`.
     let_mutable: bool,
-    /// For each block being generated: its `let`s that make a buffer and keep it local.
-    local_buffers: Vec<std::collections::HashSet<String>>,
+    /// For each block being generated: its `let`s (by where the name is written) whose
+    /// value never leaves the block.
+    local_lets: Vec<std::collections::HashSet<(u32, u32)>>,
     /// Buffers to free when their block ends, by any way out of it: the local holding
     /// each, and how many scopes and labels were open where it was declared.
     scoped: Vec<(u32, usize, usize)>,
@@ -947,7 +948,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             is_binds: Vec::new(),
             captured: Vec::new(),
             let_mutable: false,
-            local_buffers: Vec::new(),
+            local_lets: Vec::new(),
             scoped: Vec::new(),
         }
     }
@@ -1135,6 +1136,36 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// Branch depth from here to the innermost label of `kind`.
+    /// Whether `e` makes a buffer of its own, which nothing else can be holding: `Bytes(n)`,
+    /// `Buffer<T>(n)`, a string's `ToBytes()`, a list's `ToBuffer()`, or a slice of a
+    /// buffer. A user's method of the same name isn't one of these: it may hand back a
+    /// buffer it keeps.
+    fn makes_buffer(&self, e: &Expr) -> bool {
+        let builtin = |name: &str| {
+            self.lookup(name).is_none()
+                && !self.m.fn_names.contains_key(name)
+                && !self.m.type_names.contains_key(name)
+        };
+        match &e.kind {
+            ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1 && builtin("Bytes"),
+                ExprKind::Generic { base, .. } => {
+                    matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer" && builtin("Buffer"))
+                }
+                ExprKind::Field { base, name } => matches!(
+                    (self.ty(base), name.name.as_str()),
+                    (Ty::Str, "ToBytes") | (Ty::List(_), "ToBuffer") | (Ty::Buffer(_), "Slice")
+                ),
+                _ => false,
+            },
+            ExprKind::Index { base, index } => {
+                matches!(index.kind, ExprKind::Range { .. })
+                    && matches!(self.ty(base), Ty::Buffer(_))
+            }
+            _ => false,
+        }
+    }
+
     /// Frees the buffer in a local.
     fn free_local(&mut self, local: u32) {
         self.emit(Instruction::LocalGet(local));
@@ -1187,12 +1218,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let r = self.let_stmt(pat, ty.as_ref(), init.as_ref());
                 self.let_mutable = saved;
                 if let (Ok(true), PatternKind::Name(id)) = (&r, &pat.kind) {
-                    // `using`, or a buffer the compiler can see never leaves the block.
+                    // `using`, or a buffer made right here that the compiler can see never
+                    // leaves the block.
                     let local = !*mutable
                         && self
-                            .local_buffers
+                            .local_lets
                             .last()
-                            .is_some_and(|names| names.contains(&id.name));
+                            .is_some_and(|lets| lets.contains(&(id.span.start, id.span.end)))
+                        && init.as_ref().is_some_and(|e| self.makes_buffer(e));
                     if *scoped || local {
                         match self.lookup(&id.name) {
                             Some(Var::Local(l, Ty::Buffer(_))) => {
@@ -1670,8 +1703,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             crate::syntax::walk::lambda_names(c, &mut inside)
         });
         self.captured.push(inside);
-        self.local_buffers
-            .push(crate::syntax::walk::local_buffers(b));
+        self.local_lets.push(crate::syntax::walk::local_lets(b));
         self.scopes.push(HashMap::new());
         let r = self.block_inner(b, t);
         // The block's own buffers are freed here; `return`, `break` and `continue` free
@@ -1690,7 +1722,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         self.scopes.pop();
-        self.local_buffers.pop();
+        self.local_lets.pop();
         self.captured.pop();
         r
     }

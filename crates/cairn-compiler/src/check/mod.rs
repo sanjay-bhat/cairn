@@ -217,16 +217,21 @@ impl Checker<'_> {
     }
 
     /// `using let b = ...;` is for one buffer, by a plain name, inside a function.
-    fn check_using(&mut self, pat: &Pattern, ty: &Ty, span: Span) {
-        let problem = if !matches!(ty, Ty::Buffer(_)) && !ty.has_unknown() {
-            Some((
-                format!("`using` is for a `Bytes` or a `Buffer`, and this is `{ty}`"),
-                "the collector releases everything else by itself: write a plain `let`",
-            ))
-        } else if !matches!(pat.kind, PatternKind::Name(_)) {
+    fn check_using(&mut self, pat: &Pattern, ty: &Ty, has_value: bool, span: Span) {
+        let problem = if !matches!(pat.kind, PatternKind::Name(_)) {
             Some((
                 "`using` declares one name".to_string(),
                 "as in `using let pixels = Bytes(1024);`",
+            ))
+        } else if !has_value {
+            Some((
+                "`using` needs the buffer it's for".to_string(),
+                "as in `using let pixels = Bytes(1024);`",
+            ))
+        } else if !matches!(ty, Ty::Buffer(_)) && !ty.has_unknown() {
+            Some((
+                format!("`using` is for a `Bytes` or a `Buffer`, and this is `{ty}`"),
+                "the collector releases everything else by itself: write a plain `let`",
             ))
         } else if self.ctx.top_level && self.scopes.len() <= 1 {
             Some((
@@ -1142,7 +1147,7 @@ impl Checker<'_> {
                 }
                 let ty = declared.unwrap_or(found);
                 if *scoped {
-                    self.check_using(pat, &ty, s.span);
+                    self.check_using(pat, &ty, init.is_some(), s.span);
                 }
                 match &pat.kind {
                     PatternKind::Name(id) if !self.is_case_name(&id.name, &ty) => {

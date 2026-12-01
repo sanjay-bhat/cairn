@@ -10,3 +10,7 @@ void Work() {
         also[0] = 1.5;
     }
 }
+
+void NoValue() {
+    using let later: Bytes;
+}

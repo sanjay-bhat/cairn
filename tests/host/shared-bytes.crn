@@ -12,6 +12,8 @@ public Buffer<double> Samples(int n) {
     return s;
 }
 
+public void Drop(Bytes b) { b.Free(); }
+
 public int Sum(Bytes b) {
     var total = 0;
     foreach (x in b) { total += int(x); }

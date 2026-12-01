@@ -238,13 +238,18 @@ impl FnGen<'_, '_> {
                     self.emit(I::LocalSet(*l));
                 }
                 let [x, y, tolerance] = locals;
-                // Not "difference > tolerance": that would let a NaN through.
+                // Not "difference > tolerance": that would let a NaN through. Equal values
+                // are near whatever the tolerance: infinity minus infinity isn't a number.
                 self.emit(I::LocalGet(x));
                 self.emit(I::LocalGet(y));
                 self.emit(I::F64Sub);
                 self.emit(I::F64Abs);
                 self.emit(I::LocalGet(tolerance));
                 self.emit(I::F64Le);
+                self.emit(I::LocalGet(x));
+                self.emit(I::LocalGet(y));
+                self.emit(I::F64Eq);
+                self.emit(I::I32Or);
                 self.emit(I::I32Eqz);
                 self.emit(I::If(BlockType::Empty));
                 for v in [x, y] {

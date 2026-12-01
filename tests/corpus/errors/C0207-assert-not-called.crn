@@ -1,0 +1,12 @@
+// `Assert`'s members are called, by position, on values that can be compared.
+void Nothing() { }
+int One() => 1;
+
+test "misuse" {
+    Assert.True;
+    Assert.Equal(value: 1, expected: 1);
+    Assert.Equal(Nothing(), Nothing());
+    Assert.Equal(One, One);
+    Assert.Equal(None, None);
+    Assert.Equal(One(), 1);
+}

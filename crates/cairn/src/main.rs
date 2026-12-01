@@ -747,6 +747,92 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// Found by the M1 review: odd characters in a message moved results onto the wrong
+    /// tests, a test's printing broke the JSON report, and a string past the engine's
+    /// limit took the whole run down.
+    #[test]
+    fn test_keeps_each_result_with_its_test() {
+        if node_problem("node").is_some() {
+            return;
+        }
+        let src = concat!(
+            "test \"odd\" { panic(\"bad\\u{1e}ok\\u{1f}x\\ty\"); }\n",
+            "test \"prints\" { Console.Print(\"hello\"); Console.Write(\"tail\"); }\n",
+            "test \"too long\" { var s = \"xxxxxxxx\"; while (true) { s = s + s; } }\n",
+            "test \"wrong\" { Console.Print(\"before\"); Assert.Equal(1, 2); }\n",
+            "test \"right\" { Assert.Equal(1, 1); }\n",
+        );
+        let path = temp_program("k.crn", src);
+        let p = path.to_string_lossy().into_owned();
+        let out = run(&args(&["test", &p]));
+        for want in [
+            "  FAIL  odd",
+            "  ok    prints",
+            "  FAIL  too long\n        the string would be too long",
+            "  FAIL  wrong\n        Assert.Equal failed",
+            "        it printed:\n          before",
+            "  ok    right",
+            "5 tests: 2 passed, 3 failed.",
+        ] {
+            assert!(
+                out.stdout.contains(want),
+                "missing {want:?} in:\n{}",
+                out.stdout
+            );
+        }
+        // What a passing test printed isn't in the text report, and is in the JSON.
+        assert!(!out.stdout.contains("hello"), "{}", out.stdout);
+        let json = run(&args(&["test", "--format", "json", &p]));
+        assert!(
+            json.stdout
+                .starts_with("{\"passed\":2,\"failed\":3,\"broken\":0,"),
+            "{}",
+            json.stdout
+        );
+        assert!(
+            json.stdout.contains("\"output\":\"hello\\ntail\""),
+            "{}",
+            json.stdout
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn test_doc_examples_are_cairn_fences_in_real_comments() {
+        if node_problem("node").is_some() {
+            return;
+        }
+        let src = concat!(
+            "/// Output:\n/// ```text\n/// $ not cairn\n/// ```\n",
+            "///\n/// ```cairn\n/// Assert.Equal(F(), 1);\n/// ```\n",
+            "int F() => 1;\n",
+            "let s = \"\"\"\n    /// ```\n    /// Assert.Equal(1, 2);\n    /// ```\n    \"\"\";\n",
+        );
+        let path = temp_program("d.crn", src);
+        let out = run(&args(&["test", &path.to_string_lossy()]));
+        assert!(out.success, "{}", out.stdout);
+        assert!(out.stdout.contains("1 test: all passed."), "{}", out.stdout);
+        // A mistake in an example is reported at the comment's own line.
+        let bad = temp_program(
+            "b.crn",
+            "/// ```\n/// Assert.Equal(F(), \"one\");\n/// ```\nint F() => 1;\n",
+        );
+        let out = run(&args(&["test", &bad.to_string_lossy()]));
+        assert!(!out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("b.crn:2:18 (in a doc example)"),
+            "{}",
+            out.stdout
+        );
+        assert!(
+            out.stdout.contains("1 file doesn't build."),
+            "{}",
+            out.stdout
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(bad.parent().unwrap());
+    }
+
     #[test]
     fn test_skips_what_a_later_phase_compiles_and_fails_what_is_wrong() {
         if node_problem("node").is_some() {

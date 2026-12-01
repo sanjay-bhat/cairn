@@ -1,0 +1,30 @@
+error[C0207]: `Assert.True` has to be called
+  --> errors/C0207-assert-not-called.crn:6:5
+   |
+ 6 |     Assert.True;
+   |     ^^^^^^^^^^^ not a value
+
+error[C0205]: `Assert.Equal` takes its arguments by position
+  --> errors/C0207-assert-not-called.crn:7:18
+   |
+ 7 |     Assert.Equal(value: 1, expected: 1);
+   |                  ^^^^^ no argument has this name
+
+error[C0204]: `void` values can't be compared
+  --> errors/C0207-assert-not-called.crn:8:18
+   |
+ 8 |     Assert.Equal(Nothing(), Nothing());
+   |                  ^^^^^^^^^^^^^^^^^^^^ nothing to compare
+
+error[C0204]: `Func<int>` values can't be compared
+  --> errors/C0207-assert-not-called.crn:9:18
+   |
+ 9 |     Assert.Equal(One, One);
+   |                  ^^^^^^^^ functions have no `==`
+
+error[C0234]: can't tell the full type of these values: `_?`
+  --> errors/C0207-assert-not-called.crn:10:18
+   |
+10 |     Assert.Equal(None, None);
+   |                  ^^^^^^^^^^ neither side says what it holds
+

@@ -178,7 +178,7 @@ async function readModule() {
 }
 
 /** Compiles and instantiates the module. Returns its exports and the output sink. */
-export async function instantiate() {
+export async function instantiate(options = {}) {
   const bytes = await readModule();
   // Engines with JS String Builtins use these options; older ones ignore them and use the
   // imports below instead.
@@ -190,7 +190,9 @@ export async function instantiate() {
   for (const imp of WebAssembly.Module.imports(module)) {
     if (imp.module === "'") strings[imp.name] = imp.name;
   }
-  const output = makeOutput();
+  // `options.output` ({ print, write, flush }) takes what the program prints, in place of
+  // stdout or the console: `cairn test` uses it to keep each test's output with the test.
+  const output = options.output ?? makeOutput();
   // The instance's exports, once there is one: the functions below need its memory.
   let wasm = {};
   const utf8 = new TextEncoder();
@@ -346,6 +348,10 @@ export function newBytes(exports, length) {
 /** Turns an engine error into a Cairn panic, or returns undefined if it isn't one. */
 export function asPanic(error) {
   if (error instanceof CairnPanic) return error;
+  // A string past the engine's limit is the program's doing, like any other overflow.
+  if (error instanceof RangeError && /invalid string length/i.test(error.message)) {
+    return new CairnPanic("the string would be too long", { cause: error });
+  }
   const isTrap =
     error instanceof WebAssembly.RuntimeError ||
     (error instanceof RangeError && /call stack/i.test(error.message));

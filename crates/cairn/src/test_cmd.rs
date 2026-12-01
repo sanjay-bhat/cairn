@@ -11,47 +11,87 @@ use cairn_compiler::diag::{json_str, Diagnostic, SourceFile};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Separators in the runner's results file: between fields, between tests, and between
-/// the frames of a stack. None of them can appear in Cairn text by accident.
-const FIELD: char = '\u{1f}';
-const RECORD: char = '\u{1e}';
-const FRAME: char = '\u{1d}';
-
-/// The runner. `__TESTS__` becomes the exports to call, in order.
+/// The runner. `__TESTS__` becomes the exports to call, in order. It writes one line per
+/// finished test to `results.txt`: fields separated by tabs, each percent-encoded, so
+/// nothing a test prints or panics with can be taken for a separator.
 const RUNNER: &str = r#"import { instantiate, asPanic, cairnFrames } from "./p.mjs";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 const tests = __TESTS__;
-const out = [];
+const file = new URL("./results.txt", import.meta.url);
+writeFileSync(file, "");
 Error.stackTraceLimit = 200;
 for (const name of tests) {
   const start = performance.now();
+  // What the test prints stays with the test.
+  let printed = "";
+  const output = {
+    print: (s) => { printed += s + "\n"; },
+    write: (s) => { printed += s; },
+    flush: () => {},
+  };
   let row = ["ok", "", "", "", "", ""];
-  let flush = () => {};
   try {
     // A fresh copy of the program for each test: no test sees another's changes.
-    const { exports, output } = await instantiate();
-    flush = () => output.flush();
+    const { exports } = await instantiate({ output });
     exports.main?.();
     exports[name]();
   } catch (error) {
     const panic = asPanic(error);
-    if (!panic) throw error;
-    const a = panic.assert;
+    const a = panic?.assert;
+    const message = a
+      ? a.name === "Fail" ? `Assert.Fail: ${a.left}` : `Assert.${a.name} failed`
+      : panic ? panic.message : `${error?.name ?? "Error"}: ${error?.message ?? error}`;
     row = [
       "fail",
-      a ? (a.name === "Fail" ? `Assert.Fail: ${a.left}` : `Assert.${a.name} failed`) : panic.message,
+      message,
       a ? String(a.offset) : "",
       a && a.name !== "Fail" ? a.left : "",
       a && a.name !== "Fail" ? a.right : "",
       // The test's own frame says nothing new; what it called does.
-      cairnFrames(panic).filter((f) => !f.startsWith("test ")).join("\u001d"),
+      panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ")).join("\n") : "",
     ];
   }
-  flush();
-  out.push([...row, (performance.now() - start).toFixed(2)].join("\u001f"));
+  const ms = (performance.now() - start).toFixed(2);
+  appendFileSync(file, [...row, ms, printed].map((f) => encodeURIComponent(f)).join("\t") + "\n");
 }
-writeFileSync(new URL("./results.txt", import.meta.url), out.join("\u001e"));
 "#;
+
+/// Undoes JavaScript's `encodeURIComponent`.
+fn decode(field: &str) -> String {
+    let bytes = field.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| field.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(b) => {
+                out.push(b);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A name or message on one line: control characters as Cairn would write them.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '\n' => "\\n".to_string(),
+            '\r' => "\\r".to_string(),
+            '\t' => "\\t".to_string(),
+            c if c.is_control() => format!("\\u{{{:x}}}", c as u32),
+            c => c.to_string(),
+        })
+        .collect()
+}
 
 struct TestResult {
     name: String,
@@ -64,6 +104,8 @@ struct TestResult {
     right: String,
     frames: Vec<String>,
     ms: String,
+    /// What the test printed.
+    output: String,
 }
 
 enum FileResult {
@@ -86,17 +128,27 @@ fn with_doc_tests(text: &str) -> (String, Vec<usize>) {
         out.push('\n');
     }
     let mut origin = Vec::new();
-    let mut example: Option<Vec<(usize, String)>> = None;
+    // Inside an example: its lines so far, and whether its fence says it's Cairn.
+    let mut example: Option<(Vec<(usize, String)>, bool)> = None;
+    let mut in_text = false;
     for (i, line) in text.lines().enumerate() {
-        let Some(doc) = line.trim_start().strip_prefix("///") else {
-            example = None;
-            continue;
+        // `///` inside a `"""` string is text, not a comment.
+        let was_in_text = in_text;
+        if line.matches("\"\"\"").count() % 2 == 1 {
+            in_text = !in_text;
+        }
+        let doc = match line.trim_start().strip_prefix("///") {
+            Some(doc) if !was_in_text => doc,
+            _ => {
+                example = None;
+                continue;
+            }
         };
         let doc = doc.strip_prefix(' ').unwrap_or(doc);
-        if doc.trim_start().starts_with("```") {
+        if let Some(tag) = doc.trim_start().strip_prefix("```") {
             match example.take() {
-                // The closing fence: write the test.
-                Some(lines) if !lines.is_empty() => {
+                // The closing fence: write the test, if it's Cairn and says anything.
+                Some((lines, true)) if lines.iter().any(|(_, l)| !l.trim().is_empty()) => {
                     out.push_str(&format!("test \"doc example (line {})\" {{\n", lines[0].0));
                     origin.push(0);
                     for (n, code) in lines {
@@ -108,9 +160,14 @@ fn with_doc_tests(text: &str) -> (String, Vec<usize>) {
                     origin.push(0);
                 }
                 Some(_) => {}
-                None => example = Some(Vec::new()),
+                // The opening fence: a tag other than `cairn` means it's something else
+                // (output, a shell command), shown but not run.
+                None => {
+                    let tag = tag.trim();
+                    example = Some((Vec::new(), tag.is_empty() || tag == "cairn" || tag == "crn"));
+                }
             }
-        } else if let Some(lines) = &mut example {
+        } else if let Some((lines, _)) = &mut example {
             lines.push((i + 1, doc.to_string()));
         }
     }
@@ -128,8 +185,11 @@ fn collect(paths: &[String]) -> Result<Vec<String>, String> {
             let hidden = p
                 .file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+            if hidden {
+                continue;
+            }
             if p.is_dir() {
-                if !hidden && p.file_name().is_some_and(|n| n != "target") {
+                if p.file_name().is_some_and(|n| n != "target") {
                     walk(&p, out)?;
                 }
             } else if p.extension().is_some_and(|e| e == "crn") {
@@ -153,22 +213,27 @@ fn collect(paths: &[String]) -> Result<Vec<String>, String> {
 }
 
 fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
-    let original =
-        std::fs::read_to_string(path).map_err(|e| format!("error: can't read {path}: {e}"))?;
+    let original = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            return Ok(Some(FileResult::Broken(format!(
+                "error: can't read {path}: {e}\n"
+            ))))
+        }
+    };
     let (text, origin) = with_doc_tests(&original);
     let own_lines = original.lines().count();
     let source = SourceFile::new(path.to_string(), text.clone());
     // A place in the text that was compiled, as a place in the file: a line of a doc
-    // example maps back to its comment (past the `/// `).
+    // example maps back to its comment (past the `///` and the space after it).
     let place = |offset: u32| -> (usize, usize) {
         let (line, col) = source.line_col(offset);
         match line.checked_sub(own_lines + 1).and_then(|i| origin.get(i)) {
             Some(&from) if from > 0 => {
-                let indent = original
-                    .lines()
-                    .nth(from - 1)
-                    .map_or(0, |l| l.find("///").unwrap_or(0) + 4);
-                (from, col + indent)
+                let comment = original.lines().nth(from - 1).unwrap_or_default();
+                let slashes = comment.find("///").unwrap_or(0) + 3;
+                let space = comment[slashes..].starts_with(' ') as usize;
+                (from, col + slashes + space)
             }
             _ => (line, col),
         }
@@ -178,16 +243,24 @@ fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
     let (wasm, tests): (Vec<u8>, Vec<TestInfo>) = match db.build_tests(path) {
         Ok(built) => built,
         Err(diags) => {
-            // Nothing wrong with the program: it uses something `cairn build` doesn't
-            // compile yet. Its tests can't run, which isn't the same as failing.
-            let later = diags.iter().all(|d| !d.is_error() || d.code == "C0301");
+            let errors: Vec<&Diagnostic> = diags.iter().filter(|d| d.is_error()).collect();
+            // Nothing wrong with the program: it uses something a later phase compiles
+            // (`async`, the AI library). Its tests can't run, which isn't the same as
+            // failing. A gap in what this phase should compile is a failure: it would
+            // otherwise hide the file's other tests.
+            let later = errors.iter().all(|d| {
+                d.code == "C0301"
+                    && !d
+                        .notes
+                        .iter()
+                        .any(|n| n.starts_with("Phase 2 ") || n.starts_with("Phase 3 "))
+            });
             if later {
                 if !db.outline(path).contains("test \"") {
                     return Ok(None);
                 }
-                let what: Vec<String> = diags
+                let what: Vec<String> = errors
                     .iter()
-                    .filter(|d| d.is_error())
                     .map(|d| {
                         d.message
                             .replace(" can't be compiled to WebAssembly yet", "")
@@ -196,9 +269,21 @@ fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
                 return Ok(Some(FileResult::Skipped(what.join("; "))));
             }
             let mut out = String::new();
-            for d in diags.iter().filter(|d| Diagnostic::is_error(d)) {
-                out.push_str(&d.render(&source));
-                out.push('\n');
+            for d in errors {
+                if (d.span.start as usize) < original.len() {
+                    out.push_str(&d.render(&source));
+                    out.push('\n');
+                    continue;
+                }
+                // In a doc example: point at the comment, not at the generated test.
+                let (line, col) = place(d.span.start);
+                let code = source.line_text(source.line_col(d.span.start).0);
+                out.push_str(&format!(
+                    "error[{}]: {}\n  --> {path}:{line}:{col} (in a doc example)\n   | {}\n\n",
+                    d.code,
+                    d.message,
+                    code.trim_end()
+                ));
             }
             return Ok(Some(FileResult::Broken(out)));
         }
@@ -217,44 +302,67 @@ fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
     let written = std::fs::write(dir.join("p.wasm"), &wasm)
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
         .and_then(|()| std::fs::write(dir.join("run.mjs"), runner));
+    // The runner prints nothing itself; what Node says when it dies is kept for the report.
     let ran = written.map_err(fail).and_then(|()| {
         Command::new(node)
             .arg(dir.join("run.mjs"))
-            .status()
+            .output()
             .map_err(|e| format!("error: couldn't start {node}: {e}"))
     });
-    let results = std::fs::read_to_string(dir.join("results.txt"));
+    let results = std::fs::read_to_string(dir.join("results.txt")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
-    let status = ran?;
-    let Ok(results) = results else {
-        return Err(format!(
-            "error: the tests in {path} stopped before finishing ({status})"
-        ));
-    };
+    let ran = ran?;
+    let finished: Vec<&str> = results.lines().collect();
     let mut out = Vec::new();
-    for (t, record) in tests.iter().zip(results.split(RECORD)) {
-        let f: Vec<&str> = record.split(FIELD).collect();
-        let get = |i: usize| f.get(i).copied().unwrap_or_default().to_string();
-        out.push(TestResult {
+    for (i, t) in tests.iter().enumerate() {
+        let line = match t.name.strip_prefix("doc example (line ") {
+            Some(rest) if source.line_col(t.offset).0 > own_lines => {
+                rest.trim_end_matches(')').parse().unwrap_or(0)
+            }
+            _ => source.line_col(t.offset).0,
+        };
+        let mut result = TestResult {
             name: t.name.clone(),
-            line: match t.name.strip_prefix("doc example (line ") {
-                Some(rest) if source.line_col(t.offset).0 > own_lines => {
-                    rest.trim_end_matches(')').parse().unwrap_or(0)
-                }
-                _ => source.line_col(t.offset).0,
-            },
-            ok: get(0) == "ok",
-            message: get(1),
-            at: get(2).parse::<u32>().ok().map(place),
-            left: get(3),
-            right: get(4),
-            frames: get(5)
-                .split(FRAME)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect(),
-            ms: get(6),
-        });
+            line,
+            ok: false,
+            message: String::new(),
+            at: None,
+            left: String::new(),
+            right: String::new(),
+            frames: Vec::new(),
+            ms: "0".into(),
+            output: String::new(),
+        };
+        match finished.get(i) {
+            Some(record) => {
+                let f: Vec<String> = record.split('\t').map(decode).collect();
+                let get = |i: usize| f.get(i).cloned().unwrap_or_default();
+                result.ok = get(0) == "ok";
+                result.message = get(1);
+                result.at = get(2).parse::<u32>().ok().map(place);
+                result.left = get(3);
+                result.right = get(4);
+                result.frames = get(5)
+                    .lines()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                result.ms = get(6);
+                result.output = get(7);
+            }
+            // The runner died in this test (out of memory, most likely) or before
+            // reaching it.
+            None if i == finished.len() => {
+                let said = String::from_utf8_lossy(&ran.stderr);
+                let why = said
+                    .lines()
+                    .find(|l| l.contains("FATAL ERROR") || l.contains("Error"))
+                    .map_or(String::new(), |l| format!(": {}", l.trim()));
+                result.message = format!("this test stopped the runner ({}){why}", ran.status);
+            }
+            None => result.message = "not run: an earlier test stopped the runner".into(),
+        }
+        out.push(result);
     }
     Ok(Some(FileResult::Ran(out)))
 }
@@ -286,15 +394,16 @@ fn first_difference(left: &str, right: &str) -> Option<String> {
     ))
 }
 
-fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize) {
+/// The report, and how many tests passed, how many failed, and how many files didn't build.
+fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) {
     let mut out = String::new();
-    let (mut passed, mut failed) = (0, 0);
+    let (mut passed, mut failed, mut broken) = (0, 0, 0);
     for (path, result) in files {
         out.push_str(path);
         out.push('\n');
         match result {
             FileResult::Broken(messages) => {
-                failed += 1;
+                broken += 1;
                 out.push_str("  FAIL  (doesn't build)\n");
                 for line in messages.lines() {
                     out.push_str(&format!("        {line}\n"));
@@ -305,22 +414,32 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize) {
             }
             FileResult::Ran(tests) => {
                 for t in tests {
+                    let name = one_line(&t.name);
                     if t.ok {
                         passed += 1;
-                        out.push_str(&format!("  ok    {} ({} ms)\n", t.name, t.ms));
+                        out.push_str(&format!("  ok    {name} ({} ms)\n", t.ms));
                         continue;
                     }
                     failed += 1;
-                    out.push_str(&format!("  FAIL  {}\n", t.name));
+                    out.push_str(&format!("  FAIL  {name}\n"));
                     let place = match t.at {
                         Some((line, col)) => format!(" at {path}:{line}:{col}"),
                         None => String::new(),
                     };
-                    out.push_str(&format!("        {}{place}\n", t.message));
+                    let mut message = t.message.lines();
+                    out.push_str(&format!(
+                        "        {}{place}\n",
+                        message.next().unwrap_or_default()
+                    ));
+                    for more in message {
+                        out.push_str(&format!("        {more}\n"));
+                    }
                     if t.at.is_some() && !(t.left.is_empty() && t.right.is_empty()) {
                         out.push_str(&format!("          left:  {}\n", t.left));
                         out.push_str(&format!("          right: {}\n", t.right));
-                        if let Some(d) = first_difference(&t.left, &t.right) {
+                        // (For `NotEqual` the two are the same: nothing to point at.)
+                        let differ = !t.message.starts_with("Assert.NotEqual");
+                        if let Some(d) = first_difference(&t.left, &t.right).filter(|_| differ) {
                             for line in d.lines() {
                                 out.push_str(&format!("          {line}\n"));
                             }
@@ -329,22 +448,28 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize) {
                     for frame in &t.frames {
                         out.push_str(&format!("          in {frame}\n"));
                     }
+                    if !t.output.is_empty() {
+                        out.push_str("        it printed:\n");
+                        for line in t.output.lines() {
+                            out.push_str(&format!("          {line}\n"));
+                        }
+                    }
                 }
             }
         }
     }
-    (out, passed, failed)
+    (out, passed, failed, broken)
 }
 
-fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize) {
-    let (mut passed, mut failed) = (0, 0);
+fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) {
+    let (mut passed, mut failed, mut broken) = (0, 0, 0);
     let mut file_parts = Vec::new();
     for (path, result) in files {
         let mut tests_json = Vec::new();
         let mut error = String::new();
         match result {
             FileResult::Broken(messages) => {
-                failed += 1;
+                broken += 1;
                 error = format!(",\"error\":{}", json_str(messages.trim_end()));
             }
             FileResult::Skipped(what) => {
@@ -375,6 +500,9 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize) {
                         let frames: Vec<String> = t.frames.iter().map(|f| json_str(f)).collect();
                         fields.push(format!("\"stack\":[{}]", frames.join(",")));
                     }
+                    if !t.output.is_empty() {
+                        fields.push(format!("\"output\":{}", json_str(&t.output)));
+                    }
                     tests_json.push(format!("{{{}}}", fields.join(",")));
                 }
             }
@@ -387,11 +515,12 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize) {
     }
     (
         format!(
-            "{{\"passed\":{passed},\"failed\":{failed},\"files\":[{}]}}\n",
+            "{{\"passed\":{passed},\"failed\":{failed},\"broken\":{broken},\"files\":[{}]}}\n",
             file_parts.join(",")
         ),
         passed,
         failed,
+        broken,
     )
 }
 
@@ -442,7 +571,7 @@ pub fn test_command(args: &[String]) -> Outcome {
             Err(e) => return Outcome::fail(e),
         }
     }
-    let (mut out, passed, failed) = if json {
+    let (mut out, passed, failed, broken) = if json {
         json_report(&results)
     } else {
         text_report(&results)
@@ -453,22 +582,29 @@ pub fn test_command(args: &[String]) -> Outcome {
             .iter()
             .filter(|(_, r)| matches!(r, FileResult::Skipped(_)))
             .count();
-        let skipped = match skipped {
-            0 => String::new(),
-            n => format!(" {} skipped.", count(n, "file")),
-        };
+        let mut extra = String::new();
+        if broken > 0 {
+            extra.push_str(&format!(
+                " {} {} build.",
+                count(broken, "file"),
+                if broken == 1 { "doesn't" } else { "don't" }
+            ));
+        }
+        if skipped > 0 {
+            extra.push_str(&format!(" {} skipped.", count(skipped, "file")));
+        }
         out.push_str(&match (total, failed) {
-            (0, _) => format!("No tests ran in {}.{skipped}\n", count(files.len(), "file")),
-            (_, 0) => format!("{}: all passed.{skipped}\n", count(total, "test")),
+            (0, _) => format!("No tests ran in {}.{extra}\n", count(files.len(), "file")),
+            (_, 0) => format!("{}: all passed.{extra}\n", count(total, "test")),
             _ => format!(
-                "{}: {passed} passed, {failed} failed.{skipped}\n",
+                "{}: {passed} passed, {failed} failed.{extra}\n",
                 count(total, "test")
             ),
         });
     }
     Outcome {
         stdout: out,
-        success: failed == 0,
+        success: failed == 0 && broken == 0,
         ..Outcome::default()
     }
 }

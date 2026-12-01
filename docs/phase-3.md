@@ -41,8 +41,12 @@ M1 comes first because every later milestone is tested with it, and because the 
 - **A file that needs a later phase** is skipped, not failed, and the summary says how many were.
 - The examples' tests, written in Phase 0, run for the first time: `cairn test examples` passes ten tests and skips the three files that need `async`. `scripts/check.sh` and CI run it, with the corpus's tests.
 
+- **The review** found the runner trusting what tests said: separator characters in a panic message moved results onto the wrong tests (two failing tests were reported as passed), a test's own printing landed in front of the JSON report, and a string past the engine's limit took the whole run down with a Node stack trace. Results are now encoded, output is captured per test, and anything a test throws fails that test. Also fixed: a file was skipped with exit 0 when one test used something this phase should compile (it now fails, with the error); the checker accepted `Assert.True` as a value, named arguments, and comparing functions or `void`; errors in a doc example pointed at lines that don't exist; a fence tagged `text` was compiled; `///` inside a multi-line string was taken for a comment; and `Assert.Near(inf, inf, x)` failed.
+
 ## Known gaps after M1
 
-- **A panic that isn't an `Assert`** (an index out of range, say) is reported with its message and the functions on the stack, but no line.
+- **A panic that isn't an `Assert`** (an index out of range, say) is reported with its message and the functions on the stack, but no line. The same goes for a failed `Assert` under `cairn run`.
+- **A top-level `var` with no value**, assigned by a later statement, is unset in a test (the statement doesn't run), and reading it can stop with "dereferencing a null pointer".
+- **Stopping `cairn test` with a signal** leaves its temporary folder behind.
 - **`Assert.Panics`** needs catchable panics. Filtering tests by name and running them in parallel aren't there either.
 - **Tests inside a type or a function** aren't run: only top-level `test` blocks and doc examples.

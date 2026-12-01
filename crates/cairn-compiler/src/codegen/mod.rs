@@ -1183,7 +1183,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn is_std(&self, base: &Expr, name: &str) -> bool {
         matches!(&base.kind, ExprKind::Name(id)
             if id.name == name
-                && self.lookup(name).is_none()
+                // (A top-level `let` of the same name doesn't hide it, as in the checker.)
+                && matches!(self.lookup(name), None | Some(Var::Global(_)))
                 && !self.m.type_names.contains_key(name))
     }
 
@@ -1191,7 +1192,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn is_math(&self, base: &Expr) -> bool {
         matches!(&base.kind, ExprKind::Name(id)
             if id.name == "Math"
-                && self.lookup("Math").is_none()
+                && matches!(self.lookup("Math"), None | Some(Var::Global(_)))
                 && !self.m.type_names.contains_key("Math"))
     }
 

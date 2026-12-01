@@ -65,6 +65,43 @@ SITE = "https://cairnlang.ing/"
 REPO = "https://github.com/sanjay-bhat/cairn"
 
 
+# The header every page but the home page gets (the home page has its own): the logo and
+# the word "cairn", which lead home, and links to the other pages. `{home}` is the way back
+# to the home page from the page it's on. It uses the page's own colours (--bg, --fg,
+# --line), which the roadmap and the brand sheet both define.
+SITE_HEADER = """<script>
+// The same light or dark choice as the home page.
+try {{ var t = localStorage.getItem("cairn-theme"); if (t) document.documentElement.dataset.theme = t; }} catch (e) {{}}
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&display=swap">
+<style>
+.sitebar {{ position: sticky; top: 0; z-index: 30; background: var(--bg); border-bottom: 1px solid var(--line); }}
+.sitebar div {{ max-width: 1040px; margin: 0 auto; padding: 0 16px; height: 56px; display: flex; align-items: center; gap: 22px; font: 500 14.5px "IBM Plex Sans", system-ui, sans-serif; }}
+.sitebar a {{ color: var(--muted, inherit); text-decoration: none; }}
+.sitebar a:hover {{ color: var(--fg); }}
+.sitebar .home {{ display: flex; align-items: center; gap: 10px; color: var(--fg); margin-right: auto; }}
+.sitebar .home img {{ width: 28px; height: auto; }}
+.sitebar .home b {{ font: 800 24px "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -0.035em; }}
+.sitebar .dark, :root[data-theme="dark"] .sitebar .light {{ display: none; }}
+:root[data-theme="dark"] .sitebar .dark {{ display: block; }}
+@media (prefers-color-scheme: dark) {{
+  :root:not([data-theme="light"]) .sitebar .light {{ display: none; }}
+  :root:not([data-theme="light"]) .sitebar .dark {{ display: block; }}
+}}
+</style>
+<nav class="sitebar" aria-label="Site"><div>
+  <a class="home" href="{home}" aria-label="Cairn home">
+    <img class="light" src="{home}brand/cairn-mark.svg" alt=""><img class="dark" src="{home}brand/cairn-mark-dark.svg" alt="">
+    <b>cairn</b>
+  </a>
+  <a href="{home}">Home</a>
+  <a href="{home}roadmap/">Roadmap</a>
+  <a href="{home}brand/">Brand</a>
+  <a href="https://github.com/sanjay-bhat/cairn">GitHub</a>
+</div></nav>
+"""
+
+
 def wrap(fragment, out, icon, title, description, path):
     """The roadmap and brand pages are fragments (title, style, body); wrap them in a document."""
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -80,6 +117,7 @@ def wrap(fragment, out, icon, title, description, path):
         f.write(f'<meta property="og:image" content="{SITE}og.png">\n')
         f.write(f'<link rel="icon" href="{icon}">\n')
         f.write("<style>body{margin:0}img{max-width:100%}</style></head><body>\n")
+        f.write(SITE_HEADER.format(home="../"))
         f.write(body)
         f.write("\n</body></html>\n")
 

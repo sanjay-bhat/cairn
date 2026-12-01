@@ -171,3 +171,106 @@ pub fn lambda_names(e: &Expr, out: &mut HashSet<String>) {
     }
     children(e, &mut |c| lambda_names(c, out));
 }
+
+/// Buffer members that only read or change the buffer's numbers.
+const BUFFER_METHODS: &[&str] = &["Fill", "ToList", "ToText", "Slice", "CopyFrom", "Free"];
+
+fn is_name(e: &Expr, name: &str) -> bool {
+    matches!(&e.kind, ExprKind::Name(id) if id.name == name)
+}
+
+/// Whether `e` could let the buffer called `name` outlive the block it's declared in:
+/// any use of the name other than indexing it, reading its length, calling one of its
+/// own methods, looping over it, comparing it or printing it. A mention inside a lambda
+/// counts, since the lambda may run later.
+pub fn escapes(name: &str, e: &Expr) -> bool {
+    let rest = |e: &Expr| {
+        let mut found = false;
+        children(e, &mut |c| found = found || escapes(name, c));
+        found
+    };
+    match &e.kind {
+        ExprKind::Name(id) => id.name == name,
+        ExprKind::Lambda { body, .. } => {
+            let mut mentioned = HashSet::new();
+            names(body, &mut mentioned);
+            mentioned.contains(name)
+        }
+        ExprKind::Index { base, index } if is_name(base, name) => escapes(name, index),
+        ExprKind::Field { base, name: member } if is_name(base, name) => {
+            !["Count", "IsEmpty"].contains(&member.name.as_str())
+        }
+        ExprKind::Call { callee, args } => match &callee.kind {
+            ExprKind::Field { base, name: member }
+                if is_name(base, name) && BUFFER_METHODS.contains(&member.name.as_str()) =>
+            {
+                args.iter().any(|a| escapes(name, &a.value))
+            }
+            _ => rest(e),
+        },
+        ExprKind::Foreach { iter, body, .. } if is_name(iter, name) => escapes(name, body),
+        ExprKind::Binary {
+            op: BinOp::Eq | BinOp::Ne,
+            lhs,
+            rhs,
+        } => {
+            (!is_name(lhs, name) && escapes(name, lhs))
+                || (!is_name(rhs, name) && escapes(name, rhs))
+        }
+        ExprKind::Lit(Lit::Str(segments)) => segments.iter().any(|s| match s {
+            StrSegment::Expr { expr, .. } => !is_name(expr, name) && escapes(name, expr),
+            StrSegment::Text(_) => false,
+        }),
+        _ => rest(e),
+    }
+}
+
+/// The `let`s directly in `b` that make a new buffer and never let it out of the block:
+/// the compiler frees those when the block ends.
+pub fn local_buffers(b: &Block) -> HashSet<String> {
+    let mut found = HashSet::new();
+    for s in &b.stmts {
+        let StmtKind::Let {
+            mutable: false,
+            scoped: false,
+            pat,
+            init: Some(init),
+            ..
+        } = &s.kind
+        else {
+            continue;
+        };
+        let PatternKind::Name(id) = &pat.kind else {
+            continue;
+        };
+        if !makes_buffer(init) {
+            continue;
+        }
+        let mut out = false;
+        block_children(b, &mut |c| out = out || escapes(&id.name, c));
+        if !out {
+            found.insert(id.name.clone());
+        }
+    }
+    found
+}
+
+/// Whether `e` is written as something that makes a buffer of its own: `Bytes(n)`,
+/// `Buffer<T>(n)`, `x.ToBytes()`, `x.ToBuffer()`, or a slice. (The type is checked where
+/// this is used; a call to some other function may hand back a buffer it still holds.)
+fn makes_buffer(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Call { callee, args } => match &callee.kind {
+            ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1,
+            ExprKind::Generic { base, .. } => {
+                matches!(&base.kind, ExprKind::Name(id) if id.name == "Buffer")
+            }
+            ExprKind::Field { name, .. } => {
+                ["ToBytes", "ToBuffer", "Slice"].contains(&name.name.as_str())
+            }
+            _ => false,
+        },
+        ExprKind::Index { index, .. } => matches!(index.kind, ExprKind::Range { .. }),
+        _ => false,
+    }
+}

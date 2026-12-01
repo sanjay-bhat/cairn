@@ -1817,6 +1817,7 @@ impl FnGen<'_, '_> {
             self.held(&t, v, 1, span)?;
             self.emit(I::StructNew(cs));
         }
+        self.free_scoped(0);
         self.emit(I::Return);
         self.emit(I::End);
         self.held(&t, v, 0, span)

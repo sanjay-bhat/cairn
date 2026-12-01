@@ -926,4 +926,11 @@ fn javascript_shares_bytes_without_a_copy() {
         Some("view intact after gc: 0,3,6,9"),
         "{stderr}"
     );
+    // The memory grew under a `live` handle and it still reads the same numbers.
+    assert_eq!(lines.next(), Some("live after growth: 3 3 8"), "{stderr}");
+    assert_eq!(
+        lines.next(),
+        Some("stable views stay attached: true"),
+        "{stderr}"
+    );
 }

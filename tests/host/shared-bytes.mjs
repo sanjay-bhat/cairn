@@ -36,3 +36,14 @@ for (let i = 0; i < 3; i++) {
   await new Promise((r) => setTimeout(r, 5));
 }
 console.log("view intact after gc:", Array.from(kept.slice(0, 4)).join(","));
+// A `live` handle keeps giving a usable array when the memory moves: here a 4 MB buffer
+// makes it grow. (`view` itself stays attached too, where the engine has resizable memory.)
+import { live, viewsAreStable } from "./p.mjs";
+const handle = live(exports, exports.Make(8));
+const before = handle.array[1];
+const plain = view(exports, handle.buffer);
+exports.Make(4000000);
+console.log("live after growth:", before, handle.array[1], handle.array.length);
+// Where the engine says views are stable, the plain one is still attached. (Elsewhere it
+// may or may not be: that depends on whether this call had to grow the memory.)
+console.log("stable views stay attached:", plain.length === 8 || !viewsAreStable(exports));

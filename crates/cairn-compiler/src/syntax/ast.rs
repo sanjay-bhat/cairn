@@ -257,6 +257,8 @@ pub enum StmtKind {
     /// `let` (immutable) or `var` (mutable)
     Let {
         mutable: bool,
+        /// `using let`: a buffer that's freed when the block ends.
+        scoped: bool,
         pat: Pattern,
         ty: Option<Type>,
         init: Option<Expr>,

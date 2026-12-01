@@ -1,0 +1,21 @@
+error[C0237]: `using` can't be used on a top-level `let`
+  --> errors/C0237-using.crn:3:1
+   |
+ 3 | using let top = Bytes(4);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ can't be `using`
+   = note: a top-level `let` lasts for the whole program; use it inside a function or a block
+
+error[C0237]: `using` is for a `Bytes` or a `Buffer`, and this is `List<string>`
+  --> errors/C0237-using.crn:6:5
+   |
+ 6 |     using let names = ["a", "b"];
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ can't be `using`
+   = note: the collector releases everything else by itself: write a plain `let`
+
+error[C0237]: `using` is for a `Bytes` or a `Buffer`, and this is `(Bytes, Bytes)`
+  --> errors/C0237-using.crn:7:5
+   |
+ 7 |     using let (a, b) = (Bytes(1), Bytes(2));
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ can't be `using`
+   = note: the collector releases everything else by itself: write a plain `let`
+

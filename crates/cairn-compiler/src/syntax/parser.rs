@@ -405,6 +405,9 @@ impl<'a> Parser<'a> {
 
     fn top_decl(&mut self) -> PResult<TopDecl> {
         let start = self.span();
+        if self.at_using_let() {
+            return Ok(TopDecl::Stmt(self.using_stmt()?));
+        }
         if self.eat_kw(Kw::Using) {
             let path = self.path()?;
             self.semi();
@@ -973,6 +976,9 @@ impl<'a> Parser<'a> {
         if self.at_kw(Kw::Let) || self.at_kw(Kw::Var) {
             return Ok(BlockEntry::Stmt(self.let_stmt(true)?));
         }
+        if self.at_kw(Kw::Using) {
+            return Ok(BlockEntry::Stmt(self.using_stmt()?));
+        }
         let start = self.span();
         let expr = self.stmt_expr()?;
         if self.eat(P::Semi) {
@@ -1034,6 +1040,63 @@ impl<'a> Parser<'a> {
         self.expr()
     }
 
+    /// `using let b = Bytes(n);` frees `b` when the block it's in ends.
+    /// `using (let b = Bytes(n)) { ... }` is the same with a block of its own.
+    fn using_stmt(&mut self) -> PResult<Stmt> {
+        let start = self.span();
+        self.bump();
+        let own_block = self.eat(P::LParen);
+        if !self.at_kw(Kw::Let) {
+            self.error_expected("`let`");
+            return Err(());
+        }
+        let mut decl = self.let_stmt(!own_block)?;
+        if let StmtKind::Let { scoped, .. } = &mut decl.kind {
+            *scoped = true;
+        }
+        if !own_block {
+            decl.span = self.since(start);
+            return Ok(decl);
+        }
+        self.expect(P::RParen)?;
+        let body = self.block()?;
+        let body_span = body.span;
+        let inner = Stmt {
+            kind: StmtKind::Expr {
+                expr: Expr {
+                    kind: ExprKind::Block(body),
+                    span: body_span,
+                },
+                semi: false,
+            },
+            span: body_span,
+        };
+        let span = self.since(start);
+        Ok(Stmt {
+            kind: StmtKind::Expr {
+                expr: Expr {
+                    kind: ExprKind::Block(Block {
+                        stmts: vec![decl, inner],
+                        tail: None,
+                        span,
+                    }),
+                    span,
+                },
+                semi: false,
+            },
+            span,
+        })
+    }
+
+    /// Whether `using` here starts a `using let`, not a `using Std.Collections;`.
+    fn at_using_let(&self) -> bool {
+        self.at_kw(Kw::Using)
+            && matches!(
+                self.toks.get(self.pos + 1).map(|t| &t.kind),
+                Some(TokenKind::Kw(Kw::Let) | TokenKind::Punct(P::LParen))
+            )
+    }
+
     fn let_stmt(&mut self, needs_semi: bool) -> PResult<Stmt> {
         let start = self.span();
         let mutable = self.bump().kind == TokenKind::Kw(Kw::Var);
@@ -1054,6 +1117,7 @@ impl<'a> Parser<'a> {
         Ok(Stmt {
             kind: StmtKind::Let {
                 mutable,
+                scoped: false,
                 pat,
                 ty,
                 init,

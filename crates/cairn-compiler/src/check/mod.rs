@@ -216,6 +216,35 @@ impl Checker<'_> {
         ty
     }
 
+    /// `using let b = ...;` is for one buffer, by a plain name, inside a function.
+    fn check_using(&mut self, pat: &Pattern, ty: &Ty, span: Span) {
+        let problem = if !matches!(ty, Ty::Buffer(_)) && !ty.has_unknown() {
+            Some((
+                format!("`using` is for a `Bytes` or a `Buffer`, and this is `{ty}`"),
+                "the collector releases everything else by itself: write a plain `let`",
+            ))
+        } else if !matches!(pat.kind, PatternKind::Name(_)) {
+            Some((
+                "`using` declares one name".to_string(),
+                "as in `using let pixels = Bytes(1024);`",
+            ))
+        } else if self.ctx.top_level && self.scopes.len() <= 1 {
+            Some((
+                "`using` can't be used on a top-level `let`".to_string(),
+                "a top-level `let` lasts for the whole program; use it inside a function or a block",
+            ))
+        } else {
+            None
+        };
+        if let Some((message, note)) = problem {
+            self.err(
+                Diagnostic::error("C0237", message, span)
+                    .with_label("can't be `using`")
+                    .with_note(note),
+            );
+        }
+    }
+
     /// The one argument of `Bytes(n)` and `Buffer<T>(n)`: how many elements.
     fn buffer_length(&mut self, args: &[Arg], what: &str, span: Span) {
         if args.len() != 1 {
@@ -1092,6 +1121,7 @@ impl Checker<'_> {
         match &s.kind {
             StmtKind::Let {
                 mutable,
+                scoped,
                 pat,
                 ty,
                 init,
@@ -1111,6 +1141,9 @@ impl Checker<'_> {
                     self.untyped_literal(e, &found);
                 }
                 let ty = declared.unwrap_or(found);
+                if *scoped {
+                    self.check_using(pat, &ty, s.span);
+                }
                 match &pat.kind {
                     PatternKind::Name(id) if !self.is_case_name(&id.name, &ty) => {
                         let kind = if *mutable {

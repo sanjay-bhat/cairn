@@ -233,11 +233,15 @@ export async function instantiate() {
     untrack: (buffer) => registry?.unregister(buffer),
     utf8_length: (s) => utf8.encode(s).length,
     utf8_write: (s, ptr) => {
-      utf8.encodeInto(s, new Uint8Array(wasm.memory.buffer, ptr >>> 0));
+      // (A plain buffer here: `encodeInto` doesn't take a resizable one in every engine.)
+      const bytes = utf8.encode(s);
+      new Uint8Array(wasm.memory.buffer, ptr >>> 0, bytes.length).set(bytes);
     },
     utf8_read: (ptr, length) => {
       try {
-        return strictUtf8.decode(new Uint8Array(wasm.memory.buffer, ptr >>> 0, length));
+        const bytes = new Uint8Array(wasm.memory.buffer, ptr >>> 0, length);
+        // Not every engine decodes straight from a buffer that can grow.
+        return strictUtf8.decode(bytes.buffer.resizable ? bytes.slice() : bytes);
       } catch {
         return null;
       }
@@ -262,18 +266,57 @@ const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array
 const viewed = new WeakMap();
 
 /**
+ * The module's memory as an ArrayBuffer. Where the engine can, it's one that grows in
+ * place, so typed arrays on it stay attached when Cairn allocates more.
+ */
+function memoryBuffer(exports) {
+  const memory = exports.memory;
+  if (typeof memory.toResizableBuffer === "function") {
+    try {
+      return memory.toResizableBuffer();
+    } catch {
+      // A memory without a maximum can't be resizable; fall through.
+    }
+  }
+  return memory.buffer;
+}
+
+/** Whether views from `view` stay attached when the memory grows, in this engine. */
+export function viewsAreStable(exports) {
+  return memoryBuffer(exports).resizable === true;
+}
+
+/**
  * A typed array over a Cairn `Bytes` or `Buffer<T>`, without copying: writes on either
- * side are seen by the other. Take a new view after calling into Cairn again, since
- * growing the memory detaches old ones. Keep the view itself (not just its `.buffer`, or
- * a `subarray` of it) for as long as you use the memory.
+ * side are seen by the other. Keep the view itself (not just its `.buffer`, or a
+ * `subarray` of it) for as long as you use the memory.
+ *
+ * In an engine with resizable memory the view stays good for the buffer's whole life. In
+ * others, Cairn allocating more can detach it: take a new one after calling into Cairn,
+ * or use `live`, which does that for you.
  */
 export function view(exports, buffer) {
   const ptr = exports["cairn.buffer_ptr"](buffer) >>> 0;
   const length = exports["cairn.buffer_len"](buffer);
   const View = VIEWS[exports["cairn.buffer_kind"](buffer)];
-  const array = new View(exports.memory.buffer, ptr, length);
+  const array = new View(memoryBuffer(exports), ptr, length);
   viewed.set(array, buffer);
   return array;
+}
+
+/**
+ * A handle on a Cairn buffer whose `array` is always a usable typed array: the same one
+ * each time, until the memory moves, and then a new one over the same numbers.
+ */
+export function live(exports, buffer) {
+  let array = view(exports, buffer);
+  return {
+    buffer,
+    get array() {
+      if (array.buffer !== memoryBuffer(exports)) array = view(exports, buffer);
+      return array;
+    },
+  };
 }
 
 /** A new Cairn `Bytes` of `length` zero bytes, to fill through `view` and pass to Cairn. */

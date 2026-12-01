@@ -1,0 +1,8 @@
+// `Assert` has six members, with real types.
+test "misuse" {
+    Assert.Equal(1, 1);
+    Assert.Equal(1, "one");
+    Assert.True(1);
+    Assert.Near(1.0, 1.0);
+    Assert.Equal(2, 2);
+}

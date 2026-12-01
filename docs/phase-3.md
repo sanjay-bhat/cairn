@@ -1,0 +1,52 @@
+# Phase 3 plan: tooling, editors, playground, benchmarks
+
+Phase 2 finished the language's data: everything that doesn't need `async`, permissions or the AI library compiles and runs. Phase 3 is what surrounds the compiler: running tests, formatting, the editor, the playground, and the tools a coding agent uses.
+
+The roadmap's goal: **all nine editors show highlighting, errors with fixes and hover types; the playground is live; benchmarks run in CI; and an agent fills a `todo()` using `cairn mcp`.**
+
+| Milestone | Delivers | Done when |
+|---|---|---|
+| **M1. Tests** | `cairn test` runs `test` blocks, each on a fresh copy of the program; `Assert` with real signatures and failures that show both values; results as text or JSON; code examples in doc comments run as tests | `cairn test examples/` passes, and a failing `Assert.Equal` shows what differed and where |
+| **M2. Formatter** | `cairn fmt`: one style, no options (decision 0001); `--check` for CI; formatting keeps comments and is stable (formatting twice changes nothing) | Every example and corpus program formats to itself after one pass |
+| **M3. Playground** | The compiler built to WebAssembly; a playground page on the website that checks and runs what the visitor types; the size budget (decision 0007) checked in CI | The website's "break it" section takes typed input, and the compiler's Wasm is under 3 MB compressed |
+| **M4. Language server** | `cairn lsp`: errors with quick fixes, hover types, completion, go to definition, rename, outline and formatting, all from the query database (`db.rs`) | An editor shows a type error with its fix, and hover shows a type |
+| **M5. Grammars and editors** | TextMate and tree-sitter grammars (decision 0012); packages for VS Code (and Cursor), JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text | Each of the nine shows highlighting, errors with fixes and hover types |
+| **M6. Typed holes and the MCP server** | `todo()` fits anywhere and `cairn check` says the type it needs and what in scope has it; an MCP server that answers a coding agent's questions about errors, types, definitions, references, docs and test results (decision 0016) | An agent fills a `todo()` using only `cairn mcp` |
+| **M7. Benchmarks** | BFS, JSON parsing, string-heavy work and start-up, against TypeScript, Kotlin/Wasm and Rust, run in CI; a 10% slowdown fails it (decision 0011) | The benchmark job runs on every push and its numbers are on the website |
+
+Each milestone ends with an independent review, and what it adds joins the tests.
+
+## Order
+
+M1 comes first because every later milestone is tested with it, and because the examples have had `test` blocks since Phase 0 that nothing ran. The formatter (M2) and the playground (M3) need nothing from each other. The language server (M4) uses the formatter, and the editor packages (M5) are thin once the server exists. M6 builds on the server's queries. Benchmarks (M7) can land any time; they're last because nothing waits on them.
+
+## Status
+
+| Milestone | Status |
+|---|---|
+| M1. Tests | Done |
+| M2. Formatter | Not started |
+| M3. Playground | Not started |
+| M4. Language server | Not started |
+| M5. Grammars and editors | Not started |
+| M6. Typed holes and the MCP server | Not started |
+| M7. Benchmarks | Not started |
+
+## What M1 adds
+
+- **`cairn test`** (`crates/cairn/src/test_cmd.rs`) runs the `test` blocks of the files or folders it's given. The compiler builds a test module (`codegen::compile_tests`): the top-level `let`s are its entry, and each `test` block is an exported function. A small JavaScript runner gives every test a fresh instance, so no test sees another's changes. A panic fails its own test and the rest still run.
+- **`Assert`** has real signatures in the checker and compiles: `Equal`, `NotEqual`, `True`, `False`, `Near` and `Fail` ([decision 0024](decisions/0024-tests.md)). A failure is a panic carrying both values and where the `Assert` is.
+- **The report** says, for a failed `Assert.Equal`, both values, the file, line and column, and for long values where they first differ. `--format json` has the same as data, for coding agents.
+- **Doc examples run as tests**: code between two lines of three backticks in a `///` comment.
+- **A file that needs a later phase** is skipped, not failed, and the summary says how many were.
+- The examples' tests, written in Phase 0, run for the first time: `cairn test examples` passes ten tests and skips the three files that need `async`. `scripts/check.sh` and CI run it, with the corpus's tests.
+
+- **The review** found the runner trusting what tests said: separator characters in a panic message moved results onto the wrong tests (two failing tests were reported as passed), a test's own printing landed in front of the JSON report, and a string past the engine's limit took the whole run down with a Node stack trace. Results are now encoded, output is captured per test, and anything a test throws fails that test. Also fixed: a file was skipped with exit 0 when one test used something this phase should compile (it now fails, with the error); the checker accepted `Assert.True` as a value, named arguments, and comparing functions or `void`; errors in a doc example pointed at lines that don't exist; a fence tagged `text` was compiled; `///` inside a multi-line string was taken for a comment; and `Assert.Near(inf, inf, x)` failed.
+
+## Known gaps after M1
+
+- **A panic that isn't an `Assert`** (an index out of range, say) is reported with its message and the functions on the stack, but no line. The same goes for a failed `Assert` under `cairn run`.
+- **A top-level `var` with no value**, assigned by a later statement, is unset in a test (the statement doesn't run), and reading it can stop with "dereferencing a null pointer".
+- **Stopping `cairn test` with a signal** leaves its temporary folder behind.
+- **`Assert.Panics`** needs catchable panics. Filtering tests by name and running them in parallel aren't there either.
+- **Tests inside a type or a function** aren't run: only top-level `test` blocks and doc examples.

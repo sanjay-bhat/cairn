@@ -271,6 +271,126 @@ impl Checker<'_> {
         self.expect_ty(args[0].value.span, &t, &Ty::Int);
     }
 
+    /// A standard-library name such as `Assert`, unless the program has its own.
+    fn is_std(&self, base: &Expr, name: &str) -> bool {
+        matches!(&base.kind, ExprKind::Name(id)
+            if id.name == name
+                && self.lookup_local(name).is_none()
+                && self.self_member(name).is_none()
+                && !self.syms.types.contains_key(name))
+    }
+
+    /// `Assert.Equal(a, b)` and the rest (decision 0024).
+    fn assert_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        let (count, ret) = match name.name.as_str() {
+            "Equal" | "NotEqual" => (2, Ty::Void),
+            "True" | "False" => (1, Ty::Void),
+            "Near" => (3, Ty::Void),
+            "Fail" => (1, Ty::Never),
+            _ => {
+                self.args_unknown(args);
+                let mut d = Diagnostic::error(
+                    "C0203",
+                    format!("`Assert` has no member `{}`", name.name),
+                    name.span,
+                )
+                .with_label("not in the standard library");
+                if let Some(s) = suggest(&name.name, stdlib::ASSERT.iter().copied()) {
+                    d = d.with_fix(
+                        format!("change it to `{s}`"),
+                        vec![Edit {
+                            span: name.span,
+                            replacement: s,
+                        }],
+                    );
+                }
+                self.err(d);
+                return Ty::Unknown;
+            }
+        };
+        if let Some(named) = args.iter().find_map(|a| a.name.as_ref()) {
+            self.err(
+                Diagnostic::error(
+                    "C0205",
+                    format!("`Assert.{}` takes its arguments by position", name.name),
+                    named.span,
+                )
+                .with_label("no argument has this name"),
+            );
+        }
+        if args.len() != count {
+            let shape = match name.name.as_str() {
+                "Near" => "Assert.Near(value, expected, tolerance)",
+                "Equal" => "Assert.Equal(value, expected)",
+                "NotEqual" => "Assert.NotEqual(value, other)",
+                "Fail" => "Assert.Fail(\"why\")",
+                "True" => "Assert.True(condition)",
+                _ => "Assert.False(condition)",
+            };
+            self.err(
+                Diagnostic::error(
+                    "C0205",
+                    format!(
+                        "`Assert.{}` takes {count} argument{}, found {}",
+                        name.name,
+                        if count == 1 { "" } else { "s" },
+                        args.len()
+                    ),
+                    span,
+                )
+                .with_note(format!("as in `{shape}`")),
+            );
+            self.args_unknown(args);
+            return ret;
+        }
+        match name.name.as_str() {
+            "Equal" | "NotEqual" => {
+                let (l, r) = self.operands(&args[0].value, &args[1].value, None);
+                let both = args[0].value.span.to(args[1].value.span);
+                if !self.assignable(&r, &l) && !self.assignable(&l, &r) {
+                    self.err(
+                        Diagnostic::error("C0204", format!("can't compare `{l}` with `{r}`"), both)
+                            .with_label("different types"),
+                    );
+                } else if matches!(l, Ty::Void | Ty::Func(..)) {
+                    self.err(
+                        Diagnostic::error("C0204", format!("`{l}` values can't be compared"), both)
+                            .with_label(if l == Ty::Void {
+                                "nothing to compare"
+                            } else {
+                                "functions have no `==`"
+                            }),
+                    );
+                } else if l.has_unknown() && r.has_unknown() && !l.is_vague() && !r.is_vague() {
+                    // `Assert.Equal(None, None)`, `Assert.Equal([], [])`.
+                    self.err(
+                        Diagnostic::error(
+                            "C0234",
+                            format!("can't tell the full type of these values: `{l}`"),
+                            both,
+                        )
+                        .with_label("neither side says what it holds"),
+                    );
+                }
+            }
+            "Near" => {
+                for a in args {
+                    let t = self.value(&a.value, Some(&Ty::Double));
+                    self.expect_ty(a.value.span, &t, &Ty::Double);
+                }
+            }
+            "Fail" => {
+                let t = self.value(&args[0].value, Some(&Ty::Str));
+                self.expect_ty(args[0].value.span, &t, &Ty::Str);
+            }
+            _ => {
+                let t = self.value(&args[0].value, Some(&Ty::Bool));
+                self.expect_ty(args[0].value.span, &t, &Ty::Bool);
+            }
+        }
+        ret
+    }
+
     /// `Math`, unless the program has something of its own by that name.
     fn is_math(&self, base: &Expr) -> bool {
         matches!(&base.kind, ExprKind::Name(id)
@@ -1310,6 +1430,22 @@ impl Checker<'_> {
                         "PI" | "E" => Ty::Double,
                         _ => self.math_unknown(name),
                     };
+                }
+                if self.is_std(base, "Assert") {
+                    let known = stdlib::ASSERT.contains(&name.name.as_str());
+                    self.err(
+                        Diagnostic::error(
+                            if known { "C0207" } else { "C0203" },
+                            if known {
+                                format!("`Assert.{}` has to be called", name.name)
+                            } else {
+                                format!("`Assert` has no member `{}`", name.name)
+                            },
+                            e.span,
+                        )
+                        .with_label("not a value"),
+                    );
+                    return Ty::Unknown;
                 }
                 let bt = self.value(base, None);
                 self.member(&bt, name)
@@ -3046,6 +3182,9 @@ impl Checker<'_> {
                 }
                 if self.is_math(base) {
                     return self.math_call(name, args, expected, span);
+                }
+                if self.is_std(base, "Assert") {
+                    return self.assert_call(name, args, span);
                 }
                 // `int.Parse(text)`: the number, or `None` if the text isn't one.
                 if let (ExprKind::Name(id), "Parse") = (&base.kind, name.name.as_str()) {

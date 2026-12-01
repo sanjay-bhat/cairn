@@ -47,6 +47,8 @@ jobs:
               if grep -q "wasm-opt" <<< "$out"; then echo "wasm-opt failed on $f"; exit 1; fi
             done
           done
+      - name: The examples' and the corpus's test blocks pass
+        run: cargo run --quiet --locked -- test examples tests/corpus/run
       # The home page's demos, errors and fixes all come from running the compiler.
       - name: The website builds
         run: python3 scripts/build-site.py --cairn target/debug/cairn --out target/site

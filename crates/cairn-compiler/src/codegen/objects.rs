@@ -122,6 +122,8 @@ pub(super) enum Member {
     Split,
     /// A function of the buffer runtime, for one buffer type or (with `void`) for all.
     Buf(super::buffers::BufFn, Ty),
+    /// A `test` block, by its position among the file's tests.
+    Test(u32),
     /// A hash of a value that can be a map's key.
     Hash(Ty),
     /// A function of a map or set type (`codegen/maps.rs`).
@@ -829,6 +831,7 @@ impl<'a> Gen<'a> {
             Member::FnValue(i) => self.fn_value_body(i),
             Member::ListHof(t, name, x) => self.list_hof_body(&t, &name, &x),
             Member::Hash(t) => self.hash_body(&t),
+            Member::Test(i) => self.test_body(i),
             Member::Buf(f, t) => self.buf_fn_body(f, &t),
             Member::Map(t, f) => self.map_fn_body(&t, f),
             Member::Deque(t, f) => self.deque_fn_body(&t, f),

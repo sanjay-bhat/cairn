@@ -159,6 +159,119 @@ impl FnGen<'_, '_> {
         Ok(ret)
     }
 
+    /// With the two texts on the stack: stops the program, saying which `Assert` failed.
+    fn assert_fail(&mut self, kind: i32, span: Span) {
+        let (l, r) = (
+            self.new_local(ValType::EXTERNREF),
+            self.new_local(ValType::EXTERNREF),
+        );
+        self.emit(I::LocalSet(r));
+        self.emit(I::LocalSet(l));
+        self.emit(I::I32Const(kind));
+        self.emit(I::LocalGet(l));
+        self.emit(I::LocalGet(r));
+        self.emit(I::I32Const(span.start as i32));
+        self.import(Import::AssertFail);
+        self.emit(I::Unreachable);
+    }
+
+    /// `Assert.Equal(a, b)` and the rest (decision 0024). A failure is a panic that says
+    /// what the two values were.
+    pub(super) fn assert_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> R<Ty> {
+        use crate::syntax::ast::BinOp;
+        let arg = |i: usize| args.get(i).map(|a| &a.value).ok_or(());
+        match name.name.as_str() {
+            "Equal" | "NotEqual" => {
+                let (a, b) = (arg(0)?, arg(1)?);
+                // Both sides have one type; whichever says it fully decides.
+                let mut t = self.ty(a);
+                if !super::objects::is_concrete(&t) || t == Ty::Never {
+                    t = self.ty(b);
+                }
+                let Some(vt) = self.valtype(&t, a.span)? else {
+                    return self.unsupported("comparing `void` values", 3, span);
+                };
+                let (x, y) = (self.new_local(vt), self.new_local(vt));
+                if self.expr_as(a, &t)? == Ty::Never {
+                    return Ok(Ty::Never);
+                }
+                self.emit(I::LocalSet(x));
+                if self.expr_as(b, &t)? == Ty::Never {
+                    return Ok(Ty::Never);
+                }
+                self.emit(I::LocalSet(y));
+                self.emit(I::LocalGet(x));
+                self.emit(I::LocalGet(y));
+                self.compare(BinOp::Eq, &t, span)?;
+                let equal = name.name == "Equal";
+                if equal {
+                    self.emit(I::I32Eqz);
+                }
+                self.emit(I::If(BlockType::Empty));
+                for v in [x, y] {
+                    self.emit(I::LocalGet(v));
+                    self.stringify_inside(&t)?;
+                }
+                self.assert_fail(if equal { 0 } else { 1 }, span);
+                self.emit(I::End);
+            }
+            "True" | "False" => {
+                if self.expr_as(arg(0)?, &Ty::Bool)? == Ty::Never {
+                    return Ok(Ty::Never);
+                }
+                let want = name.name == "True";
+                if want {
+                    self.emit(I::I32Eqz);
+                }
+                self.emit(I::If(BlockType::Empty));
+                self.string_const("");
+                self.string_const("");
+                self.assert_fail(if want { 2 } else { 3 }, span);
+                self.emit(I::End);
+            }
+            "Near" => {
+                let locals = [(); 3].map(|()| self.new_local(ValType::F64));
+                for (i, l) in locals.iter().enumerate() {
+                    if self.expr_as(arg(i)?, &Ty::Double)? == Ty::Never {
+                        return Ok(Ty::Never);
+                    }
+                    self.emit(I::LocalSet(*l));
+                }
+                let [x, y, tolerance] = locals;
+                // Not "difference > tolerance": that would let a NaN through. Equal values
+                // are near whatever the tolerance: infinity minus infinity isn't a number.
+                self.emit(I::LocalGet(x));
+                self.emit(I::LocalGet(y));
+                self.emit(I::F64Sub);
+                self.emit(I::F64Abs);
+                self.emit(I::LocalGet(tolerance));
+                self.emit(I::F64Le);
+                self.emit(I::LocalGet(x));
+                self.emit(I::LocalGet(y));
+                self.emit(I::F64Eq);
+                self.emit(I::I32Or);
+                self.emit(I::I32Eqz);
+                self.emit(I::If(BlockType::Empty));
+                for v in [x, y] {
+                    self.emit(I::LocalGet(v));
+                    self.stringify(&Ty::Double, span)?;
+                }
+                self.assert_fail(4, span);
+                self.emit(I::End);
+            }
+            "Fail" => {
+                if self.expr_as(arg(0)?, &Ty::Str)? == Ty::Never {
+                    return Ok(Ty::Never);
+                }
+                self.string_const("");
+                self.assert_fail(5, span);
+                return Ok(Ty::Never);
+            }
+            other => return self.unsupported(&format!("`Assert.{other}`"), 3, name.span),
+        }
+        Ok(Ty::Void)
+    }
+
     /// `int.Parse(text)`, `long.Parse(text)`, `double.Parse(text)`: an Option.
     pub(super) fn parse_call(&mut self, of: &str, args: &[Arg], span: Span) -> R<Ty> {
         let (t, kind) = match of {

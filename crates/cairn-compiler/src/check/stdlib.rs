@@ -41,6 +41,9 @@ fn list(t: Ty) -> Ty {
     Ty::List(Box::new(t))
 }
 
+/// The members of `Assert`.
+pub const ASSERT: &[&str] = &["Equal", "NotEqual", "True", "False", "Near", "Fail"];
+
 /// The members of `Math`.
 pub const MATH: &[&str] = &[
     "PI", "E", "Sqrt", "Floor", "Ceil", "Round", "Pow", "Abs", "Min", "Max",

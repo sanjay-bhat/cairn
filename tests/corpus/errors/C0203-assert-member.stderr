@@ -1,0 +1,26 @@
+error[C0203]: `Assert` has no member `Equals`
+  --> errors/C0203-assert-member.crn:3:12
+   |
+ 3 |     Assert.Equals(1, 1);
+   |            ^^^^^^ not in the standard library
+help: change it to `Equal`
+
+error[C0204]: can't compare `int` with `string`
+  --> errors/C0203-assert-member.crn:4:18
+   |
+ 4 |     Assert.Equal(1, "one");
+   |                  ^^^^^^^^ different types
+
+error[C0204]: expected `bool`, found `int`
+  --> errors/C0203-assert-member.crn:5:17
+   |
+ 5 |     Assert.True(1);
+   |                 ^ this is `int`
+
+error[C0205]: `Assert.Near` takes 3 arguments, found 2
+  --> errors/C0203-assert-member.crn:6:5
+   |
+ 6 |     Assert.Near(1.0, 1.0);
+   |     ^^^^^^^^^^^^^^^^^^^^^ 
+   = note: as in `Assert.Near(value, expected, tolerance)`
+

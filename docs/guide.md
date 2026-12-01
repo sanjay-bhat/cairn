@@ -394,7 +394,7 @@ Each phase below has:
 - **Done when**: the test that says the phase is finished.
 - **You'll learn**: the ideas you'll pick up working on it.
 
-Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.7); Phase 2 is in progress, with all five milestones done.
+Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.7); Phase 2 is done (released as v0.0.21); Phase 3 has started.
 
 ---
 
@@ -451,7 +451,7 @@ Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0
 
 ---
 
-### Phase 2: Heap data on Wasm GC 🚧
+### Phase 2: Heap data on Wasm GC ✅
 
 **Goal:** support the data that lives in memory: records, lists, maps, text, generic types and closures. The detailed plan is in [`docs/phase-2.md`](phase-2.md).
 
@@ -473,7 +473,7 @@ Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0
 
 ---
 
-### Phase 3: Tooling and playground
+### Phase 3: Tooling and playground 🚧
 
 **Goal:** make Cairn pleasant to use every day: a formatter, tests, editor support, a website where you can try it, and speed tracking.
 

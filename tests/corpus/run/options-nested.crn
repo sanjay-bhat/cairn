@@ -1,0 +1,38 @@
+// `Option` and `Result` in records, generics, and with no value (`Ok(())`).
+record Node(int Value, Node? Next) {
+    int Twice() => Value * 2;
+    Node? Tail() => Next;
+}
+
+T OrElse<T>(T? v, T other) => v ?? other;
+
+T? FirstOk<T>(Result<T, string> a) => match (a) {
+    Ok(v) => Some(v),
+    Err(_) => None,
+};
+
+Result<void, string> Check(int n) {
+    if (n < 0) { return Err("negative"); }
+    return Ok(());
+}
+
+Result<int, string> Twice(int n) {
+    Check(n)?;
+    return Ok(n * 2);
+}
+
+int Len(Node? n) => match (n) {
+    Some(x) => 1 + Len(x.Next),
+    None => 0,
+};
+
+void Main() uses Console {
+    let list = Node(1, Some(Node(2, None)));
+    Console.Print($"{list}");
+    Console.Print($"{list.Next?.Twice()} {list.Next?.Tail()} {list.Next?.Next?.Value}");
+    Console.Print($"{OrElse(Some("a"), "b")} {OrElse<int>(None, 7)}");
+    Console.Print($"{FirstOk<int>(Ok(3))} {Twice(4)} {Twice(-1)} {Check(1)}");
+    Console.Print($"{Len(Some(list))}");
+    let nested: int?? = Some(None);
+    Console.Print($"{nested} {nested == Some(None)}");
+}

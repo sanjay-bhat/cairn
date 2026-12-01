@@ -9,7 +9,7 @@ The roadmap's goal: **two-sum, BFS on a grid and a linked list run, and bytes re
 | **M1. Objects** | Records, classes, enums with data and tuples as Wasm GC structs: constructors, fields, methods, properties, class fields that change, `with`, `match` and `is` on cases (nested too), `==` by value, and printing values | A linked list written as an enum runs; records and enums print and compare by value |
 | **M2. Generics and interfaces** | Generic functions and types compiled once per type (decision 0004), `where` bounds, interfaces with default methods and `extend`, interface values that carry their implementation | `Largest<T>` runs for `int` and a record; a `List<Display>`-style mix of types works through an interface |
 | **M3. Standard library core** | `Option` and `Result` with `?`, `??` and `?.`; `List<T>` and list literals; `foreach` over lists; more string methods; number formats like `{x:F2}`. The standard library gets real signatures, so the checker is strict about it too | Programs using `Option`, `Result` and `List` compile with no C0301 |
-| **M4. Closures and hashed collections** | Lambdas that capture variables, functions as values, `Map`, `Set` and `Deque`, `Hashable` and `Equatable` | `02-two-sum.crn`, `04-bfs-grid.crn` and `06-generics.crn` run |
+| **M4. Closures and hashed collections** | Lambdas that capture variables, functions as values, list methods that take a function (`Where`, `Any`, `MaxBy`, `Sort`), `Map`, `Set` and `Deque`, `Hashable` and `Equatable` | `02-two-sum.crn` and `04-bfs-grid.crn` run (`06-generics.crn` already does, since M3) |
 | **M5. Bytes** | `Buffer<T>` and `Bytes` in linear memory, viewed from JavaScript as typed arrays without copying (decision 0003) | A program fills a `Bytes` and JavaScript reads it without a copy |
 
 Each milestone ends with an independent review, as in Phase 1, and its programs join the test corpus (`tests/corpus/run/`).
@@ -26,7 +26,7 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 |---|---|
 | M1. Objects | Done |
 | M2. Generics and interfaces | Done |
-| M3. Standard library core | Not started |
+| M3. Standard library core | Done |
 | M4. Closures and hashed collections | Not started |
 | M5. Bytes | Not started |
 
@@ -63,13 +63,37 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - Corpus: `run/generics`, `run/interfaces`, `run/generic-bound`, `run/generic-inference`, `valid/generic-gaps`, `valid/generic-recursion`, and errors `C0229-bound-not-met` and `C0205-type-arguments`.
 - **The review** found ten bugs, all fixed. The most serious: a constructor passed straight into generic code (`Unbox(Box("s"))`) lost its type argument, which also let mismatched types through `cairn check`. The others: an annotated tuple `let` of interface values, a method whose result is narrower than its interface's, two interfaces with a default of the same name, a generic function that calls itself with ever larger types (the compiler hung; it now stops with an error), explicit type arguments on method calls, and bounds that weren't checked.
 
-## Known gaps after M2
+## What M3 adds
 
-- **Numbers and strings can't be interface values**, and `extend int : Display` isn't visible to callers yet: both need the standard library's signatures (M3).
+- **`Option` and `Result`** are built-in enums, compiled like any other: `Some(x)`, `None`, `Ok(x)`, `Err(e)`, matching on them, printing (`Some(3)`, `Err("no")`) and `==`. `Result<void, E>` works, with `Ok(())`. `int??` reads as an Option of an Option.
+- **`?`** returns early with the `None` or the `Err`; **`??`** gives a fallback, and works its right side out only when needed; **`?.`** reaches a field, property or method through an Option; **`Unwrap()`** panics on `None` or `Err`, saying which.
+- **`List<T>`** is a GC struct holding a GC array and a count (`src/codegen/lists.rs`); `Add` doubles the array when it's full. List literals, `Count`, `list[i]` (read, assign, `+=`, `++`), slices, `foreach` (with patterns, `break` and `continue`), and the methods in [decision 0018](decisions/0018-standard-library-core.md). Lists work as fields of records, classes and enum cases, as globals, in generic code and holding interface values. An index out of range panics with the index and the count.
+- **Strings** get `IsEmpty`, `Contains`, `StartsWith`, `EndsWith`, `IndexOf`, `Slice`, `ToUpper`, `ToLower`, `Trim` (and `TrimStart`, `TrimEnd`), `Replace`, `Repeat`, `PadLeft`, `PadRight` and `Split` (`src/codegen/strings.rs`). Each is one call to the loader, which uses the host's string functions.
+- **Number formats**: `{x:F2}`, `{n:N0}`, `{n:D3}`, `{n:X}`. A format Cairn doesn't have, or one that doesn't fit the type, is error C0233.
+- **Real signatures** for lists and strings (`src/check/stdlib.rs`): the checker types every member and argument, and a member that doesn't exist is error C0203 with a fix (`xs.Length` → `xs.Count`). Before M3 any member name was accepted on these types.
+- **An Option or a Result has `Unwrap()` and nothing else**: `name.Length` on a `string?` is error C0203 with the fix `name?.Length`. A `let` whose value doesn't say its full type (`let xs = [];`, `let o = None;`) is error C0234, and `?` in top-level code is C0214.
+- `[] == xs` and `None == x` now compile: when the left side of `==` doesn't say its type, the right side does.
+- `examples/06-generics.crn` runs.
+- Corpus: `run/options`, `run/options-nested`, `run/lists`, `run/lists-nested`, `run/strings`, `run/m3-review`, and errors `C0233-format`, `C0234-untyped-literal`, `C0203-list-member` and `C0203-option-member`.
+- **The review** found thirteen problems; eleven are fixed. The most serious: `xs[0] = Grow(xs)` wrote to the list's old array when the right side made the list grow, so the write was lost. The index is now checked, and the array read, at the moment of the write. The others: a compiler crash on `xs[return 1] = 2`; the checker accepting any member on an Option or a Result; a `long` slice bound cut to 32 bits; `{n:F0}` and `{n:N0}` losing digits on a large `long` and switching to `1e+21` on a large `double`; `log?.Add(x)` (a method that gives nothing back) not compiling; `xs.Slice(1)`, `xs.Count = 5` and `?` in top-level code passing the checker; `bs == [6]` rejected for a `List<byte>`; a host error instead of a panic from `"a".Repeat(2147483647)`; and a spec example that used the keyword `where` as a name. The two not fixed are the first two gaps below.
+
+## Known gaps after M3
+
+- **A default property of an interface isn't overridden through an interface value**: with `interface Shape { string Name => "shape"; }` and a `Circle` that declares its own `Name`, `let s: Shape = Circle(1.0); s.Name` gives `"shape"`. Methods are right; properties have no vtable slot yet. (From M2, found by the M3 review.)
+- **A type the checker never learnt**, because it reads left to right: `[None, Some(1)]`, `if (c) None else Some(1)`, `if (xs.IsEmpty) [] else xs`, `[] == []`. The checker accepts these and `cairn build` then asks for the type. The mirrored form (`[Some(1), None]`) or a written type works.
+- **List methods that take a function** (`Where`, `Any`, `MaxBy`, `Sort` and the rest of `LIST_LATER` in `stdlib.rs`) are accepted by the checker without being checked, and aren't compiled: they need closures (M4).
+- **`?` can't change the error type yet**: `Parse(x)?` in a function returning `Result<T, OtherError>` needs `From`, a static method in an interface.
+- **`Console`, `Math`, `Assert`, `int.Parse` and the standard error types** still have loose signatures, and of those only `Console.Print` and `Console.Write` compile.
+- **Indexing a string** (`s[0]`), a character type, and `foreach` over a string aren't compiled. A string's `Length` and `Slice` count the host's units (decision 0018, open).
+- **A slice needs its range written out** (`xs.Slice(a..b)`): a range held in a variable isn't a value yet.
+- **`foreach` over `list.Indexed()`** builds the list of pairs first; looping without it is an optimisation for later.
+- **A program with both top-level statements and a `Main` function** runs only the statements, without saying so.
+
+- **Numbers, strings and lists can't be interface values**, and `extend int : Display` (or an `extend` of `string` or `List`) isn't visible to callers yet.
 - **Not compiled yet**: static methods of a generic type (`Box<int>.Zero()`), a generic method called through an interface value, static methods in interfaces (`From`), and `==` on interface values.
 - **A vtable is built each time** an object becomes an interface value. Building each one once, as a constant, is an optimisation for later.
-- **Type arguments are worked out left to right**, so some orders need help: `if (c) Maybe.Nothing else Maybe.Just(1)` and `Maybe.Nothing == e` fail where the same code with the sides swapped works, and `Largest(1, 2L, 3)` types the `1` as an `int` before it sees the `long`. Writing the type (`let e: Maybe<int> = ...`) always works. `Maybe<int>.Nothing` isn't compiled yet either.
+- **Type arguments are worked out left to right**, so some orders need help: `if (c) Maybe.Nothing else Maybe.Just(1)` and `Maybe.Nothing == e` (for a generic enum of the program's own) fail where the same code with the sides swapped works, and `Largest(1, 2L, 3)` types the `1` as an `int` before it sees the `long`. Writing the type (`let e: Maybe<int> = ...`) always works. `Maybe<int>.Nothing` isn't compiled yet either.
 - **A type with two interfaces that both have a default method of the same name** runs the right one through an interface value, but calling it on the type itself (`Both().Hello()`) silently picks the first; the checker should call that ambiguous.
 - **An error inside one copy of generic code** points at the generic declaration, not at the call that asked for that copy.
-- **Standard interfaces** other than `Comparable` (`Display`, `Equatable`, `Hashable`) have no signatures yet (M3 and M4). A program can declare its own `Display`, as `examples/06-generics.crn` does.
+- **Standard interfaces** other than `Comparable` (`Display`, `Equatable`, `Hashable`) have no signatures yet (M4). A program can declare its own `Display`, as `examples/06-generics.crn` does.
 - **A default body in a generic interface** (`interface Scorer<T> { int Twice(T x) => ...; }`) is checked with less precise types than the rest; simple ones work, but it isn't well tested.

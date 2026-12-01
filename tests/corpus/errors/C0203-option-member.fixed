@@ -1,0 +1,7 @@
+// An Option has `Unwrap()` and nothing else: reach what's inside with `?.`.
+record User(string Name);
+let u: User? = Some(User("ada"));
+let name = u?.Name;
+let r: Result<string, int> = Ok("a");
+let n = r.Length;
+Console.Print($"{name} {n} {u?.Name} {r.Unwrap()}");

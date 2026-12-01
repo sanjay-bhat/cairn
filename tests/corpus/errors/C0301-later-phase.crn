@@ -1,6 +1,6 @@
-// Lists type-check now but compile later in Phase 2 (milestone 3). Only the list is
+// Maps type-check now but compile later in Phase 2 (milestone 4). Only the map is
 // reported: the lines after it still compile, and uses of `xs` stay quiet.
-let xs: List<int> = [1, 2, 3];
+let xs: Map<int, int> = [1: 2];
 int F() => 1;
 let (q, r) = (F(), 2);
 var (x, y) = (1, 2);

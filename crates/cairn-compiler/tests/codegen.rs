@@ -613,17 +613,23 @@ fn later_phases_are_reported_not_crashed() {
             "functions used as values",
         ),
         (
-            "record Tags(List<string> Names);\nvoid Show(Tags t) { Console.Print(t); }",
-            "lists (here `List<string>`)",
+            "record Tags(Set<string> Names);\nvoid Show(Tags t) { Console.Print(t); }",
+            "sets (here `Set<string>`)",
         ),
-        ("let xs = [1, 2];\nConsole.Print(xs.Count);", "lists"),
+        (
+            "let xs: Map<int, int> = [:];\nConsole.Print(xs.Count);",
+            "maps",
+        ),
         ("let f = (int x) => x + 1;\nConsole.Print(f(1));", "lambdas"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
             "generic type",
         ),
         ("Console.Print(Math.Sqrt(2.0));", "`Math.Sqrt`"),
-        ("Console.Print($\"{1.5:F2}\");", "format specifiers"),
+        (
+            "let s = \"abc\";\nConsole.Print(s[0]);",
+            "indexing a string",
+        ),
         ("async int F() => 1;\nlet x = await F();", "`await`"),
         (
             "void F() { int G() => 1; Console.Print(G()); }\nF();",
@@ -845,16 +851,16 @@ fn nested_loops_break_the_right_one() {
 fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
     // Found by the M4 corpus: later globals took the failed one's slot and its type.
     let errors = build_errors(
-        "record Box(List<int> V);\nlet p = Box([1]);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
+        "record Box(Map<int, int> V);\nlet p = Box([:]);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
     );
-    // Only `Box`'s list field: uses of `p` stay quiet, and nothing after it is affected.
+    // Only `Box`'s map field: uses of `p` stay quiet, and nothing after it is affected.
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].0, "C0301");
 }
 
 #[test]
 fn a_signature_names_the_type_it_cant_compile() {
-    let errors = build_errors("List<int> Pair(int a, int b) => [a, b];\n");
+    let errors = build_errors("Map<int, int> Pair(int a, int b) => [a: b];\n");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].1.contains("`List<int>`"), "{}", errors[0].1);
+    assert!(errors[0].1.contains("`Map<int, int>`"), "{}", errors[0].1);
 }

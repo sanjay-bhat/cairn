@@ -1,6 +1,7 @@
-Hello, Cairn!
-5 13
-true true true
-42 2.5 true
-01234
-braces: { and }
+[Hello, Cairn] [Hello, Cairn  ] [  Hello, Cairn] 12 true
+HELLO, CAIRN hello, cairn true true false
+Some(7) None HeLLo, Cairn ababab|  7|7  |
+Cairn Hello H
+["a", "b", "", "c"] ["a", "b", "c"] [""] ["one"]
+ALK x-y 2
+3.14 3 00042 -0042 42.0 1,234,567.89 1,234,567 FF 00ff FFFFFFFF 10000000000 2.500

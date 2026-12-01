@@ -1,0 +1,21 @@
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0234-untyped-literal.crn:2:10
+   |
+ 2 | let xs = [];
+   |          ^^ write the type on the `let`
+   = note: as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-untyped-literal.crn:3:9
+   |
+ 3 | let o = None;
+   |         ^^^^ write the type on the `let`
+   = note: as in `let x: int? = None;`
+
+error[C0234]: can't tell the full type of this value: it's `Result<int, _>`
+  --> errors/C0234-untyped-literal.crn:4:9
+   |
+ 4 | let r = Ok(1);
+   |         ^^^^^ write the type on the `let`
+   = note: as in `let r: Result<int, string> = Ok(1);`
+

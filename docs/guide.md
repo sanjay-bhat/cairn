@@ -394,7 +394,7 @@ Each phase below has:
 - **Done when**: the test that says the phase is finished.
 - **You'll learn**: the ideas you'll pick up working on it.
 
-Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.7); Phase 2 is in progress, with milestones 1 and 2 of 5 done.
+Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.7); Phase 2 is in progress, with milestones 1 to 3 of 5 done.
 
 ---
 
@@ -463,7 +463,7 @@ Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0
 |---|---|---|---|
 | M1 | **Objects**: records, classes, enums with data and tuples | `Point(1, 2)` becomes a Wasm GC struct the engine cleans up for us; values print as code and compare by value ([decision 0015](decisions/0015-printing-and-equality.md)); a constructor sets every field before using the object ([decision 0017](decisions/0017-setting-class-fields.md)) | ✅ |
 | M2 | **Generics and interfaces** | One `Largest<T>` function that works for `int`, `string` and your own types; a type promises to have certain methods, like `Area()`, and values of different types can be used through that promise | ✅ |
-| M3 | **Standard library core** | `Option` and `Result` (the safe replacements for `null` and exceptions), `List<T>`, more string methods | |
+| M3 | **Standard library core** | `Option` and `Result` (the safe replacements for `null` and exceptions) with `?`, `??` and `?.`; `List<T>` as a growable array; string methods and number formats; the checker now knows every member of a list and a string ([decision 0018](decisions/0018-standard-library-core.md)) | ✅ |
 | M4 | **Closures and hashed collections** | Functions created inside other functions that remember variables around them; `Map` and `Set` | |
 | M5 | **Bytes** | `Buffer<T>` and `Bytes`: raw bytes that can be handed to JavaScript, WebGPU or Rust without copying | |
 

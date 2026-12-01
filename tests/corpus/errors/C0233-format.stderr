@@ -1,0 +1,18 @@
+error[C0233]: `Q2` isn't a format: use `F2` or `N2` (decimals), `D3` (digits) or `X` (hex)
+  --> errors/C0233-format.crn:4:18
+   |
+ 4 | Console.Print($"{pi:Q2} {name:F2} {pi:D3} {pi:F2}");
+   |                  ^^ can't be formatted this way
+
+error[C0233]: a format applies to numbers, and this is `string`
+  --> errors/C0233-format.crn:4:26
+   |
+ 4 | Console.Print($"{pi:Q2} {name:F2} {pi:D3} {pi:F2}");
+   |                          ^^^^ can't be formatted this way
+
+error[C0233]: `D3` formats whole numbers, and this is `double`
+  --> errors/C0233-format.crn:4:36
+   |
+ 4 | Console.Print($"{pi:Q2} {name:F2} {pi:D3} {pi:F2}");
+   |                                    ^^ can't be formatted this way
+

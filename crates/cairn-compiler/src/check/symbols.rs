@@ -102,6 +102,9 @@ impl TypeDef {
 pub struct Symbols {
     pub types: HashMap<String, TypeDef>,
     pub funcs: HashMap<String, FnSig>,
+    /// The program has an `extend` block for a standard-library type. Its members aren't
+    /// collected yet, so a member the library doesn't list may still exist.
+    pub std_extended: bool,
 }
 
 /// Turns type syntax into `Ty`.
@@ -450,6 +453,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
             }
             // Extending a standard-library type, or an unknown one: resolve to report it.
             resolver.resolve(&x.target, &[], diags);
+            symbols.std_extended = true;
             continue;
         };
         let generics = def.generics.clone();

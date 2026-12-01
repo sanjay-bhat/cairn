@@ -1,0 +1,13 @@
+error[C0203]: `User?` has no member `Name`: it may be `None`
+  --> errors/C0203-option-member.crn:4:14
+   |
+ 4 | let name = u.Name;
+   |              ^^^^ use `?.`, or get the value with `??`, `match` or `Unwrap()`
+help: use `?.`
+
+error[C0203]: `Result<string, int>` has no member `Length`: it may be an `Err`
+  --> errors/C0203-option-member.crn:6:11
+   |
+ 6 | let n = r.Length;
+   |           ^^^^^^ get the value with `?`, `match` or `Unwrap()`
+

@@ -1,0 +1,195 @@
+//! `string` methods and number formats. A string is the host's own string (decision 0003),
+//! so each method is a call to one of the loader's functions; `Split` loops in Wasm to
+//! build its list. The members compiled here are the ones `check/stdlib.rs` lists.
+
+use super::lists::ListFn;
+use super::objects::{ref_to, Member};
+use super::runtime::Import;
+use super::{Body, FnGen, Gen, R};
+use crate::check::ty::Ty;
+use crate::diag::Span;
+use crate::syntax::ast::*;
+use wasm_encoder::{BlockType, Instruction as I, ValType};
+
+impl Gen<'_> {
+    /// `(s, separator) -> List<string>`.
+    pub(super) fn split_body(&mut self) -> Option<Body> {
+        let list = Ty::List(Box::new(Ty::Str));
+        let lv = self.valtype_of(&list).ok()??;
+        let array = self.array_type(&Ty::Str).ok()?;
+        let list_idx = self.list_type(&Ty::Str).ok()?;
+        let s = ValType::EXTERNREF;
+        let mut g = FnGen::new(self, list.clone(), false);
+        g.nparams = 2;
+        let out = g.new_local(ref_to(list_idx));
+        let (from, next) = (g.new_local(ValType::I32), g.new_local(ValType::I32));
+        g.emit(I::ArrayNewFixed {
+            array_type_index: array,
+            array_size: 0,
+        });
+        g.emit(I::I32Const(0));
+        g.emit(I::StructNew(list_idx));
+        g.emit(I::LocalSet(out));
+        g.emit(I::Block(BlockType::Empty));
+        g.emit(I::Loop(BlockType::Empty));
+        g.emit(I::LocalGet(0));
+        g.emit(I::LocalGet(1));
+        g.emit(I::LocalGet(from));
+        g.import(Import::StrSplitNext);
+        g.emit(I::LocalTee(next));
+        g.emit(I::I32Const(0));
+        g.emit(I::I32LtS);
+        g.emit(I::BrIf(1));
+        // The piece before the separator, then carry on after it.
+        g.emit(I::LocalGet(out));
+        g.emit(I::LocalGet(0));
+        g.emit(I::LocalGet(from));
+        g.emit(I::LocalGet(next));
+        g.import(Import::StrSlice);
+        g.list_fn(&list, ListFn::Add);
+        g.emit(I::LocalGet(next));
+        g.emit(I::LocalGet(1));
+        g.import(Import::Length);
+        g.emit(I::I32Add);
+        g.emit(I::LocalSet(from));
+        g.emit(I::Br(0));
+        g.emit(I::End);
+        g.emit(I::End);
+        // What's left after the last separator.
+        g.emit(I::LocalGet(out));
+        g.emit(I::LocalGet(0));
+        g.emit(I::LocalGet(from));
+        g.emit(I::LocalGet(0));
+        g.import(Import::Length);
+        g.import(Import::StrSlice);
+        g.list_fn(&list, ListFn::Add);
+        g.emit(I::LocalGet(out));
+        g.emit(I::End);
+        Some(g.finish((vec![s, s], vec![lv]), "cairn.string.Split".into()))
+    }
+}
+
+impl FnGen<'_, '_> {
+    /// `s.Length` and `s.IsEmpty`.
+    pub(super) fn string_property(&mut self, base: &Expr, name: &Ident) -> R<Ty> {
+        let is_empty = match name.name.as_str() {
+            "Length" => false,
+            "IsEmpty" => true,
+            other => return self.unsupported(&format!("`string.{other}`"), 2, name.span),
+        };
+        if self.expr_as(base, &Ty::Str)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        self.import(Import::Length);
+        if is_empty {
+            self.emit(I::I32Eqz);
+            return Ok(Ty::Bool);
+        }
+        Ok(Ty::Int)
+    }
+
+    /// A method of a string: `s.ToUpper()`.
+    pub(super) fn string_call(
+        &mut self,
+        base: &Expr,
+        name: &Ident,
+        args: &[Arg],
+        span: Span,
+    ) -> R<Ty> {
+        let s = || Ty::Str;
+        let (import, params, ret): (Option<Import>, Vec<Ty>, Ty) = match name.name.as_str() {
+            "Contains" => (Some(Import::StrContains), vec![s()], Ty::Bool),
+            "StartsWith" => (Some(Import::StrStartsWith), vec![s()], Ty::Bool),
+            "EndsWith" => (Some(Import::StrEndsWith), vec![s()], Ty::Bool),
+            "IndexOf" => (
+                Some(Import::StrIndexOf),
+                vec![s()],
+                Ty::Option(Box::new(Ty::Int)),
+            ),
+            "ToUpper" => (Some(Import::StrUpper), vec![], s()),
+            "ToLower" => (Some(Import::StrLower), vec![], s()),
+            "Trim" => (Some(Import::StrTrim), vec![], s()),
+            "TrimStart" => (Some(Import::StrTrimStart), vec![], s()),
+            "TrimEnd" => (Some(Import::StrTrimEnd), vec![], s()),
+            "Replace" => (Some(Import::StrReplace), vec![s(), s()], s()),
+            "Repeat" => (Some(Import::StrRepeat), vec![Ty::Int], s()),
+            "PadLeft" => (Some(Import::StrPadLeft), vec![Ty::Int], s()),
+            "PadRight" => (Some(Import::StrPadRight), vec![Ty::Int], s()),
+            "Split" => (None, vec![s()], Ty::List(Box::new(s()))),
+            "Slice" if args.len() == 1 => {
+                if self.expr_as(base, &Ty::Str)? == Ty::Never {
+                    return Ok(Ty::Never);
+                }
+                let v = self.new_local(ValType::EXTERNREF);
+                self.emit(I::LocalTee(v));
+                let whole = |g: &mut Self| {
+                    g.emit(I::LocalGet(v));
+                    g.import(Import::Length);
+                };
+                if !self.slice_bounds(&args[0].value, whole)? {
+                    return Ok(Ty::Never);
+                }
+                self.import(Import::StrSlice);
+                return Ok(Ty::Str);
+            }
+            other => return self.unsupported(&format!("`string.{other}`"), 2, name.span),
+        };
+        if args.len() != params.len() {
+            return Err(());
+        }
+        self.valtype(&ret, span)?;
+        if self.expr_as(base, &Ty::Str)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        for (a, p) in args.iter().zip(&params) {
+            if self.expr_as(&a.value, p)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        match import {
+            Some(i) => self.import(i),
+            None => {
+                let key = self.m.member_key(Member::Split);
+                self.call(key);
+            }
+        }
+        if name.name == "IndexOf" {
+            self.index_option(span)?;
+        }
+        Ok(ret)
+    }
+
+    /// `{x:F2}`: turns the number on the stack into text as the format says. The checker
+    /// has made sure the format fits the type.
+    pub(super) fn format(&mut self, t: &Ty, spec: &str, span: Span) -> R {
+        let whole = spec.starts_with(['D', 'X', 'x']);
+        match (t, whole) {
+            // Hex shows 32 bits for an `int`, so it stays an `int` on the way out.
+            (Ty::Int | Ty::Byte, true) if !spec.starts_with('D') => {
+                self.emit(I::F64ConvertI32S);
+                self.string_const(spec);
+                self.import(Import::FormatDouble);
+                return Ok(());
+            }
+            (Ty::Int | Ty::Byte, true) => self.emit(I::I64ExtendI32S),
+            (Ty::Long, true) => {}
+            (Ty::Int | Ty::Byte, false) => self.emit(I::F64ConvertI32S),
+            // A `long` keeps every digit: a `double` holds only about 16 of them.
+            (Ty::Long, false) => {
+                self.string_const(spec);
+                self.import(Import::FormatLong);
+                return Ok(());
+            }
+            (Ty::Float, false) => self.emit(I::F64PromoteF32),
+            (Ty::Double, false) => {}
+            _ => return self.unsupported(&format!("the format `{spec}` on `{t}`"), 2, span),
+        }
+        self.string_const(spec);
+        self.import(if whole {
+            Import::FormatLong
+        } else {
+            Import::FormatDouble
+        });
+        Ok(())
+    }
+}

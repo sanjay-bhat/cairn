@@ -33,7 +33,7 @@
 
 use super::runtime::Import;
 use super::{scalar_valtype, type_feature, Body, FnGen, FuncKey, Gen, Label, Sig, R};
-use crate::check::symbols::{DefKind, FnSig, Resolver, Symbols, TypeDef};
+use crate::check::symbols::{CaseSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
@@ -59,6 +59,10 @@ pub(super) enum GcKey {
     VTable(Ty),
     /// The function type of one vtable entry.
     Sig(Ty, String),
+    /// The array holding a list's elements, by element type.
+    Array(Ty),
+    /// A `List<T>`: its array and its count.
+    List(Ty),
 }
 
 /// A struct type for the type section.
@@ -68,6 +72,8 @@ pub(super) struct GcDef {
     pub(super) supertype: Option<u32>,
     /// A function type (for vtable entries) instead of a struct.
     pub(super) func: Option<Sig>,
+    /// An array type instead of a struct; `fields` holds its one element type.
+    pub(super) array: bool,
 }
 
 /// A function that belongs to a type. Interned so `FuncKey` stays `Copy`.
@@ -94,6 +100,10 @@ pub(super) enum Member {
     Eq(Ty),
     /// A value's text (decision 0015).
     Str(Ty),
+    /// A function of a list type (`codegen/lists.rs`).
+    List(Ty, super::lists::ListFn),
+    /// `string.Split`.
+    Split,
 }
 
 /// The syntax of a record, class or enum, with the members of its `extend` blocks.
@@ -161,7 +171,7 @@ pub(super) const STR_ENTRY: &str = "$str";
 
 const EQREF: ValType = ValType::Ref(RefType::EQREF);
 
-fn ref_to(idx: u32) -> ValType {
+pub(super) fn ref_to(idx: u32) -> ValType {
     ValType::Ref(RefType {
         nullable: true,
         heap_type: HeapType::Concrete(idx),
@@ -349,8 +359,8 @@ impl<'a> Gen<'a> {
     /// The struct type of a record, class, enum (its base) or tuple.
     fn gc_type(&mut self, t: &Ty) -> Result<u32, Ty> {
         match t {
-            Ty::Named(..) if !is_concrete(t) => Err(t.clone()),
-            Ty::Named(..) => match self.def_of(t) {
+            Ty::Named(..) | Ty::Option(_) | Ty::Result(..) if !is_concrete(t) => Err(t.clone()),
+            Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => match self.def_of(t) {
                 Some(def) if matches!(def.kind, DefKind::Record | DefKind::Class) => {
                     let fields = def.fields.iter().map(|f| f.ty.clone()).collect();
                     let mutable = def.kind == DefKind::Class;
@@ -374,6 +384,7 @@ impl<'a> Gen<'a> {
                 Some(def) if def.kind == DefKind::Interface => self.iface_type(t).map(|i| i.value),
                 _ => Err(t.clone()),
             },
+            Ty::List(e) if is_concrete(t) => self.list_type(e),
             Ty::Tuple(ts) => self.gc_define(
                 GcKey::Tuple(ts.clone()),
                 None,
@@ -427,6 +438,7 @@ impl<'a> Gen<'a> {
             is_final,
             supertype,
             func: None,
+            array: false,
         });
         self.gc_ids.insert(key.clone(), Ok(idx));
         let mut fields = prefix;
@@ -504,12 +516,52 @@ impl<'a> Gen<'a> {
     /// `Box<int>`'s field is an `int`. Everything that reads fields, cases, constructors,
     /// properties or method signatures goes through here.
     pub(super) fn def_of(&self, t: &Ty) -> Option<Rc<TypeDef>> {
-        let Ty::Named(n, args) = t else {
-            return None;
-        };
         if let Some(d) = self.defs.borrow().get(t) {
             return Some(d.clone());
         }
+        // `Option` and `Result` are enums the language knows: `Some(value)` and `None`,
+        // `Ok(value)` and `Err(error)`. Their cases' data has no name, so it prints as
+        // `Some(9)`, and a `void` inside (`Result<void, E>`) takes no room.
+        let builtin = |name: &str, cases: Vec<(&str, Option<&Ty>)>| TypeDef {
+            name: name.to_string(),
+            kind: DefKind::Enum,
+            generics: Vec::new(),
+            fields: Vec::new(),
+            cases: cases
+                .into_iter()
+                .map(|(case, data)| CaseSig {
+                    name: case.to_string(),
+                    fields: data.map(|ty| {
+                        let held = !matches!(ty, Ty::Void);
+                        held.then(|| ParamSig {
+                            name: String::new(),
+                            ty: ty.clone(),
+                            has_default: false,
+                        })
+                        .into_iter()
+                        .collect()
+                    }),
+                })
+                .collect(),
+            methods: Vec::new(),
+            properties: Vec::new(),
+            ctor: None,
+            implements: Vec::new(),
+            span: Span::new(0, 0),
+        };
+        let made = match t {
+            Ty::Option(v) => Some(builtin("Option", vec![("Some", Some(v)), ("None", None)])),
+            Ty::Result(v, e) => Some(builtin("Result", vec![("Ok", Some(v)), ("Err", Some(e))])),
+            _ => None,
+        };
+        if let Some(d) = made {
+            let d = Rc::new(d);
+            self.defs.borrow_mut().insert(t.clone(), d.clone());
+            return Some(d);
+        }
+        let Ty::Named(n, args) = t else {
+            return None;
+        };
         let def = self.syms.types.get(n)?;
         let mut d = def.clone();
         if !def.generics.is_empty() {
@@ -686,6 +738,8 @@ impl<'a> Gen<'a> {
             Member::Ctor(t) => self.ctor_body(&t),
             Member::Eq(t) => self.eq_body(&t),
             Member::Str(t) => self.str_body(&t),
+            Member::List(t, f) => self.list_fn_body(&t, f),
+            Member::Split => self.split_body(),
         };
         if let Some(b) = body {
             self.bodies.insert(FuncKey::Member(id), b);
@@ -763,6 +817,7 @@ impl<'a> Gen<'a> {
                 is_final: true,
                 supertype: None,
                 func,
+                array: false,
             });
             m.gc_ids.insert(key, Ok(idx));
             idx
@@ -981,6 +1036,9 @@ impl<'a> Gen<'a> {
 
     /// `(a, b) -> bool`: equal by value (decision 0015).
     fn eq_body(&mut self, t: &Ty) -> Option<Body> {
+        if matches!(t, Ty::List(_)) {
+            return self.list_eq_body(t);
+        }
         let mut g = FnGen::new(self, Ty::Bool, false);
         let vt = g.vt(t)?;
         g.nparams = 2;
@@ -993,7 +1051,7 @@ impl<'a> Gen<'a> {
                 }
                 g.emit(I::I32Const(1));
             }
-            Ty::Named(..) => {
+            Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => {
                 let def = g.m.def_of(t)?;
                 match def.kind {
                     DefKind::Class => {
@@ -1057,6 +1115,9 @@ impl<'a> Gen<'a> {
 
     /// `(value) -> string`: the code that would make the value (decision 0015).
     fn str_body(&mut self, t: &Ty) -> Option<Body> {
+        if matches!(t, Ty::List(_)) {
+            return self.list_str_body(t);
+        }
         let mut g = FnGen::new(self, Ty::Str, false);
         let vt = g.vt(t)?;
         g.nparams = 1;
@@ -1069,8 +1130,9 @@ impl<'a> Gen<'a> {
                 g.fields_text(0, s, 0, &fields).ok()?;
                 g.append(")");
             }
-            Ty::Named(n, _) => {
+            Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => {
                 let def = g.m.def_of(t)?;
+                let n = &def.name;
                 match def.kind {
                     DefKind::Class | DefKind::Interface => g.string_const(n),
                     DefKind::Record => {
@@ -1101,13 +1163,24 @@ impl<'a> Gen<'a> {
                             g.emit(I::If(BlockType::Empty));
                             match &case.fields {
                                 None => g.string_const(&case.name),
+                                // `Ok(())`: the one value of `void`.
+                                Some(fields)
+                                    if fields.is_empty() && !matches!(t, Ty::Named(..)) =>
+                                {
+                                    g.string_const(&format!("{}(())", case.name))
+                                }
                                 Some(fields) => {
                                     let cs = g.case_struct(t, k, def.span).ok()?;
                                     let c = g.cast_local(0, cs);
                                     g.string_const(&format!("{}(", case.name));
                                     let fields: Vec<(Option<&str>, Ty)> = fields
                                         .iter()
-                                        .map(|f| (Some(f.name.as_str()), f.ty.clone()))
+                                        .map(|f| {
+                                            // `Some(9)`: built-in cases' data has no name.
+                                            let name =
+                                                Some(f.name.as_str()).filter(|n| !n.is_empty());
+                                            (name, f.ty.clone())
+                                        })
                                         .collect();
                                     g.fields_text(c, cs, 1, &fields).ok()?;
                                     g.append(")");
@@ -1143,7 +1216,7 @@ impl FnGen<'_, '_> {
     }
 
     /// The struct type of case `k` of enum `t`, or an error at the field that stops it.
-    fn case_struct(&mut self, t: &Ty, k: usize, span: Span) -> R<u32> {
+    pub(super) fn case_struct(&mut self, t: &Ty, k: usize, span: Span) -> R<u32> {
         match self.m.case_type(t, k) {
             Ok(cs) => Ok(cs),
             Err(inner) => {
@@ -1420,14 +1493,243 @@ impl FnGen<'_, '_> {
                 let cs = self.case_struct(t, k, span)?;
                 let params: Vec<Ty> = fields.iter().map(|f| f.ty.clone()).collect();
                 let written = self.m.case_params(t, &case.name);
+                let args = args.unwrap_or_default();
+                if params.is_empty() {
+                    // `Ok(())`: the `()` is run, and there's nothing to store.
+                    for a in args {
+                        if self.expr_as(&a.value, &Ty::Void)? == Ty::Never {
+                            return Ok(Ty::Never);
+                        }
+                    }
+                }
                 self.emit(I::I32Const(k as i32));
-                if !self.call_args(written, &params, args.unwrap_or_default())? {
+                if !params.is_empty() && !self.call_args(written, &params, args)? {
                     return Ok(Ty::Never);
                 }
                 self.emit(I::StructNew(cs));
             }
         }
         Ok(t.clone())
+    }
+
+    /// For the `Option` or `Result` in local `v`: leaves `true` if it's `Some` or `Ok`.
+    pub(super) fn has_value(&mut self, t: &Ty, v: u32) {
+        let base = self.m.struct_index(t);
+        self.emit(I::LocalGet(v));
+        self.emit(I::StructGet {
+            struct_type_index: base,
+            field_index: 0,
+        });
+        self.emit(I::I32Eqz);
+    }
+
+    /// Leaves what case `k` of the `Option` or `Result` in local `v` holds, and returns its
+    /// type (`void` if it holds nothing). The caller has checked that `v` is that case.
+    pub(super) fn held(&mut self, t: &Ty, v: u32, k: usize, span: Span) -> R<Ty> {
+        let Some(def) = self.m.def_of(t) else {
+            return Err(());
+        };
+        let Some(field) = def.cases[k].fields.iter().flatten().next() else {
+            return Ok(Ty::Void);
+        };
+        let cs = self.case_struct(t, k, span)?;
+        self.emit(I::LocalGet(v));
+        self.emit(I::RefCastNullable(HeapType::Concrete(cs)));
+        self.emit(I::StructGet {
+            struct_type_index: cs,
+            field_index: 1,
+        });
+        Ok(field.ty.clone())
+    }
+
+    /// `opt.Unwrap()`: the value inside, or a panic if there isn't one.
+    pub(super) fn unwrap(&mut self, base: &Expr, t: &Ty, span: Span) -> R<Ty> {
+        let Some(vt) = self.valtype(t, base.span)? else {
+            return Err(());
+        };
+        if self.expr_as(base, t)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let v = self.new_local(vt);
+        self.emit(I::LocalSet(v));
+        self.has_value(t, v);
+        self.emit(I::I32Eqz);
+        self.emit(I::If(BlockType::Empty));
+        self.string_const(match t {
+            Ty::Option(_) => "`Unwrap()` on `None`",
+            _ => "`Unwrap()` on an `Err`",
+        });
+        self.import(Import::Panic);
+        self.emit(I::Unreachable);
+        self.emit(I::End);
+        self.held(t, v, 0, span)
+    }
+
+    /// `a ?? b`: what `a` holds, or `b` (worked out only then) if `a` is `None`.
+    pub(super) fn coalesce(&mut self, lhs: &Expr, rhs: &Expr, span: Span) -> R<Ty> {
+        let t = self.ty(lhs);
+        let Ty::Option(inner) = &t else {
+            return self.unsupported("`??` on this", 2, span);
+        };
+        let Some(vt) = self.valtype(&t, lhs.span)? else {
+            return Err(());
+        };
+        if self.expr_as(lhs, &t)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let v = self.new_local(vt);
+        self.emit(I::LocalSet(v));
+        let bt = self.block_type(inner, span)?;
+        self.has_value(&t, v);
+        self.emit(I::If(bt));
+        self.labels.push(Label::Plain);
+        self.held(&t, v, 0, span)?;
+        self.emit(I::Else);
+        self.expr_as(rhs, inner)?;
+        self.labels.pop();
+        self.emit(I::End);
+        Ok((**inner).clone())
+    }
+
+    /// `x?`: what `x` holds, or else the function returns `None` (or the `Err`) now.
+    pub(super) fn try_(&mut self, inner: &Expr, span: Span) -> R<Ty> {
+        let t = self.ty(inner);
+        let ret = self.ret.clone();
+        let ok = match (&t, &ret) {
+            (Ty::Option(_), Ty::Option(_)) => true,
+            // Turning one error type into another (`From`) comes with the interfaces'
+            // static methods.
+            (Ty::Result(_, e), Ty::Result(_, f)) => e == f,
+            _ => false,
+        };
+        if !ok {
+            let what = match (&t, &ret) {
+                (Ty::Result(..), Ty::Result(..)) => "`?` that converts the error to another type",
+                _ => "`?` here",
+            };
+            return self.unsupported(what, 2, span);
+        }
+        let Some(vt) = self.valtype(&t, inner.span)? else {
+            return Err(());
+        };
+        self.valtype(&ret, span)?;
+        if self.expr_as(inner, &t)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let v = self.new_local(vt);
+        self.emit(I::LocalSet(v));
+        self.has_value(&t, v);
+        self.emit(I::I32Eqz);
+        self.emit(I::If(BlockType::Empty));
+        // Leave early with the same `None` or `Err`, as the function's own result type.
+        if matches!(t, Ty::Option(_)) {
+            let base = self.m.struct_index(&ret);
+            self.emit(I::I32Const(1));
+            self.emit(I::StructNew(base));
+        } else {
+            let cs = self.case_struct(&ret, 1, span)?;
+            self.emit(I::I32Const(1));
+            self.held(&t, v, 1, span)?;
+            self.emit(I::StructNew(cs));
+        }
+        self.emit(I::Return);
+        self.emit(I::End);
+        self.held(&t, v, 0, span)
+    }
+
+    /// `x?.Name` and `x?.Method(...)`: `None` if `x` is `None`, else `Some` of the member
+    /// of what `x` holds (or the member itself, if it's already an `Option`). `call` holds
+    /// the arguments and the call's span for a method.
+    pub(super) fn opt_member(
+        &mut self,
+        base: &Expr,
+        name: &Ident,
+        call: Option<(&[Arg], Span)>,
+        span: Span,
+    ) -> R<Ty> {
+        let t = self.ty(base);
+        let Ty::Option(inner) = &t else {
+            return self.unsupported("`?.` on this", 2, span);
+        };
+        let result = self.ty_at(call.map_or(span, |c| c.1));
+        let (Some(vt), Some(ivt)) = (
+            self.valtype(&t, base.span)?,
+            self.valtype(inner, base.span)?,
+        ) else {
+            return self.unsupported("`?.` on a value that holds nothing", 2, span);
+        };
+        // A method that gives nothing back (`log?.Add(x)`) is just run when there's a value.
+        let rvt = self.valtype(&result, span)?;
+        if self.expr_as(base, &t)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let v = self.new_local(vt);
+        self.emit(I::LocalSet(v));
+        // The value inside goes in a local the member code can name.
+        let x = self.new_local(ivt);
+        self.has_value(&t, v);
+        self.emit(I::If(match rvt {
+            Some(rvt) => BlockType::Result(rvt),
+            None => BlockType::Empty,
+        }));
+        self.labels.push(Label::Plain);
+        self.held(&t, v, 0, span)?;
+        self.emit(I::LocalSet(x));
+        self.hidden += 1;
+        let fake = Span::new(
+            (u32::MAX - self.hidden * 2) as usize,
+            (u32::MAX - self.hidden * 2) as usize,
+        );
+        let hidden = format!("?.{}", self.hidden);
+        self.scopes.push(HashMap::new());
+        self.bind(&hidden, x, (**inner).clone());
+        self.refined
+            .insert((fake.start, fake.end), (**inner).clone());
+        let inside = Expr {
+            kind: ExprKind::Name(Ident {
+                name: hidden,
+                span: fake,
+            }),
+            span: fake,
+        };
+        let member = Expr {
+            kind: ExprKind::Field {
+                base: Box::new(inside),
+                name: name.clone(),
+            },
+            span,
+        };
+        let got = match call {
+            Some((args, call_span)) => self.call_expr(&member, args, call_span),
+            None => self.expr(&member),
+        };
+        self.scopes.pop();
+        let got = got?;
+        if rvt.is_none() {
+            self.labels.pop();
+            self.emit(I::End);
+            return Ok(result);
+        }
+        // Wrap it in `Some`, unless the member is an `Option` already.
+        if got != result {
+            let Ty::Option(_) = &result else {
+                return self.unsupported("this `?.`", 2, span);
+            };
+            let cs = self.case_struct(&result, 0, span)?;
+            let gvt = self.vt(&got).ok_or(())?;
+            let m = self.new_local(gvt);
+            self.emit(I::LocalSet(m));
+            self.emit(I::I32Const(0));
+            self.emit(I::LocalGet(m));
+            self.emit(I::StructNew(cs));
+        }
+        self.emit(I::Else);
+        let base_idx = self.m.struct_index(&result);
+        self.emit(I::I32Const(1));
+        self.emit(I::StructNew(base_idx));
+        self.labels.pop();
+        self.emit(I::End);
+        Ok(result)
     }
 
     /// `(a, b)` as a value.
@@ -1507,7 +1809,7 @@ impl FnGen<'_, '_> {
             Ty::Named(..) if self.m.is_interface(t) => {
                 return self.unsupported("`==` on interface values", 2, span);
             }
-            Ty::Named(..) | Ty::Tuple(_) => {
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_) => {
                 self.valtype(t, span)?;
                 let key = self.m.member_key(Member::Eq(t.clone()));
                 self.call(key);
@@ -1533,7 +1835,7 @@ impl FnGen<'_, '_> {
         Ok(())
     }
 
-    fn return_false_if(&mut self) {
+    pub(super) fn return_false_if(&mut self) {
         self.emit(I::If(BlockType::Empty));
         self.emit(I::I32Const(0));
         self.emit(I::Return);
@@ -1550,7 +1852,7 @@ impl FnGen<'_, '_> {
     }
 
     /// Adds `text` to the string on the stack.
-    fn append(&mut self, text: &str) {
+    pub(super) fn append(&mut self, text: &str) {
         self.string_const(text);
         self.import(Import::Concat);
     }
@@ -1577,7 +1879,7 @@ impl FnGen<'_, '_> {
     }
 
     /// The text of a value inside another one: strings are quoted.
-    fn stringify_inside(&mut self, t: &Ty) -> R {
+    pub(super) fn stringify_inside(&mut self, t: &Ty) -> R {
         match t {
             Ty::Str => {
                 self.import(Import::Quote);

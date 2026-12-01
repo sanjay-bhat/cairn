@@ -1,9 +1,0 @@
-// Optionals, `?` and `??`.
-int? Half(int n) => if (n % 2 == 0) Some(n / 2) else None;
-
-int? Quarter(int n) {
-    let h = Half(n)?;
-    return Half(h);
-}
-
-let q = Quarter(8) ?? -1;

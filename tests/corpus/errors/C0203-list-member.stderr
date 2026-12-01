@@ -1,0 +1,27 @@
+error[C0203]: `List<int>` has no member `Length`
+  --> errors/C0203-list-member.crn:4:21
+   |
+ 4 | Console.Print($"{xs.Length} {xs.Cont(2)} {s.ToUper()} {xs.Count}");
+   |                     ^^^^^^ not in the standard library
+help: change it to `Count`
+
+error[C0203]: `List<int>` has no member `Cont`
+  --> errors/C0203-list-member.crn:4:33
+   |
+ 4 | Console.Print($"{xs.Length} {xs.Cont(2)} {s.ToUper()} {xs.Count}");
+   |                                 ^^^^ not in the standard library
+help: change it to `Count`
+
+error[C0203]: `string` has no member `ToUper`
+  --> errors/C0203-list-member.crn:4:45
+   |
+ 4 | Console.Print($"{xs.Length} {xs.Cont(2)} {s.ToUper()} {xs.Count}");
+   |                                             ^^^^^^ not in the standard library
+help: change it to `ToUpper`
+
+error[C0204]: expected `int`, found `string`
+  --> errors/C0203-list-member.crn:5:8
+   |
+ 5 | xs.Add("four");
+   |        ^^^^^^ this is `string`
+

@@ -1,0 +1,73 @@
+// Lists inside records, classes, enums, generics and interface values, and as globals.
+interface Shape { double Area(); }
+record Square(double Side) : Shape { public double Area() => Side * Side; }
+record Circle(double R) : Shape { public double Area() => 3.0 * R * R; }
+
+class Stack<T> {
+    List<T> items = [];
+    public void Push(T x) { items.Add(x); }
+    public T? Pop() => items.RemoveLast();
+    public int Count => items.Count;
+}
+
+record Team(string Name, List<string> Members);
+
+enum Tree {
+    Leaf(int Value),
+    Node(List<Tree> Kids),
+}
+
+int Total(Tree t) => match (t) {
+    Leaf(v) => v,
+    Node(kids) => {
+        var sum = 0;
+        foreach (k in kids) { sum += Total(k); }
+        sum
+    },
+};
+
+int Count<T>(List<T> xs) => xs.Count;
+
+List<T> Twice<T>(List<T> xs) {
+    let out: List<T> = [];
+    foreach (x in xs) { out.Add(x); out.Add(x); }
+    return out;
+}
+
+let log: List<string> = [];
+
+void Note(string s) { log.Add(s); }
+
+void Run() uses Console {
+    let s = Stack<int>();
+    s.Push(1); s.Push(2);
+    Console.Print($"{s.Pop()} {s.Count} {s.Pop()} {s.Pop()}");
+    let shapes: List<Shape> = [Square(2.0), Circle(1.0)];
+    var area = 0.0;
+    foreach (sh in shapes) { area += sh.Area(); }
+    Console.Print($"{area} {shapes}");
+    let a = Team("core", ["ada", "alan"]);
+    let b = Team("core", ["ada", "alan"]);
+    Console.Print($"{a} {a == b} {a == Team("core", [])} {a.Members.Count}");
+    let t = Tree.Node([Tree.Leaf(1), Tree.Node([Tree.Leaf(2), Tree.Leaf(3)])]);
+    Console.Print($"{Total(t)} {t}");
+    Console.Print($"{Count<int>([])} {Count(["a"])} {Twice([1.5, 2.5])} {Twice([true])} {Twice([1L])}");
+    Note("one"); Note("two");
+    Console.Print($"{log} {log.Count}");
+    let grow = [1];
+    foreach (x in grow) { if (x < 4) { grow.Add(x + 1); } }
+    Console.Print($"{grow}");
+    let maybe: List<int>? = Some([1, 2]);
+    Console.Print($"{maybe?.Count} {maybe?.First()}");
+    foreach (i in 0..2) {
+        foreach (x in [10, 20, 30]) {
+            if (x == 20) { continue; }
+            Console.Print($"{i} {x}");
+        }
+    }
+    let big: List<int> = [];
+    foreach (i in 0..1000) { big.Add(i); }
+    Console.Print($"{big.Count} {big[999]} {big.Slice(998..)} {big[..=1]}");
+    Console.Print($"{[1, 2].ToString()} {[] == big} {[1, 2] != [1, 2]}");
+}
+Run();

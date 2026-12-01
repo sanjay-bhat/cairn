@@ -48,6 +48,82 @@ function quoteString(s) {
   return '"' + body + '"';
 }
 
+/** `{x:F2}`: C#'s number formats `F`, `N`, `D` and `X` (the checker allows no others). */
+function formatNumber(n, spec) {
+  const kind = spec[0];
+  const digits = spec.length > 1 ? Number(spec.slice(1)) : undefined;
+  if (kind === "F" || kind === "N") {
+    const places = digits ?? 2;
+    let fixed;
+    if (typeof n === "bigint" || (Number.isFinite(n) && Math.abs(n) >= 1e21)) {
+      // Whole numbers too big for `toFixed`, which would round them or switch to `1e+21`.
+      fixed = BigInt(n).toString() + (places > 0 ? "." + "0".repeat(places) : "");
+    } else if (!Number.isFinite(n)) {
+      return String(n);
+    } else {
+      fixed = n.toFixed(places);
+    }
+    if (kind === "F") return fixed;
+    const [whole, fraction] = fixed.split(".");
+    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return fraction === undefined ? grouped : grouped + "." + fraction;
+  }
+  const big = BigInt(n);
+  if (kind === "D") {
+    const body = (big < 0n ? -big : big).toString().padStart(digits ?? 0, "0");
+    return big < 0n ? "-" + body : body;
+  }
+  // Hex shows the bits of a negative number, as C# does.
+  const bits = BigInt.asUintN(typeof n === "bigint" ? 64 : 32, big).toString(16);
+  return (kind === "X" ? bits.toUpperCase() : bits).padStart(digits ?? 0, "0");
+}
+
+/** Runs `make`; a string too long for the engine is a Cairn panic, not a JavaScript error. */
+function tooLong(make) {
+  try {
+    return make();
+  } catch (e) {
+    if (e instanceof RangeError) throw new CairnPanic("the string would be too long");
+    throw e;
+  }
+}
+
+const stringMethods = {
+  str_contains: (s, t) => (s.includes(t) ? 1 : 0),
+  str_starts_with: (s, t) => (s.startsWith(t) ? 1 : 0),
+  str_ends_with: (s, t) => (s.endsWith(t) ? 1 : 0),
+  str_index_of: (s, t) => s.indexOf(t),
+  str_upper: (s) => s.toUpperCase(),
+  str_lower: (s) => s.toLowerCase(),
+  str_trim: (s) => s.trim(),
+  str_trim_start: (s) => s.trimStart(),
+  str_trim_end: (s) => s.trimEnd(),
+  str_replace: (s, from, to) => (from === "" ? s : s.replaceAll(from, () => to)),
+  str_repeat: (s, n) => {
+    if (n < 0) throw new CairnPanic(`can't repeat a string ${n} times`);
+    return tooLong(() => s.repeat(n));
+  },
+  str_pad_left: (s, n) => tooLong(() => s.padStart(n, " ")),
+  str_pad_right: (s, n) => tooLong(() => s.padEnd(n, " ")),
+  str_slice: (s, start, end) => {
+    if (start < 0 || start > end || end > s.length) {
+      throw new CairnPanic(
+        `slice ${start}..${end} is out of range for a string of length ${s.length}`,
+      );
+    }
+    return s.substring(start, end);
+  },
+  // An empty separator splits between characters.
+  str_split_next: (s, sep, from) => {
+    if (sep !== "") return s.indexOf(sep, from);
+    if (from >= s.length) return -1;
+    const next = from + (s.codePointAt(from) > 0xffff ? 2 : 1);
+    return next >= s.length ? -1 : next;
+  },
+  format_double: formatNumber,
+  format_long: formatNumber,
+};
+
 // JS String Builtins, written in JavaScript for engines that don't provide them natively.
 const jsString = {
   concat: (a, b) => a + b,
@@ -120,6 +196,7 @@ export async function instantiate() {
     double_to_string: (n) => String(n),
     fmod: (a, b) => a % b,
     quote: quoteString,
+    ...stringMethods,
   };
   const instance = await WebAssembly.instantiate(module, {
     cairn,

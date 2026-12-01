@@ -850,7 +850,7 @@ impl FnGen<'_, '_> {
     }
 
     /// `list.ToBuffer()` and `text.ToBytes()`: the value is on the stack.
-    pub(super) fn to_buffer(&mut self, f: BufFn, elem: &Ty, span: Span) -> R<Ty> {
+    pub(super) fn make_buffer(&mut self, f: BufFn, elem: &Ty, span: Span) -> R<Ty> {
         let t = Ty::Buffer(Box::new(elem.clone()));
         self.buffer_parts(&t, span)?;
         let key_ty = if f == BufFn::FromText {

@@ -2570,7 +2570,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                             if self.expr_as(base, &bt)? == Ty::Never {
                                 return Ok(Ty::Never);
                             }
-                            return self.to_buffer(buffers::BufFn::FromList, e, span);
+                            return self.make_buffer(buffers::BufFn::FromList, e, span);
                         }
                         Ty::List(_) => return self.list_call(base, &bt, name, args, span),
                         Ty::Map(..) | Ty::Set(_) => {
@@ -2582,7 +2582,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                             if self.expr_as(base, &Ty::Str)? == Ty::Never {
                                 return Ok(Ty::Never);
                             }
-                            return self.to_buffer(buffers::BufFn::FromText, &Ty::Byte, span);
+                            return self.make_buffer(buffers::BufFn::FromText, &Ty::Byte, span);
                         }
                         _ => {}
                     }

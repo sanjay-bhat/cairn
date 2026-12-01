@@ -124,6 +124,22 @@ let queue = Deque<Job>();                       // PushBack, PushFront, PopFront
 while (queue.PopFront() is Some(job)) { }
 ```
 
+## Bytes and buffers
+
+`Bytes` and `Buffer<T>` hold numbers in linear memory instead of in garbage-collected objects, so the host can read and write them in place: as a JavaScript typed array, a WebGPU buffer, or the input of a Rust library ([decision 0022](../docs/decisions/0022-buffers.md)). `T` is `byte`, `int`, `long`, `float` or `double`, and `Bytes` is `Buffer<byte>`.
+
+```csharp
+let pixels = Bytes(640 * 480 * 4);          // that many zero bytes; the length is fixed
+pixels[0] = 255;                            // panics when out of range
+let samples = Buffer<double>(1024);
+samples.Fill(0.5);                          // also CopyFrom(other), Slice(a..b), ToList()
+let utf8 = "héllo".ToBytes();               // 6 bytes
+let text = utf8.ToText() ?? "(not text)";   // string?: None if the bytes aren't UTF-8
+samples.Free();                             // optional: give the memory back now
+```
+
+A buffer's memory is released when the collector drops it, or at once by `Free()`; a freed buffer is empty, and indexing it panics.
+
 ## Errors: Result
 
 `Result<T, E>` is either `Ok(value)` or `Err(error)`. Errors are ordinary values, usually an enum:

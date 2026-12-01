@@ -394,7 +394,7 @@ Each phase below has:
 - **Done when**: the test that says the phase is finished.
 - **You'll learn**: the ideas you'll pick up working on it.
 
-Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.7); Phase 2 is in progress, with milestones 1 to 4 of 5 done.
+Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.7); Phase 2 is in progress, with all five milestones done.
 
 ---
 
@@ -465,7 +465,7 @@ Status as of 30 November 2026: Phases 0 and 1 are done (Phase 1 released as v0.0
 | M2 | **Generics and interfaces** | One `Largest<T>` function that works for `int`, `string` and your own types; a type promises to have certain methods, like `Area()`, and values of different types can be used through that promise | ✅ |
 | M3 | **Standard library core** | `Option` and `Result` (the safe replacements for `null` and exceptions) with `?`, `??` and `?.`; `List<T>` as a growable array; string methods and number formats; the checker now knows every member of a list and a string ([decision 0018](decisions/0018-standard-library-core.md)) | ✅ |
 | M4 | **Closures and hashed collections** | Functions created inside other functions that remember variables around them, and share the ones that change ([decision 0019](decisions/0019-closures.md)); `Where`, `Select` and `Sort` on lists; `Map`, `Set` and `Deque`, with any value type as a key ([decision 0020](decisions/0020-hashed-collections.md)). Two Sum runs | ✅ |
-| M5 | **Bytes** | `Buffer<T>` and `Bytes`: raw bytes that can be handed to JavaScript, WebGPU or Rust without copying | |
+| M5 | **Bytes** | `Buffer<T>` and `Bytes`: numbers in linear memory that JavaScript reads as a typed array without copying; released by the collector, or at once by `Free()` ([decision 0022](decisions/0022-buffers.md)) | ✅ |
 
 **Done when:** two-sum, BFS on a grid and a linked list run, and bytes reach JavaScript without a copy.
 

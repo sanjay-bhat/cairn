@@ -365,7 +365,8 @@ def write_pages(data, out, base):
         "data": json.dumps(data).replace("</", "<\\/"),
         "phase_pill": f"Phase {now['n']} · {len(done)} of {len(data['milestones'])}",
         "today": (f"<b>Runs today:</b> numbers, strings, functions and control flow, plus {', '.join(done)}. "
-                  f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. "
+                  + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
+                     else f"Every milestone of Phase {now['n']} is done. ") +
                   "Permissions arrive in Phase 5 and the AI library in Phase 6; until then the compiler checks them but can't run them."),
         "demotabs": "".join(f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{d["id"]}">{esc(d["title"])}</button>' for i, d in enumerate(data["demos"])),
         "demoblurb": ticks(demo["blurb"]),

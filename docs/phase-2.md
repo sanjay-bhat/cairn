@@ -28,7 +28,7 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 | M2. Generics and interfaces | Done |
 | M3. Standard library core | Done |
 | M4. Closures and hashed collections | Done |
-| M5. Bytes | Not started |
+| M5. Bytes | Done |
 
 ## What M1 adds
 
@@ -88,6 +88,16 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - Corpus: `run/closures`, `run/list-functions`, `run/maps`, `run/collections-generic`, `run/two-sum`, `run/bfs-grid`, `run/m4-review`, `run/for-capture`, and the error `C0229-not-a-key`.
 - **The review** ran about 250 programs, including random tests of maps, deques and sorting against Python, and found no compiler crash. It found eleven problems, all fixed but the small ones listed below. Two were captures that weren't shared: a `var` declared by a tuple pattern (`var (a, b) = (1, 2);`), and the `var` of a `for` loop written outside a block. The others: `Clear()` inside a loop over the same map still visited the cleared entries; `SortBy` called its function once per comparison, and crashed the engine if that function grew the list (it's now called once per element, and a list that changes during a sort is a panic); `NaN` left a sort half done (it now sorts last); the checker accepted `(bool b) => if (b) 1 else "s"`, indexing a set, and a list as a key through `ToSet()` or a generic function; a map literal passed straight to a generic function didn't compile; and `(string s) => Console.Print(s)` didn't either.
 
+## What M5 adds
+
+- **`Buffer<T>` and `Bytes`** (`src/codegen/buffers.rs`): a GC struct that says where its numbers are in the module's linear memory, how many, and of what kind. Indexing reads and writes that memory directly, with a bounds check; `Fill`, `Slice`, `CopyFrom`, `ToList`, `list.ToBuffer()`, `foreach`, `==` and printing work on it; `text.ToBytes()` and `bytes.ToText()` go between strings and UTF-8.
+- **An allocator in linear memory**: blocks are powers of two (16 bytes and up), each size has a list of freed blocks, and the memory grows a page at a time when no list has one. A module that never uses a buffer has no memory at all.
+- **Release** as [decision 0022](decisions/0022-buffers.md) says: the loader registers each buffer with a `FinalizationRegistry` and gives its block back when the collector drops it; `Free()` does it at once. A freed buffer has length 0, so using it is a bounds panic ("this buffer was freed"), never a read of someone else's memory.
+- **Shared with JavaScript without a copy.** The loader exports `view(exports, buffer)`, a typed array on the same memory, and `newBytes(exports, length)`. `tests/host/shared-bytes.crn` and its `.mjs` are the proof: JavaScript writes a byte and Cairn's `Sum` sees it, and 2,000 buffers of 1 MB that the program never frees leave the memory far below 2 GB.
+- Corpus: `run/buffers` and the error `C0229-buffer-element`.
+
+That was Phase 2's last milestone. Its goal was "two-sum, BFS on a grid and a linked list run, and bytes reach JavaScript without a copy", and all four do.
+
 ## Gaps closed after M4
 
 A pass over the lists below, before M5. Each of these was a known gap:
@@ -101,6 +111,12 @@ A pass over the lists below, before M5. Each of these was a known gap:
 - `examples/03-shapes.crn` and `examples/05-json-parser.crn` run. Every example that doesn't need `async` or the AI library now does: 01 to 06, and 11.
 - **The review** of this pass found thirteen problems, eleven of them fixed. Two were compiler crashes in the new property code (two interfaces with a same-named property of different types, which was a regression, and a type whose property has a different type than its interface's). The others: a `Main` with parameters beside top-level `let`s was silently ignored (now C0302); the default of the wrong interface when two share a property name; a stored field not counting as the object's own property; a default property of a generic interface; a field named `Math`; the C0235 warning when the statements call `Main` themselves; C0236 firing on a type's own field names and missing interface defaults; a default property not usable by its bare name; and `double.Parse("1e999")` giving infinity. Left as they are: C0236 can still fire when an object is made early and its method called late, and `Fold` with a function that never returns is accepted (the start value gives the type).
 - Corpus: `run/interface-properties`, `run/interface-properties-shared`, `run/inference-joins`, `run/math`, `run/parse-numbers`, `run/main-with-globals`, `run/shapes`, `run/json-parser`, the warnings `C0235-main-not-called` and `C0236-early-read`, and the errors `C0229-property-type` and `C0302-main-beside-lets`.
+
+## Known gaps after M5
+
+- **Release isn't prompt without `Free()`.** A host's finalizers run between tasks, so a loop that makes buffers and never returns to the host releases none of them; it has to call `Free()`, or it stops with "out of memory for buffers" at 4 GB.
+- **A view goes stale** when a later buffer grows the memory: JavaScript has to call `view` again after each call into Cairn.
+- **Not yet**: a view of part of a buffer without a copy, reading other number types at a byte offset, and buffers over 1 GB.
 
 ## Known gaps after M4
 

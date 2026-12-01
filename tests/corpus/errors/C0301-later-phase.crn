@@ -1,6 +1,6 @@
-// `Bytes` type-checks now but compiles later in Phase 2 (milestone 5). Only that is
-// reported: the lines after it still compile, and uses of `xs` stay quiet.
-let xs = Bytes(4);
+// The standard library's `Duration` type-checks now but compiles in a later phase. Only
+// that is reported: the lines after it still compile, and uses of `xs` stay quiet.
+let xs = Duration.Seconds(4);
 int F() => 1;
 let (q, r) = (F(), 2);
 var (x, y) = (1, 2);

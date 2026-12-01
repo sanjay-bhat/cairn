@@ -613,10 +613,10 @@ fn later_phases_are_reported_not_crashed() {
             "function used as a value",
         ),
         (
-            "record Tags(Bytes Data);\nvoid Show(Tags t) { Console.Print(t); }",
-            "type (here `Bytes`)",
+            "record Tags(HttpError E);\nvoid Show(Tags t) { Console.Print(t); }",
+            "type (here `HttpError`)",
         ),
-        ("let xs = Bytes(4);\nConsole.Print(1);", "`Bytes`"),
+        ("let xs = Duration.Seconds(4);\nConsole.Print(1);", "`Duration.Seconds`"),
         ("let f = (int x) => x + 1;\nConsole.Print(f);", "converting"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
@@ -848,16 +848,67 @@ fn nested_loops_break_the_right_one() {
 fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
     // Found by the M4 corpus: later globals took the failed one's slot and its type.
     let errors = build_errors(
-        "record Box(Bytes V);\nlet p = Box(Bytes(1));\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
+        "record Box(HttpError V);\nlet p = Box(HttpError.Timeout);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
     );
-    // Only `Box`'s bytes field: uses of `p` stay quiet, and nothing after it is affected.
+    // Only `Box`'s field: uses of `p` stay quiet, and nothing after it is affected.
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].0, "C0301");
 }
 
 #[test]
 fn a_signature_names_the_type_it_cant_compile() {
-    let errors = build_errors("Bytes Pair(int a) => Bytes(a);\n");
+    let errors = build_errors("HttpError Pair(HttpError a) => a;\n");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].1.contains("`Bytes`"), "{}", errors[0].1);
+    assert!(errors[0].1.contains("`HttpError`"), "{}", errors[0].1);
+}
+
+/// The goal of Phase 2's last milestone: JavaScript reads and writes a Cairn `Bytes` in
+/// place, and buffers the program drops are released by the collector.
+#[test]
+fn javascript_shares_bytes_without_a_copy() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}shared-bytes.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}shared-bytes.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg("--expose-gc")
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let mut lines = stdout.lines();
+    assert_eq!(
+        lines.next(),
+        Some("Uint8Array [ 0, 3, 6, 9, 12 ] 30"),
+        "{stderr}"
+    );
+    // JavaScript wrote 200 over the first byte, and Cairn's `Sum` saw it: one memory.
+    assert_eq!(lines.next(), Some("230 true"), "{stderr}");
+    assert_eq!(
+        lines.next(),
+        Some("Float64Array [ 0, 0.5, 1, 1.5 ]"),
+        "{stderr}"
+    );
+    assert_eq!(lines.next(), Some("60"), "{stderr}");
+    // 2000 buffers of 1 MB each, never freed by hand: far less than 2 GB is in use.
+    let mb: u32 = lines
+        .next()
+        .and_then(|l| l.rsplit(' ').next()?.parse().ok())
+        .unwrap_or_else(|| panic!("no memory line: {stdout}\n{stderr}"));
+    assert!(
+        mb < 400,
+        "the collector didn't release the buffers: {mb} MB in use"
+    );
 }

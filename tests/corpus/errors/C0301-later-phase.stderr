@@ -1,14 +1,14 @@
-error[C0301]: `Bytes` can't be compiled to WebAssembly yet
+error[C0301]: `Duration.Seconds` can't be compiled to WebAssembly yet
   --> errors/C0301-later-phase.crn:3:10
    |
- 3 | let xs = Bytes(4);
-   |          ^^^^^ not supported by `cairn build` yet
-   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+ 3 | let xs = Duration.Seconds(4);
+   |          ^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: a later phase of the roadmap adds this; `cairn check` already checks it
 
 error[C0301]: `xs.Count` can't be compiled to WebAssembly yet
   --> errors/C0301-later-phase.crn:8:18
    |
  8 | Console.Print($"{xs.Count} {q} {r} {x} {y}");
    |                  ^^^^^^^^ not supported by `cairn build` yet
-   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+   = note: a later phase of the roadmap adds this; `cairn check` already checks it
 

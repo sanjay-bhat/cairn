@@ -1,0 +1,26 @@
+// Functions JavaScript calls: bytes and numbers shared without a copy (decision 0022).
+// `shared-bytes.mjs` is the JavaScript side; `tests/codegen.rs` runs the pair.
+public Bytes Make(int n) {
+    let b = Bytes(n);
+    foreach (i in 0..n) { b[i] = byte(i * 3 % 256); }
+    return b;
+}
+
+public Buffer<double> Samples(int n) {
+    let s = Buffer<double>(n);
+    foreach (i in 0..n) { s[i] = double(i) / 2.0; }
+    return s;
+}
+
+public int Sum(Bytes b) {
+    var total = 0;
+    foreach (x in b) { total += int(x); }
+    return total;
+}
+
+public void Churn(int rounds) {
+    foreach (i in 0..rounds) {
+        let b = Bytes(1000000);
+        b[0] = 1;
+    }
+}

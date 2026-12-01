@@ -189,6 +189,14 @@ export async function instantiate() {
     if (imp.module === "'") strings[imp.name] = imp.name;
   }
   const output = makeOutput();
+  // The instance's exports, once there is one: the functions below need its memory.
+  let wasm = {};
+  const utf8 = new TextEncoder();
+  const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+  const registry =
+    typeof FinalizationRegistry === "function"
+      ? new FinalizationRegistry(({ ptr, bytes }) => wasm["cairn.release"]?.(ptr, bytes))
+      : null;
   const cairn = {
     print: (s) => output.print(s),
     write: (s) => output.write(s),
@@ -217,6 +225,21 @@ export async function instantiate() {
       return n >= -(1n << bits) && n < 1n << bits ? 1 : 0;
     },
     parse_long: (s) => BigInt(s),
+    // Buffers: their numbers are in the module's memory, outside the collector's reach, so
+    // each buffer is registered here and its block released when the buffer is collected.
+    track: (buffer, ptr, bytes) => registry?.register(buffer, { ptr, bytes }, buffer),
+    untrack: (buffer) => registry?.unregister(buffer),
+    utf8_length: (s) => utf8.encode(s).length,
+    utf8_write: (s, ptr) => {
+      utf8.encodeInto(s, new Uint8Array(wasm.memory.buffer, ptr));
+    },
+    utf8_read: (ptr, length) => {
+      try {
+        return strictUtf8.decode(new Uint8Array(wasm.memory.buffer, ptr, length));
+      } catch {
+        return null;
+      }
+    },
     parse_double: (s) => Number(s),
     quote: quoteString,
     ...stringMethods,
@@ -226,7 +249,27 @@ export async function instantiate() {
     "wasm:js-string": jsString,
     "'": strings,
   });
+  wasm = instance.exports;
   return { exports: instance.exports, output };
+}
+
+const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
+
+/**
+ * A typed array over a Cairn `Bytes` or `Buffer<T>`, without copying: writes on either
+ * side are seen by the other. Take a new view after calling into Cairn again, since
+ * growing the memory detaches old ones.
+ */
+export function view(exports, buffer) {
+  const ptr = exports["cairn.buffer_ptr"](buffer);
+  const length = exports["cairn.buffer_len"](buffer);
+  const View = VIEWS[exports["cairn.buffer_kind"](buffer)];
+  return new View(exports.memory.buffer, ptr, length);
+}
+
+/** A new Cairn `Bytes` of `length` zero bytes, to fill through `view` and pass to Cairn. */
+export function newBytes(exports, length) {
+  return exports["cairn.bytes_new"](length);
 }
 
 /** Turns an engine error into a Cairn panic, or returns undefined if it isn't one. */

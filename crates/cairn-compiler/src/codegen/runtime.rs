@@ -53,6 +53,15 @@ pub(super) enum Import {
     ParseOk,
     ParseLong,
     ParseDouble,
+    /// `(buffer, address, bytes)`: have the block released when the buffer is collected.
+    Track,
+    /// `(buffer)`: it was freed by hand; forget it.
+    Untrack,
+    Utf8Length,
+    /// `(string, address)`: writes its UTF-8 there.
+    Utf8Write,
+    /// `(address, length) -> string`, or null if the bytes aren't UTF-8.
+    Utf8Read,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -104,6 +113,11 @@ impl Import {
             Import::ParseOk => ("cairn", "parse_ok"),
             Import::ParseLong => ("cairn", "parse_long"),
             Import::ParseDouble => ("cairn", "parse_double"),
+            Import::Track => ("cairn", "track"),
+            Import::Untrack => ("cairn", "untrack"),
+            Import::Utf8Length => ("cairn", "utf8_length"),
+            Import::Utf8Write => ("cairn", "utf8_write"),
+            Import::Utf8Read => ("cairn", "utf8_read"),
             Import::Concat => ("wasm:js-string", "concat"),
             Import::Equals => ("wasm:js-string", "equals"),
             Import::Compare => ("wasm:js-string", "compare"),
@@ -141,6 +155,14 @@ impl Import {
             Import::ParseOk => (vec![s, ValType::I32], vec![ValType::I32]),
             Import::ParseLong => (vec![s], vec![ValType::I64]),
             Import::ParseDouble => (vec![s], vec![ValType::F64]),
+            Import::Track => (
+                vec![ValType::Ref(RefType::EQREF), ValType::I32, ValType::I32],
+                vec![],
+            ),
+            Import::Untrack => (vec![ValType::Ref(RefType::EQREF)], vec![]),
+            Import::Utf8Length => (vec![s], vec![ValType::I32]),
+            Import::Utf8Write => (vec![s, ValType::I32], vec![]),
+            Import::Utf8Read => (vec![ValType::I32, ValType::I32], vec![s]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),

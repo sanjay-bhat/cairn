@@ -1,0 +1,32 @@
+error[C0229]: a `Buffer` holds numbers, not `string`
+  --> errors/C0229-buffer-element.crn:2:13
+   |
+ 2 | let names = Buffer<string>(4);
+   |             ^^^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0229]: a `Buffer` holds numbers, not `bool`
+  --> errors/C0229-buffer-element.crn:3:13
+   |
+ 3 | let flags = Buffer<bool>(4);
+   |             ^^^^^^^^^^^^ needs `byte`, `int`, `long`, `float` or `double`
+   = note: use a `List` for anything else
+
+error[C0204]: expected `int`, found `string`
+  --> errors/C0229-buffer-element.crn:6:19
+   |
+ 6 | let wrong = Bytes("four");
+   |                   ^^^^^^ this is `string`
+
+error[C0227]: `300` doesn't fit in `byte`
+  --> errors/C0229-buffer-element.crn:7:12
+   |
+ 7 | bytes[0] = 300;
+   |            ^^^ 
+
+error[C0204]: expected `byte`, found `string`
+  --> errors/C0229-buffer-element.crn:8:12
+   |
+ 8 | bytes.Fill("x");
+   |            ^^^ this is `string`
+

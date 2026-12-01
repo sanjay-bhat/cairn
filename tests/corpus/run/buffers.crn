@@ -1,0 +1,43 @@
+// `Bytes` and `Buffer<T>`: numbers in linear memory, with indexing, slices, UTF-8 text,
+// copying, `Free()`, and a freed buffer that reads as empty.
+int Sum(Bytes b) {
+    var total = 0;
+    foreach (x in b) { total += int(x); }
+    return total;
+}
+
+void Main() uses Console {
+    let b = Bytes(4);
+    b[0] = 1; b[1] = 2; b[3] = 250;
+    b[1] += 5;
+    Console.Print($"{b} {b.Count} {b[3]} {Sum(b)} {b.IsEmpty}");
+    let d = Buffer<double>(3);
+    d[0] = 1.5; d[2] = -2.25;
+    d.Fill(0.5);
+    d[1] = 9.0;
+    let l = Buffer<long>(2);
+    l[1] = 5000000000L;
+    let f = Buffer<float>(2);
+    f[0] = 1.5f;
+    let n = Buffer<int>(3);
+    n[2] = -7;
+    Console.Print($"{d} {l} {f} {n} {n[1..]} {b.Slice(..2)}");
+    let text = "héllo, wörld ✓".ToBytes();
+    Console.Print($"{text.Count} {text.ToText()} {text[0]} {text.Slice(0..5).ToText()} {text.Slice(0..2).ToText()}");
+    let copy = Bytes(6);
+    copy.CopyFrom(b);
+    Console.Print($"{copy} {b.ToList()} {[1, 2, 3].ToBuffer()} {[1.5, 2.5].ToBuffer()} {b == b.Slice(..)} {b == copy}");
+    var total = 0L;
+    foreach (i in 0..2000) {
+        let big = Buffer<long>(1000);
+        big[999] = long(i);
+        total += big[999];
+        big.Free();
+    }
+    Console.Print($"{total}");
+    let empty = Bytes(0);
+    Console.Print($"{empty} {empty.Count} {"".ToBytes().ToText()}");
+    b.Free();
+    b.Free();
+    Console.Print($"{b.Count}");
+}

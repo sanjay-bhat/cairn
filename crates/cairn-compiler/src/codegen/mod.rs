@@ -11,6 +11,7 @@
 //! bodies are generated, because imports must come first in Wasm's index spaces and we only
 //! know which imports a program needs once its code is generated. `finish` renumbers them.
 
+mod closures;
 mod lists;
 mod objects;
 mod runtime;
@@ -181,6 +182,8 @@ struct Gen<'a> {
     bodies: HashMap<FuncKey, Body>,
     /// Top-level bindings in the order the top-level statements declare them.
     next_global: usize,
+    /// How many lambdas have been compiled.
+    lambdas: u32,
     /// The function the entry export points at: `Main` for top-level statements, or the
     /// user's `Main` function.
     entry: Option<FuncKey>,
@@ -219,6 +222,7 @@ impl<'a> Gen<'a> {
             global_ids: HashMap::new(),
             bodies: HashMap::new(),
             next_global: 0,
+            lambdas: 0,
             entry: None,
         }
     }
@@ -755,6 +759,12 @@ enum Var {
         field: u32,
         ty: Ty,
     },
+    /// A `var` that a lambda captures: the box it lives in is in local `local`.
+    Boxed {
+        local: u32,
+        idx: u32,
+        ty: Ty,
+    },
     /// An element of the list in local `list`, at the index in local `index`.
     Elem {
         list: u32,
@@ -791,6 +801,10 @@ struct FnGen<'g, 'a> {
     /// scope on the right of `&&`, in an `if`'s `then`, a loop's body and a `match` arm
     /// after its guard, and nowhere else.
     is_binds: Vec<(String, u32, Ty)>,
+    /// For each block being generated: the names that lambdas inside it mention.
+    captured: Vec<std::collections::HashSet<String>>,
+    /// The `let` being generated says `var`.
+    let_mutable: bool,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -813,6 +827,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             refined: HashMap::new(),
             hidden: 0,
             is_binds: Vec::new(),
+            captured: Vec::new(),
+            let_mutable: false,
         }
     }
 
@@ -1012,7 +1028,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let t = self.expr_as(expr, &Ty::Void)?;
                 Ok(t != Ty::Never)
             }
-            StmtKind::Let { pat, ty, init, .. } => self.let_stmt(pat, ty.as_ref(), init.as_ref()),
+            StmtKind::Let {
+                pat,
+                ty,
+                init,
+                mutable,
+            } => {
+                let saved = std::mem::replace(&mut self.let_mutable, *mutable);
+                let r = self.let_stmt(pat, ty.as_ref(), init.as_ref());
+                self.let_mutable = saved;
+                r
+            }
             StmtKind::Item(item) => {
                 let what = match item.kind {
                     ItemKind::Function(_) => "a function declared inside a block",
@@ -1106,7 +1132,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     if init.is_some() {
                         self.emit(Instruction::LocalSet(idx));
                     }
-                    self.bind(&id.name, idx, t);
+                    self.declare(&id.name, idx, t, span)?;
                 }
                 Ok(true)
             }
@@ -1253,7 +1279,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 (Ty::Named(n, _), Ty::Named(m, _)) => n == m,
                 (Ty::Option(_), Ty::Option(_))
                 | (Ty::Result(..), Ty::Result(..))
-                | (Ty::List(_), Ty::List(_)) => true,
+                | (Ty::List(_), Ty::List(_))
+                | (Ty::Func(..), Ty::Func(..)) => true,
                 _ => false,
             };
             if same_kind && !objects::is_concrete(&t) && objects::is_concrete(w) {
@@ -1433,7 +1460,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Index { base, index } => self.index(base, index, e.span),
             ExprKind::Try(inner) => self.try_(inner, e.span),
             ExprKind::Await(_) => self.unsupported("`await`", 4, e.span),
-            ExprKind::Lambda { .. } => self.unsupported("lambdas", 2, e.span),
+            ExprKind::Lambda { params, body } => self.lambda(params, body, &t, e.span),
             ExprKind::List(items) => self.list_lit(items, &t, e.span),
             ExprKind::Map(_) => self.unsupported("maps", 2, e.span),
             ExprKind::Range { .. } => self.unsupported("a range outside a `foreach`", 2, e.span),
@@ -1444,9 +1471,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn block(&mut self, b: &Block, t: &Ty) -> R {
+        // A `var` declared here that a lambda in this block mentions lives in a box.
+        let mut inside = std::collections::HashSet::new();
+        crate::syntax::walk::block_children(b, &mut |c| {
+            crate::syntax::walk::lambda_names(c, &mut inside)
+        });
+        self.captured.push(inside);
         self.scopes.push(HashMap::new());
         let r = self.block_inner(b, t);
         self.scopes.pop();
+        self.captured.pop();
         r
     }
 
@@ -1489,7 +1523,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 Ok(ty)
             }
             None if self.m.fn_names.contains_key(&id.name) => {
-                self.unsupported("functions used as values", 2, span)
+                let i = self.m.fn_names[&id.name];
+                self.fn_value(i, span)
             }
             None => {
                 let what = match id.name.as_str() {
@@ -1507,7 +1542,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Global(i) => self.m.globals[*i].ty.clone(),
             Var::Failed => Ty::Unknown,
             Var::Void => Ty::Void,
-            Var::Field { ty, .. } | Var::Elem { ty, .. } => ty.clone(),
+            Var::Field { ty, .. } | Var::Elem { ty, .. } | Var::Boxed { ty, .. } => ty.clone(),
         }
     }
 
@@ -1527,6 +1562,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Elem {
                 list, index, lt, ..
             } => self.elem_get(*lt, *list, *index),
+            Var::Boxed { local, idx, .. } => {
+                self.emit(Instruction::LocalGet(*local));
+                self.emit(Instruction::StructGet {
+                    struct_type_index: *idx,
+                    field_index: 0,
+                });
+            }
             Var::Failed | Var::Void => {}
         }
     }
@@ -1559,6 +1601,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Var::Elem {
                 list, index, lt, ..
             } => self.elem_set(*lt, *list, *index),
+            Var::Boxed { local, idx, ty } => {
+                let Some(vt) = self.vt(ty) else { return };
+                let tmp = self.new_local(vt);
+                self.emit(Instruction::LocalSet(tmp));
+                self.emit(Instruction::LocalGet(*local));
+                self.emit(Instruction::LocalGet(tmp));
+                self.emit(Instruction::StructSet {
+                    struct_type_index: *idx,
+                    field_index: 0,
+                });
+            }
             Var::Failed | Var::Void => {}
         }
     }
@@ -2338,6 +2391,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                     return self.method_call(&bt, &name.name, args, callee.span, span);
                 }
+                // A field that holds a function: `handler.OnDone(result)`.
+                if let Some((field, ft @ Ty::Func(..))) = self.m.field_of(&bt, &name.name) {
+                    self.valtype(&ft, callee.span)?;
+                    if self.expr_as(base, &bt)? == Ty::Never {
+                        return Ok(Ty::Never);
+                    }
+                    self.field_get(&bt, field);
+                    return self.call_value(&ft, args, span);
+                }
                 if !bt.is_vague() && !matches!(bt, Ty::TypeName(_)) {
                     self.expr(base)?;
                 }
@@ -2356,8 +2418,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Name(id) => match self.lookup(&id.name) {
                 Some(Var::Failed) => Err(()),
-                _ => self.unsupported("calling a function stored in a variable", 2, callee.span),
+                Some(v) if matches!(self.var_ty(&v), Ty::Func(..)) => {
+                    let ft = self.var_ty(&v);
+                    self.valtype(&ft, callee.span)?;
+                    self.get(&v);
+                    self.call_value(&ft, args, span)
+                }
+                _ => self.unsupported("calling this", 2, callee.span),
             },
+            // Anything else that gives a function: `Make()(1)`, `(f)(1)`, `handlers[0](x)`.
+            _ if matches!(self.ty(callee), Ty::Func(..)) => {
+                let ft = self.expr(callee)?;
+                if ft == Ty::Never {
+                    return Ok(Ty::Never);
+                }
+                self.call_value(&ft, args, span)
+            }
             _ => self.unsupported("this call", 2, callee.span),
         }
     }

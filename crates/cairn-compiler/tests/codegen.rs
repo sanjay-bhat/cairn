@@ -610,7 +610,7 @@ fn later_phases_are_reported_not_crashed() {
     let cases = [
         (
             "T Pick<T>(T a, T b) => a;\nlet f = Pick;\nConsole.Print(1);",
-            "functions used as values",
+            "function used as a value",
         ),
         (
             "record Tags(Set<string> Names);\nvoid Show(Tags t) { Console.Print(t); }",
@@ -620,7 +620,7 @@ fn later_phases_are_reported_not_crashed() {
             "let xs: Map<int, int> = [:];\nConsole.Print(xs.Count);",
             "maps",
         ),
-        ("let f = (int x) => x + 1;\nConsole.Print(f(1));", "lambdas"),
+        ("let f = (int x) => x + 1;\nConsole.Print(f);", "converting"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
             "generic type",

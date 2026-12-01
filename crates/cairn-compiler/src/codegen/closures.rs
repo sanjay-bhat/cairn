@@ -1,0 +1,361 @@
+//! Lambdas and functions used as values (decision 0019).
+//!
+//! A function value is a GC struct whose first field is a function reference; a lambda's
+//! struct is a subtype that adds what the lambda captured (spec chapter 7). Calling one
+//! passes the struct itself as the first argument, and the lambda's code casts it back to
+//! read its captures.
+//!
+//! A captured `let`, parameter or loop variable is copied into the struct: it can't change.
+//! A `var` that a lambda mentions lives in a box (a one-field struct) from the moment it's
+//! declared, and both the function and the lambda go through the box, so each sees the
+//! other's assignments.
+
+use super::objects::{is_concrete, ref_to, GcDef, GcKey, Member};
+use super::{FnGen, FuncKey, Gen, Var, R};
+use crate::check::ty::Ty;
+use crate::diag::Span;
+use crate::syntax::ast::*;
+use crate::syntax::walk;
+use std::collections::HashSet;
+use wasm_encoder::{FieldType, HeapType, Instruction as I, RefType, StorageType, ValType};
+
+fn field(vt: ValType, mutable: bool) -> FieldType {
+    FieldType {
+        element_type: StorageType::Val(vt),
+        mutable,
+    }
+}
+
+impl Gen<'_> {
+    /// The struct every value of the function type `fty` starts with, and the Wasm type of
+    /// the function it points at (always the next index).
+    pub(super) fn closure_type(&mut self, fty: &Ty) -> Result<u32, Ty> {
+        let Ty::Func(ps, r) = fty else {
+            return Err(fty.clone());
+        };
+        let key = GcKey::Closure(fty.clone());
+        if let Some(found) = self.gc_ids.get(&key) {
+            return found.clone();
+        }
+        let base = self.gc.len() as u32;
+        for func in [None, Some((Vec::new(), Vec::new()))] {
+            self.gc.push(GcDef {
+                fields: Vec::new(),
+                is_final: func.is_some(),
+                supertype: None,
+                func,
+                array: false,
+            });
+        }
+        self.gc_ids.insert(key.clone(), Ok(base));
+        let mut params = vec![ref_to(base)];
+        let mut results = Vec::new();
+        let mut problem = None;
+        for p in ps {
+            match self.valtype_of(p) {
+                Ok(Some(vt)) => params.push(vt),
+                Ok(None) => problem = Some(Ty::Void),
+                Err(inner) => problem = Some(inner),
+            }
+        }
+        match self.valtype_of(r) {
+            Ok(vt) => results.extend(vt),
+            Err(inner) => problem = Some(inner),
+        }
+        if let Some(inner) = problem {
+            self.gc_ids.insert(key, Err(inner.clone()));
+            return Err(inner);
+        }
+        let sig = ValType::Ref(RefType {
+            nullable: true,
+            heap_type: HeapType::Concrete(base + 1),
+        });
+        self.gc[base as usize].fields = vec![field(sig, false)];
+        self.gc[base as usize + 1].func = Some((params, results));
+        Ok(base)
+    }
+
+    /// The box a captured `var` of type `t` lives in.
+    pub(super) fn box_type(&mut self, t: &Ty) -> Result<u32, Ty> {
+        let key = GcKey::BoxOf(t.clone());
+        if let Some(found) = self.gc_ids.get(&key) {
+            return found.clone();
+        }
+        let vt = match self.valtype_of(t) {
+            Ok(Some(vt)) => vt,
+            Ok(None) => return Err(Ty::Void),
+            Err(inner) => return Err(inner),
+        };
+        let idx = self.gc.len() as u32;
+        self.gc.push(GcDef {
+            fields: vec![field(vt, true)],
+            is_final: true,
+            supertype: None,
+            func: None,
+            array: false,
+        });
+        self.gc_ids.insert(key, Ok(idx));
+        Ok(idx)
+    }
+
+    /// The wrapper that lets the top-level function `i` be called as a function value:
+    /// it drops the struct argument and calls the function.
+    pub(super) fn fn_value_body(&mut self, i: usize) -> Option<super::Body> {
+        let f = &self.fns[i];
+        let fty = Ty::Func(f.params.clone(), Box::new(f.ret.clone()));
+        let name = format!("cairn.value.{}", f.decl.name.name);
+        let base = self.closure_type(&fty).ok()?;
+        let (params, results) = self.gc[base as usize + 1].func.clone()?;
+        let mut g = FnGen::new(self, Ty::Void, false);
+        g.nparams = params.len() as u32;
+        for p in 1..params.len() {
+            g.emit(I::LocalGet(p as u32));
+        }
+        g.call(FuncKey::User(i));
+        g.emit(I::End);
+        let mut body = g.finish((params, results), name);
+        body.type_index = Some(base + 1);
+        Some(body)
+    }
+}
+
+/// What a lambda takes from the code around it.
+enum Capture {
+    /// A value that can't change: copied.
+    Value(String, u32, Ty, ValType),
+    /// A `var`: the box it lives in.
+    Boxed(String, u32, u32, Ty),
+    This(u32, ValType),
+}
+
+impl FnGen<'_, '_> {
+    /// Whether the `var` called `name`, declared in the block being generated, is used by a
+    /// lambda and so has to live in a box.
+    pub(super) fn is_captured(&self, name: &str) -> bool {
+        self.captured.last().is_some_and(|s| s.contains(name))
+    }
+
+    /// Declares a local: the value is in local `l`. A captured `var` moves to a box.
+    pub(super) fn declare(&mut self, name: &str, l: u32, t: Ty, span: Span) -> R {
+        if !(self.let_mutable && self.is_captured(name)) {
+            self.bind(name, l, t);
+            return Ok(());
+        }
+        self.valtype(&t, span)?;
+        let idx = self.m.box_type(&t).map_err(|_| ())?;
+        let b = self.new_local(ref_to(idx));
+        self.emit(I::LocalGet(l));
+        self.emit(I::StructNew(idx));
+        self.emit(I::LocalSet(b));
+        self.scopes.last_mut().expect("a scope").insert(
+            name.to_string(),
+            Var::Boxed {
+                local: b,
+                idx,
+                ty: t,
+            },
+        );
+        Ok(())
+    }
+
+    /// `(int x) => x + n`: the lambda's code as its own function, and here a struct holding
+    /// a reference to it and what it captured.
+    pub(super) fn lambda(&mut self, params: &[Param], body: &Expr, t: &Ty, span: Span) -> R<Ty> {
+        let Ty::Func(ptys, ret) = t else {
+            return self.unsupported("a lambda whose type isn't known", 2, span);
+        };
+        if !is_concrete(t) || ptys.len() != params.len() {
+            return self.unsupported(
+                "a lambda whose parameter types aren't known (write them: `(int x) => ...`)",
+                2,
+                span,
+            );
+        }
+        self.valtype(t, span)?;
+        let base = self.m.closure_type(t).map_err(|_| ())?;
+        let Some((sig_params, sig_results)) = self.m.gc[base as usize + 1].func.clone() else {
+            return Err(());
+        };
+
+        // What it captures: every name it mentions that's a local here.
+        let mut mentioned = HashSet::new();
+        walk::names(body, &mut mentioned);
+        for p in params {
+            mentioned.remove(&p.name.name);
+        }
+        let mut mentioned: Vec<String> = mentioned.into_iter().collect();
+        mentioned.sort();
+        let mut captures = Vec::new();
+        let (mut voids, mut failed) = (Vec::new(), Vec::new());
+        if let (Some(this), Some(owner)) = (self.this, self.owner.clone()) {
+            if let Some(vt) = self.vt(&owner) {
+                captures.push(Capture::This(this, vt));
+            }
+        }
+        for name in mentioned {
+            match self.lookup(&name) {
+                Some(Var::Local(l, ty)) => {
+                    let vt = self.vt(&ty).ok_or(())?;
+                    captures.push(Capture::Value(name, l, ty, vt));
+                }
+                Some(Var::Boxed { local, idx, ty }) => {
+                    captures.push(Capture::Boxed(name, local, idx, ty))
+                }
+                Some(Var::Void) => voids.push(name),
+                Some(Var::Failed) => failed.push(name),
+                _ => {}
+            }
+        }
+        let mut fields = vec![self.m.gc[base as usize].fields[0]];
+        for c in &captures {
+            fields.push(field(
+                match c {
+                    Capture::Value(.., vt) | Capture::This(_, vt) => *vt,
+                    Capture::Boxed(_, _, idx, _) => ref_to(*idx),
+                },
+                false,
+            ));
+        }
+        let env = self.m.gc.len() as u32;
+        self.m.gc.push(GcDef {
+            fields,
+            is_final: true,
+            supertype: Some(base),
+            func: None,
+            array: false,
+        });
+
+        let id = self.m.lambdas;
+        self.m.lambdas += 1;
+        let key = self.m.member_key(Member::Lambda(id));
+        let func = self.m.func(key);
+
+        // The lambda's own code.
+        let generated = {
+            let mut g = FnGen::new(&mut *self.m, (**ret).clone(), false);
+            g.subst = self.subst.clone();
+            g.refined = self.refined.clone();
+            g.owner = self.owner.clone();
+            g.hidden = self.hidden;
+            g.nparams = sig_params.len() as u32;
+            for (i, (p, pt)) in params.iter().zip(ptys).enumerate() {
+                g.bind(&p.name.name, 1 + i as u32, pt.clone());
+            }
+            let me = g.new_local(ref_to(env));
+            g.emit(I::LocalGet(0));
+            g.emit(I::RefCastNullable(HeapType::Concrete(env)));
+            g.emit(I::LocalSet(me));
+            for (k, c) in captures.iter().enumerate() {
+                let vt = match c {
+                    Capture::Value(.., vt) | Capture::This(_, vt) => *vt,
+                    Capture::Boxed(_, _, idx, _) => ref_to(*idx),
+                };
+                let l = g.new_local(vt);
+                g.emit(I::LocalGet(me));
+                g.emit(I::StructGet {
+                    struct_type_index: env,
+                    field_index: 1 + k as u32,
+                });
+                g.emit(I::LocalSet(l));
+                match c {
+                    Capture::Value(name, _, ty, _) => g.bind(name, l, ty.clone()),
+                    Capture::Boxed(name, _, idx, ty) => {
+                        g.scopes[0].insert(
+                            name.clone(),
+                            Var::Boxed {
+                                local: l,
+                                idx: *idx,
+                                ty: ty.clone(),
+                            },
+                        );
+                    }
+                    Capture::This(..) => g.this = Some(l),
+                }
+            }
+            for name in &voids {
+                g.bind_void(name);
+            }
+            for name in &failed {
+                g.scopes[0].insert(name.clone(), Var::Failed);
+            }
+            let r = match &body.kind {
+                ExprKind::Block(b) => {
+                    let mut inside = HashSet::new();
+                    walk::block_children(b, &mut |c| walk::lambda_names(c, &mut inside));
+                    g.captured.push(inside);
+                    g.block(b, ret)
+                }
+                _ => g.expr_as(body, ret).map(|_| ()),
+            };
+            g.emit(I::End);
+            let hidden = g.hidden;
+            r.map(|()| {
+                let mut b = g.finish((sig_params, sig_results), "lambda".into());
+                b.type_index = Some(base + 1);
+                (b, hidden)
+            })
+        };
+        let (lambda_body, hidden) = generated?;
+        self.hidden = hidden;
+        self.m.bodies.insert(key, lambda_body);
+
+        // The value: the function and what it captured.
+        self.emit(I::RefFunc(func));
+        for c in &captures {
+            match c {
+                Capture::Value(_, l, ..) | Capture::Boxed(_, l, ..) | Capture::This(l, _) => {
+                    self.emit(I::LocalGet(*l))
+                }
+            }
+        }
+        self.emit(I::StructNew(env));
+        Ok(t.clone())
+    }
+
+    /// A top-level function's name used as a value: `xs.Select(Double)`.
+    pub(super) fn fn_value(&mut self, i: usize, span: Span) -> R<Ty> {
+        let f = &self.m.fns[i];
+        if f.decl.is_async || !f.decl.generics.is_empty() {
+            return self.unsupported("a generic or `async` function used as a value", 2, span);
+        }
+        let fty = Ty::Func(f.params.clone(), Box::new(f.ret.clone()));
+        self.valtype(&fty, span)?;
+        let base = self.m.closure_type(&fty).map_err(|_| ())?;
+        let key = self.m.member_key(Member::FnValue(i));
+        let func = self.m.func(key);
+        self.emit(I::RefFunc(func));
+        self.emit(I::StructNew(base));
+        Ok(fty)
+    }
+
+    /// Calls the function value on the stack, of type `fty`, with `args`.
+    pub(super) fn call_value(&mut self, fty: &Ty, args: &[Arg], span: Span) -> R<Ty> {
+        let Ty::Func(ptys, ret) = fty else {
+            return self.unsupported("calling this", 2, span);
+        };
+        self.valtype(fty, span)?;
+        let base = self.m.closure_type(fty).map_err(|_| ())?;
+        if args.len() != ptys.len() {
+            return Err(());
+        }
+        let f = self.new_local(ref_to(base));
+        self.emit(I::LocalTee(f));
+        for (a, p) in args.iter().zip(ptys) {
+            if self.expr_as(&a.value, p)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        self.call_local(base, f);
+        Ok((**ret).clone())
+    }
+
+    /// With the function value in local `f` and then its arguments on the stack: calls it.
+    pub(super) fn call_local(&mut self, base: u32, f: u32) {
+        self.emit(I::LocalGet(f));
+        self.emit(I::StructGet {
+            struct_type_index: base,
+            field_index: 0,
+        });
+        self.emit(I::CallRef(base + 1));
+    }
+}

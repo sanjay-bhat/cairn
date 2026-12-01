@@ -63,6 +63,11 @@ pub(super) enum GcKey {
     Array(Ty),
     /// A `List<T>`: its array and its count.
     List(Ty),
+    /// A function type: the struct its values start with. The function's own Wasm type is
+    /// the next index.
+    Closure(Ty),
+    /// The box a captured `var` lives in.
+    BoxOf(Ty),
 }
 
 /// A struct type for the type section.
@@ -104,6 +109,10 @@ pub(super) enum Member {
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
     Split,
+    /// A lambda's code, by the order lambdas were met.
+    Lambda(u32),
+    /// The wrapper that makes a top-level function a function value.
+    FnValue(usize),
 }
 
 /// The syntax of a record, class or enum, with the members of its `extend` blocks.
@@ -385,6 +394,7 @@ impl<'a> Gen<'a> {
                 _ => Err(t.clone()),
             },
             Ty::List(e) if is_concrete(t) => self.list_type(e),
+            Ty::Func(..) if is_concrete(t) => self.closure_type(t),
             Ty::Tuple(ts) => self.gc_define(
                 GcKey::Tuple(ts.clone()),
                 None,
@@ -740,6 +750,9 @@ impl<'a> Gen<'a> {
             Member::Str(t) => self.str_body(&t),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
+            // Generated where the lambda is written, while its surroundings are known.
+            Member::Lambda(_) => None,
+            Member::FnValue(i) => self.fn_value_body(i),
         };
         if let Some(b) = body {
             self.bodies.insert(FuncKey::Member(id), b);
@@ -1954,7 +1967,7 @@ impl FnGen<'_, '_> {
                 self.emit(I::LocalGet(l));
                 self.emit(I::GlobalSet(gv));
             } else {
-                self.bind(&name, l, bt);
+                self.declare(&name, l, bt, pat.span)?;
             }
         }
         Ok(true)

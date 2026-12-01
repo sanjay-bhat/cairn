@@ -1,0 +1,47 @@
+// Lambdas, functions as values, and captures: a captured `var` is shared (decision 0019).
+record Handler(string Name, Func<int, int> Run);
+
+class Counter {
+    int count = 0;
+    public Func<int> Next() => () => { count += 1; return count; };
+}
+
+int Double(int x) => x * 2;
+
+int Apply(Func<int, int> f, int x) => f(x);
+
+Func<int, int> Adder(int n) => (int x) => x + n;
+
+Func<int, int> Compose(Func<int, int> f, Func<int, int> g) => (int x) => g(f(x));
+
+T Twice<T>(Func<T, T> f, T x) => f(f(x));
+
+void Main() uses Console {
+    let double = (int x) => x * 2;
+    let add = (int a, int b) => a + b;
+    Console.Print($"{double(4)} {add(2, 3)} {Apply(double, 5)} {Apply(Double, 6)} {Apply(x => x + 1, 1)}");
+    let add5 = Adder(5);
+    Console.Print($"{add5(1)} {Adder(10)(1)} {Compose(add5, Double)(1)} {Twice(add5, 0)} {Twice((string s) => s + "!", "hi")}");
+    var total = 0;
+    let bump = (int by) => { total += by; };
+    bump(3);
+    bump(4);
+    total += 10;
+    Console.Print($"{total}");
+    var step = 1;
+    let next = (int x) => x + step;
+    step = 10;
+    Console.Print($"{next(1)}");
+    let c = Counter();
+    let n = c.Next();
+    Console.Print($"{n()} {n()} {c.Next()()}");
+    let h = Handler("twice", double);
+    Console.Print($"{h.Run(21)} {h.Name}");
+    let fs: List<Func<int, int>> = [];
+    foreach (i in 0..3) { fs.Add(x => x + i); }
+    Console.Print($"{fs[0](10)} {fs[1](10)} {fs[2](10)}");
+    let make = () => (int y) => y * step;
+    Console.Print($"{make()(2)}");
+    let greet = (string who) => { Console.Print($"hello {who}"); };
+    greet("ada");
+}

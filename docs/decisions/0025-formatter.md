@@ -32,9 +32,12 @@ Decision 0001 promised a formatter with one style and no options, so that code f
 
 - **Where a line breaks.** The formatter joins `{` and `else` to the line before, and otherwise keeps the author's lines. It doesn't wrap a long line or pull a short one back together.
 - **A comment at the end of a line** stays as far from the code as the author put it, so columns of comments stay aligned.
-- **Text inside strings and comments.**
+- **Text inside strings and comments.** A comment over several lines moves as one piece.
+- **The space in `f(x) [0]` and `f(x) (1)`**: after a `)`, a bracket may be an index or a call, or the start of something else (`if (c) [1] else [2]`), so it stays as written.
 
-**Safety.** The formatter changes only white space, and checks: the tokens of its output have to be the tokens of its input, or it leaves the file as it was. A file that can't be split into tokens (an unclosed string) is refused. A file that doesn't parse is still formatted, except that `<`, `>` and `:` keep their spacing, since only the parser knows which kind each one is.
+Line ends become `\n` (a string over several lines keeps its own). A `.crn` file is the only kind it rewrites: another file named on the command line is refused, and links inside a folder aren't followed.
+
+**Safety.** The formatter changes only white space, and checks: the tokens of its output have to be the tokens of its input, and its comments the comments, or it leaves the file as it was and reports an internal error (C0399): never a silent skip. Two tokens that would read as something else side by side (`- -a`, `t.0 .1`) always keep a space. A file that can't be split into tokens (an unclosed string) is refused. A file that doesn't parse is still formatted, except that `<`, `>`, `:` and `??` keep their spacing, since only the parser knows which kind each one is (type brackets or comparison; `x: int` or `: Shape`; the operator or two optionals).
 
 ## Why
 

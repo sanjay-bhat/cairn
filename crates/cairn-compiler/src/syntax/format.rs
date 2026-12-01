@@ -22,6 +22,8 @@ struct Piece<'a> {
     gap: usize,
     /// A `-` that negates what follows, as opposed to one that subtracts.
     unary: bool,
+    /// The last thing on its line.
+    last: bool,
     /// For `<` and `>`: whether they enclose type arguments. For `:`: whether it's the
     /// one before interfaces or bounds. As the parser saw it; `None` when the file
     /// doesn't parse, and nobody knows.
@@ -151,6 +153,7 @@ fn lines<'a>(src: &'a str, tokens: &'a [Token]) -> Vec<Line<'a>> {
                         kind: Kind::LineComment,
                         gap: *gap,
                         unary: false,
+                        last: false,
                         angle: None,
                     });
                     *gap = 0;
@@ -166,6 +169,7 @@ fn lines<'a>(src: &'a str, tokens: &'a [Token]) -> Vec<Line<'a>> {
                         kind: Kind::BlockComment,
                         gap: *gap,
                         unary: false,
+                        last: false,
                         angle: None,
                     });
                     *gap = 0;
@@ -196,6 +200,7 @@ fn lines<'a>(src: &'a str, tokens: &'a [Token]) -> Vec<Line<'a>> {
             kind: Kind::Token(&t.kind),
             gap,
             unary: false,
+            last: false,
             angle: None,
         });
         gap = 0;
@@ -229,28 +234,35 @@ fn first_code<'a>(line: &Line<'a>) -> Option<Kind<'a>> {
         .find(|k| matches!(k, Kind::Token(_)))
 }
 
-/// `{` on a line of its own goes up to the line it opens; `else` goes up beside its `}`.
+/// `{` on a line of its own goes up to the line it opens, and `else` goes up beside its
+/// `}`, blank lines between them or not. A `{` after a finished line (`;`, `}`, `{`) is a
+/// block of its own and stays where it is.
 fn join<'a>(lines: Vec<Line<'a>>) -> Vec<Line<'a>> {
     let mut out: Vec<Line<'a>> = Vec::new();
     for mut line in lines {
-        let lone_brace = line.pieces.len() == 1 && is(line.pieces[0].kind, P::LBrace);
+        let lone_brace = line.pieces.first().is_some_and(|p| is(p.kind, P::LBrace))
+            && line
+                .pieces
+                .iter()
+                .skip(1)
+                .all(|p| !matches!(p.kind, Kind::Token(_)));
         let starts_else = matches!(
             line.pieces.first().map(|p| p.kind),
             Some(Kind::Token(TokenKind::Kw(Kw::Else)))
         );
-        let joins = match out.last() {
-            Some(prev) if line.blank_before == 0 => {
-                let ends_in_comment = prev
-                    .pieces
-                    .last()
-                    .is_some_and(|p| p.kind == Kind::LineComment);
-                let ends_brace = last_code(prev).is_some_and(|k| is(k, P::RBrace));
-                !ends_in_comment
-                    && last_code(prev).is_some()
-                    && (lone_brace || (starts_else && ends_brace))
+        let joins = out.last().is_some_and(|prev| {
+            // Nothing can follow a `//` comment on its line.
+            let ends_in_comment = prev
+                .pieces
+                .last()
+                .is_some_and(|p| p.kind == Kind::LineComment);
+            match last_code(prev) {
+                Some(k) if !ends_in_comment => {
+                    (lone_brace && !finishes(k)) || (starts_else && is(k, P::RBrace))
+                }
+                _ => false,
             }
-            _ => false,
-        };
+        });
         if joins {
             line.pieces[0].gap = 1;
             out.last_mut()
@@ -269,7 +281,7 @@ fn space(a: &Piece, b: &Piece) -> usize {
     // What the author did, for the few places only the parser could decide.
     let keep = (b.gap > 0) as usize;
     // A comment at the end of a line stays where the author put it, at least a space away.
-    if b.kind == Kind::LineComment {
+    if b.kind == Kind::LineComment || (b.kind == Kind::BlockComment && b.last) {
         return b.gap.max(1);
     }
     if a.kind == Kind::BlockComment || b.kind == Kind::BlockComment {
@@ -297,6 +309,14 @@ fn space(a: &Piece, b: &Piece) -> usize {
     if matches!(pa, Some(P::LBrace)) || matches!(pb, Some(P::RBrace | P::LBrace)) {
         return 1;
     }
+    // `record Sq(...) : Shape` and `where T : Comparable<T>` set the colon apart;
+    // `x: int`, `name: value` and `"key": 1` keep it against the name.
+    if matches!(pb, Some(P::Colon)) {
+        return match b.angle {
+            Some(apart) => apart as usize,
+            None => keep,
+        };
+    }
     // `<` and `>` around type arguments are tight inside and against the name before
     // them, with what follows `>` spaced like after any name; the comparing ones have a
     // space each side. In a file that doesn't parse, they stay as written.
@@ -316,7 +336,7 @@ fn space(a: &Piece, b: &Piece) -> usize {
                 // After the closing `>`: `List<int> xs`, `Foo<int>(x)`, `Map<K, V>?`.
                 return match punct(b.kind) {
                     Some(P::LParen | P::Question | P::Gt | P::LBracket) => 0,
-                    Some(P::Colon | P::QuestionQuestion) => keep,
+                    Some(P::QuestionQuestion) => 0,
                     Some(P::LBrace) => 1,
                     Some(q) if binary(q) => 1,
                     _ => wordy(b.kind) as usize,
@@ -324,25 +344,23 @@ fn space(a: &Piece, b: &Piece) -> usize {
             }
         }
     }
-    // `record Sq(...) : Shape` and `where T : Comparable<T>` set the colon apart;
-    // `x: int`, `name: value` and `"key": 1` keep it against the name.
-    if matches!(pb, Some(P::Colon)) {
-        return match b.angle {
-            Some(apart) => apart as usize,
-            None => keep,
-        };
-    }
     if matches!(pa, Some(P::Colon)) {
         return 1;
     }
-    // `x?`, `int?`: tight on the left; on the right as written (`int? Half`, `F()?;`).
-    // `??` written tight against a type is two of those (`int??`), not the operator.
-    let tight_pair = |p: &Piece| is(p.kind, P::QuestionQuestion) && p.gap == 0;
-    if matches!(pb, Some(P::Question)) || tight_pair(b) {
+    // `x?`, `int?`: tight on the left, and then a space before a name or an operator
+    // (`int? Half`, `x? + 1`) and none before anything else (`F()?;`). A `??` that the
+    // parser read as two optionals (`int??`) is the same; in a file that doesn't parse,
+    // a `??` stays as written.
+    let optionals = |p: &Piece| is(p.kind, P::QuestionQuestion) && p.angle == Some(true);
+    let unknown = |p: &Piece| is(p.kind, P::QuestionQuestion) && p.angle.is_none();
+    if unknown(a) || unknown(b) {
+        return keep;
+    }
+    if matches!(pb, Some(P::Question)) || optionals(b) {
         return 0;
     }
-    if matches!(pa, Some(P::Question)) || tight_pair(a) {
-        return if pb.is_some_and(binary) { 1 } else { keep };
+    if matches!(pa, Some(P::Question)) || optionals(a) {
+        return (wordy(b.kind) || pb.is_some_and(binary) || matches!(pb, Some(P::LBrace))) as usize;
     }
     if matches!(pb, Some(P::PlusPlus | P::MinusMinus)) && ends_value(a.kind) {
         return 0;
@@ -400,22 +418,81 @@ fn finishes(k: Kind) -> bool {
     )
 }
 
-fn layout(src: &str, tokens: &[Token]) -> String {
-    let mut all = join(lines(src, tokens));
-    // Which `<` and `>` enclose types: the parser's word, when the file parses.
-    if let Some(brackets) = super::parser::type_brackets(src) {
-        let brackets: std::collections::HashSet<u32> = brackets.into_iter().collect();
-        let base = src.as_ptr() as usize;
-        for line in &mut all {
-            for p in &mut line.pieces {
-                if matches!(punct(p.kind), Some(P::Lt | P::Gt | P::Colon)) {
-                    let at = (p.text.as_ptr() as usize - base) as u32;
-                    p.angle = Some(brackets.contains(&at));
-                }
+/// Whether `a` and `b` written with nothing between them would read as different tokens
+/// (`-` `-` as `--`, `?` `.` as `?.`, `1` `.` as the start of `1.5`): those keep a space
+/// whatever the style says.
+fn glues(a: &str, b: &str) -> bool {
+    let risky = |c: char| "+-?.!=<>&|/*%:".contains(c);
+    let (Some(x), Some(y)) = (a.chars().last(), b.chars().next()) else {
+        return false;
+    };
+    let number_dot = (x.is_ascii_digit() && y == '.') || (x == '.' && y.is_ascii_digit());
+    if !(risky(x) && risky(y)) && !number_dot {
+        return false;
+    }
+    let joined = format!("{a}{b}");
+    let (tokens, diags) = lex(&joined);
+    let texts: Vec<&str> = tokens
+        .iter()
+        .filter(|t| !matches!(t.kind, TokenKind::Eof))
+        .map(|t| &joined[t.span.start as usize..t.span.end as usize])
+        .collect();
+    !diags.is_empty() || texts != [a, b]
+}
+
+/// A header whose body can be one statement on the next line, without braces: `else`,
+/// or `if (...)` and the like where the `)` that ends the line is the condition's own
+/// (`if (c) F(x)` is a whole statement, not a header).
+fn braceless_header(line: &Line) -> bool {
+    let code: Vec<Kind> = line
+        .pieces
+        .iter()
+        .map(|p| p.kind)
+        .filter(|k| matches!(k, Kind::Token(_)))
+        .collect();
+    let kw = |k: &Kind| match k {
+        Kind::Token(TokenKind::Kw(kw)) => Some(*kw),
+        _ => None,
+    };
+    let mut at = 0;
+    if code.first().and_then(kw) == Some(Kw::Else) {
+        if code.len() == 1 {
+            return true;
+        }
+        at = 1;
+    }
+    if !matches!(
+        code.get(at).and_then(kw),
+        Some(Kw::If | Kw::For | Kw::Foreach | Kw::While)
+    ) || !code.get(at + 1).is_some_and(|k| is(*k, P::LParen))
+    {
+        return false;
+    }
+    let mut depth = 0usize;
+    for (i, k) in code.iter().enumerate().skip(at + 1) {
+        if opener(*k) {
+            depth += 1;
+        } else if closer(*k) {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return i + 1 == code.len();
             }
         }
     }
-    // Which `-`s negate: the ones that don't follow a value.
+    false
+}
+
+fn layout(src: &str, tokens: &[Token]) -> String {
+    let mut all = join(lines(src, tokens));
+    for line in &mut all {
+        if let Some(p) = line.pieces.last_mut() {
+            p.last = true;
+        }
+    }
+    // What only the parser knows, when the file parses.
+    let marks: Option<std::collections::HashSet<u32>> =
+        super::parser::type_brackets(src).map(|m| m.into_iter().collect());
+    let base = src.as_ptr() as usize;
     let mut before: Option<Kind> = None;
     for line in &mut all {
         for i in 0..line.pieces.len() {
@@ -423,14 +500,27 @@ fn layout(src: &str, tokens: &[Token]) -> String {
             if !matches!(kind, Kind::Token(_)) {
                 continue;
             }
+            let at = (line.pieces[i].text.as_ptr() as usize - base) as u32;
+            let marked = marks.as_ref().map(|m| m.contains(&at));
+            if matches!(
+                punct(kind),
+                Some(P::Lt | P::Gt | P::Colon | P::QuestionQuestion)
+            ) {
+                line.pieces[i].angle = marked;
+            }
             if is(kind, P::Minus) {
-                // After `)` it could be either (`f(x) - 1`, `if (c) -1 else 1`): the
-                // author's own spacing says which.
-                let leans_right = line.pieces[i].gap > 0
-                    && line.pieces.get(i + 1).is_some_and(|next| next.gap == 0);
-                let after_paren = before.is_some_and(|k| is(k, P::RParen));
-                line.pieces[i].unary =
-                    !before.is_some_and(ends_value) || (after_paren && leans_right);
+                let follows_value = before.is_some_and(ends_value);
+                line.pieces[i].unary = match marked {
+                    // The parser saw it negate, or it can't be subtracting from anything.
+                    Some(negates) => negates || !follows_value,
+                    // No parse. After `)` it could be either (`f(x) - 1`, `if (c) -1`):
+                    // the author's own spacing says which.
+                    None => {
+                        let leans_right = line.pieces[i].gap > 0
+                            && line.pieces.get(i + 1).is_some_and(|next| next.gap == 0);
+                        !follows_value || (before.is_some_and(|k| is(k, P::RParen)) && leans_right)
+                    }
+                };
             }
             before = Some(kind);
         }
@@ -442,39 +532,86 @@ fn layout(src: &str, tokens: &[Token]) -> String {
     let mut last: Option<Kind> = None;
     let mut after_attribute = false;
     let mut after_opener = false;
+    // Headers without braces whose one-statement body hasn't finished: their indents, and
+    // how many brackets were open at each. And the `if` whose body just did, for `else`.
+    let mut headers: Vec<(usize, usize)> = Vec::new();
+    let mut after_header = false;
+    let mut finished_if: Option<(usize, usize)> = None;
     for line in &all {
         let first = first_code(line);
         // Closing brackets at the start of a line put it back where their openers were.
         let mut indent = open.last().map_or(0, |i| i + 1);
         let mut leading = 0;
+        let mut closed_to: Option<usize> = None;
         for p in &line.pieces {
             if !closer(p.kind) {
                 break;
             }
             if let Some(i) = open.pop() {
-                indent = i;
+                // The line sits where its first bracket was opened (`});` under the
+                // line with the `{`); what it opens next belongs to the outermost.
+                if leading == 0 {
+                    indent = i;
+                }
+                closed_to = Some(i);
             }
             leading += 1;
         }
-        let carries_on = first.is_some()
+        // Leaving the brackets a header was in ends it.
+        headers.retain(|h| h.1 <= open.len());
+        finished_if = finished_if.filter(|h| h.1 <= open.len());
+        let starts_else = matches!(first, Some(Kind::Token(TokenKind::Kw(Kw::Else))));
+        let starts_brace = first.is_some_and(|f| is(f, P::LBrace));
+        // More of the statement on the line before. Not after an attribute (unless the
+        // line plainly continues it, as `.Count` does a list on a line of its own).
+        let continues = |k: Kind| {
+            matches!(punct(k), Some(P::Dot | P::QuestionDot)) || punct(k).is_some_and(binary)
+        };
+        let mut carries_on = first.is_some()
             && leading == 0
-            && !after_attribute
+            && !starts_brace
+            && (!after_attribute || first.is_some_and(continues))
             && last.is_some_and(|k| !finishes(k));
+        if first.is_some() && leading == 0 {
+            match (starts_else, finished_if, headers.last()) {
+                // `else` lines up with the `if` it answers.
+                (true, Some((at, _)), _) if headers.is_empty() => {
+                    indent = at;
+                    carries_on = false;
+                }
+                // The body of a header without braces is one level in from the header.
+                (_, _, Some(&(at, _))) => {
+                    indent = at + 1;
+                    if after_header {
+                        carries_on = false;
+                    }
+                }
+                _ => {}
+            }
+        }
         if carries_on {
+            indent += 1;
+        }
+        if first.is_none() && last.is_some_and(|k| !finishes(k)) && !after_attribute {
+            // A comment in the middle of a statement sits with the rest of it.
             indent += 1;
         }
         let depth_before = open.len();
         // A bracket opened on this line belongs to the statement the line is part of:
         // if the line first closes one from an earlier line (the `)` of a parameter list
         // spread over lines, then `{`), that's where the statement began.
-        let mut home = indent;
+        let mut home = closed_to.map_or(indent, |c| c.min(indent));
+        // `where T : Comparable<T> {` and `uses Net {` end a declaration's heading: the
+        // body is indented from the declaration, not from this line.
+        let heading = carries_on
+            && matches!(
+                first,
+                Some(Kind::Token(TokenKind::Kw(Kw::Where | Kw::Uses)))
+            );
         for p in line.pieces.iter().skip(leading) {
             if opener(p.kind) {
-                // A block's body is indented from where its statement began, even when
-                // the `{` comes at the end of a line that carries the statement on
-                // (`where T : Comparable<T> {`).
-                let block = is(p.kind, P::LBrace) && carries_on;
-                open.push(if block { home.saturating_sub(1) } else { home });
+                let body = heading && is(p.kind, P::LBrace);
+                open.push(if body { home.saturating_sub(1) } else { home });
             } else if closer(p.kind) {
                 if let Some(i) = open.pop() {
                     home = home.min(i);
@@ -486,10 +623,44 @@ fn layout(src: &str, tokens: &[Token]) -> String {
         if blank {
             out.push('\n');
         }
-        out.push_str(&" ".repeat(indent * 4));
+        let pad = " ".repeat(indent * 4);
+        out.push_str(&pad);
         for (i, p) in line.pieces.iter().enumerate() {
             if i > 0 {
-                out.push_str(&" ".repeat(space(&line.pieces[i - 1], p)));
+                let a = &line.pieces[i - 1];
+                let mut n = space(a, p);
+                if n == 0
+                    && matches!(a.kind, Kind::Token(_))
+                    && matches!(p.kind, Kind::Token(_))
+                    && glues(a.text, p.text)
+                {
+                    n = 1;
+                }
+                // `t.0 .1` is two fields; `t.0.1` would read as `t` and the number 0.1.
+                let digit = |t: &str| t.starts_with(|c: char| c.is_ascii_digit());
+                if n == 0 && p.gap > 0 && digit(a.text) && is(p.kind, P::Dot) {
+                    n = 1;
+                }
+                out.push_str(&" ".repeat(n));
+            }
+            if i == 0 && p.kind == Kind::BlockComment && p.text.contains('\n') {
+                // A comment over several lines moves as one piece: its later lines shift
+                // by as much as its first.
+                let was = p.gap;
+                for (n, l) in p.text.split('\n').enumerate() {
+                    if n == 0 {
+                        out.push_str(l);
+                        continue;
+                    }
+                    out.push('\n');
+                    let own = l.len() - l.trim_start_matches(' ').len();
+                    let keep = (own + indent * 4).saturating_sub(was);
+                    if !l.trim().is_empty() {
+                        out.push_str(&" ".repeat(keep));
+                        out.push_str(l.trim_start_matches(' '));
+                    }
+                }
+                continue;
             }
             out.push_str(p.text);
         }
@@ -502,18 +673,45 @@ fn layout(src: &str, tokens: &[Token]) -> String {
                 && is(k, P::RBracket)
                 && open.len() == depth_before;
             last = Some(k);
+            // Headers without braces, and when their bodies end.
+            after_header = false;
+            if open.len() == depth_before && leading == 0 && braceless_header(line) {
+                headers.push((indent, open.len()));
+                after_header = true;
+                finished_if = None;
+            } else if finishes(k) && open.len() <= depth_before {
+                // A finished statement is the whole body of every header waiting for one.
+                let innermost_if = headers.last().copied();
+                finished_if = if starts_else {
+                    None
+                } else {
+                    innermost_if.or(finished_if)
+                };
+                if !headers.is_empty() {
+                    headers.clear();
+                } else if !starts_else && innermost_if.is_none() {
+                    finished_if = None;
+                }
+            }
         }
-        after_opener = last_code(line).is_some_and(opener)
-            && line
-                .pieces
-                .last()
-                .is_some_and(|p| matches!(p.kind, Kind::Token(_)));
+        after_opener = last_code(line).is_some_and(opener);
     }
     out
 }
 
-/// Formats Cairn source. `Err` has the errors that stop it: a file whose text can't be
-/// split into tokens is left alone.
+/// The comments of a program, without their white space: what has to survive beside
+/// the tokens.
+fn comments(src: &str, tokens: &[Token]) -> Vec<String> {
+    lines(src, tokens)
+        .iter()
+        .flat_map(|l| l.pieces.iter())
+        .filter(|p| !matches!(p.kind, Kind::Token(_)))
+        .map(|p| p.text.split_whitespace().collect::<String>())
+        .collect()
+}
+
+/// Formats Cairn source. `Err` has what stops it: a file whose text can't be split into
+/// tokens is left alone.
 pub fn format(src: &str) -> Result<String, Vec<Diagnostic>> {
     let (tokens, diags) = lex(src);
     if diags.iter().any(Diagnostic::is_error) {
@@ -521,7 +719,7 @@ pub fn format(src: &str) -> Result<String, Vec<Diagnostic>> {
     }
     let out = layout(src, &tokens);
     // The promise: only white space changed. The tokens of the result, as text, are the
-    // tokens of the source.
+    // tokens of the source, and so are the comments.
     let (again, _) = lex(&out);
     let text = |src: &'_ str, t: &Token| -> String {
         src[t.span.start as usize..t.span.end as usize].to_string()
@@ -530,6 +728,18 @@ pub fn format(src: &str) -> Result<String, Vec<Diagnostic>> {
         && tokens
             .iter()
             .zip(&again)
-            .all(|(a, b)| text(src, a) == text(&out, b));
-    Ok(if same { out } else { src.to_string() })
+            .all(|(a, b)| text(src, a) == text(&out, b))
+        && comments(src, &tokens) == comments(&out, &again);
+    if same {
+        return Ok(out);
+    }
+    // A bug in the formatter, caught: say so, and leave the file as it was.
+    Err(vec![Diagnostic::error(
+        "C0399",
+        "internal error: formatting would have changed this file's code, so it was left as it is",
+        crate::diag::Span::new(0, 0),
+    )
+    .with_note(
+        "this is a bug in `cairn fmt`; please report it with the file",
+    )])
 }

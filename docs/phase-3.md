@@ -54,14 +54,16 @@ M1 comes first because every later milestone is tested with it, and because the 
 ## What M2 adds
 
 - **`cairn fmt`** (`crates/cairn-compiler/src/syntax/format.rs`, `crates/cairn/src/fmt_cmd.rs`) formats files in place; `--check` lists what would change and fails, for CI. The style is in [decision 0025](decisions/0025-formatter.md).
-- **It works on tokens**: every token and comment is kept as written and in order, and only the white space between them is decided. The result is checked against the source token by token, so the formatter can't change what a program means.
+- **It works on tokens**: every token and comment is kept as written and in order, and only the white space between them is decided. The result is checked against the source, token by token and comment by comment, so the formatter can't change what a program means; if the check ever fails, the file is left as it was and the command reports an internal error.
 - **It decides** indentation, the space between tokens, where `{` and `else` go, and blank lines. **It keeps** the author's line breaks and the position of comments at the ends of lines.
-- **The parser tells it** which `<` and `>` enclose type arguments and which `:` comes before interfaces or bounds, so `a<b` becomes `a < b` and `List < int >` becomes `List<int>`. A file that doesn't parse is still formatted, with those three left as written.
+- **The parser tells it** which `<` and `>` enclose type arguments and which `:` comes before interfaces or bounds, which `??` is two optionals and which `-` negates, so `a<b` becomes `a < b`, `List < int >` becomes `List<int>` and `if (c) -1` keeps its sign. A file that doesn't parse is still formatted, with `<`, `>`, `:` and `??` left as written.
+- **The command** takes paths (it won't format the current folder unasked), rewrites only `.crn` files, doesn't follow links inside a folder, carries on past a file it can't read, and says how many files it left alone.
 - The examples, the programs the corpus runs and the website's landscape program are in the style (two files changed), and `scripts/check.sh` and CI run `cairn fmt --check` on them.
-- Tests (`tests/format.rs`): over every program in the repository, formatting changes only white space and is stable; a deliberately messy program comes out as expected.
+- Tests (`tests/format.rs`): over every program in the repository, formatting changes only white space and is stable; a deliberately messy program comes out as expected, and so does everything the independent review found (blocks on continuation lines, `if`/`else` without braces, standalone blocks, tokens that must stay apart).
 
 ## Known gaps after M2
 
 - **No line wrapping**: a long line stays long, and where to break is the author's.
 - **The error corpus isn't formatted**: its programs are wrong on purpose and their expected messages depend on positions.
+- **Line ends become `\n`**, except inside a string over several lines, which keeps what it has.
 - **No formatting from standard input** yet; the language server (M4) will call the library.

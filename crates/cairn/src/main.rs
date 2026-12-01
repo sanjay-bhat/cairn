@@ -746,6 +746,57 @@ mod tests {
     }
 
     #[test]
+    fn fmt_touches_only_cairn_files_it_was_pointed_at() {
+        let path = temp_program("a.crn", "let  a = 1;\n");
+        let dir = path.parent().unwrap().to_path_buf();
+        let notes = dir.join("notes.txt");
+        std::fs::write(&notes, "not  cairn\n").unwrap();
+        // A file named outright that isn't Cairn is refused, not rewritten.
+        let out = run(&args(&["fmt", &notes.to_string_lossy()]));
+        assert!(
+            !out.success && out.stderr.contains("isn't a Cairn file"),
+            "{}",
+            out.stderr
+        );
+        assert_eq!(std::fs::read_to_string(&notes).unwrap(), "not  cairn\n");
+        // A link inside a folder isn't followed.
+        #[cfg(unix)]
+        {
+            let outside = temp_program("b.crn", "let  b = 1;\n");
+            let inner = dir.join("inner");
+            std::fs::create_dir_all(&inner).unwrap();
+            std::os::unix::fs::symlink(outside.parent().unwrap(), inner.join("link")).unwrap();
+            std::fs::write(inner.join("c.crn"), "let  c = 1;\n").unwrap();
+            let out = run(&args(&["fmt", &inner.to_string_lossy()]));
+            assert!(
+                out.success && out.stdout.contains("1 file checked"),
+                "{}",
+                out.stdout
+            );
+            assert_eq!(std::fs::read_to_string(&outside).unwrap(), "let  b = 1;\n");
+            let _ = std::fs::remove_dir_all(outside.parent().unwrap());
+        }
+        // A missing path is an error but doesn't stop the others; `--` ends the options;
+        // and the summary counts only what was looked at.
+        let out = run(&args(&[
+            "fmt",
+            "--check",
+            "--",
+            &dir.join("gone.crn").to_string_lossy(),
+            &path.to_string_lossy(),
+        ]));
+        assert!(!out.success, "{}", out.stdout);
+        assert!(
+            out.stdout.contains("a.crn:1: would be reformatted")
+                && out.stdout.contains("1 file checked: 1 would change")
+                && out.stdout.contains("1 file left alone"),
+            "{}",
+            out.stdout
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn test_runs_test_blocks_and_doc_examples() {
         if node_problem("node").is_some() {
             return;

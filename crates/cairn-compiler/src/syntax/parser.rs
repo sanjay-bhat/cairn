@@ -12,9 +12,11 @@ use crate::diag::{Diagnostic, Edit, Span};
 type PResult<T> = Result<T, ()>;
 
 /// Parses a whole file. Always returns a tree; errors are in the diagnostics.
-/// Where the `<` and `>` that enclose type arguments or generic parameters are, as
-/// opposed to the ones that compare; and the `:` of "implements" and of `where` bounds,
-/// as opposed to the one in `x: int`. Only the parser can tell, and the formatter asks.
+/// What the formatter can't tell from tokens alone, as the places of the tokens meant:
+/// the `<` and `>` that enclose type arguments (not the ones that compare), the `:`
+/// before interfaces and `where` bounds (not the one in `x: int`), a `??` that is two
+/// optionals (`int??`), and a `-` that negates in an expression. `None` if the file
+/// doesn't parse.
 pub fn type_brackets(src: &str) -> Option<Vec<u32>> {
     crate::with_big_stack(|| {
         let (toks, diags) = super::lexer::lex(src);
@@ -932,6 +934,10 @@ impl<'a> Parser<'a> {
         // `int??` reads as one `??` token: in a type it's two `?`.
         while self.at(P::Question) || self.at(P::QuestionQuestion) {
             let twice = self.at(P::QuestionQuestion);
+            if twice {
+                // Two optionals written together, not the `??` operator.
+                self.angles.push(self.span().start);
+            }
             self.bump();
             for _ in 0..=usize::from(twice) {
                 ty = Type {
@@ -1373,7 +1379,10 @@ impl<'a> Parser<'a> {
 
     fn unary_inner(&mut self) -> PResult<Expr> {
         let start = self.span();
-        if self.eat(P::Minus) {
+        if self.at(P::Minus) {
+            // A `-` that negates, not one that subtracts.
+            self.angles.push(start.start);
+            self.bump();
             let e = self.unary()?;
             return Ok(self.mk(
                 ExprKind::Unary {

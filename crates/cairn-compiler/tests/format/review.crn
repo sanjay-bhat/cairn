@@ -1,0 +1,56 @@
+class A<T>:I
+{
+    public int V()=>1;
+}
+record B(int X):I,Comparable<B>
+{
+}
+T Big<T>(T a,T b) where T:Comparable<T>
+    =>a;
+let o:int??=None;
+let p = o??None;
+let q = o ?? None;
+let r:int?=F()?+1;
+let a = 5;
+let b = - -a;
+let c = a- -a;
+let d = if (a>0) -1 else 1;
+[Tool("x")]
+int G()
+{
+
+    // first
+
+    return 1; /* why */
+
+}
+let xs = [
+    1,
+    2,
+]
+    .Count;
+void H()
+{
+    let n = Call(1,
+        x => {
+                return x;
+        });
+    foreach (x in xs)
+        if (x > 1)
+            Console.Print(x);
+        else
+            Console.Print(0);
+    while (true)
+    {
+        break;
+    }
+    {
+        Console.Print(1);
+    }
+    let v = xs
+        // the count
+        .Count;
+    /* one
+       two */
+    Console.Print(v);
+}

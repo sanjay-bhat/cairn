@@ -67,4 +67,4 @@ Reported by `cairn build` and `cairn run`, after checking succeeds.
 |---|---|---|
 | C0301 | Code that a later phase or milestone compiles, such as maps, lambdas or `async` functions. The message names the phase | |
 | C0302 | A `Main` function with parameters, or that returns something other than `void` or `int` | |
-| C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled. Please report it | |
+| C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled, or `cairn fmt` would have changed a file's code (it leaves the file as it was). Please report it | |

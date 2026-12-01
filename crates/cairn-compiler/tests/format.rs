@@ -88,3 +88,54 @@ fn a_file_that_does_not_parse_keeps_its_ambiguous_spacing() {
     let src = "let x=a<b;\nlet y = = 2;\n";
     assert_eq!(format(src).unwrap(), "let x = a<b;\nlet y = = 2;\n");
 }
+
+#[test]
+fn what_the_first_review_found_stays_fixed() {
+    // Blocks on continuation lines, `{` on its own line after a heading, a block that
+    // stands alone, nested `if`/`else` without braces, `:` before interfaces, `??` and
+    // `?` and `-` by what the parser says, attributes, and comments inside statements.
+    let src = include_str!("format/review.crn");
+    let tidy = include_str!("format/review-tidy.crn");
+    assert_eq!(format(src).unwrap(), tidy);
+    assert_eq!(format(tidy).unwrap(), tidy);
+}
+
+#[test]
+fn spaces_that_keep_two_tokens_apart_are_never_removed() {
+    // None of these parse or matter as programs: what matters is that the tokens of
+    // the result are the tokens written, and that a second pass changes nothing.
+    for (src, want) in [
+        ("let b = - -a;\n", "let b = - -a;\n"),
+        ("let u = t.0 .1;\n", "let u = t.0 .1;\n"),
+        ("let v = o ?  . x;\n", "let v = o? .x;\n"),
+        ("let w = a ? ? b;\n", "let w = a? ? b;\n"),
+    ] {
+        let once = format(src).unwrap();
+        assert_eq!(once, want, "{src}");
+        assert_eq!(format(&once).unwrap(), once, "{src}");
+    }
+}
+
+#[test]
+fn a_brace_on_its_own_line_joins_only_what_it_belongs_to() {
+    // After a heading it goes up, blank line and comment or not; after a finished
+    // statement it is a block of its own; after a `//` comment nothing can follow.
+    let src =
+        "void F()\n\n{ // body\n    G();\n}\nlet a = 1;\n{\n    G();\n}\nvoid H() // why\n{\n}\n";
+    let want =
+        "void F() { // body\n    G();\n}\nlet a = 1;\n{\n    G();\n}\nvoid H() // why\n{\n}\n";
+    assert_eq!(format(src).unwrap(), want);
+    assert_eq!(format(want).unwrap(), want);
+}
+
+#[test]
+fn line_ends_become_one_kind_and_comments_survive() {
+    let src = "let  a = 1;\r\n/* one\r\n   two */\r\nlet b = 2; // end\r\n";
+    let out = format(src).unwrap();
+    assert!(out.starts_with("let a = 1;\n/* one"), "{out:?}");
+    assert!(
+        out.contains("two */") && out.ends_with("let b = 2; // end\n"),
+        "{out:?}"
+    );
+    assert_eq!(format(&out).unwrap(), out);
+}

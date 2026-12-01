@@ -1,0 +1,8 @@
+// A function that returns nothing gives nothing to loop over (and it isn't a list method,
+// so there's no note about sorting in place).
+void Hello() {
+    Console.Print("hello");
+}
+foreach (x in Hello()) {
+    Console.Print(x);
+}

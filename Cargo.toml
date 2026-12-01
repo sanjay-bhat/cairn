@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/cairn", "crates/cairn-compiler"]
+members = ["crates/cairn", "crates/cairn-compiler", "crates/cairn-wasm"]
 resolver = "2"
 
 [workspace.package]
@@ -11,3 +11,10 @@ repository = "https://github.com/sanjay-bhat/cairn"
 [profile.release]
 lto = true
 codegen-units = 1
+
+# The compiler built for the browser (`scripts/build-site.py` builds it): small first.
+[profile.browser]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+strip = true

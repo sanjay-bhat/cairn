@@ -44,7 +44,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0220 | Constructor not named after its class | Rename it |
 | C0221 | `this` outside a method | |
 | C0222 | `?.` or `??` on a value that's never `None` | Use `.`; remove the `?? ...` |
-| C0223 | `foreach` over something that isn't a collection | |
+| C0223 | `foreach` over something that isn't a collection, including a call that returns nothing (`xs.Sort()`) | |
 | C0224 | `with` on something that isn't a record | |
 | C0225 | Static method called on a value, or instance method on the type | |
 | C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value | |

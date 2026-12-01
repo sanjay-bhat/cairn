@@ -1,0 +1,92 @@
+// The Cairn compiler in the browser: loads compiler.wasm (crates/cairn-wasm) and gives its
+// functions plain JavaScript shapes. Text crosses as UTF-8 written into the module's
+// memory; replies are read from two slots, a report and (after a build) the program.
+
+const utf8 = new TextEncoder();
+const text = new TextDecoder();
+
+/** The compiler stopped: a bug of its own, or no stack left. It has been restarted. */
+export class CompilerCrash extends Error {
+  constructor(cause) {
+    // Running out of stack is the one stop that's about the program: the browser gives
+    // the compiler less room than `cairn` has on a computer.
+    const deep = cause instanceof RangeError || /stack/i.test(String(cause?.message));
+    super(
+      deep
+        ? "this program is nested too deeply for the compiler to read in a browser"
+        : "the compiler stopped unexpectedly: this is a bug in Cairn, not in your program",
+    );
+    this.name = "CompilerCrash";
+    this.cause = cause;
+  }
+}
+
+async function fetchModule(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`couldn't load the compiler (${response.status})`);
+  // Compiled from bytes, not streamed: that works whatever type the server says it is.
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+/**
+ * Loads the compiler. `source` is the URL of compiler.wasm, or its bytes.
+ * Returns { version, check, build, format }.
+ */
+export async function loadCompiler(source = new URL("./compiler.wasm", import.meta.url)) {
+  const module =
+    source instanceof URL || typeof source === "string"
+      ? await fetchModule(source)
+      : await WebAssembly.compile(source);
+  let x = (await WebAssembly.instantiate(module, {})).exports;
+
+  const put = (s) => {
+    const bytes = utf8.encode(s);
+    const at = x.cairn_alloc(bytes.length);
+    new Uint8Array(x.memory.buffer, at, bytes.length).set(bytes);
+    return [at, bytes.length];
+  };
+  // Copied out: the slot is reused by the next request.
+  const slot = (n) => new Uint8Array(x.memory.buffer, x.cairn_out_ptr(n), x.cairn_out_len(n)).slice();
+  // Settled when there's an instance fit to use: after a trap, when its replacement is up.
+  let fresh = Promise.resolve();
+  const guarded = async (work) => {
+    await fresh;
+    try {
+      return work();
+    } catch (error) {
+      // A trap leaves the instance in an unknown state: nothing more runs on it. The
+      // next request waits for a new one.
+      fresh = WebAssembly.instantiate(module, {}).then((instance) => {
+        x = instance.exports;
+      });
+      throw new CompilerCrash(error);
+    }
+  };
+  const check = (source, name, build) =>
+    guarded(() => {
+      x.cairn_check(...put(name), ...put(source), build ? 1 : 0);
+      const report = JSON.parse(text.decode(slot(0)));
+      if (report.built) report.wasm = slot(1);
+      return report;
+    });
+
+  x.cairn_version();
+  const version = text.decode(slot(0));
+  x.cairn_loader();
+  const loader = text.decode(slot(0));
+  return {
+    version,
+    /** The JavaScript a compiled program runs with (what `cairn build` writes as `.mjs`). */
+    loader,
+    /** What `cairn check` reports: { errors, warnings, text, diagnostics }. */
+    check: (source, name = "main.crn") => check(source, name, false),
+    /** The same, and if there are no errors, `wasm`: the compiled program. */
+    build: (source, name = "main.crn") => check(source, name, true),
+    /** `cairn fmt`: { ok, text }, the formatted source or why it was left alone. */
+    format: (source, name = "main.crn") =>
+      guarded(() => {
+        x.cairn_format(...put(name), ...put(source));
+        return JSON.parse(text.decode(slot(0)));
+      }),
+  };
+}

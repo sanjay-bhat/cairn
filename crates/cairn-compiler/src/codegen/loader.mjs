@@ -179,7 +179,9 @@ async function readModule() {
 
 /** Compiles and instantiates the module. Returns its exports and the output sink. */
 export async function instantiate(options = {}) {
-  const bytes = await readModule();
+  // `options.bytes` is a module the caller already holds (the playground compiles one in
+  // the browser); otherwise it's the .wasm file next to this loader.
+  const bytes = options.bytes ?? (await readModule());
   // Engines with JS String Builtins use these options; older ones ignore them and use the
   // imports below instead.
   const module = await WebAssembly.compile(bytes, {

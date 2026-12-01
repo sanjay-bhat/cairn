@@ -1,0 +1,6 @@
+error[C0223]: `foreach` needs a collection, and this gives nothing back
+  --> errors/C0223-foreach-void-call.crn:6:15
+   |
+ 6 | foreach (x in Hello()) {
+   |               ^^^^^^^ this is `void`
+

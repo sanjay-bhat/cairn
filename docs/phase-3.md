@@ -26,7 +26,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 |---|---|
 | M1. Tests | Done |
 | M2. Formatter | Done |
-| M3. Playground | Not started |
+| M3. Playground | Done |
 | M4. Language server | Not started |
 | M5. Grammars and editors | Not started |
 | M6. Typed holes and the MCP server | Not started |
@@ -60,6 +60,27 @@ M1 comes first because every later milestone is tested with it, and because the 
 - **The command** takes paths (it won't format the current folder unasked), rewrites only `.crn` files, doesn't follow links inside a folder, carries on past a file it can't read, and says how many files it left alone.
 - The examples, the programs the corpus runs and the website's landscape program are in the style (two files changed), and `scripts/check.sh` and CI run `cairn fmt --check` on them.
 - Tests (`tests/format.rs`): over every program in the repository, formatting changes only white space and is stable; a deliberately messy program comes out as expected, and so does everything the independent review found (blocks on continuation lines, `if`/`else` without braces, standalone blocks, tokens that must stay apart).
+
+## What M3 adds
+
+- **The compiler as WebAssembly** (`crates/cairn-wasm`): the same library `cairn` uses, built for `wasm32-unknown-unknown` as `compiler.wasm`, about 1.5 MB and 360 KB compressed. It exports functions to check, build and format; no bindings generator is involved ([decision 0026](decisions/0026-playground.md)).
+- **The playground** (`site/play/`, at `/play/` on the website): an editor that checks as you type, Run, Format, examples, and a link that holds the whole program. It shows output, the problems with a button for each fix on offer, and the report as JSON. Nothing is sent to a server.
+- **A worker** runs the compiler and the programs: a program still running after five seconds is stopped (or sooner, by the visitor), and so is one that prints more than the page can show.
+- **Fixes are only applied to the text they were made for**: the independent review found that a fix button pressed just after typing changed the wrong bytes. The buttons now go as soon as the text changes, on both pages.
+- **The home page's errors section takes typed input**: "Make your own" loads the same compiler and checks what the visitor types, with the fix applied from the report's data.
+- **The size budgets** of decision 0007 are checked whenever the site is built, so in CI on every push: `compiler.wasm` against 3 MB compressed, and hello world with its loader against 20 KB (it's 5.5 KB).
+- **The loader** takes a module the caller already holds: `instantiate({ bytes })`.
+- **`foreach` over a `void` value** (`foreach (x in xs.SortBy(...))`) is now an error when checked (C0223), with a note that such methods change the list in place. It used to pass `cairn check` and fail only in `cairn build`; writing the playground's first program found it.
+- Tests: `crates/cairn-wasm` has unit tests for the report and for passing text through memory; `scripts/test-playground.mjs` runs the built compiler in Node (every example on the page checks, builds and runs; fixes applied by byte, and fixes that touch each other; formatting; a panic; code nested too deeply), in `scripts/check.sh` and CI.
+
+## Known gaps after M3
+
+- **The editor is a text box with colours behind it**, not a code editor: no completion or hover. Those come with the language server (M4).
+- **Nesting limits are lower in the browser**: about 90 brackets inside each other and 500 operations in a chain, against about 500 and 10,000 for `cairn`, because the browser gives the compiler much less stack. Past them the program gets the usual "nested too deeply" error.
+- **Running needs WebAssembly GC** (Chrome 119, Firefox 120, Safari 18.2). Checking and formatting need only workers that load modules (Firefox 114, Safari 15).
+- **The editor was tested in Chromium only**; Firefox, Safari, input methods and screen readers haven't been tried.
+- **The third size budget**, a typical AI example at 60 KB, waits for Phase 6, when one compiles.
+- **`compiler.wasm` isn't run through `wasm-opt`**; the budget has room.
 
 ## Known gaps after M2
 

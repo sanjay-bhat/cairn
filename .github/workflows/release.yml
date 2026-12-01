@@ -71,7 +71,7 @@ jobs:
           for pair in ${{ matrix.targets }}; do
             target=${pair%%:*}
             name=${pair#*:}
-            cargo ${{ matrix.build }} --release --locked --target "$target"
+            cargo ${{ matrix.build }} --release --locked --target "$target" -p cairn
             dir=cairn-${{ needs.version.outputs.tag }}-$name
             mkdir "$dir"
             cp "target/$target/release/${{ matrix.exe }}" README.md LICENSE-MIT LICENSE-APACHE "$dir"/

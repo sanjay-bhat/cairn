@@ -255,7 +255,10 @@ td.crn { color: var(--fg); background: var(--sand-tint); }
 .mistake span { font-size: 12.5px; color: var(--muted); }
 .mistake[aria-pressed="true"] { border-color: var(--bad); background: var(--bad-tint); }
 .mistake.reset[aria-pressed="true"] { border-color: var(--ok); background: var(--ok-tint); }
-.breakit pre.code { height: 470px; }
+.breakit pre.code, .breakit textarea.code { height: 470px; }
+.breakit textarea.code { display: block; width: 100%; margin: 0; border: 0; resize: none; background: none; color: var(--fg); font: 13.2px/1.62 var(--mono); padding: 10px 16px; tab-size: 4; white-space: pre; overflow: auto; outline-offset: -2px; }
+.breakit textarea.code[hidden] { display: none; }
+.mistake.own[aria-pressed="true"] { border-color: var(--sand); background: var(--sand-tint); }
 .diag { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .diag pre.out { margin: 0; padding: 14px 16px; font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow: auto; height: 400px; background: var(--bg-2); }
 .diag pre.out .e { color: var(--bad); font-weight: 500; }
@@ -343,6 +346,7 @@ footer .wordmark { color: var(--fg); }
       <a href="#two-sum">Two Sum</a>
       <a href="#break-it">Errors</a>
       <a href="#why">Why Cairn</a>
+      <a href="play/">Playground</a>
       <a href="roadmap/">Roadmap</a>
       <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">Spec</a>
     </div>
@@ -358,6 +362,7 @@ footer .wordmark { color: var(--fg); }
           <a href="#two-sum">Two Sum</a>
           <a href="#break-it">Errors</a>
           <a href="#why">Why Cairn</a>
+          <a href="play/">Playground</a>
           <a href="roadmap/">Roadmap</a>
           <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">Spec</a>
         </nav>
@@ -461,13 +466,14 @@ footer .wordmark { color: var(--fg); }
     <div class="head reveal">
       <p class="eyebrow">Errors built for people and agents</p>
       <h2>Make a mistake. Get the fix.</h2>
-      <p>Break the Cairn version of Two Sum the way people (and models) often do. Every message below is what <code>cairn check</code> really printed when this page was built, and every fix is data an editor or coding agent can apply without guessing.</p>
+      <p>Break the Cairn version of Two Sum the way people (and models) often do, or type a mistake of your own: the compiler runs in this page. Every message below is what <code>cairn check</code> really prints, and every fix is data an editor or coding agent can apply without guessing.</p>
     </div>
     <div class="mistakes reveal" id="mistakes" role="group" aria-label="Mistakes to make"></div>
     <div class="breakit reveal">
       <div class="card">
         <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file">two-sum.crn</span><span class="lines" id="bistate"></span></div>
         <pre class="code" id="bicode" tabindex="0" role="region" aria-label="Two Sum in Cairn, with the chosen mistake">{{bicode}}</pre>
+        <textarea class="code" id="bitype" hidden spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Two Sum in Cairn: change it and the compiler checks it as you type"></textarea>
       </div>
       <div class="card diag">
         <div class="panehead">
@@ -481,6 +487,7 @@ footer .wordmark { color: var(--fg); }
         <div class="foot">
           <button class="fix" id="applyfix" disabled>Apply the fix</button>
           <span class="stat" id="fixnote">Pick a mistake above.</span>
+          <a class="stat" href="play/" style="margin-left:auto">Open the playground →</a>
         </div>
       </div>
     </div>
@@ -808,9 +815,89 @@ if (innerWidth < 1000) $('#views [data-view="crn"]').click();
 
 // ---------------------------------------------------------------------------- break it
 const MISTAKES = [{ id: "original", title: "The original", what: "As written in examples/02-two-sum.crn.", source: data.twoSum.cairn, text: data.twoSum.check, json: null }, ...data.mistakes];
-$("#mistakes").innerHTML = MISTAKES.map((m, i) =>
-  `<button class="mistake ${i === 0 ? "reset" : ""}" aria-pressed="${i === 0}" data-id="${m.id}"><b>${m.title.replace(/`([^`]+)`/g, "<code>$1</code>")}</b><span>${esc(m.what).replace(/`([^`]+)`/g, "<code>$1</code>")}</span></button>`).join("");
+// The last choice isn't a mistake made ahead of time: the visitor types, and the compiler
+// (loaded when they choose this, from play/) checks what they typed.
+const OWN = { id: "own", title: "Make your own", what: "Type in the program. The compiler checks as you type." };
+$("#mistakes").innerHTML = [...MISTAKES, OWN].map((m, i) =>
+  `<button class="mistake ${i === 0 ? "reset" : ""} ${m === OWN ? "own" : ""}" aria-pressed="${i === 0}" data-id="${m.id}"><b>${m.title.replace(/`([^`]+)`/g, "<code>$1</code>")}</b><span>${esc(m.what).replace(/`([^`]+)`/g, "<code>$1</code>")}</span></button>`).join("");
 let current = MISTAKES[0], fixed = false, fmt = "text";
+
+// ------------------------------------------------------------------ break it, typed
+const typed = $("#bitype");
+// Once the compiler is asked for: { loading, play, applyFixes, report, checked, failed }.
+// `report` is what the compiler said about `checked`, and only about that text.
+let own = null;
+let typedRound = 0, typedTimer;
+function showTyped() {
+  if (typed.hidden) return;
+  const current = own?.report && own.checked === typed.value ? own.report : null;
+  const out = $("#biout"), btn = $("#applyfix");
+  if (!current) {
+    if (own?.failed) out.textContent = own.failed;
+    else if (!own?.report) out.textContent = "Loading the compiler…";
+    $("#bistate").textContent = own?.failed ? "" : "checking…";
+    btn.disabled = true;
+    return;
+  }
+  const { text, ...json } = current;
+  out.innerHTML = fmt === "json" ? colorJson(json) : colorText(text);
+  $("#bistate").textContent = current.errors ? `${current.errors} error${current.errors === 1 ? "" : "s"}` : "no errors";
+  const fx = current.diagnostics.find((d) => d.fixes.length)?.fixes[0];
+  $("#fixnote").innerHTML = fx ? `Fix offered: <b>${esc(fx.message)}</b>` : current.errors ? "No fix offered for this one." : "Checked in your browser.";
+  btn.disabled = !fx;
+}
+async function checkTyped() {
+  const mine = ++typedRound, text = typed.value;
+  await own.loading;
+  if (!own.play || mine !== typedRound) return;
+  const r = await own.play.check(text, "two-sum.crn");
+  if (mine !== typedRound || typed.hidden) return;
+  if (r.stopped) return checkTyped();
+  own.failed = r.crash ?? null;
+  own.report = r.report ?? null;
+  own.checked = text;
+  showTyped();
+}
+function startTyping() {
+  // Already typing: what's typed stays.
+  if (!typed.hidden) return;
+  typed.value = fixed ? current.fixed : current.source;
+  $("#bicode").hidden = true;
+  typed.hidden = false;
+  own ??= {
+    report: null,
+    loading: import("./play/client.mjs").then(
+      ({ Playground, applyFixes }) => {
+        own.applyFixes = applyFixes;
+        own.play = new Playground({ onFailed: (message) => { own.failed = `The compiler didn't load: ${message}`; showTyped(); } });
+      },
+      (error) => { own.failed = `The compiler didn't load: ${error.message}`; },
+    ),
+  };
+  showTyped();
+  checkTyped();
+}
+/** Back to the prepared mistakes: nothing still on its way may write over them. */
+function stopTyping() {
+  clearTimeout(typedTimer);
+  typedRound++;
+  typed.hidden = true;
+  $("#bicode").hidden = false;
+}
+typed.addEventListener("input", () => {
+  showTyped();
+  clearTimeout(typedTimer);
+  typedTimer = setTimeout(checkTyped, 180);
+});
+typed.addEventListener("keydown", (e) => {
+  // Tab indents; Escape then Tab leaves, for people who move with the keyboard.
+  if (e.key === "Escape") return void (typed.dataset.leaving = "1");
+  if (e.key === "Tab" && !typed.dataset.leaving && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    if (!document.execCommand?.("insertText", false, "    ")) typed.setRangeText("    ", typed.selectionStart, typed.selectionEnd, "end");
+  }
+  if (e.key !== "Shift") delete typed.dataset.leaving;
+});
 
 function colorText(t) {
   return esc(t)
@@ -852,14 +939,29 @@ $("#mistakes").onclick = (e) => {
   const b = e.target.closest(".mistake");
   if (!b) return;
   $("#mistakes").querySelectorAll(".mistake").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  if (b.dataset.id === OWN.id) return startTyping();
+  stopTyping();
   current = MISTAKES.find((m) => m.id === b.dataset.id);
   fixed = false;
   showMistake();
 };
-$("#applyfix").onclick = () => { fixed = true; showMistake(); };
+$("#applyfix").onclick = () => {
+  if (!typed.hidden) {
+    // The first fix on offer, applied from its data, then checked again.
+    // A fix says which bytes to change: it's only good for the text it was made for.
+    if (!own?.report || own.checked !== typed.value) return;
+    const d = own.report.diagnostics.find((d) => d.fixes.length);
+    typed.value = own.applyFixes(typed.value, [d]).source;
+    showTyped();
+    return checkTyped();
+  }
+  fixed = true;
+  showMistake();
+};
 tabs($("#fmt"), (b) => {
   // Choosing a format shows the error again, in that format.
   fmt = b.dataset.fmt;
+  if (!typed.hidden) return showTyped();
   fixed = false;
   showMistake();
 });

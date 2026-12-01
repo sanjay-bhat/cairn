@@ -1,0 +1,5 @@
+// `SortBy` sorts in place and returns nothing, so there's nothing to loop over.
+let xs = [3, 1, 2];
+foreach (x in xs.SortBy(x => x)) {
+    Console.Print(x);
+}

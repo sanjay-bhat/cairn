@@ -79,6 +79,8 @@ test "a broken lid is a problem" {
 
 Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` reports syntax and type errors as text, or as JSON with machine-applicable fixes for tools and coding agents. `cairn test` runs `test` blocks and the code examples in doc comments, each on a fresh copy of the program, and reports as text or JSON. `cairn fmt` formats files in the one style (`--check` for CI). Other commands say which phase brings them.
 
+To try Cairn with nothing installed, the [playground](https://cairnlang.ing/play/) runs the same compiler in your browser: it checks as you type, applies the fixes it offers, and runs the program.
+
 ```bash
 cairn check examples/08-ai-triage.crn
 ```

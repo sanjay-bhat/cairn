@@ -1913,6 +1913,19 @@ impl Checker<'_> {
                 if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
                     return t.subst(&subst);
                 }
+                // A property with a default body in an interface the type implements.
+                for i in &def.implements {
+                    let Ty::Named(iname, iargs) = i.subst(&subst) else {
+                        continue;
+                    };
+                    let isubst = self.type_subst(&iname, &iargs);
+                    let found = self.def(&iname).and_then(|idef| {
+                        idef.properties.iter().find(|(n, _)| *n == name.name).cloned()
+                    });
+                    if let Some((_, t)) = found {
+                        return t.subst(&isubst);
+                    }
+                }
                 if let Some(m) = self.method_of(tn, &name.name) {
                     return m.func_ty().subst(&subst);
                 }

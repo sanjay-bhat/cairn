@@ -193,6 +193,9 @@ pub(super) struct IfaceMethod {
 /// The vtable entry every interface has first: the object's text.
 pub(super) const STR_ENTRY: &str = "$str";
 
+/// The start of a property's name in a vtable: `$get.Name`.
+pub(super) const GETTER: &str = "$get.";
+
 const EQREF: ValType = ValType::Ref(RefType::EQREF);
 
 pub(super) fn ref_to(idx: u32) -> ValType {
@@ -656,10 +659,37 @@ impl<'a> Gen<'a> {
 
     pub(super) fn property_of(&self, t: &Ty, name: &str) -> Option<Ty> {
         let def = self.def_of(t)?;
-        def.properties
-            .iter()
-            .find(|(p, _)| p == name)
-            .map(|(_, t)| t.clone())
+        let own = def.properties.iter().find(|(p, _)| p == name);
+        if let Some((_, t)) = own {
+            return Some(t.clone());
+        }
+        // A default from an interface the type implements.
+        def.implements.iter().find_map(|i| {
+            let idef = self.def_of(i)?;
+            let (_, t) = idef.properties.iter().find(|(p, _)| p == name)?;
+            Some(t.clone())
+        })
+    }
+
+    /// Where the property `name` of `t` is written: in the type, or as a default in an
+    /// interface it implements.
+    fn property_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a PropertyDecl)> {
+        let find = |n: &str| {
+            self.type_asts.get(n)?.members.iter().find_map(|it| {
+                let it: &'a Item = it;
+                match &it.kind {
+                    ItemKind::Property(p) if p.name.name == name => Some((it, p)),
+                    _ => None,
+                }
+            })
+        };
+        let Ty::Named(n, _) = t else { return None };
+        find(n).or_else(|| {
+            self.def_of(t)?.implements.iter().find_map(|i| match i {
+                Ty::Named(iname, _) => find(iname),
+                _ => None,
+            })
+        })
     }
 
     /// The interface whose default body gives `t` the method `name`, if `t` doesn't
@@ -910,6 +940,25 @@ impl<'a> Gen<'a> {
             });
             fields.push(field(ref_to(sig)));
         }
+        // A property is a method with no parameters, under a name no method can have.
+        for (name, pty) in &def.properties {
+            let Ok(ret) = self.valtype_of(pty) else {
+                continue;
+            };
+            let sig = reserve(
+                self,
+                GcKey::Sig(t.clone(), format!("{GETTER}{name}")),
+                Some((vec![EQREF], ret.into_iter().collect())),
+            );
+            info.methods.push(IfaceMethod {
+                name: format!("{GETTER}{name}"),
+                field: fields.len() as u32,
+                sig,
+                params: Vec::new(),
+                ret: pty.clone(),
+            });
+            fields.push(field(ref_to(sig)));
+        }
         self.gc[vtable as usize].fields = fields;
         self.ifaces.insert(t.clone(), info.clone());
         Ok(info)
@@ -941,6 +990,18 @@ impl<'a> Gen<'a> {
         g.emit(I::RefCastNullable(HeapType::Concrete(cs)));
         for i in 0..m.params.len() {
             g.emit(I::LocalGet(1 + i as u32));
+        }
+        // A property: the type's own, or the default the interface gives it.
+        if let Some(prop) = name.strip_prefix(GETTER) {
+            let key = g.m.member_key(Member::Prop(t.clone(), prop.to_string()));
+            g.call(key);
+            g.emit(I::End);
+            let mut body = g.finish(
+                (Vec::new(), Vec::new()),
+                format!("cairn.as.{iface}.{t}.{prop}"),
+            );
+            body.type_index = Some(m.sig);
+            return Some(body);
         }
         // The type's own method, or else this interface's default body (another interface
         // of the type may have a default with the same name).
@@ -977,14 +1038,7 @@ impl<'a> Gen<'a> {
 
     fn prop_body(&mut self, t: &Ty, name: &str) -> Option<Body> {
         let ty = self.property_of(t, name)?;
-        let Ty::Named(n, _) = t else { return None };
-        let (item, decl) = self.type_asts.get(n)?.members.iter().find_map(|it| {
-            let it: &'a Item = it;
-            match &it.kind {
-                ItemKind::Property(p) if p.name.name == name => Some((it, p)),
-                _ => None,
-            }
-        })?;
+        let (item, decl) = self.property_decl(t, name)?;
         let subst = self.subst_of(t);
         let mut g = FnGen::new(self, ty.clone(), false);
         g.subst = subst;
@@ -1325,6 +1379,31 @@ impl FnGen<'_, '_> {
         if let Some(ty) = self.m.property_of(&bt, &name.name) {
             if self.expr_as(base, &bt)? == Ty::Never {
                 return Ok(Some(Ty::Never));
+            }
+            // Through an interface value: the object's own property, from its vtable.
+            if self.m.is_interface(&bt) {
+                let info = self.m.iface_type(&bt).map_err(|_| ())?;
+                let getter = format!("{GETTER}{}", name.name);
+                let Some(m) = info.methods.iter().find(|m| m.name == getter).cloned() else {
+                    return self.unsupported("this property through an interface value", 2, span);
+                };
+                let v = self.new_local(ref_to(info.value));
+                self.emit(I::LocalTee(v));
+                self.emit(I::StructGet {
+                    struct_type_index: info.value,
+                    field_index: 0,
+                });
+                self.emit(I::LocalGet(v));
+                self.emit(I::StructGet {
+                    struct_type_index: info.value,
+                    field_index: 1,
+                });
+                self.emit(I::StructGet {
+                    struct_type_index: info.vtable,
+                    field_index: m.field,
+                });
+                self.emit(I::CallRef(m.sig));
+                return Ok(Some(ty));
             }
             let key = self.m.member_key(Member::Prop(bt, name.name.clone()));
             self.call(key);

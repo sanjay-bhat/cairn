@@ -897,12 +897,16 @@ impl<'a> Parser<'a> {
                 span: self.since(start),
             }
         };
-        while self.at(P::Question) {
+        // `int??` reads as one `??` token: in a type it's two `?`.
+        while self.at(P::Question) || self.at(P::QuestionQuestion) {
+            let twice = self.at(P::QuestionQuestion);
             self.bump();
-            ty = Type {
-                kind: TypeKind::Optional(Box::new(ty)),
-                span: self.since(start),
-            };
+            for _ in 0..=usize::from(twice) {
+                ty = Type {
+                    kind: TypeKind::Optional(Box::new(ty)),
+                    span: self.since(start),
+                };
+            }
         }
         Ok(ty)
     }

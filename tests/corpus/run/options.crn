@@ -1,0 +1,39 @@
+// `Option` and `Result`: `Some`, `None`, `Ok`, `Err`, `?`, `??`, `?.`, `Unwrap()`.
+record Point(int X, int Y);
+
+int? Half(int n) => if (n % 2 == 0) Some(n / 2) else None;
+
+int? Quarter(int n) {
+    let h = Half(n)?;
+    return Half(h);
+}
+
+Result<int, string> Parse(string s) {
+    if (s == "one") { return Ok(1); }
+    if (s == "two") { return Ok(2); }
+    return Err($"not a number: {s}");
+}
+
+Result<int, string> Sum(string a, string b) {
+    let x = Parse(a)?;
+    let y = Parse(b)?;
+    return Ok(x + y);
+}
+
+Point? Find(bool yes) => if (yes) Some(Point(3, 4)) else None;
+
+void Main() uses Console {
+    Console.Print($"{Quarter(8) ?? -1} {Quarter(6) ?? -1} {Quarter(3) ?? -1}");
+    Console.Print($"{Half(10)} {Half(3)}");
+    Console.Print($"{Sum("one", "two")} {Sum("one", "six")}");
+    Console.Print($"{Half(4).Unwrap()} {Parse("two").Unwrap()}");
+    Console.Print($"{Find(true)?.X} {Find(false)?.X}");
+    Console.Print($"{Find(true)?.X ?? 0} {Find(false)?.X ?? 0}");
+    Console.Print($"{Half(4) == Some(2)} {Half(3) == None} {Parse("one") == Ok(1)}");
+    let r = match (Parse("zzz")) {
+        Ok(n) => n,
+        Err(e) => e.Length,
+    };
+    Console.Print($"{r}");
+    if (Half(8) is Some(v)) { Console.Print($"got {v}"); }
+}

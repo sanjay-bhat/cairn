@@ -766,6 +766,8 @@ struct FnGen<'g, 'a> {
     subst: Vec<(String, Ty)>,
     /// Expressions whose type arguments came from where they're used (see `expr_inner`).
     refined: HashMap<(u32, u32), Ty>,
+    /// How many hidden locals `?.` has made, for their names.
+    hidden: u32,
     /// Names bound by `is` in the condition being generated. As in the checker, they're in
     /// scope on the right of `&&`, in an `if`'s `then`, a loop's body and a `match` arm
     /// after its guard, and nowhere else.
@@ -790,6 +792,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             returns_this: false,
             subst: Vec::new(),
             refined: HashMap::new(),
+            hidden: 0,
             is_binds: Vec::new(),
         }
     }
@@ -1226,8 +1229,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let mut t = self.ty(e);
         // `Chain.End` passed where a `Chain<int>` is wanted: the checker typed it before it
         // knew `T`, so take the type arguments from what's wanted here.
-        if let (Ty::Named(n, _), Some(w @ Ty::Named(m, _))) = (&t, want) {
-            if n == m && !objects::is_concrete(&t) && objects::is_concrete(w) {
+        if let Some(w) = want {
+            let same_kind = match (&t, w) {
+                (Ty::Named(n, _), Ty::Named(m, _)) => n == m,
+                (Ty::Option(_), Ty::Option(_)) | (Ty::Result(..), Ty::Result(..)) => true,
+                _ => false,
+            };
+            if same_kind && !objects::is_concrete(&t) && objects::is_concrete(w) {
                 t = w.clone();
                 self.refined.insert((e.span.start, e.span.end), t.clone());
             }
@@ -1247,6 +1255,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Lit(lit) => {
                 self.lit(lit, &t, e.span, false)?;
                 Ok(t)
+            }
+            // `None`, of the `Option` type wanted here.
+            ExprKind::Name(id) if id.name == "None" && self.lookup("None").is_none() => {
+                if !matches!(t, Ty::Option(_)) {
+                    return self.unsupported("a `None` whose type isn't known", 2, e.span);
+                }
+                self.case_value(&t, 1, None, e.span)
             }
             ExprKind::Name(id) => self.name(id, e.span),
             ExprKind::Unary { op, expr } => self.unary(*op, expr, &t, e.span),
@@ -1390,10 +1405,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 _ => self.unsupported("`this` here", 2, e.span),
             },
-            ExprKind::OptField { .. } => self.unsupported("`?.`", 2, e.span),
+            ExprKind::OptField { base, name, .. } => self.opt_member(base, name, None, e.span),
             ExprKind::Generic { .. } => self.unsupported("generic code", 2, e.span),
             ExprKind::Index { .. } => self.unsupported("indexing", 2, e.span),
-            ExprKind::Try(_) => self.unsupported("`?`", 2, e.span),
+            ExprKind::Try(inner) => self.try_(inner, e.span),
             ExprKind::Await(_) => self.unsupported("`await`", 4, e.span),
             ExprKind::Lambda { .. } => self.unsupported("lambdas", 2, e.span),
             ExprKind::List(_) => self.unsupported("lists", 2, e.span),
@@ -1739,7 +1754,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.valtype(t, span)?;
                 self.interface_text(t)?;
             }
-            Ty::Named(..) | Ty::Tuple(_) if self.valtype(t, span).is_ok() => {
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+                if self.valtype(t, span).is_ok() =>
+            {
                 let key = match self.m.own_to_string(t) {
                     true => Member::Method(t.clone(), "ToString".into(), Vec::new()),
                     false => Member::Str(t.clone()),
@@ -1747,7 +1764,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let key = self.m.member_key(key);
                 self.call(key);
             }
-            Ty::Named(..) | Ty::Tuple(_) => return Err(()),
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) => return Err(()),
             other => {
                 let (what, phase) = type_feature(other);
                 return self.unsupported(&format!("converting {what} to a string"), phase, span);
@@ -1833,7 +1850,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.emit(Instruction::End);
                 return Ok(Ty::Bool);
             }
-            BinOp::Coalesce => return self.unsupported("`??`", 2, span),
+            BinOp::Coalesce => return self.coalesce(lhs, rhs, span),
             // `"n=" + 5`: the checker allows a string on either side, as C# does, and the
             // other side becomes a string.
             BinOp::Add if *t == Ty::Str => {
@@ -1906,7 +1923,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn compare(&mut self, op: BinOp, t: &Ty, span: Span) -> R {
         use Instruction as I;
-        if matches!(t, Ty::Named(..) | Ty::Tuple(_)) && matches!(op, BinOp::Eq | BinOp::Ne) {
+        if matches!(
+            t,
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+        ) && matches!(op, BinOp::Eq | BinOp::Ne)
+        {
             self.equal(t, span)?;
             if op == BinOp::Ne {
                 self.emit(I::I32Eqz);
@@ -2169,9 +2190,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if PRIMITIVE_NAMES.contains(&id.name.as_str()) && args.len() == 1 {
                     return self.convert(&id.name, &args[0].value, span);
                 }
+                // `Some(x)`, `Ok(x)` and `Err(e)`, of the type the call makes.
+                let case = match (id.name.as_str(), &here) {
+                    ("Some", Ty::Option(_)) | ("Ok", Ty::Result(..)) => Some(0),
+                    ("Err", Ty::Result(..)) => Some(1),
+                    _ => None,
+                };
+                if let Some(k) = case {
+                    return self.case_value(&here, k, Some(args), span);
+                }
                 let what = match id.name.as_str() {
-                    "Some" => "optional values".to_string(),
-                    "Ok" | "Err" => "`Result` values".to_string(),
+                    "Some" | "Ok" | "Err" => format!("a `{}` whose type isn't known", id.name),
                     _ => format!("`{}`", id.name),
                 };
                 self.unsupported(&what, 2, callee.span)
@@ -2229,6 +2258,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         }
                     }
                 }
+                if name.name == "Unwrap"
+                    && args.is_empty()
+                    && matches!(bt, Ty::Option(_) | Ty::Result(..))
+                {
+                    return self.unwrap(base, &bt, span);
+                }
                 let own_method = self.m.method_sig(&bt, &name.name).is_some();
                 // Numbers and strings are `Comparable`: negative, zero or positive.
                 if name.name == "CompareTo" && args.len() == 1 && (bt.is_numeric() || bt == Ty::Str)
@@ -2236,8 +2271,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return self.compare_to(base, &args[0].value, &bt);
                 }
                 if name.name == "ToString" && args.is_empty() && !own_method {
-                    let printable =
-                        scalar_valtype(&bt).is_ok() || matches!(bt, Ty::Named(..) | Ty::Tuple(_));
+                    let printable = scalar_valtype(&bt).is_ok()
+                        || matches!(
+                            bt,
+                            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+                        );
                     if printable {
                         let at = self.expr(base)?;
                         if at == Ty::Never {
@@ -2265,6 +2303,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     (_, t) => format!("methods on {}", type_feature(t).0),
                 };
                 self.unsupported(&what, 2, callee.span)
+            }
+            ExprKind::OptField { base, name, .. } => {
+                self.opt_member(base, name, Some((args, span)), callee.span)
             }
             ExprKind::Name(id) => match self.lookup(&id.name) {
                 Some(Var::Failed) => Err(()),
@@ -2336,7 +2377,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// name, then defaults. They're evaluated in the order they're written. `Ok(false)`
     /// means one of them never finishes.
     fn call_args(&mut self, decl_params: &[Param], params: &[Ty], args: &[Arg]) -> R<bool> {
-        let mut slots: Vec<Option<&Expr>> = vec![None; decl_params.len()];
+        // Built-in cases (`Some(x)`) have no written parameters: only positions.
+        let mut slots: Vec<Option<&Expr>> = vec![None; params.len()];
         let mut in_order = true;
         for (k, a) in args.iter().enumerate() {
             let pos = match &a.name {
@@ -2352,14 +2394,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             slots[pos] = Some(&a.value);
         }
         if in_order {
-            for (k, p) in decl_params.iter().enumerate() {
-                match slots[k] {
-                    Some(e) => {
+            for k in 0..params.len() {
+                match (slots[k], decl_params.get(k)) {
+                    (Some(e), _) => {
                         if self.expr_as(e, &params[k])? == Ty::Never {
                             return Ok(false);
                         }
                     }
-                    None => self.default_arg(p, &params[k])?,
+                    (None, Some(p)) => self.default_arg(p, &params[k])?,
+                    (None, None) => return Err(()),
                 }
             }
         } else {

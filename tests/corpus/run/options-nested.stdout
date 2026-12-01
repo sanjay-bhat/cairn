@@ -1,0 +1,6 @@
+Node(Value: 1, Next: Some(Node(Value: 2, Next: None)))
+Some(4) None None
+a 7
+Some(3) Ok(8) Err("negative") Ok(())
+2
+Some(None) true

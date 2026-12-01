@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 mod fmt_cmd;
+mod json;
+mod lsp;
 mod test_cmd;
 
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
@@ -28,6 +30,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
     ("run", "Build and run a program", 1),
     ("fmt", "Format source files (one style, no options)", 3),
     ("test", "Run test blocks", 3),
+    ("lsp", "Run the language server, for editors", 3),
     (
         "eval",
         "Run eval blocks against recorded or live model calls",
@@ -38,7 +41,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 ];
 
 /// Commands that work today.
-const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt"];
+const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt", "lsp"];
 
 /// What a command printed and how it ended, so tests can check it without a process.
 #[derive(Debug, Default)]
@@ -98,6 +101,11 @@ fn run(args: &[String]) -> Outcome {
         Some("run") => run_command(&args[1..]),
         Some("test") => test_cmd::test_command(&args[1..]),
         Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
+        // Run from `main`, which hands it the real input and output; here there's only
+        // what to say when it's asked for with something extra.
+        Some("lsp") => Outcome::fail(
+            "error: `cairn lsp` takes no arguments: an editor starts it and talks to it over standard input and output".into(),
+        ),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
             Some((name, _, phase)) => Outcome::fail(format!(
                 "error: `cairn {name}` isn't implemented yet. It arrives in Phase {phase} of the roadmap (docs/roadmap.html)."
@@ -625,6 +633,18 @@ fn node_problem(node: &str) -> Option<String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The language server talks to an editor until told to stop; `--stdio` is what some
+    // editors add to say how, and it's the only way there is.
+    if args.first().map(String::as_str) == Some("lsp") && args[1..].iter().all(|a| a == "--stdio") {
+        let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
+        return match lsp::serve(&mut stdin.lock(), &mut stdout.lock()) {
+            Ok(code) => ExitCode::from(code),
+            Err(e) => {
+                eprintln!("error: the language server lost its connection: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let outcome = run(&args);
     if !outcome.stdout.is_empty() {
         print!("{}", outcome.stdout);

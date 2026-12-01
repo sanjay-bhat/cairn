@@ -29,6 +29,43 @@ pub struct Analysis {
     pub diags: Vec<Diagnostic>,
     pub syms: Symbols,
     pub types: Types,
+    /// The locals of the file and every use of them, for editors (`ide.rs`).
+    pub locals: Locals,
+}
+
+/// A local name: a `let` or `var`, a parameter, a name bound by a pattern, or a function
+/// declared inside another.
+#[derive(Clone, Debug)]
+pub struct LocalDef {
+    pub name: String,
+    /// Where the name is written in its declaration.
+    pub span: Span,
+    pub ty: Ty,
+    /// "let", "var", "parameter", "binding" or "function".
+    pub kind: &'static str,
+    /// The name can be used up to here: the end of the block (or body) it's declared in.
+    pub visible_to: u32,
+}
+
+/// Every local declared in a file, and where each is used.
+#[derive(Default)]
+pub struct Locals {
+    pub defs: Vec<LocalDef>,
+    /// (where a name is used, where the local it means is declared).
+    pub uses: Vec<(Span, Span)>,
+    /// Names written on their own that aren't locals: where, and what they mean.
+    pub names: Vec<(Span, Named)>,
+}
+
+/// What a bare name that isn't a local turned out to be.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Named {
+    /// A top-level function.
+    Func(String),
+    /// A type, used as a value: `Point(1, 2)`, `Shape.Circle`.
+    Type(String),
+    /// A field, property or method of the type the code is in: (the type, the member).
+    Member(String, String),
 }
 
 /// The type of each checked expression, keyed by the expression's span.
@@ -49,6 +86,24 @@ impl Types {
     /// caller's own generic parameters.
     pub fn call_args(&self, span: Span) -> Option<&Vec<Ty>> {
         self.1.get(&(span.start, span.end))
+    }
+
+    /// The smallest checked expression that contains `offset`, and its type.
+    pub fn smallest_at(&self, offset: u32) -> Option<(Span, Ty)> {
+        self.0
+            .iter()
+            .filter(|((start, end), _)| *start <= offset && offset <= *end)
+            .min_by_key(|((start, end), _)| (end - start, *start))
+            .map(|((start, end), ty)| (Span::new(*start as usize, *end as usize), ty.clone()))
+    }
+
+    /// The smallest checked expression that ends exactly at `offset`, and its type.
+    pub fn ending_at(&self, offset: u32) -> Option<(Span, Ty)> {
+        self.0
+            .iter()
+            .filter(|((_, end), _)| *end == offset)
+            .min_by_key(|((start, end), _)| end - start)
+            .map(|((start, end), ty)| (Span::new(*start as usize, *end as usize), ty.clone()))
     }
 
     /// The checked type of `e`, or `Unknown` if the checker never reached it.
@@ -102,6 +157,8 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             bind_mutable: false,
             types: Types::default(),
             resolved: HashMap::new(),
+            locals: Locals::default(),
+            block_ends: Vec::new(),
         };
         c.file(file);
         c.main_beside_statements(file);
@@ -112,6 +169,7 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             diags,
             syms: c.syms,
             types: c.types,
+            locals: c.locals,
         }
     })
 }
@@ -138,13 +196,11 @@ enum LocalKind {
 struct Local {
     ty: Ty,
     kind: LocalKind,
+    /// Where it's declared, for editors: `Checker::declare` fills it in.
+    def: Span,
 }
 
 impl Local {
-    fn new(ty: Ty, kind: LocalKind) -> Local {
-        Local { ty, kind }
-    }
-
     fn mutable(&self) -> bool {
         self.kind == LocalKind::Var
     }
@@ -183,6 +239,9 @@ struct Checker<'a> {
     ctx: FnCtx,
     /// Names bound by `is` patterns in the condition being checked.
     is_bindings: Vec<(String, Local)>,
+    locals: Locals,
+    /// Where each block being checked ends, innermost last.
+    block_ends: Vec<u32>,
     /// Signatures of local functions, so calls to generic ones infer their parameters.
     local_fns: Vec<FnSig>,
     /// Is the expression being checked used as a value (rather than as a statement)?
@@ -588,6 +647,41 @@ impl Checker<'_> {
         self.scopes.pop();
     }
 
+    /// A local declared at `span`, recorded for editors. `visible_to` is where its scope
+    /// ends when that's known here (a function's body); otherwise it's the block being
+    /// checked, or the whole file at the top level.
+    fn declare(
+        &mut self,
+        name: &str,
+        span: Span,
+        ty: Ty,
+        kind: LocalKind,
+        visible_to: Option<u32>,
+    ) -> Local {
+        if name != "_" && !span.is_empty() {
+            self.locals.defs.push(LocalDef {
+                name: name.to_string(),
+                span,
+                ty: ty.clone(),
+                kind: match kind {
+                    LocalKind::Let(_) => "let",
+                    LocalKind::Var => "var",
+                    LocalKind::Param => "parameter",
+                    LocalKind::Binding => "binding",
+                    LocalKind::Fn(_) => "function",
+                },
+                visible_to: visible_to
+                    .or(self.block_ends.last().copied())
+                    .unwrap_or(u32::MAX),
+            });
+        }
+        Local {
+            ty,
+            kind,
+            def: span,
+        }
+    }
+
     fn bind(&mut self, name: &str, local: Local) {
         if name == "_" {
             return;
@@ -953,7 +1047,14 @@ impl Checker<'_> {
                 self.with_ctx(ctx, |c| {
                     c.push();
                     for p in &params {
-                        c.bind(&p.name, Local::new(p.ty.clone(), LocalKind::Param));
+                        let local = c.declare(
+                            &p.name,
+                            p.span,
+                            p.ty.clone(),
+                            LocalKind::Param,
+                            Some(ctor.body.span.end),
+                        );
+                        c.bind(&p.name, local);
                     }
                     c.block(&ctor.body, None);
                     c.pop();
@@ -1148,8 +1249,19 @@ impl Checker<'_> {
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
         let Some(body) = &f.body else { return };
         self.push();
+        let body_end = match body {
+            FnBody::Expr(e) => e.span.end,
+            FnBody::Block(b) => b.span.end,
+        };
         for p in &sig.params {
-            self.bind(&p.name, Local::new(p.ty.clone(), LocalKind::Param));
+            let local = self.declare(
+                &p.name,
+                p.span,
+                p.ty.clone(),
+                LocalKind::Param,
+                Some(body_end),
+            );
+            self.bind(&p.name, local);
         }
         for (p, ast_p) in sig.params.iter().zip(&f.params) {
             if let Some(d) = &ast_p.default {
@@ -1215,6 +1327,7 @@ impl Checker<'_> {
 
     fn block(&mut self, b: &Block, expected: Option<&Ty>) -> Ty {
         self.push();
+        self.block_ends.push(b.span.end);
         let saved = std::mem::replace(&mut self.value_ctx, false);
         // A block with a statement that never finishes (`return`, `panic`) never finishes,
         // even if (unreachable) code follows it.
@@ -1235,6 +1348,7 @@ impl Checker<'_> {
             None if diverges => Ty::Never,
             None => Ty::Void,
         };
+        self.block_ends.pop();
         self.pop();
         ty
     }
@@ -1279,7 +1393,8 @@ impl Checker<'_> {
                                 s.span.start as usize + 3,
                             ))
                         };
-                        self.bind(&id.name, Local::new(ty, kind));
+                        let local = self.declare(&id.name, id.span, ty, kind, None);
+                        self.bind(&id.name, local);
                     }
                     _ => self.binding_pattern(pat, &ty, *mutable),
                 }
@@ -1299,7 +1414,8 @@ impl Checker<'_> {
                     // Bound first so the function can call itself.
                     self.local_fns.push(sig.clone());
                     let kind = LocalKind::Fn(self.local_fns.len() - 1);
-                    self.bind(&sig.name, Local::new(sig.func_ty(), kind));
+                    let local = self.declare(&sig.name, sig.span, sig.func_ty(), kind, None);
+                    self.bind(&sig.name, local);
                     let ctx = FnCtx {
                         ret: Some(sig.ret.clone()),
                         generics: {
@@ -2109,6 +2225,7 @@ impl Checker<'_> {
     }
 
     fn name(&mut self, id: &Ident, expected: Option<&Ty>) -> Ty {
+        self.note_name(id);
         if let Some(l) = self.lookup_local(&id.name) {
             let t = l.ty.clone();
             self.resolve_as(id.span, Resolved::Local);
@@ -2168,6 +2285,34 @@ impl Checker<'_> {
         }
         self.err(d);
         Ty::Unknown
+    }
+
+    /// Records, for editors, what a name written on its own means here: a local, a
+    /// member of the type the code is in, a top-level function or a type, in the order
+    /// the checker itself looks. Every path that resolves a bare name calls this once.
+    fn note_name(&mut self, id: &Ident) {
+        if let Some(l) = self.lookup_local(&id.name) {
+            if !l.def.is_empty() {
+                let def = l.def;
+                self.locals.uses.push((id.span, def));
+            }
+            return;
+        }
+        let named = if self.self_member(&id.name).is_some() {
+            self.ctx
+                .self_def
+                .clone()
+                .map(|owner| Named::Member(owner, id.name.clone()))
+        } else if self.syms.funcs.contains_key(&id.name) {
+            Some(Named::Func(id.name.clone()))
+        } else if self.syms.types.contains_key(&id.name) {
+            Some(Named::Type(id.name.clone()))
+        } else {
+            None
+        };
+        if let Some(named) = named {
+            self.locals.names.push((id.span, named));
+        }
     }
 
     fn resolve_as(&mut self, span: Span, r: Resolved) {
@@ -2697,6 +2842,7 @@ impl Checker<'_> {
         }
         match &target.kind {
             ExprKind::Name(id) => {
+                self.note_name(id);
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
                     self.resolve_as(id.span, Resolved::Local);
                     if !local.mutable() {
@@ -2957,7 +3103,14 @@ impl Checker<'_> {
                 Some(t) => self.resolve(t),
                 None => exp_params.get(i).cloned().unwrap_or(Ty::Unknown),
             };
-            self.bind(&p.name.name, Local::new(t.clone(), LocalKind::Param));
+            let local = self.declare(
+                &p.name.name,
+                p.name.span,
+                t.clone(),
+                LocalKind::Param,
+                Some(body.span.end),
+            );
+            self.bind(&p.name.name, local);
             ptys.push(t);
         }
         let saved_ret = std::mem::replace(&mut self.ctx.ret, exp_ret.clone());
@@ -3048,6 +3201,7 @@ impl Checker<'_> {
     fn call(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
         match &callee.kind {
             ExprKind::Name(id) => {
+                self.note_name(id);
                 if let Some(LocalKind::Fn(i)) = self.lookup_local(&id.name).map(|l| l.kind) {
                     self.resolve_as(id.span, Resolved::Local);
                     let sig = self.local_fns[i].clone();
@@ -3125,6 +3279,7 @@ impl Checker<'_> {
             ExprKind::Generic { base, args: targs } => {
                 let tys: Vec<Ty> = targs.iter().map(|t| self.resolve(t)).collect();
                 if let ExprKind::Name(id) = &base.kind {
+                    self.note_name(id);
                     if self.lookup_local(&id.name).is_none() {
                         if self.syms.types.contains_key(&id.name) {
                             return self.construct(
@@ -3540,6 +3695,7 @@ impl Checker<'_> {
                             name: format!("#{i}"),
                             ty: t.clone(),
                             has_default: false,
+                            span: Span::new(0, 0),
                         })
                         .collect();
                     let inferred = self.check_args(&params, &[], args, &name.name, span, &generics);
@@ -3897,6 +4053,7 @@ impl Checker<'_> {
                         name: format!("#{i}"),
                         ty: t.clone(),
                         has_default: false,
+                        span: Span::new(0, 0),
                     })
                     .collect();
                 self.check_args(&params, &[], args, label, span, &[]);
@@ -4356,7 +4513,8 @@ impl Checker<'_> {
                 } else {
                     LocalKind::Binding
                 };
-                self.bind(&id.name, Local::new(ty.clone(), kind));
+                let local = self.declare(&id.name, id.span, ty.clone(), kind, None);
+                self.bind(&id.name, local);
                 Pat::Wild
             }
             PatternKind::Tuple(ps) => {

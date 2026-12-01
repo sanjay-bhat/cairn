@@ -208,7 +208,69 @@ impl Checker<'_> {
             type_names: &self.type_names,
         };
         let generics = self.ctx.generics.clone();
-        r.resolve(t, &generics, &mut self.diags)
+        let ty = r.resolve(t, &generics, &mut self.diags);
+        self.check_keys(&ty, t.span);
+        ty
+    }
+
+    /// Whether values of `t` can be keys of a `Map` or elements of a `Set`: types compared
+    /// by value. `depth` stops at a type that contains itself.
+    fn hashable(&self, t: &Ty, depth: usize) -> bool {
+        if depth > 8 {
+            return true;
+        }
+        match t {
+            Ty::Tuple(ts) => ts.iter().all(|t| self.hashable(t, depth + 1)),
+            Ty::Option(a) => self.hashable(a, depth + 1),
+            Ty::Result(a, b) => self.hashable(a, depth + 1) && self.hashable(b, depth + 1),
+            Ty::Named(n, args) => match self.def(n) {
+                Some(def) if matches!(def.kind, DefKind::Record | DefKind::Enum) => {
+                    let subst = self.type_subst(n, args);
+                    let fields = def.fields.iter().map(|f| &f.ty);
+                    let in_cases = def
+                        .cases
+                        .iter()
+                        .flat_map(|c| c.fields.iter().flatten().map(|f| &f.ty));
+                    fields
+                        .chain(in_cases)
+                        .all(|ft| self.hashable(&ft.subst(&subst), depth + 1))
+                }
+                Some(_) => false,
+                None => true,
+            },
+            Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Func(..) | Ty::Task(_) => {
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// Reports a `Map` or `Set` inside `t` whose key type can't be hashed.
+    fn check_keys(&mut self, t: &Ty, span: Span) {
+        let key = match t {
+            Ty::Map(k, _) | Ty::Set(k) => Some(k),
+            _ => None,
+        };
+        if let Some(k) = key {
+            if !self.hashable(k, 0) {
+                let what = if matches!(t, Ty::Map(..)) {
+                    "a key of a `Map`"
+                } else {
+                    "in a `Set`"
+                };
+                self.err(
+                    Diagnostic::error("C0229", format!("`{k}` can't be {what}"), span)
+                        .with_label("needs a type compared by value")
+                        .with_note(
+                            "numbers, strings, tuples, records and enums can; classes, lists and functions can't",
+                        ),
+                );
+                return;
+            }
+        }
+        for part in t.parts() {
+            self.check_keys(part, span);
+        }
     }
 
     fn def(&self, name: &str) -> Option<&TypeDef> {
@@ -291,6 +353,7 @@ impl Checker<'_> {
             (Ty::Option(a), Ty::Option(b))
             | (Ty::List(a), Ty::List(b))
             | (Ty::Set(a), Ty::Set(b))
+            | (Ty::Deque(a), Ty::Deque(b))
             | (Ty::Task(a), Ty::Task(b)) => self.assignable(a, b),
             (Ty::Result(a, e), Ty::Result(b, f)) | (Ty::Map(a, e), Ty::Map(b, f)) => {
                 self.assignable(a, b) && self.assignable(e, f)
@@ -413,6 +476,7 @@ impl Checker<'_> {
             (Ty::Option(p), Ty::Option(a))
             | (Ty::List(p), Ty::List(a))
             | (Ty::Set(p), Ty::Set(a))
+            | (Ty::Deque(p), Ty::Deque(a))
             | (Ty::Task(p), Ty::Task(a)) => self.unify(p, a, subst),
             (Ty::Result(p, q), Ty::Result(a, b)) | (Ty::Map(p, q), Ty::Map(a, b)) => {
                 self.unify(p, a, subst);
@@ -1068,6 +1132,17 @@ impl Checker<'_> {
                         self.expect_ty(index.span, &it, &k);
                         *v
                     }
+                    Ty::Set(_) | Ty::Deque(_) => {
+                        self.value(index, None);
+                        self.err(
+                            Diagnostic::error("C0204", format!("`{bt}` can't be indexed"), e.span)
+                                .with_label("has no positions to index")
+                                .with_note(
+                                    "loop over it with `foreach`, or copy it with `ToList()`",
+                                ),
+                        );
+                        Ty::Unknown
+                    }
                     _ => {
                         self.value(index, None);
                         Ty::Unknown
@@ -1377,7 +1452,11 @@ impl Checker<'_> {
             }
             ExprKind::Map(entries) => {
                 let (mut kt, mut vt) = match expected {
-                    Some(Ty::Map(k, v)) => (Some((**k).clone()), Some((**v).clone())),
+                    // A part that isn't known yet (`K` of the function called) decides nothing.
+                    Some(Ty::Map(k, v)) => (
+                        Some((**k).clone()).filter(|t| !t.has_unknown()),
+                        Some((**v).clone()).filter(|t| !t.has_unknown()),
+                    ),
                     _ => (None, None),
                 };
                 for (k, v) in entries {
@@ -1392,10 +1471,14 @@ impl Checker<'_> {
                         None => vt = Some(b),
                     }
                 }
-                Ty::Map(
+                let made = Ty::Map(
                     Box::new(kt.unwrap_or(Ty::Unknown)),
                     Box::new(vt.unwrap_or(Ty::Unknown)),
-                )
+                );
+                if expected.is_none() {
+                    self.check_keys(&made, e.span);
+                }
+                made
             }
             ExprKind::Tuple(items) => {
                 let exp: Option<Vec<Ty>> = match expected {
@@ -1906,16 +1989,14 @@ impl Checker<'_> {
                 self.err(d);
                 Ty::Unknown
             }
-            Ty::List(_) | Ty::Str => {
+            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) => {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
                 }
                 // Members every value has, and ones an `extend` block may have added.
                 if ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name.name.as_str())
                     || self.syms.std_extended
-                    || matches!(base, Ty::List(e) if e.is_vague())
-                    || (matches!(base, Ty::List(_))
-                        && stdlib::LIST_LATER.contains(&name.name.as_str()))
+                    || base.has_unknown()
                 {
                     return Ty::Unknown;
                 }
@@ -1940,6 +2021,7 @@ impl Checker<'_> {
                     (Ty::Str, "ToUpperCase") => Some("ToUpper".to_string()),
                     (Ty::Str, "ToLowerCase") => Some("ToLower".to_string()),
                     (Ty::Str, "Substring") => Some("Slice".to_string()),
+                    (Ty::List(_), other) => stdlib::alias(other).map(str::to_string),
                     _ => None,
                 };
                 // `Remove(x)` takes a value in C#; `RemoveAt` takes an index, so it's no fix.
@@ -2248,20 +2330,38 @@ impl Checker<'_> {
     /// `let xs = [];`, `let o = None;`, `let r = Ok(1);`: nothing says what the list holds,
     /// what the Option would hold, or what the other half of the Result is.
     fn untyped_literal(&mut self, init: &Expr, found: &Ty) {
+        if let (ExprKind::Lambda { .. }, Ty::Func(ps, _)) = (&init.kind, found) {
+            if ps.iter().any(Ty::has_unknown) {
+                self.err(
+                    Diagnostic::error(
+                        "C0234",
+                        "can't tell this lambda's parameter types",
+                        init.span,
+                    )
+                    .with_label("write them")
+                    .with_note("as in `let f = (int x) => x + 1;`"),
+                );
+            }
+            return;
+        }
         let literal = match &init.kind {
-            ExprKind::List(_) => true,
+            ExprKind::List(_) | ExprKind::Map(_) => true,
             ExprKind::Name(id) => id.name == "None",
             ExprKind::Call { callee, .. } => {
                 matches!(&callee.kind, ExprKind::Name(id) if ["Some", "Ok", "Err"].contains(&id.name.as_str()))
             }
             _ => false,
         };
-        let shape = matches!(found, Ty::List(_) | Ty::Option(_) | Ty::Result(..));
+        let shape = matches!(
+            found,
+            Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Map(..)
+        );
         if !literal || !shape || !found.has_unknown() || self.syms.std_extended {
             return;
         }
         let example = match found {
             Ty::List(_) => "let xs: List<int> = [];",
+            Ty::Map(..) => "let m: Map<string, int> = [:];",
             Ty::Option(_) => "let x: int? = None;",
             _ => "let r: Result<int, string> = Ok(1);",
         };
@@ -2274,6 +2374,21 @@ impl Checker<'_> {
             .with_label("write the type on the `let`")
             .with_note(format!("as in `{example}`")),
         );
+    }
+
+    /// Whether values of `t` have an order: numbers, strings, and types with a `CompareTo`.
+    fn can_order(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Named(n, _) => self.method_of(n, "CompareTo").is_some(),
+            // A generic parameter can, if its bound says so.
+            Ty::Param(p) => self.ctx.bounds.iter().any(|(n, bs)| {
+                n == p
+                    && bs.iter().any(
+                        |b| matches!(b, Ty::Opaque(i, _) | Ty::Named(i, _) if i == "Comparable"),
+                    )
+            }),
+            t => t.is_numeric() || *t == Ty::Str || t.has_unknown(),
+        }
     }
 
     /// A slice takes a range over `int`: `xs[1..3]`, `s.Slice(..2)`.
@@ -2389,7 +2504,7 @@ impl Checker<'_> {
 
     fn elem_ty(&self, t: &Ty) -> Ty {
         match t {
-            Ty::List(e) | Ty::Set(e) => (**e).clone(),
+            Ty::List(e) | Ty::Set(e) | Ty::Deque(e) => (**e).clone(),
             Ty::Map(k, v) => Ty::Tuple(vec![(**k).clone(), (**v).clone()]),
             Ty::Opaque(n, args) if n == "Range" => args.first().cloned().unwrap_or(Ty::Int),
             Ty::Str => Ty::Str,
@@ -2402,6 +2517,8 @@ impl Checker<'_> {
             Some(Ty::Func(ps, r)) => (ps.clone(), Some((**r).clone())),
             _ => (Vec::new(), None),
         };
+        // A result type that isn't known yet (`U` of `Select<U>`) is for the lambda to say.
+        let exp_ret = exp_ret.filter(|r| !r.has_unknown());
         let mut ptys = Vec::new();
         self.push();
         for (i, p) in params.iter().enumerate() {
@@ -2417,7 +2534,9 @@ impl Checker<'_> {
         let saved_header = std::mem::replace(&mut self.ctx.in_header, false);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
         let saved_returns = std::mem::take(&mut self.returns);
-        let saved_value = std::mem::replace(&mut self.value_ctx, false);
+        // `x => if (c) a else b` is used for its value, unless the lambda gives nothing back.
+        let for_value = !matches!(body.kind, ExprKind::Block(_)) && exp_ret != Some(Ty::Void);
+        let saved_value = std::mem::replace(&mut self.value_ctx, for_value);
         // A `void` lambda's value is discarded, so nothing is expected of it.
         let body_expected = exp_ret.as_ref().filter(|r| **r != Ty::Void);
         let body_ty = self.expr(body, body_expected);
@@ -2588,11 +2707,13 @@ impl Checker<'_> {
                         let made = match id.name.as_str() {
                             "List" => Some(Ty::List(arg(0))),
                             "Set" => Some(Ty::Set(arg(0))),
+                            "Deque" => Some(Ty::Deque(arg(0))),
                             "Map" => Some(Ty::Map(arg(0), arg(1))),
                             _ => None,
                         };
                         if let Some(t) = made {
                             self.args_unknown(args);
+                            self.check_keys(&t, callee.span);
                             return t;
                         }
                     }
@@ -2619,6 +2740,12 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             ExprKind::Field { base, name } => {
+                let console = matches!(&base.kind, ExprKind::Name(id)
+                    if id.name == "Console" && self.lookup_local("Console").is_none());
+                if console && ["Print", "Write"].contains(&name.name.as_str()) {
+                    self.args_unknown(args);
+                    return Ty::Void;
+                }
                 let bt = self.value(base, None);
                 self.method_call(bt, name, args, expected, span)
             }
@@ -2902,7 +3029,7 @@ impl Checker<'_> {
                 self.call_value(mt, args, &name.name, span)
             }
             // The standard library's own types (`check/stdlib.rs`).
-            Ty::List(_) | Ty::Str => {
+            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) => {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
                 }
@@ -2910,6 +3037,52 @@ impl Checker<'_> {
                     let at = self.value(&args[0].value, Some(&stdlib::range()));
                     self.expect_int_range(args[0].value.span, &at);
                     return bt;
+                }
+                if let (Ty::List(e), Some(Ty::Func(ps, ret))) =
+                    (&bt, stdlib::member(&bt, &name.name))
+                {
+                    // `Select<U>`, `SortBy<K>`: work the type out from the arguments.
+                    let generics: Vec<String> = stdlib::generics(&name.name)
+                        .iter()
+                        .map(|g| g.to_string())
+                        .collect();
+                    let params: Vec<ParamSig> = ps
+                        .iter()
+                        .enumerate()
+                        .map(|(i, t)| ParamSig {
+                            name: format!("#{i}"),
+                            ty: t.clone(),
+                            has_default: false,
+                        })
+                        .collect();
+                    let inferred = self.check_args(&params, &[], args, &name.name, span, &generics);
+                    if stdlib::needs_order(&name.name) {
+                        let ordered = match inferred.first() {
+                            Some((_, k)) => k.clone(),
+                            None if generics.is_empty() => (**e).clone(),
+                            None => Ty::Unknown,
+                        };
+                        if !self.can_order(&ordered) {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0229",
+                                    format!(
+                                        "`{}` needs values that can be put in order, and `{ordered}` can't",
+                                        name.name
+                                    ),
+                                    name.span,
+                                )
+                                .with_label("needs numbers, strings or a type with `CompareTo`"),
+                            );
+                        }
+                    }
+                    // Only the method's own `U` or `K` can be left over: a `T` here belongs to
+                    // the function this code is in.
+                    let unknown: Vec<(String, Ty)> =
+                        generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
+                    let made = ret.subst(&inferred).subst(&unknown);
+                    self.check_keys(&made, name.span);
+                    return made;
                 }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
@@ -3124,6 +3297,11 @@ impl Checker<'_> {
                 })
                 .collect();
             self.types.1.insert((span.start, span.end), args);
+            // `Tally<K>` returns a `Map<K, int>`: the `K` this call chose has to be a key.
+            for p in &sig.params {
+                self.check_keys(&p.ty.subst(&subst), span);
+            }
+            self.check_keys(&sig.call_ret().subst(&subst), span);
         }
         sig.call_ret().subst(&subst)
     }
@@ -3967,7 +4145,7 @@ fn known(subst: Vec<(String, Ty)>) -> Vec<(String, Ty)> {
     fn has_unknown(t: &Ty) -> bool {
         match t {
             Ty::Unknown => true,
-            Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => has_unknown(a),
+            Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Deque(a) | Ty::Task(a) => has_unknown(a),
             Ty::Result(a, b) | Ty::Map(a, b) => has_unknown(a) || has_unknown(b),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().any(has_unknown),
             Ty::Func(ps, r) => ps.iter().any(has_unknown) || has_unknown(r),

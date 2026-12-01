@@ -1,4 +1,5 @@
-//! Signatures of the standard library's built-in types: `List<T>` and `string`.
+//! Signatures of the standard library's built-in types: `List<T>`, `Map<K, V>`, `Set<T>`,
+//! `Deque<T>` and `string`.
 //!
 //! The checker uses these to type member access and calls, and code generation compiles
 //! exactly these members (`codegen/lists.rs`, `codegen/strings.rs`). Keep the three in step.
@@ -7,6 +8,29 @@ use super::ty::Ty;
 
 fn func(params: Vec<Ty>, ret: Ty) -> Ty {
     Ty::Func(params, Box::new(ret))
+}
+
+// The `$` keeps these apart from a `U` or `K` of the program's own.
+fn u() -> Ty {
+    Ty::Param("$U".into())
+}
+
+fn k() -> Ty {
+    Ty::Param("$K".into())
+}
+
+/// The generic parameters of a list method: `Select<U>`, `SortBy<K>`.
+pub fn generics(name: &str) -> &'static [&'static str] {
+    match name {
+        "Select" | "Fold" => &["$U"],
+        "MinBy" | "MaxBy" | "SortBy" => &["$K"],
+        _ => &[],
+    }
+}
+
+/// List methods that order values: the elements, or the keys a function gives.
+pub fn needs_order(name: &str) -> bool {
+    matches!(name, "Min" | "Max" | "Sort" | "MinBy" | "MaxBy" | "SortBy")
 }
 
 fn opt(t: Ty) -> Ty {
@@ -40,7 +64,31 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("Slice", func(vec![range()], list(e()))),
         ("Reverse", func(vec![], Ty::Void)),
         ("Indexed", func(vec![], list(Ty::Tuple(vec![Ty::Int, e()])))),
+        ("ToSet", func(vec![], Ty::Set(Box::new(e())))),
+        // Methods that take a function. `U` and `K` are worked out at each call.
+        ("Where", func(vec![func(vec![e()], Ty::Bool)], list(e()))),
+        ("Select", func(vec![func(vec![e()], u())], list(u()))),
+        ("Any", func(vec![func(vec![e()], Ty::Bool)], Ty::Bool)),
+        ("All", func(vec![func(vec![e()], Ty::Bool)], Ty::Bool)),
+        ("Find", func(vec![func(vec![e()], Ty::Bool)], opt(e()))),
+        (
+            "FindIndex",
+            func(vec![func(vec![e()], Ty::Bool)], opt(Ty::Int)),
+        ),
+        ("CountWhere", func(vec![func(vec![e()], Ty::Bool)], Ty::Int)),
+        ("ForEach", func(vec![func(vec![e()], Ty::Void)], Ty::Void)),
+        ("Fold", func(vec![u(), func(vec![u(), e()], u())], u())),
+        ("MinBy", func(vec![func(vec![e()], k())], opt(e()))),
+        ("MaxBy", func(vec![func(vec![e()], k())], opt(e()))),
+        ("SortBy", func(vec![func(vec![e()], k())], Ty::Void)),
+        // These need elements that can be ordered; the checker says so at the call.
+        ("Min", func(vec![], opt(e()))),
+        ("Max", func(vec![], opt(e()))),
+        ("Sort", func(vec![], Ty::Void)),
     ];
+    if e().is_numeric() {
+        members.push(("Sum", func(vec![], e())));
+    }
     if e() == Ty::Str {
         members.push(("Join", func(vec![Ty::Str], Ty::Str)));
     }
@@ -70,35 +118,70 @@ fn string_members() -> Vec<(&'static str, Ty)> {
     ]
 }
 
-/// List methods that take a function. They get signatures with closures (Phase 2, M4);
-/// until then the checker accepts them without checking their arguments.
-pub const LIST_LATER: &[&str] = &[
-    "Any",
-    "All",
-    "Where",
-    "Map",
-    "FlatMap",
-    "Fold",
-    "Sum",
-    "Min",
-    "Max",
-    "MinBy",
-    "MaxBy",
-    "Sort",
-    "SortBy",
-    "Find",
-    "FindIndex",
-    "CountWhere",
-    "ForEach",
-    "Zip",
-    "ToSet",
-    "ToMap",
-];
+/// Other languages' names for list methods, and Cairn's.
+pub fn alias(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Map" => "Select",
+        "Filter" => "Where",
+        "Reduce" | "Aggregate" => "Fold",
+        "OrderBy" => "SortBy",
+        "Some" | "Exists" => "Any",
+        "Every" => "All",
+        "First" | "FirstOrDefault" => "Find",
+        _ => return None,
+    })
+}
+
+fn map_members(k: &Ty, v: &Ty) -> Vec<(&'static str, Ty)> {
+    let (k, v) = (|| k.clone(), || v.clone());
+    vec![
+        ("Count", Ty::Int),
+        ("IsEmpty", Ty::Bool),
+        ("Keys", list(k())),
+        ("Values", list(v())),
+        ("Get", func(vec![k()], opt(v()))),
+        ("ContainsKey", func(vec![k()], Ty::Bool)),
+        ("Remove", func(vec![k()], Ty::Bool)),
+        ("Clear", func(vec![], Ty::Void)),
+    ]
+}
+
+fn set_members(e: &Ty) -> Vec<(&'static str, Ty)> {
+    let e = || e.clone();
+    vec![
+        ("Count", Ty::Int),
+        ("IsEmpty", Ty::Bool),
+        ("Add", func(vec![e()], Ty::Bool)),
+        ("Remove", func(vec![e()], Ty::Bool)),
+        ("Contains", func(vec![e()], Ty::Bool)),
+        ("Clear", func(vec![], Ty::Void)),
+        ("ToList", func(vec![], list(e()))),
+    ]
+}
+
+fn deque_members(e: &Ty) -> Vec<(&'static str, Ty)> {
+    let e = || e.clone();
+    vec![
+        ("Count", Ty::Int),
+        ("IsEmpty", Ty::Bool),
+        ("PushBack", func(vec![e()], Ty::Void)),
+        ("PushFront", func(vec![e()], Ty::Void)),
+        ("PopFront", func(vec![], opt(e()))),
+        ("PopBack", func(vec![], opt(e()))),
+        ("PeekFront", func(vec![], opt(e()))),
+        ("PeekBack", func(vec![], opt(e()))),
+        ("Clear", func(vec![], Ty::Void)),
+        ("ToList", func(vec![], list(e()))),
+    ]
+}
 
 /// The built-in members of `t`, or `None` if `t` isn't a type with signatures yet.
 pub fn members(t: &Ty) -> Option<Vec<(&'static str, Ty)>> {
     match t {
         Ty::List(e) => Some(list_members(e)),
+        Ty::Map(k, v) => Some(map_members(k, v)),
+        Ty::Set(e) => Some(set_members(e)),
+        Ty::Deque(e) => Some(deque_members(e)),
         Ty::Str => Some(string_members()),
         _ => None,
     }

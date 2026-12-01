@@ -19,3 +19,17 @@ error[C0234]: can't tell the full type of this value: it's `Result<int, _>`
    |         ^^^^^ write the type on the `let`
    = note: as in `let r: Result<int, string> = Ok(1);`
 
+error[C0234]: can't tell the full type of this value: it's `Map<_, _>`
+  --> errors/C0234-untyped-literal.crn:7:9
+   |
+ 7 | let m = [:];
+   |         ^^^ write the type on the `let`
+   = note: as in `let m: Map<string, int> = [:];`
+
+error[C0234]: can't tell this lambda's parameter types
+  --> errors/C0234-untyped-literal.crn:8:9
+   |
+ 8 | let f = x => x + 1;
+   |         ^^^^^^^^^^ write them
+   = note: as in `let f = (int x) => x + 1;`
+

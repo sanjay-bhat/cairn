@@ -4,3 +4,6 @@ let o = None;
 let r = Ok(1);
 let fine: List<int> = [];
 let alsoFine = [1, 2];
+let m = [:];
+let f = x => x + 1;
+let g = (int x) => x + 1;

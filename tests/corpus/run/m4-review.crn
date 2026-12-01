@@ -1,0 +1,30 @@
+// Found by the M4 review: a `var` from a tuple pattern or a `for` header is shared with
+// lambdas, `Clear()` in a loop over the same map, NaN in a sort, and keys worked out once.
+Map<V, K> Flip<K, V>(Map<K, V> m) { let out: Map<V, K> = [:]; foreach ((k, v) in m) { out[v] = k; } return out; }
+void Fill(List<Func<int>> fs) => for (var i = 0; i < 3; i++) { fs.Add(() => i); };
+void Main() uses Console {
+    var (a, b) = (1, 2);
+    let g = () => a + b;
+    a = 100; b = 100;
+    var (q, r) = (1, 2);
+    let f = () => { q += 1; };
+    f();
+    let fs: List<Func<int>> = [];
+    Fill(fs);
+    Console.Print($"{g()} {q} {r} {fs[0]()} {fs[2]()}");
+    let m = ["a": 1, "b": 2, "c": 3];
+    foreach ((k, v) in m) { Console.Write($"{k}={v} "); m.Clear(); }
+    let s = [1, 2, 3].ToSet();
+    foreach (x in s) { Console.Write($"{x} "); s.Clear(); }
+    Console.Print($"| {m} {s}");
+    let pr = (string t) => Console.Print(t);
+    pr("printed");
+    Console.Print($"{Flip(["a": 1, "b": 2])}");
+    let ds = [2.0, 0.0 / 0.0, 1.0, -1.0, 0.0 / 0.0, 0.5];
+    ds.Sort();
+    Console.Print($"{ds} {[0.0 / 0.0, 1.0].Min()} {[1.0, 0.0 / 0.0].Min()} {[1.0, 0.0 / 0.0].Max()}");
+    let xs = [5, 3, 9, 1, 7, 2, 8, 6, 4, 0];
+    var n = 0;
+    xs.SortBy(x => { n += 1; return -x; });
+    Console.Print($"{xs} {n}");
+}

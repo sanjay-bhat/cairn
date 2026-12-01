@@ -92,7 +92,35 @@ let padded = "7".PadLeft(3);                // also PadRight, Repeat(n), Replace
 let price = $"{19.989:F2} {1234567:N0} {7:D3} {255:X}";   // 19.99 1,234,567 007 FF
 ```
 
-Two lists are equal when their elements are, in order, and a list prints as `[2, 3, 5]`. Methods that take a function (`Where`, `Any`, `MaxBy`) arrive with closures.
+Two lists are equal when their elements are, in order, and a list prints as `[2, 3, 5]`.
+
+Lists also have the methods that take a function ([decision 0019](../docs/decisions/0019-closures.md)):
+
+```csharp
+let adults = people.Where(p => p.Age >= 18).Select(p => p.Name);
+let oldest = people.MaxBy(p => p.Age);          // Person?; also MinBy, Find, FindIndex
+let total = prices.Fold(0.0, (sum, p) => sum + p);   // or prices.Sum()
+if (people.Any(p => p.Age > 100)) { }           // also All, CountWhere, ForEach
+people.SortBy(p => p.Name);                     // in place and stable; Sort() for numbers and strings
+```
+
+## Maps, sets and deques
+
+`Map<K, V>` and `Set<T>` remember the order things were added. A key is any type compared by value: a number, a string, a tuple, a record or an enum, but not a class, a list or a function ([decision 0020](../docs/decisions/0020-hashed-collections.md)).
+
+```csharp
+let ages = ["ada": 36, "alan": 41];             // Map<string, int>; [:] is an empty one
+ages["grace"] = 85;                             // add or replace
+let a = ages["ada"];                            // panics when the key is missing
+let b = ages.Get("bob") ?? 0;                   // Get gives an Option
+foreach ((name, age) in ages) { }               // in the order they were added
+ages.Remove("alan");                            // also ContainsKey, Count, Keys, Values, Clear()
+
+let seen = Set<Cell>();                         // or cells.ToSet()
+if (seen.Add(cell)) { }                         // true the first time; also Contains, Remove
+let queue = Deque<Job>();                       // PushBack, PushFront, PopFront, PopBack, PeekFront
+while (queue.PopFront() is Some(job)) { }
+```
 
 ## Errors: Result
 

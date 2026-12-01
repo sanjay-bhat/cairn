@@ -9,7 +9,7 @@ The roadmap's goal: **two-sum, BFS on a grid and a linked list run, and bytes re
 | **M1. Objects** | Records, classes, enums with data and tuples as Wasm GC structs: constructors, fields, methods, properties, class fields that change, `with`, `match` and `is` on cases (nested too), `==` by value, and printing values | A linked list written as an enum runs; records and enums print and compare by value |
 | **M2. Generics and interfaces** | Generic functions and types compiled once per type (decision 0004), `where` bounds, interfaces with default methods and `extend`, interface values that carry their implementation | `Largest<T>` runs for `int` and a record; a `List<Display>`-style mix of types works through an interface |
 | **M3. Standard library core** | `Option` and `Result` with `?`, `??` and `?.`; `List<T>` and list literals; `foreach` over lists; more string methods; number formats like `{x:F2}`. The standard library gets real signatures, so the checker is strict about it too | Programs using `Option`, `Result` and `List` compile with no C0301 |
-| **M4. Closures and hashed collections** | Lambdas that capture variables, functions as values, list methods that take a function (`Where`, `Any`, `MaxBy`, `Sort`), `Map`, `Set` and `Deque`, `Hashable` and `Equatable` | `02-two-sum.crn` and `04-bfs-grid.crn` run (`06-generics.crn` already does, since M3) |
+| **M4. Closures and hashed collections** | Lambdas that capture variables, functions as values, list methods that take a function (`Where`, `Any`, `MaxBy`, `Sort`), `Map`, `Set` and `Deque`, `Hashable` and `Equatable` | `02-two-sum.crn` and `04-bfs-grid.crn` run (`06-generics.crn` has since M3) |
 | **M5. Bytes** | `Buffer<T>` and `Bytes` in linear memory, viewed from JavaScript as typed arrays without copying (decision 0003) | A program fills a `Bytes` and JavaScript reads it without a copy |
 
 Each milestone ends with an independent review, as in Phase 1, and its programs join the test corpus (`tests/corpus/run/`).
@@ -27,7 +27,7 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 | M1. Objects | Done |
 | M2. Generics and interfaces | Done |
 | M3. Standard library core | Done |
-| M4. Closures and hashed collections | Not started |
+| M4. Closures and hashed collections | Done |
 | M5. Bytes | Not started |
 
 ## What M1 adds
@@ -77,11 +77,31 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - Corpus: `run/options`, `run/options-nested`, `run/lists`, `run/lists-nested`, `run/strings`, `run/m3-review`, and errors `C0233-format`, `C0234-untyped-literal`, `C0203-list-member` and `C0203-option-member`.
 - **The review** found thirteen problems; eleven are fixed. The most serious: `xs[0] = Grow(xs)` wrote to the list's old array when the right side made the list grow, so the write was lost. The index is now checked, and the array read, at the moment of the write. The others: a compiler crash on `xs[return 1] = 2`; the checker accepting any member on an Option or a Result; a `long` slice bound cut to 32 bits; `{n:F0}` and `{n:N0}` losing digits on a large `long` and switching to `1e+21` on a large `double`; `log?.Add(x)` (a method that gives nothing back) not compiling; `xs.Slice(1)`, `xs.Count = 5` and `?` in top-level code passing the checker; `bs == [6]` rejected for a `List<byte>`; a host error instead of a panic from `"a".Repeat(2147483647)`; and a spec example that used the keyword `where` as a name. The two not fixed are the first two gaps below.
 
+## What M4 adds
+
+- **Lambdas and function values** (`src/codegen/closures.rs`). A function value is a GC struct whose first field is a function reference, and a lambda's struct is a subtype that adds what it captured; a call passes the struct to the function, which casts it back. A top-level function's name is a value too (`xs.Where(IsEven)`), through a small wrapper. Function values can be called, stored in fields and lists, returned, and passed to generic code.
+- **Captures are shared**, as [decision 0019](decisions/0019-closures.md) says: a `var` that a lambda mentions lives in a one-field box, and the function and the lambda both go through it. A `let`, a parameter or a `foreach` variable is copied, since it can't change. A lambda in a method can use `this` and the fields.
+- **List methods that take a function** (`src/codegen/list_fns.rs`): `Where`, `Select`, `Any`, `All`, `Find`, `FindIndex`, `CountWhere`, `ForEach`, `Fold`, `Sum`, `Min`, `Max`, `MinBy`, `MaxBy`, and `Sort` and `SortBy` (a stable merge sort, in place). The checker works out `Select`'s result type from the lambda, and wants an order for the sorting ones (C0229).
+- **`Map<K, V>` and `Set<T>`** (`src/codegen/maps.rs`): one insertion-ordered hash table, an array of entries plus an index. Literals, `map[key]` (read, assign, `+=`), `Get`, `ContainsKey`, `Remove`, `Keys`, `Values`, `Clear`, `foreach`, `==` and printing; `Add`, `Contains`, `Remove` and `ToList` on sets, and `list.ToSet()`. A key is any type compared by value, and the compiler generates its hash to match `==` ([decision 0020](decisions/0020-hashed-collections.md)); a class or a list as a key is C0229.
+- **`Deque<T>`** (`src/codegen/deques.rs`): a ring in a GC array, with `PushBack`, `PushFront`, `PopFront`, `PopBack`, `PeekFront`, `PeekBack`, `ToList` and `foreach`.
+- **`examples/02-two-sum.crn` and `examples/04-bfs-grid.crn` run**, which was this milestone's goal and, for two-sum, Phase 1's original one. Both are on the website's "Try it" runner.
+- Corpus: `run/closures`, `run/list-functions`, `run/maps`, `run/collections-generic`, `run/two-sum`, `run/bfs-grid`, `run/m4-review`, `run/for-capture`, and the error `C0229-not-a-key`.
+- **The review** ran about 250 programs, including random tests of maps, deques and sorting against Python, and found no compiler crash. It found eleven problems, all fixed but the small ones listed below. Two were captures that weren't shared: a `var` declared by a tuple pattern (`var (a, b) = (1, 2);`), and the `var` of a `for` loop written outside a block. The others: `Clear()` inside a loop over the same map still visited the cleared entries; `SortBy` called its function once per comparison, and crashed the engine if that function grew the list (it's now called once per element, and a list that changes during a sort is a panic); `NaN` left a sort half done (it now sorts last); the checker accepted `(bool b) => if (b) 1 else "s"`, indexing a set, and a list as a key through `ToSet()` or a generic function; a map literal passed straight to a generic function didn't compile; and `(string s) => Console.Print(s)` didn't either.
+
+## Known gaps after M4
+
+- **Methods as values** (`xs.Add`, `point.Distance`) and generic functions as values aren't compiled; wrap them in a lambda.
+- **A function value can't be printed or compared.**
+- **`Hashable` and `Equatable`** for a type's own hashing rule, and so classes as keys; set operations such as `Union`; `==` on deques.
+- **A function in a list method that never returns or returns nothing** (`xs.Select(x => panic("no"))`) passes the checker and fails to build.
+- **A function that runs before a top-level `let` it reads** sees it unset, and stops with "dereferencing a null pointer". The checker should reject the read.
+- **A generic function called with a type that can't be a key** is caught only when the `Map` or `Set` is in its signature; inside the body it's a build error, not a check error.
+- **A `test` block is checked but not run** (`cairn test` is Phase 3), so the examples' tests don't run yet.
+
 ## Known gaps after M3
 
 - **A default property of an interface isn't overridden through an interface value**: with `interface Shape { string Name => "shape"; }` and a `Circle` that declares its own `Name`, `let s: Shape = Circle(1.0); s.Name` gives `"shape"`. Methods are right; properties have no vtable slot yet. (From M2, found by the M3 review.)
 - **A type the checker never learnt**, because it reads left to right: `[None, Some(1)]`, `if (c) None else Some(1)`, `if (xs.IsEmpty) [] else xs`, `[] == []`. The checker accepts these and `cairn build` then asks for the type. The mirrored form (`[Some(1), None]`) or a written type works.
-- **List methods that take a function** (`Where`, `Any`, `MaxBy`, `Sort` and the rest of `LIST_LATER` in `stdlib.rs`) are accepted by the checker without being checked, and aren't compiled: they need closures (M4).
 - **`?` can't change the error type yet**: `Parse(x)?` in a function returning `Result<T, OtherError>` needs `From`, a static method in an interface.
 - **`Console`, `Math`, `Assert`, `int.Parse` and the standard error types** still have loose signatures, and of those only `Console.Print` and `Console.Write` compile.
 - **Indexing a string** (`s[0]`), a character type, and `foreach` over a string aren't compiled. A string's `Length` and `Slice` count the host's units (decision 0018, open).
@@ -95,5 +115,5 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - **Type arguments are worked out left to right**, so some orders need help: `if (c) Maybe.Nothing else Maybe.Just(1)` and `Maybe.Nothing == e` (for a generic enum of the program's own) fail where the same code with the sides swapped works, and `Largest(1, 2L, 3)` types the `1` as an `int` before it sees the `long`. Writing the type (`let e: Maybe<int> = ...`) always works. `Maybe<int>.Nothing` isn't compiled yet either.
 - **A type with two interfaces that both have a default method of the same name** runs the right one through an interface value, but calling it on the type itself (`Both().Hello()`) silently picks the first; the checker should call that ambiguous.
 - **An error inside one copy of generic code** points at the generic declaration, not at the call that asked for that copy.
-- **Standard interfaces** other than `Comparable` (`Display`, `Equatable`, `Hashable`) have no signatures yet (M4). A program can declare its own `Display`, as `examples/06-generics.crn` does.
+- **Standard interfaces** other than `Comparable` (`Display`, `Equatable`, `Hashable`) have no signatures yet. A program can declare its own `Display`, as `examples/06-generics.crn` does.
 - **A default body in a generic interface** (`interface Scorer<T> { int Twice(T x) => ...; }`) is checked with less precise types than the rest; simple ones work, but it isn't well tested.

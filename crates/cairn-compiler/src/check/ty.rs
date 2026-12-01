@@ -24,6 +24,8 @@ pub enum Ty {
     List(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
     Set(Box<Ty>),
+    /// A double-ended queue.
+    Deque(Box<Ty>),
     Tuple(Vec<Ty>),
     /// What an `async` function returns before it's awaited.
     Task(Box<Ty>),
@@ -68,6 +70,7 @@ impl Ty {
             Ty::List(t) => Ty::List(s(t)),
             Ty::Map(k, v) => Ty::Map(s(k), s(v)),
             Ty::Set(t) => Ty::Set(s(t)),
+            Ty::Deque(t) => Ty::Deque(s(t)),
             Ty::Task(t) => Ty::Task(s(t)),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| t.subst(subst)).collect()),
             Ty::Func(ps, r) => Ty::Func(ps.iter().map(|t| t.subst(subst)).collect(), s(r)),
@@ -90,6 +93,7 @@ impl Ty {
             Ty::List(t) => Ty::List(Box::new(t.erase_params())),
             Ty::Map(k, v) => Ty::Map(Box::new(k.erase_params()), Box::new(v.erase_params())),
             Ty::Set(t) => Ty::Set(Box::new(t.erase_params())),
+            Ty::Deque(t) => Ty::Deque(Box::new(t.erase_params())),
             Ty::Task(t) => Ty::Task(Box::new(t.erase_params())),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(Ty::erase_params).collect()),
             Ty::Func(ps, r) => Ty::Func(
@@ -102,9 +106,9 @@ impl Ty {
     }
 
     /// The types directly inside this one: `int` in `List<int>`, both halves of a `Result`.
-    fn parts(&self) -> Vec<&Ty> {
+    pub fn parts(&self) -> Vec<&Ty> {
         match self {
-            Ty::Option(t) | Ty::List(t) | Ty::Set(t) | Ty::Task(t) => vec![t],
+            Ty::Option(t) | Ty::List(t) | Ty::Set(t) | Ty::Deque(t) | Ty::Task(t) => vec![t],
             Ty::Result(a, b) | Ty::Map(a, b) => vec![a, b],
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().collect(),
             Ty::Func(ps, r) => ps.iter().chain([&**r]).collect(),
@@ -128,6 +132,7 @@ impl Ty {
             (Ty::Option(a), Ty::Option(b)) => Ty::Option(f(a, b)),
             (Ty::List(a), Ty::List(b)) => Ty::List(f(a, b)),
             (Ty::Set(a), Ty::Set(b)) => Ty::Set(f(a, b)),
+            (Ty::Deque(a), Ty::Deque(b)) => Ty::Deque(f(a, b)),
             (Ty::Task(a), Ty::Task(b)) => Ty::Task(f(a, b)),
             (Ty::Result(a, e), Ty::Result(b, g)) => Ty::Result(f(a, b), f(e, g)),
             (Ty::Map(a, e), Ty::Map(b, g)) => Ty::Map(f(a, b), f(e, g)),
@@ -154,6 +159,7 @@ impl Ty {
             Ty::List(_) => "a list".into(),
             Ty::Map(..) => "a map".into(),
             Ty::Set(_) => "a set".into(),
+            Ty::Deque(_) => "a deque".into(),
             Ty::Tuple(ts) => format!("a tuple of {} values", ts.len()),
             Ty::Task(_) => "an async value".into(),
             Ty::Func(..) => "a function".into(),
@@ -186,6 +192,7 @@ impl fmt::Display for Ty {
             Ty::List(t) => write!(f, "List<{t}>"),
             Ty::Map(k, v) => write!(f, "Map<{k}, {v}>"),
             Ty::Set(t) => write!(f, "Set<{t}>"),
+            Ty::Deque(t) => write!(f, "Deque<{t}>"),
             Ty::Tuple(ts) => write!(f, "({})", list(ts)),
             Ty::Task(t) => write!(f, "Task<{t}>"),
             Ty::Func(ps, r) => write!(

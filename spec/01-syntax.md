@@ -158,6 +158,8 @@ while (queue.PopFront() is Some(item)) { ... }
 let double = (int x) => x * 2;
 let add = (int a, int b) => a + b;
 items.Where(x => x.Active).Select(x => x.Name);
+var total = 0;
+items.ForEach(x => { total += x.Price; });   // a captured `var` is shared (decision 0019)
 
 // Collections
 let primes = [2, 3, 5, 7];                 // List<int>

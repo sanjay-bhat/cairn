@@ -45,6 +45,8 @@ pub(super) enum Import {
     /// `(number, format)`: `{x:F2}`.
     FormatDouble,
     FormatLong,
+    /// `(s) -> int`: a hash of a string, for map keys.
+    StrHash,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -91,6 +93,7 @@ impl Import {
             Import::StrSplitNext => ("cairn", "str_split_next"),
             Import::FormatDouble => ("cairn", "format_double"),
             Import::FormatLong => ("cairn", "format_long"),
+            Import::StrHash => ("cairn", "str_hash"),
             Import::Concat => ("wasm:js-string", "concat"),
             Import::Equals => ("wasm:js-string", "equals"),
             Import::Compare => ("wasm:js-string", "compare"),
@@ -124,6 +127,7 @@ impl Import {
             Import::StrSplitNext => (vec![s, s, ValType::I32], vec![ValType::I32]),
             Import::FormatDouble => (vec![ValType::F64, s], vec![s]),
             Import::FormatLong => (vec![ValType::I64, s], vec![s]),
+            Import::StrHash => (vec![s], vec![ValType::I32]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),

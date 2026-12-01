@@ -26,6 +26,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Programs from the test corpus, so CI already checks they build and print the right thing.
 DEMOS = [
+    ("two-sum", "Two Sum", "LeetCode #1: a `Map`, an Option instead of null, and `is` to look inside it."),
+    ("bfs-grid", "Shortest path", "Breadth-first search on a grid: records as `Set` elements, and a `Deque` as the queue."),
+    ("closures", "Closures", "Lambdas, functions as values, and a captured `var` that both sides share."),
     ("linked-list", "Linked list", "An enum that refers to itself, walked with `match` and `is`."),
     ("shapes-interface", "Shapes", "An enum with data, a method added with `extend`, and an exhaustive `match`."),
     ("match-tuples", "Traffic light", "`match` on a pair, with guards and a binding for the whole pair."),

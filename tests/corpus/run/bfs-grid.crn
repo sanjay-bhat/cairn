@@ -1,0 +1,57 @@
+// Shortest path on a grid with breadth-first search: records, a queue, sets and Option.
+
+using Std.Collections;
+
+record Cell(int Row, int Col) {
+    public List<Cell> Neighbours() => [
+        Cell(Row - 1, Col), Cell(Row + 1, Col),
+        Cell(Row, Col - 1), Cell(Row, Col + 1),
+    ];
+}
+
+record Grid(List<string> Rows) {
+    public bool IsOpen(Cell c) =>
+        c.Row >= 0 && c.Row < Rows.Count &&
+        c.Col >= 0 && c.Col < Rows[c.Row].Length &&
+        Rows[c.Row].Slice(c.Col..c.Col + 1) != "#";
+}
+
+/// Number of steps from `start` to `goal`, or None if the goal can't be reached.
+int? ShortestPath(Grid grid, Cell start, Cell goal) {
+    var queue = Deque<(Cell, int)>();
+    var visited = Set<Cell>();
+    queue.PushBack((start, 0));
+    visited.Add(start);
+
+    while (queue.PopFront() is Some((cell, steps))) {
+        if (cell == goal) return Some(steps);
+        foreach (next in cell.Neighbours()) {
+            if (grid.IsOpen(next) && visited.Add(next)) {   // Add returns false if already present
+                queue.PushBack((next, steps + 1));
+            }
+        }
+    }
+    return None;
+}
+
+let maze = Grid([
+    "..#....",
+    ".##.##.",
+    "....#..",
+    "#.#...#",
+    "...#...",
+]);
+
+Console.Print(match ShortestPath(maze, Cell(0, 0), Cell(4, 6)) {
+    Some(n) => $"{n} steps",
+    None => "unreachable",
+});
+
+test "reaches the far corner" {
+    Assert.Equal(ShortestPath(maze, Cell(0, 0), Cell(4, 6)), Some(10));
+}
+
+test "walls block the way" {
+    let boxed = Grid([".#", "##"]);
+    Assert.Equal(ShortestPath(boxed, Cell(0, 0), Cell(1, 1)), None);
+}

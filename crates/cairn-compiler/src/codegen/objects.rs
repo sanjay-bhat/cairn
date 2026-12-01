@@ -63,6 +63,17 @@ pub(super) enum GcKey {
     Array(Ty),
     /// A `List<T>`: its array and its count.
     List(Ty),
+    /// A function type: the struct its values start with. The function's own Wasm type is
+    /// the next index.
+    Closure(Ty),
+    /// The box a captured `var` lives in.
+    BoxOf(Ty),
+    /// A `Map<K, V>`, or a `Set<K>` with `void` as the value. The entry type and the
+    /// array of entries are the next two indices.
+    MapOf(Ty, Ty),
+    /// An array of `int`s.
+    IntArray,
+    DequeOf(Ty),
 }
 
 /// A struct type for the type section.
@@ -104,6 +115,19 @@ pub(super) enum Member {
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
     Split,
+    /// A hash of a value that can be a map's key.
+    Hash(Ty),
+    /// A function of a map or set type (`codegen/maps.rs`).
+    Map(Ty, super::maps::MapFn),
+    /// A function of a deque type (`codegen/deques.rs`).
+    Deque(Ty, super::deques::DequeFn),
+    /// A list method that takes a function or orders the elements, for one list type and
+    /// one result or key type (`codegen/list_fns.rs`).
+    ListHof(Ty, String, Ty),
+    /// A lambda's code, by the order lambdas were met.
+    Lambda(u32),
+    /// The wrapper that makes a top-level function a function value.
+    FnValue(usize),
 }
 
 /// The syntax of a record, class or enum, with the members of its `extend` blocks.
@@ -122,7 +146,7 @@ const TAG: FieldType = FieldType {
 pub(super) fn is_concrete(t: &Ty) -> bool {
     match t {
         Ty::Param(_) | Ty::Unknown | Ty::TypeName(_) => false,
-        Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => is_concrete(a),
+        Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Deque(a) | Ty::Task(a) => is_concrete(a),
         Ty::Result(a, b) | Ty::Map(a, b) => is_concrete(a) && is_concrete(b),
         Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().all(is_concrete),
         Ty::Func(ps, r) => ps.iter().all(is_concrete) && is_concrete(r),
@@ -136,7 +160,7 @@ const MAX_TYPE_DEPTH: usize = 24;
 
 fn depth(t: &Ty) -> usize {
     match t {
-        Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Task(a) => 1 + depth(a),
+        Ty::Option(a) | Ty::List(a) | Ty::Set(a) | Ty::Deque(a) | Ty::Task(a) => 1 + depth(a),
         Ty::Result(a, b) | Ty::Map(a, b) => 1 + depth(a).max(depth(b)),
         Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => {
             1 + ts.iter().map(depth).max().unwrap_or(0)
@@ -385,6 +409,9 @@ impl<'a> Gen<'a> {
                 _ => Err(t.clone()),
             },
             Ty::List(e) if is_concrete(t) => self.list_type(e),
+            Ty::Func(..) if is_concrete(t) => self.closure_type(t),
+            Ty::Map(..) | Ty::Set(_) if is_concrete(t) => self.map_type(t),
+            Ty::Deque(e) if is_concrete(t) => self.deque_type(e),
             Ty::Tuple(ts) => self.gc_define(
                 GcKey::Tuple(ts.clone()),
                 None,
@@ -740,6 +767,13 @@ impl<'a> Gen<'a> {
             Member::Str(t) => self.str_body(&t),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
+            // Generated where the lambda is written, while its surroundings are known.
+            Member::Lambda(_) => None,
+            Member::FnValue(i) => self.fn_value_body(i),
+            Member::ListHof(t, name, x) => self.list_hof_body(&t, &name, &x),
+            Member::Hash(t) => self.hash_body(&t),
+            Member::Map(t, f) => self.map_fn_body(&t, f),
+            Member::Deque(t, f) => self.deque_fn_body(&t, f),
         };
         if let Some(b) = body {
             self.bodies.insert(FuncKey::Member(id), b);
@@ -1039,6 +1073,9 @@ impl<'a> Gen<'a> {
         if matches!(t, Ty::List(_)) {
             return self.list_eq_body(t);
         }
+        if matches!(t, Ty::Map(..) | Ty::Set(_)) {
+            return self.map_eq_body(t);
+        }
         let mut g = FnGen::new(self, Ty::Bool, false);
         let vt = g.vt(t)?;
         g.nparams = 2;
@@ -1117,6 +1154,12 @@ impl<'a> Gen<'a> {
     fn str_body(&mut self, t: &Ty) -> Option<Body> {
         if matches!(t, Ty::List(_)) {
             return self.list_str_body(t);
+        }
+        if matches!(t, Ty::Map(..) | Ty::Set(_)) {
+            return self.map_str_body(t);
+        }
+        if matches!(t, Ty::Deque(_)) {
+            return self.deque_str_body(t);
         }
         let mut g = FnGen::new(self, Ty::Str, false);
         let vt = g.vt(t)?;
@@ -1809,7 +1852,13 @@ impl FnGen<'_, '_> {
             Ty::Named(..) if self.m.is_interface(t) => {
                 return self.unsupported("`==` on interface values", 2, span);
             }
-            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::List(_) => {
+            Ty::Named(..)
+            | Ty::Tuple(_)
+            | Ty::Option(_)
+            | Ty::Result(..)
+            | Ty::List(_)
+            | Ty::Map(..)
+            | Ty::Set(_) => {
                 self.valtype(t, span)?;
                 let key = self.m.member_key(Member::Eq(t.clone()));
                 self.call(key);
@@ -1954,7 +2003,7 @@ impl FnGen<'_, '_> {
                 self.emit(I::LocalGet(l));
                 self.emit(I::GlobalSet(gv));
             } else {
-                self.bind(&name, l, bt);
+                self.declare(&name, l, bt, pat.span)?;
             }
         }
         Ok(true)

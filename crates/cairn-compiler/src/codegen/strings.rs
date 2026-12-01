@@ -159,6 +159,124 @@ impl FnGen<'_, '_> {
         Ok(ret)
     }
 
+    /// `int.Parse(text)`, `long.Parse(text)`, `double.Parse(text)`: an Option.
+    pub(super) fn parse_call(&mut self, of: &str, args: &[Arg], span: Span) -> R<Ty> {
+        let (t, kind) = match of {
+            "int" => (Ty::Int, 0),
+            "long" => (Ty::Long, 1),
+            _ => (Ty::Double, 2),
+        };
+        let opt = Ty::Option(Box::new(t.clone()));
+        let Some(ovt) = self.valtype(&opt, span)? else {
+            return Err(());
+        };
+        if args.len() != 1 {
+            return Err(());
+        }
+        if self.expr_as(&args[0].value, &Ty::Str)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let text = self.new_local(ValType::EXTERNREF);
+        self.emit(I::LocalTee(text));
+        self.emit(I::I32Const(kind));
+        self.import(Import::ParseOk);
+        self.emit(I::If(BlockType::Result(ovt)));
+        self.emit(I::LocalGet(text));
+        match t {
+            Ty::Double => self.import(Import::ParseDouble),
+            Ty::Long => self.import(Import::ParseLong),
+            _ => {
+                self.import(Import::ParseLong);
+                self.emit(I::I32WrapI64);
+            }
+        }
+        self.some(&opt, span)?;
+        self.emit(I::Else);
+        self.none(&opt);
+        self.emit(I::End);
+        Ok(opt)
+    }
+
+    /// `Math.PI` and `Math.E`.
+    pub(super) fn math_const(&mut self, name: &Ident) -> R<Ty> {
+        let v = match name.name.as_str() {
+            "PI" => std::f64::consts::PI,
+            "E" => std::f64::consts::E,
+            other => return self.unsupported(&format!("`Math.{other}`"), 2, name.span),
+        };
+        self.emit(I::F64Const(v.into()));
+        Ok(Ty::Double)
+    }
+
+    /// `Math.Sqrt(x)` and the rest: `t` is the type the checker gave the call.
+    pub(super) fn math_call(&mut self, name: &Ident, args: &[Arg], t: &Ty, span: Span) -> R<Ty> {
+        use crate::syntax::ast::BinOp;
+        let on_double = matches!(
+            name.name.as_str(),
+            "Sqrt" | "Floor" | "Ceil" | "Round" | "Pow"
+        );
+        let t = if on_double { Ty::Double } else { t.clone() };
+        let Some(vt) = self.valtype(&t, span)? else {
+            return Err(());
+        };
+        if !t.is_numeric() {
+            return self.unsupported(&format!("`Math.{}` on `{t}`", name.name), 2, span);
+        }
+        for a in args {
+            if self.expr_as(&a.value, &t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        match (name.name.as_str(), &t) {
+            ("Sqrt", _) => self.emit(I::F64Sqrt),
+            ("Floor", _) => self.emit(I::F64Floor),
+            ("Ceil", _) => self.emit(I::F64Ceil),
+            // To the nearest whole number, and a half goes to the even one, as in C#.
+            ("Round", _) => self.emit(I::F64Nearest),
+            ("Pow", _) => self.import(Import::Pow),
+            ("Abs", Ty::Double) => self.emit(I::F64Abs),
+            ("Abs", Ty::Float) => self.emit(I::F32Abs),
+            ("Min", Ty::Double) => self.emit(I::F64Min),
+            ("Max", Ty::Double) => self.emit(I::F64Max),
+            ("Min", Ty::Float) => self.emit(I::F32Min),
+            ("Max", Ty::Float) => self.emit(I::F32Max),
+            ("Abs", _) => {
+                // `0 - x` for a negative one, which panics for the one value with no
+                // positive twin (`int`'s minimum), like any other overflow.
+                let x = self.new_local(vt);
+                self.emit(I::LocalSet(x));
+                self.emit(I::LocalGet(x));
+                self.zero(&t);
+                self.compare(BinOp::Lt, &t, span)?;
+                self.emit(I::If(wasm_encoder::BlockType::Result(vt)));
+                self.zero(&t);
+                self.emit(I::LocalGet(x));
+                self.arith(BinOp::Sub, &t, span)?;
+                self.emit(I::Else);
+                self.emit(I::LocalGet(x));
+                self.emit(I::End);
+            }
+            ("Min" | "Max", _) => {
+                let (a, b) = (self.new_local(vt), self.new_local(vt));
+                self.emit(I::LocalSet(b));
+                self.emit(I::LocalSet(a));
+                self.emit(I::LocalGet(a));
+                self.emit(I::LocalGet(b));
+                self.emit(I::LocalGet(a));
+                self.emit(I::LocalGet(b));
+                let op = if name.name == "Min" {
+                    BinOp::Lt
+                } else {
+                    BinOp::Gt
+                };
+                self.compare(op, &t, span)?;
+                self.emit(I::Select);
+            }
+            (other, _) => return self.unsupported(&format!("`Math.{other}`"), 2, name.span),
+        }
+        Ok(t)
+    }
+
     /// `{x:F2}`: turns the number on the stack into text as the format says. The checker
     /// has made sure the format fits the type.
     pub(super) fn format(&mut self, t: &Ty, spec: &str, span: Span) -> R {

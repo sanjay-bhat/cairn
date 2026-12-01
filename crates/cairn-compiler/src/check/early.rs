@@ -114,14 +114,24 @@ pub fn early_reads(file: &File) -> Vec<Diagnostic> {
                     }
                 }
             }
-            ItemKind::Class(c) => units.entry(c.name.name.clone()).or_default().add_members(&c.members),
-            ItemKind::Enum(e) => units.entry(e.name.name.clone()).or_default().add_members(&e.members),
-            ItemKind::Interface(i) => {
-                units.entry(i.name.name.clone()).or_default().add_members(&i.members)
-            }
+            ItemKind::Class(c) => units
+                .entry(c.name.name.clone())
+                .or_default()
+                .add_members(&c.members),
+            ItemKind::Enum(e) => units
+                .entry(e.name.name.clone())
+                .or_default()
+                .add_members(&e.members),
+            ItemKind::Interface(i) => units
+                .entry(i.name.name.clone())
+                .or_default()
+                .add_members(&i.members),
             ItemKind::Extend(x) => {
                 if let TypeKind::Named { path, .. } = &x.target.kind {
-                    units.entry(path.to_string()).or_default().add_members(&x.members);
+                    units
+                        .entry(path.to_string())
+                        .or_default()
+                        .add_members(&x.members);
                 }
             }
             _ => {}
@@ -178,7 +188,9 @@ pub fn early_reads(file: &File) -> Vec<Diagnostic> {
                 if units.contains_key(name) {
                     todo.push((name.clone(), via.clone()));
                 }
-                let Some(&(at, _)) = set_at.get(name) else { continue };
+                let Some(&(at, _)) = set_at.get(name) else {
+                    continue;
+                };
                 // A function shadows a global of the same name; it isn't one.
                 if at < i || units.contains_key(name) || !reported.insert(name.clone()) {
                     continue;

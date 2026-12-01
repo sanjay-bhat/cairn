@@ -1,0 +1,15 @@
+// A branch or item that leaves its type open (`None`, `[]`) takes it from the others.
+enum Maybe<T> { Nothing, Just(T Value) }
+int? Pick(bool c) => if (c) None else Some(1);
+void Main() uses Console {
+    let xs = [1, 2];
+    let ys = [None, Some(1)];
+    let zs = [[], [1]];
+    let o = if (xs.IsEmpty) None else Some(1);
+    let l = if (xs.IsEmpty) [] else xs;
+    let m = match (xs.Count) { 0 => None, _ => Some(2), };
+    let e = if (xs.IsEmpty) Maybe.Nothing else Maybe.Just(1);
+    let r = if (xs.IsEmpty) Err("empty") else Ok(xs.Count);
+    let maps = [[:], ["a": 1]];
+    Console.Print($"{ys} {zs} {o} {l} {m} {e} {r} {maps} {Pick(true)} {None ?? 1}");
+}

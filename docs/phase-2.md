@@ -88,31 +88,39 @@ Each milestone ends with an independent review, as in Phase 1, and its programs 
 - Corpus: `run/closures`, `run/list-functions`, `run/maps`, `run/collections-generic`, `run/two-sum`, `run/bfs-grid`, `run/m4-review`, `run/for-capture`, and the error `C0229-not-a-key`.
 - **The review** ran about 250 programs, including random tests of maps, deques and sorting against Python, and found no compiler crash. It found eleven problems, all fixed but the small ones listed below. Two were captures that weren't shared: a `var` declared by a tuple pattern (`var (a, b) = (1, 2);`), and the `var` of a `for` loop written outside a block. The others: `Clear()` inside a loop over the same map still visited the cleared entries; `SortBy` called its function once per comparison, and crashed the engine if that function grew the list (it's now called once per element, and a list that changes during a sort is a panic); `NaN` left a sort half done (it now sorts last); the checker accepted `(bool b) => if (b) 1 else "s"`, indexing a set, and a list as a key through `ToSet()` or a generic function; a map literal passed straight to a generic function didn't compile; and `(string s) => Console.Print(s)` didn't either.
 
+## Gaps closed after M4
+
+A pass over the lists below, before M5. Each of these was a known gap:
+
+- **A property through an interface value** is now the object's own (it was the interface's default, a wrong answer). Properties have vtable slots like methods, and a type that doesn't declare one gets the interface's default.
+- **A branch or item that leaves its type open takes it from the others**: `[None, Some(1)]`, `if (c) None else Some(1)`, `if (xs.IsEmpty) [] else xs`, a `match` whose first arm is `None`, and the same for a program's own generic enums.
+- **`Math`** (`PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Abs`, `Min`, `Max`) and **`int.Parse`, `long.Parse`, `double.Parse`**, which return an Option ([decision 0021](decisions/0021-math-parsing-and-main.md)).
+- **`Main` beside top-level `let`s** runs after them; beside other statements it isn't called, and the checker now says so (warning C0235).
+- **A function that reads a top-level `let` before it has run** gets a warning (C0236). It follows names, not types, so it can miss a read through a stored function value.
+- **`xs.Select(x => panic("no"))`** and a function that gives nothing back are checker errors.
+- `examples/03-shapes.crn` and `examples/05-json-parser.crn` run. Every example that doesn't need `async` or the AI library now does: 01 to 06, and 11.
+- Corpus: `run/interface-properties`, `run/inference-joins`, `run/math`, `run/parse-numbers`, `run/main-with-globals`, `run/shapes`, `run/json-parser`, and the warnings `C0235-main-not-called` and `C0236-early-read`.
+
 ## Known gaps after M4
 
 - **Methods as values** (`xs.Add`, `point.Distance`) and generic functions as values aren't compiled; wrap them in a lambda.
 - **A function value can't be printed or compared.**
 - **`Hashable` and `Equatable`** for a type's own hashing rule, and so classes as keys; set operations such as `Union`; `==` on deques.
-- **A function in a list method that never returns or returns nothing** (`xs.Select(x => panic("no"))`) passes the checker and fails to build.
-- **A function that runs before a top-level `let` it reads** sees it unset, and stops with "dereferencing a null pointer". The checker should reject the read.
 - **A generic function called with a type that can't be a key** is caught only when the `Map` or `Set` is in its signature; inside the body it's a build error, not a check error.
 - **A `test` block is checked but not run** (`cairn test` is Phase 3), so the examples' tests don't run yet.
 
 ## Known gaps after M3
 
-- **A default property of an interface isn't overridden through an interface value**: with `interface Shape { string Name => "shape"; }` and a `Circle` that declares its own `Name`, `let s: Shape = Circle(1.0); s.Name` gives `"shape"`. Methods are right; properties have no vtable slot yet. (From M2, found by the M3 review.)
-- **A type the checker never learnt**, because it reads left to right: `[None, Some(1)]`, `if (c) None else Some(1)`, `if (xs.IsEmpty) [] else xs`, `[] == []`. The checker accepts these and `cairn build` then asks for the type. The mirrored form (`[Some(1), None]`) or a written type works.
 - **`?` can't change the error type yet**: `Parse(x)?` in a function returning `Result<T, OtherError>` needs `From`, a static method in an interface.
-- **`Console`, `Math`, `Assert`, `int.Parse` and the standard error types** still have loose signatures, and of those only `Console.Print` and `Console.Write` compile.
+- **`Assert` and the standard error types** still have loose signatures and don't compile; `Console` has only `Print` and `Write`.
 - **Indexing a string** (`s[0]`), a character type, and `foreach` over a string aren't compiled. A string's `Length` and `Slice` count the host's units (decision 0018, open).
 - **A slice needs its range written out** (`xs.Slice(a..b)`): a range held in a variable isn't a value yet.
 - **`foreach` over `list.Indexed()`** builds the list of pairs first; looping without it is an optimisation for later.
-- **A program with both top-level statements and a `Main` function** runs only the statements, without saying so.
 
 - **Numbers, strings and lists can't be interface values**, and `extend int : Display` (or an `extend` of `string` or `List`) isn't visible to callers yet.
 - **Not compiled yet**: static methods of a generic type (`Box<int>.Zero()`), a generic method called through an interface value, static methods in interfaces (`From`), and `==` on interface values.
 - **A vtable is built each time** an object becomes an interface value. Building each one once, as a constant, is an optimisation for later.
-- **Type arguments are worked out left to right**, so some orders need help: `if (c) Maybe.Nothing else Maybe.Just(1)` and `Maybe.Nothing == e` (for a generic enum of the program's own) fail where the same code with the sides swapped works, and `Largest(1, 2L, 3)` types the `1` as an `int` before it sees the `long`. Writing the type (`let e: Maybe<int> = ...`) always works. `Maybe<int>.Nothing` isn't compiled yet either.
+- **Type arguments are worked out left to right**, so some orders need help: `[] == []` and `None == None` have no type at all, and `Largest(1, 2L, 3)` types the `1` as an `int` before it sees the `long`. Writing the type (`let e: Maybe<int> = ...`) always works. `Maybe<int>.Nothing` isn't compiled yet either.
 - **A type with two interfaces that both have a default method of the same name** runs the right one through an interface value, but calling it on the type itself (`Both().Hello()`) silently picks the first; the checker should call that ambiguous.
 - **An error inside one copy of generic code** points at the generic declaration, not at the call that asked for that copy.
 - **Standard interfaces** other than `Comparable` (`Display`, `Equatable`, `Hashable`) have no signatures yet. A program can declare its own `Display`, as `examples/06-generics.crn` does.

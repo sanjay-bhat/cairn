@@ -41,6 +41,11 @@ fn list(t: Ty) -> Ty {
     Ty::List(Box::new(t))
 }
 
+/// The members of `Math`.
+pub const MATH: &[&str] = &[
+    "PI", "E", "Sqrt", "Floor", "Ceil", "Round", "Pow", "Abs", "Min", "Max",
+];
+
 /// `a..b` over `int`: what `Slice` takes.
 pub fn range() -> Ty {
     Ty::Opaque("Range".into(), vec![Ty::Int])

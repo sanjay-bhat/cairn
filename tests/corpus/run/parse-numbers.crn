@@ -1,0 +1,6 @@
+// `int.Parse`, `long.Parse` and `double.Parse` give an Option.
+void Main() uses Console {
+    Console.Print($"{int.Parse("42")} {int.Parse("-7")} {int.Parse("4x")} {int.Parse("")} {int.Parse("2147483648")} {long.Parse("2147483648")} {double.Parse("3.5")} {double.Parse("1e3")} {double.Parse("abc")} {double.Parse(".5")} {int.Parse(" 1")}");
+    let n = int.Parse("12") ?? 0;
+    Console.Print($"{n + 1}");
+}

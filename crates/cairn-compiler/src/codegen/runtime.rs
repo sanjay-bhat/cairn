@@ -47,6 +47,12 @@ pub(super) enum Import {
     FormatLong,
     /// `(s) -> int`: a hash of a string, for map keys.
     StrHash,
+    Pow,
+    /// `(text, kind) -> bool`: whether the text is an `int` (0), a `long` (1) or a
+    /// `double` (2).
+    ParseOk,
+    ParseLong,
+    ParseDouble,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -94,6 +100,10 @@ impl Import {
             Import::FormatDouble => ("cairn", "format_double"),
             Import::FormatLong => ("cairn", "format_long"),
             Import::StrHash => ("cairn", "str_hash"),
+            Import::Pow => ("cairn", "pow"),
+            Import::ParseOk => ("cairn", "parse_ok"),
+            Import::ParseLong => ("cairn", "parse_long"),
+            Import::ParseDouble => ("cairn", "parse_double"),
             Import::Concat => ("wasm:js-string", "concat"),
             Import::Equals => ("wasm:js-string", "equals"),
             Import::Compare => ("wasm:js-string", "compare"),
@@ -128,10 +138,13 @@ impl Import {
             Import::FormatDouble => (vec![ValType::F64, s], vec![s]),
             Import::FormatLong => (vec![ValType::I64, s], vec![s]),
             Import::StrHash => (vec![s], vec![ValType::I32]),
+            Import::ParseOk => (vec![s, ValType::I32], vec![ValType::I32]),
+            Import::ParseLong => (vec![s], vec![ValType::I64]),
+            Import::ParseDouble => (vec![s], vec![ValType::F64]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),
-            Import::Fmod => (vec![ValType::F64, ValType::F64], vec![ValType::F64]),
+            Import::Fmod | Import::Pow => (vec![ValType::F64, ValType::F64], vec![ValType::F64]),
             Import::Concat => (vec![s, s], vec![string_type(false)]),
             Import::Equals | Import::Compare => (vec![s, s], vec![ValType::I32]),
             Import::Length => (vec![s], vec![ValType::I32]),

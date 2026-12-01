@@ -104,6 +104,8 @@ if (people.Any(p => p.Age > 100)) { }           // also All, CountWhere, ForEach
 people.SortBy(p => p.Name);                     // in place and stable; Sort() for numbers and strings
 ```
 
+`Math` has `PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Abs`, `Min` and `Max`. `int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)` return an Option, `None` when the text isn't a number of that type ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)).
+
 ## Maps, sets and deques
 
 `Map<K, V>` and `Set<T>` remember the order things were added. A key is any type compared by value: a number, a string, a tuple, a record or an enum, but not a class, a list or a function ([decision 0020](../docs/decisions/0020-hashed-collections.md)).

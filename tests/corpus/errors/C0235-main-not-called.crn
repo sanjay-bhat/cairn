@@ -1,0 +1,4 @@
+// `Main` beside other top-level statements never runs: the statements are the program.
+let x = 1;
+Console.Print("top");
+void Main() uses Console { Console.Print("main"); }

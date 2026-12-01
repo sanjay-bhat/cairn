@@ -216,6 +216,93 @@ impl Checker<'_> {
         ty
     }
 
+    /// `Math`, unless the program has something of its own by that name.
+    fn is_math(&self, base: &Expr) -> bool {
+        matches!(&base.kind, ExprKind::Name(id)
+            if id.name == "Math"
+                && self.lookup_local("Math").is_none()
+                && !self.syms.types.contains_key("Math"))
+    }
+
+    fn math_unknown(&mut self, name: &Ident) -> Ty {
+        let mut d = Diagnostic::error(
+            "C0203",
+            format!("`Math` has no member `{}`", name.name),
+            name.span,
+        )
+        .with_label("not in the standard library");
+        if let Some(s) = suggest(&name.name, stdlib::MATH.iter().copied()) {
+            d = d.with_fix(
+                format!("change it to `{s}`"),
+                vec![Edit {
+                    span: name.span,
+                    replacement: s,
+                }],
+            );
+        }
+        self.err(d);
+        Ty::Unknown
+    }
+
+    /// `Math.Sqrt(x)` and the rest (decision 0021). `Abs`, `Min` and `Max` work on any
+    /// number type and give the same type back; the others are on `double`.
+    fn math_call(&mut self, name: &Ident, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
+        let (count, same_type) = match name.name.as_str() {
+            "Sqrt" | "Floor" | "Ceil" | "Round" => (1, false),
+            "Pow" => (2, false),
+            "Abs" => (1, true),
+            "Min" | "Max" => (2, true),
+            _ => {
+                self.args_unknown(args);
+                return self.math_unknown(name);
+            }
+        };
+        if args.len() != count {
+            self.err(Diagnostic::error(
+                "C0205",
+                format!(
+                    "`Math.{}` takes {count} argument{}, found {}",
+                    name.name,
+                    if count == 1 { "" } else { "s" },
+                    args.len()
+                ),
+                span,
+            ));
+            self.args_unknown(args);
+            return if same_type { Ty::Unknown } else { Ty::Double };
+        }
+        if !same_type {
+            for a in args {
+                let t = self.value(&a.value, Some(&Ty::Double));
+                self.expect_ty(a.value.span, &t, &Ty::Double);
+            }
+            return Ty::Double;
+        }
+        // The number type comes from what's wanted, else from the arguments.
+        let hint = expected.filter(|t| t.is_numeric()).cloned();
+        let (first, rest) = if args.len() == 2 {
+            let (l, r) = self.operands(&args[0].value, &args[1].value, hint.as_ref());
+            (l, Some(r))
+        } else {
+            (self.value(&args[0].value, hint.as_ref()), None)
+        };
+        if !first.is_numeric() && !first.is_vague() {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`Math.{}` needs a number, found `{first}`", name.name),
+                    args[0].value.span,
+                )
+                .with_label(format!("this is `{first}`")),
+            );
+            return Ty::Unknown;
+        }
+        if let Some(r) = rest {
+            self.expect_ty(args[1].value.span, &r, &first);
+        }
+        first
+    }
+
     /// A `Main` function in a file that also has top-level statements other than `let`s
     /// isn't the entry point: the statements are.
     fn main_beside_statements(&mut self, file: &File) {
@@ -1111,6 +1198,12 @@ impl Checker<'_> {
                 }
             },
             ExprKind::Field { base, name } => {
+                if self.is_math(base) {
+                    return match name.name.as_str() {
+                        "PI" | "E" => Ty::Double,
+                        _ => self.math_unknown(name),
+                    };
+                }
                 let bt = self.value(base, None);
                 self.member(&bt, name)
             }
@@ -1952,7 +2045,10 @@ impl Checker<'_> {
                     };
                     let isubst = self.type_subst(&iname, &iargs);
                     let found = self.def(&iname).and_then(|idef| {
-                        idef.properties.iter().find(|(n, _)| *n == name.name).cloned()
+                        idef.properties
+                            .iter()
+                            .find(|(n, _)| *n == name.name)
+                            .cloned()
                     });
                     if let Some((_, t)) = found {
                         return t.subst(&isubst);
@@ -2791,6 +2887,36 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Void;
                 }
+                if self.is_math(base) {
+                    return self.math_call(name, args, expected, span);
+                }
+                // `int.Parse(text)`: the number, or `None` if the text isn't one.
+                if let (ExprKind::Name(id), "Parse") = (&base.kind, name.name.as_str()) {
+                    let number = match id.name.as_str() {
+                        "int" => Some(Ty::Int),
+                        "long" => Some(Ty::Long),
+                        "double" => Some(Ty::Double),
+                        _ => None,
+                    };
+                    if let Some(t) = number {
+                        if args.len() != 1 {
+                            self.err(Diagnostic::error(
+                                "C0205",
+                                format!(
+                                    "`{}.Parse` takes 1 argument, found {}",
+                                    id.name,
+                                    args.len()
+                                ),
+                                span,
+                            ));
+                            self.args_unknown(args);
+                        } else {
+                            let at = self.value(&args[0].value, Some(&Ty::Str));
+                            self.expect_ty(args[0].value.span, &at, &Ty::Str);
+                        }
+                        return Ty::Option(Box::new(t));
+                    }
+                }
                 let bt = self.value(base, None);
                 self.method_call(bt, name, args, expected, span)
             }
@@ -3125,12 +3251,22 @@ impl Checker<'_> {
                     // the function this code is in.
                     let unknown: Vec<(String, Ty)> =
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
-                    if let Some((_, t)) = inferred.iter().find(|(_, t)| matches!(t, Ty::Void | Ty::Never)) {
-                        let why = if *t == Ty::Void { "gives nothing back" } else { "never returns" };
+                    if let Some((_, t)) = inferred
+                        .iter()
+                        .find(|(_, t)| matches!(t, Ty::Void | Ty::Never))
+                    {
+                        let why = if *t == Ty::Void {
+                            "gives nothing back"
+                        } else {
+                            "never returns"
+                        };
                         self.err(
                             Diagnostic::error(
                                 "C0204",
-                                format!("`{}` needs a function that gives a value, and this one {why}", name.name),
+                                format!(
+                                    "`{}` needs a function that gives a value, and this one {why}",
+                                    name.name
+                                ),
                                 args.last().map_or(span, |a| a.value.span),
                             )
                             .with_label(why),

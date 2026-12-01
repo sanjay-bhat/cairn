@@ -1031,6 +1031,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.global_names.get(name).map(|&i| Var::Global(i))
     }
 
+    /// `Math`, unless the program has something of its own by that name.
+    fn is_math(&self, base: &Expr) -> bool {
+        matches!(&base.kind, ExprKind::Name(id)
+            if id.name == "Math"
+                && self.lookup("Math").is_none()
+                && !self.m.type_names.contains_key("Math"))
+    }
+
     fn call(&mut self, key: FuncKey) {
         let id = self.m.func(key);
         self.emit(Instruction::Call(id));
@@ -1485,6 +1493,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 if let Some(t) = self.member_value(base, name, e.span)? {
                     return Ok(t);
+                }
+                if self.is_math(base) {
+                    return self.math_const(name);
                 }
                 // A base that can't be compiled is the real problem; report that one.
                 if !self.ty(base).is_vague() && !matches!(self.ty(base), Ty::TypeName(_)) {
@@ -2515,6 +2526,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                     self.field_get(&bt, field);
                     return self.call_value(&ft, args, span);
+                }
+                if self.is_math(base) {
+                    return self.math_call(name, args, &here, span);
+                }
+                if let (ExprKind::Name(b), "Parse") = (&base.kind, name.name.as_str()) {
+                    if ["int", "long", "double"].contains(&b.name.as_str()) {
+                        return self.parse_call(&b.name, args, span);
+                    }
                 }
                 if !bt.is_vague() && !matches!(bt, Ty::TypeName(_)) {
                     self.expr(base)?;

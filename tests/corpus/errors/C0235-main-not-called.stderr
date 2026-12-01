@@ -1,0 +1,7 @@
+warning[C0235]: `Main` isn't called: this file's top-level statements are the program
+  --> errors/C0235-main-not-called.crn:4:6
+   |
+ 4 | void Main() uses Console { Console.Print("main"); }
+   |      ^^^^ never runs
+   = note: call `Main()` yourself after them, or move the statements into it
+

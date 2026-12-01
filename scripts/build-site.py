@@ -25,6 +25,9 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Programs from the test corpus, so CI already checks they build and print the right thing.
+# The current phase's plan: its Status table is the milestone list on the home page.
+PLAN = "docs/phase-3.md"
+
 DEMOS = [
     ("two-sum", "Two Sum", "LeetCode #1: a `Map`, an Option instead of null, and `is` to look inside it."),
     ("bfs-grid", "Shortest path", "Breadth-first search on a grid: records as `Set` elements, and a `Deque` as the queue."),
@@ -309,16 +312,16 @@ def main():
             "check": (r.stdout + r.stderr).strip().replace(ROOT + "/", ""),
         })
 
-    # Milestone status, read from the Phase 2 plan so the page never disagrees with it.
+    # Milestone status, read from the current phase's plan so the page never disagrees with it.
     data["milestones"] = []
-    plan = read("docs/phase-2.md")
+    plan = read(PLAN)
     status = plan.split("## Status", 1)[1].split("\n## ", 1)[0]
     for line in status.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) == 2 and cells[0][:1] == "M" and cells[0][1:2].isdigit():
             data["milestones"].append({"name": cells[0], "status": cells[1]})
     if not data["milestones"]:
-        sys.exit("couldn't read the milestone table in docs/phase-2.md")
+        sys.exit(f"couldn't read the milestone table in {PLAN}")
 
     # Phase names from the roadmap page, and which are done or current from the README.
     names = dict(re.findall(r'<span class="num">Phase (\d+)</span>.*?<h3>(.*?)</h3>', read("docs/roadmap.html"), flags=re.S))
@@ -364,7 +367,9 @@ def write_pages(data, out, base):
     fill = {
         "data": json.dumps(data).replace("</", "<\\/"),
         "phase_pill": f"Phase {now['n']} · {len(done)} of {len(data['milestones'])}",
-        "today": (f"<b>Runs today:</b> numbers, strings, functions and control flow, plus {', '.join(done)}. "
+        "today": ("<b>Runs today:</b> numbers, strings, functions, records, classes, enums, generics, interfaces, "
+                  "closures, lists, maps, sets and bytes shared with JavaScript"
+                  + (f", plus {', '.join(done)}. " if done else ". ")
                   + (f"<b>Still to come in Phase {now['n']}:</b> {', '.join(todo)}. " if todo
                      else f"Every milestone of Phase {now['n']} is done. ") +
                   "Permissions arrive in Phase 5 and the AI library in Phase 6; until then the compiler checks them but can't run them."),

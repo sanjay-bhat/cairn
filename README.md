@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
-  <img alt="status: Phase 2, heap data" src="https://img.shields.io/badge/status-Phase%202%20%C2%B7%20heap%20data-d8b46a?style=for-the-badge">
+  <img alt="status: Phase 3, tooling" src="https://img.shields.io/badge/status-Phase%203%20%C2%B7%20tooling-d8b46a?style=for-the-badge">
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
   <img alt="built with Claude" src="https://img.shields.io/badge/built%20with-Claude-d97757?style=for-the-badge">
 </p>
@@ -16,7 +16,7 @@
 
 **A language for building AI software.** C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
 
-> **Status: Phase 2, heap data on Wasm GC.** The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums, tuples, generics, interfaces, `Option`, `Result`, lists, lambdas, maps, sets, and bytes shared with JavaScript without a copy; `async`, permissions and the AI features come in later phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-2.md](docs/phase-2.md) has the current milestones, and the [roadmap](https://cairnlang.ing/roadmap/) shows what comes next. The [website](https://cairnlang.ing/) runs real Cairn programs in your browser.
+> **Status: Phase 3, tooling.** Phase 2 (heap data on Wasm GC) is done. The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums, tuples, generics, interfaces, `Option`, `Result`, lists, lambdas, maps, sets, and bytes shared with JavaScript without a copy; `async`, permissions and the AI features come in later phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-3.md](docs/phase-3.md) has the current milestones, and the [roadmap](https://cairnlang.ing/roadmap/) shows what comes next. The [website](https://cairnlang.ing/) runs real Cairn programs in your browser.
 
 ## A taste
 
@@ -66,8 +66,8 @@ test "a broken lid is a problem" {
 |---|---|---|
 | 0 | Spec and decisions ✅ | Spec v0 with 10 sample programs, 3 of them AI |
 | 1 | Language core, incremental compiler, `wasm-opt` ✅ | Numeric programs run; a missing `match` case gives a JSON error with a fix |
-| **2** | **Heap data on Wasm GC** ← now (milestones 1 and 2 of 5 done) | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
-| 3 | Tooling, editors, playground, benchmarks | VS Code, JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text show errors and types; the playground is live; benchmarks run in CI |
+| 2 | Heap data on Wasm GC ✅ | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
+| **3** | **Tooling, editors, playground, benchmarks** ← now | VS Code, JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text show errors and types; the playground is live; benchmarks run in CI |
 | 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
 | 5 | Permissions | Code without `uses Net` can't fetch |
 | 6 | AI standard library | A tool-using agent with typed output in 50 lines |

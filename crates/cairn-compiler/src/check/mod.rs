@@ -4314,6 +4314,22 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Unknown;
                 }
+                // A method of the type the code is in, called by its bare name with type
+                // arguments (`Same<int>(2)`): checked like any call, their number included.
+                if let ExprKind::Name(id) = &base.kind {
+                    let own = self.ctx.self_def.clone().and_then(|n| {
+                        let sig = self.method_of(&n, &id.name)?;
+                        Some((n, sig))
+                    });
+                    if let (Some((owner, sig)), None) = (own, self.lookup_local(&id.name)) {
+                        let subst = match &self.ctx.self_ty {
+                            Some(Ty::Named(n, targs)) if *n == owner => self.type_subst(n, targs),
+                            _ => Vec::new(),
+                        };
+                        self.value(base, None);
+                        return self.call_sig(&sig, &subst, Some(&tys), args, &id.name, span);
+                    }
+                }
                 // Type arguments on something that takes none: `None<T>(n)`, `x<int>()`.
                 let t = self.value(base, None);
                 // A generic method of the type the code is in, called by its bare name

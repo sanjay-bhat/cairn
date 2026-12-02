@@ -28,3 +28,27 @@ error[C0205]: `List` takes 1 type argument, found 2
 12 |     let both = List<int, int>();
    |                ^^^^^^^^^^^^^^ wrong number of type arguments
 
+error[C0205]: `Total` takes 0 type arguments, found 1
+  --> errors/C0205-own-type-arguments.crn:23:18
+   |
+23 |         total += Total<int>();
+   |                  ^^^^^^^^^^^^ 
+
+error[C0205]: `Same` takes 0 type arguments, found 2
+  --> errors/C0205-own-type-arguments.crn:24:18
+   |
+24 |         total += Same<int, int>(n);
+   |                  ^^^^^^^^^^^^^^^^^ 
+
+error[C0204]: expected `int`, found a list
+  --> errors/C0205-own-type-arguments.crn:24:18
+   |
+24 |         total += Same<int, int>(n);
+   |                  ^^^^^^^^^^^^^^^^^ this is a list
+
+error[C0204]: expected `List<int>`, found `int`
+  --> errors/C0205-own-type-arguments.crn:24:33
+   |
+24 |         total += Same<int, int>(n);
+   |                                 ^ this is `int`
+

@@ -70,7 +70,7 @@
     (,(regexp-opt cairn--reserved 'symbols) . 'font-lock-warning-face)
     (,(regexp-opt '("true" "false" "None") 'symbols) . 'font-lock-constant-face)
     (,(regexp-opt '("this") 'symbols) . 'font-lock-builtin-face)
-    (,(regexp-opt '("Some" "Ok" "Err" "panic" "Console" "Math" "Assert") 'symbols)
+    (,(regexp-opt '("Some" "Ok" "Err" "panic" "todo" "Console" "Math" "Assert") 'symbols)
      . 'font-lock-builtin-face)
     (,(regexp-opt cairn--primitive-types 'symbols) . 'font-lock-type-face)
     ;; `[Tool("lookup")]', at the start of a line or of a parameter: `xs[Count]' isn't one.
@@ -250,7 +250,7 @@ level in from where the statement began."
              :feature 'builtin
              '((this) @font-lock-builtin-face
                ((identifier) @font-lock-builtin-face
-                (:match "\\`\\(?:Some\\|Ok\\|Err\\|panic\\|Console\\|Math\\|Assert\\)\\'" @font-lock-builtin-face)))
+                (:match "\\`\\(?:Some\\|Ok\\|Err\\|panic\\|todo\\|Console\\|Math\\|Assert\\)\\'" @font-lock-builtin-face)))
              :language 'cairn
              :feature 'constant
              '((number) @font-lock-number-face

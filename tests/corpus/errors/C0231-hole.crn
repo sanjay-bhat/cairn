@@ -1,0 +1,25 @@
+// `todo()` stands for code not written yet: a warning says the type it needs, the names
+// in scope that have it and the functions that return it.
+record Cell(int Row, int Col);
+
+List<Cell> Around(Cell c) => todo("the four cells next to c");
+
+int Steps(List<Cell> visited, Cell start) {
+    let queue: List<Cell> = [start];
+    let path: List<Cell> = todo();
+    if (path.Count > visited.Count) {
+        todo();
+    }
+    return path.Count + todo();
+}
+
+class Counter {
+    int total = 0;
+
+    int Twice() => total * 2;
+
+    int Next() => todo();
+}
+
+let limit = 4;
+Console.Print($"{limit}");

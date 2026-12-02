@@ -1,0 +1,14 @@
+warning[C0231]: unfinished code: the large case
+  --> run/hole-reached.crn:6:16
+   |
+ 6 |         return todo("the large case");
+   |                ^^^^^^^^^^^^^^^^^^^^^^ needs an `int`
+   = note: in scope with that type: `n`, `later`
+
+warning[C0231]: unfinished code
+  --> run/hole-reached.crn:11:37
+   |
+11 | let later: int = if (Size(1) > 5) { todo() } else { 7 };
+   |                                     ^^^^^^ needs an `int`
+   = note: returning that type: `Size(int)`
+

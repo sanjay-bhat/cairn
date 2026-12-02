@@ -25,7 +25,7 @@ syntax keyword cairnBoolean true false
 syntax keyword cairnConstant None
 syntax keyword cairnSelf this
 syntax keyword cairnType int long byte float double bool string void
-syntax keyword cairnBuiltin Some Ok Err panic
+syntax keyword cairnBuiltin Some Ok Err panic todo
 syntax keyword cairnModule Console Math Assert
 syntax keyword cairnReserved actor const dyn effect impl macro module new null private protected yield
 

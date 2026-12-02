@@ -1,0 +1,8 @@
+// A hole on a `let` with no type: nothing says what it needs, so the warning says how to
+// be told, and what uses the name isn't checked until then.
+int Total(List<int> xs) {
+    let sum = todo("add them up");
+    return sum + xs.Count;
+}
+
+Console.Print($"{Total([1, 2])}");

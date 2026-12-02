@@ -1,0 +1,35 @@
+warning[C0231]: unfinished code: the four cells next to c
+  --> errors/C0231-hole.crn:5:30
+   |
+ 5 | List<Cell> Around(Cell c) => todo("the four cells next to c");
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ needs a `List<Cell>`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole.crn:9:28
+   |
+ 9 |     let path: List<Cell> = todo();
+   |                            ^^^^^^ needs a `List<Cell>`
+   = note: in scope with that type: `queue`, `visited`
+   = note: returning that type: `Around(Cell)`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole.crn:11:9
+   |
+11 |         todo();
+   |         ^^^^^^ not written yet
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole.crn:13:25
+   |
+13 |     return path.Count + todo();
+   |                         ^^^^^^ needs an `int`
+   = note: in scope with that type: `limit`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole.crn:21:19
+   |
+21 |     int Next() => todo();
+   |                   ^^^^^^ needs an `int`
+   = note: in scope with that type: `total`, `limit`
+   = note: returning that type: `Twice()`, `Steps(List<Cell>, Cell)`
+

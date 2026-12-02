@@ -2670,6 +2670,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.import(Import::Panic);
                     return Ok(Ty::Never);
                 }
+                // `todo()`: a hole, which stops the program when it's reached.
+                if id.name == "todo" {
+                    match args.first() {
+                        Some(a) => {
+                            self.string_const("not written yet: ");
+                            self.expr_as(&a.value, &Ty::Str)?;
+                            self.import(Import::Concat);
+                        }
+                        None => self.string_const("not written yet"),
+                    }
+                    self.import(Import::Panic);
+                    return Ok(Ty::Never);
+                }
                 if PRIMITIVE_NAMES.contains(&id.name.as_str()) && args.len() == 1 {
                     return self.convert(&id.name, &args[0].value, span);
                 }

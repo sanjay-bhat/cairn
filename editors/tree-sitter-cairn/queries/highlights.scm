@@ -65,7 +65,7 @@
 ((identifier) @constant.builtin
   (#match? @constant.builtin "^(None)$"))
 ((identifier) @function.builtin
-  (#match? @function.builtin "^(Some|Ok|Err|panic)$"))
+  (#match? @function.builtin "^(Some|Ok|Err|panic|todo)$"))
 ((identifier) @module
   (#match? @module "^(Console|Math|Assert)$"))
 (wildcard) @variable.builtin

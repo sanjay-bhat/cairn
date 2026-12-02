@@ -123,6 +123,17 @@ pub struct Fix {
     pub edits: Vec<Edit>,
 }
 
+/// What a `todo()` needs (C0231): the facts an agent fills it from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hole {
+    /// The type the hole has to be, or `None` where nothing says.
+    pub ty: Option<String>,
+    /// Locals, parameters, top-level `let`s and fields that already have that type.
+    pub in_scope: Vec<String>,
+    /// Functions and methods callable here that return it, as `Name(int, string)`.
+    pub functions: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     /// Stable code such as `C0110`. Codes never change meaning.
@@ -134,6 +145,8 @@ pub struct Diagnostic {
     pub label: Option<String>,
     pub notes: Vec<String>,
     pub fixes: Vec<Fix>,
+    /// Set on C0231 only.
+    pub hole: Option<Hole>,
 }
 
 impl Diagnostic {
@@ -146,6 +159,7 @@ impl Diagnostic {
             label: None,
             notes: Vec::new(),
             fixes: Vec::new(),
+            hole: None,
         }
     }
 
@@ -259,7 +273,24 @@ impl Diagnostic {
             }
             out.push_str("]}");
         }
-        out.push_str("]}");
+        out.push(']');
+        if let Some(h) = &self.hole {
+            let list = |names: &[String]| {
+                names
+                    .iter()
+                    .map(|n| json_str(n))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            let ty = h.ty.as_deref().map_or("null".to_string(), json_str);
+            let _ = write!(
+                out,
+                ",\"hole\":{{\"type\":{ty},\"inScope\":[{}],\"functions\":[{}]}}",
+                list(&h.in_scope),
+                list(&h.functions)
+            );
+        }
+        out.push('}');
         out
     }
 }

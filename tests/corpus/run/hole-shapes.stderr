@@ -1,0 +1,49 @@
+warning[C0231]: unfinished code
+  --> run/hole-shapes.crn:7:37
+   |
+ 7 |     int Area() => if (size > 100) { todo() } else { size * size };
+   |                                     ^^^^^^ needs an `int`
+   = note: in scope with that type: `size`
+   = note: returning that type: `Pick(List<int>, bool)`, `Own()`
+
+warning[C0231]: unfinished code: growing a large box
+  --> run/hole-shapes.crn:11:13
+   |
+11 |             todo("growing a large box");
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ not written yet
+
+warning[C0231]: unfinished code
+  --> run/hole-shapes.crn:19:23
+   |
+19 |         let unknown = todo();
+   |                       ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code: negatives
+  --> run/hole-shapes.crn:22:47
+   |
+22 |     let f: Func<int, int> = x => if (x < 0) { todo("negatives") } else { x + 1 };
+   |                                               ^^^^^^^^^^^^^^^^^ needs an `int`
+   = note: in scope with that type: `x`
+   = note: returning that type: `Own()`
+
+warning[C0231]: unfinished code
+  --> run/hole-shapes.crn:26:39
+   |
+26 |         _ => if (xs[0] > 1000) { Pick(todo(), todo()) } else { xs[0] + xs[1] },
+   |                                       ^^^^^^ needs a `List<int>`
+   = note: in scope with that type: `xs`
+
+warning[C0231]: unfinished code
+  --> run/hole-shapes.crn:26:47
+   |
+26 |         _ => if (xs[0] > 1000) { Pick(todo(), todo()) } else { xs[0] + xs[1] },
+   |                                               ^^^^^^ needs a `bool`
+   = note: in scope with that type: `hard`
+
+warning[C0231]: unfinished code
+  --> run/hole-shapes.crn:30:40
+   |
+30 | string Name(Point p) => if (p.X < 0) { todo() } else { $"({p.X}, {p.Y})" };
+   |                                        ^^^^^^ needs a `string`
+

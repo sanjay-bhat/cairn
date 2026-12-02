@@ -1,0 +1,13 @@
+//@ exit: 101
+//@ panic: not written yet: the large case
+// A program with holes builds and runs until it reaches one.
+int Size(int n) {
+    if (n > 10) {
+        return todo("the large case");
+    }
+    return n * 2;
+}
+
+let later: int = if (Size(1) > 5) { todo() } else { 7 };
+Console.Print($"{Size(3)} {later}");
+Console.Print($"{Size(30)}");

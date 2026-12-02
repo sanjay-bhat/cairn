@@ -63,7 +63,7 @@ Both paths are always compiled in for JS targets, so a program behaves the same 
   ```
 
 - **`JsValue`** is the untyped escape hatch, and needs `Ffi`.
-- A `.d.ts` importer that generates `extern` declarations for a subset of TypeScript comes after the hand-written bindings (roadmap Phase 4).
+- A `.d.ts` importer that generates `extern` declarations for a subset of TypeScript comes after v0.1 (decision 0033). Until then `extern` declarations are written by hand, and a tool checks them against the `.d.ts`.
 
 ## Size
 

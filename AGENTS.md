@@ -1,6 +1,6 @@
 # Cairn: notes for coding agents
 
-A language for building AI software: C#-style syntax, Rust-style types, `uses` permissions, compiled to WebAssembly GC. The compiler is written in Rust.
+The language your model writes and your product can safely run (decision 0032): a language for building AI software, with C#-style syntax, Rust-style types, `uses` permissions, compiled to WebAssembly GC. The compiler is written in Rust.
 
 ## Where things are
 
@@ -25,7 +25,8 @@ A language for building AI software: C#-style syntax, Rust-style types, `uses` p
 
 ## Rules
 
-- Current phase: **Phase 3** (tooling, editors, playground, benchmarks), on the `phase-3` branch; milestones and their status are in `docs/phase-3.md` (earlier phases: `docs/phase-1.md`, `docs/phase-2.md`). Error codes are in `docs/errors.md`. Don't start work from a later phase without saying so.
+- Weigh every design choice against the line: does it bring "your model writes" or "your product can safely run" closer, or prove one of them? Never show the line without saying what runs today (decision 0032). What each phase gained to prove it sooner is in decision 0033.
+- Current phase: **Phase 3** (tooling, editors, playground, benchmarks; two milestones left: a compiler fuzzer with line numbers in panics, and a benchmark of models writing Cairn), on the `phase-3` branch; milestones and their status are in `docs/phase-3.md` (earlier phases: `docs/phase-1.md`, `docs/phase-2.md`). Error codes are in `docs/errors.md`. Don't start work from a later phase without saying so.
 - Cairn code uses C# conventions: `PascalCase` types and methods, `camelCase` locals, `Assert.Equal` in tests, no `new`, no `null`, no exceptions.
 - Every function that does I/O declares `uses`. Pure functions have no clause.
 - Commit subjects use `spec:`, `feat:`, `fix:`, `docs:`, `chore:` prefixes; they decide the release version (CONTRIBUTING.md).

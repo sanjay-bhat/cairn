@@ -1,0 +1,49 @@
+error[C0203]: `Func<T, T>` has no member `Count`
+  --> errors/C0203-not-there.crn:9:37
+   |
+ 9 |     void Add(int n) { total += Same.Count<int>(n); }
+   |                                     ^^^^^ a function has no members: call it
+
+error[C0204]: `Func<void>` values can't be compared
+  --> errors/C0203-not-there.crn:11:43
+   |
+11 | void Point() uses Console { Console.Print(Point == Point); }
+   |                                           ^^^^^^^^^^^^^^ functions have no `==`
+
+error[C0229]: `SortBy` needs values that can be put in order, and `never` can't
+  --> errors/C0203-not-there.crn:14:12
+   |
+14 |     stones.SortBy(s => panic("x").Weight);
+   |            ^^^^^^ needs numbers, strings or a type with `CompareTo`
+
+error[C0204]: `SortBy` needs a function that gives a value, and this one never returns
+  --> errors/C0203-not-there.crn:14:19
+   |
+14 |     stones.SortBy(s => panic("x").Weight);
+   |                   ^^^^^^^^^^^^^^^^^^^^^^ never returns
+
+error[C0203]: `List<Stone>` has no member `CompareTo`
+  --> errors/C0203-not-there.crn:15:12
+   |
+15 |     stones.CompareTo(stones);
+   |            ^^^^^^^^^ not in the standard library
+
+error[C0207]: `Light` is a type, not a value
+  --> errors/C0203-not-there.crn:16:17
+   |
+16 |     let pair = (Light, true);
+   |                 ^^^^^ a value goes here
+
+error[C0204]: there is no value here to match
+  --> errors/C0203-not-there.crn:18:9
+   |
+18 |     if (() is End) { }
+   |         ^^ this gives no value
+
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0203-not-there.crn:19:9
+   |
+19 |     if ([] is End) { }
+   |         ^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

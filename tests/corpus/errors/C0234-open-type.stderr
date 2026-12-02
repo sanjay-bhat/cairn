@@ -82,3 +82,38 @@ error[C0234]: can't tell the full type of this value: it's `_?`
    |                         ^^^^ nothing here says the rest
    = note: give it a type first, as in `let xs: List<int> = [];`
 
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-open-type.crn:32:13
+   |
+32 |     let m = match (xs.Count) {
+   |             ^^^^^^^^^^^^^^^^^^ the `todo()` is on one path only, and the others don't say
+   = note: write the type on the `let`, as in `let x: int? = ...`
+
+warning[C0231]: unfinished code: the rest
+  --> errors/C0234-open-type.crn:34:14
+   |
+34 |         _ => todo("the rest")(2),
+   |              ^^^^^^^^^^^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+error[C0234]: can't tell the full type of this value: it's `Result<_, string>`
+  --> errors/C0234-open-type.crn:41:21
+   |
+41 |     if (xs.IsEmpty) Err("none");
+   |                     ^^^^^^^^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0234-open-type.crn:42:16
+   |
+42 |     let rest = if (xs.IsEmpty) [] else panic("some");
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell this lambda's parameter types
+  --> errors/C0234-open-type.crn:43:16
+   |
+43 |     let make = () => (y) => y * 2;
+   |                ^^^^^^^^^^^^^^^^^^ write them
+   = note: as in `let f = (int x) => x + 1;`
+

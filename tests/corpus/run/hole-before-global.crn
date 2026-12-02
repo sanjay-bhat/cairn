@@ -1,0 +1,8 @@
+//@ exit: 101
+//@ panic: not written yet: the middle
+// A top-level `let` after a hole that stops the program is never reached: the build
+// leaves it out. (It once crashed the compiler.)
+let xs = [1, todo("the middle"), 3];
+let b = Bytes(3);
+let later: List<string> = [];
+(None ?? later).Add("x");

@@ -16,3 +16,15 @@ error[C0205]: this takes no type arguments
  7 | Buffer<T> Zeros<T>(int n) => None<T>(n);
    |                              ^^^^ not a generic function or type
 
+error[C0205]: `Map` takes 2 type arguments, found 1
+  --> errors/C0205-own-type-arguments.crn:11:17
+   |
+11 |     let byKey = Map<int>();
+   |                 ^^^^^^^^ wrong number of type arguments
+
+error[C0205]: `List` takes 1 type argument, found 2
+  --> errors/C0205-own-type-arguments.crn:12:16
+   |
+12 |     let both = List<int, int>();
+   |                ^^^^^^^^^^^^^^ wrong number of type arguments
+

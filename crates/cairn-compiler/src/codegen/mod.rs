@@ -612,9 +612,15 @@ impl<'a> Gen<'a> {
     // ------------------------------------------------------------------------ the module
 
     fn finish(mut self) -> Vec<u8> {
-        // Every global's type, before anything borrows `self`.
+        // The type of every global the code uses, before anything borrows `self`. One that
+        // nothing reached (declared after a `todo()` that stops the program) is left out
+        // of the module, and asking for its type now would ask for functions too late to
+        // be written.
         let global_types: Vec<Option<ValType>> = (0..self.globals.len())
             .map(|i| {
+                if !self.global_keys.contains(&GlobalKey::User(i)) {
+                    return None;
+                }
                 let ty = self.globals[i].ty.clone();
                 self.valtype_of(&ty).ok().flatten()
             })
@@ -1062,6 +1068,12 @@ fn operands(e: &Expr) -> Vec<&Expr> {
             ExprKind::Name(_) => vec![value],
             ExprKind::Index { base, index } => vec![base, index, value],
             ExprKind::Field { base, .. } => vec![base, value],
+            _ => Vec::new(),
+        },
+        // `xs[i]++`: the same order, with nothing on the right.
+        ExprKind::IncDec { target, .. } => match &target.kind {
+            ExprKind::Index { base, index } => vec![base, index],
+            ExprKind::Field { base, .. } => vec![base],
             _ => Vec::new(),
         },
         ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
@@ -1577,7 +1589,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 Ok(true)
             }
-            PatternKind::Wild => match init {
+            // (`let () = F();` holds nothing either.)
+            PatternKind::Wild | PatternKind::Lit(Lit::Unit) => match init {
                 Some(e) => Ok(self.expr_as(e, &Ty::Void)? != Ty::Never),
                 None => Ok(true),
             },

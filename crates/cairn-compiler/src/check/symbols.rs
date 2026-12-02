@@ -579,6 +579,8 @@ fn members(
         match &m.kind {
             ItemKind::Function(f) => {
                 let sig = fn_sig(r, f, m.is_static, generics, diags);
+                diags
+                    .extend(kept(&f.name).filter(|_| PRIMITIVE_NAMES.contains(&sig.name.as_str())));
                 if taken(def, &sig.name) {
                     diags.push(
                         Diagnostic::error(
@@ -640,7 +642,8 @@ fn twice(owner: &str, name: &ast::Ident) -> Diagnostic {
 const KEPT: &[&str] = &["Some", "None", "Ok", "Err", "panic"];
 
 fn kept(name: &ast::Ident) -> Option<Diagnostic> {
-    KEPT.contains(&name.name.as_str()).then(|| {
+    let word = name.name.as_str();
+    (KEPT.contains(&word) || PRIMITIVE_NAMES.contains(&word)).then(|| {
         Diagnostic::error(
             "C0111",
             format!("`{}` is the language's own name", name.name),

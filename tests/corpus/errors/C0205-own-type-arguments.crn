@@ -5,3 +5,9 @@ List Same(List<int> xs) => xs;
 Map<int> Index() => [:];
 
 Buffer<T> Zeros<T>(int n) => None<T>(n);
+
+// A collection made by its name takes the same number.
+void Made() {
+    let byKey = Map<int>();
+    let both = List<int, int>();
+}

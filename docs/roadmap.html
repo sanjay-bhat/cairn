@@ -205,15 +205,15 @@ svg .ttl-sm { font-size: 12px; }
       </g>
     </svg>
     <div>
-      <p class="eyebrow">Spec and roadmap · draft 5 · 30 Nov 2026</p>
+      <p class="eyebrow">Spec and roadmap · draft 6 · 1 Dec 2026</p>
       <h1>Cairn language specifications</h1>
     </div>
   </div>
-  <p class="lede"><b>Cairn</b> is a general-purpose language for building AI software that other developers can pick up quickly. It has C#-style syntax and Rust-style types, every function declares what it's allowed to touch, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.</p>
+  <p class="lede"><b>Cairn</b> is the language your model writes and your product can safely run (decision 0032): a general-purpose language for building AI software that other developers can pick up quickly. It has C#-style syntax and Rust-style types, every function declares what it's allowed to touch, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.</p>
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>Phase 3 · tooling, starting with <code>cairn test</code></b></span>
+    <span class="chip"><span class="k">Now</span><b>Phase 3 · tooling: a compiler fuzzer, then a benchmark of models writing Cairn</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -224,6 +224,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6: Cairn has one line to be weighed against, "the language your model writes and your product can safely run" (decision 0032), and the roadmap changes so that what proves it comes sooner (decision 0033). Phase 3 gains a compiler fuzzer with line numbers in panics, and a public benchmark of models writing Cairn; its goal is five tested editors, not nine. Phase 4 starts with multi-file modules, and the <code>.d.ts</code> importer moves after v0.1. Phase 5 is designed as one layer and ends with an AI preview release. Phase 6 adds Cairn programs as MCP servers, and Phase 7 fault-injection replay and resuming a run from its trace. Four practices come from OCaml as Jane Street uses it: expect tests, types that hide what they're made of, a generated interface for every module, and a naming rule for functions that can fail.</li>
       <li>Draft 5, updated: typed holes and <code>cairn mcp</code> are built (decision 0031): <code>todo()</code> fits anywhere and <code>cairn check</code> says the type it needs, the names that have it and the functions that return it; the server gives coding agents eight tools over the compiler. All seven milestones of Phase 3 are in; four of the nine editors are still untested drafts.</li>
       <li>Draft 5, updated: Phase 2 is done and Phase 3 has started. Its seven milestones are in <code>docs/phase-3.md</code>: tests, formatter, playground, language server, editors, typed holes and <code>cairn mcp</code>, benchmarks.</li>
       <li>Draft 5, updated: <code>Bytes</code> and <code>Buffer&lt;T&gt;</code> live in linear memory and JavaScript reads them without a copy (decision 0022). That completes Phase 2's milestones.</li>
@@ -412,7 +413,7 @@ svg .ttl-sm { font-size: 12px; }
         <rect class="box lang" x="60" y="380" width="180" height="64" rx="8"/>
         <text class="tag" x="150" y="398" text-anchor="middle">PHASE 3</text>
         <text class="ttl" x="150" y="418" text-anchor="middle">Tooling + playground</text>
-        <text class="ext" x="150" y="436" text-anchor="middle">✓ 9 editors supported</text>
+        <text class="ext" x="150" y="436" text-anchor="middle">✓ agents write it, measured</text>
 
         <!-- runtime + safety -->
         <rect class="box rt" x="300" y="380" width="180" height="64" rx="8"/>
@@ -540,10 +541,13 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Benchmarks in CI against TypeScript, Kotlin/Wasm and Rust: BFS, JSON parsing, string-heavy AI work, start-up. A 10% slowdown fails CI (decision 0011)</li>
         <li><span class="new">NEW</span> Typed holes: <code>todo()</code> fits anywhere, and <code>cairn check</code> says the type it needs and which names in scope have it, so an agent can outline first and fill in after (decision 0016)</li>
         <li><span class="new">NEW</span> <code>cairn mcp</code>: an MCP server that lets coding agents ask the compiler for errors, types, definitions, references, docs and test results (decision 0016)</li>
+        <li><span class="new">NEW</span> A fuzzer for the compiler: a generated program that passes <code>cairn check</code> must build to valid WebAssembly and format stably. Panics name their file and line (decision 0033)</li>
+        <li><span class="new">NEW</span> A public benchmark of models writing Cairn: tasks with hidden tests, more than one vendor's models, with and without <code>cairn mcp</code>, published on the website (decision 0033)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 2</dd></div>
-        <div><dt>Done when</dt><dd>All nine editors show highlighting, errors with fixes and hover types; the playground is live; benchmarks run in CI; an agent fills a <code>todo()</code> using <code>cairn mcp</code></dd></div>
+        <div><dt>Done when</dt><dd>Five editors, each tested by running it, show highlighting, errors with fixes and hover types (four more are drafts); the playground is live; benchmarks run in CI; an agent fills a <code>todo()</code> using <code>cairn mcp</code>; the fuzzer runs in CI; and the website shows how well models write Cairn</dd></div>
+        <div><dt>Status</dt><dd>Seven of nine milestones done and released (v0.0.29). Left: the fuzzer with panic line numbers, and the benchmark. Details in <code>docs/phase-3.md</code></dd></div>
       </dl>
     </article>
 
@@ -551,14 +555,18 @@ svg .ttl-sm { font-size: 12px; }
       <div class="phase-top"><span class="num">Phase 4</span><span class="track rt">Runtime</span></div>
       <h3>Runs everywhere</h3>
       <ul>
+        <li><span class="new">NEW</span> Multi-file modules first: namespaces and <code>using</code> across files, so the language server, the MCP server, rename and holes stop at the project's edge, not the file's (decision 0033)</li>
+        <li><span class="new">NEW</span> From OCaml, in the design of modules: a type can hide what it's made of, so a checked value stays checked; and every module has a generated, checked summary of what it offers, which an agent reads in place of the file</li>
         <li><span class="new">NEW</span> Hosts: browser, Node, Deno, Bun and edge workers. Check Wasmtime's GC support before promising it.</li>
         <li>Hand-written bindings for the DOM, <code>fetch</code> and canvas, plus a <code>JsValue</code> escape hatch</li>
         <li><code>async</code>/<code>await</code> mapped onto JS promises</li>
-        <li>A <code>.d.ts</code> importer for a subset of TypeScript, after the hand-written bindings work</li>
+        <li><span class="new">NEW</span> A written list of the v0.1 standard library, set by an application the project builds in Cairn for itself (an agent product, chosen before this phase ends), with one naming rule that says from a function's name whether it panics or returns an <code>Option</code></li>
+        <li><span class="new">NEW</span> The compiler on npm (<code>npx cairn-lang check</code>), and a <code>.crn</code> file imported into a TypeScript project with its types</li>
+        <li>Moved to after v0.1: the <code>.d.ts</code> importer. Until then bindings are written by hand or by an agent, and a tool checks them against the <code>.d.ts</code></li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 2</dd></div>
-        <div><dt>Done when</dt><dd>The same program runs in a browser, in Node and on an edge worker</dd></div>
+        <div><dt>Done when</dt><dd>A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file</dd></div>
       </dl>
     </article>
 
@@ -571,6 +579,10 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Workers as actors, with a <code>Transferable</code> marker for data that can cross threads</li>
         <li><span class="new">NEW</span> Budgets on capability grants: number of calls and total time; going over returns a typed <code>BudgetExceeded</code> error (decision 0016)</li>
         <li><span class="new">NEW</span> Record and replay: <code>cairn run --record</code> saves every capability call's result, and <code>cairn replay</code> reruns the program exactly, with no network or model calls (decision 0016)</li>
+        <li><span class="new">NEW</span> Designed as one layer where the host sees every capability call: grants, budgets, recording and tracing together, with a trace format that can later carry resuming and injected faults (decision 0033)</li>
+        <li><span class="new">NEW</span> <code>Secret&lt;T&gt;</code>: prints as <code>Secret(***)</code>, is redacted in traces, and is what <code>Env</code> returns</li>
+        <li><span class="new">NEW</span> One rule for lambdas: a function uses whatever its function-typed parameter uses</li>
+        <li><span class="new">NEW</span> An AI preview release at the end: permissions, one typed model call, tools and replay, before the whole AI library</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 4</dd></div>
@@ -587,6 +599,9 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> <code>[Tool]</code> turns a function into a tool definition; tool calls run under the function's permissions</li>
         <li><span class="new">NEW</span> Streaming as async streams; an agent-loop helper; adapters for several model providers</li>
         <li><span class="new">NEW</span> Token and money budgets on <code>Llm</code> grants, so a runaway agent loop stops (decision 0016)</li>
+        <li><span class="new">NEW</span> Cairn programs as MCP servers: <code>cairn serve --mcp</code> exposes a program's <code>[Tool]</code> functions, typed, sandboxed, permissions declared (decision 0033)</li>
+        <li><span class="new">NEW</span> Replies that carry usage (tokens, cost, model, stop reason); two adapters, Anthropic and OpenAI-compatible</li>
+        <li><span class="new">NEW</span> A panic inside a tool is a tool error the model sees, not the end of the run; once fetched content has entered a conversation, a tool that can write needs approval</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 5</dd></div>
@@ -602,6 +617,10 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Record-and-replay for model calls, so tests need no network or API cost</li>
         <li><span class="new">NEW</span> Token and cost report per run</li>
         <li><span class="new">NEW</span> Docs generated as <code>llms.txt</code> for coding agents</li>
+        <li><span class="new">NEW</span> Fault-injection replay: a recording run again once per capability call, with that call replaced by each error its type allows (decision 0033)</li>
+        <li><span class="new">NEW</span> Resuming a run from its trace: recorded effects replayed up to a crash or pause, then live</li>
+        <li><span class="new">NEW</span> Expect tests: a test prints a value and <code>cairn test</code> writes what it printed into the source beside it; a change shows as a diff, accepted with one command</li>
+        <li><span class="new">NEW</span> After this phase, a prototype: a program runs Cairn that a model wrote, in a sandbox with narrower permissions and a budget, if the Phase 3 benchmark shows models write Cairn well enough</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 6</dd></div>

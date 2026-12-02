@@ -2,7 +2,7 @@
 
 Phase 2 finished the language's data: everything that doesn't need `async`, permissions or the AI library compiles and runs. Phase 3 is what surrounds the compiler: running tests, formatting, the editor, the playground, and the tools a coding agent uses.
 
-The roadmap's goal: **all nine editors show highlighting, errors with fixes and hover types; the playground is live; benchmarks run in CI; and an agent fills a `todo()` using `cairn mcp`.**
+The roadmap's goal: **five editors, each tested by running it, show highlighting, errors with fixes and hover types; the playground is live; benchmarks run in CI; an agent fills a `todo()` using `cairn mcp`; a fuzzer checks the compiler in CI; and the website shows how well models write Cairn.** The goal was nine editors until [decision 0033](decisions/0033-roadmap-after-phase-3.md), which also added the last two milestones.
 
 | Milestone | Delivers | Done when |
 |---|---|---|
@@ -13,6 +13,8 @@ The roadmap's goal: **all nine editors show highlighting, errors with fixes and 
 | **M5. Grammars and editors** | TextMate and tree-sitter grammars (decision 0012); packages for VS Code (and Cursor), JetBrains, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text | Each of the nine shows highlighting, errors with fixes and hover types |
 | **M6. Typed holes and the MCP server** | `todo()` fits anywhere and `cairn check` says the type it needs and what in scope has it; an MCP server that answers a coding agent's questions about errors, types, definitions, references, docs and test results (decision 0016) | An agent fills a `todo()` using only `cairn mcp` |
 | **M7. Benchmarks** | BFS, JSON parsing, string-heavy work and start-up, against TypeScript, Kotlin/Wasm and Rust, run in CI; a 10% slowdown fails it (decision 0011) | The benchmark job runs on every push and its numbers are on the website |
+| **M8. A fuzzer, and line numbers in panics** | Generated programs checked for a chain of promises: what passes `cairn check` builds, what builds is valid WebAssembly, and formatting twice changes nothing. A panic names its file and line (decision 0033) | The fuzzer runs in CI on every push, and a panic in a test names the line it happened on |
+| **M9. A benchmark of models writing Cairn** | Tasks with hidden tests, run by more than one vendor's models, with and without `cairn mcp`: first-try pass rate, rounds of fixes, tokens (decision 0033) | The numbers are on the website, and a published MCP client has run against `cairn mcp` |
 
 Each milestone ends with an independent review, and what it adds joins the tests.
 
@@ -28,9 +30,11 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M2. Formatter | Done |
 | M3. Playground | Done |
 | M4. Language server | Done |
-| M5. Grammars and editors | Done for five editors; four are untested drafts |
+| M5. Grammars and editors | Done: five editors tested; four more are untested drafts, no longer part of this phase's goal |
 | M6. Typed holes and the MCP server | Done |
 | M7. Benchmarks | Done |
+| M8. A fuzzer, and line numbers in panics | Not started |
+| M9. A benchmark of models writing Cairn | Not started |
 
 ## What M1 adds
 

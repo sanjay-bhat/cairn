@@ -14,7 +14,9 @@
 
 # Cairn
 
-**A language for building AI software.** C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
+**The language your model writes and your product can safely run.** Cairn is a language for building AI software: C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
+
+That line is where Cairn is going, and half of it is true today ([decision 0032](docs/decisions/0032-positioning.md)). Coding agents have what they need to write it: one style, errors that carry their own fix, typed holes, and a server that answers their questions. Permissions are checked by the compiler but not yet enforced when a program runs; that arrives in Phase 5.
 
 > **Status: Phase 3, tooling.** Phase 2 (heap data on Wasm GC) is done. The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums, tuples, generics, interfaces, `Option`, `Result`, lists, lambdas, maps, sets, and bytes shared with JavaScript without a copy; `async`, permissions and the AI features come in later phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-3.md](docs/phase-3.md) has the current milestones, and the [roadmap](https://cairnlang.ing/roadmap/) shows what comes next. The [website](https://cairnlang.ing/) runs real Cairn programs in your browser.
 

@@ -493,8 +493,10 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 | 3.8 | Benchmarks in CI | Speed compared with TypeScript, Kotlin/Wasm and Rust; a 10% slowdown fails the build |
 | 3.9 | Typed holes: `todo()` | Write `todo()` where code isn't written yet; `cairn check` tells you (or an AI agent) the type it needs and which variables have it ([decision 0016](decisions/0016-ai-first-tooling.md)) |
 | 3.10 | `cairn mcp` | A server AI coding agents connect to, to ask the compiler for errors, types, definitions and test results instead of guessing |
+| 3.11 | A fuzzer for the compiler, and line numbers in panics | The compiler is fed thousands of generated programs to find the ones that pass the check and then fail to build; a crash says which line ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
+| 3.12 | A benchmark of models writing Cairn | Tasks with hidden tests, given to AI models from more than one company: how often they get it right first time, with and without `cairn mcp` |
 
-**Done when:** all nine editors show highlighting, errors with fixes, and hover types; the playground is live; benchmarks run in CI; an agent fills in a `todo()` using `cairn mcp`.
+**Done when:** five editors, each tested by running it, show highlighting, errors with fixes, and hover types; the playground is live; benchmarks run in CI; an agent fills in a `todo()` using `cairn mcp`; the fuzzer runs in CI; and the website shows how well models write Cairn.
 
 **You'll learn:** how editors talk to language tools (the Language Server Protocol), how formatters work, and how to measure performance fairly.
 
@@ -510,13 +512,17 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 
 | # | Step | In plain words |
 |---|---|---|
+| 4.0 | Multi-file modules | A program can be many files that use each other, and the editor and agent tools follow names across them. A module can hide what a type is made of, and the compiler writes a short summary of what each module offers ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
 | 4.1 | Support every host | Test on browsers, Node, Deno, Bun and edge workers; check whether Wasmtime's GC support is ready before promising it |
 | 4.2 | Hand-written bindings for the DOM, `fetch` and canvas | Cairn code can change a web page or call a web API |
 | 4.3 | `JsValue`, the escape hatch | Call any JavaScript when no binding exists yet |
 | 4.4 | `async` / `await` on JavaScript promises | Waiting for the network without freezing the program |
-| 4.5 | A `.d.ts` importer for a subset of TypeScript | Use existing TypeScript type definitions to create bindings automatically |
+| 4.5 | A written list of the v0.1 standard library | What Cairn ships with, decided as a whole and tested by a real program the project builds in Cairn, with one rule for how a function's name says whether it can fail |
+| 4.6 | The compiler on npm, and Cairn files in a TypeScript project | Try Cairn with `npx`, and use one Cairn file inside an existing app |
 
-**Done when:** the same program runs in a browser, in Node, and on an edge worker.
+The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
+
+**Done when:** a program of several files runs in a browser, in Node, and on an edge worker, and a TypeScript project imports a Cairn file.
 
 **You'll learn:** how WebAssembly and JavaScript call each other, and how asynchronous code works.
 
@@ -537,6 +543,8 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 | 5.3 | Workers as actors, with a `Transferable` marker | Run work on other threads safely, passing only data that's safe to pass |
 | 5.4 | Budgets on capabilities | Whoever grants a capability can cap the calls and time it gets; going over returns an error instead of running on ([decision 0016](decisions/0016-ai-first-tooling.md)) |
 | 5.5 | Record and replay | Save everything a run read from the outside world, then rerun it exactly, as often as you like, without calling the network or a model again |
+| 5.6 | `Secret<T>`, and one rule for lambdas | Secrets never print or land in a recording; a function that takes a function uses whatever that function uses ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
+| 5.7 | An AI preview release | Permissions, one typed model call, tools and replay, released for people to try before the whole AI library exists |
 
 **Done when:** code without `uses Net` can't fetch: it's a compile error, and a refusal if it's loaded anyway. A recorded run replays identically.
 
@@ -561,6 +569,8 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 | 6.5 | An agent-loop helper | The common "model calls tools until it's done" pattern, ready-made |
 | 6.6 | Adapters for several model providers | Switch providers without changing your code |
 | 6.7 | Token and money budgets for `Llm` | Cap what a program may spend on model calls, so a runaway agent stops |
+| 6.8 | Cairn programs as MCP servers | `cairn serve --mcp` offers a program's tools to any AI agent: typed, sandboxed, permissions declared ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
+| 6.9 | Tools that fail safely | A crash inside a tool is an error the model sees, not the end of the run; a tool that can write asks first once outside content is in the conversation |
 
 **Done when:** a tool-using agent with typed output fits in 50 lines.
 
@@ -582,6 +592,8 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 | 7.2 | Record and replay | Save a model's replies once, then replay them in tests: fast, free, repeatable |
 | 7.3 | Token and cost report | Each run says how many tokens it used and what it cost |
 | 7.4 | Docs as `llms.txt` | Documentation in a format AI coding agents read well |
+| 7.5 | Fault-injection replay, and resuming a run | Replay a recording with each outside call failing in turn, to find what breaks; pick a crashed run up where it stopped ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
+| 7.6 | Expect tests | A test prints a value and the tool writes the expected output into your file; when it changes you see a diff and accept it with one command |
 
 **Done when:** CI runs the evals offline, from recordings.
 

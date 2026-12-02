@@ -365,10 +365,7 @@ fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<Fi
     // first to finish would remove it from under the other.
     static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "cairn-test-{}-{stamp}-{run}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}-{run}", std::process::id()));
     let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
     std::fs::create_dir_all(&dir).map_err(fail)?;
     let exports: Vec<String> = tests.iter().map(|t| json_str(&t.export)).collect();

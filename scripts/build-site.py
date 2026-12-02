@@ -642,7 +642,8 @@ def write_pages(data, out, base):
         "agentcode": render(data["agents"]["source"], "crn"),
         "agentout": esc(data["agents"]["check"]),
         "agentholes": str(len(data["agents"]["holes"])),
-        "agentjson": esc(json.dumps(data["agents"]["holes"][-1])),
+        # The hole with something one step away, if there is one: it shows the most.
+        "agentjson": esc(json.dumps(next((h for h in data["agents"]["holes"] if h["nearby"]), data["agents"]["holes"][-1]))),
         "agenttools": ", ".join(f"<code>{esc(t)}</code>" for t in data["agents"]["tools"]),
         "agenttoolcount": str(len(data["agents"]["tools"])),
         "edtabs": "".join(

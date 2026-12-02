@@ -2080,6 +2080,7 @@ impl Checker<'_> {
                                     | Ty::Result(..)
                             )
                             || matches!(&t, Ty::Named(n, _) if self.def(n).is_some())
+                            || matches!(t, Ty::Param(_))
                         {
                             self.err(
                                 Diagnostic::error("C0204", format!("can't index `{t}`"), base.span)
@@ -3519,6 +3520,23 @@ impl Checker<'_> {
                         self.computed_assign(&id.name, id.span);
                         return t.clone();
                     }
+                }
+                // `Total = 3;` where `Total` is a method or a function.
+                let method = self
+                    .ctx
+                    .self_def
+                    .as_ref()
+                    .is_some_and(|n| self.method_of(n, &id.name).is_some());
+                if method || self.syms.funcs.contains_key(&id.name) {
+                    self.err(
+                        Diagnostic::error(
+                            "C0219",
+                            format!("can't assign to `{}`: it's a function", id.name),
+                            id.span,
+                        )
+                        .with_label("not a variable"),
+                    );
+                    return Ty::Unknown;
                 }
                 self.value(target, None)
             }

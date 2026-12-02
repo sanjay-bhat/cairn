@@ -60,6 +60,10 @@ const KNOWN: &[(&str, &str)] = &[
     ),
     ("indexing a string", "`text[i]` isn't compiled yet"),
     (
+        "a method used as a value",
+        "`Compose(f, Double)` with `Double` a method isn't compiled yet",
+    ),
+    (
         "assigning a tuple that isn't written out",
         "`(a, b) = pair;` isn't compiled yet",
     ),

@@ -2106,8 +2106,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.fn_value(i, span)
             }
             None => {
+                let method = self
+                    .owner
+                    .clone()
+                    .is_some_and(|o| self.m.method_sig(&o, &id.name).is_some());
                 let what = match id.name.as_str() {
                     "None" => "optional values".to_string(),
+                    _ if method => "a method used as a value".to_string(),
                     _ => format!("`{}`", id.name),
                 };
                 self.unsupported(&what, 2, span)

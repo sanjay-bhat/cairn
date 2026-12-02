@@ -1,0 +1,18 @@
+error[C0111]: `Some` is the language's own name
+  --> errors/C0111-own-name.crn:3:6
+   |
+ 3 | void Some() {
+   |      ^^^^ choose another name
+
+error[C0111]: `Ok` is the language's own name
+  --> errors/C0111-own-name.crn:6:8
+   |
+ 6 | record Ok(int Value);
+   |        ^^ choose another name
+
+error[C0111]: `Err` is the language's own name
+  --> errors/C0111-own-name.crn:8:5
+   |
+ 8 | int Err() => 1;
+   |     ^^^ choose another name
+

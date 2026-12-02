@@ -33,7 +33,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M5. Grammars and editors | Done: five editors tested; four more are untested drafts, no longer part of this phase's goal |
 | M6. Typed holes and the MCP server | Done |
 | M7. Benchmarks | Done |
-| M8. A fuzzer, and line numbers in panics | Not started |
+| M8. A fuzzer, and line numbers in panics | Done |
 | M9. A benchmark of models writing Cairn | Not started |
 
 ## What M1 adds
@@ -92,6 +92,34 @@ Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md))
 - **Only highlighting uses the tree-sitter grammar** so far: no indentation, folding or text objects from it.
 - **The grammar accepts a little more than the compiler does** (a trailing comma in a few places, a function with no body outside an interface): harmless for highlighting, and listed here so nobody takes it for the language's definition.
 - **The spec's operator table disagrees with the parser** about where `is` and ranges sit (`spec/01-syntax.md`). The grammar follows the parser; the spec or the parser needs correcting.
+
+## What M8 adds
+
+- **A panic names the file, line and column of every frame** ([decision 0034](decisions/0034-fuzzer-and-panic-lines.md)): the one that failed and its callers. The compiler writes where each instruction came from into the module (the `cairn.lines` section, `codegen/lines.rs`), and the loader looks each frame up. Development builds have it; release builds don't, as with functions' names.
+- **The lines go through `wasm-opt` as a source map** (`crates/cairn/src/sourcemap.rs`) and back into the module, so an optimised development build names the same lines.
+- **`cairn test` says where a test failed**: the place in what it called, and the line of the test that made the call.
+- **The fuzzer** (`crates/cairn-compiler/tests/fuzz.rs`): every program in the repository, changed a little at random, held to five promises: no crash or internal error; what has no errors builds; what builds is valid WebAssembly; formatting twice changes nothing and never changes what the checker says; the editor's questions never crash. A break is cut down to the lines that matter and printed with its seed.
+- **Where it runs**: `cargo test` with a fixed seed on every push; the `fuzz` workflow once a day with 60,000 programs and a seed of its own. By hand: `CAIRN_FUZZ_SEED=7 CAIRN_FUZZ_COUNT=20000 cargo test --release --test fuzz -- --nocapture`.
+- **What it found while it was built**: about thirty-five gaps in about 75,000 programs, nearly all the checker accepting what could never run: a member of an `int`, `Console.Nope`, a module or a type used as a value, `1 += x`, `Console.Print([])`, a constructor's default of the wrong type and a property declared twice (each built an invalid module), a function called `Some` (never built), `List` with no element type. Each is refused now, with a reason, and has a program in `tests/corpus/errors`.
+- Tests: the fuzzer's own (the same seed makes the same programs; a break is told apart from a refusal); eight corpus programs for what it found; a run of a panicking program without the optimiser, through it and in a release build; `codegen/lines.rs` and `sourcemap.rs` read back what they write.
+
+## Known gaps after M8
+
+Valid Cairn that the checker accepts and this phase doesn't compile yet. Each says so plainly (C0301), and the fuzzer lists them so it reports only what is new:
+
+- **A function or a type declared inside a function.**
+- **`foreach` over a string's characters, or over an open-ended range** (`0..`).
+- **A generic call whose type arguments can't be worked out from its arguments**; write them.
+- **A static or generic method called through an interface value.**
+- **A generic function that calls itself with an ever larger type**, or is used as a value.
+- **`?` that converts one error type to another**, which waits for `From`.
+
+Other gaps:
+
+- **The fuzzer doesn't run what it builds**: it can't see a program that builds and then behaves wrongly.
+- **It changes text, not trees**, so some shapes of program are out of its reach.
+- **Release builds have no lines in their panics.**
+- **What a later phase's modules give back isn't checked** (`Http`, `Llm`): their members have no signatures yet, so code that uses them can pass the checker in ways that won't hold once they do.
 
 ## What M6 adds
 

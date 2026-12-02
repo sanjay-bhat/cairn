@@ -1,0 +1,14 @@
+// A type's members share one set of names: a property can't be declared twice, and a
+// field and a method can't share a name (found by the fuzzer: two properties of one name
+// built an invalid module).
+interface Container {
+    int First => 1;
+    int First => 2;
+}
+
+class Counter {
+    int count = 0;
+    int count() => 1;
+    int Size => 0;
+    int Size() => 0;
+}

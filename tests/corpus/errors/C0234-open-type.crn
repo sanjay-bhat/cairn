@@ -1,0 +1,19 @@
+// A value used where its whole type has to be known, with part of it still open (found by
+// the fuzzer).
+int? Find(bool go) {
+    return None?;
+}
+
+void Main() uses Console {
+    None.Print("x");
+    Console.Print([]);
+    Console.Print([:]);
+    foreach (x in []) {
+    }
+    Err("lost");
+    let p = (1, None);
+    let xs = List();
+    let n = None ?? None;
+    [:][1] = 2;
+    Console.Print($"{Find(true)} {None ?? 1}");
+}

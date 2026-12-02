@@ -1,0 +1,17 @@
+// A module, a type, or a name that has to be called, used where a value goes (found by
+// the fuzzer).
+record Point(int X, int Y);
+record Handler(string Name, Func<int, int> Run);
+
+void Main() uses Console {
+    let c = Console;
+    let m = -Math;
+    Console("a");
+    Console?.Print("b");
+    let p = Console.Print;
+    let h = Handler("twice", double);
+    let wrap = Some;
+    panic.Print("x");
+    let xs = List("x");
+    Console.Print(Point);
+}

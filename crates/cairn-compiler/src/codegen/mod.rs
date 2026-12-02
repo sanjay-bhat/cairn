@@ -1038,8 +1038,12 @@ fn operands(e: &Expr) -> Vec<&Expr> {
             if let ExprKind::Generic { base, .. } = &callee.kind {
                 callee = base;
             }
-            if let ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } = &callee.kind {
-                out.push(&**base);
+            match &callee.kind {
+                ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } => out.push(&**base),
+                // A function's own name isn't worked out. Anything else that is called
+                // is: `todo()(1)`, `pick()(x)`.
+                ExprKind::Name(_) => {}
+                _ => out.push(callee),
             }
             out.extend(args.iter().map(|a| &a.value));
             out
@@ -1053,9 +1057,13 @@ fn operands(e: &Expr) -> Vec<&Expr> {
             ..
         } => vec![lhs],
         ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
-        ExprKind::Assign { target, value, .. } if matches!(target.kind, ExprKind::Name(_)) => {
-            vec![value]
-        }
+        // What is assigned to is worked out first, then the value.
+        ExprKind::Assign { target, value, .. } => match &target.kind {
+            ExprKind::Name(_) => vec![value],
+            ExprKind::Index { base, index } => vec![base, index, value],
+            ExprKind::Field { base, .. } => vec![base, value],
+            _ => Vec::new(),
+        },
         ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
         ExprKind::Match { scrutinee, .. } => vec![scrutinee],
         ExprKind::Foreach { iter, .. } => vec![iter],
@@ -1710,6 +1718,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// The language's own `todo(...)` or `panic(...)` standing where a value is used but
     /// nothing said of what type: `todo().Count`, `[todo()]`, `-todo()`.
     fn bare_never(&mut self, e: &Expr) -> bool {
+        // Anything the checker found never finishes: `return 4`, `break`, a block that
+        // ends in one. What is around it is never done either.
+        if self.ty(e) == Ty::Never {
+            return true;
+        }
         let ExprKind::Call { callee, .. } = &e.kind else {
             return false;
         };

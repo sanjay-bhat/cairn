@@ -1,0 +1,42 @@
+error[C0204]: expected `long`, found `bool`
+  --> errors/C0204-values-that-do-not-fit.crn:8:28
+   |
+ 8 |     Account(long opening = false) {
+   |                            ^^^^^ this is `bool`
+
+error[C0204]: a parameter can't be `void`
+  --> errors/C0204-values-that-do-not-fit.crn:15:12
+   |
+15 | void Quiet(void nothing) {
+   |            ^^^^^^^^^^^^ there is no value to pass
+
+error[C0204]: a list can't hold `void`
+  --> errors/C0204-values-that-do-not-fit.crn:20:20
+   |
+20 |     let nothing = [()];
+   |                    ^^ this gives no value
+
+error[C0204]: `T` can't be `void` in this call to `Box`
+  --> errors/C0204-values-that-do-not-fit.crn:21:17
+   |
+21 |     let boxed = Box(());
+   |                 ^^^^^^^ an argument here gives no value
+
+error[C0204]: can't index `int`
+  --> errors/C0204-values-that-do-not-fit.crn:22:22
+   |
+22 |     Console.Print($"{n[0]}");
+   |                      ^ not a list, a map, a string or a buffer
+
+error[C0204]: a function can't be printed
+  --> errors/C0204-values-that-do-not-fit.crn:23:19
+   |
+23 |     Console.Print(Twice);
+   |                   ^^^^^ call it, and print what it gives back
+
+error[C0204]: can't index `int?`
+  --> errors/C0204-values-that-do-not-fit.crn:25:22
+   |
+25 |     Console.Print($"{o[0]}");
+   |                      ^ not a list, a map, a string or a buffer
+

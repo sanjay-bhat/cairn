@@ -1,0 +1,18 @@
+error[C0205]: `List` takes 1 type argument, found 0
+  --> errors/C0205-own-type-arguments.crn:3:1
+   |
+ 3 | List Same(List<int> xs) => xs;
+   | ^^^^ as in `List<int>`
+
+error[C0205]: `Map` takes 2 type arguments, found 1
+  --> errors/C0205-own-type-arguments.crn:5:1
+   |
+ 5 | Map<int> Index() => [:];
+   | ^^^^^^^^ as in `Map<string, int>`
+
+error[C0205]: this takes no type arguments
+  --> errors/C0205-own-type-arguments.crn:7:30
+   |
+ 7 | Buffer<T> Zeros<T>(int n) => None<T>(n);
+   |                              ^^^^ not a generic function or type
+

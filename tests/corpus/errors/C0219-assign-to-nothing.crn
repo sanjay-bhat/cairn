@@ -1,0 +1,14 @@
+// The left of `=` has to be somewhere a value can go (found by the fuzzer).
+int Next() => 1;
+
+void Main() uses Console {
+    var total = 0;
+    let word = "abc";
+    let seen = Set<int>();
+    1 += total;
+    Next() = 2;
+    word[0] = "x";
+    seen[0] = 1;
+    (total, 3) = (1, 2);
+    Console.Print($"{total} {word} {seen}");
+}

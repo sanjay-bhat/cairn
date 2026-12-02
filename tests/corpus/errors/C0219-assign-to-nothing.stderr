@@ -1,0 +1,40 @@
+error[C0219]: can't assign to this
+  --> errors/C0219-assign-to-nothing.crn:8:5
+   |
+ 8 |     1 += total;
+   |     ^ not a variable, a field or an element
+   = note: the left of `=` names where the value goes: `x`, `p.Name` or `xs[0]`
+
+error[C0219]: can't assign to this
+  --> errors/C0219-assign-to-nothing.crn:9:5
+   |
+ 9 |     Next() = 2;
+   |     ^^^^^^ not a variable, a field or an element
+   = note: the left of `=` names where the value goes: `x`, `p.Name` or `xs[0]`
+
+error[C0219]: can't assign to part of a `string`
+  --> errors/C0219-assign-to-nothing.crn:10:5
+   |
+10 |     word[0] = "x";
+   |     ^^^^^^^ a string doesn't change: build a new one
+
+error[C0204]: `Set<int>` can't be indexed
+  --> errors/C0219-assign-to-nothing.crn:11:5
+   |
+11 |     seen[0] = 1;
+   |     ^^^^^^^ has no positions to index
+   = note: loop over it with `foreach`, or copy it with `ToList()`
+
+error[C0219]: can't assign to part of a `Set<int>`
+  --> errors/C0219-assign-to-nothing.crn:11:5
+   |
+11 |     seen[0] = 1;
+   |     ^^^^^^^ a set has no positions: use `Add` and `Remove`
+
+error[C0219]: can't assign to this
+  --> errors/C0219-assign-to-nothing.crn:12:13
+   |
+12 |     (total, 3) = (1, 2);
+   |             ^ not a variable, a field or an element
+   = note: the left of `=` names where the value goes: `x`, `p.Name` or `xs[0]`
+

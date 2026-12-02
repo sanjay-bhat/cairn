@@ -8,7 +8,7 @@ Status: v0 draft.
 - Generic code is instantiated per type and deduplicated. Unused code is removed.
 - Binaryen's `wasm-opt` then optimises the module with its Wasm GC passes: the highest level for release builds, a fast one for development (decision 0011).
 - From Phase 3, CI tracks benchmarks against TypeScript, Kotlin/Wasm and Rust, next to the size budget.
-- The module carries a custom section with the program's capabilities (chapter 3) and a source map for debugging.
+- The module carries a custom section with the program's capabilities (chapter 3). A development build also carries `cairn.lines`, a table of which line each instruction came from, so a panic's stack names the file, line and column of every frame (decision 0034); a release build leaves it out.
 
 ## Mapping to WebAssembly
 

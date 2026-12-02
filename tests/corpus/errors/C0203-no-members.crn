@@ -1,0 +1,16 @@
+// Types with no members of their own, and members that don't exist (found by the fuzzer).
+int Twice(int n) => n * 2;
+
+void Main() uses Console {
+    let n = 3;
+    let ok = true;
+    let pair = (1, 2);
+    Console.Print($"{n.Count}");
+    Console.Print($"{ok.Length}");
+    Console.Print($"{pair.First}");
+    Twice.Print("x");
+    n.Push(4);
+    Console.Nope("x");
+    Bytes.Print("x");
+    let b = bool.Parse("true");
+}

@@ -136,6 +136,29 @@ impl Resolver<'_> {
                     .collect();
                 let name = path.to_string();
                 let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
+                // `List`, `Map<int>`: the language's own types need all their arguments.
+                let wanted = match name.as_str() {
+                    "Option" | "List" | "Set" | "Deque" | "Buffer" => Some((1, "List<int>")),
+                    "Map" | "Result" => Some((2, "Map<string, int>")),
+                    _ => None,
+                };
+                let own = !generics.contains(&name) && !self.type_names.contains_key(&name);
+                if let (Some((n, example)), true) = (wanted, own) {
+                    if args.len() != n {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0205",
+                                format!(
+                                    "`{name}` takes {n} type argument{}, found {}",
+                                    if n == 1 { "" } else { "s" },
+                                    args.len()
+                                ),
+                                t.span,
+                            )
+                            .with_label(format!("as in `{example}`")),
+                        );
+                    }
+                }
                 match name.as_str() {
                     "bool" => Ty::Bool,
                     "byte" => Ty::Byte,
@@ -273,6 +296,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
             ItemKind::Interface(i) => (&i.name, DefKind::Interface, i.generics.len()),
             _ => continue,
         };
+        diags.extend(kept(name));
         if first_span.contains_key(&name.name) {
             diags.push(
                 Diagnostic::error(
@@ -298,6 +322,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
         match &item.kind {
             ItemKind::Function(f) => {
                 let sig = fn_sig(&resolver, f, item.is_static, &[], diags);
+                diags.extend(kept(&f.name));
                 if symbols.funcs.contains_key(&sig.name) {
                     diags.push(
                         Diagnostic::error(
@@ -554,7 +579,7 @@ fn members(
         match &m.kind {
             ItemKind::Function(f) => {
                 let sig = fn_sig(r, f, m.is_static, generics, diags);
-                if def.methods.iter().any(|x| x.name == sig.name) {
+                if taken(def, &sig.name) {
                     diags.push(
                         Diagnostic::error(
                             "C0211",
@@ -567,21 +592,62 @@ fn members(
                 }
                 def.methods.push(sig);
             }
-            ItemKind::Field(fd) => def.fields.push(FieldSig {
-                name: fd.name.name.clone(),
-                ty: r.resolve(&fd.ty, generics, diags),
-                mutable: def.kind == DefKind::Class,
-                span: fd.name.span,
-            }),
-            ItemKind::Property(p) => def
-                .properties
-                .push((p.name.name.clone(), r.resolve(&p.ty, generics, diags))),
+            ItemKind::Field(fd) => {
+                if taken(def, &fd.name.name) {
+                    diags.push(twice(&def.name, &fd.name));
+                    continue;
+                }
+                def.fields.push(FieldSig {
+                    name: fd.name.name.clone(),
+                    ty: r.resolve(&fd.ty, generics, diags),
+                    mutable: def.kind == DefKind::Class,
+                    span: fd.name.span,
+                })
+            }
+            ItemKind::Property(p) => {
+                if taken(def, &p.name.name) {
+                    diags.push(twice(&def.name, &p.name));
+                    continue;
+                }
+                def.properties
+                    .push((p.name.name.clone(), r.resolve(&p.ty, generics, diags)))
+            }
             ItemKind::Constructor(c) => {
                 def.ctor = Some(param_sigs(r, &c.params, generics, diags));
             }
             _ => {}
         }
     }
+}
+
+/// Does `def` already have a field, a property or a method called `name`?
+fn taken(def: &TypeDef, name: &str) -> bool {
+    def.fields.iter().any(|f| f.name == name)
+        || def.properties.iter().any(|(n, _)| n == name)
+        || def.methods.iter().any(|m| m.name == name)
+}
+
+fn twice(owner: &str, name: &ast::Ident) -> Diagnostic {
+    Diagnostic::error(
+        "C0211",
+        format!("`{owner}.{}` is declared twice", name.name),
+        name.span,
+    )
+    .with_label("second declaration")
+}
+
+/// Names the language keeps for itself, which a function or a type can't take.
+const KEPT: &[&str] = &["Some", "None", "Ok", "Err", "panic"];
+
+fn kept(name: &ast::Ident) -> Option<Diagnostic> {
+    KEPT.contains(&name.name.as_str()).then(|| {
+        Diagnostic::error(
+            "C0111",
+            format!("`{}` is the language's own name", name.name),
+            name.span,
+        )
+        .with_label("choose another name")
+    })
 }
 
 #[cfg(test)]

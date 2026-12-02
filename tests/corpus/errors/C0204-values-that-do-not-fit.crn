@@ -1,0 +1,26 @@
+// Values where they don't fit: a default of the wrong type, `void` where a value is kept,
+// indexing what has no positions, printing a function (found by the fuzzer).
+record Box<T>(T Value);
+
+class Account {
+    long balance = 0L;
+
+    Account(long opening = false) {
+        balance = opening;
+    }
+}
+
+int Twice(int n) => n * 2;
+
+void Quiet(void nothing) {
+}
+
+void Main() uses Console {
+    let n = 3;
+    let nothing = [()];
+    let boxed = Box(());
+    Console.Print($"{n[0]}");
+    Console.Print(Twice);
+    let o: int? = Some(1);
+    Console.Print($"{o[0]}");
+}

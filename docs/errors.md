@@ -13,7 +13,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0105 | Unknown escape in a string | |
 | C0106 | Interpolation `{` never closed | |
 | C0110 | Expected something else here | Insert a missing `;`, `)` or `,` |
-| C0111 | Reserved word used as a name | |
+| C0111 | Reserved word used as a name, or a function or type called `Some`, `None`, `Ok`, `Err` or `panic`, which are the language's own | |
 | C0112 | `new` (Cairn has none) | Remove it |
 | C0113 | `null` (Cairn has none) | Use `None` |
 | C0114 | `var`/`let` in a `foreach` binding | Remove it |
@@ -27,20 +27,20 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 |---|---|---|
 | C0201 | Unknown type | The closest type name |
 | C0202 | Unknown name | The closest name in scope |
-| C0203 | No such member, case or static method. That includes members of `List` and `string` (decision 0018), and any member but `Unwrap()` on an Option or a Result | The closest member; `?.` on an Option |
-| C0204 | Type mismatch | Wrap in `Some(...)` when an optional is expected |
-| C0205 | Wrong number of arguments, fields or pattern parts, including `int(...)` with other than one number | Add `(_)` to a case that carries data |
+| C0203 | No such member, case or static method. That includes members of `List` and `string` (decision 0018), and any member but `Unwrap()` on an Option or a Result. Also any member of a type that has none (a number, a `bool`, a function, a tuple), an unknown member of `Console`, and a member of one of the language's own types that it doesn't have (`Bytes.Print`, `bool.Parse`) | The closest member; `?.` on an Option |
+| C0204 | Type mismatch. Also a value where none fits: a `void` parameter, a list of `void`, `void` as a generic argument, indexing something with no positions (`n[0]`), printing a function | Wrap in `Some(...)` when an optional is expected |
+| C0205 | Wrong number of arguments, fields or pattern parts, including `int(...)` with other than one number. Also the wrong number of type arguments for one of the language's own types (`List` alone, `Map<int>`), and type arguments on something that takes none | Add `(_)` to a case that carries data |
 | C0206 | Unknown or repeated named argument | The closest parameter name |
-| C0207 | Calling something that can't be called, such as `string(x)` | Remove `()` from a case without data |
+| C0207 | Calling something that can't be called, such as `string(x)`. Also a module, a type, or a name that has to be called, used where a value goes: `let c = Console;`, `Console("a")`, `F(double)`, `Console.Print` with no call, a bare `Some`, `panic.Print(x)` | Remove `()` from a case without data |
 | C0209 | `match` doesn't handle every case | Insert the missing cases (a catch-all `_` when more than 12 are missing) |
 | C0210 | Assigning to a `let` binding | Declare it with `var` |
-| C0211 | Declared twice, including a second constructor | |
+| C0211 | Declared twice, including a second constructor, and two members of one type with the same name, whatever their kinds (a field and a method, two properties) | |
 | C0212 | Assignment or `++`/`--` used as a value | |
 | C0213 | `return` with a missing or unwanted value (top-level code returns nothing), or a function or block lambda that can reach its end without returning | |
 | C0214 | `?` on something that isn't an Option or Result, in a function that can't return it, or in top-level code | |
 | C0216 | `await` on something that isn't async | |
 | C0217 | Async call used without `await` | Add `await` |
-| C0219 | Assigning to a record field or read-only field, or to a slice (`xs[0..2] = ...`) | |
+| C0219 | Assigning to a record field or read-only field, or to a slice (`xs[0..2] = ...`). Also the left of `=` not being somewhere a value can go (`1 += x`, `F() = 2`), and assigning to part of a string or a set | |
 | C0220 | Constructor not named after its class | Rename it |
 | C0221 | `this` outside a method | |
 | C0222 | `?.` or `??` on a value that's never `None` | Use `.`; remove the `?? ...` |
@@ -55,7 +55,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0231 | **Warning:** code not written yet: a `todo()` or `todo("why")`. It fits anywhere and says what would fit there: the type it needs, the names in scope that have it, what is one step from them (`item.Price`, `Some(item)`) and the functions that return it; in JSON these are the `hole` field. The program builds, and stops with `panic: not written yet` if it reaches the hole (decisions 0016 and 0031) | |
 | C0232 | A field that may be read before it's set: a class field with no initialiser and no direct assignment in the constructor's body; `this` used (a method, a property, a field not yet set, or `this` itself) or a `return` before every field is set; an initialiser that reads a later field, a method or `this`; a `static` field; or a field without an initialiser in a record or enum (decision 0017) | |
 | C0233 | A format in a string that Cairn doesn't have (`{x:Q2}`), or that doesn't fit the value: only `F`, `N`, `D` and `X`, and `D` and `X` only on whole numbers (decision 0018) | |
-| C0234 | A `let` with no written type whose value doesn't say its full type: `let xs = [];`, `let m = [:];`, `let o = None;`, `let r = Ok(1);`, or a lambda with no parameter types (`let f = x => x + 1;`). Also a `todo()` where something else has to know its type: on a top-level `let`, a pattern or a loop's variable with no type, or as the whole result of a lambda (decision 0031) | |
+| C0234 | A `let` with no written type whose value doesn't say its full type: `let xs = [];`, `let m = [:];`, `let o = None;`, `let r = Ok(1);`, or a lambda with no parameter types (`let f = x => x + 1;`). Also a `todo()` where something else has to know its type: on a top-level `let`, a pattern or a loop's variable with no type, or as the whole result of a lambda (decision 0031). Also any value used where its whole type has to be known while part of it is open: printed, looped over, indexed, asked for a member, put before `?`, or left as a statement (`Console.Print([])`, `None.Name`, `Err("x");`) | |
 | C0235 | **Warning:** a `Main` function that never runs, because the file has top-level statements other than `let`s (decision 0021) | |
 | C0236 | **Warning:** a top-level statement calls a function that reads a top-level `let` further down, which hasn't run yet (decision 0021) | |
 | C0237 | `using` on something that isn't a `Bytes` or `Buffer`, on a pattern, or on a top-level `let` (decision 0023) | |

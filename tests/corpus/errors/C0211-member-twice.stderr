@@ -1,0 +1,18 @@
+error[C0211]: `Container.First` is declared twice
+  --> errors/C0211-member-twice.crn:6:9
+   |
+ 6 |     int First => 2;
+   |         ^^^^^ second declaration
+
+error[C0211]: `Counter.count` is declared twice
+  --> errors/C0211-member-twice.crn:11:9
+   |
+11 |     int count() => 1;
+   |         ^^^^^ second declaration
+
+error[C0211]: `Counter.Size` is declared twice
+  --> errors/C0211-member-twice.crn:13:9
+   |
+13 |     int Size() => 0;
+   |         ^^^^ second declaration
+

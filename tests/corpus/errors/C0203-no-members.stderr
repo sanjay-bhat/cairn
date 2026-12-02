@@ -1,0 +1,49 @@
+error[C0203]: `int` has no member `Count`
+  --> errors/C0203-no-members.crn:8:24
+   |
+ 8 |     Console.Print($"{n.Count}");
+   |                        ^^^^^ a number has no members
+
+error[C0203]: `bool` has no member `Length`
+  --> errors/C0203-no-members.crn:9:25
+   |
+ 9 |     Console.Print($"{ok.Length}");
+   |                         ^^^^^^ a `bool` has no members
+
+error[C0203]: `(int, int)` has no member `First`
+  --> errors/C0203-no-members.crn:10:27
+   |
+10 |     Console.Print($"{pair.First}");
+   |                           ^^^^^ a tuple has no members: take it apart with `let (a, b) = ...`
+
+error[C0203]: `Func<int, int>` has no member `Print`
+  --> errors/C0203-no-members.crn:11:11
+   |
+11 |     Twice.Print("x");
+   |           ^^^^^ a function has no members: call it
+
+error[C0203]: `int` has no member `Push`
+  --> errors/C0203-no-members.crn:12:7
+   |
+12 |     n.Push(4);
+   |       ^^^^ a number has no members
+
+error[C0203]: `Console` has no member `Nope`
+  --> errors/C0203-no-members.crn:13:13
+   |
+13 |     Console.Nope("x");
+   |             ^^^^ it has `Print` and `Write`
+
+error[C0203]: `Bytes` has no member `Print`
+  --> errors/C0203-no-members.crn:14:11
+   |
+14 |     Bytes.Print("x");
+   |           ^^^^^ `Bytes` is a type
+
+error[C0203]: `bool` has no member `Parse`
+  --> errors/C0203-no-members.crn:15:18
+   |
+15 |     let b = bool.Parse("true");
+   |                  ^^^^^ `bool` is a type
+   = note: `int`, `long` and `double` have `Parse`
+

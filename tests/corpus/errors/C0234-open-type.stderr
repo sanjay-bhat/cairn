@@ -1,0 +1,70 @@
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-open-type.crn:4:12
+   |
+ 4 |     return None?;
+   |            ^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell what type this `None` is
+  --> errors/C0234-open-type.crn:8:5
+   |
+ 8 |     None.Print("x");
+   |     ^^^^ nothing here says
+   = note: a `None` needs a type from where it's used, as in `let name: string? = None;`
+
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0234-open-type.crn:9:19
+   |
+ 9 |     Console.Print([]);
+   |                   ^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `Map<_, _>`
+  --> errors/C0234-open-type.crn:10:19
+   |
+10 |     Console.Print([:]);
+   |                   ^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0234-open-type.crn:11:19
+   |
+11 |     foreach (x in []) {
+   |                   ^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `Result<_, string>`
+  --> errors/C0234-open-type.crn:13:5
+   |
+13 |     Err("lost");
+   |     ^^^^^^^^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `(int, _?)`
+  --> errors/C0234-open-type.crn:14:13
+   |
+14 |     let p = (1, None);
+   |             ^^^^^^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell what this `List` holds
+  --> errors/C0234-open-type.crn:15:14
+   |
+15 |     let xs = List();
+   |              ^^^^^^ write its type arguments
+   = note: as in `List<int>()`
+
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-open-type.crn:16:13
+   |
+16 |     let n = None ?? None;
+   |             ^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `Map<_, _>`
+  --> errors/C0234-open-type.crn:17:5
+   |
+17 |     [:][1] = 2;
+   |     ^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

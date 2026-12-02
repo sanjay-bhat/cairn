@@ -50,4 +50,4 @@ The reasoning it stands on:
 
 ## Open
 
-- Which application the project builds in Cairn for itself (decision 0033 says by when).
+- Whether the application the project builds in Cairn for itself stays the one decision 0033 names.

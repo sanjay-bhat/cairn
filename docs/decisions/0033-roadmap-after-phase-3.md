@@ -48,7 +48,9 @@ The roadmap's own risk table said unions, overloads and structural types would d
 
 ### An application built in Cairn is chosen before Phase 4 ends
 
-The project builds one real program in Cairn for itself, and it is an agent product, so that the standard library grows toward what AI startups build. Which one is the maintainer's choice, made before Phase 4 is done.
+The project builds one real program in Cairn for itself, and it is an agent product, so that the standard library grows toward what AI startups build.
+
+**The first choice is the maintainer's film recommendation engine** ([sanjay-bhat/film_recommendation_engine](https://github.com/sanjay-bhat/film_recommendation_engine)). Its recommender already exists as a command-line program in Python, Rust, C# and Go, so a Cairn version has four to be compared with. It grows with the roadmap: the plain recommender first, the service once Phase 4 and 5 allow, and then what such a product would be built as today, an agent that takes a request in words, calls typed tools (search by meaning, filter, look up a title) and returns typed picks with reasons, within a budget and replayable. The choice can change if a better fit appears; it is confirmed or replaced before Phase 4 is done.
 
 ### Phase 5 is designed as one layer, and ends with an AI preview
 
@@ -113,5 +115,6 @@ Phases 10 (UI with signals) and 13 (native mobile apps) stay where they are, aft
 ## Open
 
 - The benchmark's exact models, settled when M9 starts from what free access exists then.
-- Which application the project builds in Cairn.
+- Whether the film recommendation engine stays the application the project builds in Cairn.
+- Raised and not decided: a typed Cairn client for a payments API such as Stripe's (its key a `Secret`, its permission scoped to one host), and with it an agent that can spend money only within a budget the sandbox enforces, run against the provider's test mode. A candidate for Cairn's first real library after Phase 4 and for what the AI preview shows.
 - The design of modules beyond what spec chapter 6 says.

@@ -75,13 +75,15 @@ Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md))
 - **The independent review found the tree-sitter grammar wrong in ways no error showed**: `x is Some(v)` parsed as a call, an `if` without braces lost its `else`, keywords were accepted as names, ranges had the wrong precedence. Those are fixed and tested by the shape of the tree, not only by the absence of errors. It also found the editors' indentation undoing `cairn fmt`'s, which is what the rule above replaced.
 - **Helix**: settings and queries, accepted by `hx --health`.
 - **Zed and Sublime Text**: packages written from their documentation, marked untested. **JetBrains IDEs**: instructions (a TextMate bundle and LSP4IJ). **Visual Studio**: highlighting only.
+- **The website shows each tested editor at work**: recordings made by starting the editor, pressing keys in it and saving what it drew (`editors/demo/`). Making them showed Helix drawing a file and applying a fix, and found the language server sending Markdown hovers to an editor that had asked for plain text, which is fixed.
 - **CI** has an `editors` job that runs the grammar tests, installs Vim, Neovim, Helix and Emacs and runs each with no window, and runs the extension inside VS Code.
 
 ## Known gaps after M5
 
 - **The milestone asked for nine editors and five are verified.** Zed and Sublime Text haven't been run. JetBrains has no plugin and Visual Studio no language server: each needs a toolchain (Kotlin and Gradle; C# on Windows) this repository doesn't have.
 - **Vim's language server settings** are for the `vim-lsp` plugin, which wasn't installed: untested.
-- **Helix was checked by its health report**, not seen drawing a file.
+- **Helix is checked by its health report on every change**; it was seen drawing a file and applying a fix when it was recorded, which isn't a test that runs again.
+- **The recordings are made by hand-run scripts**, not in CI: they go stale if an editor's look changes and nobody records again.
 - **Nothing is published to a marketplace**: that needs the maintainer's accounts.
 - **Only highlighting uses the tree-sitter grammar** so far: no indentation, folding or text objects from it.
 - **The grammar accepts a little more than the compiler does** (a trailing comma in a few places, a function with no body outside an interface): harmless for highlighting, and listed here so nobody takes it for the language's definition.

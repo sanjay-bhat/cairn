@@ -147,6 +147,35 @@ def editor_support():
     return editors
 
 
+# The order the recordings are offered in on the home page.
+RECORDED = ["vscode", "neovim", "emacs", "helix", "vim"]
+
+
+def editor_recordings(out):
+    """The recordings of real editors in site/editors/ (made by editors/demo/), copied into
+    the site. Returns what the page needs to offer them: each one's name, the editor's
+    version, and its captions."""
+    src = os.path.join(ROOT, "site/editors")
+    shutil.copytree(src, os.path.join(out, "editors"))
+    found = []
+    for rid in RECORDED:
+        path = os.path.join(src, rid + ".json")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            r = json.load(f)
+        for frame in r["frames"]:
+            if "src" in frame and not os.path.exists(os.path.join(src, frame["src"])):
+                sys.exit(f"site/editors/{rid}.json names {frame['src']}, which isn't there")
+        found.append({"id": rid, "name": r["name"], "version": r["version"], "kind": r["kind"],
+                      "captions": [f["caption"] for f in r["frames"]],
+                      "images": [f.get("src") for f in r["frames"]] if r["kind"] == "image" else None,
+                      "width": r.get("width"), "height": r.get("height")})
+    if not found:
+        sys.exit("there are no editor recordings in site/editors/")
+    return found
+
+
 def write_benchmarks(data, out, cairn):
     """The benchmarks page: runs scripts/bench.mjs and shows what it measured. Without
     Node the page says so, and the build goes on."""
@@ -535,6 +564,7 @@ def main():
     stamp = run(["git", "show", "-s", "--format=%cd", "--date=format:%-d %B %Y", "HEAD"], cwd=ROOT).stdout.strip()
     data["built"] = stamp
     data["editors"] = editor_support()
+    data["recordings"] = editor_recordings(out)
     write_playground(data, out, cairn)
     write_benchmarks(data, out, cairn)
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
@@ -587,6 +617,14 @@ def write_pages(data, out, base):
             f'<i>{esc({"tested": "✓ tested", "partly": "◐ partly tested", "checked": "◐ checked", "draft": "untested"}[e["state"]])}</i>'
             f'<small>{ticks(e["tested"])}</small></div>'
             for e in data["editors"]),
+        "edtabs": "".join(
+            f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{r["id"]}">{esc(r["name"])}</button>'
+            for i, r in enumerate(data["recordings"])),
+        # Before any script runs: the first recording's last picture, so the page shows
+        # a real editor even with scripts off.
+        "edfirst": (lambda r: f'<img src="editors/{r["images"][1]}" width="{r["width"]}" height="{r["height"]}" alt="{esc(r["captions"][1])}">'
+                    if r["kind"] == "image" else "")(data["recordings"][0]),
+        "edfirstcap": esc(data["recordings"][0]["captions"][1]),
         "editorcount": str(sum(1 for e in data["editors"] if e["state"] in ("tested", "partly", "checked"))),
         "ms": "".join(f'<div class="{"done" if m["status"].startswith("Done") else ""}">{esc(m["name"])}<i>{esc(m["status"].split(";")[0].lower())}</i></div>' for m in data["milestones"]),
         "built": (

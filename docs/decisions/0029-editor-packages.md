@@ -32,6 +32,8 @@ Decision 0012 set the shape of editor support: one language server, two grammars
 
 The grammars are tested on their own as well: the TextMate grammar with the engine VS Code uses, and the tree-sitter grammar by parsing every program in the repository that compiles, with no errors allowed.
 
+**The website shows recordings of the editors, and they are recordings.** `editors/demo/` starts each editor for real, sends it the keys a person would press, and saves what it draws: for VS Code, pictures of its window taken through its own debugging interface; for Neovim, Helix, Emacs and Vim, the characters and colours they wrote to a terminal the script emulates. Nothing in a frame is drawn by hand. Each shows the same small program: the compiler's error arriving, a hover, and the quick fix applied (Vim, which has no language server of its own, shows colours and indentation).
+
 **The ones that couldn't be run are marked untested, in the files themselves and in the table people read first** (`editors/README.md`): Zed and Sublime Text have packages written from their documentation; JetBrains IDEs have instructions (a TextMate bundle and LSP4IJ, no code); Visual Studio has highlighting only.
 
 **Nothing is published to a marketplace yet.** Each release attaches the VS Code extension as a `.vsix` file. Publishing needs accounts that are the maintainer's to create.
@@ -39,6 +41,7 @@ The grammars are tested on their own as well: the TextMate grammar with the engi
 ## Why
 
 - **One repository** is the only way a change to the language and its grammars can be reviewed and tested as one change, while the language is still moving.
+- **A recording of the real editor** is the only picture that can't flatter. Making them found two things: Helix does draw the file and apply fixes (its health report alone didn't show that), and Emacs was showing hovers as raw Markdown, because the server sent Markdown to an editor that had asked for plain text. The server now sends what the editor asks for.
 - **Running the editor** is the only test that means anything for a package whose whole job is to be loaded by that editor. It caught real mistakes here that reading wouldn't have: a face Emacs has no variable for, a raw string Vim lost track of.
 - **Saying what wasn't run** costs a line and saves someone an afternoon. The milestone asked for nine editors; five are verified, and the rest are honest drafts.
 

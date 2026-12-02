@@ -300,6 +300,23 @@ td.crn { color: var(--fg); background: var(--sand-tint); }
 .phase.now { border-color: var(--sand); background: var(--sand-tint); }
 .phase.now .st { color: var(--sand-ink); }
 .phase.later .st { color: var(--faint); }
+/* Recordings of the editors. The screen is dark in both themes, as a terminal is. */
+.edplay { margin-bottom: 26px; }
+.edbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.edpause { margin-left: auto; background: none; border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 12px; font-size: 13.5px; color: var(--muted); }
+.edscreen { container-type: inline-size; background: #15171c; border: 1px solid var(--line-2); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); aspect-ratio: 9 / 5; display: grid; }
+.edscreen img { width: 100%; height: 100%; object-fit: cover; object-position: left top; display: block; }
+.edscreen pre { margin: 0; padding: 2cqw 2.4cqw; color: #d7dae0; font: 400 min(16px, 1.86cqw)/1.36 var(--mono); white-space: pre; overflow: hidden; align-self: center; }
+/* Each row of the terminal is a block as tall as its line, and each run of colour fills
+   it: a terminal has no gaps between its rows. */
+.edscreen pre div { height: 1.36em; }
+.edscreen pre span { display: inline-block; height: 100%; vertical-align: top; }
+.edscreen pre b { font-weight: 500; }
+.edfoot { display: flex; gap: 16px; align-items: start; margin: 12px 2px 8px; }
+.edcap { font-size: 15.5px; min-height: 3em; flex: 1; }
+.eddots { display: flex; gap: 6px; padding-top: 6px; }
+.eddots button { width: 26px; height: 6px; border-radius: 3px; border: 0; padding: 0; background: var(--line-2); }
+.eddots button[aria-current="true"] { background: var(--sand); }
 .eds { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
 .ed { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--surface); display: grid; gap: 5px; align-content: start; }
 .ed b { font-size: 15.5px; line-height: 1.3; }
@@ -534,6 +551,18 @@ footer .wordmark { color: var(--fg); }
       <p class="eyebrow">In your editor</p>
       <h2>Errors, fixes and types, where you already work</h2>
       <p>One language server, <code>cairn lsp</code>, gives every editor the same things: errors with quick fixes as you type, hover, go to definition, rename, completion and formatting. {{editorcount}} editors are checked by running them on every change; the rest say plainly that they haven't been.</p>
+    </div>
+    <div class="edplay reveal" id="edplay">
+      <div class="edbar">
+        <div class="seg" role="tablist" aria-label="Which editor" id="edtabs">{{edtabs}}</div>
+        <button class="edpause" id="edpause" aria-pressed="false" hidden>Pause</button>
+      </div>
+      <div class="edscreen" id="edscreen">{{edfirst}}</div>
+      <div class="edfoot">
+        <p class="edcap" id="edcap" aria-live="polite">{{edfirstcap}}</p>
+        <div class="eddots" id="eddots" role="group" aria-label="Steps of the recording"></div>
+      </div>
+      <p class="stat" id="edsource">Recorded from the editor itself: every frame is what it drew. <a href="https://github.com/sanjay-bhat/cairn/tree/main/editors/demo">How the recordings are made</a>.</p>
     </div>
     <div class="eds reveal">{{editors}}</div>
     <p class="muted reveal" style="margin-top:16px">Each release attaches the VS Code extension. <a href="https://github.com/sanjay-bhat/cairn/blob/main/editors/README.md">How to set up each editor</a>.</p>
@@ -996,6 +1025,80 @@ tabs($("#fmt"), (b) => {
   showMistake();
 });
 showMistake();
+
+// ------------------------------------------------------------------- editor recordings
+// Each recording is the real editor: pictures of VS Code's window, and for the editors
+// that run in a terminal, the characters and colours they drew (editors/demo/).
+{
+  const tabsEl = $("#edtabs"), screen = $("#edscreen"), cap = $("#edcap"), dots = $("#eddots"), pause = $("#edpause");
+  const loaded = new Map();
+  let current = data.recordings[0], frame = 1, timer = null, paused = false, visible = false;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /** One terminal frame as HTML: runs of text, each with the colours the editor gave it. */
+  function terminal(lines) {
+    return lines.map((runs) => `<div>${runs.map(([text, fg, bg, bold, italic, underline]) => {
+      const style = [fg && `color:${fg}`, bg && `background:${bg}`, italic && "font-style:italic", underline && "text-decoration:underline"].filter(Boolean).join(";");
+      const inner = esc(text);
+      return `<span style="${style}">${bold ? `<b>${inner}</b>` : inner}</span>`;
+    }).join("")}</div>`).join("");
+  }
+
+  async function show() {
+    const r = current;
+    cap.textContent = r.captions[frame];
+    dots.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-current", i === frame));
+    if (r.kind === "image") {
+      screen.style.background = "";
+      screen.innerHTML = `<img src="editors/${r.images[frame]}" width="${r.width}" height="${r.height}" alt="${esc(r.captions[frame])}">`;
+      return;
+    }
+    if (!loaded.has(r.id)) loaded.set(r.id, fetch(`editors/${r.id}.json`).then((x) => x.json()));
+    const full = await loaded.get(r.id);
+    if (r !== current) return;
+    const shown = full.frames[frame];
+    screen.style.background = shown.background ?? "";
+    screen.innerHTML = `<pre role="img" aria-label="${esc(r.captions[frame])}">${terminal(shown.lines)}</pre>`;
+  }
+
+  function choose(r, at = 0) {
+    current = r;
+    frame = at;
+    dots.innerHTML = r.captions.map((c, i) => `<button aria-label="Step ${i + 1} of ${r.captions.length}" data-i="${i}"></button>`).join("");
+    $("#edsource").firstChild.textContent = `Recorded from ${r.version.replace(/ \(.*$/, "")}: every frame is what the editor drew. `;
+    show();
+  }
+
+  function tick() {
+    clearTimeout(timer);
+    if (paused || still || !visible || document.hidden) return;
+    timer = setTimeout(() => {
+      frame = (frame + 1) % current.captions.length;
+      show();
+      tick();
+    }, 3200);
+  }
+
+  tabs(tabsEl, (b) => { choose(data.recordings.find((r) => r.id === b.dataset.id)); tick(); });
+  dots.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    frame = +b.dataset.i;
+    show();
+    tick();
+  };
+  // Playing stops while someone is reading a frame, and for good if they ask.
+  pause.hidden = still;
+  pause.onclick = () => {
+    paused = !paused;
+    pause.setAttribute("aria-pressed", paused);
+    pause.textContent = paused ? "Play" : "Pause";
+    tick();
+  };
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; tick(); }, { threshold: 0.4 }).observe(screen);
+  document.addEventListener("visibilitychange", tick);
+  choose(current, 1);
+}
 
 // --------------------------------------------------------------------------- the landscape
 // Not awaited: the rest of the page doesn't wait for the art.

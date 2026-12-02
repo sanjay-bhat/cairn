@@ -11,7 +11,7 @@ Every editor gets the same two things:
 | Neovim | `neovim/`: file type, server settings, tree-sitter queries | Yes |
 | Vim | `vim/`: file type, syntax, indentation | Highlighting and indentation yes; the language server settings, no |
 | Emacs | `emacs/cairn-mode.el`: two modes and Eglot settings | Yes |
-| Helix | `helix/`: `languages.toml` and queries | Checked with `hx --health`; not seen drawing |
+| Helix | `helix/`: `languages.toml` and queries | Checked with `hx --health` on every change; seen working (errors, hover, the fix) when it was recorded for the website |
 | Zed | `zed/`: an extension | No (its Rust type-checks) |
 | Sublime Text | `sublime/`: a syntax and LSP settings | No |
 | JetBrains IDEs | `jetbrains/`: instructions | No |
@@ -112,4 +112,5 @@ See `jetbrains/README.md` and `visual-studio/README.md`: both use the TextMate g
 
 - The TextMate grammar and the tree-sitter queries are each kept in one place; `node build.mjs` writes the copies the packages need, and `node build.mjs --check` (CI) fails if one is stale.
 - After changing `tree-sitter-cairn/grammar.js`, run `npx tree-sitter generate` there and commit `src/`.
+- The recordings on the website are made by `editors/demo/`: `python3 editors/demo/record.py` runs Neovim, Helix, Emacs and Vim in an emulated terminal (it needs `pip install pyte`), and `node editors/demo/record-vscode.mjs` takes pictures of VS Code (it needs ffmpeg). They write to `site/editors/`; record again after changing how an editor looks.
 - `npm test` runs the grammar tests; `node test/editors.test.mjs` runs Vim, Neovim, Helix and Emacs with no window; `npm test` in `vscode/` runs the extension inside VS Code.

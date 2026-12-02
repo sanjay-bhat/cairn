@@ -217,6 +217,8 @@ pub struct Server {
     /// The files the editor has open, by URI: their text is the editor's, not the disk's.
     open: HashMap<String, String>,
     initialized: bool,
+    /// The editor said which formats it shows hover text in, and Markdown isn't one.
+    plain_hover: bool,
     /// Set by `shutdown`: after it only `exit` is expected.
     shut_down: bool,
     /// Set by `exit`: the code to leave with.
@@ -261,6 +263,18 @@ impl Server {
                     )];
                 }
                 self.initialized = true;
+                // An editor lists the formats it can show, best first. One that leaves
+                // Markdown out (Emacs without a Markdown mode) gets plain text.
+                let formats = params
+                    .get("capabilities")
+                    .get("textDocument")
+                    .get("hover")
+                    .get("contentFormat");
+                self.plain_hover = formats.has_items()
+                    && !formats
+                        .as_array()
+                        .iter()
+                        .any(|f| f.as_str() == Some("markdown"));
                 return vec![response(id, capabilities())];
             }
             "exit" => {
@@ -460,14 +474,18 @@ impl Server {
         Ok(match method {
             "textDocument/hover" => match ide.hover(position()?) {
                 Some(h) => {
-                    let mut value = format!("```cairn\n{}\n```", h.code);
+                    let (kind, mut value) = if self.plain_hover {
+                        ("plaintext", h.code)
+                    } else {
+                        ("markdown", format!("```cairn\n{}\n```", h.code))
+                    };
                     if let Some(doc) = h.doc {
                         value.push_str(&format!("\n\n{doc}"));
                     }
                     obj([
                         (
                             "contents",
-                            obj([("kind", "markdown".into()), ("value", value.into())]),
+                            obj([("kind", kind.into()), ("value", value.into())]),
                         ),
                         ("range", text.range(h.span)),
                     ])
@@ -1307,5 +1325,36 @@ mod tests {
             let far = obj([("line", 0u32.into()), ("character", 99u32.into())]);
             assert_eq!(lines.offset(&far), Some(10), "{ending:?}");
         }
+    }
+
+    #[test]
+    fn an_editor_that_shows_only_plain_text_gets_plain_text() {
+        // What Emacs says when it has no Markdown mode: plain text is all it shows.
+        let mut s = Session {
+            sent: Vec::new(),
+            next_id: 1,
+        };
+        s.request(
+            "initialize",
+            obj([(
+                "capabilities",
+                obj([(
+                    "textDocument",
+                    obj([(
+                        "hover",
+                        obj([("contentFormat", vec!["plaintext".into()].into())]),
+                    )]),
+                )]),
+            )]),
+        );
+        s.open(PROGRAM);
+        let hover = s.at("textDocument/hover", PROGRAM, "Double(cell", 2, Vec::new());
+        let (_, messages) = s.finish();
+        let contents = result(&messages, hover).get("contents");
+        assert_eq!(contents.get("kind").as_str(), Some("plaintext"));
+        assert_eq!(
+            contents.get("value").as_str(),
+            Some("int Double(int n)\n\nTwice the number.")
+        );
     }
 }

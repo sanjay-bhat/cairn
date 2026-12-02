@@ -224,7 +224,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
-      <li>Draft 6: Cairn has one line to be weighed against, "the language your model writes and your product can safely run" (decision 0032), and the roadmap changes so that what proves it comes sooner (decision 0033). Phase 3 gains a compiler fuzzer with line numbers in panics, and a public benchmark of models writing Cairn; its goal is five tested editors, not nine. Phase 4 starts with multi-file modules, and the <code>.d.ts</code> importer moves after v0.1. Phase 5 is designed as one layer and ends with an AI preview release. Phase 6 adds Cairn programs as MCP servers, and Phase 7 fault-injection replay and resuming a run from its trace.</li>
+      <li>Draft 6: Cairn has one line to be weighed against, "the language your model writes and your product can safely run" (decision 0032), and the roadmap changes so that what proves it comes sooner (decision 0033). Phase 3 gains a compiler fuzzer with line numbers in panics, and a public benchmark of models writing Cairn; its goal is five tested editors, not nine. Phase 4 starts with multi-file modules, and the <code>.d.ts</code> importer moves after v0.1. Phase 5 is designed as one layer and ends with an AI preview release. Phase 6 adds Cairn programs as MCP servers, and Phase 7 fault-injection replay and resuming a run from its trace. Four practices come from OCaml as Jane Street uses it: expect tests, types that hide what they're made of, a generated interface for every module, and a naming rule for functions that can fail.</li>
       <li>Draft 5, updated: typed holes and <code>cairn mcp</code> are built (decision 0031): <code>todo()</code> fits anywhere and <code>cairn check</code> says the type it needs, the names that have it and the functions that return it; the server gives coding agents eight tools over the compiler. All seven milestones of Phase 3 are in; four of the nine editors are still untested drafts.</li>
       <li>Draft 5, updated: Phase 2 is done and Phase 3 has started. Its seven milestones are in <code>docs/phase-3.md</code>: tests, formatter, playground, language server, editors, typed holes and <code>cairn mcp</code>, benchmarks.</li>
       <li>Draft 5, updated: <code>Bytes</code> and <code>Buffer&lt;T&gt;</code> live in linear memory and JavaScript reads them without a copy (decision 0022). That completes Phase 2's milestones.</li>
@@ -556,10 +556,11 @@ svg .ttl-sm { font-size: 12px; }
       <h3>Runs everywhere</h3>
       <ul>
         <li><span class="new">NEW</span> Multi-file modules first: namespaces and <code>using</code> across files, so the language server, the MCP server, rename and holes stop at the project's edge, not the file's (decision 0033)</li>
+        <li><span class="new">NEW</span> From OCaml, in the design of modules: a type can hide what it's made of, so a checked value stays checked; and every module has a generated, checked summary of what it offers, which an agent reads in place of the file</li>
         <li><span class="new">NEW</span> Hosts: browser, Node, Deno, Bun and edge workers. Check Wasmtime's GC support before promising it.</li>
         <li>Hand-written bindings for the DOM, <code>fetch</code> and canvas, plus a <code>JsValue</code> escape hatch</li>
         <li><code>async</code>/<code>await</code> mapped onto JS promises</li>
-        <li><span class="new">NEW</span> A written list of the v0.1 standard library, set by an application the project builds in Cairn for itself (an agent product, chosen before this phase ends)</li>
+        <li><span class="new">NEW</span> A written list of the v0.1 standard library, set by an application the project builds in Cairn for itself (an agent product, chosen before this phase ends), with one naming rule that says from a function's name whether it panics or returns an <code>Option</code></li>
         <li><span class="new">NEW</span> The compiler on npm (<code>npx cairn-lang check</code>), and a <code>.crn</code> file imported into a TypeScript project with its types</li>
         <li>Moved to after v0.1: the <code>.d.ts</code> importer. Until then bindings are written by hand or by an agent, and a tool checks them against the <code>.d.ts</code></li>
       </ul>
@@ -618,6 +619,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Docs generated as <code>llms.txt</code> for coding agents</li>
         <li><span class="new">NEW</span> Fault-injection replay: a recording run again once per capability call, with that call replaced by each error its type allows (decision 0033)</li>
         <li><span class="new">NEW</span> Resuming a run from its trace: recorded effects replayed up to a crash or pause, then live</li>
+        <li><span class="new">NEW</span> Expect tests: a test prints a value and <code>cairn test</code> writes what it printed into the source beside it; a change shows as a diff, accepted with one command</li>
         <li><span class="new">NEW</span> After this phase, a prototype: a program runs Cairn that a model wrote, in a sandbox with narrower permissions and a budget, if the Phase 3 benchmark shows models write Cairn well enough</li>
       </ul>
       <dl class="meta">

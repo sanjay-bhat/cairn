@@ -11,7 +11,7 @@ Decision 0032 gives Cairn one line to be weighed against: the language your mode
 - **Everything that makes Cairn different arrived late**, in Phases 5 to 7. Until then it is a small general-purpose language that models have never seen.
 - **Speed had outrun validation.** Three phases were built in days and checked mostly by agents. The independent reviews of Phase 3 kept finding programs that passed `cairn check` and then failed to build.
 
-An independent agent read the roadmap, the decisions, the spec and the phase notes and proposed about sixty additions. The maintainer accepted nine changes from the resulting proposal. This record is those nine, and the further ideas that serve the line.
+An independent agent read the roadmap, the decisions, the spec and the phase notes and proposed about sixty additions. The maintainer accepted nine changes from the resulting proposal. This record is those nine, the further ideas that serve the line, and four practices taken from OCaml as Jane Street uses it, a language chosen by its best-known user for the reason Cairn wants to be chosen: code that is hard to get wrong and cheap to review.
 
 ## Decision
 
@@ -32,9 +32,14 @@ VS Code (with Cursor, Windsurf and VSCodium), Neovim, Emacs, Vim and Helix are t
 
 Namespaces and `using` across files (spec chapter 6) had no phase. They are Phase 4's first milestone, because the language server, the MCP server, rename and holes all work on one file until then, and real work is many files.
 
+The design of modules takes two things from OCaml:
+
+- **A type can hide what it is made of.** A module exports the type's name and the functions that make and use it, and nothing else can build one. A value that was checked once (an email address, a positive amount, a `Secret`) stays checked, because there is no other way to get one.
+- **Every module has a written public interface, generated and never typed.** The compiler writes a short summary of what a module offers (`cairn check --emit outline` is its start) and checks it. An agent reads a few hundred tokens of interface in place of the file.
+
 Phase 4 also gains:
 
-- **A written list of the v0.1 standard library**, decided as one surface and not example by example.
+- **A written list of the v0.1 standard library**, decided as one surface and not example by example. With it, **one naming rule for what can fail**: from a function's name alone it is clear whether it panics or returns an `Option` or `Result`. Today indexing a list panics and `Get` returns an option, with no rule stated, and a model has to guess which is which.
 - **The compiler on npm**, so `npx cairn-lang check` works, and a way to import a `.crn` file into a TypeScript project with its types. This is the small first step of decision 0032, pulled forward from Phase 8.
 
 ### The `.d.ts` importer moves to after v0.1
@@ -67,6 +72,7 @@ Grants, budgets, recording and tracing share one place where the host sees every
 
 - **Fault-injection replay**: a recording is run again once per capability call, with that call replaced by each error its type allows.
 - **Resuming a run from its trace**: recorded effects are replayed up to a crash or a pause, and the run continues live.
+- **Expect tests.** A test prints a value, and `cairn test` writes what it printed into the source file beside it. When behaviour changes the test shows the difference, and one command accepts it. An agent writes the call, the compiler fills in the result, and a person reviews a diff. Values already print as code (decision 0015), which is the hard part.
 
 ### Running model-written Cairn at run time is in scope
 
@@ -79,12 +85,13 @@ A program hands the embedded compiler a short Cairn program a model wrote; it is
 
 ## Still parked
 
-Considered and not placed in a phase: multimodal prompts, eval statistics and baselines, a trace viewer, snapshot assertions, property tests from types, a playground tour that runs AI examples from recordings, a stability statement with automatic migrations, per-dependency permission grants, and an API and capability diff at publish.
+Considered and not placed in a phase: multimodal prompts, eval statistics and baselines, a trace viewer, property tests from types, a playground tour that runs AI examples from recordings, a stability statement with automatic migrations, per-dependency permission grants, and an API and capability diff at publish.
 
 ## Not doing
 
 - Macros, operator overloading, a pipeline operator, a general effect system, exceptions: each adds a second way to write the same thing, which is what "one way to do things" (decision 0001) rules out.
 - Embedding Python, and a package registry of our own (decisions 0001 and 0008 already say so).
+- From OCaml: functors, polymorphic variants and GADTs (each a second or third way to say the same thing, and the parts newcomers and models get wrong), and effect handlers (a general effect system; Cairn's narrower form, where the host supplies every capability, already gives testing and replay).
 
 Phases 10 (UI with signals) and 13 (native mobile apps) stay where they are, after v0.1. The proposal to drop them was not taken: they block nothing, and they should not shape earlier decisions.
 
@@ -94,6 +101,7 @@ Phases 10 (UI with signals) and 13 (native mobile apps) stay where they are, aft
 - **Modules first**, because every tool built in Phase 3 stops at the edge of one file.
 - **A preview after Phase 5**, because a team judging Cairn before then sees none of what makes it different.
 - **The MCP server and the npm route are small first steps**: a team can try Cairn on one piece of what it already has.
+- **The OCaml practices are about review, not power.** Each makes a change smaller to read: a diff of expected output, an interface in place of a file, a type that can't be built wrongly, a name that says how a function fails.
 
 ## Consequences
 

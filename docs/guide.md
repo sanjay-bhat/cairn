@@ -512,12 +512,12 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 
 | # | Step | In plain words |
 |---|---|---|
-| 4.0 | Multi-file modules | A program can be many files that use each other, and the editor and agent tools follow names across them ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
+| 4.0 | Multi-file modules | A program can be many files that use each other, and the editor and agent tools follow names across them. A module can hide what a type is made of, and the compiler writes a short summary of what each module offers ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
 | 4.1 | Support every host | Test on browsers, Node, Deno, Bun and edge workers; check whether Wasmtime's GC support is ready before promising it |
 | 4.2 | Hand-written bindings for the DOM, `fetch` and canvas | Cairn code can change a web page or call a web API |
 | 4.3 | `JsValue`, the escape hatch | Call any JavaScript when no binding exists yet |
 | 4.4 | `async` / `await` on JavaScript promises | Waiting for the network without freezing the program |
-| 4.5 | A written list of the v0.1 standard library | What Cairn ships with, decided as a whole and tested by a real program the project builds in Cairn |
+| 4.5 | A written list of the v0.1 standard library | What Cairn ships with, decided as a whole and tested by a real program the project builds in Cairn, with one rule for how a function's name says whether it can fail |
 | 4.6 | The compiler on npm, and Cairn files in a TypeScript project | Try Cairn with `npx`, and use one Cairn file inside an existing app |
 
 The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
@@ -593,6 +593,7 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 | 7.3 | Token and cost report | Each run says how many tokens it used and what it cost |
 | 7.4 | Docs as `llms.txt` | Documentation in a format AI coding agents read well |
 | 7.5 | Fault-injection replay, and resuming a run | Replay a recording with each outside call failing in turn, to find what breaks; pick a crashed run up where it stopped ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
+| 7.6 | Expect tests | A test prints a value and the tool writes the expected output into your file; when it changes you see a diff and accept it with one command |
 
 **Done when:** CI runs the evals offline, from recordings.
 

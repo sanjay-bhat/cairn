@@ -27,6 +27,7 @@ use crate::check::ty::{Ty, PRIMITIVE_NAMES};
 use crate::check::{Analysis, Types};
 use crate::diag::{Diagnostic, SourceFile, Span};
 use crate::syntax::ast::*;
+use crate::syntax::walk::operands;
 use objects::{GcDef, GcKey, Member, TypeAst};
 use runtime::{Helper, Import};
 use std::collections::HashMap;
@@ -1024,79 +1025,8 @@ enum Var {
 }
 
 /// Generates one function's body.
-/// What `e` works out before anything else, in order: the parts that always run.
-fn operands(e: &Expr) -> Vec<&Expr> {
-    match &e.kind {
-        ExprKind::Lit(Lit::Str(segments)) => segments
-            .iter()
-            .filter_map(|s| match s {
-                StrSegment::Expr { expr, .. } => Some(&**expr),
-                StrSegment::Text(_) => None,
-            })
-            .collect(),
-        ExprKind::Field { base, .. }
-        | ExprKind::OptField { base, .. }
-        | ExprKind::Generic { base, .. } => vec![base],
-        ExprKind::Call { callee, args } => {
-            let mut out = Vec::new();
-            // A method's receiver comes first; a function's name isn't worked out.
-            let mut callee = &**callee;
-            if let ExprKind::Generic { base, .. } = &callee.kind {
-                callee = base;
-            }
-            match &callee.kind {
-                ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } => out.push(&**base),
-                // A function's own name isn't worked out. Anything else that is called
-                // is: `todo()(1)`, `pick()(x)`.
-                ExprKind::Name(_) => {}
-                _ => out.push(callee),
-            }
-            out.extend(args.iter().map(|a| &a.value));
-            out
-        }
-        ExprKind::Index { base, index } => vec![base, index],
-        ExprKind::Unary { expr, .. } | ExprKind::Try(expr) | ExprKind::Await(expr) => vec![expr],
-        // The right of `&&`, `||` and `??` runs only sometimes.
-        ExprKind::Binary {
-            op: BinOp::And | BinOp::Or | BinOp::Coalesce,
-            lhs,
-            ..
-        } => vec![lhs],
-        ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
-        // What is assigned to is worked out first, then the value.
-        ExprKind::Assign { target, value, .. } => match &target.kind {
-            ExprKind::Name(_) => vec![value],
-            ExprKind::Index { base, index } => vec![base, index, value],
-            ExprKind::Field { base, .. } => vec![base, value],
-            _ => Vec::new(),
-        },
-        // `xs[i]++`: the same order, with nothing on the right.
-        ExprKind::IncDec { target, .. } => match &target.kind {
-            ExprKind::Index { base, index } => vec![base, index],
-            ExprKind::Field { base, .. } => vec![base],
-            _ => Vec::new(),
-        },
-        ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
-        ExprKind::Match { scrutinee, .. } => vec![scrutinee],
-        ExprKind::Foreach { iter, .. } => vec![iter],
-        ExprKind::Return(Some(value)) => vec![value],
-        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().collect(),
-        ExprKind::Map(pairs) => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
-        ExprKind::Range { start, end, .. } => {
-            start.iter().chain(end.iter()).map(|e| &**e).collect()
-        }
-        ExprKind::Is { expr, .. } => vec![expr],
-        ExprKind::With { base, fields } => std::iter::once(&**base)
-            .chain(fields.iter().map(|(_, v)| v))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 struct FnGen<'g, 'a> {
     m: &'g mut Gen<'a>,
-    /// Whether each expression asked about so far is cut short by a hole (`cut_short`).
-    cuts: HashMap<(u32, u32), bool>,
     /// The place in the source the code being generated comes from, and where that
     /// changed so far (`Body::marks`). A panic's stack is given its lines from these.
     at: u32,
@@ -1149,7 +1079,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ret,
             is_main,
             nparams: 0,
-            cuts: HashMap::new(),
             at: NO_PLACE,
             marks: Vec::new(),
             locals: Vec::new(),
@@ -1728,51 +1657,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
-    /// The language's own `todo(...)` or `panic(...)` standing where a value is used but
-    /// nothing said of what type: `todo().Count`, `[todo()]`, `-todo()`.
+    /// Does working out `e` never finish? The checker decided (`Types::diverges`): its
+    /// type is `never`, or holds one, or a part of it that always runs never finishes.
     fn bare_never(&mut self, e: &Expr) -> bool {
-        // Anything the checker found never finishes: `return 4`, `break`, a block that
-        // ends in one. What is around it is never done either.
-        if self.ty(e) == Ty::Never {
-            return true;
-        }
-        let ExprKind::Call { callee, .. } = &e.kind else {
-            return false;
-        };
-        let ExprKind::Name(id) = &callee.kind else {
-            return false;
-        };
-        if !["todo", "panic"].contains(&id.name.as_str())
-            || self.lookup(&id.name).is_some()
-            || self.m.fn_names.contains_key(&id.name)
-        {
-            return false;
-        }
-        if let Some(owner) = self.owner.clone() {
-            if self.m.method_sig(&owner, &id.name).is_some() {
-                return false;
-            }
-        }
-        let t = self.ty(e);
-        self.vt(&t).is_none()
+        self.m.types.diverges(e.span) && !self.cut_short(e)
     }
 
-    /// Is `e` cut short: does working it out always reach a `bare_never` first? Then
-    /// nothing of `e` itself is ever done, whatever its type would have been.
+    /// Is `e` cut short: does a part of it that always runs never finish? Then nothing
+    /// of `e` itself is ever done, whatever its type would have been.
     fn cut_short(&mut self, e: &Expr) -> bool {
-        let key = (e.span.start, e.span.end);
-        if let Some(&known) = self.cuts.get(&key) {
-            return known;
-        }
-        let mut cut = false;
-        for op in operands(e) {
-            if self.bare_never(op) || self.cut_short(op) {
-                cut = true;
-                break;
-            }
-        }
-        self.cuts.insert(key, cut);
-        cut
+        operands(e).iter().any(|op| self.m.types.diverges(op.span))
     }
 
     /// An expression with an operand that never finishes and has no type of its own:
@@ -1787,10 +1681,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if !ends && self.vt(&t).is_none() {
                 continue;
             }
-            let made = self.expr(op)?;
+            self.expr(op)?;
             if ends {
+                // Whatever it left behind, nothing after this runs.
+                self.emit(Instruction::Unreachable);
                 return Ok(Ty::Never);
             }
+            let made = self.ty(op);
             if self.vt(&made).is_some() {
                 self.emit(Instruction::Drop);
             }

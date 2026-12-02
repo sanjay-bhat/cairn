@@ -7,6 +7,7 @@
 pub mod early;
 pub mod exhaust;
 pub mod fields;
+mod settle;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
@@ -72,9 +73,21 @@ pub enum Named {
 
 /// The type of each checked expression, keyed by the expression's span.
 #[derive(Default)]
-pub struct Types(HashMap<(u32, u32), Ty>, HashMap<(u32, u32), Vec<Ty>>);
+pub struct Types(
+    HashMap<(u32, u32), Ty>,
+    HashMap<(u32, u32), Vec<Ty>>,
+    /// The expressions that never finish (`diverges`).
+    std::collections::HashSet<(u32, u32)>,
+);
 
 impl Types {
+    /// Does working out the expression at `span` never finish? Its type is `never` or
+    /// holds one, a part of it that always runs never finishes, or every way through it
+    /// ends so. This is the one place that is decided: the builder reads it.
+    pub fn diverges(&self, span: Span) -> bool {
+        self.2.contains(&(span.start, span.end))
+    }
+
     /// The checked type of the expression at `span`.
     pub fn at(&self, span: Span) -> Ty {
         self.0
@@ -163,8 +176,17 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             resolved: HashMap::new(),
             locals: Locals::default(),
             block_ends: Vec::new(),
+            untyped_holes: Default::default(),
+            let_names: HashMap::new(),
         };
         c.file(file);
+        let uses = c
+            .locals
+            .uses
+            .iter()
+            .map(|(u, d)| ((u.start, u.end), (d.start, d.end)))
+            .collect();
+        settle::Settle::new(&mut c.types, &c.untyped_holes, uses, &c.let_names).run(file);
         c.main_beside_statements(file);
         c.diags.extend(early::early_reads(file));
         let mut diags = c.diags;
@@ -269,6 +291,10 @@ struct Checker<'a> {
     types: Types,
     /// Inside a type's members: what each name resolved to, by the name's span.
     resolved: HashMap<(u32, u32), Resolved>,
+    /// Holes nothing gives a type, and for each `let` with a value, the names it
+    /// declares: what `settle` needs to say which expressions never finish.
+    untyped_holes: std::collections::HashSet<(u32, u32)>,
+    let_names: HashMap<(u32, u32), Vec<(u32, u32)>>,
 }
 
 impl Checker<'_> {
@@ -969,6 +995,9 @@ impl Checker<'_> {
         kind: LocalKind,
         visible_to: Option<u32>,
     ) -> Local {
+        // A name for a value that never arrives (`let (a, b) = (panic("x"), 2);`): what
+        // reads it never runs, so it is let pass like any value nothing says the type of.
+        let ty = if ty.has_never() { Ty::Unknown } else { ty };
         if name != "_" && !span.is_empty() {
             self.locals.defs.push(LocalDef {
                 name: name.to_string(),
@@ -1793,6 +1822,7 @@ impl Checker<'_> {
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
                 }
+                let declared_before = self.locals.defs.len();
                 match &pat.kind {
                     PatternKind::Name(id) if !self.is_case_name(&id.name, &ty) => {
                         let kind = if *mutable {
@@ -1807,6 +1837,13 @@ impl Checker<'_> {
                         self.bind(&id.name, local);
                     }
                     _ => self.binding_pattern(pat, &ty, *mutable),
+                }
+                if let Some(e) = init {
+                    let names = self.locals.defs[declared_before..]
+                        .iter()
+                        .map(|d| (d.span.start, d.span.end))
+                        .collect();
+                    self.let_names.insert((e.span.start, e.span.end), names);
                 }
                 Ty::Void
             }
@@ -4548,7 +4585,12 @@ impl Checker<'_> {
         match wanted {
             // Where a value is wanted, the hole is one, of that type.
             Some(t) if t != Ty::Void => t,
-            None if as_value => Ty::Unknown,
+            // Where nothing says the type it is a value that never arrives (decision
+            // 0035): every check lets it pass, and nothing that needs it runs.
+            None if as_value => {
+                self.untyped_holes.insert((span.start, span.end));
+                Ty::Unknown
+            }
             // A statement, or where nothing is wanted: it never finishes, like `panic`.
             _ => Ty::Never,
         }

@@ -255,3 +255,72 @@ pub fn local_lets(b: &Block) -> HashSet<(u32, u32)> {
     }
     found
 }
+
+/// What `e` works out before anything else, in order: the parts that always run.
+pub fn operands(e: &Expr) -> Vec<&Expr> {
+    match &e.kind {
+        ExprKind::Lit(Lit::Str(segments)) => segments
+            .iter()
+            .filter_map(|s| match s {
+                StrSegment::Expr { expr, .. } => Some(&**expr),
+                StrSegment::Text(_) => None,
+            })
+            .collect(),
+        ExprKind::Field { base, .. }
+        | ExprKind::OptField { base, .. }
+        | ExprKind::Generic { base, .. } => vec![base],
+        ExprKind::Call { callee, args } => {
+            let mut out = Vec::new();
+            // A method's receiver comes first; a function's name isn't worked out.
+            let mut callee = &**callee;
+            if let ExprKind::Generic { base, .. } = &callee.kind {
+                callee = base;
+            }
+            match &callee.kind {
+                ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } => out.push(&**base),
+                // A function's own name isn't worked out. Anything else that is called
+                // is: `todo()(1)`, `pick()(x)`.
+                ExprKind::Name(_) => {}
+                _ => out.push(callee),
+            }
+            out.extend(args.iter().map(|a| &a.value));
+            out
+        }
+        ExprKind::Index { base, index } => vec![base, index],
+        ExprKind::Unary { expr, .. } | ExprKind::Try(expr) | ExprKind::Await(expr) => vec![expr],
+        // The right of `&&`, `||` and `??` runs only sometimes.
+        ExprKind::Binary {
+            op: BinOp::And | BinOp::Or | BinOp::Coalesce,
+            lhs,
+            ..
+        } => vec![lhs],
+        ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
+        // What is assigned to is worked out first, then the value.
+        ExprKind::Assign { target, value, .. } => match &target.kind {
+            ExprKind::Name(_) => vec![value],
+            ExprKind::Index { base, index } => vec![base, index, value],
+            ExprKind::Field { base, .. } => vec![base, value],
+            _ => Vec::new(),
+        },
+        // `xs[i]++`: the same order, with nothing on the right.
+        ExprKind::IncDec { target, .. } => match &target.kind {
+            ExprKind::Index { base, index } => vec![base, index],
+            ExprKind::Field { base, .. } => vec![base],
+            _ => Vec::new(),
+        },
+        ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
+        ExprKind::Match { scrutinee, .. } => vec![scrutinee],
+        ExprKind::Foreach { iter, .. } => vec![iter],
+        ExprKind::Return(Some(value)) => vec![value],
+        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().collect(),
+        ExprKind::Map(pairs) => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
+        ExprKind::Range { start, end, .. } => {
+            start.iter().chain(end.iter()).map(|e| &**e).collect()
+        }
+        ExprKind::Is { expr, .. } => vec![expr],
+        ExprKind::With { base, fields } => std::iter::once(&**base)
+            .chain(fields.iter().map(|(_, v)| v))
+            .collect(),
+        _ => Vec::new(),
+    }
+}

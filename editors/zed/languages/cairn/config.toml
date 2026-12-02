@@ -1,3 +1,4 @@
+# UNTESTED: written from Zed's documentation, not yet run in Zed.
 name = "Cairn"
 grammar = "cairn"
 path_suffixes = ["crn"]

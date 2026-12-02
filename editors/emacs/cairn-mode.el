@@ -73,8 +73,8 @@
     (,(regexp-opt '("Some" "Ok" "Err" "panic" "Console" "Math" "Assert") 'symbols)
      . 'font-lock-builtin-face)
     (,(regexp-opt cairn--primitive-types 'symbols) . 'font-lock-type-face)
-    ;; `[Tool("lookup")]'
-    ("\\[[ \t]*\\([A-Z][A-Za-z0-9_]*\\)[ \t]*[](,]" 1 'font-lock-preprocessor-face)
+    ;; `[Tool("lookup")]', at the start of a line or of a parameter: `xs[Count]' isn't one.
+    ("\\(?:^[ \t]*\\|[(,][ \t]*\\)\\[[ \t]*\\([A-Z][A-Za-z0-9_]*\\)[ \t]*[](,]" 1 'font-lock-preprocessor-face)
     ;; A name before `(' is a function being declared or called.
     ("\\_<\\([A-Za-z_][A-Za-z0-9_]*\\)\\_>[ \t]*\\(?:<[^<>()\n]*>\\)?[ \t]*("
      1 'font-lock-function-name-face)
@@ -86,34 +86,120 @@
   "Highlighting for `cairn-mode'.")
 
 (defun cairn--syntax-propertize (start end)
-  "Mark the quotes of raw strings between START and END, so `\"\"\"' is one string."
+  "Mark raw strings between START and END, so each is one string.
+The first quote of the three that open one and the last quote of the three
+that close it carry the string; the quotes between, and any inside, are plain."
   (goto-char start)
-  (funcall
-   (syntax-propertize-rules
-    ;; The three quotes that open or close a raw string: the first and last carry the
-    ;; string, the ones between are plain.
-    ("\\(\"\\)\"\\(\"\\)"
-     (1 (unless (nth 4 (save-excursion (syntax-ppss (match-beginning 0)))) (string-to-syntax "|")))
-     (2 (unless (nth 4 (save-excursion (syntax-ppss (match-beginning 0)))) (string-to-syntax "|")))))
-   start end))
+  ;; Start outside any raw string that began earlier.
+  (let ((open (nth 3 (syntax-ppss))))
+    (while (re-search-forward "\"\"\"" end t)
+      (let* ((first (match-beginning 0))
+             (state (save-excursion (syntax-ppss first))))
+        (cond
+         ;; In a comment: just text.
+         ((nth 4 state))
+         ;; Inside a raw string: these three close it.
+         ((eq (nth 3 state) t)
+          (put-text-property first (+ first 2) 'syntax-table (string-to-syntax "."))
+          (put-text-property (+ first 2) (+ first 3) 'syntax-table (string-to-syntax "|")))
+         ;; Inside an ordinary string: quotes that happen to be there.
+         ((nth 3 state))
+         ;; Code: these three open one.
+         (t
+          (put-text-property first (1+ first) 'syntax-table (string-to-syntax "|"))
+          (put-text-property (1+ first) (+ first 3) 'syntax-table (string-to-syntax "."))))))
+    (ignore open)))
+
+(defun cairn--code-end ()
+  "Move to the end of the code on this line: before a comment and trailing space."
+  (end-of-line)
+  (let ((state (syntax-ppss)))
+    (when (and (nth 4 state) (>= (nth 8 state) (line-beginning-position)))
+      (goto-char (nth 8 state))))
+  (skip-chars-backward " \t"))
+
+(defun cairn--finished-p ()
+  "Whether the line at point ends a statement, or opens or continues a list.
+A line that doesn't is carried on by the next."
+  (save-excursion
+    (cairn--code-end)
+    (or (bolp)
+        (memq (char-before) '(?\; ?{ ?} ?,))
+        ;; `[Tool]' on a line of its own is an attribute, not the start of something.
+        (and (eq (char-before) ?\])
+             (save-excursion (back-to-indentation) (eq (char-after) ?\[))))))
+
+(defun cairn--previous-code-line (limit)
+  "Move to the previous line that has code, not before LIMIT.  Return nil if none."
+  (let (found)
+    (while (and (not found) (> (line-beginning-position) limit) (zerop (forward-line -1)))
+      (back-to-indentation)
+      ;; Not a blank line, a comment, or a line wholly inside a string. The line a
+      ;; raw string ends on counts: code follows its closing quotes.
+      (unless (or (eolp)
+                  (looking-at "//")
+                  (nth 4 (syntax-ppss))
+                  (and (nth 3 (syntax-ppss))
+                       (nth 3 (save-excursion (syntax-ppss (line-end-position))))))
+        (setq found t)))
+    (and found (>= (line-beginning-position) limit))))
+
+(defun cairn--home (opener)
+  "The indentation the bracket at OPENER gives its contents to count from.
+Usually its line's.  Two exceptions, as in `cairn fmt': a line that first
+closes a bracket from an earlier line (the `)' of a parameter list, then `{')
+counts from where that earlier bracket did; and a `uses' or `where' line ends
+a declaration's heading, so the body counts from the declaration."
+  (save-excursion
+    (goto-char opener)
+    (let* ((depth (car (syntax-ppss)))
+           (at-line-start (save-excursion (syntax-ppss (line-beginning-position))))
+           (earlier (nth 1 at-line-start)))
+      (back-to-indentation)
+      (cond
+       ((and earlier (> (car at-line-start) depth)) (cairn--home earlier))
+       ((and (looking-at "\\_<\\(?:uses\\|where\\)\\_>")
+             (>= (current-indentation) cairn-indent-offset))
+        (- (current-indentation) cairn-indent-offset))
+       (t (current-indentation))))))
+
+(defun cairn--indentation ()
+  "How far to indent the current line, as `cairn fmt' would; nil to leave it.
+A line inside brackets is one level in from the line that opened them,
+however many that line opened; a line that carries a statement on is one
+level in from where the statement began."
+  (save-excursion
+    (back-to-indentation)
+    (let* ((state (syntax-ppss))
+           (opener (nth 1 state))
+           (closing (looking-at "[]})]"))
+           (opens-block (looking-at "{")))
+      (cond
+       ;; Inside a string or a block comment: the text is the author's.
+       ((or (nth 3 state) (nth 4 state)) nil)
+       (closing
+        (if opener (cairn--home opener) 0))
+       (t
+        (let* ((base (if opener (+ (cairn--home opener) cairn-indent-offset) 0))
+               ;; Lines of this same bracket, before this one.
+               (limit (if opener
+                          (save-excursion (goto-char opener) (forward-line 1) (point))
+                        (point-min)))
+               (start nil))
+          ;; Walk back to where the statement this line belongs to began.
+          (save-excursion
+            (while (and (not opens-block)
+                        (cairn--previous-code-line limit)
+                        (eq (nth 1 (syntax-ppss)) opener)
+                        (not (cairn--finished-p)))
+              (setq start (current-indentation))))
+          (if start (+ start cairn-indent-offset) base)))))))
 
 (defun cairn-indent-line ()
-  "Indent the current line: one level for each bracket still open before it."
+  "Indent the current line the way `cairn fmt' does."
   (interactive)
-  (let* ((indent
-          (save-excursion
-            (back-to-indentation)
-            (let ((state (syntax-ppss)))
-              (cond
-               ;; Inside a string or a block comment: leave the line alone.
-               ((nth 3 state) nil)
-               ((nth 4 state) nil)
-               (t
-                (let ((depth (car state)))
-                  ;; A line that starts by closing a bracket goes back with it.
-                  (when (looking-at "[]})]") (setq depth (1- depth)))
-                  (* cairn-indent-offset (max depth 0))))))))
-         (offset (- (current-column) (current-indentation))))
+  (let ((indent (cairn--indentation))
+        (offset (- (current-column) (current-indentation))))
     (when indent
       (indent-line-to indent)
       (when (> offset 0) (forward-char offset)))))
@@ -161,6 +247,11 @@
                (continue_expression) @font-lock-keyword-face
                (modifiers ["public" "static" "async" "extern"] @font-lock-keyword-face))
              :language 'cairn
+             :feature 'builtin
+             '((this) @font-lock-builtin-face
+               ((identifier) @font-lock-builtin-face
+                (:match "\\`\\(?:Some\\|Ok\\|Err\\|panic\\|Console\\|Math\\|Assert\\)\\'" @font-lock-builtin-face)))
+             :language 'cairn
              :feature 'constant
              '((number) @font-lock-number-face
                (boolean) @font-lock-constant-face
@@ -204,7 +295,7 @@
     (setq-local font-lock-defaults nil)
     (setq-local treesit-font-lock-settings (cairn-ts--font-lock-settings))
     (setq-local treesit-font-lock-feature-list
-                '((comment definition) (keyword string type) (constant function) (property)))
+                '((comment definition) (keyword string type) (builtin constant function) (property)))
     (setq-local treesit-simple-imenu-settings
                 '(("Function" "\\`function_declaration\\'" nil nil)
                   ("Type" "\\`\\(?:record\\|class\\|enum\\|interface\\)_declaration\\'" nil nil)))
@@ -218,9 +309,14 @@
 ;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.crn\\'" . cairn-mode-for-file))
 
+;; Eglot asks for the command when it starts the server, so a change to
+;; `cairn-server-command' is seen without loading this file again.
+(defvar eglot-server-programs)
+(defun cairn--server-contact (&rest _)
+  "The command Eglot runs for Cairn."
+  cairn-server-command)
 (with-eval-after-load 'eglot
-  (add-to-list 'eglot-server-programs
-               `((cairn-mode cairn-ts-mode) . ,cairn-server-command)))
+  (add-to-list 'eglot-server-programs '((cairn-mode cairn-ts-mode) . cairn--server-contact)))
 
 (provide 'cairn-mode)
 ;;; cairn-mode.el ends here

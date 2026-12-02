@@ -29,6 +29,11 @@ exports.run = async function run() {
   assert.equal(document.languageId, "cairn", "a .crn file is a Cairn file");
   const at = (needle, into = 0) => document.positionAt(document.getText().indexOf(needle) + into);
 
+  // A word is a whole name, in any alphabet: what double-click selects and rename replaces.
+  const word = (needle) => document.getText(document.getWordRangeAtPosition(at(needle, 1)));
+  assert.equal(word("Double(int"), "Double");
+  assert.equal(word("total=Double"), "total");
+
   // An error, where the compiler puts it.
   const diagnostics = await until("the error", () => {
     const d = vscode.languages.getDiagnostics(uri);

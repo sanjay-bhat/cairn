@@ -6,7 +6,7 @@
 // is the `cairn` to use (default: the debug build); HELIX is the `hx` to use.
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +26,21 @@ process.on("exit", () => rmSync(work, { recursive: true, force: true }));
 const PROGRAM = "record Cell(int Row, int Col);\n\n/// Twice the number.\nint Double(int n) => n * 2;\n\nint? Find(List<int> xs) {\n    return null;\n}\n\nlet total = Double(Cell(1, 2).Row);\nConsole.Print($\"sum {total}\");\n";
 writeFileSync(join(work, "main.crn"), PROGRAM);
 
+// Every program in the repository that `cairn fmt` keeps formatted: indenting one of
+// them again in an editor has to change nothing.
+function programs(dir, out = []) {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) programs(path, out);
+    else if (name.endsWith(".crn")) out.push(path);
+  }
+  return out;
+}
+const formatted = ["examples", "tests/corpus/run", "bench", "site"].flatMap((d) => programs(join(editors, "..", d)));
+writeFileSync(join(work, "programs.txt"), formatted.join("\n") + "\n");
+
 const has = (command) => spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
-const run = (command, args, env = {}) => spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CAIRN: cairn, CAIRN_TEST_DIR: work, ...env }, timeout: 120000 });
+const run = (command, args, env = {}) => spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CAIRN: cairn, CAIRN_TEST_DIR: work, CAIRN_TEST_PROGRAMS: join(work, "programs.txt"), ...env }, timeout: 300000 });
 
 // The tree-sitter parser as a library, where Neovim, Helix and Emacs each look for it.
 let parser = null;

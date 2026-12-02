@@ -159,6 +159,30 @@ test("words the language has set aside are marked", () => {
   assert.equal(scopeOf('let s = "\\q";', "\\q"), "invalid.illegal.escape.cairn");
 });
 
+test("what the first review found stays fixed", () => {
+  // An index or a list is not an attribute; every attribute in a bracket is one.
+  assert.equal(scopeOf("let a = xs[Count];", "Count"), "entity.name.type.cairn");
+  assert.equal(scopeOf("let a = [Some(1), None];", "Some"), "support.function.cairn");
+  const attrs = tokens('[Tool, Replay("x")]\ntest "t" { }').filter((t) => t[1] === "entity.name.function.attribute.cairn").map((t) => t[0]);
+  assert.deepEqual(attrs, ["Tool", "Replay"]);
+  assert.equal(scopeOf("record R([Range(1, 5)] int Stars);", "Range"), "entity.name.function.attribute.cairn");
+  // Four slashes is a comment; three is documentation.
+  assert.equal(tokens("//// not docs")[0][1], "comment.line.double-slash.cairn");
+  assert.equal(tokens("/// docs")[0][1], "comment.line.documentation.cairn");
+  // A hole holds any expression: a label's colon isn't a format, and braces nest.
+  const labelled = tokens('let s = $"a {F(name: 1)} b";');
+  assert.ok(!labelled.some((t) => t[1] === "constant.other.format.cairn"), "a label isn't a format");
+  assert.ok(labelled.find((t) => t[0].trim() === "b")[1].startsWith("string."));
+  const nested = tokens('let s = $"{xs.Select(x => { x })} tail";');
+  assert.ok(nested.find((t) => t[0].includes("tail"))[1].startsWith("string."), "the hole ends at its own brace");
+  assert.equal(nested[nested.length - 1][0], ";");
+  // An unclosed hole ends with its line, as its string does.
+  assert.equal(scopeOf('let s = $"open {x\nlet t = 1;', "let", 1), "storage.type.cairn");
+  // Names in any alphabet, and calls that start with a small letter.
+  assert.equal(scopeOf("let café = 名前;", "名前"), "variable.other.cairn");
+  assert.equal(scopeOf("todo(1);", "todo"), "entity.name.function.cairn");
+});
+
 function programs(dir, out = []) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);

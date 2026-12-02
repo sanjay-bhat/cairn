@@ -38,7 +38,8 @@
 (interface_declaration name: (identifier) @type)
 (enum_case name: (identifier) @constructor)
 (case_pattern name: (identifier) @constructor)
-(case_pattern name: (qualified_name (identifier) @constructor))
+; In `Shape.Circle(r)` the last name is the case; what comes before it is the type.
+(case_pattern name: (qualified_name (identifier) @constructor .))
 
 (parameter name: (identifier) @variable.parameter)
 (lambda_expression parameters: (identifier) @variable.parameter)

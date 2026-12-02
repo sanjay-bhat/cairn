@@ -26,8 +26,8 @@ Decision 0012 set the shape of editor support: one language server, two grammars
 |---|---|
 | VS Code | The extension inside VS Code: the error, its quick fix applied, hover, definition, references, outline, completion, rename, formatting |
 | Neovim | File type, tree-sitter highlighting with the built parser, and through the server: the error, hover, the fix applied, definition |
-| Emacs | Both modes' highlighting and indentation, and through Eglot: the error and hover |
-| Vim | File type, settings, and what each word is highlighted as |
+| Emacs | Both modes' highlighting; indentation, by indenting every formatted program in the repository and finding nothing changed; and through Eglot: the error and hover |
+| Vim | File type, settings, what each word is highlighted as, and indentation, checked the same way |
 | Helix | `hx --health`: it finds the server and the parser and accepts the queries |
 
 The grammars are tested on their own as well: the TextMate grammar with the engine VS Code uses, and the tree-sitter grammar by parsing every program in the repository that compiles, with no errors allowed.
@@ -49,6 +49,8 @@ The grammars are tested on their own as well: the TextMate grammar with the engi
 - **JetBrains has no plugin**, only instructions: that needs a Kotlin plugin built with Gradle.
 - The repository gains a 2.3 MB generated file (`src/parser.c`), marked as generated so it doesn't count as the project's language.
 - CI gains an `editors` job that installs four editors and runs VS Code under a virtual display.
+- **Indentation in Vim and Emacs follows `cairn fmt`**: the same two rules (one level per line of open brackets, one for a line that carries a statement on), written once for each editor.
+- The tree-sitter parser is generated for tree-sitter 0.25 (it uses that version's reserved words, so a keyword is never read as a name). Neovim 0.11, Helix 25.07 and an Emacs built against tree-sitter 0.25 load it; an older Emacs falls back to `cairn-mode`.
 - Helix needs version 25.07 or later: from that version a later highlight rule wins over an earlier one, as in tree-sitter's own tools and Neovim, and the queries are written that way.
 
 ## Open
@@ -57,4 +59,5 @@ The grammars are tested on their own as well: the TextMate grammar with the engi
 - **A JetBrains plugin and a Visual Studio extension**, each needing its own toolchain.
 - **Zed and Sublime Text** need someone to run them.
 - **Indentation, folding and text objects** from the tree-sitter grammar (only highlighting has queries so far).
-- **`cairn-ts-mode` in Emacs** highlights; it doesn't yet indent from the tree (it uses the same bracket-counting as `cairn-mode`).
+- **`cairn-ts-mode` in Emacs** highlights; it doesn't yet indent from the tree (it uses `cairn-mode`'s indentation).
+- **The spec's table of operator precedence** (`spec/01-syntax.md`) disagrees with the compiler's parser about `is` and ranges; the grammar follows the parser. One of the two needs correcting.

@@ -1,4 +1,4 @@
-# Cairn in JetBrains IDEs (untested)
+# Cairn in JetBrains IDEs (UNTESTED)
 
 There is no packaged plugin yet. Two things that JetBrains IDEs (IntelliJ IDEA, Rider, WebStorm, CLion, RustRover) already have get most of the way. Neither has been tried: these steps are written from JetBrains' and LSP4IJ's documentation.
 

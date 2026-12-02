@@ -57,7 +57,7 @@ Put `editors/vim` on your runtimepath, in your `vimrc`:
 set runtimepath^=/path/to/cairn/editors/vim
 ```
 
-That gives the file type, highlighting and indentation. For the language server, Vim needs a plugin. With [vim-lsp](https://github.com/prabirshrestha/vim-lsp) (untested):
+That gives the file type, highlighting, and indentation that follows `cairn fmt`. For the language server, Vim needs a plugin. With [vim-lsp](https://github.com/prabirshrestha/vim-lsp) (untested):
 
 ```vim
 autocmd User lsp_setup call lsp#register_server({
@@ -74,25 +74,27 @@ autocmd User lsp_setup call lsp#register_server({
 (add-hook 'cairn-mode-hook #'eglot-ensure)
 ```
 
-Files ending in `.crn` open in `cairn-ts-mode` when Emacs has tree-sitter and the grammar, and in `cairn-mode` otherwise. For the grammar, build the parser where Emacs looks (`~/.emacs.d/tree-sitter/`):
+Files ending in `.crn` open in `cairn-ts-mode` when Emacs has tree-sitter and the grammar, and in `cairn-mode` otherwise. For the grammar, build the parser into the `tree-sitter` directory of your Emacs directory (`~/.emacs.d`, or `~/.config/emacs`):
 
 ```bash
 mkdir -p ~/.emacs.d/tree-sitter
 cc -shared -fPIC -O2 -I editors/tree-sitter-cairn/src editors/tree-sitter-cairn/src/parser.c -o ~/.emacs.d/tree-sitter/libtree-sitter-cairn.so
 ```
 
-(On a Mac, name it `libtree-sitter-cairn.dylib`.)
+(On a Mac, name it `libtree-sitter-cairn.dylib`.) The parser needs tree-sitter 0.25 or later in your Emacs; with an older one, `cairn-mode` is used.
 
 ## Helix (25.07 or later)
 
-Add the contents of `editors/helix/languages.toml` to `~/.config/helix/languages.toml`, copy the queries, and build the grammar:
+Add the contents of `editors/helix/languages.toml` to `~/.config/helix/languages.toml`, then copy the queries and build the parser where Helix looks for both:
 
 ```bash
-mkdir -p ~/.config/helix/runtime/queries
+mkdir -p ~/.config/helix/runtime/queries ~/.config/helix/runtime/grammars
 cp -r editors/helix/queries/cairn ~/.config/helix/runtime/queries/
-hx --grammar fetch && hx --grammar build
+cc -shared -fPIC -O2 -I editors/tree-sitter-cairn/src editors/tree-sitter-cairn/src/parser.c -o ~/.config/helix/runtime/grammars/cairn.so
 hx --health cairn
 ```
+
+(`hx --grammar fetch` and `hx --grammar build` do the same from the repository, but for every language Helix knows unless your `config.toml` has `use-grammars = { only = ["cairn"] }`.)
 
 ## Zed (untested)
 

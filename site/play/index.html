@@ -31,7 +31,7 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <!--
   The playground. scripts/build-site.py fills the double-brace placeholders (the example
   programs and the compiler's name and size) and puts compiler.wasm and loader.mjs beside
@@ -48,7 +48,7 @@
   --tok-kw: #c49af7; --tok-ty: #7fc4e8; --tok-str: #a5d98a; --tok-num: #f2b77a; --tok-com: #8891a1; --tok-attr: #e48fb8;
   --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
   --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -61,6 +61,9 @@
   color-scheme: light;
 }
 * { box-sizing: border-box; }
+/* JetBrains Mono can draw `=>` and `!=` as single shapes; code here shows what is typed.
+   Marked important because a `font:` shorthand on the same element would switch it back. */
+pre, code, kbd, textarea, samp { font-variant-ligatures: none !important; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--body); -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
 a { color: inherit; }

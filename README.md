@@ -111,7 +111,7 @@ cargo build --release
 
 ## Editors
 
-From Phase 3, Cairn works in every major editor through one language server (`cairn lsp`) and two highlighting grammars: VS Code and Cursor, JetBrains IDEs, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text ([decision 0012](docs/decisions/0012-editor-support.md)). Until then, GitHub highlights `.crn` files as C#.
+Cairn has one language server (`cairn lsp`) and two highlighting grammars, with a package for each editor in [`editors/`](editors/README.md). VS Code (and Cursor), Neovim, Emacs, Vim and Helix are tested by running them; Zed and Sublime Text have untested drafts; JetBrains IDEs and Visual Studio have instructions ([decision 0029](docs/decisions/0029-editor-packages.md)). Each release attaches the VS Code extension. On GitHub itself, `.crn` files are highlighted as C#, the closest match, until GitHub knows the language.
 
 ## Working on Cairn with Claude Code
 

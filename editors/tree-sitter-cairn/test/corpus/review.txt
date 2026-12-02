@@ -1,0 +1,148 @@
+==================
+A case after `is` is a pattern, not a call
+==================
+
+let a = m.Get(k) is Some(v);
+let b = x is Shape.Circle(r);
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    value: (is_expression
+      value: (call_expression
+        function: (field_expression object: (identifier) field: (identifier))
+        arguments: (arguments (argument value: (identifier))))
+      pattern: (case_pattern name: (identifier) (identifier))))
+  (let_statement
+    pattern: (identifier)
+    value: (is_expression
+      value: (identifier)
+      pattern: (case_pattern name: (qualified_name (identifier) (identifier)) (identifier)))))
+
+==================
+An `if` without braces keeps its `else`
+==================
+
+void M() { if (a) c(); else d(); }
+
+---
+
+(source_file
+  (function_declaration
+    return_type: (named_type name: (identifier))
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (expression_statement
+        (if_expression
+          condition: (identifier)
+          consequence: (call_expression function: (identifier) arguments: (arguments))
+          alternative: (call_expression function: (identifier) arguments: (arguments)))))))
+
+==================
+Type arguments that have type arguments
+==================
+
+let v = Parse<List<int>>(t);
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    value: (call_expression
+      function: (generic_name
+        name: (identifier)
+        (type_arguments
+          (named_type name: (identifier) (type_arguments (named_type name: (identifier))))))
+      arguments: (arguments (argument value: (identifier))))))
+
+==================
+A range binds tighter than a comparison and looser than a sum
+==================
+
+let a = x ?? 0..n;
+let b = 1..2 == r;
+let c = lo..hi + 1;
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    value: (binary_expression
+      left: (identifier)
+      right: (range_expression start: (number) end: (identifier))))
+  (let_statement
+    pattern: (identifier)
+    value: (binary_expression
+      left: (range_expression start: (number) end: (number))
+      right: (identifier)))
+  (let_statement
+    pattern: (identifier)
+    value: (range_expression
+      start: (identifier)
+      end: (binary_expression left: (identifier) right: (number)))))
+
+==================
+Await, then try; a branch that is a block ends at its brace
+==================
+
+let a = await f()?;
+let b = if (c) { 1 } else { 2 } + 3;
+if (c) { }
+(d, e).f();
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    value: (try_expression
+      (await_expression (call_expression function: (identifier) arguments: (arguments)))))
+  (let_statement
+    pattern: (identifier)
+    value: (binary_expression
+      left: (if_expression
+        condition: (identifier)
+        consequence: (block value: (number))
+        alternative: (block value: (number)))
+      right: (number)))
+  (expression_statement
+    (if_expression condition: (identifier) consequence: (block)))
+  (expression_statement
+    (call_expression
+      function: (field_expression
+        object: (tuple_expression (identifier) (identifier))
+        field: (identifier))
+      arguments: (arguments))))
+
+==================
+Four slashes is a comment, three a doc comment
+==================
+
+//// not documentation
+/// documentation
+int F() => 0X1F;
+
+---
+
+(source_file
+  (comment)
+  (doc_comment)
+  (function_declaration
+    return_type: (named_type name: (identifier))
+    name: (identifier)
+    parameters: (parameters)
+    body: (number)))
+
+==================
+A keyword is never a name
+:error
+==================
+
+let if = 1;
+
+---

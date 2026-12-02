@@ -66,7 +66,45 @@ call s:Is(8, 'closed', 'cairnRawString')
 call s:Is(10, 'let', 'cairnStorage')
 call s:Is(10, 'new', 'cairnReserved')
 
+" What the first review found: an index isn't an attribute, and a hole ends at its own brace.
 call delete(s:file)
+let s:more = [
+      \ 'let a = ys[Count];',
+      \ '[Tool, Replay("x")]',
+      \ 'let s = $"{xs.Select(x => { x })} tail";',
+      \ 'let t = $"{{braces}} {v}";',
+      \ '//// not documentation',
+      \ ]
+call writefile(s:more, s:file)
+execute 'edit! ' . fnameescape(s:file)
+call s:Is(1, 'Count', 'cairnTypeName')
+call s:Is(2, 'Tool', 'cairnAttribute')
+call s:Is(3, 'tail', 'cairnString')
+call s:Is(3, ';', '')
+call s:Is(4, '{{', 'cairnBraceEscape')
+call s:Is(4, 'braces', 'cairnString')
+call s:Is(5, 'not', 'cairnComment')
+call delete(s:file)
+
+" Indenting a program `cairn fmt` has formatted changes nothing, in any of them.
+let s:changed = []
+for s:f in readfile($CAIRN_TEST_PROGRAMS)
+  execute 'edit! ' . fnameescape(s:f)
+  let s:before = getline(1, '$')
+  silent normal! gg=G
+  let s:after = getline(1, '$')
+  if s:before != s:after
+    for s:i in range(len(s:before))
+      if s:before[s:i] !=# get(s:after, s:i, '')
+        call add(s:changed, fnamemodify(s:f, ':t') . ':' . (s:i + 1) . ' is indented differently: ' . get(s:after, s:i, ''))
+        break
+      endif
+    endfor
+  endif
+  silent edit!
+endfor
+call extend(s:failures, s:changed[:9])
+
 let s:out = empty($CAIRN_TEST_OUT) ? '/dev/stdout' : $CAIRN_TEST_OUT
 if empty(s:failures)
   call writefile(['vim: the syntax file works in Vim ' . v:version . '.'], s:out)

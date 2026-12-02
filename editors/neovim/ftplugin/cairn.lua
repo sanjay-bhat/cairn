@@ -12,3 +12,7 @@ vim.bo.tabstop = 4
 if pcall(vim.treesitter.language.add, "cairn") then
   pcall(vim.treesitter.start, 0, "cairn")
 end
+
+-- Changing the file type puts these back, and stops the parser.
+vim.b.undo_ftplugin = (vim.b.undo_ftplugin and (vim.b.undo_ftplugin .. " | ") or "")
+  .. "setlocal commentstring< comments< expandtab< shiftwidth< softtabstop< tabstop< | lua pcall(vim.treesitter.stop, 0)"

@@ -32,7 +32,8 @@ syntax keyword cairnReserved actor const dyn effect impl macro module new null p
 " Names: a capital starts a type, a function, a property or a case.
 syntax match cairnTypeName "\<\u\w*\>"
 syntax match cairnFunction "\<\h\w*\>\ze\s*\%(<[^<>()]*>\)\?\s*("
-syntax match cairnAttribute "\[\s*\zs\u\w*\ze\s*[(\],]"
+" `[Tool("x")]` opens a line or a parameter; `xs[Count]` is an index, not an attribute.
+syntax match cairnAttribute "\%(^\s*\|[(,]\s*\)\[\s*\zs\u\w*\ze\s*[(\],]"
 
 " Numbers
 syntax match cairnNumber "\<\d[0-9_]*L\?\>"
@@ -44,8 +45,11 @@ syntax match cairnFloat "\<\d[0-9_]*f\>"
 
 " Strings. What's inside `{...}` of a `$"..."` is code.
 syntax match cairnEscape contained "\\\%([nrt0\\\"'{}]\|u{\x\{1,6}}\)"
+" A hole ends at its own brace: braces inside it (a lambda's body, a match) nest.
+syntax region cairnHoleNested contained transparent start="{" end="}" contains=TOP,cairnComment,cairnDocComment
+syntax region cairnHole contained matchgroup=cairnHoleBrace start="{" end="}" contains=TOP,cairnComment,cairnDocComment,cairnHoleNested
+" After the hole's rule, so that `{{` is two braces of text and not a hole opening.
 syntax match cairnBraceEscape contained "{{\|}}"
-syntax region cairnHole contained matchgroup=cairnHoleBrace start="{" end="}" contains=TOP,cairnComment,cairnDocComment
 syntax region cairnString start=+"+ skip=+\\"+ end=+"\|$+ contains=cairnEscape,@Spell
 syntax region cairnString start=+\$"+ skip=+\\"+ end=+"\|$+ contains=cairnEscape,cairnBraceEscape,cairnHole
 syntax region cairnRawString start=+"""+ end=+"""+ contains=@Spell

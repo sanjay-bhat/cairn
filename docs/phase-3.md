@@ -70,7 +70,9 @@ Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md))
 - **VS Code** (and Cursor, Windsurf, VSCodium): an extension, attached to each release as a `.vsix` file. Tested inside VS Code: the error, its quick fix, hover, definition, references, outline, completion, rename and formatting.
 - **Neovim**: file type, server settings and queries. Tested in Neovim: tree-sitter highlighting, and the error, hover, the fix and definition through the server.
 - **Emacs**: `cairn-mode` and `cairn-ts-mode`, with Eglot settings. Tested in Emacs: both modes' highlighting, and the error and hover through Eglot.
-- **Vim**: file type, syntax and indentation. Highlighting is tested in Vim.
+- **Vim**: file type, syntax and indentation. Highlighting and indentation are tested in Vim.
+- **Indentation in Vim and Emacs follows `cairn fmt`**: the tests indent every formatted program in the repository in each editor and expect nothing to change.
+- **The independent review found the tree-sitter grammar wrong in ways no error showed**: `x is Some(v)` parsed as a call, an `if` without braces lost its `else`, keywords were accepted as names, ranges had the wrong precedence. Those are fixed and tested by the shape of the tree, not only by the absence of errors. It also found the editors' indentation undoing `cairn fmt`'s, which is what the rule above replaced.
 - **Helix**: settings and queries, accepted by `hx --health`.
 - **Zed and Sublime Text**: packages written from their documentation, marked untested. **JetBrains IDEs**: instructions (a TextMate bundle and LSP4IJ). **Visual Studio**: highlighting only.
 - **CI** has an `editors` job that runs the grammar tests, installs Vim, Neovim, Helix and Emacs and runs each with no window, and runs the extension inside VS Code.
@@ -82,6 +84,8 @@ Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md))
 - **Helix was checked by its health report**, not seen drawing a file.
 - **Nothing is published to a marketplace**: that needs the maintainer's accounts.
 - **Only highlighting uses the tree-sitter grammar** so far: no indentation, folding or text objects from it.
+- **The grammar accepts a little more than the compiler does** (a trailing comma in a few places, a function with no body outside an interface): harmless for highlighting, and listed here so nobody takes it for the language's definition.
+- **The spec's operator table disagrees with the parser** about where `is` and ranges sit (`spec/01-syntax.md`). The grammar follows the parser; the spec or the parser needs correcting.
 
 ## What M4 adds
 

@@ -9,11 +9,10 @@ setlocal commentstring=//\ %s
 setlocal formatoptions-=t formatoptions+=croql
 setlocal expandtab shiftwidth=4 softtabstop=4 tabstop=4
 setlocal suffixesadd=.crn
-setlocal matchpairs+=<:>
 
-" `gq` on the whole file, or :CairnFormat, runs the formatter.
+" :CairnFormat saves the file and runs `cairn fmt` on it.
 if executable('cairn')
   command! -buffer CairnFormat silent write | silent execute '!cairn fmt ' . shellescape(expand('%')) | edit!
 endif
 
-let b:undo_ftplugin = 'setlocal comments< commentstring< formatoptions< expandtab< shiftwidth< softtabstop< tabstop< suffixesadd< matchpairs< | silent! delcommand -buffer CairnFormat'
+let b:undo_ftplugin = 'setlocal comments< commentstring< formatoptions< expandtab< shiftwidth< softtabstop< tabstop< suffixesadd< | silent! delcommand -buffer CairnFormat'

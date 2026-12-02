@@ -19,8 +19,11 @@ function startClient() {
       revealOutputChannelOn: RevealOutputChannelOn.Never,
     },
   );
-  return client.start().catch((error) => {
-    client = undefined;
+  const starting = client;
+  return starting.start().catch((error) => {
+    // Nothing of a client that never started is left behind (its output channel, say).
+    if (client === starting) client = undefined;
+    starting.dispose().catch(() => {});
     // The usual reason: `cairn` isn't installed, or isn't where the setting says.
     vscode.window
       .showErrorMessage(

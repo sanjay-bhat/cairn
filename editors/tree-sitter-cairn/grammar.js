@@ -7,22 +7,34 @@
 /// <reference types="tree-sitter-cli/dsl" />
 // @ts-check
 
+// As in parser.rs: loosest first. A range sits between comparison and `+`; `with` binds
+// tighter than a unary minus; `await f()?` is `(await f())?`.
 const PREC = {
   lambda: 1,
   assign: 2,
-  range: 3,
   coalesce: 4,
   or: 5,
   and: 6,
   equal: 7,
   compare: 8,
   is: 8,
-  add: 9,
-  mul: 10,
-  with: 11,
+  range: 9,
+  add: 10,
+  mul: 11,
   unary: 12,
-  postfix: 13,
+  with: 13,
+  try: 14,
+  await: 15,
+  postfix: 16,
 };
+
+// Words that can't be names (lexer.rs `Kw::ALL`).
+const KEYWORDS = [
+  "async", "await", "break", "class", "continue", "else", "enum", "eval", "extend", "extern",
+  "false", "for", "foreach", "if", "in", "interface", "is", "let", "match", "public", "record",
+  "return", "static", "test", "this", "true", "uses", "using", "var", "when", "where", "while",
+  "with",
+];
 
 const commaSep = (rule) => optional(commaSep1(rule));
 const commaSep1 = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
@@ -34,9 +46,17 @@ export default grammar({
 
   word: ($) => $.identifier,
 
+  // A keyword is never an identifier, wherever it's written.
+  reserved: {
+    global: (_) => KEYWORDS,
+  },
+
   supertypes: ($) => [$._expression, $._type, $._pattern, $._declaration],
 
   conflicts: ($) => [
+    [$._expression, $._branch],
+    [$.case_pattern],
+    [$.qualified_name, $._pattern],
     // `Name<...>` may open a generic type, a generic call, or a comparison.
     [$._expression, $.generic_name],
     [$.named_type, $.generic_name],
@@ -53,7 +73,6 @@ export default grammar({
     [$.enum_case, $.named_type],
     [$.enum_case, $.constructor_declaration],
     [$.uses_clause],
-    [$.qualified_name, $._pattern, $.case_pattern],
     [$._pattern, $.case_pattern],
     [$.parameter, $.named_type, $._expression],
     [$._block_like, $._expression],
@@ -62,7 +81,7 @@ export default grammar({
   rules: {
     source_file: ($) => repeat(choice($.using_directive, $.uses_directive, $._declaration, $._statement)),
 
-    using_directive: ($) => seq("using", $.qualified_name, ";"),
+    using_directive: ($) => seq("using", choice($.identifier, $.qualified_name), ";"),
     uses_directive: ($) => seq("uses", commaSep1($.identifier), ";"),
 
     // ------------------------------------------------------------------ declarations
@@ -217,10 +236,12 @@ export default grammar({
         ";",
       ),
     expression_statement: ($) =>
-      choice(seq($._expression, ";"), prec(1, $._block_like)),
+      // A statement that ends in a block ends there: what follows on the next line is a
+      // new statement, not more of this one.
+      choice(seq($._expression, ";"), prec.dynamic(5, $._block_like)),
     _block_like: ($) => choice($.if_expression, $.match_expression, $.while_expression, $.for_expression, $.foreach_expression, $.block),
 
-    block: ($) => seq("{", repeat(choice($._statement, $.function_declaration)), optional(field("value", $._expression)), "}"),
+    block: ($) => seq("{", repeat(choice($._statement, $._declaration)), optional(field("value", $._expression)), "}"),
 
     // ------------------------------------------------------------------ expressions
 
@@ -273,14 +294,14 @@ export default grammar({
     field_expression: ($) =>
       prec(PREC.postfix, seq(field("object", $._expression), choice(".", "?."), field("field", $.identifier))),
     // `Parse<int>`, `Llm.Ask<Review>`: explicit type arguments, before a call.
-    generic_name: ($) => prec.dynamic(1, seq(field("name", choice($.identifier, $.field_expression)), $.type_arguments)),
+    generic_name: ($) => prec.dynamic(2, seq(field("name", choice($.identifier, $.field_expression)), $.type_arguments)),
     call_expression: ($) => prec(PREC.postfix, seq(field("function", $._expression), field("arguments", $.arguments))),
     arguments: ($) => seq("(", commaSep($.argument), ")"),
     argument: ($) => seq(optional(seq(field("name", $.identifier), ":")), field("value", $._expression)),
     index_expression: ($) => prec(PREC.postfix, seq(field("object", $._expression), "[", field("index", $._expression), "]")),
-    try_expression: ($) => prec(PREC.postfix, seq($._expression, "?")),
+    try_expression: ($) => prec(PREC.try, seq($._expression, "?")),
     update_expression: ($) => prec(PREC.postfix, seq($._expression, choice("++", "--"))),
-    await_expression: ($) => prec(PREC.unary, seq("await", $._expression)),
+    await_expression: ($) => prec(PREC.await, seq("await", $._expression)),
     unary_expression: ($) => prec(PREC.unary, seq(field("operator", choice("-", "!")), field("operand", $._expression))),
 
     binary_expression: ($) => {
@@ -289,11 +310,18 @@ export default grammar({
         [PREC.or, "||", prec.left],
         [PREC.and, "&&", prec.left],
         [PREC.equal, choice("==", "!="), prec.left],
-        [PREC.compare, choice("<", ">", "<=", ">="), prec.left],
+        [PREC.compare, choice("<=", ">="), prec.left],
         [PREC.add, choice("+", "-"), prec.left],
         [PREC.mul, choice("*", "/", "%"), prec.left],
       ];
+      // `<` and `>` lose to a reading as type arguments when both fit: `F<List<int>>(x)`
+      // is one call, not two comparisons.
+      const angle = prec.dynamic(
+        -1,
+        prec.left(PREC.compare, seq(field("left", $._expression), field("operator", choice("<", ">")), field("right", $._expression))),
+      );
       return choice(
+        angle,
         ...table.map(([level, operator, assoc]) =>
           // @ts-ignore
           assoc(level, seq(field("left", $._expression), field("operator", operator), field("right", $._expression))),
@@ -332,11 +360,18 @@ export default grammar({
           "(",
           field("condition", $._expression),
           ")",
-          field("consequence", $._expression),
-          optional(seq("else", field("alternative", $._expression))),
+          field("consequence", $._branch),
+          optional(seq(choice("else", alias($._semicolon_else, "else")), field("alternative", $._branch))),
         ),
       ),
-    match_expression: ($) => seq("match", field("value", $._expression), "{", commaSep($.match_arm), "}"),
+    // `if (c) F(); else G();`: the `;` ends the branch, and `else` still follows. One token,
+    // so that a `;` with no `else` after it stays what ends the statement.
+    _semicolon_else: (_) => token(prec(1, /;\s*else\s/)),
+    // A branch that is a block ends at its brace: `if (a) { 1 } else { 2 } + 3` adds to
+    // the whole `if`, not to the last block.
+    _branch: ($) => choice(prec.dynamic(5, $.block), $._expression),
+    // The comma after an arm may be left out after one that ends in a block.
+    match_expression: ($) => seq("match", field("value", $._expression), "{", repeat(seq($.match_arm, optional(","))), "}"),
     match_arm: ($) =>
       seq(field("pattern", $._pattern), optional(seq("when", field("guard", $._expression))), "=>", field("value", $._expression)),
     while_expression: ($) => prec.right(seq("while", "(", field("condition", $._expression), ")", field("body", $._expression))),
@@ -371,11 +406,18 @@ export default grammar({
 
     // --------------------------------------------------------------------- patterns
 
-    _pattern: ($) => choice($.wildcard, $.identifier, $.number, $.negative_number, $.string, $.boolean, $.case_pattern, $.tuple_pattern, $.unit),
+    _pattern: ($) =>
+      choice($.wildcard, $.identifier, $.number, $.negative_number, $.string, $.boolean, $.case_pattern, $.tuple_pattern, $.parenthesized_pattern, $.unit),
+    parenthesized_pattern: ($) => seq("(", $._pattern, ")"),
     wildcard: (_) => "_",
     negative_number: ($) => seq("-", $.number),
+    // `Some(x)`, `Shape.Circle(r)`, `Shape.Empty`. With parentheses it is always a
+    // pattern: `x is Some(v)` is not a call of `x is Some`.
     case_pattern: ($) =>
-      prec.right(seq(field("name", choice($.identifier, $.qualified_name)), optional(seq("(", commaSep($._pattern), ")")))),
+      choice(
+        prec.dynamic(10, seq(field("name", choice($.identifier, $.qualified_name)), "(", commaSep($._pattern), ")")),
+        field("name", $.qualified_name),
+      ),
     tuple_pattern: ($) => seq("(", $._pattern, ",", commaSep($._pattern), ")"),
 
     // --------------------------------------------------------------------- literals
@@ -383,8 +425,8 @@ export default grammar({
     number: (_) =>
       token(
         choice(
-          /0x[0-9a-fA-F_]+L?/,
-          /0b[01_]+L?/,
+          /0[xX][0-9a-fA-F_]+L?/,
+          /0[bB][01_]+L?/,
           /[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?f?/,
           /[0-9][0-9_]*[eE][+-]?[0-9]+f?/,
           /[0-9][0-9_]*[Lf]?/,
@@ -408,7 +450,9 @@ export default grammar({
     format: (_) => token(seq(":", /[A-Za-z][A-Za-z0-9]*/)),
 
     identifier: (_) => /[\p{L}_][\p{L}\p{N}_]*/u,
-    doc_comment: (_) => token(prec(2, seq("///", /[^/\n][^\n]*|/))),
+    // Exactly three slashes: `////` is an ordinary comment (lexer.rs). Of two tokens the
+    // same length, the one written first here wins, so this stays above `comment`.
+    doc_comment: (_) => token(seq("///", optional(/[^/\n][^\n]*/))),
     comment: (_) => token(choice(seq("//", /[^\n]*/), seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/"))),
   },
 });

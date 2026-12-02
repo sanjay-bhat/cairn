@@ -47,13 +47,35 @@
       (cairn-indent-line)
       (cairn-test-check (= (current-indentation) 0) "cairn-mode: a closing brace goes back"))
 
-    ;; A raw string with quotes inside it is one string.
+    ;; A raw string is one string, whatever is inside it: quotes, comment marks,
+    ;; brackets, a backslash before its end.
     (with-temp-buffer
-      (insert "let raw = \"\"\"\n    not \"closed\" here\n    \"\"\";\nlet after = 1;\n")
+      (insert "let raw = \"\"\"\n    BODY with \"quotes\" // no comment /* nor this (((\n    \"\"\";\nlet after = 1;\nlet path = \"\"\"C:\\\"\"\";\nlet last = 2;\nlet xs = ys[Count];\n")
       (cairn-mode)
       (font-lock-ensure)
-      (cairn-test-check (eq (face-at "closed") 'font-lock-string-face) "cairn-mode: text inside a raw string")
-      (cairn-test-check (eq (face-at "let after") 'font-lock-keyword-face) "cairn-mode: code after a raw string"))
+      (cairn-test-check (eq (face-at "BODY") 'font-lock-string-face) "cairn-mode: text inside a raw string")
+      (cairn-test-check (eq (face-at "no comment") 'font-lock-string-face) "cairn-mode: `//' inside a raw string")
+      (cairn-test-check (eq (face-at "let after") 'font-lock-keyword-face) "cairn-mode: code after a raw string")
+      (cairn-test-check (eq (face-at "let last") 'font-lock-keyword-face) "cairn-mode: code after a raw string ending in a backslash")
+      (cairn-test-check (eq (face-at "Count") 'font-lock-type-face) "cairn-mode: an index is not an attribute")
+      ;; Brackets inside the string don't push later lines in, and its own lines stay put.
+      (let ((before (buffer-string)))
+        (indent-region (point-min) (point-max))
+        (cairn-test-check (equal before (buffer-string)) "cairn-mode: indenting around a raw string changes nothing")))
+
+    ;; Indenting a program `cairn fmt' has formatted changes nothing, in any of them.
+    (let ((changed 0))
+      (dolist (program (split-string (with-temp-buffer (insert-file-contents (getenv "CAIRN_TEST_PROGRAMS")) (buffer-string)) "\n" t))
+        (with-temp-buffer
+          (insert-file-contents program)
+          (let ((before (buffer-string)) (inhibit-message t))
+            (cairn-mode)
+            (indent-region (point-min) (point-max))
+            (unless (equal before (buffer-string))
+              (setq changed (1+ changed))
+              (when (<= changed 5)
+                (cairn-test-check nil (format "cairn-mode: %s is indented differently from `cairn fmt'" (file-name-nondirectory program))))))))
+      (ignore changed))
 
     ;; The tree-sitter mode, when this Emacs has tree-sitter.
     (if (not (and (fboundp 'treesit-available-p) (treesit-available-p)))

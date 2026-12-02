@@ -81,5 +81,14 @@
   "devDependencies": {
     "@vscode/test-electron": "2.5.2",
     "@vscode/vsce": "3.6.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Highlighting works everywhere. In a workspace you haven't trusted, the language server runs only from your own setting, never from one the workspace supplies.",
+      "restrictedConfigurations": [
+        "cairn.server.path"
+      ]
+    }
   }
 }

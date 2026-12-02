@@ -54,7 +54,9 @@ function programs(dir, out = []) {
   }
   return out;
 }
-const files = ["examples", "tests/corpus/run", "bench", "site"].flatMap((d) => programs(join(root, d)));
+// Everything in the repository the compiler itself parses without complaint: programs that
+// run, programs that only check so far, the formatter's fixtures, the playground's.
+const files = ["examples", "tests/corpus/run", "tests/corpus/valid", "tests/host", "bench", "site", "crates/cairn-compiler/tests/format"].flatMap((d) => programs(join(root, d)));
 check("there are programs to parse", files.length > 70, `only ${files.length}`);
 const list = join(work, "files.txt");
 writeFileSync(list, files.join("\n") + "\n");

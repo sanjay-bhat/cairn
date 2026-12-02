@@ -1,4 +1,4 @@
-# Cairn in Visual Studio (untested, highlighting only)
+# Cairn in Visual Studio (UNTESTED, highlighting only)
 
 There is no extension for Visual Studio yet, and so no language server there: Visual Studio needs a compiled extension (C#, built on Windows) to start one, which this repository doesn't have.
 

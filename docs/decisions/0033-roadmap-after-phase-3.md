@@ -107,11 +107,11 @@ Phases 10 (UI with signals) and 13 (native mobile apps) stay where they are, aft
 
 - `docs/phase-3.md` has nine milestones; the website's progress section shows seven of nine done.
 - `docs/roadmap.html` and `docs/guide.md` carry the changes.
-- The benchmark needs model access the maintainer provides: which vendors' models, and how much to spend, are set when M9 starts.
+- **The benchmark is run by hand before each release, not in CI**, which keeps its cost small. The maintainer has a Claude subscription and no paid API accounts, so Claude is run through that subscription and the other vendors' models through whatever free access they offer. Which models that allows, and whether each provider's terms permit this use, are checked when M9 starts; the published numbers say which models were run and how.
 - More in each phase means v0.1 comes later than it would have. What is added is what makes v0.1 worth adopting.
 
 ## Open
 
-- The benchmark's models and budget.
+- The benchmark's exact models, settled when M9 starts from what free access exists then.
 - Which application the project builds in Cairn.
 - The design of modules beyond what spec chapter 6 says.

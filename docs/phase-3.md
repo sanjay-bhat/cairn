@@ -125,8 +125,9 @@ Not accepted yet, though the language has them: **a static property** (`Stack.Co
 
 Other gaps:
 
-- **The fuzzer is not clean at full size.** Twelve seeds of 6,000 programs come back clean; a seed of 60,000 found four more gaps (two fixed, two below). So the workflow runs on request, not daily, until several full-size seeds in a row are clean.
-- **Two shapes of hole still check and don't build**: a call on a hole inside a `match` arm beside `None` (`_ => todo()(2)`), and a hole as the only argument of a generic enum's case beside a case with no data.
+- **The fuzzer is not clean at full size.** Twelve seeds of 6,000 programs come back clean. Seeds of 60,000 were then run in rounds of eight, fixing what each found: about thirty more gaps in four rounds, an internal error among them (type arguments on a method called by its bare name, `Total<int>()`, which reached `main` in 0.0.32 and is C0205 now), and a compiler crash on a hole before an unused top-level value. The last round had four seeds of eight clean, and each of the other four found one shape nobody would write: assigning to `None` inside a method (`None = None;`), assigning into an element of a string (`""[1][0] = 9;`), a tuple holding a lambda as a statement (`(xs, n => F(n));`), and `match ()`. Each checks and then fails to build with C0301. So the workflow runs on request, not daily, until several full-size rounds in a row are clean.
+- **What a hole or a value that never arrives means to the code around it needs designing, not patching.** Two further rounds made `todo()`, `return` and `panic` inside a tuple, an argument or a pattern stop what surrounds them; they fixed some shapes and broke others, and are kept on the branch `fuzz-rounds-5-6` as material for that work rather than merged.
+- **Also not compiled yet, and listed in the fuzzer**: a tuple assigned from something that isn't written out as a tuple (`(a, b) = pair;`).
 - **The fuzzer doesn't run what it builds**: it can't see a program that builds and then behaves wrongly.
 - **It changes text, not trees**, so some shapes of program are out of its reach.
 - **Release builds have no lines in their panics.**

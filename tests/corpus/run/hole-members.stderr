@@ -1,0 +1,28 @@
+warning[C0231]: unfinished code: which module
+  --> run/hole-members.crn:5:16
+   |
+ 5 |         return todo("which module").Sqrt(s);
+   |                ^^^^^^^^^^^^^^^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code: the pair
+  --> run/hole-members.crn:14:18
+   |
+14 |         (a, b) = todo("the pair");
+   |                  ^^^^^^^^^^^^^^^^ needs a `(int, int)`
+   = note: nothing in scope has that type or returns it
+
+warning[C0231]: unfinished code
+  --> run/hole-members.crn:16:27
+   |
+16 |     let both = if (odd) { todo() } else { todo() };
+   |                           ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code
+  --> run/hole-members.crn:16:43
+   |
+16 |     let both = if (odd) { todo() } else { todo() };
+   |                                           ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+

@@ -2301,6 +2301,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// `(a, b) = (b, a + b)`: every value is computed before any variable changes.
     fn assign_tuple(&mut self, targets: &[Expr], value: &Expr) -> R {
+        // `(a, b) = todo();`: nothing is assigned, the hole stops the program first.
+        let hole = matches!(&value.kind, ExprKind::Call { callee, .. }
+            if matches!(&callee.kind, ExprKind::Name(id)
+                if ["todo", "panic"].contains(&id.name.as_str())
+                    && self.lookup(&id.name).is_none()
+                    && !self.m.fn_names.contains_key(&id.name)));
+        if hole || self.bare_never(value) || self.cut_short(value) {
+            let made = self.expr(value)?;
+            if self.vt(&made).is_some() {
+                self.emit(Instruction::Drop);
+            }
+            return Ok(());
+        }
         let ExprKind::Tuple(values) = &value.kind else {
             return self.unsupported(
                 "assigning a tuple that isn't written out as `(a, b)`",

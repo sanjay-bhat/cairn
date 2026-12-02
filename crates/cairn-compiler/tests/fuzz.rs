@@ -60,6 +60,10 @@ const KNOWN: &[(&str, &str)] = &[
     ),
     ("indexing a string", "`text[i]` isn't compiled yet"),
     (
+        "assigning a tuple that isn't written out",
+        "`(a, b) = pair;` isn't compiled yet",
+    ),
+    (
         "fields declared inside a record",
         "a record's own fields, beside its parameters, aren't compiled yet",
     ),

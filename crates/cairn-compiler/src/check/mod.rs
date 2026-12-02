@@ -424,7 +424,17 @@ impl Checker<'_> {
             return false;
         };
         const BUILT: &[&str] = &[
-            "List", "Map", "Set", "Deque", "Option", "Result", "Bytes", "Buffer",
+            "List",
+            "Map",
+            "Set",
+            "Deque",
+            "Option",
+            "Result",
+            "Bytes",
+            "Buffer",
+            "Comparable",
+            "Equatable",
+            "Hashable",
         ];
         let built =
             PRIMITIVE_NAMES.contains(&id.name.as_str()) || BUILT.contains(&id.name.as_str());
@@ -898,6 +908,12 @@ impl Checker<'_> {
             | Ty::Buffer(_)
             | Ty::Func(..)
             | Ty::Task(_) => false,
+            // An interface by itself says nothing of how its values compare.
+            Ty::Opaque(n, _)
+                if ["Comparable", "Equatable", "Display", "Iterable"].contains(&n.as_str()) =>
+            {
+                false
+            }
             _ => true,
         }
     }
@@ -1212,6 +1228,15 @@ impl Checker<'_> {
 
     /// A type of the program's own that doesn't say it is `Iterable`: nothing to loop over.
     fn never_iterable(&self, t: &Ty) -> bool {
+        let iterable = |i: &Ty| matches!(i, Ty::Opaque(n, _) | Ty::Named(n, _) if n == "Iterable");
+        // A generic parameter is only what its bounds say.
+        if let Ty::Param(p) = t {
+            return !self
+                .ctx
+                .bounds
+                .iter()
+                .any(|(n, bs)| n == p && bs.iter().any(iterable));
+        }
         let Ty::Named(name, _) = t else {
             return false;
         };
@@ -1960,6 +1985,10 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 let bt = self.receiver(base);
+                // `todo().Name`: a hole with nothing to say its type stops things here.
+                if bt.is_vague() && self.holes.contains(&base.span) {
+                    return Ty::Never;
+                }
                 self.member(&bt, name)
             }
             ExprKind::OptField { base, name, op } => {
@@ -1990,6 +2019,11 @@ impl Checker<'_> {
             ExprKind::Call { callee, args } => self.call(callee, args, expected, e.span),
             ExprKind::Index { base, index } => {
                 let bt = self.value(base, None);
+                // `todo()[0]`: nothing says what is indexed, and the hole stops things.
+                if bt.is_vague() && self.holes.contains(&base.span) {
+                    self.value(index, None);
+                    return Ty::Never;
+                }
                 // `[:][1]`: what is indexed has to say what it holds.
                 self.open_type(base, &bt);
                 let is_range = matches!(index.kind, ExprKind::Range { .. });
@@ -2064,6 +2098,10 @@ impl Checker<'_> {
                         return self.lit(lit, expected.filter(|t| t.is_numeric()), expr.span, true);
                     }
                     let t = self.value(expr, expected.filter(|t| t.is_numeric()));
+                    // `-todo()` with nothing to say what number: the hole stops things.
+                    if t.is_vague() && self.holes.contains(&expr.span) {
+                        return Ty::Never;
+                    }
                     if !t.is_numeric() && !t.is_vague() {
                         self.err(Diagnostic::error(
                             "C0204",
@@ -3421,6 +3459,14 @@ impl Checker<'_> {
 
     /// Checks an assignment target and returns its type.
     fn assign_target(&mut self, target: &Expr) -> Ty {
+        // What is assigned to on the far side of a hole (`todo()[0] = 3`) takes anything.
+        match self.assign_place(target) {
+            Ty::Never => Ty::Unknown,
+            t => t,
+        }
+    }
+
+    fn assign_place(&mut self, target: &Expr) -> Ty {
         if let ExprKind::Index { index, .. } = &target.kind {
             if matches!(index.kind, ExprKind::Range { .. }) {
                 self.err(
@@ -3562,7 +3608,7 @@ impl Checker<'_> {
         }
         // A hole on one path only (`if (c) None else todo()`): the other path runs, and
         // its value needs its whole type like any other.
-        if let (Some(e), false) = (init, found.is_vague()) {
+        if let Some(e) = init {
             // (Unless an error inside it already says why.)
             let explained = self
                 .diags
@@ -3572,7 +3618,11 @@ impl Checker<'_> {
                 self.err(
                     Diagnostic::error(
                         "C0234",
-                        format!("can't tell the full type of this value: it's `{found}`"),
+                        if found.is_vague() {
+                            "can't tell the type of this value".to_string()
+                        } else {
+                            format!("can't tell the full type of this value: it's `{found}`")
+                        },
                         e.span,
                     )
                     .with_label("the `todo()` is on one path only, and the others don't say")
@@ -3613,10 +3663,22 @@ impl Checker<'_> {
             return true;
         }
         match &e.kind {
-            ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => {
+            ExprKind::If {
+                cond,
+                then,
+                otherwise,
+            } => {
                 self.always_reaches_hole(cond)
+                    || (self.always_reaches_hole(then)
+                        && otherwise
+                            .as_ref()
+                            .is_some_and(|o| self.always_reaches_hole(o)))
             }
-            ExprKind::Match { scrutinee, .. } => self.always_reaches_hole(scrutinee),
+            ExprKind::While { cond, .. } => self.always_reaches_hole(cond),
+            ExprKind::Match { scrutinee, arms } => {
+                self.always_reaches_hole(scrutinee)
+                    || (!arms.is_empty() && arms.iter().all(|a| self.always_reaches_hole(&a.body)))
+            }
             ExprKind::Foreach { iter, .. } => self.always_reaches_hole(iter),
             ExprKind::Lambda { .. } | ExprKind::For { .. } => false,
             ExprKind::Binary {
@@ -4289,6 +4351,10 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 let bt = self.receiver(base);
+                if bt.is_vague() && self.holes.contains(&base.span) {
+                    self.args_unknown(args);
+                    return Ty::Never;
+                }
                 self.method_call(bt, name, args, expected, span)
             }
             // `x?.Method(...)`: call it on the value inside, and wrap the result.

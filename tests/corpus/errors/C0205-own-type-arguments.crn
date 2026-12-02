@@ -1,0 +1,7 @@
+// The language's own types need all their type arguments, and what isn't generic takes
+// none (found by the fuzzer).
+List Same(List<int> xs) => xs;
+
+Map<int> Index() => [:];
+
+Buffer<T> Zeros<T>(int n) => None<T>(n);

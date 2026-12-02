@@ -1,0 +1,14 @@
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0234-open-comparison.crn:3:19
+   |
+ 3 |     Console.Print([] == []);
+   |                   ^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-open-comparison.crn:4:22
+   |
+ 4 |     Console.Print($"{None}");
+   |                      ^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

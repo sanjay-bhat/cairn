@@ -67,8 +67,9 @@ for (const name of tests) {
       a ? String(a.offset) : "",
       a && a.name !== "Fail" ? a.left : "",
       a && a.name !== "Fail" ? a.right : "",
-      // The test's own frame says nothing new; what it called does.
-      panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ")).join("\n") : "",
+      // The test's own frame is worth showing only for its line: which call in the test
+      // led here. Without lines it says nothing the test's name doesn't.
+      panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ") || f.includes("(")).join("\n") : "",
     ];
   }
   const ms = (performance.now() - start).toFixed(2);
@@ -292,8 +293,7 @@ fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<Fi
     let source = SourceFile::new(path.to_string(), text.clone());
     // A place in the text that was compiled, as a place in the file: a line of a doc
     // example maps back to its comment (past the `///` and the space after it).
-    let place = |offset: u32| -> (usize, usize) {
-        let (line, col) = source.line_col(offset);
+    let moved = |line: usize, col: usize| -> (usize, usize) {
         match line.checked_sub(own_lines + 1).and_then(|i| origin.get(i)) {
             Some(&from) if from > 0 => {
                 let comment = original.lines().nth(from - 1).unwrap_or_default();
@@ -302,6 +302,27 @@ fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<Fi
                 (from, col + slashes + space)
             }
             _ => (line, col),
+        }
+    };
+    let place = |offset: u32| -> (usize, usize) {
+        let (line, col) = source.line_col(offset);
+        moved(line, col)
+    };
+    // A frame of a panic, `Name (file:line:col)`, with its place put the same way.
+    let frame = |text: &str| -> String {
+        let placed = text.strip_suffix(')').and_then(|t| t.rsplit_once(" ("));
+        let Some((name, at)) = placed else {
+            return text.to_string();
+        };
+        let mut parts = at.rsplitn(3, ':');
+        let col = parts.next().and_then(|c| c.parse::<usize>().ok());
+        let line = parts.next().and_then(|l| l.parse::<usize>().ok());
+        match (parts.next(), line, col) {
+            (Some(file), Some(line), Some(col)) => {
+                let (line, col) = moved(line, col);
+                format!("{name} ({file}:{line}:{col})")
+            }
+            _ => text.to_string(),
         }
     };
     let mut db = Database::new();
@@ -413,7 +434,7 @@ fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<Fi
                 result.frames = get(5)
                     .lines()
                     .filter(|s| !s.is_empty())
-                    .map(str::to_string)
+                    .map(frame)
                     .collect();
                 result.ms = get(6);
                 result.output = get(7);

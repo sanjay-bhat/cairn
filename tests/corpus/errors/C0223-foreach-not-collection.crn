@@ -1,2 +1,24 @@
 foreach (x in 5) {
 }
+
+// A tuple and an Option aren't collections either, and a function can't go in a string.
+void Others() uses Console {
+    let pair = (1, 2);
+    foreach (part in pair) {
+    }
+    let maybe = Some(1);
+    foreach (one in maybe) {
+    }
+    Console.Print($"{Others}");
+}
+
+// Nor is a type of the program's own, unless it says it is `Iterable`.
+enum Tree {
+    Leaf,
+    Node(List<Tree> Kids),
+}
+
+void Walk(Tree tree) {
+    foreach (kid in tree) {
+    }
+}

@@ -213,7 +213,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="chips">
     <span class="chip"><span class="k">Name</span><b>Cairn · .crn · cairn-lang</b></span>
     <span class="chip"><span class="k">Repo</span><b><a href="https://github.com/sanjay-bhat/cairn" style="color:inherit">github.com/sanjay-bhat/cairn</a></b></span>
-    <span class="chip"><span class="k">Now</span><b>Phase 3 · tooling: a compiler fuzzer, then a benchmark of models writing Cairn</b></span>
+    <span class="chip"><span class="k">Now</span><b>Phase 3 · tooling: a benchmark of models writing Cairn</b></span>
     <span class="chip"><span class="k">Syntax</span><b>C#-style</b></span>
     <span class="chip"><span class="k">Types</span><b>Rust-style enums, match, no null</b></span>
     <span class="chip"><span class="k">Memory</span><b>Wasm GC, no borrow checker</b></span>
@@ -224,6 +224,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: the compiler has a fuzzer (decision 0034). It changes every program in the repository a little, thousands of times, and holds the compiler to its promises, the first being that a program with no errors builds. It and the review after it found about fifty-five gaps in the checker, all fixed; it will go on finding more. A panic now names the file, line and column of every frame.</li>
       <li>Draft 6: Cairn has one line to be weighed against, "the language your model writes and your product can safely run" (decision 0032), and the roadmap changes so that what proves it comes sooner (decision 0033). Phase 3 gains a compiler fuzzer with line numbers in panics, and a public benchmark of models writing Cairn; its goal is five tested editors, not nine. Phase 4 starts with multi-file modules, and the <code>.d.ts</code> importer moves after v0.1. Phase 5 is designed as one layer and ends with an AI preview release. Phase 6 adds Cairn programs as MCP servers, and Phase 7 fault-injection replay and resuming a run from its trace. Four practices come from OCaml as Jane Street uses it: expect tests, types that hide what they're made of, a generated interface for every module, and a naming rule for functions that can fail.</li>
       <li>Draft 5, updated: typed holes and <code>cairn mcp</code> are built (decision 0031): <code>todo()</code> fits anywhere and <code>cairn check</code> says the type it needs, the names that have it and the functions that return it; the server gives coding agents eight tools over the compiler. All seven milestones of Phase 3 are in; four of the nine editors are still untested drafts.</li>
       <li>Draft 5, updated: Phase 2 is done and Phase 3 has started. Its seven milestones are in <code>docs/phase-3.md</code>: tests, formatter, playground, language server, editors, typed holes and <code>cairn mcp</code>, benchmarks.</li>
@@ -547,7 +548,7 @@ svg .ttl-sm { font-size: 12px; }
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 2</dd></div>
         <div><dt>Done when</dt><dd>Five editors, each tested by running it, show highlighting, errors with fixes and hover types (four more are drafts); the playground is live; benchmarks run in CI; an agent fills a <code>todo()</code> using <code>cairn mcp</code>; the fuzzer runs in CI; and the website shows how well models write Cairn</dd></div>
-        <div><dt>Status</dt><dd>Seven of nine milestones done and released (v0.0.29). Left: the fuzzer with panic line numbers, and the benchmark. Details in <code>docs/phase-3.md</code></dd></div>
+        <div><dt>Status</dt><dd>Eight of nine milestones done. The fuzzer and the review after it found about fifty-five gaps in the checker, all fixed, and a panic now names the file, line and column of every frame (decision 0034). Left: the benchmark of models writing Cairn. Details in <code>docs/phase-3.md</code></dd></div>
       </dl>
     </article>
 

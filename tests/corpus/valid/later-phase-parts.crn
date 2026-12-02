@@ -1,0 +1,9 @@
+// A value from a later phase's module, held inside a tuple, a list or an Option: its type
+// isn't known yet, and that is not an open type to complain about.
+void Main() uses Console, Net {
+    let pair = (1, Http.Get("https://example.com"));
+    let waits = [Duration.Seconds(5)];
+    let maybe = Some(Http.Get("https://example.com"));
+    let reply = HttpResponse(status: 200, body: "ok");
+    Console.Print("made");
+}

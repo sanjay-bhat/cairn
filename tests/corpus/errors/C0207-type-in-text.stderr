@@ -1,0 +1,24 @@
+error[C0207]: `Point` is a type, not a value
+  --> errors/C0207-type-in-text.crn:5:22
+   |
+ 5 |     Console.Print($"{Point}");
+   |                      ^^^^^ a value goes here
+
+error[C0207]: `Point` is a type, not a value
+  --> errors/C0207-type-in-text.crn:6:19
+   |
+ 6 |     Console.Print(Point == Point);
+   |                   ^^^^^ a value goes here
+
+error[C0207]: `Point` is a type, not a value
+  --> errors/C0207-type-in-text.crn:6:28
+   |
+ 6 |     Console.Print(Point == Point);
+   |                            ^^^^^ a value goes here
+
+error[C0207]: `Point` is a type, not a value
+  --> errors/C0207-type-in-text.crn:7:16
+   |
+ 7 |     let kept = Point;
+   |                ^^^^^ a value goes here
+

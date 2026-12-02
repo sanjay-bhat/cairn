@@ -352,6 +352,278 @@ impl Checker<'_> {
                 && !self.syms.types.contains_key(name))
     }
 
+    /// The standard module `base` names (`Console`, `Http`, `Llm`), if it names one and
+    /// nothing in the program has taken the name.
+    fn std_module(&self, base: &Expr) -> Option<&'static str> {
+        let ExprKind::Name(id) = &base.kind else {
+            return None;
+        };
+        let name = STD_VALUES
+            .iter()
+            .find(|n| **n == id.name && **n != "panic")?;
+        self.is_std(base, name).then_some(*name)
+    }
+
+    /// The type of what a member is read from or a method called on. A standard module
+    /// isn't a value, but it is a fine thing to put before a dot; its members have no
+    /// signatures yet (they arrive with later phases), so anything after the dot passes.
+    fn receiver(&mut self, base: &Expr) -> Ty {
+        if self.std_module(base).is_some() {
+            return Ty::Unknown;
+        }
+        // `None.Name`: nothing says what kind of `None` this is.
+        if matches!(&base.kind, ExprKind::Name(id) if id.name == "None")
+            && self.lookup_local("None").is_none()
+        {
+            self.err(
+                Diagnostic::error("C0234", "can't tell what type this `None` is", base.span)
+                    .with_label("nothing here says")
+                    .with_note("a `None` needs a type from where it's used, as in `let name: string? = None;`"),
+            );
+            return Ty::Unknown;
+        }
+        // A type before a dot: `double.Parse(text)`, `Duration.Seconds(5)`.
+        if matches!(&base.kind, ExprKind::Name(id) if self.type_word(&id.name)) {
+            return Ty::Unknown;
+        }
+        let t = self.value(base, None);
+        self.open_type(base, &t);
+        t
+    }
+
+    /// `Console?.Print(x)`, `int?.Parse(s)`: `?.` asks whether a value is there, and a
+    /// module or a type isn't a value.
+    fn optional_on_a_name(&mut self, base: &Expr) {
+        let ExprKind::Name(id) = &base.kind else {
+            return;
+        };
+        let what = if self.std_module(base).is_some() {
+            "module"
+        } else if self.type_word(&id.name) {
+            "type"
+        } else {
+            return;
+        };
+        self.err(
+            Diagnostic::error(
+                "C0207",
+                format!("`{}` is a {what}, not a value", id.name),
+                id.span,
+            )
+            .with_label("`?.` needs a value that may be `None`")
+            .with_note("use `.`"),
+        );
+    }
+
+    /// `Bytes.Print(x)`, `bool.Parse(s)`: a member asked of one of the types this phase
+    /// builds, which have none of their own (`int`, `long` and `double` have `Parse`, dealt
+    /// with before this). Says so and returns true. Types that arrive with later phases
+    /// (`Duration`, `Schema`) have members nothing lists yet, and pass.
+    fn built_type_member(&mut self, base: &Expr, name: &Ident) -> bool {
+        let ExprKind::Name(id) = &base.kind else {
+            return false;
+        };
+        const BUILT: &[&str] = &[
+            "List", "Map", "Set", "Deque", "Option", "Result", "Bytes", "Buffer",
+        ];
+        let built =
+            PRIMITIVE_NAMES.contains(&id.name.as_str()) || BUILT.contains(&id.name.as_str());
+        if !built || !self.type_word(&id.name) || self.syms.std_extended {
+            return false;
+        }
+        let mut d = Diagnostic::error(
+            "C0203",
+            format!("`{}` has no member `{}`", id.name, name.name),
+            name.span,
+        )
+        .with_label(format!("`{}` is a type", id.name));
+        if name.name == "Parse" {
+            d = d.with_note("`int`, `long` and `double` have `Parse`");
+        }
+        self.err(d);
+        true
+    }
+
+    /// Is `name` one of the language's own type names, with nothing in the program having
+    /// taken it: `int`, `List`, `Bytes`?
+    fn type_word(&self, name: &str) -> bool {
+        (PRIMITIVE_NAMES.contains(&name)
+            || STD_TYPES.contains(&name)
+            || ["List", "Map", "Set", "Option", "Result"].contains(&name))
+            && self.lookup_local(name).is_none()
+            && self.self_member(name).is_none()
+            && !self.syms.types.contains_key(name)
+            && !self.syms.funcs.contains_key(name)
+    }
+
+    /// A value used where its whole type has to be known (printed, or asked for a member)
+    /// while part of it is still open: `[]` holds what? Said once, and not on top of an
+    /// error that already explains why the type isn't known.
+    fn open_type(&mut self, e: &Expr, t: &Ty) {
+        if !t.has_unknown() || t.is_vague() || self.syms.std_extended {
+            return;
+        }
+        // A part that comes from a later phase's module (`Http.Get(...)`, a `let` that
+        // holds one) is unknown for a reason of its own, and what holds it is open only
+        // because of that: `(1, Http.Get(url))`, `[Duration.Seconds(5)]`.
+        if self.has_untyped_part(e) {
+            return;
+        }
+        let explained = self
+            .diags
+            .iter()
+            .any(|d| d.is_error() && d.span.start >= e.span.start && d.span.end <= e.span.end);
+        if explained {
+            return;
+        }
+        self.err(
+            Diagnostic::error(
+                "C0234",
+                format!("can't tell the full type of this value: it's `{t}`"),
+                e.span,
+            )
+            .with_label("nothing here says the rest")
+            .with_note("give it a type first, as in `let xs: List<int> = [];`"),
+        );
+    }
+
+    /// Does `e`, or anything inside it, have a type that isn't known at all? (An empty
+    /// list or a `None` is known to be a list or an Option: it is only part open.)
+    fn has_untyped_part(&self, e: &Expr) -> bool {
+        if self.types.at(e.span).is_vague() {
+            return true;
+        }
+        // A variable's type was settled, or complained about, where it was declared:
+        // saying so again at each use would only repeat it.
+        if let ExprKind::Name(id) = &e.kind {
+            if self.lookup_local(&id.name).is_some() {
+                return true;
+            }
+        }
+        // The name being called (`Err` in `Err("lost")`) has no type of its own.
+        let called = match &e.kind {
+            ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Name(_)) => {
+                Some(callee.span)
+            }
+            _ => None,
+        };
+        let mut found = false;
+        crate::syntax::walk::children(e, &mut |c| {
+            found |= Some(c.span) != called && self.has_untyped_part(c)
+        });
+        found
+    }
+
+    /// A value that is used up here (printed, looped over, or left as a statement): its
+    /// whole type has to be known, and a type's name isn't a value.
+    fn whole_value(&mut self, e: &Expr, t: &Ty) {
+        if let Ty::TypeName(name) = t {
+            self.err(
+                Diagnostic::error("C0207", format!("`{name}` is a type, not a value"), e.span)
+                    .with_label("a value goes here"),
+            );
+            return;
+        }
+        self.open_type(e, t);
+    }
+
+    /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
+    fn console_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        for a in args {
+            let t = self.value(&a.value, None);
+            if matches!(t, Ty::Func(..)) {
+                self.err(
+                    Diagnostic::error("C0204", "a function can't be printed", a.value.span)
+                        .with_label("call it, and print what it gives back"),
+                );
+            }
+            self.whole_value(&a.value, &t);
+        }
+        if !CONSOLE.contains(&name.name.as_str()) {
+            return self.console_unknown(name);
+        }
+        if args.len() > 1 {
+            self.err(
+                Diagnostic::error(
+                    "C0205",
+                    format!(
+                        "`Console.{}` takes one value, but this passes {}",
+                        name.name,
+                        count(args.len(), "argument")
+                    ),
+                    span,
+                )
+                .with_label("put them in one string")
+                .with_note(format!("as in `Console.{}($\"{{a}} {{b}}\")`", name.name)),
+            );
+        }
+        Ty::Void
+    }
+
+    /// `Console.Print` with no call: not a value.
+    fn console_member(&mut self, name: &Ident, span: Span) -> Ty {
+        if !CONSOLE.contains(&name.name.as_str()) {
+            return self.console_unknown(name);
+        }
+        self.err(
+            Diagnostic::error(
+                "C0207",
+                format!("`Console.{}` has to be called", name.name),
+                span,
+            )
+            .with_label("not a value"),
+        );
+        Ty::Unknown
+    }
+
+    fn console_unknown(&mut self, name: &Ident) -> Ty {
+        let mut d = Diagnostic::error(
+            "C0203",
+            format!("`Console` has no member `{}`", name.name),
+            name.span,
+        )
+        .with_label("it has `Print` and `Write`");
+        if let Some(s) = suggest(&name.name, CONSOLE.iter().copied()) {
+            d = d.with_fix(
+                format!("change it to `{s}`"),
+                vec![Edit {
+                    span: name.span,
+                    replacement: s,
+                }],
+            );
+        }
+        self.err(d);
+        Ty::Unknown
+    }
+
+    /// A member read from, or a method called on, a type that has none.
+    fn no_members(&mut self, base: &Ty, name: &Ident) {
+        let what = match base {
+            Ty::Bool => "a `bool` has no members",
+            Ty::Func(..) => "a function has no members: call it",
+            Ty::Tuple(_) => "a tuple has no members: take it apart with `let (a, b) = ...`",
+            Ty::Void => "there is no value here",
+            _ => "a number has no members",
+        };
+        self.err(
+            Diagnostic::error(
+                "C0203",
+                format!("`{base}` has no member `{}`", name.name),
+                name.span,
+            )
+            .with_label(what),
+        );
+    }
+
+    /// Whether `base` is a type with no members of its own: a number, a `bool`, a
+    /// function, a tuple or `void`. An `extend` block of a standard type may have added
+    /// some, and every value can be printed, compared and hashed.
+    fn memberless(&self, base: &Ty, name: &str) -> bool {
+        let bare =
+            base.is_numeric() || matches!(base, Ty::Bool | Ty::Func(..) | Ty::Tuple(_) | Ty::Void);
+        bare && !self.syms.std_extended && !["ToString", "Equals", "GetHashCode"].contains(&name)
+    }
+
     /// `Assert.Equal(a, b)` and the rest (decision 0024).
     fn assert_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
         let (count, ret) = match name.name.as_str() {
@@ -928,6 +1200,37 @@ impl Checker<'_> {
         }
     }
 
+    /// A type of the program's own that doesn't say it is `Iterable`: nothing to loop over.
+    fn never_iterable(&self, t: &Ty) -> bool {
+        let Ty::Named(name, _) = t else {
+            return false;
+        };
+        self.def(name).is_some_and(|d| {
+            !d.implements
+                .iter()
+                .any(|i| matches!(i, Ty::Opaque(n, _) | Ty::Named(n, _) if n == "Iterable"))
+        })
+    }
+
+    /// The default values of a record's or an enum case's fields: each is of its field's
+    /// type. (It is worked out where the value is made, with nothing else in scope.)
+    fn field_defaults(&mut self, owner: &str, written: &[Param], sigs: &[ParamSig]) {
+        if !written.iter().any(|p| p.default.is_some()) {
+            return;
+        }
+        let ctx = self.member_ctx(owner, true, None);
+        self.with_ctx(ctx, |c| {
+            c.push();
+            for (p, sig) in written.iter().zip(sigs) {
+                if let Some(d) = &p.default {
+                    let found = c.value(d, Some(&sig.ty));
+                    c.expect_ty(d.span, &found, &sig.ty);
+                }
+            }
+            c.pop();
+        });
+    }
+
     /// Checks an item's bodies. `owner` is the type whose body it's in.
     fn item(&mut self, item: &Item, owner: Option<&str>) {
         match &item.kind {
@@ -944,6 +1247,8 @@ impl Checker<'_> {
             }
             ItemKind::Record(r) => {
                 self.missing_interface_methods(&r.name.name, r.name.span);
+                let sigs = self.def(&r.name.name).and_then(|d| d.ctor.clone());
+                self.field_defaults(&r.name.name, &r.params, &sigs.unwrap_or_default());
                 for m in &r.members {
                     self.item(m, Some(&r.name.name));
                 }
@@ -960,6 +1265,14 @@ impl Checker<'_> {
             }
             ItemKind::Enum(e) => {
                 self.missing_interface_methods(&e.name.name, e.name.span);
+                for case in &e.cases {
+                    let sigs = self.def(&e.name.name).and_then(|d| {
+                        let found = d.cases.iter().find(|c| c.name == case.name.name)?;
+                        found.fields.clone()
+                    });
+                    let written = case.params.as_deref().unwrap_or_default();
+                    self.field_defaults(&e.name.name, written, &sigs.unwrap_or_default());
+                }
                 for m in &e.members {
                     self.item(m, Some(&e.name.name));
                 }
@@ -1069,6 +1382,13 @@ impl Checker<'_> {
                             Some(ctor.body.span.end),
                         );
                         c.bind(&p.name, local);
+                    }
+                    // A default value is of its parameter's type, as in a function.
+                    for (p, written) in params.iter().zip(&ctor.params) {
+                        if let Some(d) = &written.default {
+                            let found = c.value(d, Some(&p.ty));
+                            c.expect_ty(d.span, &found, &p.ty);
+                        }
                     }
                     c.block(&ctor.body, None);
                     c.pop();
@@ -1282,6 +1602,12 @@ impl Checker<'_> {
             self.bind(&p.name, local);
         }
         for (p, ast_p) in sig.params.iter().zip(&f.params) {
+            if p.ty == Ty::Void {
+                self.err(
+                    Diagnostic::error("C0204", "a parameter can't be `void`", ast_p.span)
+                        .with_label("there is no value to pass"),
+                );
+            }
             if let Some(d) = &ast_p.default {
                 let found = self.value(d, Some(&p.ty));
                 self.expect_ty(d.span, &found, &p.ty);
@@ -1386,6 +1712,18 @@ impl Checker<'_> {
                 init,
             } => {
                 let declared = ty.as_ref().map(|t| self.resolve(t));
+                if let (Some(d), Some(written)) = (&declared, ty) {
+                    if holds_void(d) {
+                        self.err(
+                            Diagnostic::error(
+                                "C0204",
+                                format!("`{d}` would hold `void`"),
+                                written.span,
+                            )
+                            .with_label("there is no value to keep"),
+                        );
+                    }
+                }
                 let found = match init {
                     Some(e) => {
                         let found = self.value(e, declared.as_ref());
@@ -1398,6 +1736,13 @@ impl Checker<'_> {
                 };
                 if let (None, Some(e)) = (&declared, init) {
                     self.untyped_literal(e, &found);
+                }
+                if declared.is_none() && init.is_none() {
+                    self.err(
+                        Diagnostic::error("C0234", "this `let` has no type and no value", s.span)
+                            .with_label("nothing says what it holds")
+                            .with_note("as in `let total: int;` or `let total = 0;`"),
+                    );
                 }
                 // `let path = todo();`: nothing says what `path` is, so nothing that uses it
                 // is checked until the hole is filled or the `let` is given a type.
@@ -1430,7 +1775,12 @@ impl Checker<'_> {
                 }
                 Ty::Void
             }
-            StmtKind::Expr { expr, .. } => self.expr(expr, None),
+            StmtKind::Expr { expr, .. } => {
+                let t = self.expr(expr, None);
+                // `Err("x");` on its own: a value nothing takes, of a type nothing says.
+                self.whole_value(expr, &t);
+                t
+            }
             StmtKind::Item(item) => {
                 if let ItemKind::Function(f) = &item.kind {
                     let mut d = Vec::new();
@@ -1593,11 +1943,18 @@ impl Checker<'_> {
                     );
                     return Ty::Unknown;
                 }
-                let bt = self.value(base, None);
+                if self.is_std(base, "Console") {
+                    return self.console_member(name, e.span);
+                }
+                if self.built_type_member(base, name) {
+                    return Ty::Unknown;
+                }
+                let bt = self.receiver(base);
                 self.member(&bt, name)
             }
             ExprKind::OptField { base, name, op } => {
-                let bt = self.value(base, None);
+                self.optional_on_a_name(base);
+                let bt = self.receiver(base);
                 match bt {
                     Ty::Option(inner) => match self.member(&inner, name) {
                         t @ Ty::Option(_) => t,
@@ -1614,12 +1971,17 @@ impl Checker<'_> {
                 for a in args {
                     self.resolve(a);
                 }
-                self.value(base, expected);
-                Ty::Unknown
+                // `Box<int>` before a dot is still the type `Box`: `Box<int>.Zero()`.
+                match self.value(base, expected) {
+                    t @ Ty::TypeName(_) => t,
+                    _ => Ty::Unknown,
+                }
             }
             ExprKind::Call { callee, args } => self.call(callee, args, expected, e.span),
             ExprKind::Index { base, index } => {
                 let bt = self.value(base, None);
+                // `[:][1]`: what is indexed has to say what it holds.
+                self.open_type(base, &bt);
                 let is_range = matches!(index.kind, ExprKind::Range { .. });
                 match bt {
                     Ty::Buffer(t) => {
@@ -1660,8 +2022,26 @@ impl Checker<'_> {
                         );
                         Ty::Unknown
                     }
-                    _ => {
+                    t => {
                         self.value(index, None);
+                        if t.is_numeric()
+                            || matches!(
+                                t,
+                                Ty::Bool
+                                    | Ty::Func(..)
+                                    | Ty::Tuple(_)
+                                    | Ty::Void
+                                    | Ty::TypeName(_)
+                                    | Ty::Option(_)
+                                    | Ty::Result(..)
+                            )
+                            || matches!(&t, Ty::Named(n, _) if self.def(n).is_some())
+                        {
+                            self.err(
+                                Diagnostic::error("C0204", format!("can't index `{t}`"), base.span)
+                                    .with_label("not a list, a map, a string or a buffer"),
+                            );
+                        }
                         Ty::Unknown
                     }
                 }
@@ -1703,7 +2083,8 @@ impl Checker<'_> {
                 self.assigning = before;
                 match op {
                     AssignOp::Set => self.expect_ty(value.span, &vt, &tt),
-                    AssignOp::Add if tt == Ty::Str => {}
+                    // `s += x` joins anything that can be printed, once its type is whole.
+                    AssignOp::Add if tt == Ty::Str => self.whole_value(value, &vt),
                     _ if !tt.is_vague() && !tt.is_numeric() => {
                         let sym = match op {
                             AssignOp::Add => "+=",
@@ -1735,6 +2116,8 @@ impl Checker<'_> {
             }
             ExprKind::Try(inner) => {
                 let t = self.value(inner, None);
+                // `None?`, `Err([])?`: what comes out has to have a type.
+                self.open_type(inner, &t);
                 match t {
                     Ty::Option(v) => {
                         self.check_try_context(e.span, true);
@@ -1846,12 +2229,25 @@ impl Checker<'_> {
                 is_await,
             } => {
                 let it = self.header(|c| c.value(iter, None));
+                self.whole_value(iter, &it);
                 let elem = if *is_await {
                     Ty::Unknown
                 } else {
                     self.elem_ty(&it)
                 };
-                if !*is_await && (it.is_numeric() || it == Ty::Bool) {
+                if !*is_await
+                    && (it.is_numeric()
+                        || matches!(
+                            it,
+                            Ty::Bool
+                                | Ty::Func(..)
+                                | Ty::TypeName(_)
+                                | Ty::Tuple(_)
+                                | Ty::Option(_)
+                                | Ty::Result(..)
+                        )
+                        || self.never_iterable(&it))
+                {
                     self.err(Diagnostic::error(
                         "C0223",
                         format!("`foreach` needs a collection, found `{it}`"),
@@ -1985,6 +2381,13 @@ impl Checker<'_> {
                 for i in order {
                     let item = &items[i];
                     let t = self.value(item, elem.as_ref());
+                    // `[()]`, `[Log("x")]`: there is nothing to keep.
+                    if t == Ty::Void {
+                        self.err(
+                            Diagnostic::error("C0204", "a list can't hold `void`", item.span)
+                                .with_label("this gives no value"),
+                        );
+                    }
                     match &elem {
                         Some(et) => {
                             self.expect_ty(item.span, &t, et);
@@ -2009,11 +2412,19 @@ impl Checker<'_> {
                 };
                 for (k, v) in entries {
                     let a = self.value(k, kt.as_ref());
+                    let b = self.value(v, vt.as_ref());
+                    for (part, t) in [(k, &a), (v, &b)] {
+                        if *t == Ty::Void {
+                            self.err(
+                                Diagnostic::error("C0204", "a map can't hold `void`", part.span)
+                                    .with_label("this gives no value"),
+                            );
+                        }
+                    }
                     match &kt {
                         Some(t) => self.expect_ty(k.span, &a, t),
                         None => kt = Some(a),
                     }
-                    let b = self.value(v, vt.as_ref());
                     match &vt {
                         Some(t) => self.expect_ty(v.span, &b, t),
                         None => vt = Some(b),
@@ -2202,6 +2613,17 @@ impl Checker<'_> {
                 for s in segments {
                     if let StrSegment::Expr { expr, format } = s {
                         let t = self.value(expr, None);
+                        if matches!(t, Ty::Func(..)) {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    "a function can't be printed",
+                                    expr.span,
+                                )
+                                .with_label("call it, and print what it gives back"),
+                            );
+                        }
+                        self.whole_value(expr, &t);
                         if let (Some(spec), false) = (format, t.is_vague()) {
                             if let Err(why) = stdlib::check_format(spec, &t) {
                                 self.err(
@@ -2287,8 +2709,51 @@ impl Checker<'_> {
                     _ => Ty::Option(Box::new(Ty::Unknown)),
                 }
             }
-            "Some" | "Ok" | "Err" => return Ty::Unknown,
+            "Some" | "Ok" | "Err" => {
+                self.err(
+                    Diagnostic::error("C0207", format!("`{}` has to be called", id.name), id.span)
+                        .with_label("it wraps a value")
+                        .with_note(format!("as in `{}(x)`", id.name)),
+                );
+                return Ty::Unknown;
+            }
             _ => {}
+        }
+        // `panic` with no call: `panic.Print(x)`, `let p = panic;`.
+        if id.name == "panic" {
+            self.err(
+                Diagnostic::error("C0207", "`panic` has to be called", id.span)
+                    .with_label("it stops the program")
+                    .with_note("as in `panic(\"why\")`"),
+            );
+            return Ty::Unknown;
+        }
+        // A standard module on its own: `let c = Console;`, `-Math`. Before a dot it never
+        // gets here (`receiver`).
+        if STD_VALUES.contains(&id.name.as_str()) && id.name != "panic" {
+            self.err(
+                Diagnostic::error(
+                    "C0207",
+                    format!("`{}` is a module, not a value", id.name),
+                    id.span,
+                )
+                .with_label("use one of its members")
+                .with_note(format!("as in `{}.Name(...)`", id.name)),
+            );
+            return Ty::Unknown;
+        }
+        // A type on its own: `let t = double;`, `F(Bytes)`. Before a dot or called, it
+        // never gets here.
+        if self.type_word(&id.name) {
+            self.err(
+                Diagnostic::error(
+                    "C0207",
+                    format!("`{}` is a type, not a value", id.name),
+                    id.span,
+                )
+                .with_label("a value goes here"),
+            );
+            return Ty::Unknown;
         }
         if STD_VALUES.contains(&id.name.as_str())
             || PRIMITIVE_NAMES.contains(&id.name.as_str())
@@ -2519,9 +2984,10 @@ impl Checker<'_> {
                     return m.func_ty().subst(&subst);
                 }
                 // Members every value has, and members that may come from standard interfaces.
-                if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str())
-                    || def.implements.iter().any(|t| matches!(t, Ty::Opaque(..)))
-                {
+                if let Some(t) = universal_member(base, &name.name) {
+                    return t;
+                }
+                if def.implements.iter().any(|t| matches!(t, Ty::Opaque(..))) {
                     return Ty::Unknown;
                 }
                 let mut candidates: Vec<&str> =
@@ -2643,14 +3109,19 @@ impl Checker<'_> {
                 self.err(d);
                 Ty::Unknown
             }
-            _ => Ty::Unknown,
+            _ => {
+                if self.memberless(base, &name.name) {
+                    self.no_members(base, name);
+                }
+                Ty::Unknown
+            }
         }
     }
 
     /// `x.Name` where `x` is of a generic parameter type: only members of its bounds exist.
     fn param_member(&mut self, p: &str, name: &Ident) -> Ty {
-        if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str()) {
-            return Ty::Unknown;
+        if let Some(t) = universal_member(&Ty::Param(p.to_string()), &name.name) {
+            return t;
         }
         let bounds: Vec<Ty> = self
             .ctx
@@ -2682,6 +3153,14 @@ impl Checker<'_> {
                         candidates.extend(def.methods.iter().map(|m| m.name.clone()));
                         candidates.extend(def.properties.iter().map(|(n, _)| n.clone()));
                     }
+                }
+                // `Comparable<T>` has one member, and it is known.
+                Ty::Opaque(iface, args) if iface == "Comparable" && name.name == "CompareTo" => {
+                    let other = args.first().cloned().unwrap_or(Ty::Param(p.to_string()));
+                    return Ty::Func(vec![other], Box::new(Ty::Int));
+                }
+                Ty::Opaque(iface, _) if iface == "Comparable" => {
+                    candidates.push("CompareTo".to_string());
                 }
                 // A standard-library interface, whose members aren't listed yet.
                 _ => return Ty::Unknown,
@@ -2757,6 +3236,11 @@ impl Checker<'_> {
                 match l {
                     Ty::Option(inner) => {
                         let r = self.value(rhs, Some(&inner));
+                        // `None ?? 1` is an `int`: the right says. `None ?? None` is
+                        // nothing anyone can name.
+                        if inner.has_unknown() && r.has_unknown() {
+                            self.open_type(lhs, &Ty::Option(inner.clone()));
+                        }
                         self.expect_ty(rhs.span, &r, &inner);
                         *inner
                     }
@@ -2786,7 +3270,19 @@ impl Checker<'_> {
             }
             BinOp::Eq | BinOp::Ne => {
                 let (l, r) = self.operands(lhs, rhs, None);
-                if !self.assignable(&r, &l) && !self.assignable(&l, &r) {
+                let types = matches!(l, Ty::TypeName(_)) || matches!(r, Ty::TypeName(_));
+                if types {
+                    // `R == R`: a type's name on either side.
+                    for (side, t) in [(lhs, &l), (rhs, &r)] {
+                        if matches!(t, Ty::TypeName(_)) {
+                            self.whole_value(side, t);
+                        }
+                    }
+                } else if l.has_unknown() && r.has_unknown() {
+                    // `[] == []`, `None != None`: neither side says the rest.
+                    self.open_type(lhs, &l);
+                }
+                if !types && !self.assignable(&r, &l) && !self.assignable(&l, &r) {
                     self.err(
                         Diagnostic::error(
                             "C0204",
@@ -2817,6 +3313,9 @@ impl Checker<'_> {
                 let hint = expected.filter(|t| t.is_numeric()).cloned();
                 let (l, r) = self.operands(lhs, rhs, hint.as_ref());
                 if op == BinOp::Add && (l == Ty::Str || r == Ty::Str) {
+                    // `"n: " + x` joins anything that can be printed, once its type is whole.
+                    self.whole_value(lhs, &l);
+                    self.whole_value(rhs, &r);
                     return Ty::Str;
                 }
                 if l.is_vague() || r.is_vague() {
@@ -2947,7 +3446,43 @@ impl Checker<'_> {
                 }
                 self.member(&bt, name)
             }
-            _ => self.value(target, None),
+            ExprKind::Index { base, .. } => {
+                let t = self.value(target, None);
+                // What can be changed in place: a list, a map, a deque or a buffer.
+                let held = self.types.at(base.span);
+                let fixed = match &held {
+                    Ty::Str => Some("a string doesn't change: build a new one"),
+                    Ty::Set(_) => Some("a set has no positions: use `Add` and `Remove`"),
+                    _ => None,
+                };
+                if let Some(why) = fixed {
+                    self.err(
+                        Diagnostic::error(
+                            "C0219",
+                            format!("can't assign to part of a `{held}`"),
+                            target.span,
+                        )
+                        .with_label(why),
+                    );
+                }
+                t
+            }
+            // `(a, b) = (b, a)`: each part is somewhere a value can go.
+            ExprKind::Tuple(parts) if !parts.is_empty() => {
+                Ty::Tuple(parts.iter().map(|p| self.assign_target(p)).collect())
+            }
+            // `1 += x`, `F() = 2`: nothing there to hold a value.
+            _ => {
+                let t = self.value(target, None);
+                self.err(
+                    Diagnostic::error("C0219", "can't assign to this", target.span)
+                        .with_label("not a variable, a field or an element")
+                        .with_note(
+                            "the left of `=` names where the value goes: `x`, `p.Name` or `xs[0]`",
+                        ),
+                );
+                t
+            }
         }
     }
 
@@ -3041,6 +3576,10 @@ impl Checker<'_> {
     }
 
     fn untyped_literal(&mut self, init: &Expr, found: &Ty) {
+        if let Ty::TypeName(_) = found {
+            self.whole_value(init, found);
+            return;
+        }
         if let (ExprKind::Lambda { .. }, Ty::Func(ps, _)) = (&init.kind, found) {
             if ps.iter().any(Ty::has_unknown) {
                 self.err(
@@ -3067,7 +3606,16 @@ impl Checker<'_> {
             found,
             Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Map(..)
         );
-        if !literal || !shape || !found.has_unknown() || self.syms.std_extended {
+        if !found.has_unknown() || self.syms.std_extended || self.has_untyped_part(init) {
+            return;
+        }
+        if !literal || !shape {
+            // Any other value with part of its type open: `let p = (1, None);`,
+            // `let r = if (c) Err([]) else Ok(1);`. A wholly unknown one comes from the
+            // standard library's later phases, or from an error already reported.
+            if !found.is_vague() {
+                self.open_type(init, found);
+            }
             return;
         }
         let example = match found {
@@ -3413,6 +3961,83 @@ impl Checker<'_> {
                         return Ty::Unknown;
                     }
                 }
+                // `Agent(...)`: a standard name that is called, with no signature yet. The
+                // modules that are here already (`Console`, `Math`, `Assert`) can't be.
+                if let Some(module) = self.std_module(callee) {
+                    self.args_unknown(args);
+                    if ["Console", "Math", "Assert", "Std"].contains(&module) {
+                        self.err(
+                            Diagnostic::error(
+                                "C0207",
+                                format!("`{module}` is a module, not a function"),
+                                callee.span,
+                            )
+                            .with_label("call one of its members")
+                            .with_note(format!("as in `{module}.Name(...)`")),
+                        );
+                    }
+                    return Ty::Unknown;
+                }
+                // `List()`, `Map()`: an empty one of the type wanted here. With anything in
+                // the brackets it's a call of something that isn't a function.
+                if self.type_word(&id.name) {
+                    self.args_unknown(args);
+                    // `List()`: an empty one, of the type wanted here if that is a list.
+                    let empty = match (id.name.as_str(), expected) {
+                        ("List", Some(t @ Ty::List(_)))
+                        | ("Map", Some(t @ Ty::Map(..)))
+                        | ("Set", Some(t @ Ty::Set(_)))
+                        | ("Deque", Some(t @ Ty::Deque(_))) => Some(t.clone()),
+                        _ => None,
+                    };
+                    if let (Some(t), true) = (&empty, args.is_empty()) {
+                        return t.clone();
+                    }
+                    let collection = ["List", "Map", "Set", "Deque"].contains(&id.name.as_str());
+                    if collection && args.is_empty() {
+                        self.err(
+                            Diagnostic::error(
+                                "C0234",
+                                format!("can't tell what this `{}` holds", id.name),
+                                span,
+                            )
+                            .with_label("write its type arguments")
+                            .with_note(format!("as in `{}<int>()`", id.name)),
+                        );
+                        return Ty::Unknown;
+                    }
+                    // The types this phase builds aren't functions. A type a later phase
+                    // brings (`HttpResponse`, `Duration`) may well be made by calling it.
+                    const NOT_CALLED: &[&str] = &[
+                        "Option",
+                        "Result",
+                        "Buffer",
+                        "Comparable",
+                        "Equatable",
+                        "Hashable",
+                        "Display",
+                        "Iterable",
+                        "From",
+                    ];
+                    if collection || NOT_CALLED.contains(&id.name.as_str()) {
+                        let mut d = Diagnostic::error(
+                            "C0207",
+                            format!("`{}` is a type, not a function", id.name),
+                            callee.span,
+                        )
+                        .with_label("can't be called");
+                        d = match id.name.as_str() {
+                            "List" | "Set" | "Deque" => d.with_note("a list is written `[a, b]`"),
+                            "Map" => d.with_note("a map is written `[k: v]`"),
+                            "Option" => d.with_note("an Option is made with `Some(x)` or `None`"),
+                            "Result" => d.with_note("a Result is made with `Ok(x)` or `Err(e)`"),
+                            "Buffer" => d.with_note("a buffer is made with `Buffer<int>(n)`"),
+                            _ => d,
+                        };
+                        self.err(d);
+                    }
+                    return Ty::Unknown;
+                }
                 let ft = self.value(callee, None);
                 self.call_value(ft, args, &id.name, span)
             }
@@ -3468,7 +4093,12 @@ impl Checker<'_> {
                     }
                 }
                 if let ExprKind::Field { base: inner, name } = &base.kind {
-                    let bt = self.value(inner, None);
+                    // `Buffer.Count<T>(n)`: a built-in type has no such member.
+                    if self.built_type_member(inner, name) {
+                        self.args_unknown(args);
+                        return Ty::Unknown;
+                    }
+                    let bt = self.receiver(inner);
                     if let Ty::Named(tn, targs2) = &bt {
                         if let Some(sig) = self.method_of(tn, &name.name) {
                             let subst = self.type_subst(tn, targs2);
@@ -3484,16 +4114,22 @@ impl Checker<'_> {
                     self.args_unknown(args);
                     return Ty::Unknown;
                 }
-                self.value(base, None);
+                // Type arguments on something that takes none: `None<T>(n)`, `x<int>()`.
+                let t = self.value(base, None);
+                // A generic method of the type the code is in, called by its bare name
+                // (`Same<int>(2)`), is a function, and its type arguments are its own.
+                if !t.is_vague() && !matches!(t, Ty::Func(..)) {
+                    self.err(
+                        Diagnostic::error("C0205", "this takes no type arguments", base.span)
+                            .with_label("not a generic function or type"),
+                    );
+                }
                 self.args_unknown(args);
                 Ty::Unknown
             }
             ExprKind::Field { base, name } => {
-                let console = matches!(&base.kind, ExprKind::Name(id)
-                    if id.name == "Console" && self.lookup_local("Console").is_none());
-                if console && ["Print", "Write"].contains(&name.name.as_str()) {
-                    self.args_unknown(args);
-                    return Ty::Void;
+                if self.is_std(base, "Console") {
+                    return self.console_call(name, args, span);
                 }
                 if self.is_math(base) {
                     return self.math_call(name, args, expected, span);
@@ -3528,12 +4164,17 @@ impl Checker<'_> {
                         return Ty::Option(Box::new(t));
                     }
                 }
-                let bt = self.value(base, None);
+                if self.built_type_member(base, name) {
+                    self.args_unknown(args);
+                    return Ty::Unknown;
+                }
+                let bt = self.receiver(base);
                 self.method_call(bt, name, args, expected, span)
             }
             // `x?.Method(...)`: call it on the value inside, and wrap the result.
             ExprKind::OptField { base, name, op } => {
-                let bt = self.value(base, None);
+                self.optional_on_a_name(base);
+                let bt = self.receiver(base);
                 match bt {
                     Ty::Option(inner) => match self.method_call(*inner, name, args, None, span) {
                         t @ (Ty::Option(_) | Ty::Void | Ty::Never) => t,
@@ -3919,6 +4560,11 @@ impl Checker<'_> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Ty {
+        // `panic("x").Area()`: the call is never reached, so neither is its result.
+        if bt == Ty::Never {
+            self.args_unknown(args);
+            return Ty::Never;
+        }
         let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
         if scalar && name.name == "ToString" && args.is_empty() {
             return Ty::Str;
@@ -4154,6 +4800,9 @@ impl Checker<'_> {
             }
             _ => {
                 self.args_unknown(args);
+                if self.memberless(&bt, &name.name) {
+                    self.no_members(&bt, name);
+                }
                 Ty::Unknown
             }
         }
@@ -4625,6 +5274,24 @@ impl Checker<'_> {
             }
             self.err(d);
         }
+        // `Box(())`: nothing can be kept or handed on where `()` is passed as a value. A
+        // function that gives nothing back is another matter (`Run(() => { ... })`): there
+        // the generic parameter is only what the function returns.
+        if inferred.iter().any(|(_, t)| *t == Ty::Void) {
+            if let Some(unit) = args
+                .iter()
+                .find(|a| self.types.at(a.value.span) == Ty::Void)
+            {
+                self.err(
+                    Diagnostic::error(
+                        "C0204",
+                        format!("`()` can't be passed to `{label}` as a value"),
+                        unit.value.span,
+                    )
+                    .with_label("this gives no value"),
+                );
+            }
+        }
         inferred
     }
 
@@ -4641,6 +5308,8 @@ impl Checker<'_> {
         if st.is_vague() {
             st = self.infer_from_patterns(arms).unwrap_or(st);
         }
+        // `match None { ... }`: what is matched has to say what it holds.
+        self.open_type(scrutinee, &st);
         let errors_before = self.diags.len();
         let mut rows: Vec<Pat> = Vec::new();
         let mut matrix = exhaust::Matrix::default();
@@ -5285,6 +5954,21 @@ fn some_of(names: &[String]) -> String {
     out
 }
 
+/// The members every value has, as the functions they are: `x.ToString`, `x.Equals`,
+/// `x.GetHashCode`. (Calling one goes another way; this is the member on its own, which
+/// is a function and nothing else.)
+fn universal_member(base: &Ty, name: &str) -> Option<Ty> {
+    Some(match name {
+        "ToString" => Ty::Func(Vec::new(), Box::new(Ty::Str)),
+        "GetHashCode" => Ty::Func(Vec::new(), Box::new(Ty::Int)),
+        "Equals" => Ty::Func(vec![base.clone()], Box::new(Ty::Bool)),
+        _ => return None,
+    })
+}
+
+/// What `Console` has.
+const CONSOLE: &[&str] = &["Print", "Write"];
+
 fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
@@ -5547,4 +6231,21 @@ fn case_ctor(enum_name: &str, case: &CaseSig) -> Ctor {
         arity: case.fields.as_ref().map_or(0, Vec::len),
         unit: case.fields.is_none(),
     }
+}
+
+/// A collection, an Option or a tuple with `void` for one of its parts: `Map<void, int>`.
+/// (`Result<void, E>` and a function that returns nothing are fine.)
+fn holds_void(t: &Ty) -> bool {
+    let holder = matches!(
+        t,
+        Ty::List(_)
+            | Ty::Set(_)
+            | Ty::Deque(_)
+            | Ty::Map(..)
+            | Ty::Option(_)
+            | Ty::Tuple(_)
+            | Ty::Buffer(_)
+    );
+    let parts = t.parts();
+    (holder && parts.iter().any(|p| **p == Ty::Void)) || parts.iter().any(|p| holds_void(p))
 }

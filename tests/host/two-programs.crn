@@ -1,0 +1,8 @@
+// The first of two programs loaded together (the second is this one moved down a few lines).
+public int Divide(int a, int b) {
+    return a / b;
+}
+
+public void Stop() {
+    panic("stopped");
+}

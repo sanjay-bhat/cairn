@@ -14,6 +14,8 @@ export class CairnPanic extends Error {
   constructor(message, options) {
     super(message, options);
     this.name = "CairnPanic";
+    // The compiled module it came from, when that is known: its lines are read from it.
+    if (options?.module) Object.defineProperty(this, "module", { value: options.module });
   }
 }
 
@@ -188,6 +190,7 @@ export async function instantiate(options = {}) {
     builtins: ["js-string"],
     importedStringConstants: "'",
   });
+  compiled = module;
   const strings = {};
   for (const imp of WebAssembly.Module.imports(module)) {
     if (imp.module === "'") strings[imp.name] = imp.name;
@@ -208,10 +211,10 @@ export async function instantiate(options = {}) {
     print: (s) => output.print(s),
     write: (s) => output.write(s),
     panic: (message) => {
-      throw new CairnPanic(message);
+      throw new CairnPanic(message, { module });
     },
     trap: (code) => {
-      throw new CairnPanic(TRAPS[code] ?? "trap");
+      throw new CairnPanic(TRAPS[code] ?? "trap", { module });
     },
     int_to_string: (n) => String(n),
     long_to_string: (n) => String(n),
@@ -238,6 +241,7 @@ export async function instantiate(options = {}) {
         kind === 5 ? [left] : kind >= 2 && kind <= 3 ? [] : [`  left:  ${left}`, `  right: ${right}`];
       const panic = new CairnPanic(
         kind === 5 ? `Assert.Fail: ${left}` : [`Assert.${name} failed`, ...lines].join("\n"),
+        { module },
       );
       // For `cairn test`: what failed, and where in the source.
       panic.assert = { name, left, right, offset };
@@ -273,7 +277,7 @@ export async function instantiate(options = {}) {
     "'": strings,
   });
   wasm = instance.exports;
-  return { exports: instance.exports, output };
+  return { exports: instance.exports, output, module };
 }
 
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
@@ -364,8 +368,85 @@ export function asPanic(error) {
   return new CairnPanic(error.message, { cause: error });
 }
 
-/** The Cairn functions on the stack, innermost first. */
-export function cairnFrames(error) {
+// The module last instantiated, and each module's table of lines once a panic has needed it.
+let compiled;
+const tables = new WeakMap();
+
+/**
+ * Which line each instruction came from, read from the module's `cairn.lines` section:
+ * the file's name, and the instructions' offsets in the module with their line and
+ * column, in order. Development builds have it; release builds don't.
+ */
+function lineTable(module) {
+  if (!module) return null;
+  if (tables.has(module)) return tables.get(module);
+  let table = null;
+  try {
+    table = readLines(module);
+  } catch {
+    // A damaged section: the panic is still reported, without its lines.
+  }
+  tables.set(module, table);
+  return table;
+}
+
+function readLines(module) {
+  const [section] = WebAssembly.Module.customSections(module, "cairn.lines");
+  if (!section) return null;
+  const bytes = new Uint8Array(section);
+  let at = 0;
+  const number = () => {
+    let value = 0;
+    for (let shift = 0; ; shift += 7) {
+      if (at >= bytes.length || shift > 35) throw new RangeError("cairn.lines is damaged");
+      const byte = bytes[at++];
+      value += (byte & 0x7f) * 2 ** shift;
+      if (byte < 0x80) return value;
+    }
+  };
+  const length = number();
+  if (at + length > bytes.length) throw new RangeError("cairn.lines is damaged");
+  const file = new TextDecoder().decode(bytes.subarray(at, at + length));
+  at += length;
+  const count = number();
+  // Each entry is three bytes or more.
+  if (count > (bytes.length - at) / 3) throw new RangeError("cairn.lines is damaged");
+  const offsets = new Uint32Array(count);
+  const places = new Uint32Array(count * 2);
+  for (let i = 0, offset = 0; i < count; i++) {
+    offset += number();
+    offsets[i] = offset;
+    places[i * 2] = number();
+    places[i * 2 + 1] = number();
+  }
+  return { file, offsets, places };
+}
+
+/** `file:line:column` for an instruction's offset in the module, or "" if nothing says. */
+function placeOf(offset, module) {
+  const table = lineTable(module);
+  if (!table) return "";
+  // The last noted place at or before the instruction.
+  let low = 0;
+  let high = table.offsets.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (table.offsets[mid] <= offset) low = mid + 1;
+    else high = mid;
+  }
+  // Line 0 is an instruction that came from no line (code the optimiser made).
+  if (low === 0 || table.places[(low - 1) * 2] === 0) return "";
+  return `${table.file}:${table.places[(low - 1) * 2]}:${table.places[(low - 1) * 2 + 1]}`;
+}
+
+/**
+ * The Cairn functions on the stack, innermost first, each with the place in the source
+ * it was at: `Third (lists.crn:3:16)`. A build without the lines gives the names alone.
+ * The lines are read from `module` (what `instantiate` returned as `module`); without it,
+ * from the module the panic says it came from, or else the one last instantiated. A page
+ * that runs two programs passes it, since a trap doesn't say whose it is.
+ */
+export function cairnFrames(error, module = error.module ?? compiled) {
   const stack = (error.cause ?? error).stack ?? "";
   const lines = stack.split("\n");
   // V8 stops recording after `Error.stackTraceLimit` frames. Frames were lost only if
@@ -374,9 +455,16 @@ export function cairnFrames(error) {
   const cut = lines.length > Error.stackTraceLimit && isWasm(lines[lines.length - 1]);
   const frames = lines
     .filter(isWasm)
-    .map((line) => line.trim().replace(/^at /, "").replace(/ \(.*\)$/, ""))
+    .map((line) => {
+      const name = line.trim().replace(/^at /, "").replace(/ \([^()]*\)$/, "").replace(/@.*$/, "");
+      // Engines write where a frame is as `wasm-function[5]:0x151`: an offset in the module.
+      const offset = /wasm-function\[\d+\]:0x([0-9a-f]+)/i.exec(line);
+      const place = offset ? placeOf(parseInt(offset[1], 16), module) : "";
+      return { name, place };
+    })
     // Release builds have no function names; their frames say only `wasm://...`.
-    .filter((name) => !name.startsWith("cairn.") && !name.startsWith("wasm://"))
+    .filter(({ name }) => !name.startsWith("cairn.") && !name.startsWith("wasm://"))
+    .map(({ name, place }) => (place ? `${name} (${place})` : name))
     .reduce((out, name) => {
       // Deep recursion repeats one frame; show it once with a count.
       const last = out[out.length - 1];

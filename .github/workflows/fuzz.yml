@@ -1,0 +1,34 @@
+name: fuzz
+
+# The compiler fuzzer (decision 0034), looking further than the tests do. `cargo test` runs
+# it with a fixed seed on every push, so that run is the same each time. This one is started
+# by hand, with a seed of its own and many more programs. It isn't on a timer yet: at this
+# size a new seed still finds a gap or two in the checker (docs/phase-3.md, "Known gaps
+# after M8"), and a workflow that is red most mornings teaches people to ignore it. It goes
+# daily once several seeds in a row come back clean. A failure prints the seed and the
+# program, cut down.
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "The seed (default: this run's number)"
+        required: false
+      count:
+        description: "How many changed programs"
+        required: false
+        default: "60000"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Changed programs, held to the compiler's promises
+        run: cargo test --locked --release -p cairn-compiler --test fuzz -- --nocapture
+        env:
+          CAIRN_FUZZ_SEED: ${{ inputs.seed || github.run_number }}
+          CAIRN_FUZZ_COUNT: ${{ inputs.count || '60000' }}

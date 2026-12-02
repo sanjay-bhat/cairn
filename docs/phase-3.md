@@ -33,7 +33,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M5. Grammars and editors | Done: five editors tested; four more are untested drafts, no longer part of this phase's goal |
 | M6. Typed holes and the MCP server | Done |
 | M7. Benchmarks | Done |
-| M8. A fuzzer, and line numbers in panics | Not started |
+| M8. A fuzzer, and line numbers in panics | Done |
 | M9. A benchmark of models writing Cairn | Not started |
 
 ## What M1 adds
@@ -92,6 +92,45 @@ Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md))
 - **Only highlighting uses the tree-sitter grammar** so far: no indentation, folding or text objects from it.
 - **The grammar accepts a little more than the compiler does** (a trailing comma in a few places, a function with no body outside an interface): harmless for highlighting, and listed here so nobody takes it for the language's definition.
 - **The spec's operator table disagrees with the parser** about where `is` and ranges sit (`spec/01-syntax.md`). The grammar follows the parser; the spec or the parser needs correcting.
+
+## What M8 adds
+
+- **A panic names the file, line and column of every frame** ([decision 0034](decisions/0034-fuzzer-and-panic-lines.md)): the one that failed and its callers. The compiler writes where each instruction came from into the module (the `cairn.lines` section, `codegen/lines.rs`), and the loader looks each frame up. Development builds have it, at a cost of 16% to 30% in size; release builds don't. A page that runs two programs passes the module to `cairnFrames(error, module)`, and each module keeps its own table.
+- **The lines go through `wasm-opt` as a source map** (`crates/cairn/src/sourcemap.rs`) and back into the module, so an optimised development build names the same lines.
+- **`cairn test` says where a test failed**: the place in what it called, and the line of the test that made the call.
+- **The fuzzer** (`crates/cairn-compiler/tests/fuzz.rs`): every program in the repository, changed a little at random, held to five promises: no crash or internal error; what has no errors builds; what builds is valid WebAssembly; formatting twice changes nothing and never changes what the checker says; the editor's questions never crash. A break is cut down to the lines that matter and printed with its seed.
+- **Where it runs**: `cargo test` with a fixed seed on every push; the `fuzz` workflow, started by hand, with 60,000 programs and a seed of its own. It isn't daily yet: see the gaps below. By hand: `CAIRN_FUZZ_SEED=7 CAIRN_FUZZ_COUNT=20000 cargo test --release --test fuzz -- --nocapture`.
+- **What it found while it was built**: about thirty-five gaps in about 75,000 programs, nearly all the checker accepting what could never run: a member of an `int`, `Console.Nope`, a module or a type used as a value, `1 += x`, `Console.Print([])`, a constructor's default of the wrong type and a property declared twice (each built an invalid module), a function called `Some` (never built), `List` with no element type. Each is refused now, with a reason, and has a program in `tests/corpus/errors`.
+- **The independent review found the new rules refusing valid programs**: a generic function handed a lambda that returns nothing, a later phase's value held in a tuple, a list or a `Some`, and a generic method called by its bare name. Those are accepted again. It also found a failed test's name cut short at a bracket and a doc example's frames naming lines past the end of the file; the loader giving one program's lines to another when two are loaded, and hanging on a damaged table; and the default value of a record's field never checked. All fixed, each with a test.
+- **It also found the fuzzer clean only on the seed it was built with.** Other seeds turned up more of the same kind, about twenty in all, now refused: a type's name inside `$"..."` or compared, `[] == []`, `void` in a map, an index on a record, `foreach` over a tuple or an Option, a function in a string, an unknown member of `Buffer<T>` or of a generic type, a `let` with no type and no value, `match None`. The fuzzer's own judging was tightened too: a name from a later phase in a comment no longer excuses a program, and a known gap is matched by how its message begins.
+- Tests: the fuzzer's own (the same seed makes the same programs; a break is told apart from a refusal); fourteen corpus programs for what it and the review found; two programs loaded together, one with a damaged table (`tests/host/two-programs`); a run of a panicking program without the optimiser, through it and in a release build; `codegen/lines.rs` and `sourcemap.rs` read back what they write.
+
+## Known gaps after M8
+
+Valid Cairn that the checker accepts and this phase doesn't compile yet. Each says so plainly (C0301), and the fuzzer lists them so it reports only what is new:
+
+- **A function or a type declared inside a function.**
+- **`foreach` over a string's characters, or over an open-ended range** (`0..`).
+- **A generic call whose type arguments can't be worked out from its arguments**; write them.
+- **A static or generic method called through an interface value.**
+- **A generic function that calls itself with an ever larger type**, or is used as a value.
+- **`?` that converts one error type to another**, which waits for `From`.
+- **Indexing a string** (`text[0]`), and **a range kept in a variable** rather than written in the `foreach`.
+- **A default value that isn't a literal** (`int b = 1 + 1`), and **a field declared in a record's body**.
+- **`Equals` and `GetHashCode` called by name** on a number or on a generic `T` (`==` works).
+- **A method taken as a value** (`let f = point.Twice;`), and **`extend` on `int`, `bool` or `string`**.
+- **Assigning to a tuple inside a tuple** (`(a, (b, c)) = ...`).
+
+Not accepted yet, though the language has them: **a static property** (`Stack.Count`) and **a `let` given its value later** (`let total: int; total = 3;`).
+
+Other gaps:
+
+- **The fuzzer is not clean at full size.** Twelve seeds of 6,000 programs come back clean; a seed of 60,000 found four more gaps (two fixed, two below). So the workflow runs on request, not daily, until several full-size seeds in a row are clean.
+- **Two shapes of hole still check and don't build**: a call on a hole inside a `match` arm beside `None` (`_ => todo()(2)`), and a hole as the only argument of a generic enum's case beside a case with no data.
+- **The fuzzer doesn't run what it builds**: it can't see a program that builds and then behaves wrongly.
+- **It changes text, not trees**, so some shapes of program are out of its reach.
+- **Release builds have no lines in their panics.**
+- **What a later phase's modules give back isn't checked** (`Http`, `Llm`): their members have no signatures yet, so code that uses them can pass the checker in ways that won't hold once they do.
 
 ## What M6 adds
 

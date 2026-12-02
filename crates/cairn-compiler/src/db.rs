@@ -153,7 +153,8 @@ impl Database {
                 self.counters.builds.fetch_add(1, Ordering::Relaxed);
                 let parsed = self.parse_of(&text, &r);
                 let analysis = self.analysis_of(&text, &r);
-                codegen::compile(&parsed.file, &analysis)
+                let source = crate::diag::SourceFile::new(path, &*text);
+                codegen::compile_from(&parsed.file, &analysis, &source)
                     .map(Arc::from)
                     .map_err(Arc::from)
             })
@@ -169,7 +170,8 @@ impl Database {
         }
         let parsed = self.parse_of(&text, &r);
         let analysis = self.analysis_of(&text, &r);
-        codegen::compile_tests(&parsed.file, &analysis).map_err(Arc::from)
+        let source = crate::diag::SourceFile::new(path, &*text);
+        codegen::compile_tests(&parsed.file, &analysis, Some(&source)).map_err(Arc::from)
     }
 
     /// How many times each query has run since the database was made.

@@ -1,0 +1,8 @@
+// A type's name isn't a value: not in a string, not compared, not kept in a `let`.
+record Point(int X);
+
+void Main() uses Console {
+    Console.Print($"{Point}");
+    Console.Print(Point == Point);
+    let kept = Point;
+}

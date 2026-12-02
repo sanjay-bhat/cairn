@@ -126,6 +126,27 @@ def build_compiler(out):
     return size, packed, how
 
 
+def editor_support():
+    """The editors Cairn has packages for and whether each was run, read from the table in
+    editors/README.md so the website can't say something that page doesn't."""
+    table = read("editors/README.md").split("| Editor | What's here | Tested |", 1)[1].split("\n\n", 1)[0]
+    editors = []
+    for line in table.splitlines()[2:]:
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 3:
+            continue
+        name, what, tested = cells
+        low = tested.lower()
+        state = ("tested" if low.startswith("yes") else "partly" if "yes" in low
+                 else "checked" if low.startswith("checked") else "draft")
+        # "`vscode/`: an extension" reads as "An extension" on a card.
+        what = re.sub(r"^`[^`]*`:\s*", "", what)
+        editors.append({"name": name, "what": what[:1].upper() + what[1:], "tested": tested, "state": state})
+    if len(editors) < 5 or not any(e["state"] == "tested" for e in editors):
+        sys.exit("couldn't read the editors table in editors/README.md")
+    return editors
+
+
 def write_benchmarks(data, out, cairn):
     """The benchmarks page: runs scripts/bench.mjs and shows what it measured. Without
     Node the page says so, and the build goes on."""
@@ -513,6 +534,7 @@ def main():
     # When the commit was made, as "30 November 2026".
     stamp = run(["git", "show", "-s", "--format=%cd", "--date=format:%-d %B %Y", "HEAD"], cwd=ROOT).stdout.strip()
     data["built"] = stamp
+    data["editors"] = editor_support()
     write_playground(data, out, cairn)
     write_benchmarks(data, out, cairn)
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
@@ -530,8 +552,8 @@ def write_pages(data, out, base):
     demo, example, now = data["demos"][0], data["examples"][0], next(p for p in data["phases"] if p["state"] == "now")
     # A milestone's name inside a sentence: its first letter in lower case, the rest as written.
     plain = lambda m: (lambda n: n[:1].lower() + n[1:])(m["name"].split(". ", 1)[1])
-    done = [plain(m) for m in data["milestones"] if m["status"] == "Done"]
-    todo = [plain(m) for m in data["milestones"] if m["status"] != "Done"]
+    done = [plain(m) for m in data["milestones"] if m["status"].startswith("Done")]
+    todo = [plain(m) for m in data["milestones"] if not m["status"].startswith("Done")]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
     for lid, name, file, key in langs:
@@ -560,7 +582,13 @@ def write_pages(data, out, base):
         "whyfile": f'examples/{example["id"]}.crn',
         "whycode": render(example["source"], "crn"),
         "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"] if p["n"] <= 8),
-        "ms": "".join(f'<div class="{"done" if m["status"] == "Done" else ""}">{esc(m["name"])}<i>{esc(m["status"].lower())}</i></div>' for m in data["milestones"]),
+        "editors": "".join(
+            f'<div class="ed {e["state"]}"><b>{esc(e["name"])}</b><span>{ticks(e["what"])}</span>'
+            f'<i>{esc({"tested": "✓ tested", "partly": "◐ partly tested", "checked": "◐ checked", "draft": "untested"}[e["state"]])}</i>'
+            f'<small>{ticks(e["tested"])}</small></div>'
+            for e in data["editors"]),
+        "editorcount": str(sum(1 for e in data["editors"] if e["state"] in ("tested", "partly", "checked"))),
+        "ms": "".join(f'<div class="{"done" if m["status"].startswith("Done") else ""}">{esc(m["name"])}<i>{esc(m["status"].split(";")[0].lower())}</i></div>' for m in data["milestones"]),
         "built": (
             "The Cairn compiler made every example, error message and landscape on this page."
             + f' Built {data["built"]} from <a href="{REPO}/commit/{data["commit"]}">this change</a>.'

@@ -9,7 +9,7 @@ Every editor gets the same two things:
 |---|---|---|
 | VS Code, Cursor, Windsurf, VSCodium | `vscode/`: an extension | Yes, in VS Code |
 | Neovim | `neovim/`: file type, server settings, tree-sitter queries | Yes |
-| Vim | `vim/`: file type, syntax, indentation | Highlighting yes; the server settings below, no |
+| Vim | `vim/`: file type, syntax, indentation | Highlighting and indentation yes; the language server settings, no |
 | Emacs | `emacs/cairn-mode.el`: two modes and Eglot settings | Yes |
 | Helix | `helix/`: `languages.toml` and queries | Checked with `hx --health`; not seen drawing |
 | Zed | `zed/`: an extension | No (its Rust type-checks) |

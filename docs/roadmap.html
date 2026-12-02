@@ -562,7 +562,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><code>async</code>/<code>await</code> mapped onto JS promises</li>
         <li><span class="new">NEW</span> A written list of the v0.1 standard library, set by an application the project builds in Cairn for itself (first choice: the maintainer's film recommendation engine, grown into a tool-using agent), with one naming rule that says from a function's name whether it panics or returns an <code>Option</code></li>
         <li><span class="new">NEW</span> The compiler on npm (<code>npx cairn-lang check</code>), and a <code>.crn</code> file imported into a TypeScript project with its types</li>
-        <li><span class="new">NEW</span> After this phase, Cairn's first real library: an unofficial typed client for Stripe's API, its key a <code>Secret</code> and its network permission scoped to one host</li>
+        <li><span class="new">NEW</span> After this phase, Cairn's first real library: an unofficial typed client for Stripe's API, its key a <code>Secret</code> and its network permission scoped to one host. It is where Cairn's own generator of clients is built; GitHub, Postgres with Supabase, and email through Resend follow from it</li>
         <li>Moved to after v0.1: the <code>.d.ts</code> importer. Until then bindings are written by hand or by an agent, and a tool checks them against the <code>.d.ts</code></li>
       </ul>
       <dl class="meta">
@@ -583,7 +583,8 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Designed as one layer where the host sees every capability call: grants, budgets, recording and tracing together, with a trace format that can later carry resuming and injected faults (decision 0033)</li>
         <li><span class="new">NEW</span> <code>Secret&lt;T&gt;</code>: prints as <code>Secret(***)</code>, is redacted in traces, and is what <code>Env</code> returns</li>
         <li><span class="new">NEW</span> One rule for lambdas: a function uses whatever its function-typed parameter uses</li>
-        <li><span class="new">NEW</span> An AI preview release at the end: permissions, one typed model call, tools and replay, before the whole AI library. What it shows: an agent that can spend money only within a budget the sandbox enforces, in a payment provider's test mode</li>
+        <li><span class="new">NEW</span> An AI preview release at the end: permissions, one typed model call, tools and replay, before the whole AI library. What it shows: first an agent that cannot delete production, because its client exposes only safe operations; then an agent that spends money within a budget, checked against the payment provider's own limits, in test mode</li>
+        <li><span class="new">NEW</span> A grant names operations and resources, not only a host, and binds a credential; a capability call can pause for a person's approval (decision 0033)</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 4</dd></div>
@@ -601,6 +602,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Streaming as async streams; an agent-loop helper; adapters for several model providers</li>
         <li><span class="new">NEW</span> Token and money budgets on <code>Llm</code> grants, so a runaway agent loop stops (decision 0016)</li>
         <li><span class="new">NEW</span> Cairn programs as MCP servers: <code>cairn serve --mcp</code> exposes a program's <code>[Tool]</code> functions, typed, sandboxed, permissions declared (decision 0033)</li>
+        <li><span class="new">NEW</span> MCP servers as typed tools: a command reads a server's tools and writes typed Cairn declarations with their permissions</li>
         <li><span class="new">NEW</span> Replies that carry usage (tokens, cost, model, stop reason); two adapters, Anthropic and OpenAI-compatible</li>
         <li><span class="new">NEW</span> A panic inside a tool is a tool error the model sees, not the end of the run; once fetched content has entered a conversation, a tool that can write needs approval</li>
       </ul>

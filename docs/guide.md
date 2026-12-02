@@ -519,7 +519,7 @@ Status as of 1 December 2026: Phases 0 and 1 are done (Phase 1 released as v0.0.
 | 4.4 | `async` / `await` on JavaScript promises | Waiting for the network without freezing the program |
 | 4.5 | A written list of the v0.1 standard library | What Cairn ships with, decided as a whole and tested by a real program the project builds in Cairn, with one rule for how a function's name says whether it can fail |
 | 4.6 | The compiler on npm, and Cairn files in a TypeScript project | Try Cairn with `npx`, and use one Cairn file inside an existing app |
-| 4.7 | Cairn's first real library, after this phase | An unofficial typed client for Stripe's payments API, with its key kept secret and its network access limited to one host |
+| 4.7 | Cairn's first real library, after this phase | An unofficial typed client for Stripe's payments API, with its key kept secret and its network access limited to one host. Built with Cairn's own generator of clients, which then produces GitHub, Postgres and email clients |
 
 The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 
@@ -545,7 +545,8 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 | 5.4 | Budgets on capabilities | Whoever grants a capability can cap the calls and time it gets; going over returns an error instead of running on ([decision 0016](decisions/0016-ai-first-tooling.md)) |
 | 5.5 | Record and replay | Save everything a run read from the outside world, then rerun it exactly, as often as you like, without calling the network or a model again |
 | 5.6 | `Secret<T>`, and one rule for lambdas | Secrets never print or land in a recording; a function that takes a function uses whatever that function uses ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
-| 5.7 | An AI preview release | Permissions, one typed model call, tools and replay, released for people to try before the whole AI library exists. Its demonstration: an agent that can spend money only up to a limit the sandbox enforces, using a payment provider's test mode |
+| 5.7 | An AI preview release | Permissions, one typed model call, tools and replay, released for people to try before the whole AI library exists. Its demonstrations: an agent that cannot delete production data because its client only offers safe operations, and an agent that spends money only up to a limit, using a payment provider's test mode |
+| 5.8 | Permissions that name what, not only where; approval by a person | A grant can say "read this table" or "post to this channel", and a risky call can wait for a person's yes |
 
 **Done when:** code without `uses Net` can't fetch: it's a compile error, and a refusal if it's loaded anyway. A recorded run replays identically.
 
@@ -572,6 +573,7 @@ The `.d.ts` importer that was step 4.5 moved to after v0.1 (decision 0033).
 | 6.7 | Token and money budgets for `Llm` | Cap what a program may spend on model calls, so a runaway agent stops |
 | 6.8 | Cairn programs as MCP servers | `cairn serve --mcp` offers a program's tools to any AI agent: typed, sandboxed, permissions declared ([decision 0033](decisions/0033-roadmap-after-phase-3.md)) |
 | 6.9 | Tools that fail safely | A crash inside a tool is an error the model sees, not the end of the run; a tool that can write asks first once outside content is in the conversation |
+| 6.10 | MCP servers as typed tools | Point Cairn at any MCP server and get typed functions with their permissions |
 
 **Done when:** a tool-using agent with typed output fits in 50 lines.
 

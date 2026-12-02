@@ -6,7 +6,7 @@
 // is the `cairn` to use (default: the debug build); HELIX is the `hx` to use.
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +27,7 @@ const PROGRAM = "record Cell(int Row, int Col);\n\n/// Twice the number.\nint Do
 writeFileSync(join(work, "main.crn"), PROGRAM);
 
 const has = (command) => spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
-const run = (command, args, env = {}) => spawnSync(command, args, { encoding: "utf8", env: { ...process.env, CAIRN: cairn, CAIRN_TEST_DIR: work, ...env }, timeout: 120000 });
+const run = (command, args, env = {}) => spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CAIRN: cairn, CAIRN_TEST_DIR: work, ...env }, timeout: 120000 });
 
 // The tree-sitter parser as a library, where Neovim, Helix and Emacs each look for it.
 let parser = null;
@@ -43,7 +43,12 @@ function buildParser() {
 const tests = {
   vim() {
     if (!has("vim")) return null;
-    return run("vim", ["-es", "-u", "NONE", "-i", "NONE", "-N", "--cmd", `set rtp^=${join(editors, "vim")}`, "-S", join(here, "vim.test.vim")]);
+    // What it found comes back in a file, and a last `cquit` ends it whatever happens in
+    // the script: a Vim with no terminal to talk to must never be left waiting.
+    const out = join(work, "vim.out");
+    const r = run("vim", ["-es", "-u", "NONE", "-i", "NONE", "-N", "-n", "--not-a-term", "--cmd", `set rtp^=${join(editors, "vim")}`, "-S", join(here, "vim.test.vim"), "-c", "cquit!"], { CAIRN_TEST_OUT: out });
+    const said = existsSync(out) ? readFileSync(out, "utf8") : "vim: FAILED (the test script didn't finish)\n";
+    return { ...r, stdout: said };
   },
   neovim() {
     if (!has("nvim")) return null;

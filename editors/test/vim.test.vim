@@ -1,6 +1,8 @@
 " Tests Cairn's Vim files in a real Vim, with no window:
-"   vim -es -u NONE -i NONE -N --cmd 'set rtp^=editors/vim' -S editors/test/vim.test.vim
-" It opens a small program and asks Vim what each word is highlighted as.
+"   vim -es -u NONE -i NONE -N -n --cmd 'set rtp^=editors/vim' -S editors/test/vim.test.vim
+" It opens a small program and asks Vim what each word is highlighted as. What it found
+" goes to the file named by $CAIRN_TEST_OUT (or the screen): a Vim with no terminal can't
+" be relied on to have one to write to.
 set nomore
 filetype plugin indent on
 syntax on
@@ -65,10 +67,11 @@ call s:Is(10, 'let', 'cairnStorage')
 call s:Is(10, 'new', 'cairnReserved')
 
 call delete(s:file)
+let s:out = empty($CAIRN_TEST_OUT) ? '/dev/stdout' : $CAIRN_TEST_OUT
 if empty(s:failures)
-  call writefile(['vim: the syntax file works in Vim ' . v:version . '.'], '/dev/stdout')
+  call writefile(['vim: the syntax file works in Vim ' . v:version . '.'], s:out)
   qall!
 else
-  call writefile(['vim: FAILED'] + s:failures, '/dev/stdout')
+  call writefile(['vim: FAILED'] + s:failures, s:out)
   cquit!
 endif

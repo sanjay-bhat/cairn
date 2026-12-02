@@ -16,3 +16,21 @@ error[C0111]: `Err` is the language's own name
  8 | int Err() => 1;
    |     ^^^ choose another name
 
+error[C0111]: `int` is the language's own name
+  --> errors/C0111-own-name.crn:11:5
+   |
+11 | int int(int n) => n;
+   |     ^^^ choose another name
+
+error[C0111]: `string` is the language's own name
+  --> errors/C0111-own-name.crn:13:8
+   |
+13 | record string(int Length) {
+   |        ^^^^^^ choose another name
+
+error[C0111]: `void` is the language's own name
+  --> errors/C0111-own-name.crn:14:17
+   |
+14 |     public void void() {
+   |                 ^^^^ choose another name
+

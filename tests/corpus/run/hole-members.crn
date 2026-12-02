@@ -1,0 +1,22 @@
+// Holes whose members are read or called, and a tuple assigned from one: all on paths this
+// program doesn't take.
+double Root(double s, bool odd) {
+    if (odd) {
+        return todo("which module").Sqrt(s);
+    }
+    return Math.Sqrt(s);
+}
+
+int Swap(bool odd) {
+    var a = 1;
+    var b = 2;
+    if (odd) {
+        (a, b) = todo("the pair");
+    }
+    let both = if (odd) { todo() } else { todo() };
+    return a + b;
+}
+
+void Main() uses Console {
+    Console.Print(Root(9.0, false));
+}

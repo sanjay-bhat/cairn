@@ -1,0 +1,20 @@
+// More that the fuzzer found the checker accepting: members that aren't there, values
+// that can't be compared or matched, a type's name in a tuple.
+enum Light { Red, Green }
+enum Token { Word(string Text), End }
+record Stone(string Name, int Weight);
+class Counter {
+    int total = 0;
+    T Same<T>(T value) => value;
+    void Add(int n) { total += Same.Count<int>(n); }
+}
+void Point() uses Console { Console.Print(Point == Point); }
+void Main() uses Console {
+    let stones = [Stone("a", 1)];
+    stones.SortBy(s => panic("x").Weight);
+    stones.CompareTo(stones);
+    let pair = (Light, true);
+    let wrapped: int? = if (true) { Some(panic("x")()) } else { None };
+    if (() is End) { }
+    if ([] is End) { }
+}

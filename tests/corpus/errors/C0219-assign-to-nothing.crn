@@ -12,3 +12,20 @@ void Main() uses Console {
     (total, 3) = (1, 2);
     Console.Print($"{total} {word} {seen}");
 }
+
+// Nor a function or a method, and a generic parameter has no positions.
+int Twice(int n) => n * 2;
+
+class Basket {
+    double sum = 0.0;
+
+    double Total() {
+        Total = 3.0;
+        Twice = 4;
+        return sum;
+    }
+}
+
+void Count<K>(K key) {
+    key[key] = 1;
+}

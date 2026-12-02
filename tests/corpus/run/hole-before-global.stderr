@@ -1,0 +1,7 @@
+warning[C0231]: unfinished code: the middle
+  --> run/hole-before-global.crn:5:14
+   |
+ 5 | let xs = [1, todo("the middle"), 3];
+   |              ^^^^^^^^^^^^^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+

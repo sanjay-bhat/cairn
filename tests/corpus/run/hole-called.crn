@@ -1,0 +1,16 @@
+// Holes that are called or indexed, on paths this program doesn't take: it builds and runs.
+record Point(int X, int Y);
+
+string Name(Point p) => if (p.X < 0) { todo("negative")() } else { $"({p.X}, {p.Y})" };
+
+int Bump(List<int> xs, bool odd) {
+    if (odd) {
+        todo("which list")[0]++;
+    }
+    return xs[0];
+}
+
+void Main() uses Console {
+    Console.Print(Name(Point(1, 2)));
+    Console.Print(Bump([7], false));
+}

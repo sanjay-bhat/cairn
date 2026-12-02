@@ -424,7 +424,17 @@ impl Checker<'_> {
             return false;
         };
         const BUILT: &[&str] = &[
-            "List", "Map", "Set", "Deque", "Option", "Result", "Bytes", "Buffer",
+            "List",
+            "Map",
+            "Set",
+            "Deque",
+            "Option",
+            "Result",
+            "Bytes",
+            "Buffer",
+            "Comparable",
+            "Equatable",
+            "Hashable",
         ];
         let built =
             PRIMITIVE_NAMES.contains(&id.name.as_str()) || BUILT.contains(&id.name.as_str());
@@ -496,18 +506,28 @@ impl Checker<'_> {
         // A variable's type was settled, or complained about, where it was declared:
         // saying so again at each use would only repeat it.
         if let ExprKind::Name(id) = &e.kind {
-            if self.lookup_local(&id.name).is_some() {
+            if self
+                .lookup_local(&id.name)
+                .is_some_and(|l| l.ty.has_unknown())
+            {
                 return true;
             }
         }
         // The name being called (`Err` in `Err("lost")`) has no type of its own.
+        // (A method's name has none either, but what it is called on does.)
+        let mut found = false;
         let called = match &e.kind {
-            ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Name(_)) => {
-                Some(callee.span)
-            }
+            ExprKind::Call { callee, .. } => match &callee.kind {
+                ExprKind::Name(_) => Some(callee.span),
+                ExprKind::Field { base, .. } => {
+                    let named_type = matches!(self.types.at(base.span), Ty::TypeName(_));
+                    found = !named_type && self.has_untyped_part(base);
+                    Some(callee.span)
+                }
+                _ => None,
+            },
             _ => None,
         };
-        let mut found = false;
         crate::syntax::walk::children(e, &mut |c| {
             found |= Some(c.span) != called && self.has_untyped_part(c)
         });
@@ -888,6 +908,12 @@ impl Checker<'_> {
             | Ty::Buffer(_)
             | Ty::Func(..)
             | Ty::Task(_) => false,
+            // An interface by itself says nothing of how its values compare.
+            Ty::Opaque(n, _)
+                if ["Comparable", "Equatable", "Display", "Iterable"].contains(&n.as_str()) =>
+            {
+                false
+            }
             _ => true,
         }
     }
@@ -1202,6 +1228,15 @@ impl Checker<'_> {
 
     /// A type of the program's own that doesn't say it is `Iterable`: nothing to loop over.
     fn never_iterable(&self, t: &Ty) -> bool {
+        let iterable = |i: &Ty| matches!(i, Ty::Opaque(n, _) | Ty::Named(n, _) if n == "Iterable");
+        // A generic parameter is only what its bounds say.
+        if let Ty::Param(p) = t {
+            return !self
+                .ctx
+                .bounds
+                .iter()
+                .any(|(n, bs)| n == p && bs.iter().any(iterable));
+        }
         let Ty::Named(name, _) = t else {
             return false;
         };
@@ -1950,6 +1985,10 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 let bt = self.receiver(base);
+                // `todo().Name`: a hole with nothing to say its type stops things here.
+                if bt.is_vague() && self.holes.contains(&base.span) {
+                    return Ty::Never;
+                }
                 self.member(&bt, name)
             }
             ExprKind::OptField { base, name, op } => {
@@ -1980,6 +2019,11 @@ impl Checker<'_> {
             ExprKind::Call { callee, args } => self.call(callee, args, expected, e.span),
             ExprKind::Index { base, index } => {
                 let bt = self.value(base, None);
+                // `todo()[0]`: nothing says what is indexed, and the hole stops things.
+                if bt.is_vague() && self.holes.contains(&base.span) {
+                    self.value(index, None);
+                    return Ty::Never;
+                }
                 // `[:][1]`: what is indexed has to say what it holds.
                 self.open_type(base, &bt);
                 let is_range = matches!(index.kind, ExprKind::Range { .. });
@@ -2036,6 +2080,7 @@ impl Checker<'_> {
                                     | Ty::Result(..)
                             )
                             || matches!(&t, Ty::Named(n, _) if self.def(n).is_some())
+                            || matches!(t, Ty::Param(_))
                         {
                             self.err(
                                 Diagnostic::error("C0204", format!("can't index `{t}`"), base.span)
@@ -2054,6 +2099,10 @@ impl Checker<'_> {
                         return self.lit(lit, expected.filter(|t| t.is_numeric()), expr.span, true);
                     }
                     let t = self.value(expr, expected.filter(|t| t.is_numeric()));
+                    // `-todo()` with nothing to say what number: the hole stops things.
+                    if t.is_vague() && self.holes.contains(&expr.span) {
+                        return Ty::Never;
+                    }
                     if !t.is_numeric() && !t.is_vague() {
                         self.err(Diagnostic::error(
                             "C0204",
@@ -2156,7 +2205,9 @@ impl Checker<'_> {
                     self.bind(&n, l);
                 }
                 let Some(o) = otherwise else {
-                    self.expr(then, expected);
+                    // (Its value goes nowhere, and still has to be a whole one.)
+                    let tt = self.expr(then, expected);
+                    self.open_type(then, &tt);
                     self.pop();
                     return Ty::Void;
                 };
@@ -2448,9 +2499,16 @@ impl Checker<'_> {
                     items
                         .iter()
                         .enumerate()
-                        .map(|(i, it)| match exp.as_ref() {
-                            Some(ts) => self.part(it, &ts[i]),
-                            None => self.value(it, None),
+                        .map(|(i, it)| {
+                            let t = match exp.as_ref() {
+                                Some(ts) => self.part(it, &ts[i]),
+                                None => self.value(it, None),
+                            };
+                            // `(Light, 1)`: a type's name isn't a value to hold.
+                            if matches!(t, Ty::TypeName(_)) {
+                                self.whole_value(it, &t);
+                            }
+                            t
                         })
                         .collect(),
                 )
@@ -2495,6 +2553,13 @@ impl Checker<'_> {
             }
             ExprKind::Is { expr, pat } => {
                 let t = self.value(expr, None);
+                if t == Ty::Void {
+                    self.err(
+                        Diagnostic::error("C0204", "there is no value here to match", expr.span)
+                            .with_label("this gives no value"),
+                    );
+                }
+                self.whole_value(expr, &t);
                 self.push();
                 self.pattern(pat, &t);
                 let scope = self.scopes.pop().unwrap_or_default();
@@ -2904,6 +2969,8 @@ impl Checker<'_> {
     /// The type of `base.name` (not called).
     fn member(&mut self, base: &Ty, name: &Ident) -> Ty {
         match base {
+            // `panic("x").Weight`: never reached.
+            Ty::Never => Ty::Never,
             Ty::TypeName(tn) => {
                 let Some(def) = self.def(tn).cloned() else {
                     return Ty::Unknown;
@@ -3062,10 +3129,9 @@ impl Checker<'_> {
                     return t;
                 }
                 // Members every value has, and ones an `extend` block may have added.
-                if ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name.name.as_str())
-                    || self.syms.std_extended
-                    || base.has_unknown()
-                {
+                let every = ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str())
+                    || (name.name == "CompareTo" && *base == Ty::Str);
+                if every || self.syms.std_extended || base.has_unknown() {
                     return Ty::Unknown;
                 }
                 let members = stdlib::members(base).unwrap_or_default();
@@ -3242,7 +3308,12 @@ impl Checker<'_> {
                             self.open_type(lhs, &Ty::Option(inner.clone()));
                         }
                         self.expect_ty(rhs.span, &r, &inner);
-                        *inner
+                        // The right says what a bare `None` on the left couldn't.
+                        if inner.has_unknown() {
+                            r
+                        } else {
+                            *inner
+                        }
                     }
                     t if t.is_vague() => self.value(rhs, expected),
                     t => {
@@ -3281,6 +3352,20 @@ impl Checker<'_> {
                 } else if l.has_unknown() && r.has_unknown() {
                     // `[] == []`, `None != None`: neither side says the rest.
                     self.open_type(lhs, &l);
+                }
+                if matches!(l, Ty::Void | Ty::Func(..)) && self.assignable(&r, &l) {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("`{l}` values can't be compared"),
+                            lhs.span.to(rhs.span),
+                        )
+                        .with_label(if l == Ty::Void {
+                            "nothing to compare"
+                        } else {
+                            "functions have no `==`"
+                        }),
+                    );
                 }
                 if !types && !self.assignable(&r, &l) && !self.assignable(&l, &r) {
                     self.err(
@@ -3375,6 +3460,14 @@ impl Checker<'_> {
 
     /// Checks an assignment target and returns its type.
     fn assign_target(&mut self, target: &Expr) -> Ty {
+        // What is assigned to on the far side of a hole (`todo()[0] = 3`) takes anything.
+        match self.assign_place(target) {
+            Ty::Never => Ty::Unknown,
+            t => t,
+        }
+    }
+
+    fn assign_place(&mut self, target: &Expr) -> Ty {
         if let ExprKind::Index { index, .. } = &target.kind {
             if matches!(index.kind, ExprKind::Range { .. }) {
                 self.err(
@@ -3427,6 +3520,23 @@ impl Checker<'_> {
                         self.computed_assign(&id.name, id.span);
                         return t.clone();
                     }
+                }
+                // `Total = 3;` where `Total` is a method or a function.
+                let method = self
+                    .ctx
+                    .self_def
+                    .as_ref()
+                    .is_some_and(|n| self.method_of(n, &id.name).is_some());
+                if method || self.syms.funcs.contains_key(&id.name) {
+                    self.err(
+                        Diagnostic::error(
+                            "C0219",
+                            format!("can't assign to `{}`: it's a function", id.name),
+                            id.span,
+                        )
+                        .with_label("not a variable"),
+                    );
+                    return Ty::Unknown;
                 }
                 self.value(target, None)
             }
@@ -3514,6 +3624,31 @@ impl Checker<'_> {
         {
             return false;
         }
+        // A hole on one path only (`if (c) None else todo()`): the other path runs, and
+        // its value needs its whole type like any other.
+        if let Some(e) = init {
+            // (Unless an error inside it already says why.)
+            let explained = self
+                .diags
+                .iter()
+                .any(|d| d.is_error() && d.span.start >= e.span.start && d.span.end <= e.span.end);
+            if !self.always_reaches_hole(e) && !explained {
+                self.err(
+                    Diagnostic::error(
+                        "C0234",
+                        if found.is_vague() {
+                            "can't tell the type of this value".to_string()
+                        } else {
+                            format!("can't tell the full type of this value: it's `{found}`")
+                        },
+                        e.span,
+                    )
+                    .with_label("the `todo()` is on one path only, and the others don't say")
+                    .with_note("write the type on the `let`, as in `let x: int? = ...`"),
+                );
+                return false;
+            }
+        }
         // Only a plain local can go without a type: code after it in its block never
         // runs. A top-level `let` is read from functions, a loop's variable by the loop's
         // condition, and a pattern needs a shape.
@@ -3538,6 +3673,43 @@ impl Checker<'_> {
             );
         }
         true
+    }
+
+    /// Does working out `e` always come to a hole, whichever way it goes?
+    fn always_reaches_hole(&self, e: &Expr) -> bool {
+        if self.holes.contains(&e.span) {
+            return true;
+        }
+        match &e.kind {
+            ExprKind::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                self.always_reaches_hole(cond)
+                    || (self.always_reaches_hole(then)
+                        && otherwise
+                            .as_ref()
+                            .is_some_and(|o| self.always_reaches_hole(o)))
+            }
+            ExprKind::While { cond, .. } => self.always_reaches_hole(cond),
+            ExprKind::Match { scrutinee, arms } => {
+                self.always_reaches_hole(scrutinee)
+                    || (!arms.is_empty() && arms.iter().all(|a| self.always_reaches_hole(&a.body)))
+            }
+            ExprKind::Foreach { iter, .. } => self.always_reaches_hole(iter),
+            ExprKind::Lambda { .. } | ExprKind::For { .. } => false,
+            ExprKind::Binary {
+                op: BinOp::And | BinOp::Or | BinOp::Coalesce,
+                lhs,
+                ..
+            } => self.always_reaches_hole(lhs),
+            _ => {
+                let mut found = false;
+                crate::syntax::walk::children(e, &mut |c| found |= self.always_reaches_hole(c));
+                found
+            }
+        }
     }
 
     /// `x => todo()`, with nothing else to say what the lambda gives back.
@@ -3580,8 +3752,9 @@ impl Checker<'_> {
             self.whole_value(init, found);
             return;
         }
-        if let (ExprKind::Lambda { .. }, Ty::Func(ps, _)) = (&init.kind, found) {
-            if ps.iter().any(Ty::has_unknown) {
+        if let (ExprKind::Lambda { .. }, Ty::Func(ps, ret)) = (&init.kind, found) {
+            // (`() => y => y * 2`: the lambda it gives back has the same trouble.)
+            if ps.iter().any(Ty::has_unknown) || (ret.has_unknown() && !ret.is_vague()) {
                 self.err(
                     Diagnostic::error(
                         "C0234",
@@ -4059,6 +4232,28 @@ impl Checker<'_> {
                         if let Some(sig) = self.syms.funcs.get(&id.name).cloned() {
                             return self.call_sig(&sig, &[], Some(&tys), args, &id.name, span);
                         }
+                        let wanted = match id.name.as_str() {
+                            "List" | "Set" | "Deque" | "Buffer" => Some(1),
+                            "Map" => Some(2),
+                            _ => None,
+                        };
+                        if let Some(n) = wanted.filter(|n| *n != tys.len()) {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0205",
+                                    format!(
+                                        "`{}` takes {n} type argument{}, found {}",
+                                        id.name,
+                                        if n == 1 { "" } else { "s" },
+                                        tys.len()
+                                    ),
+                                    callee.span,
+                                )
+                                .with_label("wrong number of type arguments"),
+                            );
+                            self.args_unknown(args);
+                            return Ty::Unknown;
+                        }
                         let arg = |i: usize| Box::new(tys.get(i).cloned().unwrap_or(Ty::Unknown));
                         let made = match id.name.as_str() {
                             "List" => Some(Ty::List(arg(0))),
@@ -4099,6 +4294,11 @@ impl Checker<'_> {
                         return Ty::Unknown;
                     }
                     let bt = self.receiver(inner);
+                    if self.memberless(&bt, &name.name) {
+                        self.no_members(&bt, name);
+                        self.args_unknown(args);
+                        return Ty::Unknown;
+                    }
                     if let Ty::Named(tn, targs2) = &bt {
                         if let Some(sig) = self.method_of(tn, &name.name) {
                             let subst = self.type_subst(tn, targs2);
@@ -4113,6 +4313,22 @@ impl Checker<'_> {
                     }
                     self.args_unknown(args);
                     return Ty::Unknown;
+                }
+                // A method of the type the code is in, called by its bare name with type
+                // arguments (`Same<int>(2)`): checked like any call, their number included.
+                if let ExprKind::Name(id) = &base.kind {
+                    let own = self.ctx.self_def.clone().and_then(|n| {
+                        let sig = self.method_of(&n, &id.name)?;
+                        Some((n, sig))
+                    });
+                    if let (Some((owner, sig)), None) = (own, self.lookup_local(&id.name)) {
+                        let subst = match &self.ctx.self_ty {
+                            Some(Ty::Named(n, targs)) if *n == owner => self.type_subst(n, targs),
+                            _ => Vec::new(),
+                        };
+                        self.value(base, None);
+                        return self.call_sig(&sig, &subst, Some(&tys), args, &id.name, span);
+                    }
                 }
                 // Type arguments on something that takes none: `None<T>(n)`, `x<int>()`.
                 let t = self.value(base, None);
@@ -4169,6 +4385,10 @@ impl Checker<'_> {
                     return Ty::Unknown;
                 }
                 let bt = self.receiver(base);
+                if bt.is_vague() && self.holes.contains(&base.span) {
+                    self.args_unknown(args);
+                    return Ty::Never;
+                }
                 self.method_call(bt, name, args, expected, span)
             }
             // `x?.Method(...)`: call it on the value inside, and wrap the result.
@@ -4193,6 +4413,11 @@ impl Checker<'_> {
             }
             _ => {
                 let ft = self.value(callee, None);
+                // `todo()(2)`: calling a hole never gets as far as the call.
+                if self.holes.contains(&callee.span) || ft == Ty::Never {
+                    self.args_unknown(args);
+                    return Ty::Never;
+                }
                 self.call_value(ft, args, "this", span)
             }
         }
@@ -4849,7 +5074,11 @@ impl Checker<'_> {
                     Some(Ty::Option(t)) => Some((**t).clone()),
                     _ => None,
                 };
-                Some(Ty::Option(Box::new(one(self, want))))
+                // `Some(panic("x"))` never gets as far as the `Some`.
+                match one(self, want) {
+                    Ty::Never => Some(Ty::Never),
+                    t => Some(Ty::Option(Box::new(t))),
+                }
             }
             "Ok" | "Err" => {
                 let (ok, err) = match expected {
@@ -4857,11 +5086,15 @@ impl Checker<'_> {
                     _ => (Ty::Unknown, Ty::Unknown),
                 };
                 if name == "Ok" {
-                    let t = one(self, Some(ok).filter(|t| *t != Ty::Unknown));
-                    Some(Ty::Result(Box::new(t), Box::new(err)))
+                    match one(self, Some(ok).filter(|t| *t != Ty::Unknown)) {
+                        Ty::Never => Some(Ty::Never),
+                        t => Some(Ty::Result(Box::new(t), Box::new(err))),
+                    }
                 } else {
-                    let e = one(self, Some(err).filter(|t| *t != Ty::Unknown));
-                    Some(Ty::Result(Box::new(ok), Box::new(e)))
+                    match one(self, Some(err).filter(|t| *t != Ty::Unknown)) {
+                        Ty::Never => Some(Ty::Never),
+                        e => Some(Ty::Result(Box::new(ok), Box::new(e))),
+                    }
                 }
             }
             _ => None,

@@ -1,0 +1,19 @@
+error[C0223]: `foreach` needs a collection, found `T`
+  --> errors/C0223-not-a-collection-either.crn:5:19
+   |
+ 5 |     foreach (x in best) {
+   |                   ^^^^ 
+
+error[C0203]: `Comparable` has no member `Print`
+  --> errors/C0223-not-a-collection-either.crn:11:16
+   |
+11 |     Comparable.Print("x");
+   |                ^^^^^ `Comparable` is a type
+
+error[C0229]: `Comparable` can't be a key of a `Map`
+  --> errors/C0223-not-a-collection-either.crn:12:17
+   |
+12 |     let byRank: Map<Comparable, int> = [:];
+   |                 ^^^^^^^^^^^^^^^^^^^^ needs a type compared by value
+   = note: numbers, strings, tuples, records and enums can; classes, lists and functions can't
+

@@ -6,3 +6,11 @@ void Some() {
 record Ok(int Value);
 
 int Err() => 1;
+
+// Nor can a type's word be a function, a type or a method.
+int int(int n) => n;
+
+record string(int Length) {
+    public void void() {
+    }
+}

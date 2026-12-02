@@ -26,3 +26,19 @@ void Later() uses Console {
         None => "none",
     });
 }
+
+// A hole on one path only: the other path runs, and doesn't say its whole type.
+void OnePath(List<int> xs) {
+    let m = match (xs.Count) {
+        0 => None,
+        _ => todo("the rest")(2),
+    };
+}
+
+// A value left as a statement in an `if`, a branch beside a `panic`, and a lambda that
+// gives back a lambda with no parameter types.
+void Branches(List<int> xs) {
+    if (xs.IsEmpty) Err("none");
+    let rest = if (xs.IsEmpty) [] else panic("some");
+    let make = () => (y) => y * 2;
+}

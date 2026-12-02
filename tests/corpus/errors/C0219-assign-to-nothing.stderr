@@ -38,3 +38,21 @@ error[C0219]: can't assign to this
    |             ^ not a variable, a field or an element
    = note: the left of `=` names where the value goes: `x`, `p.Name` or `xs[0]`
 
+error[C0219]: can't assign to `Total`: it's a function
+  --> errors/C0219-assign-to-nothing.crn:23:9
+   |
+23 |         Total = 3.0;
+   |         ^^^^^ not a variable
+
+error[C0219]: can't assign to `Twice`: it's a function
+  --> errors/C0219-assign-to-nothing.crn:24:9
+   |
+24 |         Twice = 4;
+   |         ^^^^^ not a variable
+
+error[C0204]: can't index `K`
+  --> errors/C0219-assign-to-nothing.crn:30:5
+   |
+30 |     key[key] = 1;
+   |     ^^^ not a list, a map, a string or a buffer
+

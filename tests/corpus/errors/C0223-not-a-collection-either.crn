@@ -1,0 +1,13 @@
+// A generic parameter isn't a collection, and an interface has no members of its own and
+// can't be a key.
+T Largest<T>(List<T> items, T start) where T : Comparable<T> {
+    var best = start;
+    foreach (x in best) {
+    }
+    return best;
+}
+
+void Main() uses Console {
+    Comparable.Print("x");
+    let byRank: Map<Comparable, int> = [:];
+}

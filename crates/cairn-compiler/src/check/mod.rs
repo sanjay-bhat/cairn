@@ -1403,39 +1403,8 @@ impl Checker<'_> {
                 // is checked until the hole is filled or the `let` is given a type.
                 // The same goes for a hole that leaves the value's type open from inside
                 // it: `let n = todo() + todo();`, `let first = todo()[0];`.
-                let untyped_hole = declared.is_none()
-                    && (found.is_vague() || found.has_unknown())
-                    && init.as_ref().is_some_and(|e| {
-                        self.holes
-                            .iter()
-                            .any(|h| h.start >= e.span.start && h.end <= e.span.end)
-                    });
-                if untyped_hole {
-                    // Only a plain local can go without a type: code after it in its block
-                    // never runs. A top-level `let` is read from functions, a loop's
-                    // variable by the loop's condition, and a pattern needs a shape.
-                    let global = self.ctx.top_level && self.scopes.len() <= 1;
-                    let plain = matches!(pat.kind, PatternKind::Name(_));
-                    if global || self.ctx.in_header || !plain {
-                        let what = if global {
-                            "a top-level `let`"
-                        } else if !plain {
-                            "a pattern"
-                        } else {
-                            "a loop's variable"
-                        };
-                        let e = init.as_ref().map_or(s.span, |e| e.span);
-                        self.err(
-                            Diagnostic::error(
-                                "C0234",
-                                format!("{what} needs a type for a `todo()` to stand for"),
-                                e,
-                            )
-                            .with_label("write the type on the `let`")
-                            .with_note("as in `let total: int = todo();`"),
-                        );
-                    }
-                }
+                let untyped_hole =
+                    declared.is_none() && self.hole_leaves_open(&found, init.as_ref(), pat, s.span);
                 let ty = if untyped_hole {
                     Ty::Unknown
                 } else {
@@ -2984,6 +2953,75 @@ impl Checker<'_> {
 
     /// `let xs = [];`, `let o = None;`, `let r = Ok(1);`: nothing says what the list holds,
     /// what the Option would hold, or what the other half of the Result is.
+    /// Is there a hole inside `span`?
+    fn hole_within(&self, span: Span) -> bool {
+        self.holes
+            .iter()
+            .any(|h| h.start >= span.start && h.end <= span.end)
+    }
+
+    /// For a `let` with no type: does a hole leave the type of its value open? If so, and
+    /// something else has to know the type, that is an error here.
+    ///
+    /// Kept out of `stmt` (as `lambda_of_a_hole` is out of `lambda`): those call
+    /// themselves once per level of nesting, and what they keep on the stack is what
+    /// limits how deep code can nest.
+    #[inline(never)]
+    fn hole_leaves_open(
+        &mut self,
+        found: &Ty,
+        init: Option<&Expr>,
+        pat: &Pattern,
+        stmt: Span,
+    ) -> bool {
+        if !(found.is_vague() || found.has_unknown())
+            || !init.is_some_and(|e| self.hole_within(e.span))
+        {
+            return false;
+        }
+        // Only a plain local can go without a type: code after it in its block never
+        // runs. A top-level `let` is read from functions, a loop's variable by the loop's
+        // condition, and a pattern needs a shape.
+        let global = self.ctx.top_level && self.scopes.len() <= 1;
+        let plain = matches!(pat.kind, PatternKind::Name(_));
+        if global || self.ctx.in_header || !plain {
+            let what = if global {
+                "a top-level `let`"
+            } else if !plain {
+                "a pattern"
+            } else {
+                "a loop's variable"
+            };
+            self.err(
+                Diagnostic::error(
+                    "C0234",
+                    format!("{what} needs a type for a `todo()` to stand for"),
+                    init.map_or(stmt, |e| e.span),
+                )
+                .with_label("write the type on the `let`")
+                .with_note("as in `let total: int = todo();`"),
+            );
+        }
+        true
+    }
+
+    /// `x => todo()`, with nothing else to say what the lambda gives back.
+    #[inline(never)]
+    fn lambda_of_a_hole(&mut self, body: &Expr) {
+        if !self.hole_within(body.span) {
+            return;
+        }
+        self.err(
+            Diagnostic::error(
+                "C0234",
+                "can't tell what this lambda returns: its result is a `todo()`",
+                body.span,
+            )
+            .with_label("say what it returns")
+            .with_note("give the lambda a name and a type first, as in `let f: Func<int, string> = x => todo();`"),
+        );
+    }
+
     /// Is `e` a `todo()` of the language's own, already checked?
     fn is_hole(&self, e: &Expr) -> bool {
         self.holes.contains(&e.span)
@@ -3248,23 +3286,8 @@ impl Checker<'_> {
                 r
             }
             None => {
-                // `x => todo()`, with nothing else to say what the lambda gives back.
-                if body_ty.is_vague()
-                    && returned.is_empty()
-                    && self
-                        .holes
-                        .iter()
-                        .any(|h| h.start >= body.span.start && h.end <= body.span.end)
-                {
-                    self.err(
-                        Diagnostic::error(
-                            "C0234",
-                            "can't tell what this lambda returns: its result is a `todo()`",
-                            body.span,
-                        )
-                        .with_label("say what it returns")
-                        .with_note("give the lambda a name and a type first, as in `let f: Func<int, string> = x => todo();`"),
-                    );
+                if body_ty.is_vague() && returned.is_empty() {
+                    self.lambda_of_a_hole(body);
                 }
                 let mut candidates = returned;
                 if body_ty != Ty::Never && !(falls_off && !candidates.is_empty()) {

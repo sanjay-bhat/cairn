@@ -12,7 +12,10 @@ pub mod syntax;
 /// committed, so it costs nothing until used) keeps that from crashing.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn with_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
-    const STACK: usize = 256 * 1024 * 1024;
+    // Twice what the deepest nesting the checker allows (20,000 levels) has been seen to
+    // need in a debug build on Linux, where each level takes about twice what it does on
+    // macOS: at 256 MB, a change that grew the checker's frames by a fifth overflowed it.
+    const STACK: usize = 512 * 1024 * 1024;
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(STACK)

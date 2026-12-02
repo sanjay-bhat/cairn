@@ -1658,26 +1658,32 @@ impl<'g, 'a> FnGen<'g, 'a> {
         cut
     }
 
-    fn expr_inner(&mut self, e: &Expr, want: Option<&Ty>) -> R<Ty> {
-        // An operand that never finishes and has no type of its own: what comes before
-        // it runs, for what it does, and then the hole stops the program.
-        if self.cut_short(e) {
-            for op in operands(e) {
-                let ends = self.bare_never(op) || self.cut_short(op);
-                let t = self.ty(op);
-                // A name that isn't a value (a type, a module) has nothing to run.
-                if !ends && self.vt(&t).is_none() {
-                    continue;
-                }
-                let made = self.expr(op)?;
-                if ends {
-                    return Ok(Ty::Never);
-                }
-                if self.vt(&made).is_some() {
-                    self.emit(Instruction::Drop);
-                }
+    /// An expression with an operand that never finishes and has no type of its own:
+    /// what comes before it runs, for what it does, and then the hole stops the program.
+    /// Apart from `expr_inner`, whose size on the stack limits how deep code can nest.
+    #[inline(never)]
+    fn cut(&mut self, e: &Expr) -> R<Ty> {
+        for op in operands(e) {
+            let ends = self.bare_never(op) || self.cut_short(op);
+            let t = self.ty(op);
+            // A name that isn't a value (a type, a module) has nothing to run.
+            if !ends && self.vt(&t).is_none() {
+                continue;
             }
-            return Ok(Ty::Never);
+            let made = self.expr(op)?;
+            if ends {
+                return Ok(Ty::Never);
+            }
+            if self.vt(&made).is_some() {
+                self.emit(Instruction::Drop);
+            }
+        }
+        Ok(Ty::Never)
+    }
+
+    fn expr_inner(&mut self, e: &Expr, want: Option<&Ty>) -> R<Ty> {
+        if self.cut_short(e) {
+            return self.cut(e);
         }
         let mut t = self.ty(e);
         // `Chain.End` passed where a `Chain<int>` is wanted: the checker typed it before it

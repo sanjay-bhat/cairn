@@ -188,6 +188,8 @@ export async function instantiate(options = {}) {
     builtins: ["js-string"],
     importedStringConstants: "'",
   });
+  compiled = module;
+  lines = undefined;
   const strings = {};
   for (const imp of WebAssembly.Module.imports(module)) {
     if (imp.module === "'") strings[imp.name] = imp.name;
@@ -364,7 +366,67 @@ export function asPanic(error) {
   return new CairnPanic(error.message, { cause: error });
 }
 
-/** The Cairn functions on the stack, innermost first. */
+// The module last instantiated, and the table of its lines once a panic has needed it.
+let compiled;
+let lines;
+
+/**
+ * Which line each instruction came from, read from the module's `cairn.lines` section:
+ * the file's name, and the instructions' offsets in the module with their line and
+ * column, in order. Development builds have it; release builds don't.
+ */
+function lineTable() {
+  if (lines !== undefined) return lines;
+  lines = null;
+  const [section] = compiled ? WebAssembly.Module.customSections(compiled, "cairn.lines") : [];
+  if (!section) return lines;
+  const bytes = new Uint8Array(section);
+  let at = 0;
+  const number = () => {
+    let value = 0;
+    for (let shift = 0; ; shift += 7) {
+      const byte = bytes[at++];
+      value += (byte & 0x7f) * 2 ** shift;
+      if (byte < 0x80) return value;
+    }
+  };
+  const length = number();
+  const file = new TextDecoder().decode(bytes.subarray(at, at + length));
+  at += length;
+  const count = number();
+  const offsets = new Uint32Array(count);
+  const places = new Uint32Array(count * 2);
+  for (let i = 0, offset = 0; i < count; i++) {
+    offset += number();
+    offsets[i] = offset;
+    places[i * 2] = number();
+    places[i * 2 + 1] = number();
+  }
+  lines = { file, offsets, places };
+  return lines;
+}
+
+/** `file:line:column` for an instruction's offset in the module, or "" if nothing says. */
+function placeOf(offset) {
+  const table = lineTable();
+  if (!table) return "";
+  // The last noted place at or before the instruction.
+  let low = 0;
+  let high = table.offsets.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (table.offsets[mid] <= offset) low = mid + 1;
+    else high = mid;
+  }
+  // Line 0 is an instruction that came from no line (code the optimiser made).
+  if (low === 0 || table.places[(low - 1) * 2] === 0) return "";
+  return `${table.file}:${table.places[(low - 1) * 2]}:${table.places[(low - 1) * 2 + 1]}`;
+}
+
+/**
+ * The Cairn functions on the stack, innermost first, each with the place in the source
+ * it was at: `Third (lists.crn:3:16)`. A build without the lines gives the names alone.
+ */
 export function cairnFrames(error) {
   const stack = (error.cause ?? error).stack ?? "";
   const lines = stack.split("\n");
@@ -374,9 +436,16 @@ export function cairnFrames(error) {
   const cut = lines.length > Error.stackTraceLimit && isWasm(lines[lines.length - 1]);
   const frames = lines
     .filter(isWasm)
-    .map((line) => line.trim().replace(/^at /, "").replace(/ \(.*\)$/, ""))
+    .map((line) => {
+      const name = line.trim().replace(/^at /, "").replace(/ \(.*\)$/, "").replace(/@.*$/, "");
+      // Engines write where a frame is as `wasm-function[5]:0x151`: an offset in the module.
+      const offset = /wasm-function\[\d+\]:0x([0-9a-f]+)/i.exec(line);
+      const place = offset ? placeOf(parseInt(offset[1], 16)) : "";
+      return { name, place };
+    })
     // Release builds have no function names; their frames say only `wasm://...`.
-    .filter((name) => !name.startsWith("cairn.") && !name.startsWith("wasm://"))
+    .filter(({ name }) => !name.startsWith("cairn.") && !name.startsWith("wasm://"))
+    .map(({ name, place }) => (place ? `${name} (${place})` : name))
     .reduce((out, name) => {
       // Deep recursion repeats one frame; show it once with a count.
       const last = out[out.length - 1];

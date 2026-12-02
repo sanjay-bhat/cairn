@@ -67,8 +67,9 @@ for (const name of tests) {
       a ? String(a.offset) : "",
       a && a.name !== "Fail" ? a.left : "",
       a && a.name !== "Fail" ? a.right : "",
-      // The test's own frame says nothing new; what it called does.
-      panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ")).join("\n") : "",
+      // The test's own frame is worth showing only for its line: which call in the test
+      // led here. Without lines it says nothing the test's name doesn't.
+      panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ") || f.includes("(")).join("\n") : "",
     ];
   }
   const ms = (performance.now() - start).toFixed(2);

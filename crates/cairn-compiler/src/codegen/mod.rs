@@ -14,6 +14,7 @@
 mod buffers;
 mod closures;
 mod deques;
+pub mod lines;
 mod list_fns;
 mod lists;
 mod maps;
@@ -24,7 +25,7 @@ mod strings;
 use crate::check::symbols::{DefKind, Symbols};
 use crate::check::ty::{Ty, PRIMITIVE_NAMES};
 use crate::check::{Analysis, Types};
-use crate::diag::{Diagnostic, Span};
+use crate::diag::{Diagnostic, SourceFile, Span};
 use crate::syntax::ast::*;
 use objects::{GcDef, GcKey, Member, TypeAst};
 use runtime::{Helper, Import};
@@ -52,24 +53,42 @@ pub struct TestInfo {
 pub type TestBuild = (Vec<u8>, Vec<TestInfo>);
 
 /// The WebAssembly module for a program, or the reasons it can't be built yet.
+///
+/// With `source`, the module also says which line each instruction came from (the
+/// `cairn.lines` section), so a panic's stack can name lines.
+pub fn compile_from(
+    file: &File,
+    analysis: &Analysis,
+    source: &SourceFile,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    compile_with(file, analysis, false, Some(source)).map(|(bytes, _)| bytes)
+}
+
+/// The same, without the lines.
 pub fn compile(file: &File, analysis: &Analysis) -> Result<Vec<u8>, Vec<Diagnostic>> {
-    compile_with(file, analysis, false).map(|(wasm, _)| wasm)
+    compile_with(file, analysis, false, None).map(|(wasm, _)| wasm)
 }
 
 /// The module `cairn test` runs: the program's top-level `let`s are its entry (other
 /// statements and `Main` are left out), and each `test` block is an exported function.
-pub fn compile_tests(file: &File, analysis: &Analysis) -> Result<TestBuild, Vec<Diagnostic>> {
-    compile_with(file, analysis, true)
+pub fn compile_tests(
+    file: &File,
+    analysis: &Analysis,
+    source: Option<&SourceFile>,
+) -> Result<TestBuild, Vec<Diagnostic>> {
+    compile_with(file, analysis, true, source)
 }
 
 fn compile_with(
     file: &File,
     analysis: &Analysis,
     tests: bool,
+    source: Option<&SourceFile>,
 ) -> Result<TestBuild, Vec<Diagnostic>> {
     crate::with_big_stack(|| {
         let mut m = Gen::new(file, &analysis.types, &analysis.syms);
         m.test_mode = tests;
+        m.source = source;
         m.program();
         if !m.diags.is_empty() {
             let mut diags = m.diags;
@@ -168,10 +187,16 @@ struct UserGlobal {
 }
 
 /// Generated code for one function.
+/// No place in the source: the language's own helpers, and code that belongs to no line.
+const NO_PLACE: u32 = u32::MAX;
+
 struct Body {
     sig: Sig,
     locals: Vec<ValType>,
     code: Vec<Instruction<'static>>,
+    /// Where in the source the instructions came from: (index into `code`, source offset),
+    /// one entry wherever the place changes. Empty for the language's own helpers.
+    marks: Vec<(u32, u32)>,
     name: String,
     /// A function type in the struct types' group that this function must have exactly,
     /// because it's stored in a vtable (`objects.rs`). Otherwise its type comes from `sig`.
@@ -180,6 +205,8 @@ struct Body {
 
 struct Gen<'a> {
     file: &'a File,
+    /// The program's text, when the module is to say which line its instructions came from.
+    source: Option<&'a SourceFile>,
     types: &'a Types,
     syms: &'a Symbols,
     /// For resolving written types (`let p: Point = ...`).
@@ -240,6 +267,7 @@ impl<'a> Gen<'a> {
             .collect();
         Gen {
             file,
+            source: None,
             types,
             syms,
             type_names,
@@ -672,6 +700,8 @@ impl<'a> Gen<'a> {
 
         let mut functions = FunctionSection::new();
         let mut code = CodeSection::new();
+        // (which function in the code section, bytes into it, source offset).
+        let mut places: Vec<(u32, u32, u32)> = Vec::new();
         // Functions whose reference is taken (for vtables) must be declared as such.
         let mut referenced: Vec<u32> = Vec::new();
         let remap = |ins: &Instruction<'static>| -> Instruction<'static> {
@@ -698,9 +728,14 @@ impl<'a> Gen<'a> {
                 None => sig_index(&body.sig, &mut sigs),
             });
             let mut f = Function::new_with_locals_types(body.locals.iter().copied());
-            for ins in &body.code {
+            let mut marks = body.marks.iter().peekable();
+            for (i, ins) in body.code.iter().enumerate() {
                 if let Instruction::RefFunc(v) = ins {
                     referenced.push(final_func[*v as usize]);
+                }
+                // How far into the function's bytes each noted place starts.
+                while let Some(m) = marks.next_if(|m| m.0 as usize == i) {
+                    places.push((code.len(), f.byte_len() as u32, m.1));
                 }
                 f.instruction(&remap(ins));
             }
@@ -835,8 +870,37 @@ impl<'a> Gen<'a> {
         }
         module.section(&code);
         module.section(&names);
-        module.finish()
+        let mut bytes = module.finish();
+        if let Some(source) = self.source {
+            bytes.extend(lines_section(&bytes, &places, source));
+        }
+        bytes
     }
+}
+
+/// The `cairn.lines` section for `module` (see `lines.rs`): each noted place, as the
+/// offset in the module an engine would print for it, with its line and column.
+fn lines_section(module: &[u8], places: &[(u32, u32, u32)], source: &SourceFile) -> Vec<u8> {
+    // Where each function's bytes start in the module.
+    let starts: Vec<u32> = wasmparser::Parser::new(0)
+        .parse_all(module)
+        .filter_map(|p| match p {
+            Ok(wasmparser::Payload::CodeSectionEntry(body)) => Some(body.range().start as u32),
+            _ => None,
+        })
+        .collect();
+    let entries = places
+        .iter()
+        .filter_map(|&(function, within, offset)| {
+            let start = starts.get(function as usize)?;
+            let (line, column) = source.line_col(offset.min(source.text.len() as u32));
+            Some((start + within, line as u32, column as u32))
+        })
+        .collect();
+    let file = std::path::Path::new(&source.name)
+        .file_name()
+        .map_or(source.name.clone(), |n| n.to_string_lossy().into_owned());
+    lines::section(&lines::Lines { file, entries })
 }
 
 /// The Wasm type of a value, `None` for `void` and `never`, and `Err` for types that need
@@ -1013,6 +1077,10 @@ struct FnGen<'g, 'a> {
     m: &'g mut Gen<'a>,
     /// Whether each expression asked about so far is cut short by a hole (`cut_short`).
     cuts: HashMap<(u32, u32), bool>,
+    /// The place in the source the code being generated comes from, and where that
+    /// changed so far (`Body::marks`). A panic's stack is given its lines from these.
+    at: u32,
+    marks: Vec<(u32, u32)>,
     ret: Ty,
     /// True for the top-level statements, whose top-level `let`s are globals.
     is_main: bool,
@@ -1062,6 +1130,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             is_main,
             nparams: 0,
             cuts: HashMap::new(),
+            at: NO_PLACE,
+            marks: Vec::new(),
             locals: Vec::new(),
             scopes: vec![HashMap::new()],
             labels: Vec::new(),
@@ -1086,6 +1156,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             sig,
             locals: self.locals,
             code: self.code,
+            marks: self.marks,
             name,
             type_index: None,
         }
@@ -1123,7 +1194,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn emit(&mut self, ins: Instruction<'static>) {
+        if self.at != NO_PLACE && self.marks.last().is_none_or(|m| m.1 != self.at) {
+            self.marks.push((self.code.len() as u32, self.at));
+        }
         self.code.push(ins);
+    }
+
+    /// Takes back the instructions from `len` on, and what was noted of where they came from.
+    fn cut_back(&mut self, len: usize) {
+        self.code.truncate(len);
+        self.marks.retain(|m| (m.0 as usize) < len);
     }
 
     /// The checked type of `e`, with this copy's types in place of generic parameters.
@@ -1339,6 +1419,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Generates a statement. `Ok(false)` means control never gets past it.
     fn stmt(&mut self, s: &Stmt) -> R<bool> {
+        let outer = std::mem::replace(&mut self.at, s.span.start);
+        let done = self.stmt_inner(s);
+        self.at = outer;
+        done
+    }
+
+    fn stmt_inner(&mut self, s: &Stmt) -> R<bool> {
         match &s.kind {
             StmtKind::Expr { expr, .. } => {
                 let t = self.expr_as(expr, &Ty::Void)?;
@@ -1408,7 +1495,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         if r.is_err() {
             // Later uses of these names would only repeat the error.
-            self.code.truncate(before);
+            self.cut_back(before);
             let mut names = Vec::new();
             pattern_names(pat, &mut names);
             for n in names {
@@ -1444,7 +1531,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     if !self.ty(e).is_vague() || !matches!(e.kind, ExprKind::Name(_)) {
                         let before = self.code.len();
                         self.expr(e)?;
-                        self.code.truncate(before);
+                        self.cut_back(before);
                     }
                 }
                 let Some(vt) = self.valtype(&t, span)? else {
@@ -1597,7 +1684,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn expr_with(&mut self, e: &Expr, want: Option<&Ty>) -> R<Ty> {
-        let t = self.expr_inner(e, want)?;
+        // What `e` turns into comes from `e`; when it's done, the code is its parent's again.
+        let outer = std::mem::replace(&mut self.at, e.span.start);
+        let made = self.expr_inner(e, want);
+        self.at = outer;
+        let t = made?;
         if t == Ty::Never {
             self.emit(Instruction::Unreachable);
         }

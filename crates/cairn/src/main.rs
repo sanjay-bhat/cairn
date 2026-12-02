@@ -16,6 +16,7 @@ mod fmt_cmd;
 mod json;
 mod lsp;
 mod mcp;
+mod sourcemap;
 mod test_cmd;
 
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
@@ -440,6 +441,14 @@ fn write_program(
     notes: &mut String,
 ) -> Result<PathBuf, String> {
     let fail = |e: std::io::Error, p: &Path| format!("error: can't write {}: {e}", p.display());
+    // A release build ships without its lines, as it does without its functions' names.
+    let stripped;
+    let wasm = if o.release {
+        stripped = codegen::lines::without(wasm);
+        &stripped
+    } else {
+        wasm
+    };
     std::fs::write(wasm_path, wasm).map_err(|e| fail(e, wasm_path))?;
     if !o.no_opt {
         let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
@@ -466,8 +475,23 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
     if !found {
         return Ok(None);
     }
+    let original =
+        std::fs::read(path).map_err(|e| format!("error: can't read {}: {e}", path.display()))?;
+    // Optimising moves instructions, so the lines go through it as a source map, which
+    // `wasm-opt` keeps true to the code it writes, and come back as the section after.
+    let lines = codegen::lines::read(&original);
+    let map_in = path.with_extension("lines-in.map");
+    let map_out = path.with_extension("lines-out.map");
     let mut cmd = Command::new(tool);
     cmd.arg(path).arg("-o").arg(path);
+    if let Some(lines) = &lines {
+        let wrote = std::fs::write(path, codegen::lines::without(&original))
+            .and_then(|()| std::fs::write(&map_in, sourcemap::write(lines)));
+        if wrote.is_ok() {
+            cmd.arg("--input-source-map").arg(&map_in);
+            cmd.arg("--output-source-map").arg(&map_out);
+        }
+    }
     // Keep function names in development builds, for readable panics.
     cmd.args(if release {
         &["-O3"][..]
@@ -482,8 +506,6 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
         "--enable-mutable-globals",
         "--enable-multivalue",
     ]);
-    let original =
-        std::fs::read(path).map_err(|e| format!("error: can't read {}: {e}", path.display()))?;
     // Put the unoptimised module back; if even that fails, the build has failed.
     let restore = |why: String| -> Result<Option<String>, String> {
         if path.is_dir() {
@@ -496,9 +518,27 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
             "warning: the module isn't optimised: {why}\n"
         )))
     };
-    match cmd.output() {
+    let ran = cmd.output();
+    let moved = std::fs::read_to_string(&map_out).ok();
+    let _ = std::fs::remove_file(&map_in);
+    let _ = std::fs::remove_file(&map_out);
+    match ran {
         Ok(out) if out.status.success() => match std::fs::read(path) {
-            Ok(bytes) if codegen::validate(&bytes).is_ok() => Ok(None),
+            Ok(mut bytes) if codegen::validate(&bytes).is_ok() => {
+                // The lines as they are in the optimised module. Without them (a
+                // `wasm-opt` that wrote no map) the module simply has none.
+                let after = lines
+                    .zip(moved)
+                    .and_then(|(lines, map)| sourcemap::read(&map, &lines.file))
+                    .filter(|l| !l.entries.is_empty());
+                if let Some(after) = after {
+                    bytes = codegen::lines::without(&bytes);
+                    bytes.extend(codegen::lines::section(&after));
+                    std::fs::write(path, &bytes)
+                        .map_err(|e| format!("error: can't write {}: {e}", path.display()))?;
+                }
+                Ok(None)
+            }
             Ok(_) => restore("wasm-opt wrote an invalid module".into()),
             Err(e) => restore(format!("couldn't read wasm-opt's output ({e})")),
         },
@@ -1064,6 +1104,126 @@ mod tests {
         assert!(run(&args(&["run", "a.crn", "extra"]))
             .stderr
             .contains("programs can't read arguments yet"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A panic's stack names the file, line and column of every frame: without the
+    /// optimiser, through it (where it's installed), and not at all in a release build.
+    #[test]
+    fn a_panic_names_the_line_of_every_frame() {
+        if node_problem("node").is_some() {
+            return;
+        }
+        let src = concat!(
+            "int Third(List<int> xs) {\n",
+            "    let a = xs[0];\n",
+            "    return a + xs[5];\n",
+            "}\n",
+            "\n",
+            "int Outer(int n) {\n",
+            "    if (n > 0) {\n",
+            "        return Third([1, 2, 3]);\n",
+            "    }\n",
+            "    return 0;\n",
+            "}\n",
+            "\n",
+            "Console.Print(\"go\");\n",
+            "Console.Print($\"{Outer(1)}\");\n",
+        );
+        let path = temp_program("lines.crn", src);
+        let p = path.to_string_lossy().to_string();
+        let frames = "panic: index 5 is out of range for a list of 3\n    at Third (lines.crn:3:16)\n    at Outer (lines.crn:8:16)\n    at main (lines.crn:14:18)\n";
+        // Built three ways, then run as anyone would run them.
+        let panic_of = |flags: &[&str], name: &str| {
+            let wasm = path.with_file_name(name);
+            let mut a = vec!["build".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.extend(["-o".into(), wasm.to_string_lossy().into(), p.clone()]);
+            let built = run(&a);
+            assert!(built.success, "{flags:?}: {}", built.stderr);
+            let ran = Command::new("node")
+                .arg(wasm.with_extension("mjs"))
+                .output()
+                .unwrap();
+            assert_eq!(ran.status.code(), Some(101), "{flags:?}");
+            String::from_utf8_lossy(&ran.stderr).into_owned()
+        };
+        assert_eq!(panic_of(&["--no-opt"], "plain.wasm"), frames);
+        // Through `wasm-opt` where it's installed (CI has it): the same lines.
+        assert_eq!(panic_of(&[], "opt.wasm"), frames);
+        let release = panic_of(&["--release"], "release.wasm");
+        assert!(
+            release.starts_with("panic: index 5 is out of range"),
+            "{release}"
+        );
+        assert!(!release.contains("lines.crn"), "{release}");
+        // A release build's module has no lines in it at all; a development build's does.
+        let dev = path.with_file_name("dev.wasm");
+        let rel = path.with_file_name("rel.wasm");
+        assert!(
+            run(&args(&[
+                "build",
+                "--no-opt",
+                "-o",
+                &dev.to_string_lossy(),
+                &p
+            ]))
+            .success
+        );
+        assert!(
+            run(&args(&[
+                "build",
+                "--release",
+                "--no-opt",
+                "-o",
+                &rel.to_string_lossy(),
+                &p
+            ]))
+            .success
+        );
+        let lines = codegen::lines::read(&std::fs::read(&dev).unwrap()).expect("lines");
+        assert_eq!(lines.file, "lines.crn");
+        assert!(lines.entries.len() > 10, "{lines:?}");
+        assert!(
+            lines.entries.windows(2).all(|w| w[0].0 < w[1].0),
+            "in order: {lines:?}"
+        );
+        assert_eq!(codegen::lines::read(&std::fs::read(&rel).unwrap()), None);
+        // No map files are left beside a build.
+        let left: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".map"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A failed test says where: the line in what it called, and the line of the test
+    /// that made the call.
+    #[test]
+    fn a_failed_test_names_its_lines() {
+        if node_problem("node").is_some() {
+            return;
+        }
+        let src = "int Half(int n) {\n    return 10 / n;\n}\n\ntest \"divides\" {\n    Assert.Equal(Half(2), 5);\n    Assert.Equal(Half(0), 1);\n}\n";
+        let path = temp_program("t.crn", src);
+        let p = path.to_string_lossy().to_string();
+        let text = run(&args(&["test", &p]));
+        assert!(
+            text.stdout
+                .contains("division by zero\n          in Half (t.crn:2:12)\n"),
+            "{}",
+            text.stdout
+        );
+        let json = run(&args(&["test", "--format", "json", &p]));
+        assert!(
+            json.stdout.contains(
+                "\"stack\":[\"Half (t.crn:2:12)\",\"test \\\"divides\\\" (t.crn:7:18)\"]"
+            ),
+            "{}",
+            json.stdout
+        );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

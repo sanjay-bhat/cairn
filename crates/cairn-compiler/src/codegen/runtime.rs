@@ -384,6 +384,7 @@ pub(super) fn helper_body(h: Helper, import: &mut dyn FnMut(Import) -> u32) -> B
         sig,
         locals,
         code,
+        marks: Vec::new(),
         name: h.name().to_string(),
         type_index: None,
     }

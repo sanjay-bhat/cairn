@@ -1,0 +1,14 @@
+// A `todo()` needs its type written where something else has to know it: a top-level
+// `let` (functions read it), a pattern, a loop's variable, and a lambda's whole result.
+let limit = todo();
+
+int Count(List<int> xs) {
+    let (first, rest) = todo();
+    for (var i = todo(); i < 3; i += 1) {
+        Console.Print($"{i}");
+    }
+    let names = xs.Select(x => todo());
+    return limit + first;
+}
+
+Console.Print($"{Count([1])}");

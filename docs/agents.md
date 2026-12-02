@@ -30,6 +30,8 @@ No published client has been run against the server yet: it is tested by speakin
 
 Write `todo()` wherever code isn't written yet. It fits anywhere, and the program still checks, builds and runs (stopping with `panic: not written yet` if it reaches one).
 
+This is part of a larger file, which declares `Cell` and a function `Around`:
+
 ```cairn
 int Steps(List<Cell> seen, Cell start) {
     let queue: List<Cell> = [start];
@@ -38,7 +40,7 @@ int Steps(List<Cell> seen, Cell start) {
 }
 ```
 
-`check` then says, for each hole, what would fit:
+`check` then says, for each hole, what would fit (shown here without the fields every message has, such as `file`, `label` and `notes`):
 
 ```json
 {
@@ -49,6 +51,7 @@ int Steps(List<Cell> seen, Cell start) {
   "hole": {
     "type": "List<Cell>",
     "inScope": ["queue", "seen"],
+    "nearby": [],
     "functions": ["Around(Cell)"]
   }
 }
@@ -56,7 +59,12 @@ int Steps(List<Cell> seen, Cell start) {
 
 - `type` is what the hole has to be. It is `null` where nothing says, as in `let path = todo();`: write the type on the `let` to be told.
 - `inScope` is every name whose value could stand there, nearest first.
+- `nearby` is what is one step from a name in scope: a field of it (`item.Price`), or the name wrapped (`Some(item)` where an `Item?` is wanted).
 - `functions` is every function that can be called there by its bare name and returns that type.
+
+These say what has the right type, not what is right: a function returning an `int` is listed for every `int` hole.
+
+A hole needs its type written in three places: a top-level `let`, a pattern or a loop's variable, and a lambda whose result is only a hole (write `let f: Func<int, string> = x => todo();` and pass `f`).
 
 `cairn check --format json` prints the same without the server.
 
@@ -74,8 +82,8 @@ A position is a `line` with either a `column` or a `name`: `{"line": 3, "name": 
 | `references` | `file`, a position, `declaration` (default true) | `count` and `references`, each with its line of code |
 | `outline` | `file` | `declarations`: name, kind, signature, lines, and `members` for a type |
 | `docs` | `file`, `name` (`Parse` or `Cell.Row`) | The declaration and its `///` documentation |
-| `test` | `path` (a file or folder), `timeoutSeconds` (default 60) | Each test's result: passed or failed, the two values of a failed `Assert`, the stack, and what it printed |
-| `explain` | `code` (`C0204`) | What the code means, a program that produces it, what the compiler says about it, and the program after the compiler's fix |
+| `test` | `path` (a file or folder), `timeoutSeconds` for each file (default 60) | Each test's result: passed or failed, the two values of a failed `Assert`, the stack, and the first 4,000 characters of what it printed |
+| `explain` | `code` (`C0204`) | What the code means, a program that produces it, what the compiler says about it, and the program after the compiler's fix where that leaves no errors |
 
 When a tool can't answer (no such file, nothing at that position), it says why in words, and the result is marked as an error.
 

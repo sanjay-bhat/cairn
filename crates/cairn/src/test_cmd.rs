@@ -15,8 +15,27 @@ use std::time::{Duration, Instant};
 /// The runner. `__TESTS__` becomes the exports to call, in order. It writes one line per
 /// finished test to `results.txt`: fields separated by tabs, each percent-encoded, so
 /// nothing a test prints or panics with can be taken for a separator.
+///
+/// The tests run on a second thread. The first only watches: a test that loops for ever
+/// keeps its own thread busy, and something has to notice when whoever started the
+/// runner has gone (its standard input closes), stop, and clear the folder up.
 const RUNNER: &str = r#"import { instantiate, asPanic, cairnFrames } from "./p.mjs";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync, rmSync } from "node:fs";
+import { Worker, isMainThread } from "node:worker_threads";
+if (isMainThread) {
+  const worker = new Worker(new URL(import.meta.url));
+  worker.on("error", (e) => {
+    console.error(`${e?.name ?? "Error"}: ${e?.message ?? e}`);
+    process.exit(1);
+  });
+  worker.on("exit", (code) => process.exit(code));
+  const gone = () => {
+    try { rmSync(new URL("./", import.meta.url), { recursive: true, force: true }); } catch {}
+    process.exit(3);
+  };
+  process.stdin.on("end", gone).on("close", gone).on("error", gone);
+  process.stdin.resume();
+} else {
 const tests = __TESTS__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
@@ -54,6 +73,7 @@ for (const name of tests) {
   }
   const ms = (performance.now() - start).toFixed(2);
   appendFileSync(file, [...row, ms, printed].map((f) => encodeURIComponent(f)).join("\t") + "\n");
+}
 }
 "#;
 
@@ -231,7 +251,9 @@ fn run_node(node: &str, dir: &Path, limit: Option<Duration>) -> Result<Ran, Stri
         .map_err(|e| format!("error: can't write to {}: {e}", dir.display()))?;
     let mut child = Command::new(node)
         .arg(dir.join("run.mjs"))
-        .stdin(Stdio::null())
+        // Held open for as long as this command lives: the runner stops when it closes,
+        // so nothing is left running if this command is killed.
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::from(err_file))
         .spawn()
@@ -338,7 +360,15 @@ fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<Fi
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}", std::process::id()));
+    // The clock alone doesn't tell two runs apart when they start together on two threads
+    // of one process (the MCP server, the tests): they would share a folder, and the
+    // first to finish would remove it from under the other.
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-test-{}-{stamp}-{run}",
+        std::process::id()
+    ));
     let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
     std::fs::create_dir_all(&dir).map_err(fail)?;
     let exports: Vec<String> = tests.iter().map(|t| json_str(&t.export)).collect();
@@ -600,7 +630,7 @@ pub fn test_command(args: &[String]) -> Outcome {
                     }
                     _ => {
                         return Outcome::fail(format!(
-                            "error: `--timeout` takes a number of seconds, like `--timeout 30`, not `{}`",
+                            "error: `--timeout` takes a number of seconds up to a day, like `--timeout 30`, not `{}`",
                             args.get(i).map_or("", String::as_str)
                         ))
                     }

@@ -1,0 +1,56 @@
+warning[C0231]: unfinished code
+  --> errors/C0234-hole-needs-type.crn:3:13
+   |
+ 3 | let limit = todo();
+   |             ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+error[C0234]: a top-level `let` needs a type for a `todo()` to stand for
+  --> errors/C0234-hole-needs-type.crn:3:13
+   |
+ 3 | let limit = todo();
+   |             ^^^^^^ write the type on the `let`
+   = note: as in `let total: int = todo();`
+
+warning[C0231]: unfinished code
+  --> errors/C0234-hole-needs-type.crn:6:25
+   |
+ 6 |     let (first, rest) = todo();
+   |                         ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+error[C0234]: a pattern needs a type for a `todo()` to stand for
+  --> errors/C0234-hole-needs-type.crn:6:25
+   |
+ 6 |     let (first, rest) = todo();
+   |                         ^^^^^^ write the type on the `let`
+   = note: as in `let total: int = todo();`
+
+warning[C0231]: unfinished code
+  --> errors/C0234-hole-needs-type.crn:7:18
+   |
+ 7 |     for (var i = todo(); i < 3; i += 1) {
+   |                  ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+error[C0234]: a loop's variable needs a type for a `todo()` to stand for
+  --> errors/C0234-hole-needs-type.crn:7:18
+   |
+ 7 |     for (var i = todo(); i < 3; i += 1) {
+   |                  ^^^^^^ write the type on the `let`
+   = note: as in `let total: int = todo();`
+
+warning[C0231]: unfinished code
+  --> errors/C0234-hole-needs-type.crn:10:32
+   |
+10 |     let names = xs.Select(x => todo());
+   |                                ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+error[C0234]: can't tell what this lambda returns: its result is a `todo()`
+  --> errors/C0234-hole-needs-type.crn:10:32
+   |
+10 |     let names = xs.Select(x => todo());
+   |                                ^^^^^^ say what it returns
+   = note: give the lambda a name and a type first, as in `let f: Func<int, string> = x => todo();`
+

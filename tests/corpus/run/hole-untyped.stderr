@@ -1,0 +1,58 @@
+warning[C0231]: unfinished code
+  --> run/hole-untyped.crn:12:21
+   |
+12 |         let first = todo()[0];
+   |                     ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code
+  --> run/hole-untyped.crn:13:21
+   |
+13 |         let total = todo() + todo();
+   |                     ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code
+  --> run/hole-untyped.crn:13:30
+   |
+13 |         let total = todo() + todo();
+   |                              ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code
+  --> run/hole-untyped.crn:14:23
+   |
+14 |         foreach (x in todo()) {
+   |                       ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code
+  --> run/hole-untyped.crn:19:26
+   |
+19 |     let pick = if (go) { todo() } else { 5 };
+   |                          ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0231]: unfinished code
+  --> run/hole-untyped.crn:20:40
+   |
+20 |     let wrapped: int? = if (go) { Some(todo()) } else { None };
+   |                                        ^^^^^^ needs an `int`
+   = note: in scope with that type: `pick`
+   = note: returning that type: `Loud(int)`, `Reached()`
+
+warning[C0231]: unfinished code
+  --> run/hole-untyped.crn:21:33
+   |
+21 |     let minus: int = if (go) { -todo() } else { 1 };
+   |                                 ^^^^^^ needs an `int`
+   = note: in scope with that type: `pick`
+   = note: returning that type: `Loud(int)`, `Reached()`
+
+warning[C0231]: unfinished code: the list
+  --> run/hole-untyped.crn:26:25
+   |
+26 |     let all = [Loud(1), todo("the list"), Loud(2)];
+   |                         ^^^^^^^^^^^^^^^^ needs an `int`
+   = note: returning that type: `Loud(int)`, `Never(bool)`
+

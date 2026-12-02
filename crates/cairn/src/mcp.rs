@@ -61,6 +61,8 @@ const UNSUPPORTED_VERSION: i32 = -32022;
 /// it can be told.
 const TEST_SECONDS: f64 = 60.0;
 const TEST_SECONDS_MOST: f64 = 600.0;
+/// The most of one test's printed output the `test` tool hands back, in characters.
+const OUTPUT_MOST: usize = 4000;
 
 /// What an agent is told when it connects.
 const INSTRUCTIONS: &str = "Tools for working on Cairn programs (files ending in .crn). \
@@ -184,19 +186,19 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "test",
         title: "Run tests",
-        description: "Runs the `test` blocks of a file, or of every .crn file in a folder, and returns each test's result: passed or failed, the failed assertion's two values and position, the stack, and what the test printed. Needs Node.js.",
+        description: "Runs the `test` blocks of a file, or of every .crn file in a folder, and returns each test's result: passed or failed, the failed assertion's two values and position, the stack, and what the test printed (its first 4,000 characters). Needs Node.js.",
         on_file: false,
         at_position: false,
         extra: &[
             ("path", "string", "A .crn file or a folder.", true),
-            ("timeoutSeconds", "number", "Stop a file's tests after this long (default 60, at most 600).", false),
+            ("timeoutSeconds", "number", "Stop each file's tests after this long (default 60, at most 600).", false),
         ],
         read_only: false,
     },
     Tool {
         name: "explain",
         title: "Explain an error code",
-        description: "What an error or warning code means, with a small program that produces it, what the compiler says about that program, and the program after the compiler's fix where it offers one.",
+        description: "What an error or warning code means, with a small program that produces it, what the compiler says about that program, and the program after the compiler's fix where that fix leaves a program with no errors.",
         on_file: false,
         at_position: false,
         extra: &[("code", "string", "The code, such as `C0204`.", true)],
@@ -315,8 +317,8 @@ impl Asked {
     fn offset(&self, args: &Value) -> Result<u32, String> {
         let text = &self.source.text;
         let lines = text.lines().count().max(1);
-        let line = match args.get("line").as_u32() {
-            Some(n) if n >= 1 && n as usize <= lines => n as usize,
+        let line = match whole(args, "line")? {
+            Some(n) if n <= lines => n,
             Some(n) => {
                 return Err(format!(
                     "`line` is {n}, but {} has {lines} lines",
@@ -332,7 +334,7 @@ impl Asked {
             if name.is_empty() {
                 return Err("`name` is empty".into());
             }
-            let which = args.get("occurrence").as_u32().unwrap_or(1).max(1) as usize;
+            let which = whole(args, "occurrence")?.unwrap_or(1);
             let is_word = |c: char| c.is_alphanumeric() || c == '_';
             let found: Vec<usize> = line_text
                 .match_indices(name)
@@ -358,13 +360,9 @@ impl Asked {
             };
         }
         let width = line_text.chars().count();
-        match args.get("column").as_u32() {
-            Some(c) if c >= 1 && c as usize <= width + 1 => {
-                let bytes: usize = line_text
-                    .chars()
-                    .take(c as usize - 1)
-                    .map(char::len_utf8)
-                    .sum();
+        match whole(args, "column")? {
+            Some(c) if c <= width + 1 => {
+                let bytes: usize = line_text.chars().take(c - 1).map(char::len_utf8).sum();
                 Ok((start + bytes) as u32)
             }
             Some(c) => Err(format!(
@@ -375,6 +373,20 @@ impl Asked {
                 Err("give `column` (a whole number, from 1) or `name` (a name on that line)".into())
             }
         }
+    }
+}
+
+/// A whole number argument, from 1. Agents often send `"21"` for `21`, which is taken.
+/// `Ok(None)` if it isn't given.
+fn whole(args: &Value, key: &str) -> Result<Option<usize>, String> {
+    let n = match args.get(key) {
+        Value::Null => return Ok(None),
+        Value::Str(s) => s.trim().parse::<usize>().ok(),
+        v => v.as_u32().map(|n| n as usize),
+    };
+    match n {
+        Some(n) if n >= 1 => Ok(Some(n)),
+        _ => Err(format!("`{key}` must be a whole number, from 1")),
     }
 }
 
@@ -444,8 +456,8 @@ impl Server {
         if modern {
             let asked = meta.get(VERSION_KEY).as_str().unwrap_or("");
             if asked != MODERN {
-                let mut supported: Vec<Value> = vec![MODERN.into()];
-                supported.extend(LEGACY.iter().map(|v| Value::from(*v)));
+                // The older revisions aren't offered here: they open with `initialize`.
+                let supported: Vec<Value> = vec![MODERN.into()];
                 return Some(error(
                     id,
                     UNSUPPORTED_VERSION,
@@ -521,7 +533,7 @@ impl Server {
                     ),
                 ])))
             }
-            "ping" => obj([]),
+            "ping" => complete(obj([])),
             "tools/list" => cached(complete(obj([(
                 "tools",
                 TOOLS.iter().map(tool_json).collect::<Vec<_>>().into(),
@@ -586,7 +598,15 @@ impl Server {
         let text = match args.get("text") {
             Value::Str(t) => t.clone(),
             Value::Null => {
-                std::fs::read_to_string(path).map_err(|e| format!("can't read {path}: {e}"))?
+                // A link called `x.crn` to something else isn't a Cairn file either.
+                let real =
+                    std::fs::canonicalize(path).map_err(|e| format!("can't read {path}: {e}"))?;
+                if real.extension().is_none_or(|x| x != "crn") {
+                    return Err(format!(
+                        "`{path}` is a link to a file that isn't a Cairn file"
+                    ));
+                }
+                std::fs::read_to_string(&real).map_err(|e| format!("can't read {path}: {e}"))?
             }
             _ => return Err("`text` must be a string".into()),
         };
@@ -667,7 +687,11 @@ impl Server {
             }
             "references" => {
                 let offset = asked.offset(args)?;
-                let with_declaration = args.get("declaration").as_bool().unwrap_or(true);
+                let with_declaration = match args.get("declaration") {
+                    Value::Null => true,
+                    Value::Bool(b) => *b,
+                    _ => return Err("`declaration` must be true or false".into()),
+                };
                 if ide.definition(offset).is_none() {
                     return Err(format!(
                         "nothing declared in {path} is named at that place: it may be a keyword, a literal, or part of the standard library"
@@ -802,9 +826,40 @@ fn run_tests(args: &Value) -> Answer {
     ]);
     // Failing tests are an answer; not being able to run them at all is not.
     match json::parse(outcome.stdout.trim()) {
-        Ok(v) if !outcome.stdout.trim().is_empty() => Ok(v),
+        Ok(mut v) if !outcome.stdout.trim().is_empty() => {
+            shorten_output(&mut v);
+            Ok(v)
+        }
         _ => Err(outcome.stderr.trim().to_string()),
     }
+}
+
+/// What a test printed, cut to what an agent can read: a test that prints for ever
+/// mustn't fill the conversation.
+fn shorten_output(v: &mut Value) {
+    match v {
+        Value::Arr(items) => items.iter_mut().for_each(shorten_output),
+        Value::Obj(fields) => {
+            for (key, value) in fields.iter_mut() {
+                match value {
+                    Value::Str(s) if key == "output" && s.chars().count() > OUTPUT_MOST => {
+                        let kept: String = s.chars().take(OUTPUT_MOST).collect();
+                        let more = s.chars().count() - OUTPUT_MOST;
+                        *s = format!("{kept}\n... ({more} more characters not shown)");
+                    }
+                    other => shorten_output(other),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Is `program` free of errors, as the compiler sees it?
+fn checks_cleanly(program: &str) -> bool {
+    let mut db = Database::new();
+    db.set_file("example.crn", program);
+    db.diagnostics("example.crn").iter().all(|d| !d.is_error())
 }
 
 fn explain(args: &Value) -> Answer {
@@ -836,7 +891,8 @@ fn explain(args: &Value) -> Answer {
             ("wrong", Value::from(e.wrong)),
             ("compilerSays", e.says.into()),
         ];
-        if let Some(fixed) = e.fixed {
+        // Only a fix that really leaves a working program is shown as the fix.
+        if let Some(fixed) = e.fixed.filter(|f| checks_cleanly(f)) {
             ex.push(("fixed", fixed.into()));
         }
         fields.push(("example", with(obj([]), ex)));
@@ -847,17 +903,24 @@ fn explain(args: &Value) -> Answer {
 /// Runs the server until its input closes. Returns the exit code.
 pub fn serve(input: &mut impl BufRead, output: &mut impl Write) -> std::io::Result<u8> {
     let mut server = Server::new();
-    let mut line = String::new();
+    let mut bytes = Vec::new();
     loop {
-        line.clear();
+        bytes.clear();
         // The client closing the input is how it says it's done.
-        if input.read_line(&mut line)? == 0 {
+        if input.read_until(b'\n', &mut bytes)? == 0 {
             return Ok(0);
         }
+        // Bytes that aren't text are a message that can't be read, not the end of the
+        // conversation.
+        let line = String::from_utf8_lossy(&bytes);
         if line.trim().is_empty() {
             continue;
         }
-        let reply = match json::parse(line.trim()) {
+        let parsed = match std::str::from_utf8(&bytes) {
+            Ok(text) => json::parse(text.trim()),
+            Err(_) => Err("the message isn't UTF-8".to_string()),
+        };
+        let reply = match parsed {
             // A bug in the compiler mustn't end the conversation: the request is answered
             // with an error, and the server carries on.
             Ok(msg) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.handle(&msg)))
@@ -1572,6 +1635,126 @@ mod tests {
             "{}",
             r.to_json()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_review_found_stays_fixed() {
+        let mut s = Server::new();
+        // Numbers sent as text are taken; a number that isn't one is refused, not ignored.
+        let texty = call(
+            &mut s,
+            "type_at",
+            &on(PROGRAM, r#""line":"11","name":"path""#),
+        )
+        .unwrap();
+        assert_eq!(texty.get("type").as_str(), Some("List<Cell>"));
+        for bad in [
+            r#""line":1,"name":"int","occurrence":0"#,
+            r#""line":1,"name":"int","occurrence":1.9"#,
+            r#""line":1,"name":"int","occurrence":"two""#,
+            r#""line":-1,"column":1"#,
+            r#""line":1,"column":0"#,
+        ] {
+            let said = call(&mut s, "type_at", &on(PROGRAM, bad)).expect_err(bad);
+            assert!(said.contains("must be a whole number"), "{bad}: {said}");
+        }
+        let said = call(
+            &mut s,
+            "references",
+            &on(PROGRAM, r#""line":9,"name":"queue","declaration":"no""#),
+        )
+        .unwrap_err();
+        assert!(
+            said.contains("`declaration` must be true or false"),
+            "{said}"
+        );
+        // The form without a handshake offers only its own revision, and marks every
+        // result, `ping`'s too.
+        let old = ask(
+            &mut s,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25","io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        );
+        assert_eq!(
+            old.get("error").get("data").get("supported").as_array(),
+            [Value::from("2026-07-28")]
+        );
+        let ping = ask(
+            &mut s,
+            &format!(r#"{{"jsonrpc":"2.0","id":4,"method":"ping","params":{{{MODERN_META}}}}}"#),
+        );
+        assert_eq!(
+            ping.get("result").get("resultType").as_str(),
+            Some("complete")
+        );
+        // What a test printed is cut to a length an agent can read.
+        let mut long = json::parse(&format!(r#"{{"files":[{{"tests":[{{"name":"a","output":"{}"}},{{"name":"b","output":"short"}}]}}]}}"#, "x".repeat(OUTPUT_MOST + 500))).unwrap();
+        shorten_output(&mut long);
+        let tests = long.get("files").as_array()[0].get("tests").as_array();
+        let cut = tests[0].get("output").as_str().unwrap();
+        assert!(
+            cut.ends_with("... (500 more characters not shown)"),
+            "{}",
+            &cut[cut.len() - 60..]
+        );
+        assert_eq!(cut.chars().filter(|c| *c == 'x').count(), OUTPUT_MOST);
+        assert_eq!(tests[1].get("output").as_str(), Some("short"));
+    }
+
+    #[test]
+    fn a_fix_is_shown_only_if_it_leaves_no_errors() {
+        let mut s = Server::new();
+        let mut shown = 0;
+        for c in CODES {
+            let r = call(&mut s, "explain", &format!(r#"{{"code":"{}"}}"#, c.code)).unwrap();
+            let example = r.get("example");
+            // The example produces the code (an unclosed `{` in a string can't help but
+            // be an unclosed string first).
+            if let Some(says) = example.get("compilerSays").as_str() {
+                assert!(
+                    says.contains(&format!("[{}]", c.code)),
+                    "{}: {says}",
+                    c.code
+                );
+            }
+            if let Some(fixed) = example.get("fixed").as_str() {
+                shown += 1;
+                assert!(checks_cleanly(fixed), "{}: {fixed}", c.code);
+            }
+        }
+        assert!(shown >= 10, "{shown}");
+        // The hole's example is about a hole, not about `todo`'s arguments.
+        let hole = call(&mut s, "explain", r#"{"code":"C0231"}"#).unwrap();
+        assert!(hole
+            .get("example")
+            .get("compilerSays")
+            .as_str()
+            .unwrap()
+            .starts_with("warning[C0231]"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_another_kind_of_file_is_not_read() {
+        let mut s = Server::new();
+        let dir = std::env::temp_dir().join(format!("cairn-mcp-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("secret.txt"), "not for reading\n").unwrap();
+        std::fs::write(dir.join("real.crn"), "let n = 1;\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret.txt"), dir.join("link.crn")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real.crn"), dir.join("fine.crn")).unwrap();
+        let path = |name: &str| {
+            format!(
+                r#"{{"file":{}}}"#,
+                Value::from(dir.join(name).to_str().unwrap()).to_json()
+            )
+        };
+        let said = call(&mut s, "check", &path("link.crn")).unwrap_err();
+        assert!(
+            said.contains("isn't a Cairn file") && !said.contains("not for reading"),
+            "{said}"
+        );
+        assert!(call(&mut s, "check", &path("fine.crn")).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

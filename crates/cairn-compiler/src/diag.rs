@@ -130,6 +130,9 @@ pub struct Hole {
     pub ty: Option<String>,
     /// Locals, parameters, top-level `let`s and fields that already have that type.
     pub in_scope: Vec<String>,
+    /// One step from a name in scope: a field of it (`item.Price`), or it wrapped
+    /// (`Some(item)`).
+    pub nearby: Vec<String>,
     /// Functions and methods callable here that return it, as `Name(int, string)`.
     pub functions: Vec<String>,
 }
@@ -285,8 +288,9 @@ impl Diagnostic {
             let ty = h.ty.as_deref().map_or("null".to_string(), json_str);
             let _ = write!(
                 out,
-                ",\"hole\":{{\"type\":{ty},\"inScope\":[{}],\"functions\":[{}]}}",
+                ",\"hole\":{{\"type\":{ty},\"inScope\":[{}],\"nearby\":[{}],\"functions\":[{}]}}",
                 list(&h.in_scope),
+                list(&h.nearby),
                 list(&h.functions)
             );
         }

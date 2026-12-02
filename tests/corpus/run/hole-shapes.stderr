@@ -4,6 +4,7 @@ warning[C0231]: unfinished code
  7 |     int Area() => if (size > 100) { todo() } else { size * size };
    |                                     ^^^^^^ needs an `int`
    = note: in scope with that type: `size`
+   = note: one step away: `box.size`
    = note: returning that type: `Pick(List<int>, bool)`, `Own()`
 
 warning[C0231]: unfinished code: growing a large box
@@ -25,6 +26,7 @@ warning[C0231]: unfinished code: negatives
 22 |     let f: Func<int, int> = x => if (x < 0) { todo("negatives") } else { x + 1 };
    |                                               ^^^^^^^^^^^^^^^^^ needs an `int`
    = note: in scope with that type: `x`
+   = note: one step away: `box.size`
    = note: returning that type: `Own()`
 
 warning[C0231]: unfinished code
@@ -46,4 +48,5 @@ warning[C0231]: unfinished code
    |
 30 | string Name(Point p) => if (p.X < 0) { todo() } else { $"({p.X}, {p.Y})" };
    |                                        ^^^^^^ needs a `string`
+   = note: nothing in scope has that type or returns it
 

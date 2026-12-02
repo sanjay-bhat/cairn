@@ -40,7 +40,12 @@ fn main() {
         .unwrap_or_default();
     names.sort();
 
-    let text = std::fs::read_to_string(&errors_md).unwrap_or_default();
+    // Without these files the table would be empty and `explain` would know nothing:
+    // better not to build at all.
+    let text = std::fs::read_to_string(&errors_md)
+        .unwrap_or_else(|e| panic!("can't read {}: {e}", errors_md.display()))
+        .replace("\r\n", "\n");
+    assert!(!names.is_empty(), "no programs in {}", corpus.display());
     let mut out = String::from("pub static CODES: &[Code] = &[\n");
     let mut group = String::new();
     for line in text.lines() {
@@ -60,14 +65,27 @@ fn main() {
             continue;
         }
         // The shortest program for the code, preferring one whose fix is recorded.
+        // Line endings as in the repository, whatever the checkout made of them.
         let read = |name: &str, ext: &str| {
-            std::fs::read_to_string(corpus.join(name.replace(".crn", ext))).ok()
+            let stem = name.strip_suffix(".crn").unwrap_or(name);
+            std::fs::read_to_string(corpus.join(format!("{stem}{ext}")))
+                .ok()
+                .map(|t| t.replace("\r\n", "\n"))
         };
         let example = names
             .iter()
             .filter(|n| n.starts_with(&format!("{code}-")))
             .filter_map(|n| Some((n, read(n, ".crn")?, read(n, ".stderr")?, read(n, ".fixed"))))
-            .min_by_key(|(_, wrong, _, fixed)| (fixed.is_none(), wrong.len()));
+            // A program whose first message is the code itself comes before one that
+            // only mentions it further down.
+            .min_by_key(|(_, wrong, says, fixed)| {
+                let first = says.lines().next().unwrap_or_default();
+                (
+                    !first.contains(&format!("[{code}]")),
+                    fixed.is_none(),
+                    wrong.len(),
+                )
+            });
         let example = match example {
             Some((name, wrong, says, fixed)) => format!(
                 "Some(Example {{ name: {name:?}, wrong: {wrong:?}, says: {says:?}, fixed: {fixed:?} }})"

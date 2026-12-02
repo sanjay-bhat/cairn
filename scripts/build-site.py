@@ -147,6 +147,27 @@ def editor_support():
     return editors
 
 
+def agent_outline(cairn):
+    """The home page's outline with holes (site/agents/outline.crn), and what the compiler
+    really says about it: as text, and the last hole's facts as data."""
+    folder = os.path.join(ROOT, "site/agents")
+    source = read("site/agents/outline.crn")
+    text = run([os.path.abspath(cairn), "check", "outline.crn"], cwd=folder)
+    said = json.loads(run([os.path.abspath(cairn), "check", "--format", "json", "outline.crn"], cwd=folder).stdout)
+    holes = [d["hole"] for d in said["diagnostics"] if d.get("hole")]
+    if text.returncode != 0 or len(holes) < 2 or len(holes) != len(said["diagnostics"]):
+        sys.exit(f"site/agents/outline.crn should check with holes and nothing else:\n{text.stdout}{text.stderr}")
+    # The tools are the server's own list, asked for as an agent would.
+    asked = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+    tools = [t["name"] for t in json.loads(run([os.path.abspath(cairn), "mcp"], input=asked).stdout)["result"]["tools"]]
+    # The messages go to standard error; the summary line after them isn't shown.
+    messages = text.stderr.split("\nChecked ")[0].rstrip()
+    if "C0231" not in messages:
+        sys.exit(f"`cairn check` said nothing about site/agents/outline.crn:\n{text.stdout}{text.stderr}")
+    return {"source": source, "check": messages + "\n",
+            "holes": holes, "tools": tools}
+
+
 # The order the recordings are offered in on the home page.
 RECORDED = ["vscode", "neovim", "emacs", "helix", "vim"]
 
@@ -564,6 +585,7 @@ def main():
     stamp = run(["git", "show", "-s", "--format=%cd", "--date=format:%-d %B %Y", "HEAD"], cwd=ROOT).stdout.strip()
     data["built"] = stamp
     data["editors"] = editor_support()
+    data["agents"] = agent_outline(cairn)
     data["recordings"] = editor_recordings(out)
     write_playground(data, out, cairn)
     write_benchmarks(data, out, cairn)
@@ -617,6 +639,12 @@ def write_pages(data, out, base):
             f'<i>{esc({"tested": "✓ tested", "partly": "◐ partly tested", "checked": "◐ checked", "draft": "untested"}[e["state"]])}</i>'
             f'<small>{ticks(e["tested"])}</small></div>'
             for e in data["editors"]),
+        "agentcode": render(data["agents"]["source"], "crn"),
+        "agentout": esc(data["agents"]["check"]),
+        "agentholes": str(len(data["agents"]["holes"])),
+        "agentjson": esc(json.dumps(data["agents"]["holes"][-1])),
+        "agenttools": ", ".join(f"<code>{esc(t)}</code>" for t in data["agents"]["tools"]),
+        "agenttoolcount": str(len(data["agents"]["tools"])),
         "edtabs": "".join(
             f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{r["id"]}">{esc(r["name"])}</button>'
             for i, r in enumerate(data["recordings"])),

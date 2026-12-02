@@ -1,0 +1,50 @@
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-nearby.crn:13:17
+   |
+13 |     int count = todo();
+   |                 ^^^^^^ needs an `int`
+   = note: nothing in scope has that type or returns it
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-nearby.crn:17:17
+   |
+17 |         items = todo();
+   |                 ^^^^^^ needs a `List<Item>`
+   = note: in scope with that type: `start`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-nearby.crn:22:23
+   |
+22 |     string Label() => todo();
+   |                       ^^^^^^ needs a `string`
+   = note: returning that type: `Name()`, `Greeting()`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-nearby.crn:24:22
+   |
+24 |     Basket Same() => todo();
+   |                      ^^^^^^ needs a `Basket`
+   = note: in scope with that type: `this`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-nearby.crn:31:20
+   |
+31 |             sum += todo();
+   |                    ^^^^^^ needs a `double`
+   = note: one step away: `item.Price`
+   = note: returning that type: `half(double)`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-nearby.crn:32:20
+   |
+32 |             best = todo();
+   |                    ^^^^^^ needs an `Item?`
+   = note: one step away: `Some(item)`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-nearby.crn:38:37
+   |
+38 | Result<int, string> Parse(int n) => todo();
+   |                                     ^^^^^^ needs a `Result<int, string>`
+   = note: one step away: `Ok(n)`
+

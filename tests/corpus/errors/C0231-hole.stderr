@@ -3,6 +3,7 @@ warning[C0231]: unfinished code: the four cells next to c
    |
  5 | List<Cell> Around(Cell c) => todo("the four cells next to c");
    |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ needs a `List<Cell>`
+   = note: nothing in scope has that type or returns it
 
 warning[C0231]: unfinished code
   --> errors/C0231-hole.crn:9:28
@@ -24,6 +25,7 @@ warning[C0231]: unfinished code
 13 |     return path.Count + todo();
    |                         ^^^^^^ needs an `int`
    = note: in scope with that type: `limit`
+   = note: one step away: `start.Row`, `start.Col`
 
 warning[C0231]: unfinished code
   --> errors/C0231-hole.crn:21:19

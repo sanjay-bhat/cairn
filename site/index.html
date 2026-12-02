@@ -261,6 +261,11 @@ td.crn { color: var(--fg); background: var(--sand-tint); }
 .breakit pre.code, .breakit textarea.code { height: 470px; }
 .breakit textarea.code { display: block; width: 100%; margin: 0; border: 0; resize: none; background: none; color: var(--fg); font: 13.2px/1.62 var(--mono); padding: 10px 16px; tab-size: 4; white-space: pre; overflow: auto; outline-offset: -2px; }
 .breakit textarea.code[hidden] { display: none; }
+.agentgrid pre.code, .agentgrid.breakit pre.out { height: 440px; }
+/* The carets under a hole only line up if the lines don't wrap. */
+.agentgrid.breakit pre.out { white-space: pre; font-size: 12.4px; }
+@media (min-width: 1000px) { .agentgrid.breakit { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } }
+.agentgrid .foot code { font-size: 12px; overflow-wrap: anywhere; }
 .mistake.own[aria-pressed="true"] { border-color: var(--sand); background: var(--sand-tint); }
 .diag { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .diag pre.out { margin: 0; padding: 14px 16px; font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow: auto; height: 400px; background: var(--bg-2); }
@@ -394,6 +399,7 @@ footer .wordmark { color: var(--fg); }
           <a href="#break-it">Errors</a>
           <a href="#why">Why Cairn</a>
           <a href="#editors">Editors</a>
+          <a href="#agents">Agents</a>
           <a href="play/">Playground</a>
           <a href="bench/">Benchmarks</a>
           <a href="roadmap/">Roadmap</a>
@@ -566,6 +572,30 @@ footer .wordmark { color: var(--fg); }
     </div>
     <div class="eds reveal">{{editors}}</div>
     <p class="muted reveal" style="margin-top:16px">Each release attaches the VS Code extension. <a href="https://github.com/sanjay-bhat/cairn/blob/main/editors/README.md">How to set up each editor</a>.</p>
+  </div>
+</section>
+
+<section class="block" id="agents">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">For coding agents</p>
+      <h2>Outline first. The compiler says what fits.</h2>
+      <p>Write <code>todo()</code> wherever code isn't written yet. It fits anywhere, the program still builds, and <code>cairn check</code> says for each one the type it needs, the names in scope that have it and the functions that return it. An agent that can't see an editor asks the same compiler through <code>cairn mcp</code>, a Model Context Protocol server with {{agenttoolcount}} tools: {{agenttools}}.</p>
+    </div>
+    <div class="breakit agentgrid reveal">
+      <div class="card">
+        <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file">outline.crn</span><span class="lines">{{agentholes}} holes</span></div>
+        <pre class="code" tabindex="0" role="region" aria-label="A Cairn program with parts not written yet">{{agentcode}}</pre>
+      </div>
+      <div class="card diag">
+        <div class="panehead"><span class="file">cairn check outline.crn</span></div>
+        <pre class="out" tabindex="0" role="region" aria-label="What the compiler says about each hole">{{agentout}}</pre>
+        <div class="foot">
+          <span class="stat">As data, for an agent: <code>{{agentjson}}</code></span>
+          <a class="stat" href="https://github.com/sanjay-bhat/cairn/blob/main/docs/agents.md" style="margin-left:auto">Connect an agent →</a>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 

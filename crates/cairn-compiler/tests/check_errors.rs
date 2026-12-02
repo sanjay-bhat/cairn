@@ -1259,7 +1259,9 @@ fn a_hole_is_in_the_json_and_a_programs_own_todo_is_not_one() {
     let ds = diags(src);
     let json = ds[0].to_json(&SourceFile::new("f.crn", src));
     assert!(
-        json.ends_with(",\"hole\":{\"type\":\"int\",\"inScope\":[\"a\"],\"functions\":[]}}"),
+        json.ends_with(
+            ",\"hole\":{\"type\":\"int\",\"inScope\":[\"a\"],\"nearby\":[],\"functions\":[]}}"
+        ),
         "{json}"
     );
     assert_eq!(ds[0].message, "unfinished code: later");
@@ -1275,5 +1277,60 @@ fn a_hole_is_in_the_json_and_a_programs_own_todo_is_not_one() {
     assert_eq!(
         codes("int F() {\n    let todo = () => 1;\n    let n = todo();\n    return n;\n}\n"),
         Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn what_the_holes_review_found_stays_fixed() {
+    // An operand that never finishes doesn't make nonsense arithmetic acceptable.
+    for src in [
+        "bool F(bool b) {\n    let a = b + panic(\"x\");\n    return a;\n}\n",
+        "string F(string s) => s - panic(\"x\");\n",
+    ] {
+        assert!(codes(src).contains(&"C0204"), "{src}");
+    }
+    // A hole is a value of the type wanted, on either side, in a list, behind a minus.
+    for src in [
+        "int F(int n) {\n    let b = todo() + n;\n    return b;\n}\n",
+        "int F() => todo() + todo();\n",
+        "int F() {\n    let v: int? = Some(todo());\n    let xs: List<int> = [todo(), 1];\n    let z: int = -todo();\n    return z;\n}\n",
+        "void F() {\n    return todo();\n}\n",
+        "int F(bool c) {\n    let pick = if (c) { todo() } else { 5 };\n    return pick + 1;\n}\n",
+        "int F() {\n    let first = todo()[0];\n    foreach (x in todo()) {}\n    return match todo() { 1 => 2, _ => 3 };\n}\n",
+    ] {
+        let ds = diags(src);
+        assert!(ds.iter().all(|d| d.code == "C0231"), "{src}: {ds:#?}");
+    }
+    assert_eq!(
+        hole("int F(int n) {\n    let b = todo() + n;\n    return b;\n}\n")
+            .ty
+            .as_deref(),
+        Some("int")
+    );
+    // Where something else has to know the type, it has to be written.
+    for src in [
+        "let x = todo();\n",
+        "let pair = (todo(), 1);\n",
+        "void F() {\n    let (a, b) = todo();\n}\n",
+        "void F() {\n    for (var i = todo(); i < 3; i += 1) {}\n}\n",
+        "void F(List<int> xs) {\n    let ys = xs.Select(x => todo());\n}\n",
+    ] {
+        assert!(codes(src).contains(&"C0234"), "{src}: {:?}", codes(src));
+    }
+    // The name being assigned isn't offered to itself; what is one step away is.
+    let h = hole("record Item(double Price);\ndouble F(Item item) {\n    var sum = 0.0;\n    sum += todo();\n    return sum;\n}\n");
+    assert_eq!(
+        (h.in_scope, h.nearby),
+        (vec![], vec!["item.Price".to_string()])
+    );
+    let h = hole("int? F(int n, string s) => todo();\n");
+    assert_eq!(h.nearby, ["Some(n)"]);
+    // Nothing of an object that isn't built yet.
+    let h = hole("class A {\n    int n = todo();\n    int m = 2;\n    int Get() => m;\n}\n");
+    assert_eq!((h.in_scope.len(), h.functions.len()), (0, 0));
+    // An empty message is no message.
+    assert_eq!(
+        diags("int F() => todo(\"\");\n")[0].message,
+        "unfinished code"
     );
 }

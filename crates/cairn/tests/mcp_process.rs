@@ -65,7 +65,8 @@ fn a_whole_conversation_one_message_a_line() {
         );
         // The hole's facts are in the structured answer.
         assert!(
-            lines[1].contains(r#""hole":{"type":"int","inScope":["a"],"functions":[]}"#),
+            lines[1]
+                .contains(r#""hole":{"type":"int","inScope":["a"],"nearby":[],"functions":[]}"#),
             "{out}"
         );
     }
@@ -99,4 +100,100 @@ fn it_takes_no_arguments() {
         help.contains("  mcp      Run the MCP server, for coding agents\n"),
         "{help}"
     );
+}
+
+#[test]
+fn bytes_that_are_not_text_are_answered_and_the_server_carries_on() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("cairn starts");
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        stdin
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
+            .unwrap();
+        stdin.write_all(&[0xff, 0xfe, b'\n']).unwrap();
+        stdin
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n")
+            .unwrap();
+    }
+    let (mut out, mut err) = (String::new(), String::new());
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(0), "{err}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3, "{out}");
+    assert_eq!(lines[0], r#"{"jsonrpc":"2.0","id":1,"result":{}}"#);
+    assert!(lines[1].contains(r#""error":{"code":-32700"#), "{out}");
+    assert_eq!(lines[2], r#"{"jsonrpc":"2.0","id":2,"result":{}}"#);
+}
+
+/// A client that kills the server in the middle of a test run leaves nothing running and
+/// no folder behind: the runner notices that whoever started it has gone.
+#[cfg(unix)]
+#[test]
+fn killing_the_command_stops_the_tests_it_was_running() {
+    if Command::new("node").arg("--version").output().is_err() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("cairn-kill-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("spins.crn");
+    std::fs::write(
+        &file,
+        "test \"spins\" { var i = 0; while (true) { i = (i + 1) % 7; } }\n",
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["test", file.to_str().unwrap()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("cairn starts");
+    // The runner's folder is named after the command's process.
+    let mark = format!("cairn-test-{}-", child.id());
+    let runners = || {
+        let out = Command::new("pgrep")
+            .args(["-f", &mark])
+            .output()
+            .expect("pgrep runs");
+        String::from_utf8_lossy(&out.stdout).lines().count()
+    };
+    let wait_for = |want: usize| {
+        for _ in 0..200 {
+            if runners() == want {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        false
+    };
+    assert!(wait_for(1), "the runner never started");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(
+        wait_for(0),
+        "the runner is still going after its command was killed"
+    );
+    let left: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(&mark))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

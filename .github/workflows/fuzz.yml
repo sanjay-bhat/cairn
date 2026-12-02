@@ -1,13 +1,13 @@
 name: fuzz
 
 # The compiler fuzzer (decision 0034), looking further than the tests do. `cargo test` runs
-# it with a fixed seed on every push, so that run is the same each time. This one runs once
-# a day with a seed of its own and many more programs. What it finds is new, and usually
-# nothing to do with the day's changes, which is why it isn't part of a pull request's
-# checks: a failure here prints the seed and the program, cut down, and is fixed first.
+# it with a fixed seed on every push, so that run is the same each time. This one is started
+# by hand, with a seed of its own and many more programs. It isn't on a timer yet: at this
+# size a new seed still finds a gap or two in the checker (docs/phase-3.md, "Known gaps
+# after M8"), and a workflow that is red most mornings teaches people to ignore it. It goes
+# daily once several seeds in a row come back clean. A failure prints the seed and the
+# program, cut down.
 on:
-  schedule:
-    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       seed:

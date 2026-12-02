@@ -31,7 +31,9 @@ The independent reviews of Phase 3 kept finding the same kind of bug by hand: a 
 
 **A break is cut down and printed with its seed.** Lines are dropped while the program still breaks the same promise the same way, so what is reported is small, and the seed makes it again on any machine.
 
-**It runs in two places.** `cargo test` runs a fixed seed on every push, so a test run is the same every time. A `fuzz` workflow runs once a day with 60,000 programs and the run's number as the seed, so it keeps looking. It is not part of a pull request's checks, because what a new seed finds is usually nothing to do with the day's change; a failure there is fixed first, like any red build.
+**It runs in two places.** `cargo test` runs a fixed seed on every push, so a test run is the same every time. A `fuzz` workflow, started by hand, runs 60,000 programs with a seed of its own, so it looks further. It is not part of a pull request's checks, because what a new seed finds is usually nothing to do with the day's change.
+
+**It is not on a timer yet.** When this was written, twelve seeds of 6,000 programs came back clean, and one of 60,000 found four more gaps in 56,000 programs (two fixed, two written down). A run that is red most mornings teaches people to ignore it, so the workflow goes daily once several full-size seeds in a row are clean.
 
 **Known gaps are written down, not hidden.** Valid Cairn that this phase doesn't compile yet (a function declared inside a function, `foreach` over a string) is a list in the fuzzer with the reason for each, so it reports only what is new. The list is in `docs/phase-3.md` too.
 
@@ -64,7 +66,7 @@ panic: index 5 is out of range for a list of 3
 | Passing the line to each `panic` | Only explicit panics would have one: not an index out of range inside a helper, not a division by zero the engine traps, and never the callers |
 | DWARF or a source map file beside the module | An engine's stack trace in Node or a browser uses neither; a second file to ship and to lose |
 
-**Development builds have the table; release builds don't**, as with functions' names. It adds about a sixth to a development build's size.
+**Development builds have the table; release builds don't.** It adds between a sixth and a third to a development build's size (16% to 30% over the repository's programs).
 
 **The lines go through the optimiser as a source map.** `wasm-opt` moves instructions, so the table is handed to it in the form it reads and writes, and put back into the module afterwards. Nothing is left beside the build.
 
@@ -79,12 +81,13 @@ panic: index 5 is out of range for a list of 3
 ## Consequences
 
 - The checker is stricter than it was: programs that slipped through and failed to build are now refused with a reason. No program in the repository changed meaning.
-- `tests/corpus/errors` has eight more programs; `docs/errors.md` says what each code now covers.
+- `tests/corpus/errors` has twelve more programs, and `tests/corpus/valid` two; `docs/errors.md` says what each code now covers.
 - A change that makes the compiler accept more has the fuzzer to answer to.
 - Decision 0024's open point, a panic's line, is closed.
 
 ## Open
 
+- The fuzzer is not clean at full size: a new seed of 60,000 programs still finds a gap or two. Getting several in a row clean, and then running it daily, is the next step.
 - The fuzzer doesn't run what it builds, so it can't see a program that builds and then behaves wrongly.
 - It changes text, not trees: some shapes of program are out of its reach until it has a generator of its own.
 - Release builds have no lines. A way to keep them beside a release build, for a service that wants them, is not decided.

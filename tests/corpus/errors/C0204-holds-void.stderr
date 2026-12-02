@@ -1,0 +1,18 @@
+error[C0204]: `Map<void, int>` would hold `void`
+  --> errors/C0204-holds-void.crn:5:20
+   |
+ 5 |     let byNothing: Map<void, int> = [:];
+   |                    ^^^^^^^^^^^^^^ there is no value to keep
+
+error[C0204]: a map can't hold `void`
+  --> errors/C0204-holds-void.crn:6:17
+   |
+ 6 |     let made = [(): 1];
+   |                 ^^ this gives no value
+
+error[C0204]: can't index `Point`
+  --> errors/C0204-holds-void.crn:8:19
+   |
+ 8 |     Console.Print(p[0]);
+   |                   ^ not a list, a map, a string or a buffer
+

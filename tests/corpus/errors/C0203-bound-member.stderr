@@ -1,0 +1,6 @@
+error[C0203]: `T` has no member `Nope`
+  --> errors/C0203-bound-member.crn:2:53
+   |
+ 2 | bool Less<T>(T a, T b) where T : Comparable<T> => a.Nope(b);
+   |                                                     ^^^^ not declared by its bounds
+

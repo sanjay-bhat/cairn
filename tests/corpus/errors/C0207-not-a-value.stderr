@@ -56,8 +56,8 @@ error[C0207]: `List` is a type, not a function
   --> errors/C0207-not-a-value.crn:15:14
    |
 15 |     let xs = List("x");
-   |              ^^^^ can't be called with arguments
-   = note: a list is written `[a, b]` and a map `[k: v]`
+   |              ^^^^ can't be called
+   = note: a list is written `[a, b]`
 
 error[C0207]: `Point` is a type, not a value
   --> errors/C0207-not-a-value.crn:16:19

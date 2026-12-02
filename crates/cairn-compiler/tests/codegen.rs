@@ -865,6 +865,52 @@ fn a_signature_names_the_type_it_cant_compile() {
     assert!(errors[0].1.contains("`HttpError`"), "{}", errors[0].1);
 }
 
+/// Found by the M8 review: the loader kept one table of lines, so with two programs
+/// loaded a panic in the first was given the second's lines; and a damaged table hung it.
+#[test]
+fn each_module_has_its_own_lines() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}two-programs.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}two-programs.mjs")).unwrap();
+    let with_lines = |name: &str, src: &str| {
+        let (file, _) = parse_file(src);
+        let analysis = analyze(&file, src);
+        let source = SourceFile::new(name.to_string(), src.to_string());
+        codegen::compile_from(&file, &analysis, &source).unwrap()
+    };
+    let first = with_lines("first.crn", &src);
+    let second = with_lines("second.crn", &format!("\n\n\n{src}"));
+    // A table that ends in the middle of a number.
+    let mut damaged = codegen::lines::without(&first);
+    let name = codegen::lines::NAME.as_bytes();
+    damaged.extend([0, name.len() as u8 + 4, name.len() as u8]);
+    damaged.extend(name);
+    damaged.extend([0xff, 0xff, 0xff]);
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &first).unwrap();
+    std::fs::write(dir.join("second.wasm"), &second).unwrap();
+    std::fs::write(dir.join("damaged.wasm"), &damaged).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout, "Divide (first.crn:3:12)\nDivide (second.crn:6:12)\nStop (first.crn:7:5)\nDivide\n",
+        "{stderr}"
+    );
+}
+
 /// The goal of Phase 2's last milestone: JavaScript reads and writes a Cairn `Bytes` in
 /// place, and buffers the program drops are released by the collector.
 #[test]

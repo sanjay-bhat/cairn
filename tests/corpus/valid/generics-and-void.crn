@@ -1,0 +1,28 @@
+// Calls the checker once refused: a generic function whose type is `void` only through a
+// lambda, and a generic method called by its bare name with its type written out.
+void Each<T>(List<T> items, Func<T, void> act) {
+    foreach (item in items) {
+        act(item);
+    }
+}
+
+R Run<R>(Func<R> body) => body();
+
+class Counter {
+    int total = 0;
+
+    T Same<T>(T value) => value;
+
+    void Add(int n) {
+        total += Same<int>(n);
+    }
+
+    int Total() => total;
+}
+
+void Main() uses Console {
+    let counter = Counter();
+    Each([1, 2, 3], n => counter.Add(n));
+    Run(() => counter.Add(10));
+    Console.Print(counter.Total());
+}

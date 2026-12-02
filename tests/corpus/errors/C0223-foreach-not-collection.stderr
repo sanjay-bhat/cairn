@@ -4,3 +4,27 @@ error[C0223]: `foreach` needs a collection, found `int`
  1 | foreach (x in 5) {
    |               ^ 
 
+error[C0223]: `foreach` needs a collection, found `(int, int)`
+  --> errors/C0223-foreach-not-collection.crn:7:22
+   |
+ 7 |     foreach (part in pair) {
+   |                      ^^^^ 
+
+error[C0223]: `foreach` needs a collection, found `int?`
+  --> errors/C0223-foreach-not-collection.crn:10:21
+   |
+10 |     foreach (one in maybe) {
+   |                     ^^^^^ 
+
+error[C0204]: a function can't be printed
+  --> errors/C0223-foreach-not-collection.crn:12:22
+   |
+12 |     Console.Print($"{Others}");
+   |                      ^^^^^^ call it, and print what it gives back
+
+error[C0223]: `foreach` needs a collection, found `Tree`
+  --> errors/C0223-foreach-not-collection.crn:22:21
+   |
+22 |     foreach (kid in tree) {
+   |                     ^^^^ 
+

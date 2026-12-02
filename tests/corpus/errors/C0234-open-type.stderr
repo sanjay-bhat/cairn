@@ -68,3 +68,17 @@ error[C0234]: can't tell the full type of this value: it's `Map<_, _>`
    |     ^^^ nothing here says the rest
    = note: give it a type first, as in `let xs: List<int> = [];`
 
+error[C0234]: this `let` has no type and no value
+  --> errors/C0234-open-type.crn:23:5
+   |
+23 |     let nothing;
+   |     ^^^^^^^^^^^^ nothing says what it holds
+   = note: as in `let total: int;` or `let total = 0;`
+
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-open-type.crn:24:25
+   |
+24 |     Console.Print(match None {
+   |                         ^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

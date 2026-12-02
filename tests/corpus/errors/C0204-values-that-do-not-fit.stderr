@@ -16,11 +16,11 @@ error[C0204]: a list can't hold `void`
 20 |     let nothing = [()];
    |                    ^^ this gives no value
 
-error[C0204]: `T` can't be `void` in this call to `Box`
-  --> errors/C0204-values-that-do-not-fit.crn:21:17
+error[C0204]: `()` can't be passed to `Box` as a value
+  --> errors/C0204-values-that-do-not-fit.crn:21:21
    |
 21 |     let boxed = Box(());
-   |                 ^^^^^^^ an argument here gives no value
+   |                     ^^ this gives no value
 
 error[C0204]: can't index `int`
   --> errors/C0204-values-that-do-not-fit.crn:22:22
@@ -39,4 +39,16 @@ error[C0204]: can't index `int?`
    |
 25 |     Console.Print($"{o[0]}");
    |                      ^ not a list, a map, a string or a buffer
+
+error[C0204]: expected `int`, found `string`
+  --> errors/C0204-values-that-do-not-fit.crn:29:29
+   |
+29 | record Point(int X, int Y = "two");
+   |                             ^^^^^ this is `string`
+
+error[C0204]: expected `double`, found `string`
+  --> errors/C0204-values-that-do-not-fit.crn:32:28
+   |
+32 |     Circle(double Radius = "wide"),
+   |                            ^^^^^^ this is `string`
 

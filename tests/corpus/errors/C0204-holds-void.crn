@@ -1,0 +1,9 @@
+// Nothing can hold `void`, and a record has no positions to index.
+record Point(int X);
+
+void Main() uses Console {
+    let byNothing: Map<void, int> = [:];
+    let made = [(): 1];
+    let p = Point(1);
+    Console.Print(p[0]);
+}

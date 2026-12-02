@@ -1227,6 +1227,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
+    /// A test's name may hold brackets, and a doc example's lines are its comment's.
+    #[test]
+    fn a_failed_doc_example_names_its_comment() {
+        if node_problem("node").is_some() {
+            return;
+        }
+        let src = "/// Halves.\n///\n/// ```cairn\n/// Assert.Equal(Half(8), 4);\n/// Assert.Equal(Half(0), 1);\n/// ```\nint Half(int n) {\n    if (n == 0) {\n        panic(\"nothing\");\n    }\n    return n / 2;\n}\n\ntest \"halves (twice)\" {\n    Assert.Equal(Half(Half(0)), 2);\n}\n";
+        let path = temp_program("t.crn", src);
+        let p = path.to_string_lossy().to_string();
+        let text = run(&args(&["test", &p]));
+        for line in [
+            "in test \"halves (twice)\" (t.crn:15:23)\n",
+            "in test \"doc example (line 4)\" (t.crn:5:18)\n",
+        ] {
+            assert!(text.stdout.contains(line), "{}", text.stdout);
+        }
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
     /// Optimised builds print exactly what unoptimised ones do. Skipped when wasm-opt or
     /// Node is missing, unless CAIRN_REQUIRE_WASM_OPT=1 (set in CI).
     #[test]

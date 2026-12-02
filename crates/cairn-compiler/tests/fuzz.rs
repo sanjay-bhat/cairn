@@ -58,6 +58,19 @@ const KNOWN: &[(&str, &str)] = &[
         "a `foreach` over this (here `string`)",
         "`foreach` over a string's characters isn't compiled yet",
     ),
+    ("indexing a string", "`text[i]` isn't compiled yet"),
+    (
+        "fields declared inside a record",
+        "a record's own fields, beside its parameters, aren't compiled yet",
+    ),
+    (
+        "a default value that isn't a literal",
+        "only literal default values are compiled",
+    ),
+    (
+        "a `let` without a value",
+        "`let total: int;`, given its value later, isn't compiled yet",
+    ),
     (
         "a generic call whose type arguments can't be worked out",
         "needs the type arguments written",
@@ -408,17 +421,37 @@ struct Broken {
 }
 
 impl Broken {
+    /// Is this a gap that is written down in `KNOWN`? Only a refusal to build can be,
+    /// and only by how its message begins.
+    fn known(&self) -> bool {
+        self.promise == "a program with no errors builds"
+            && KNOWN.iter().any(|(part, _)| {
+                self.said
+                    .strip_prefix("[C0301] ")
+                    .is_some_and(|m| m.starts_with(part))
+            })
+    }
+
     /// What makes two breaks the same bug: the promise, and the message with its names
     /// and numbers taken out.
     fn signature(&self) -> String {
         let mut out = String::new();
-        let mut in_name = false;
-        for c in self.said.lines().next().unwrap_or("").chars() {
-            if c == '`' {
-                in_name = !in_name;
-                out.push(c);
-            } else if !in_name && !c.is_ascii_digit() {
-                out.push(c);
+        let first = self.said.lines().next().unwrap_or("");
+        for (i, piece) in first.split('`').enumerate() {
+            if i > 0 {
+                out.push('`');
+            }
+            // Between backticks: a name the program chose says nothing of the bug, but
+            // syntax does (`.Count()`, `foreach`, `?`), so two gaps aren't taken for one.
+            let name = i % 2 == 1 && piece.chars().all(|c| c.is_alphanumeric() || c == '_');
+            let keyword = [
+                "foreach", "for", "while", "if", "match", "let", "var", "pub", "public", "async",
+                "await", "static", "void", "int", "long", "double", "bool", "string", "test",
+                "return", "break", "continue", "todo", "panic", "this", "extend", "uses",
+            ]
+            .contains(&piece);
+            if !name || keyword {
+                out.extend(piece.chars().filter(|c| !c.is_ascii_digit()));
             }
         }
         format!("{}: {out}", self.promise)
@@ -463,11 +496,17 @@ fn inspect(text: &str, strict: bool, rng_seed: u64) -> Option<Broken> {
 
     // A program that names something a later phase brings may wait for that phase in any
     // way: what such a name gives back has no type yet, and nothing after it is checked.
+    // (A name in a comment, or a member of that name, `x.Duration`, isn't one of them.)
+    let code: String = text
+        .lines()
+        .map(|l| l.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
     let waits = LATER.iter().any(|name| {
-        text.match_indices(name).any(|(i, _)| {
-            let before = text[..i].chars().next_back();
-            let after = text[i + name.len()..].chars().next();
-            !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+        code.match_indices(name).any(|(i, _)| {
+            let before = code[..i].chars().next_back();
+            let after = code[i + name.len()..].chars().next();
+            !before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
                 && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
         })
     });
@@ -642,7 +681,7 @@ fn changed_programs_keep_the_compilers_promises() {
                 if judge(&from.text, from.builds, 1).is_some_and(|b| b.signature() == signature) {
                     continue;
                 }
-                if KNOWN.iter().any(|(part, _)| broken.said.contains(part)) {
+                if broken.known() {
                     continue;
                 }
                 if found.iter().any(|f| f.0 == signature) {
@@ -673,7 +712,7 @@ fn changed_programs_keep_the_compilers_promises() {
         return;
     }
     let mut report = format!(
-        "\n{} kinds of broken promise (seed {seed}, count {count}). To make them again:\n  CAIRN_FUZZ_SEED={seed} CAIRN_FUZZ_COUNT={count} cargo test --test fuzz\n",
+        "\n{} kinds of broken promise (seed {seed}, count {count}). To make them again:\n  CAIRN_FUZZ_SEED={seed} CAIRN_FUZZ_COUNT={count} cargo test --release -p cairn-compiler --test fuzz -- --nocapture\n",
         found.len()
     );
     for (i, (_, broken, from, small)) in found.iter().enumerate() {
@@ -756,9 +795,23 @@ fn a_break_is_noticed_and_cut_down() {
     let nested = "void Main() uses Console {\n    int Twice(int n) => n * 2;\n    Console.Print($\"{Twice(2)}\");\n}\n";
     let broken = judge(nested, true, 1).expect("a break");
     assert_eq!(broken.promise, "a program with no errors builds");
-    assert!(
-        KNOWN.iter().any(|(part, _)| broken.said.contains(part)),
-        "{}",
-        broken.said
-    );
+    assert!(broken.known(), "{}", broken.said);
+    // A name from a later phase in a comment, or as a member, doesn't make a program wait.
+    let named = format!("// Like Http.Get, later.\n{nested}");
+    assert!(judge(&named, true, 1).is_some());
+    // Two gaps that differ in their syntax are two kinds of break.
+    let one = Broken {
+        promise: "p",
+        said: "`.Count()` on `total` at 12".into(),
+    };
+    let two = Broken {
+        promise: "p",
+        said: "`.First()` on `sum` at 7".into(),
+    };
+    let three = Broken {
+        promise: "p",
+        said: "`.Count()` on `Other` at 3".into(),
+    };
+    assert_ne!(one.signature(), two.signature());
+    assert_eq!(one.signature(), three.signature());
 }

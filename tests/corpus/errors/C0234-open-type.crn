@@ -17,3 +17,12 @@ void Main() uses Console {
     [:][1] = 2;
     Console.Print($"{Find(true)} {None ?? 1}");
 }
+
+// A `let` with neither a type nor a value, and a `match` on a bare `None`.
+void Later() uses Console {
+    let nothing;
+    Console.Print(match None {
+        Some(n) => "one",
+        None => "none",
+    });
+}

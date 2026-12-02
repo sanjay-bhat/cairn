@@ -24,3 +24,11 @@ void Main() uses Console {
     let o: int? = Some(1);
     Console.Print($"{o[0]}");
 }
+
+// A default value is of its field's type, in a record and in an enum's case.
+record Point(int X, int Y = "two");
+
+enum Shape {
+    Circle(double Radius = "wide"),
+    Dot,
+}

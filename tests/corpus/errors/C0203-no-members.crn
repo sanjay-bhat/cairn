@@ -14,3 +14,15 @@ void Main() uses Console {
     Bytes.Print("x");
     let b = bool.Parse("true");
 }
+
+// With type arguments too.
+void Sized() {
+    let made = Buffer.Count<int>(2);
+}
+
+// A generic type written with its arguments is still that type.
+record Box<T>(T Value);
+
+void Made() {
+    let zero = Box<int>.Zero();
+}

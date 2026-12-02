@@ -3,3 +3,6 @@
 
 # The corpus compares output byte for byte, so keep its files as they are on every OS.
 tests/corpus/** -text
+# Written by `tree-sitter generate` from grammar.js: not code anyone edits.
+editors/tree-sitter-cairn/src/** linguist-generated
+editors/*/queries/cairn/highlights.scm linguist-generated

@@ -1,0 +1,18 @@
+# Cairn for Zed. UNTESTED: written from Zed's documentation, not yet run in Zed.
+id = "cairn"
+name = "Cairn"
+version = "0.0.0"
+schema_version = 1
+authors = ["The Cairn contributors"]
+description = "Cairn language support: highlighting, and the language server (cairn lsp)."
+repository = "https://github.com/sanjay-bhat/cairn"
+
+[grammars.cairn]
+repository = "https://github.com/sanjay-bhat/cairn"
+# The commit to build the grammar from: set it to a release's commit when publishing.
+rev = "main"
+path = "editors/tree-sitter-cairn"
+
+[language_servers.cairn]
+name = "Cairn"
+languages = ["Cairn"]

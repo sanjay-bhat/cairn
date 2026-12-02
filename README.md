@@ -77,7 +77,7 @@ test "a broken lid is a problem" {
 
 ## The command-line tool
 
-Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` reports syntax and type errors as text, or as JSON with machine-applicable fixes for tools and coding agents. `cairn test` runs `test` blocks and the code examples in doc comments, each on a fresh copy of the program, and reports as text or JSON. `cairn fmt` formats files in the one style (`--check` for CI). `cairn lsp` is the language server for editors: errors with quick fixes, hover, go to definition, rename and completion ([how to set it up](docs/editors.md)). Other commands say which phase brings them.
+Each release attaches `cairn` for macOS, Linux and Windows. `cairn check` reports syntax and type errors as text, or as JSON with machine-applicable fixes for tools and coding agents. `cairn test` runs `test` blocks and the code examples in doc comments, each on a fresh copy of the program, and reports as text or JSON. `cairn fmt` formats files in the one style (`--check` for CI). `cairn lsp` is the language server for editors: errors with quick fixes, hover, go to definition, rename and completion ([editor packages](editors/README.md) for VS Code, Neovim, Emacs, Vim, Helix and more). Other commands say which phase brings them.
 
 How fast it runs, next to TypeScript and Rust, is measured on every build: see the [benchmarks](https://cairnlang.ing/bench/).
 
@@ -111,7 +111,7 @@ cargo build --release
 
 ## Editors
 
-From Phase 3, Cairn works in every major editor through one language server (`cairn lsp`) and two highlighting grammars: VS Code and Cursor, JetBrains IDEs, Visual Studio, Neovim, Vim, Emacs, Helix, Zed and Sublime Text ([decision 0012](docs/decisions/0012-editor-support.md)). Until then, GitHub highlights `.crn` files as C#.
+Cairn has one language server (`cairn lsp`) and two highlighting grammars, with a package for each editor in [`editors/`](editors/README.md). VS Code (and Cursor), Neovim, Emacs, Vim and Helix are tested by running them; Zed and Sublime Text have untested drafts; JetBrains IDEs and Visual Studio have instructions ([decision 0029](docs/decisions/0029-editor-packages.md)). Each release attaches the VS Code extension. On GitHub itself, `.crn` files are highlighted as C#, the closest match, until GitHub knows the language.
 
 ## Working on Cairn with Claude Code
 

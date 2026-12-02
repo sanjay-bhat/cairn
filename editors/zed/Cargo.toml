@@ -1,0 +1,17 @@
+# The part of the Zed extension that says how to start the language server. Zed builds
+# it to WebAssembly itself when the extension is installed. UNTESTED (see extension.toml).
+[package]
+name = "cairn-zed"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.6.0"
+
+# Not part of the compiler's workspace: Zed builds this on its own.
+[workspace]

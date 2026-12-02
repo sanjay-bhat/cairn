@@ -28,6 +28,17 @@ else
   echo "skipped: Node isn't installed"
 fi
 
+step "The editor grammars and packages (editors/)"
+# The grammar tests need Node and `npm install` in editors/; the editors themselves are
+# run where they're installed, and all of them in CI.
+if command -v node >/dev/null && [ -d editors/node_modules ]; then
+  node editors/build.mjs --check
+  (cd editors && npm test --silent)
+  node editors/test/editors.test.mjs
+else
+  echo "skipped: run \`npm install\` in editors/ first"
+fi
+
 step "The examples' tests pass (cairn test)"
 target/debug/cairn test examples tests/corpus/run | tail -1
 

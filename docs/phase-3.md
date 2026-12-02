@@ -28,7 +28,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M2. Formatter | Done |
 | M3. Playground | Done |
 | M4. Language server | Done |
-| M5. Grammars and editors | Not started |
+| M5. Grammars and editors | Done for five editors; four are untested drafts |
 | M6. Typed holes and the MCP server | Not started |
 | M7. Benchmarks | Done |
 
@@ -60,6 +60,34 @@ M1 comes first because every later milestone is tested with it, and because the 
 - **The command** takes paths (it won't format the current folder unasked), rewrites only `.crn` files, doesn't follow links inside a folder, carries on past a file it can't read, and says how many files it left alone.
 - The examples, the programs the corpus runs and the website's landscape program are in the style (two files changed), and `scripts/check.sh` and CI run `cairn fmt --check` on them.
 - Tests (`tests/format.rs`): over every program in the repository, formatting changes only white space and is stable; a deliberately messy program comes out as expected, and so does everything the independent review found (blocks on continuation lines, `if`/`else` without braces, standalone blocks, tokens that must stay apart).
+
+## What M5 adds
+
+Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md)); `editors/README.md` says how to install each.
+
+- **A TextMate grammar** (`editors/textmate/`), tested with the engine VS Code uses.
+- **A tree-sitter grammar** (`editors/tree-sitter-cairn/`): a real parser, with highlight queries. It parses every program in the repository that compiles (84 of them) with no errors.
+- **VS Code** (and Cursor, Windsurf, VSCodium): an extension, attached to each release as a `.vsix` file. Tested inside VS Code: the error, its quick fix, hover, definition, references, outline, completion, rename and formatting.
+- **Neovim**: file type, server settings and queries. Tested in Neovim: tree-sitter highlighting, and the error, hover, the fix and definition through the server.
+- **Emacs**: `cairn-mode` and `cairn-ts-mode`, with Eglot settings. Tested in Emacs: both modes' highlighting, and the error and hover through Eglot.
+- **Vim**: file type, syntax and indentation. Highlighting and indentation are tested in Vim.
+- **Indentation in Vim and Emacs follows `cairn fmt`**: the tests indent every formatted program in the repository in each editor and expect nothing to change.
+- **The independent review found the tree-sitter grammar wrong in ways no error showed**: `x is Some(v)` parsed as a call, an `if` without braces lost its `else`, keywords were accepted as names, ranges had the wrong precedence. Those are fixed and tested by the shape of the tree, not only by the absence of errors. It also found the editors' indentation undoing `cairn fmt`'s, which is what the rule above replaced.
+- **Helix**: settings and queries, accepted by `hx --health`.
+- **Zed and Sublime Text**: packages written from their documentation, marked untested. **JetBrains IDEs**: instructions (a TextMate bundle and LSP4IJ). **Visual Studio**: highlighting only.
+- **The website shows each tested editor at work**: recordings made by starting the editor, pressing keys in it and saving what it drew (`editors/demo/`). Making them showed Helix drawing a file and applying a fix, and found the language server sending Markdown hovers to an editor that had asked for plain text, which is fixed.
+- **CI** has an `editors` job that runs the grammar tests, installs Vim, Neovim, Helix and Emacs and runs each with no window, and runs the extension inside VS Code.
+
+## Known gaps after M5
+
+- **The milestone asked for nine editors and five are verified.** Zed and Sublime Text haven't been run. JetBrains has no plugin and Visual Studio no language server: each needs a toolchain (Kotlin and Gradle; C# on Windows) this repository doesn't have.
+- **Vim's language server settings** are for the `vim-lsp` plugin, which wasn't installed: untested.
+- **Helix is checked by its health report on every change**; it was seen drawing a file and applying a fix when it was recorded, which isn't a test that runs again.
+- **The recordings are made by hand-run scripts**, not in CI: they go stale if an editor's look changes and nobody records again.
+- **Nothing is published to a marketplace**: that needs the maintainer's accounts.
+- **Only highlighting uses the tree-sitter grammar** so far: no indentation, folding or text objects from it.
+- **The grammar accepts a little more than the compiler does** (a trailing comma in a few places, a function with no body outside an interface): harmless for highlighting, and listed here so nobody takes it for the language's definition.
+- **The spec's operator table disagrees with the parser** about where `is` and ranges sit (`spec/01-syntax.md`). The grammar follows the parser; the spec or the parser needs correcting.
 
 ## What M4 adds
 

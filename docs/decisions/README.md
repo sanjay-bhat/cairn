@@ -32,5 +32,7 @@ Each record states one design decision, the options that were considered and why
 | [0026](0026-playground.md) | The playground compiles and runs in the visitor's browser, in a worker, with no server; the size budgets are checked | Accepted (v0) |
 | [0027](0027-benchmarks.md) | Benchmarks in Cairn, TypeScript and Rust run in one engine; the 10% guard times the new compiler beside the newest release's; Kotlin/Wasm later | Accepted (v0) |
 | [0028](0028-language-server.md) | `cairn lsp` answers from what the checker records as it checks; hand-written protocol layer, whole documents, no new dependencies | Accepted (v0) |
+| [0029](0029-editor-packages.md) | Editor support lives in `editors/`: two grammars, thin packages, each tested by running its editor; the ones that couldn't be run are marked untested | Accepted (v0) |
+| [0030](0030-code-font.md) | Code is set in JetBrains Mono (open source, SIL Open Font License), with ligatures off | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

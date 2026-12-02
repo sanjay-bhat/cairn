@@ -1143,6 +1143,15 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A file just written can't be run while any process still has it open for
+        // writing, and another test starting a process at that moment inherits ours
+        // for an instant ("text file busy"). Wait until it runs.
+        for _ in 0..200 {
+            if Command::new(&script).arg("--version").output().is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         script.to_string_lossy().into_owned()
     }
 

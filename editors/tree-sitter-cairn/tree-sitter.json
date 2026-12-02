@@ -1,0 +1,19 @@
+{
+  "grammars": [
+    {
+      "name": "cairn",
+      "camelcase": "Cairn",
+      "scope": "source.cairn",
+      "path": ".",
+      "file-types": ["crn"],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^(cairn|crn)$"
+    }
+  ],
+  "metadata": {
+    "version": "0.0.0",
+    "license": "MIT OR Apache-2.0",
+    "description": "Cairn grammar for tree-sitter",
+    "links": { "repository": "https://github.com/sanjay-bhat/cairn" }
+  }
+}

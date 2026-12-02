@@ -2,7 +2,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 /* Layout: one reading column (~1040px). Three track colours: compiler and tools = indigo, runtime and safety = teal, AI = amber; "later" items are dashed and grey. Logo stone colours come from the locked Cairn brand. */
 :root {
@@ -22,7 +22,7 @@
   --sand: #d8b46a; --quartz: #f3e2b8;
   --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
   --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -55,6 +55,7 @@ h2 { font-size: 24px; font-weight: 700; }
 h3 { font-size: 18px; font-weight: 600; }
 p { margin: 0; }
 code, .mono { font-family: var(--font-mono); font-size: 0.9em; }
+code, pre, .mono { font-variant-ligatures: none !important; }
 .eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 section { display: grid; gap: 18px; min-width: 0; }
 .section-head { display: grid; gap: 6px; max-width: 70ch; }

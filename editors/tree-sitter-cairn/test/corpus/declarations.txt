@@ -1,0 +1,77 @@
+==================
+A function with an expression body
+==================
+
+int Add(int a, int b) => a + b;
+
+---
+
+(source_file
+  (function_declaration
+    return_type: (named_type name: (identifier))
+    name: (identifier)
+    parameters: (parameters
+      (parameter type: (named_type name: (identifier)) name: (identifier))
+      (parameter type: (named_type name: (identifier)) name: (identifier)))
+    body: (binary_expression left: (identifier) right: (identifier))))
+
+==================
+A record with a member, and an enum with data
+==================
+
+public record Cell(int Row) : Shape {
+    public int Twice() => Row * 2;
+}
+enum Shape { Circle(double Radius), Empty }
+
+---
+
+(source_file
+  (record_declaration
+    (modifiers)
+    name: (identifier)
+    parameters: (parameters
+      (parameter type: (named_type name: (identifier)) name: (identifier)))
+    (implements (named_type name: (identifier)))
+    body: (members
+      (function_declaration
+        (modifiers)
+        return_type: (named_type name: (identifier))
+        name: (identifier)
+        parameters: (parameters)
+        body: (binary_expression left: (identifier) right: (number)))))
+  (enum_declaration
+    name: (identifier)
+    body: (enum_body
+      (enum_case
+        name: (identifier)
+        parameters: (parameters
+          (parameter type: (named_type name: (identifier)) name: (identifier))))
+      (enum_case name: (identifier)))))
+
+==================
+A generic function with permissions and a bound
+==================
+
+[Tool]
+async T? First<T>(List<T> xs) uses Net where T : Comparable<T> { return None; }
+
+---
+
+(source_file
+  (function_declaration
+    (attribute (attribute_item name: (identifier)))
+    (modifiers)
+    return_type: (optional_type (named_type name: (identifier)))
+    name: (identifier)
+    (type_parameters (identifier))
+    parameters: (parameters
+      (parameter
+        type: (named_type name: (identifier) (type_arguments (named_type name: (identifier))))
+        name: (identifier)))
+    (uses_clause (identifier))
+    (where_clause
+      (identifier)
+      (named_type name: (identifier) (type_arguments (named_type name: (identifier)))))
+    body: (block
+      (expression_statement (return_expression (identifier))))))

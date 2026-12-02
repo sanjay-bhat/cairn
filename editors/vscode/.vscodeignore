@@ -1,0 +1,9 @@
+test/**
+.vscode-test/**
+node_modules/@vscode/**
+*.vsix
+**/*.d.ts
+**/*.map
+node_modules/**/*.md
+node_modules/**/README*
+node_modules/**/CHANGELOG*

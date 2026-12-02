@@ -108,6 +108,52 @@ jobs:
           path: bench-results.json
           if-no-files-found: ignore
 
+  # The editor support in editors/: both grammars, and each package run in its editor
+  # (decision 0029). Zed, Sublime Text, JetBrains and Visual Studio aren't here: nothing
+  # runs them yet, and editors/README.md says so.
+  editors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --locked -p cairn
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The grammars' tests, and the copies each package carries
+        working-directory: editors
+        run: |
+          npm ci --no-audit --no-fund
+          node build.mjs --check
+          npm test
+      - name: Install Vim, Emacs, Neovim and Helix
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq vim emacs-nox xvfb > /dev/null
+          mkdir -p "$HOME/editors"
+          gh release download stable --repo neovim/neovim --pattern 'nvim-linux-x86_64.tar.gz' --dir "$HOME/editors"
+          tar xzf "$HOME/editors/nvim-linux-x86_64.tar.gz" -C "$HOME/editors"
+          gh release download 25.07.1 --repo helix-editor/helix --pattern 'helix-25.07.1-x86_64-linux.tar.xz' --dir "$HOME/editors"
+          tar xJf "$HOME/editors/helix-25.07.1-x86_64-linux.tar.xz" -C "$HOME/editors"
+          echo "$HOME/editors/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+          echo "$HOME/editors/helix-25.07.1-x86_64-linux" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Vim, Neovim, Helix and Emacs, each run with no window
+        run: |
+          vim --version | head -1; nvim --version | head -1; hx --version; emacs --version | head -1
+          node editors/test/editors.test.mjs --require vim,neovim,helix,emacs
+      - name: The extension, inside VS Code
+        working-directory: editors/vscode
+        run: |
+          npm ci --no-audit --no-fund
+          xvfb-run -a node test/run.mjs
+          npx vsce package --out vscode-extension.vsix --skip-license
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vscode-extension
+          path: editors/vscode/vscode-extension.vsix
+
   spec:
     runs-on: ubuntu-latest
     steps:

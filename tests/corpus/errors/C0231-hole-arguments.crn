@@ -1,0 +1,5 @@
+// `todo` takes nothing, or one message.
+int A() => todo("why", "and more");
+int B() => todo(1);
+int C() => todo(why: "named");
+Console.Print($"{A() + B() + C()}");

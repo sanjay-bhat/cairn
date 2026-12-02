@@ -1,0 +1,21 @@
+record Cell(int Row, int Col);
+
+/// The cells one step away from `c`.
+List<Cell> Around(Cell c) =>
+    [Cell(c.Row - 1, c.Col), Cell(c.Row + 1, c.Col), Cell(c.Row, c.Col - 1), Cell(c.Row, c.Col + 1)];
+
+/// How many steps from `start` to `goal`, or None if there is no way.
+int? Steps(Set<Cell> walls, Cell start, Cell goal) {
+    let seen: Set<Cell> = todo("seen so far");
+    var edge = [start];
+    var steps = 0;
+    while (edge.Count > 0) {
+        if (edge.Contains(goal)) {
+            return todo();
+        }
+        let next: List<Cell> = todo("one step on");
+        edge = next;
+        steps += 1;
+    }
+    return None;
+}

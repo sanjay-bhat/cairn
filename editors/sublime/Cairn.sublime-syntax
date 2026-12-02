@@ -41,7 +41,7 @@ contexts:
       scope: constant.numeric.float.cairn
     - match: '\b[0-9][0-9_]*L?\b'
       scope: constant.numeric.integer.cairn
-    - match: '\b(Some|Ok|Err|panic)\b'
+    - match: '\b(Some|Ok|Err|panic|todo)\b'
       scope: support.function.cairn
     - match: '\b(Console|Math|Assert)\b'
       scope: support.class.cairn

@@ -300,7 +300,7 @@
           "name": "support.class.cairn"
         },
         {
-          "match": "\\b(panic)(?=\\s*\\()",
+          "match": "\\b(panic|todo)(?=\\s*\\()",
           "name": "support.function.cairn"
         },
         {

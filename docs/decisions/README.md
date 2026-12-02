@@ -34,5 +34,6 @@ Each record states one design decision, the options that were considered and why
 | [0028](0028-language-server.md) | `cairn lsp` answers from what the checker records as it checks; hand-written protocol layer, whole documents, no new dependencies | Accepted (v0) |
 | [0029](0029-editor-packages.md) | Editor support lives in `editors/`: two grammars, thin packages, each tested by running its editor; the ones that couldn't be run are marked untested | Accepted (v0) |
 | [0030](0030-code-font.md) | Code is set in JetBrains Mono (open source, SIL Open Font License), with ligatures off | Accepted (v0) |
+| [0031](0031-holes-and-mcp-server.md) | Typed holes and `cairn mcp` as built: a hole says its type, the names that have it and the functions that return it; eight tools that take a position as a line and a name; both forms of the protocol | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

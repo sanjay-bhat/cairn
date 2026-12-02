@@ -1,0 +1,40 @@
+// What a hole lists: names with the type, what is one step from a name (a field, or the
+// name wrapped), and functions. Never the name being assigned to, and in a constructor or
+// a field's initialiser nothing of the object being built.
+record Item(int Qty, double Price);
+
+interface Named {
+    string Name();
+
+    string Greeting() => "hello";
+}
+
+class Basket : Named {
+    int count = todo();
+    List<Item> items;
+
+    Basket(List<Item> start) {
+        items = todo();
+    }
+
+    string Name() => "basket";
+
+    string Label() => todo();
+
+    Basket Same() => todo();
+
+    double Total() {
+        var sum = 0.0;
+        var best: Item? = None;
+        let half = (double d) => d / 2.0;
+        foreach (item in items) {
+            sum += todo();
+            best = todo();
+        }
+        return sum;
+    }
+}
+
+Result<int, string> Parse(int n) => todo();
+
+Console.Print($"{Parse(1)}");

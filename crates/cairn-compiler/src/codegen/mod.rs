@@ -954,8 +954,65 @@ enum Var {
 }
 
 /// Generates one function's body.
+/// What `e` works out before anything else, in order: the parts that always run.
+fn operands(e: &Expr) -> Vec<&Expr> {
+    match &e.kind {
+        ExprKind::Lit(Lit::Str(segments)) => segments
+            .iter()
+            .filter_map(|s| match s {
+                StrSegment::Expr { expr, .. } => Some(&**expr),
+                StrSegment::Text(_) => None,
+            })
+            .collect(),
+        ExprKind::Field { base, .. }
+        | ExprKind::OptField { base, .. }
+        | ExprKind::Generic { base, .. } => vec![base],
+        ExprKind::Call { callee, args } => {
+            let mut out = Vec::new();
+            // A method's receiver comes first; a function's name isn't worked out.
+            let mut callee = &**callee;
+            if let ExprKind::Generic { base, .. } = &callee.kind {
+                callee = base;
+            }
+            if let ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } = &callee.kind {
+                out.push(&**base);
+            }
+            out.extend(args.iter().map(|a| &a.value));
+            out
+        }
+        ExprKind::Index { base, index } => vec![base, index],
+        ExprKind::Unary { expr, .. } | ExprKind::Try(expr) | ExprKind::Await(expr) => vec![expr],
+        // The right of `&&`, `||` and `??` runs only sometimes.
+        ExprKind::Binary {
+            op: BinOp::And | BinOp::Or | BinOp::Coalesce,
+            lhs,
+            ..
+        } => vec![lhs],
+        ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
+        ExprKind::Assign { target, value, .. } if matches!(target.kind, ExprKind::Name(_)) => {
+            vec![value]
+        }
+        ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
+        ExprKind::Match { scrutinee, .. } => vec![scrutinee],
+        ExprKind::Foreach { iter, .. } => vec![iter],
+        ExprKind::Return(Some(value)) => vec![value],
+        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().collect(),
+        ExprKind::Map(pairs) => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
+        ExprKind::Range { start, end, .. } => {
+            start.iter().chain(end.iter()).map(|e| &**e).collect()
+        }
+        ExprKind::Is { expr, .. } => vec![expr],
+        ExprKind::With { base, fields } => std::iter::once(&**base)
+            .chain(fields.iter().map(|(_, v)| v))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 struct FnGen<'g, 'a> {
     m: &'g mut Gen<'a>,
+    /// Whether each expression asked about so far is cut short by a hole (`cut_short`).
+    cuts: HashMap<(u32, u32), bool>,
     ret: Ty,
     /// True for the top-level statements, whose top-level `let`s are globals.
     is_main: bool,
@@ -1004,6 +1061,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ret,
             is_main,
             nparams: 0,
+            cuts: HashMap::new(),
             locals: Vec::new(),
             scopes: vec![HashMap::new()],
             labels: Vec::new(),
@@ -1331,6 +1389,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn let_stmt(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) -> R<bool> {
         let top = self.is_main && self.scopes.len() == 1 && self.labels.is_empty();
+        // `let path = todo();`: the value never arrives, so there is nothing to bind and
+        // nothing after it in the block runs.
+        if let (None, Some(e), false) = (ty, init, top) {
+            if self.bare_never(e) || self.cut_short(e) {
+                self.expr(e)?;
+                return Ok(false);
+            }
+        }
         let before = self.code.len();
         let first_global = self.m.next_global;
         let r = self.let_inner(pat, ty, init, top);
@@ -1550,7 +1616,75 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
+    /// The language's own `todo(...)` or `panic(...)` standing where a value is used but
+    /// nothing said of what type: `todo().Count`, `[todo()]`, `-todo()`.
+    fn bare_never(&mut self, e: &Expr) -> bool {
+        let ExprKind::Call { callee, .. } = &e.kind else {
+            return false;
+        };
+        let ExprKind::Name(id) = &callee.kind else {
+            return false;
+        };
+        if !["todo", "panic"].contains(&id.name.as_str())
+            || self.lookup(&id.name).is_some()
+            || self.m.fn_names.contains_key(&id.name)
+        {
+            return false;
+        }
+        if let Some(owner) = self.owner.clone() {
+            if self.m.method_sig(&owner, &id.name).is_some() {
+                return false;
+            }
+        }
+        let t = self.ty(e);
+        self.vt(&t).is_none()
+    }
+
+    /// Is `e` cut short: does working it out always reach a `bare_never` first? Then
+    /// nothing of `e` itself is ever done, whatever its type would have been.
+    fn cut_short(&mut self, e: &Expr) -> bool {
+        let key = (e.span.start, e.span.end);
+        if let Some(&known) = self.cuts.get(&key) {
+            return known;
+        }
+        let mut cut = false;
+        for op in operands(e) {
+            if self.bare_never(op) || self.cut_short(op) {
+                cut = true;
+                break;
+            }
+        }
+        self.cuts.insert(key, cut);
+        cut
+    }
+
+    /// An expression with an operand that never finishes and has no type of its own:
+    /// what comes before it runs, for what it does, and then the hole stops the program.
+    /// Apart from `expr_inner`, whose size on the stack limits how deep code can nest.
+    #[inline(never)]
+    fn cut(&mut self, e: &Expr) -> R<Ty> {
+        for op in operands(e) {
+            let ends = self.bare_never(op) || self.cut_short(op);
+            let t = self.ty(op);
+            // A name that isn't a value (a type, a module) has nothing to run.
+            if !ends && self.vt(&t).is_none() {
+                continue;
+            }
+            let made = self.expr(op)?;
+            if ends {
+                return Ok(Ty::Never);
+            }
+            if self.vt(&made).is_some() {
+                self.emit(Instruction::Drop);
+            }
+        }
+        Ok(Ty::Never)
+    }
+
     fn expr_inner(&mut self, e: &Expr, want: Option<&Ty>) -> R<Ty> {
+        if self.cut_short(e) {
+            return self.cut(e);
+        }
         let mut t = self.ty(e);
         // `Chain.End` passed where a `Chain<int>` is wanted: the checker typed it before it
         // knew `T`, so take the type arguments from what's wanted here.
@@ -2668,6 +2802,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         None => self.string_const("panic"),
                     }
                     self.import(Import::Panic);
+                    return Ok(Ty::Never);
+                }
+                // `todo()`: a hole, which stops the program when it's reached.
+                if id.name == "todo" {
+                    match args.first() {
+                        Some(a) => {
+                            self.string_const("not written yet: ");
+                            self.expr_as(&a.value, &Ty::Str)?;
+                            self.import(Import::Concat);
+                        }
+                        None => self.string_const("not written yet"),
+                    }
+                    self.import(Import::Panic);
+                    // Where the checker knew the type wanted, the hole is a value of it:
+                    // nothing after a panic runs, so anything may follow as if it were.
+                    let t = self.ty_at(span);
+                    if self.vt(&t).is_some() {
+                        self.emit(Instruction::Unreachable);
+                        return Ok(t);
+                    }
                     return Ok(Ty::Never);
                 }
                 if PRIMITIVE_NAMES.contains(&id.name.as_str()) && args.len() == 1 {

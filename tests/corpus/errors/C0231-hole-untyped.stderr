@@ -1,0 +1,7 @@
+warning[C0231]: unfinished code: add them up
+  --> errors/C0231-hole-untyped.crn:4:15
+   |
+ 4 |     let sum = todo("add them up");
+   |               ^^^^^^^^^^^^^^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+

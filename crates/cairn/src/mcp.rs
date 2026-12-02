@@ -1,0 +1,1760 @@
+//! `cairn mcp`: a Model Context Protocol server, for coding agents (decisions 0016 and
+//! 0031). An agent can't see an editor, so it asks here what an editor would show: the
+//! errors with their fixes, what a `todo()` needs, the type of an expression, where a
+//! name is declared and used, a file's outline, a declaration's documentation, the result
+//! of the tests, and what an error code means.
+//!
+//! The answers come from the same queries as `cairn lsp` (`cairn_compiler::ide`), so the
+//! two can't disagree.
+//!
+//! Messages are JSON-RPC, one per line on standard input and output. Two forms of the
+//! protocol are spoken: the one that opens with `initialize` (revisions up to 2025-11-25),
+//! and the one where every request says its revision itself (2026-07-28).
+
+use crate::json::{self, obj, Value};
+use crate::test_cmd;
+use cairn_compiler::db::Database;
+use cairn_compiler::diag::{Diagnostic, SourceFile, Span};
+use cairn_compiler::ide::{Ide, Symbol};
+use std::io::{BufRead, Write};
+
+include!(concat!(env!("OUT_DIR"), "/codes.rs"));
+
+/// An error code, from `docs/errors.md`.
+pub struct Code {
+    pub code: &'static str,
+    /// The heading it's under: "Syntax (C01xx)".
+    pub group: &'static str,
+    pub meaning: &'static str,
+    /// The fix the compiler offers, in words; empty if it offers none.
+    pub fix: &'static str,
+    pub example: Option<Example>,
+}
+
+/// A program from `tests/corpus/errors` that produces the code.
+pub struct Example {
+    pub name: &'static str,
+    pub wrong: &'static str,
+    /// What `cairn check` prints for it.
+    pub says: &'static str,
+    /// The program after the compiler's own fixes, where it offers any.
+    pub fixed: Option<&'static str>,
+}
+
+/// The revision in which every request names its own revision.
+const MODERN: &str = "2026-07-28";
+/// The revisions that open with `initialize`, newest first.
+const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
+const SERVER_INFO_KEY: &str = "io.modelcontextprotocol/serverInfo";
+
+const PARSE_ERROR: i32 = -32700;
+const INVALID_REQUEST: i32 = -32600;
+const METHOD_NOT_FOUND: i32 = -32601;
+const INVALID_PARAMS: i32 = -32602;
+const INTERNAL_ERROR: i32 = -32603;
+const UNSUPPORTED_VERSION: i32 = -32022;
+
+/// How long the `test` tool lets a file's tests run unless told otherwise, and the most
+/// it can be told.
+const TEST_SECONDS: f64 = 60.0;
+const TEST_SECONDS_MOST: f64 = 600.0;
+/// The most of one test's printed output the `test` tool hands back, in characters.
+const OUTPUT_MOST: usize = 4000;
+
+/// What an agent is told when it connects.
+const INSTRUCTIONS: &str = "Tools for working on Cairn programs (files ending in .crn). \
+Call `check` after every edit: it returns the compiler's errors and warnings, each with its span and any fix that can be applied as written. \
+Write `todo()` wherever code isn't written yet: `check` then returns, for each one, the type it needs and the names and functions in scope that have that type (the `hole` field). \
+Lines and columns start at 1 and columns count characters, as in the compiler's own messages. \
+A tool that takes a position accepts `name` instead of `column`: the name as written on that line. \
+Every tool reads the file from disk; pass `text` to ask about text that isn't saved.";
+
+fn response(id: &Value, result: Value) -> Value {
+    obj([
+        ("jsonrpc", "2.0".into()),
+        ("id", id.clone()),
+        ("result", result),
+    ])
+}
+
+fn error(id: &Value, code: i32, message: &str, data: Option<Value>) -> Value {
+    let mut e = vec![
+        ("code".to_string(), Value::from(code)),
+        ("message".to_string(), message.into()),
+    ];
+    if let Some(d) = data {
+        e.push(("data".to_string(), d));
+    }
+    obj([
+        ("jsonrpc", "2.0".into()),
+        ("id", id.clone()),
+        ("error", Value::Obj(e)),
+    ])
+}
+
+/// Adds fields to an object.
+fn with(mut v: Value, more: Vec<(&str, Value)>) -> Value {
+    if let Value::Obj(fields) = &mut v {
+        fields.extend(more.into_iter().map(|(k, v)| (k.to_string(), v)));
+    }
+    v
+}
+
+fn server_info() -> Value {
+    obj([
+        ("name", "cairn".into()),
+        ("title", "Cairn".into()),
+        ("version", crate::VERSION.into()),
+    ])
+}
+
+// ------------------------------------------------------------------------------ tools
+
+/// One tool: its name, what it's for, its arguments beyond `file` and `text`, and
+/// whether it only reads.
+struct Tool {
+    name: &'static str,
+    title: &'static str,
+    description: &'static str,
+    /// Takes `file` and `text`.
+    on_file: bool,
+    /// Takes `line` and `column` or `name`.
+    at_position: bool,
+    /// (name, JSON type, description, required)
+    extra: &'static [(&'static str, &'static str, &'static str, bool)],
+    read_only: bool,
+}
+
+const TOOLS: &[Tool] = &[
+    Tool {
+        name: "check",
+        title: "Check a file",
+        description: "The compiler's errors and warnings for a Cairn file, as `cairn check --format json` gives them: code, severity, message, span, notes, and fixes as exact edits. A `todo()` is reported as warning C0231 with a `hole` field: the type it needs, the names in scope that have it, and the functions that return it.",
+        on_file: true,
+        at_position: false,
+        extra: &[],
+        read_only: true,
+    },
+    Tool {
+        name: "type_at",
+        title: "Type at a position",
+        description: "The type of the expression at a position, and for a name its declaration and documentation.",
+        on_file: true,
+        at_position: true,
+        extra: &[],
+        read_only: true,
+    },
+    Tool {
+        name: "definition",
+        title: "Find a declaration",
+        description: "Where the name at a position is declared.",
+        on_file: true,
+        at_position: true,
+        extra: &[],
+        read_only: true,
+    },
+    Tool {
+        name: "references",
+        title: "Find uses of a name",
+        description: "Every place the name at a position is used, with the line of code at each. The declaration is included unless `declaration` is false.",
+        on_file: true,
+        at_position: true,
+        extra: &[("declaration", "boolean", "Include the declaration itself (default true).", false)],
+        read_only: true,
+    },
+    Tool {
+        name: "outline",
+        title: "Outline a file",
+        description: "A file's declarations: functions, types and their members, tests, and top-level `let`s, each with its signature and line.",
+        on_file: true,
+        at_position: false,
+        extra: &[],
+        read_only: true,
+    },
+    Tool {
+        name: "docs",
+        title: "Read documentation",
+        description: "The declaration and `///` documentation of a function, type or member of a file, by name. A member is `Type.Member`.",
+        on_file: true,
+        at_position: false,
+        extra: &[("name", "string", "The name: `Parse`, `Cell`, or `Cell.Row`.", true)],
+        read_only: true,
+    },
+    Tool {
+        name: "test",
+        title: "Run tests",
+        description: "Runs the `test` blocks of a file, or of every .crn file in a folder, and returns each test's result: passed or failed, the failed assertion's two values and position, the stack, and what the test printed (its first 4,000 characters). Needs Node.js.",
+        on_file: false,
+        at_position: false,
+        extra: &[
+            ("path", "string", "A .crn file or a folder.", true),
+            ("timeoutSeconds", "number", "Stop each file's tests after this long (default 60, at most 600).", false),
+        ],
+        read_only: false,
+    },
+    Tool {
+        name: "explain",
+        title: "Explain an error code",
+        description: "What an error or warning code means, with a small program that produces it, what the compiler says about that program, and the program after the compiler's fix where that fix leaves a program with no errors.",
+        on_file: false,
+        at_position: false,
+        extra: &[("code", "string", "The code, such as `C0204`.", true)],
+        read_only: true,
+    },
+];
+
+fn tool_json(t: &Tool) -> Value {
+    let prop = |ty: &str, description: &str| {
+        obj([("type", ty.into()), ("description", description.into())])
+    };
+    let mut props: Vec<(String, Value)> = Vec::new();
+    let mut required: Vec<Value> = Vec::new();
+    if t.on_file {
+        props.push(("file".into(), prop("string", "Path of the .crn file.")));
+        required.push("file".into());
+    }
+    if t.at_position {
+        props.push(("line".into(), prop("integer", "The line, from 1.")));
+        props.push((
+            "column".into(),
+            prop(
+                "integer",
+                "The column, from 1, in characters. Or give `name`.",
+            ),
+        ));
+        props.push((
+            "name".into(),
+            prop(
+                "string",
+                "Instead of `column`: a name written on that line.",
+            ),
+        ));
+        props.push((
+            "occurrence".into(),
+            prop(
+                "integer",
+                "With `name`: which one on the line, from 1 (default 1).",
+            ),
+        ));
+        required.push("line".into());
+    }
+    for (name, ty, description, needed) in t.extra {
+        props.push((name.to_string(), prop(ty, description)));
+        if *needed {
+            required.push((*name).into());
+        }
+    }
+    if t.on_file {
+        props.push((
+            "text".into(),
+            prop(
+                "string",
+                "The file's text, if it differs from what's on disk.",
+            ),
+        ));
+    }
+    obj([
+        ("name", t.name.into()),
+        ("title", t.title.into()),
+        ("description", t.description.into()),
+        (
+            "inputSchema",
+            obj([
+                ("type", "object".into()),
+                ("properties", Value::Obj(props)),
+                ("required", required.into()),
+                ("additionalProperties", false.into()),
+            ]),
+        ),
+        (
+            "annotations",
+            obj([
+                ("title", t.title.into()),
+                ("readOnlyHint", t.read_only.into()),
+                ("destructiveHint", false.into()),
+                ("idempotentHint", true.into()),
+                ("openWorldHint", false.into()),
+            ]),
+        ),
+    ])
+}
+
+/// A tool's answer, or why it couldn't give one (told to the agent, in words).
+type Answer = Result<Value, String>;
+
+/// A file being asked about: its path, its text and where its lines are.
+struct Asked {
+    path: String,
+    source: SourceFile,
+}
+
+impl Asked {
+    /// A place in the file as the compiler writes places.
+    fn place(&self, span: Span) -> Vec<(&'static str, Value)> {
+        let (line, column) = self.source.line_col(span.start);
+        let (end_line, end_column) = self.source.line_col(span.end);
+        vec![
+            ("line", line.into()),
+            ("column", column.into()),
+            ("endLine", end_line.into()),
+            ("endColumn", end_column.into()),
+        ]
+    }
+
+    /// A place with the line of code it's on.
+    fn location(&self, span: Span) -> Value {
+        let mut fields = vec![("file", Value::from(self.path.as_str()))];
+        fields.extend(self.place(span));
+        let line = self.source.line_col(span.start).0;
+        fields.push(("code", self.source.line_text(line).trim().into()));
+        with(obj([]), fields)
+    }
+
+    /// The byte offset the arguments point at: `line` with `column`, or with `name`.
+    fn offset(&self, args: &Value) -> Result<u32, String> {
+        let text = &self.source.text;
+        let lines = text.lines().count().max(1);
+        let line = match whole(args, "line")? {
+            Some(n) if n <= lines => n,
+            Some(n) => {
+                return Err(format!(
+                    "`line` is {n}, but {} has {lines} lines",
+                    self.path
+                ))
+            }
+            None => return Err("`line` is needed: a whole number, from 1".into()),
+        };
+        let line_text = self.source.line_text(line);
+        // Where the line starts, from the place of its first character.
+        let start = line_text.as_ptr() as usize - text.as_ptr() as usize;
+        if let Some(name) = args.get("name").as_str() {
+            if name.is_empty() {
+                return Err("`name` is empty".into());
+            }
+            let which = whole(args, "occurrence")?.unwrap_or(1);
+            let is_word = |c: char| c.is_alphanumeric() || c == '_';
+            let found: Vec<usize> = line_text
+                .match_indices(name)
+                .map(|(i, _)| i)
+                .filter(|&i| {
+                    let before = line_text[..i].chars().next_back();
+                    let after = line_text[i + name.len()..].chars().next();
+                    !before.is_some_and(is_word) && !after.is_some_and(is_word)
+                })
+                .collect();
+            return match found.get(which - 1) {
+                Some(i) => Ok((start + i) as u32),
+                None if found.is_empty() => Err(format!(
+                    "line {line} of {} has no `{name}`: it is `{}`",
+                    self.path,
+                    line_text.trim()
+                )),
+                None => Err(format!(
+                    "line {line} of {} has `{name}` {} time(s), so there is no occurrence {which}",
+                    self.path,
+                    found.len()
+                )),
+            };
+        }
+        let width = line_text.chars().count();
+        match whole(args, "column")? {
+            Some(c) if c <= width + 1 => {
+                let bytes: usize = line_text.chars().take(c - 1).map(char::len_utf8).sum();
+                Ok((start + bytes) as u32)
+            }
+            Some(c) => Err(format!(
+                "`column` is {c}, but line {line} of {} has {width} characters",
+                self.path
+            )),
+            None => {
+                Err("give `column` (a whole number, from 1) or `name` (a name on that line)".into())
+            }
+        }
+    }
+}
+
+/// A whole number argument, from 1. Agents often send `"21"` for `21`, which is taken.
+/// `Ok(None)` if it isn't given.
+fn whole(args: &Value, key: &str) -> Result<Option<usize>, String> {
+    let n = match args.get(key) {
+        Value::Null => return Ok(None),
+        Value::Str(s) => s.trim().parse::<usize>().ok(),
+        v => v.as_u32().map(|n| n as usize),
+    };
+    match n {
+        Some(n) if n >= 1 => Ok(Some(n)),
+        _ => Err(format!("`{key}` must be a whole number, from 1")),
+    }
+}
+
+/// Every symbol called `name`, with the names of the types it's inside.
+fn find_symbols<'s>(
+    symbols: &'s [Symbol],
+    inside: &str,
+    name: &str,
+    out: &mut Vec<(String, &'s Symbol)>,
+) {
+    for s in symbols {
+        let full = if inside.is_empty() {
+            s.name.clone()
+        } else {
+            format!("{inside}.{}", s.name)
+        };
+        if full == name || (!name.contains('.') && s.name == name) {
+            out.push((full.clone(), s));
+        }
+        find_symbols(&s.children, &full, name, out);
+    }
+}
+
+pub struct Server {
+    db: Database,
+}
+
+impl Server {
+    pub fn new() -> Server {
+        Server {
+            db: Database::new(),
+        }
+    }
+
+    /// Takes one message and returns the answer to send, if it wants one.
+    pub fn handle(&mut self, msg: &Value) -> Option<Value> {
+        if matches!(msg, Value::Arr(_)) {
+            return Some(error(
+                &Value::Null,
+                INVALID_REQUEST,
+                "several messages in one array aren't taken: send them one per line",
+                None,
+            ));
+        }
+        let id = msg.get("id");
+        let Some(method) = msg.get("method").as_str() else {
+            // An answer to something this server never asked, or not a message at all.
+            return match (msg.has("result") || msg.has("error"), msg) {
+                (true, _) => None,
+                (false, _) => Some(error(
+                    id,
+                    INVALID_REQUEST,
+                    "the message has no `method`",
+                    None,
+                )),
+            };
+        };
+        // A notification is never answered.
+        if !msg.has("id") {
+            return None;
+        }
+        let params = msg.get("params");
+        let meta = params.get("_meta");
+        // A request that names its revision is the new form: it must name one this
+        // server speaks, and say what the client can do.
+        let modern = meta.has(VERSION_KEY);
+        if modern {
+            let asked = meta.get(VERSION_KEY).as_str().unwrap_or("");
+            if asked != MODERN {
+                // The older revisions aren't offered here: they open with `initialize`.
+                let supported: Vec<Value> = vec![MODERN.into()];
+                return Some(error(
+                    id,
+                    UNSUPPORTED_VERSION,
+                    "Unsupported protocol version",
+                    Some(obj([
+                        ("supported", supported.into()),
+                        ("requested", asked.into()),
+                    ])),
+                ));
+            }
+            if !matches!(meta.get(CAPABILITIES_KEY), Value::Obj(_)) {
+                return Some(error(
+                    id,
+                    INVALID_PARAMS,
+                    &format!("the request's `_meta` has no `{CAPABILITIES_KEY}`"),
+                    None,
+                ));
+            }
+        }
+        // What the new form adds to every result.
+        let complete = |v: Value| {
+            if modern {
+                with(v, vec![("resultType", "complete".into())])
+            } else {
+                v
+            }
+        };
+        // The list of tools never changes while the server runs, and is the same for everyone.
+        let cached = |v: Value| {
+            if modern {
+                with(
+                    v,
+                    vec![
+                        ("ttlMs", 3_600_000u32.into()),
+                        ("cacheScope", "public".into()),
+                    ],
+                )
+            } else {
+                v
+            }
+        };
+        let result = match method {
+            "initialize" => {
+                let asked = params.get("protocolVersion").as_str().unwrap_or("");
+                let version = if LEGACY.contains(&asked) {
+                    asked
+                } else {
+                    LEGACY[0]
+                };
+                obj([
+                    ("protocolVersion", version.into()),
+                    ("capabilities", obj([("tools", obj([]))])),
+                    ("serverInfo", server_info()),
+                    ("instructions", INSTRUCTIONS.into()),
+                ])
+            }
+            "server/discover" => {
+                if !modern {
+                    return Some(error(
+                        id,
+                        INVALID_PARAMS,
+                        &format!("the request's `_meta` has no `{VERSION_KEY}`"),
+                        None,
+                    ));
+                }
+                cached(complete(obj([
+                    ("supportedVersions", vec![Value::from(MODERN)].into()),
+                    ("capabilities", obj([("tools", obj([]))])),
+                    ("instructions", INSTRUCTIONS.into()),
+                    (
+                        "_meta",
+                        Value::Obj(vec![(SERVER_INFO_KEY.to_string(), server_info())]),
+                    ),
+                ])))
+            }
+            "ping" => complete(obj([])),
+            "tools/list" => cached(complete(obj([(
+                "tools",
+                TOOLS.iter().map(tool_json).collect::<Vec<_>>().into(),
+            )]))),
+            "tools/call" => {
+                let Some(name) = params.get("name").as_str() else {
+                    return Some(error(
+                        id,
+                        INVALID_PARAMS,
+                        "`tools/call` needs the tool's `name`",
+                        None,
+                    ));
+                };
+                if !TOOLS.iter().any(|t| t.name == name) {
+                    return Some(error(
+                        id,
+                        INVALID_PARAMS,
+                        &format!("Unknown tool: {name}"),
+                        None,
+                    ));
+                }
+                let args = params.get("arguments");
+                complete(match self.call(name, args) {
+                    Ok(v) => obj([
+                        (
+                            "content",
+                            vec![obj([("type", "text".into()), ("text", v.to_json().into())])]
+                                .into(),
+                        ),
+                        ("structuredContent", v),
+                        ("isError", false.into()),
+                    ]),
+                    Err(why) => obj([
+                        (
+                            "content",
+                            vec![obj([("type", "text".into()), ("text", why.into())])].into(),
+                        ),
+                        ("isError", true.into()),
+                    ]),
+                })
+            }
+            other => {
+                return Some(error(
+                    id,
+                    METHOD_NOT_FOUND,
+                    &format!("`{other}` isn't something this server does: it has tools only"),
+                    None,
+                ))
+            }
+        };
+        Some(response(id, result))
+    }
+
+    /// Reads the file a tool was asked about: the `text` given, or what's on disk.
+    fn open(&mut self, args: &Value) -> Result<Asked, String> {
+        let Some(path) = args.get("file").as_str() else {
+            return Err("`file` is needed: the path of a .crn file".into());
+        };
+        if !path.ends_with(".crn") {
+            return Err(format!("`{path}` isn't a Cairn file: those end in `.crn`"));
+        }
+        let text = match args.get("text") {
+            Value::Str(t) => t.clone(),
+            Value::Null => {
+                // A link called `x.crn` to something else isn't a Cairn file either.
+                let real =
+                    std::fs::canonicalize(path).map_err(|e| format!("can't read {path}: {e}"))?;
+                if real.extension().is_none_or(|x| x != "crn") {
+                    return Err(format!(
+                        "`{path}` is a link to a file that isn't a Cairn file"
+                    ));
+                }
+                std::fs::read_to_string(&real).map_err(|e| format!("can't read {path}: {e}"))?
+            }
+            _ => return Err("`text` must be a string".into()),
+        };
+        self.db.set_file(path, text.clone());
+        Ok(Asked {
+            path: path.to_string(),
+            source: SourceFile::new(path, text),
+        })
+    }
+
+    fn call(&mut self, tool: &str, args: &Value) -> Answer {
+        match tool {
+            "test" => return run_tests(args),
+            "explain" => return explain(args),
+            _ => {}
+        }
+        let asked = self.open(args)?;
+        let path = asked.path.as_str();
+        if tool == "check" {
+            let diags = self.db.diagnostics(path);
+            return Ok(check_json(&asked, &diags));
+        }
+        let parsed = self.db.parse(path);
+        let analysis = self.db.analysis(path);
+        let ide = Ide::new(&asked.source.text, &parsed.file, &analysis);
+        // An answer about a file that doesn't parse may be about less than the agent thinks.
+        let broken = parsed.diags.iter().filter(|d| d.is_error()).count();
+        let noted = |v: Value| {
+            if broken == 0 {
+                v
+            } else {
+                with(
+                    v,
+                    vec![(
+                        "note",
+                        format!("{path} has {broken} syntax error(s), so this may be incomplete: `check` lists them").into(),
+                    )],
+                )
+            }
+        };
+        match tool {
+            "type_at" => {
+                let offset = asked.offset(args)?;
+                let hover = ide.hover(offset);
+                let ty = analysis.types.smallest_at(offset);
+                if hover.is_none() && ty.is_none() {
+                    return Err(format!("nothing at that place in {path} has a type: point at a name or an expression"));
+                }
+                let span = hover
+                    .as_ref()
+                    .map(|h| h.span)
+                    .or(ty.as_ref().map(|(s, _)| *s))
+                    .unwrap();
+                let mut fields = vec![("text", Value::from(asked.source.slice(span)))];
+                // For a name, the type of the name itself: the smallest expression there.
+                if let Some((s, t)) = &ty {
+                    if *s == span || hover.is_none() {
+                        fields.push(("type", t.to_string().into()));
+                    }
+                }
+                if let Some(h) = &hover {
+                    fields.push(("declaration", h.code.as_str().into()));
+                    if let Some(doc) = &h.doc {
+                        fields.push(("docs", doc.as_str().into()));
+                    }
+                }
+                fields.extend(asked.place(span));
+                Ok(noted(with(obj([]), fields)))
+            }
+            "definition" => {
+                let offset = asked.offset(args)?;
+                match ide.definition(offset) {
+                    Some(span) => Ok(noted(asked.location(span))),
+                    None => Err(format!(
+                        "nothing declared in {path} is named at that place: it may be a keyword, a literal, or part of the standard library"
+                    )),
+                }
+            }
+            "references" => {
+                let offset = asked.offset(args)?;
+                let with_declaration = match args.get("declaration") {
+                    Value::Null => true,
+                    Value::Bool(b) => *b,
+                    _ => return Err("`declaration` must be true or false".into()),
+                };
+                if ide.definition(offset).is_none() {
+                    return Err(format!(
+                        "nothing declared in {path} is named at that place: it may be a keyword, a literal, or part of the standard library"
+                    ));
+                }
+                let found: Vec<Value> = ide
+                    .references(offset, with_declaration)
+                    .into_iter()
+                    .map(|s| asked.location(s))
+                    .collect();
+                Ok(noted(obj([
+                    ("count", found.len().into()),
+                    ("references", found.into()),
+                ])))
+            }
+            "outline" => {
+                fn entry(s: &Symbol, asked: &Asked) -> Value {
+                    let mut fields = vec![
+                        ("name", Value::from(s.name.as_str())),
+                        ("kind", s.kind.into()),
+                    ];
+                    if !s.detail.is_empty() {
+                        fields.push(("detail", s.detail.as_str().into()));
+                    }
+                    fields.push(("line", asked.source.line_col(s.span.start).0.into()));
+                    fields.push(("endLine", asked.source.line_col(s.span.end).0.into()));
+                    if !s.children.is_empty() {
+                        fields.push((
+                            "members",
+                            s.children
+                                .iter()
+                                .map(|c| entry(c, asked))
+                                .collect::<Vec<_>>()
+                                .into(),
+                        ));
+                    }
+                    with(obj([]), fields)
+                }
+                let symbols: Vec<Value> = ide.symbols().iter().map(|s| entry(s, &asked)).collect();
+                Ok(noted(obj([
+                    ("file", path.into()),
+                    ("declarations", symbols.into()),
+                ])))
+            }
+            "docs" => {
+                let Some(name) = args.get("name").as_str() else {
+                    return Err("`name` is needed: a function, a type, or `Type.Member`".into());
+                };
+                let symbols = ide.symbols();
+                let mut found = Vec::new();
+                find_symbols(&symbols, "", name, &mut found);
+                if found.is_empty() {
+                    return Err(format!(
+                        "{path} declares nothing called `{name}`: `outline` lists what it declares"
+                    ));
+                }
+                let entries: Vec<Value> = found
+                    .iter()
+                    .map(|(full, s)| {
+                        let mut fields = vec![
+                            ("name", Value::from(full.as_str())),
+                            ("kind", s.kind.into()),
+                        ];
+                        match ide.hover(s.name_span.start) {
+                            Some(h) => {
+                                fields.push(("declaration", h.code.into()));
+                                fields.push(("docs", h.doc.map_or(Value::Null, Value::from)));
+                            }
+                            None => {
+                                let line = asked.source.line_col(s.name_span.start).0;
+                                fields.push((
+                                    "declaration",
+                                    asked.source.line_text(line).trim().into(),
+                                ));
+                                fields.push(("docs", Value::Null));
+                            }
+                        }
+                        fields.push(("line", asked.source.line_col(s.span.start).0.into()));
+                        with(obj([]), fields)
+                    })
+                    .collect();
+                Ok(noted(obj([("found", entries.into())])))
+            }
+            _ => Err(format!("Unknown tool: {tool}")),
+        }
+    }
+}
+
+/// What `check` answers: the counts, then every message as `cairn check --format json`
+/// writes it.
+fn check_json(asked: &Asked, diags: &[Diagnostic]) -> Value {
+    let errors = diags.iter().filter(|d| d.is_error()).count();
+    let holes = diags.iter().filter(|d| d.hole.is_some()).count();
+    let list: Vec<Value> = diags
+        .iter()
+        .map(|d| json::parse(&d.to_json(&asked.source)).unwrap_or(Value::Null))
+        .collect();
+    obj([
+        ("file", asked.path.as_str().into()),
+        ("errors", errors.into()),
+        ("warnings", (diags.len() - errors).into()),
+        ("holes", holes.into()),
+        ("diagnostics", list.into()),
+    ])
+}
+
+fn run_tests(args: &Value) -> Answer {
+    let Some(path) = args.get("path").as_str().or(args.get("file").as_str()) else {
+        return Err("`path` is needed: a .crn file or a folder".into());
+    };
+    let seconds = match args.get("timeoutSeconds") {
+        Value::Null => TEST_SECONDS,
+        Value::Num(n) if *n > 0.0 && *n <= TEST_SECONDS_MOST => *n,
+        _ => {
+            return Err(format!(
+                "`timeoutSeconds` must be more than 0 and at most {TEST_SECONDS_MOST}"
+            ))
+        }
+    };
+    let is_dir = std::path::Path::new(path).is_dir();
+    if !is_dir && !path.ends_with(".crn") {
+        return Err(format!(
+            "`{path}` is neither a folder nor a Cairn file (those end in `.crn`)"
+        ));
+    }
+    let outcome = test_cmd::test_command(&[
+        "--format".to_string(),
+        "json".to_string(),
+        "--timeout".to_string(),
+        seconds.to_string(),
+        path.to_string(),
+    ]);
+    // Failing tests are an answer; not being able to run them at all is not.
+    match json::parse(outcome.stdout.trim()) {
+        Ok(mut v) if !outcome.stdout.trim().is_empty() => {
+            shorten_output(&mut v);
+            Ok(v)
+        }
+        _ => Err(outcome.stderr.trim().to_string()),
+    }
+}
+
+/// What a test printed, cut to what an agent can read: a test that prints for ever
+/// mustn't fill the conversation.
+fn shorten_output(v: &mut Value) {
+    match v {
+        Value::Arr(items) => items.iter_mut().for_each(shorten_output),
+        Value::Obj(fields) => {
+            for (key, value) in fields.iter_mut() {
+                match value {
+                    Value::Str(s) if key == "output" && s.chars().count() > OUTPUT_MOST => {
+                        let kept: String = s.chars().take(OUTPUT_MOST).collect();
+                        let more = s.chars().count() - OUTPUT_MOST;
+                        *s = format!("{kept}\n... ({more} more characters not shown)");
+                    }
+                    other => shorten_output(other),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Is `program` free of errors, as the compiler sees it?
+fn checks_cleanly(program: &str) -> bool {
+    let mut db = Database::new();
+    db.set_file("example.crn", program);
+    db.diagnostics("example.crn").iter().all(|d| !d.is_error())
+}
+
+fn explain(args: &Value) -> Answer {
+    let Some(asked) = args.get("code").as_str() else {
+        return Err("`code` is needed: an error code such as `C0204`".into());
+    };
+    let wanted = asked.trim().to_ascii_uppercase();
+    let Some(c) = CODES.iter().find(|c| c.code == wanted) else {
+        return Err(format!(
+            "there is no code `{asked}`: codes are `C` and four digits, from {} to {}",
+            CODES.first().map_or("", |c| c.code),
+            CODES.last().map_or("", |c| c.code)
+        ));
+    };
+    let mut fields = vec![
+        ("code", Value::from(c.code)),
+        ("group", c.group.into()),
+        ("meaning", c.meaning.into()),
+    ];
+    if !c.fix.is_empty() {
+        fields.push(("fixOffered", c.fix.into()));
+    }
+    if let Some(e) = &c.example {
+        let mut ex = vec![
+            (
+                "program",
+                Value::from(format!("tests/corpus/errors/{}", e.name)),
+            ),
+            ("wrong", Value::from(e.wrong)),
+            ("compilerSays", e.says.into()),
+        ];
+        // Only a fix that really leaves a working program is shown as the fix.
+        if let Some(fixed) = e.fixed.filter(|f| checks_cleanly(f)) {
+            ex.push(("fixed", fixed.into()));
+        }
+        fields.push(("example", with(obj([]), ex)));
+    }
+    Ok(with(obj([]), fields))
+}
+
+/// Runs the server until its input closes. Returns the exit code.
+pub fn serve(input: &mut impl BufRead, output: &mut impl Write) -> std::io::Result<u8> {
+    let mut server = Server::new();
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        // The client closing the input is how it says it's done.
+        if input.read_until(b'\n', &mut bytes)? == 0 {
+            return Ok(0);
+        }
+        // Bytes that aren't text are a message that can't be read, not the end of the
+        // conversation.
+        let line = String::from_utf8_lossy(&bytes);
+        if line.trim().is_empty() {
+            continue;
+        }
+        let parsed = match std::str::from_utf8(&bytes) {
+            Ok(text) => json::parse(text.trim()),
+            Err(_) => Err("the message isn't UTF-8".to_string()),
+        };
+        let reply = match parsed {
+            // A bug in the compiler mustn't end the conversation: the request is answered
+            // with an error, and the server carries on.
+            Ok(msg) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.handle(&msg)))
+                .unwrap_or_else(|_| {
+                    msg.has("id").then(|| {
+                        error(
+                            msg.get("id"),
+                            INTERNAL_ERROR,
+                            "the compiler stopped unexpectedly: that's a bug in Cairn, worth reporting with the file",
+                            None,
+                        )
+                    })
+                }),
+            Err(why) => Some(error(&Value::Null, PARSE_ERROR, &why, None)),
+        };
+        if let Some(reply) = reply {
+            writeln!(output, "{}", reply.to_json())?;
+            output.flush()?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MODERN_META: &str = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#;
+
+    fn ask(server: &mut Server, message: &str) -> Value {
+        let msg = json::parse(message).unwrap_or_else(|e| panic!("{e}: {message}"));
+        server
+            .handle(&msg)
+            .unwrap_or_else(|| panic!("no answer to {message}"))
+    }
+
+    /// Calls a tool with `arguments` (JSON) and returns what it answered, or its refusal.
+    fn call(server: &mut Server, tool: &str, arguments: &str) -> Result<Value, String> {
+        let reply = ask(
+            server,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{tool}","arguments":{arguments}}}}}"#
+            ),
+        );
+        let result = reply.get("result");
+        let text = result.get("content").as_array()[0]
+            .get("text")
+            .as_str()
+            .unwrap()
+            .to_string();
+        if result.get("isError").as_bool() == Some(true) {
+            assert!(!result.has("structuredContent"));
+            return Err(text);
+        }
+        // The text is the same answer, written out.
+        assert_eq!(
+            json::parse(&text).unwrap(),
+            *result.get("structuredContent")
+        );
+        Ok(result.get("structuredContent").clone())
+    }
+
+    /// Asks about `text` as the file `a.crn`, which isn't on disk.
+    fn on(text: &str, more: &str) -> String {
+        let comma = if more.is_empty() { "" } else { "," };
+        format!(
+            r#"{{"file":"a.crn","text":{}{comma}{more}}}"#,
+            Value::from(text).to_json()
+        )
+    }
+
+    const PROGRAM: &str = "record Cell(int Row, int Col);\n\n/// The cells next to `c`.\n///\n/// Never more than four.\nList<Cell> Around(Cell c) => [Cell(c.Row + 1, c.Col)];\n\nint Steps(List<Cell> seen, Cell start) {\n    let queue: List<Cell> = [start];\n    let path: List<Cell> = todo(\"the way there\");\n    return path.Count;\n}\n";
+
+    #[test]
+    fn the_handshake_form_agrees_a_revision_and_lists_the_tools() {
+        let mut s = Server::new();
+        let init = |v: &str| {
+            format!(
+                r#"{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"protocolVersion":"{v}","capabilities":{{}},"clientInfo":{{"name":"t","version":"1"}}}}}}"#
+            )
+        };
+        // A revision it speaks is agreed as asked; any other gets the newest it does.
+        for (asked, agreed) in [
+            ("2025-11-25", "2025-11-25"),
+            ("2024-11-05", "2024-11-05"),
+            ("1999-01-01", "2025-11-25"),
+            ("2026-07-28", "2025-11-25"),
+        ] {
+            let r = ask(&mut s, &init(asked));
+            assert_eq!(
+                r.get("result").get("protocolVersion").as_str(),
+                Some(agreed)
+            );
+            assert!(r.get("result").get("capabilities").has("tools"));
+            assert_eq!(
+                r.get("result").get("serverInfo").get("name").as_str(),
+                Some("cairn")
+            );
+            assert!(r
+                .get("result")
+                .get("instructions")
+                .as_str()
+                .unwrap()
+                .contains("todo()"));
+        }
+        // Notifications are never answered, whatever they are.
+        for n in [
+            "notifications/initialized",
+            "notifications/cancelled",
+            "notifications/what",
+        ] {
+            let msg = json::parse(&format!(r#"{{"jsonrpc":"2.0","method":"{n}"}}"#)).unwrap();
+            assert_eq!(s.handle(&msg), None);
+        }
+        assert_eq!(
+            ask(&mut s, r#"{"jsonrpc":"2.0","id":"p","method":"ping"}"#).get("result"),
+            &obj([])
+        );
+        let list = ask(&mut s, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
+        let result = list.get("result");
+        // The older form has none of the newer one's fields.
+        assert!(!result.has("resultType") && !result.has("ttlMs"));
+        let names: Vec<&str> = result
+            .get("tools")
+            .as_array()
+            .iter()
+            .map(|t| t.get("name").as_str().unwrap())
+            .collect();
+        // The eight tools of decision 0016.
+        assert_eq!(
+            names,
+            [
+                "check",
+                "type_at",
+                "definition",
+                "references",
+                "outline",
+                "docs",
+                "test",
+                "explain"
+            ]
+        );
+        for t in result.get("tools").as_array() {
+            let schema = t.get("inputSchema");
+            assert_eq!(schema.get("type").as_str(), Some("object"));
+            // Everything required is described.
+            for r in schema.get("required").as_array() {
+                assert!(
+                    schema.get("properties").has(r.as_str().unwrap()),
+                    "{}",
+                    t.to_json()
+                );
+            }
+            assert!(!t.get("description").as_str().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn the_form_without_a_handshake_is_served_request_by_request() {
+        let mut s = Server::new();
+        let d = ask(
+            &mut s,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"d","method":"server/discover","params":{{{MODERN_META}}}}}"#
+            ),
+        );
+        let r = d.get("result");
+        assert_eq!(r.get("resultType").as_str(), Some("complete"));
+        assert_eq!(
+            r.get("supportedVersions").as_array(),
+            [Value::from("2026-07-28")]
+        );
+        assert!(r.get("capabilities").has("tools"));
+        assert_eq!(r.get("cacheScope").as_str(), Some("public"));
+        assert!(r.get("ttlMs").as_u32().is_some());
+        assert_eq!(
+            r.get("_meta").get(SERVER_INFO_KEY).get("name").as_str(),
+            Some("cairn")
+        );
+        let list = ask(
+            &mut s,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{{{MODERN_META}}}}}"#
+            ),
+        );
+        assert_eq!(
+            list.get("result").get("resultType").as_str(),
+            Some("complete")
+        );
+        assert_eq!(
+            list.get("result").get("cacheScope").as_str(),
+            Some("public")
+        );
+        let called = ask(
+            &mut s,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"explain","arguments":{{"code":"C0113"}},{MODERN_META}}}}}"#
+            ),
+        );
+        assert_eq!(
+            called.get("result").get("resultType").as_str(),
+            Some("complete")
+        );
+        assert_eq!(called.get("result").get("isError").as_bool(), Some(false));
+        // A revision it doesn't speak is refused with the ones it does.
+        let old = ask(
+            &mut s,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2030-01-01","io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        );
+        assert_eq!(old.get("error").get("code"), &Value::from(-32022));
+        assert_eq!(
+            old.get("error").get("data").get("requested").as_str(),
+            Some("2030-01-01")
+        );
+        assert_eq!(
+            old.get("error").get("data").get("supported").as_array()[0].as_str(),
+            Some("2026-07-28")
+        );
+        // What every request of this form must carry.
+        let bare = ask(
+            &mut s,
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#,
+        );
+        assert_eq!(bare.get("error").get("code"), &Value::from(INVALID_PARAMS));
+        let none = ask(
+            &mut s,
+            r#"{"jsonrpc":"2.0","id":5,"method":"server/discover"}"#,
+        );
+        assert_eq!(none.get("error").get("code"), &Value::from(INVALID_PARAMS));
+    }
+
+    #[test]
+    fn what_it_cannot_do_is_refused_and_it_carries_on() {
+        let mut s = Server::new();
+        let code = |r: &Value| r.get("error").get("code").clone();
+        assert_eq!(
+            code(&ask(
+                &mut s,
+                r#"{"jsonrpc":"2.0","id":1,"method":"resources/list"}"#
+            )),
+            METHOD_NOT_FOUND.into()
+        );
+        assert_eq!(
+            code(&ask(
+                &mut s,
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nope"}}"#
+            )),
+            INVALID_PARAMS.into()
+        );
+        assert_eq!(
+            code(&ask(
+                &mut s,
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}"#
+            )),
+            INVALID_PARAMS.into()
+        );
+        assert_eq!(
+            code(&ask(
+                &mut s,
+                r#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#
+            )),
+            INVALID_REQUEST.into()
+        );
+        assert_eq!(
+            code(&ask(&mut s, r#"{"jsonrpc":"2.0","id":1}"#)),
+            INVALID_REQUEST.into()
+        );
+        // An answer to a question it never asked is let pass.
+        assert_eq!(
+            s.handle(&json::parse(r#"{"jsonrpc":"2.0","id":9,"result":{}}"#).unwrap()),
+            None
+        );
+        // A tool that can't answer says why in words, as a result the agent reads.
+        let refused = [
+            ("check", r#"{}"#, "`file` is needed"),
+            ("check", r#"{"file":"/etc/passwd"}"#, "isn't a Cairn file"),
+            (
+                "check",
+                r#"{"file":"no-such-file.crn"}"#,
+                "can't read no-such-file.crn",
+            ),
+            (
+                "check",
+                r#"{"file":"a.crn","text":3}"#,
+                "`text` must be a string",
+            ),
+            ("type_at", &on(PROGRAM, ""), "`line` is needed"),
+            (
+                "type_at",
+                &on(PROGRAM, r#""line":99,"column":1"#),
+                "has 12 lines",
+            ),
+            ("type_at", &on(PROGRAM, r#""line":1"#), "give `column`"),
+            (
+                "type_at",
+                &on(PROGRAM, r#""line":1,"column":80"#),
+                "has 30 characters",
+            ),
+            (
+                "type_at",
+                &on(PROGRAM, r#""line":1,"name":"Nope""#),
+                "has no `Nope`",
+            ),
+            (
+                "type_at",
+                &on(PROGRAM, r#""line":1,"name":"int","occurrence":3"#),
+                "2 time(s)",
+            ),
+            (
+                "type_at",
+                &on(PROGRAM, r#""line":2,"column":1"#),
+                "nothing at that place",
+            ),
+            (
+                "definition",
+                &on(PROGRAM, r#""line":1,"name":"record""#),
+                "nothing declared",
+            ),
+            (
+                "references",
+                &on(PROGRAM, r#""line":1,"name":"int""#),
+                "nothing declared",
+            ),
+            ("docs", &on(PROGRAM, ""), "`name` is needed"),
+            (
+                "docs",
+                &on(PROGRAM, r#""name":"Nope""#),
+                "declares nothing called `Nope`",
+            ),
+            ("test", r#"{}"#, "`path` is needed"),
+            (
+                "test",
+                r#"{"path":"/etc/passwd"}"#,
+                "neither a folder nor a Cairn file",
+            ),
+            (
+                "test",
+                r#"{"path":"a.crn","timeoutSeconds":0}"#,
+                "`timeoutSeconds` must be",
+            ),
+            ("explain", r#"{}"#, "`code` is needed"),
+            ("explain", r#"{"code":"C9999"}"#, "there is no code `C9999`"),
+        ];
+        for (tool, arguments, why) in refused {
+            let said = call(&mut s, tool, arguments).expect_err(tool);
+            assert!(said.contains(why), "{tool} {arguments}: {said}");
+        }
+        assert!(call(&mut s, "check", &on(PROGRAM, "")).is_ok());
+    }
+
+    #[test]
+    fn check_gives_the_compilers_messages_with_fixes_and_holes() {
+        let mut s = Server::new();
+        let r = call(
+            &mut s,
+            "check",
+            &on("int? F() {\n    return null;\n}\n", ""),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                r.get("errors").as_u32(),
+                r.get("warnings").as_u32(),
+                r.get("holes").as_u32()
+            ),
+            (Some(1), Some(0), Some(0))
+        );
+        let d = &r.get("diagnostics").as_array()[0];
+        assert_eq!(d.get("code").as_str(), Some("C0113"));
+        assert_eq!(d.get("span").get("line").as_u32(), Some(2));
+        let edit = &d.get("fixes").as_array()[0].get("edits").as_array()[0];
+        assert_eq!(edit.get("replacement").as_str(), Some("None"));
+        let r = call(&mut s, "check", &on(PROGRAM, "")).unwrap();
+        assert_eq!(
+            (r.get("errors").as_u32(), r.get("holes").as_u32()),
+            (Some(0), Some(1))
+        );
+        let hole = r.get("diagnostics").as_array()[0].get("hole");
+        assert_eq!(hole.get("type").as_str(), Some("List<Cell>"));
+        assert_eq!(
+            hole.get("inScope").as_array(),
+            [Value::from("queue"), Value::from("seen")]
+        );
+        assert_eq!(
+            hole.get("functions").as_array(),
+            [Value::from("Around(Cell)")]
+        );
+    }
+
+    #[test]
+    fn positions_can_be_a_column_or_a_name_on_the_line() {
+        let mut s = Server::new();
+        let by_name = call(
+            &mut s,
+            "type_at",
+            &on(PROGRAM, r#""line":11,"name":"path""#),
+        )
+        .unwrap();
+        let by_column = call(&mut s, "type_at", &on(PROGRAM, r#""line":11,"column":12"#)).unwrap();
+        assert_eq!(by_name, by_column);
+        assert_eq!(by_name.get("type").as_str(), Some("List<Cell>"));
+        assert_eq!(by_name.get("text").as_str(), Some("path"));
+        assert_eq!(
+            by_name.get("declaration").as_str(),
+            Some("let path: List<Cell>")
+        );
+        assert_eq!(
+            (
+                by_name.get("line").as_u32(),
+                by_name.get("column").as_u32(),
+                by_name.get("endColumn").as_u32()
+            ),
+            (Some(11), Some(12), Some(16))
+        );
+        // An expression that isn't a name has a type too.
+        let count = call(
+            &mut s,
+            "type_at",
+            &on(PROGRAM, r#""line":11,"name":"Count""#),
+        )
+        .unwrap();
+        assert_eq!(
+            count.get("declaration").as_str().map(|d| d.contains("int")),
+            Some(true),
+            "{}",
+            count.to_json()
+        );
+        // A function's hover is its declaration and its documentation.
+        let around = call(
+            &mut s,
+            "type_at",
+            &on(PROGRAM, r#""line":6,"name":"Around""#),
+        )
+        .unwrap();
+        assert_eq!(
+            around.get("declaration").as_str(),
+            Some("List<Cell> Around(Cell c)")
+        );
+        assert!(around
+            .get("docs")
+            .as_str()
+            .unwrap()
+            .starts_with("The cells next to `c`."));
+        // The second `Cell` on the line, and a name that is part of no longer one.
+        let second = call(
+            &mut s,
+            "definition",
+            &on(PROGRAM, r#""line":6,"name":"Cell","occurrence":2"#),
+        )
+        .unwrap();
+        assert_eq!(
+            (second.get("line").as_u32(), second.get("column").as_u32()),
+            (Some(1), Some(8))
+        );
+        assert_eq!(
+            second.get("code").as_str(),
+            Some("record Cell(int Row, int Col);")
+        );
+        let c = call(&mut s, "definition", &on(PROGRAM, r#""line":6,"name":"c""#)).unwrap();
+        assert_eq!(
+            (c.get("line").as_u32(), c.get("column").as_u32()),
+            (Some(6), Some(24))
+        );
+        // Columns count characters, as the compiler's own messages do.
+        let wide = "let é = \"ü\"; let n = 1; let m = n;\n";
+        let n = call(&mut s, "definition", &on(wide, r#""line":1,"column":33"#)).unwrap();
+        assert_eq!(
+            (n.get("column").as_u32(), n.get("endColumn").as_u32()),
+            (Some(18), Some(19))
+        );
+    }
+
+    #[test]
+    fn references_outline_and_docs() {
+        let mut s = Server::new();
+        let refs = call(
+            &mut s,
+            "references",
+            &on(PROGRAM, r#""line":9,"name":"queue""#),
+        )
+        .unwrap();
+        assert_eq!(refs.get("count").as_u32(), Some(1));
+        let refs = call(
+            &mut s,
+            "references",
+            &on(PROGRAM, r#""line":10,"name":"path""#),
+        )
+        .unwrap();
+        let lines: Vec<u32> = refs
+            .get("references")
+            .as_array()
+            .iter()
+            .map(|r| r.get("line").as_u32().unwrap())
+            .collect();
+        assert_eq!(lines, [10, 11]);
+        let uses = call(
+            &mut s,
+            "references",
+            &on(PROGRAM, r#""line":10,"name":"path","declaration":false"#),
+        )
+        .unwrap();
+        assert_eq!(uses.get("count").as_u32(), Some(1));
+        assert_eq!(
+            uses.get("references").as_array()[0].get("code").as_str(),
+            Some("return path.Count;")
+        );
+        let outline = call(&mut s, "outline", &on(PROGRAM, "")).unwrap();
+        let decls = outline.get("declarations").as_array();
+        let names: Vec<&str> = decls
+            .iter()
+            .map(|d| d.get("name").as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Cell", "Around", "Steps"]);
+        assert_eq!(decls[0].get("kind").as_str(), Some("record"));
+        assert_eq!(decls[0].get("members").as_array().len(), 2);
+        assert_eq!(
+            decls[2].get("detail").as_str(),
+            Some("int Steps(List<Cell> seen, Cell start)")
+        );
+        assert_eq!(
+            (
+                decls[2].get("line").as_u32(),
+                decls[2].get("endLine").as_u32()
+            ),
+            (Some(8), Some(12))
+        );
+        let docs = call(&mut s, "docs", &on(PROGRAM, r#""name":"Around""#)).unwrap();
+        let found = &docs.get("found").as_array()[0];
+        assert_eq!(
+            found.get("declaration").as_str(),
+            Some("List<Cell> Around(Cell c)")
+        );
+        assert_eq!(
+            found.get("docs").as_str(),
+            Some("The cells next to `c`.\n\nNever more than four.")
+        );
+        let member = call(&mut s, "docs", &on(PROGRAM, r#""name":"Cell.Row""#)).unwrap();
+        assert_eq!(
+            member.get("found").as_array()[0].get("kind").as_str(),
+            Some("field")
+        );
+        // A bare member name finds it in every type that has one.
+        let both = "record A(int Size);\nrecord B(int Size);\n";
+        let found = call(&mut s, "docs", &on(both, r#""name":"Size""#)).unwrap();
+        let names: Vec<&str> = found
+            .get("found")
+            .as_array()
+            .iter()
+            .map(|f| f.get("name").as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["A.Size", "B.Size"]);
+        // A file that doesn't parse is still answered about, with a warning.
+        let broken = call(&mut s, "outline", &on("int F() => 1;\nint G( {\n", "")).unwrap();
+        assert!(broken
+            .get("note")
+            .as_str()
+            .unwrap()
+            .contains("syntax error"));
+    }
+
+    #[test]
+    fn every_code_is_explained_and_most_with_a_program() {
+        let mut s = Server::new();
+        assert!(CODES.len() >= 50, "{}", CODES.len());
+        let mut with_example = 0;
+        for c in CODES {
+            let r = call(
+                &mut s,
+                "explain",
+                &format!(r#"{{"code":"{}"}}"#, c.code.to_lowercase()),
+            )
+            .unwrap();
+            assert_eq!(r.get("code").as_str(), Some(c.code));
+            assert!(!r.get("meaning").as_str().unwrap().is_empty());
+            if r.has("example") {
+                with_example += 1;
+                // The program really produces the code it's the example of.
+                assert!(
+                    r.get("example")
+                        .get("compilerSays")
+                        .as_str()
+                        .unwrap()
+                        .contains(c.code),
+                    "{}",
+                    c.code
+                );
+            }
+        }
+        // All but the two the corpus leaves out on purpose (tests/corpus.rs).
+        assert!(
+            with_example >= CODES.len() - 2,
+            "{with_example} of {}",
+            CODES.len()
+        );
+        let null = call(&mut s, "explain", r#"{"code":"C0113"}"#).unwrap();
+        assert!(null
+            .get("example")
+            .get("wrong")
+            .as_str()
+            .unwrap()
+            .contains("null"));
+        assert!(null
+            .get("example")
+            .get("fixed")
+            .as_str()
+            .unwrap()
+            .contains("None"));
+        assert_eq!(null.get("fixOffered").as_str(), Some("Use `None`"));
+        let hole = call(&mut s, "explain", r#"{"code":"C0231"}"#).unwrap();
+        assert!(hole
+            .get("example")
+            .get("wrong")
+            .as_str()
+            .unwrap()
+            .contains("todo("));
+    }
+
+    /// The milestone: a hole is filled using nothing but what the server says.
+    #[test]
+    fn a_hole_is_filled_from_the_servers_answers_alone() {
+        let mut s = Server::new();
+        let mut text = "/// How many there are of `xs` and `ys` together.\nint Both(List<int> xs, List<int> ys) {\n    let all: List<int> = todo(\"xs then ys\");\n    return Count(todo());\n}\n\nint Count(List<int> xs) => xs.Count;\n\nList<int> Join(List<int> a, List<int> b) {\n    let out: List<int> = [];\n    foreach (x in a) { out.Add(x); }\n    foreach (x in b) { out.Add(x); }\n    return out;\n}\n\ntest \"both\" { Assert.Equal(Both([1], [2, 3]), 3); }\n".to_string();
+        let mut asked = 0;
+        loop {
+            let r = call(&mut s, "check", &on(&text, "")).unwrap();
+            assert_eq!(r.get("errors").as_u32(), Some(0), "{}", r.to_json());
+            let Some(d) = r
+                .get("diagnostics")
+                .as_array()
+                .iter()
+                .find(|d| d.has("hole"))
+            else {
+                break;
+            };
+            asked += 1;
+            assert!(asked <= 5, "the holes never run out");
+            let hole = d.get("hole");
+            assert_eq!(hole.get("type").as_str(), Some("List<int>"));
+            // What an agent would do with the answer: call the function that makes one
+            // from what's in scope, or use the nearest name that already is one.
+            let names: Vec<&str> = hole
+                .get("inScope")
+                .as_array()
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            let fill = match hole
+                .get("functions")
+                .as_array()
+                .first()
+                .and_then(Value::as_str)
+            {
+                Some(f) if !names.contains(&"all") => {
+                    let name = f.split('(').next().unwrap();
+                    format!("{name}({}, {})", names[1], names[0])
+                }
+                _ => names[0].to_string(),
+            };
+            let (from, to) = (
+                d.get("span").get("start").as_u32().unwrap() as usize,
+                d.get("span").get("end").as_u32().unwrap() as usize,
+            );
+            text.replace_range(from..to, &fill);
+        }
+        assert_eq!(asked, 2);
+        assert!(
+            text.contains("let all: List<int> = Join(xs, ys);"),
+            "{text}"
+        );
+        assert!(text.contains("return Count(all);"), "{text}");
+        // And the filled program's test passes, by the server's own `test` tool.
+        if crate::node_problem("node").is_some() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("cairn-mcp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("both.crn");
+        std::fs::write(&path, &text).unwrap();
+        let r = call(
+            &mut s,
+            "test",
+            &format!(
+                r#"{{"path":{}}}"#,
+                Value::from(path.to_str().unwrap()).to_json()
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            (r.get("passed").as_u32(), r.get("failed").as_u32()),
+            (Some(1), Some(0)),
+            "{}",
+            r.to_json()
+        );
+        // A test that never ends is stopped, and reported as that.
+        std::fs::write(
+            &path,
+            "test \"forever\" { var i = 0; while (true) { i = (i + 1) % 7; } }\n",
+        )
+        .unwrap();
+        let r = call(
+            &mut s,
+            "test",
+            &format!(
+                r#"{{"path":{},"timeoutSeconds":1}}"#,
+                Value::from(path.to_str().unwrap()).to_json()
+            ),
+        )
+        .unwrap();
+        let t = &r.get("files").as_array()[0].get("tests").as_array()[0];
+        assert_eq!(t.get("status").as_str(), Some("failed"));
+        assert!(
+            t.get("message").as_str().unwrap().contains("was stopped"),
+            "{}",
+            r.to_json()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_the_review_found_stays_fixed() {
+        let mut s = Server::new();
+        // Numbers sent as text are taken; a number that isn't one is refused, not ignored.
+        let texty = call(
+            &mut s,
+            "type_at",
+            &on(PROGRAM, r#""line":"11","name":"path""#),
+        )
+        .unwrap();
+        assert_eq!(texty.get("type").as_str(), Some("List<Cell>"));
+        for bad in [
+            r#""line":1,"name":"int","occurrence":0"#,
+            r#""line":1,"name":"int","occurrence":1.9"#,
+            r#""line":1,"name":"int","occurrence":"two""#,
+            r#""line":-1,"column":1"#,
+            r#""line":1,"column":0"#,
+        ] {
+            let said = call(&mut s, "type_at", &on(PROGRAM, bad)).expect_err(bad);
+            assert!(said.contains("must be a whole number"), "{bad}: {said}");
+        }
+        let said = call(
+            &mut s,
+            "references",
+            &on(PROGRAM, r#""line":9,"name":"queue","declaration":"no""#),
+        )
+        .unwrap_err();
+        assert!(
+            said.contains("`declaration` must be true or false"),
+            "{said}"
+        );
+        // The form without a handshake offers only its own revision, and marks every
+        // result, `ping`'s too.
+        let old = ask(
+            &mut s,
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25","io.modelcontextprotocol/clientCapabilities":{}}}}"#,
+        );
+        assert_eq!(
+            old.get("error").get("data").get("supported").as_array(),
+            [Value::from("2026-07-28")]
+        );
+        let ping = ask(
+            &mut s,
+            &format!(r#"{{"jsonrpc":"2.0","id":4,"method":"ping","params":{{{MODERN_META}}}}}"#),
+        );
+        assert_eq!(
+            ping.get("result").get("resultType").as_str(),
+            Some("complete")
+        );
+        // What a test printed is cut to a length an agent can read.
+        let mut long = json::parse(&format!(r#"{{"files":[{{"tests":[{{"name":"a","output":"{}"}},{{"name":"b","output":"short"}}]}}]}}"#, "x".repeat(OUTPUT_MOST + 500))).unwrap();
+        shorten_output(&mut long);
+        let tests = long.get("files").as_array()[0].get("tests").as_array();
+        let cut = tests[0].get("output").as_str().unwrap();
+        assert!(
+            cut.ends_with("... (500 more characters not shown)"),
+            "{}",
+            &cut[cut.len() - 60..]
+        );
+        assert_eq!(cut.chars().filter(|c| *c == 'x').count(), OUTPUT_MOST);
+        assert_eq!(tests[1].get("output").as_str(), Some("short"));
+    }
+
+    #[test]
+    fn a_fix_is_shown_only_if_it_leaves_no_errors() {
+        let mut s = Server::new();
+        let mut shown = 0;
+        for c in CODES {
+            let r = call(&mut s, "explain", &format!(r#"{{"code":"{}"}}"#, c.code)).unwrap();
+            let example = r.get("example");
+            // The example produces the code (an unclosed `{` in a string can't help but
+            // be an unclosed string first).
+            if let Some(says) = example.get("compilerSays").as_str() {
+                assert!(
+                    says.contains(&format!("[{}]", c.code)),
+                    "{}: {says}",
+                    c.code
+                );
+            }
+            if let Some(fixed) = example.get("fixed").as_str() {
+                shown += 1;
+                assert!(checks_cleanly(fixed), "{}: {fixed}", c.code);
+            }
+        }
+        assert!(shown >= 10, "{shown}");
+        // The hole's example is about a hole, not about `todo`'s arguments.
+        let hole = call(&mut s, "explain", r#"{"code":"C0231"}"#).unwrap();
+        assert!(hole
+            .get("example")
+            .get("compilerSays")
+            .as_str()
+            .unwrap()
+            .starts_with("warning[C0231]"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_another_kind_of_file_is_not_read() {
+        let mut s = Server::new();
+        let dir = std::env::temp_dir().join(format!("cairn-mcp-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("secret.txt"), "not for reading\n").unwrap();
+        std::fs::write(dir.join("real.crn"), "let n = 1;\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret.txt"), dir.join("link.crn")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real.crn"), dir.join("fine.crn")).unwrap();
+        let path = |name: &str| {
+            format!(
+                r#"{{"file":{}}}"#,
+                Value::from(dir.join(name).to_str().unwrap()).to_json()
+            )
+        };
+        let said = call(&mut s, "check", &path("link.crn")).unwrap_err();
+        assert!(
+            said.contains("isn't a Cairn file") && !said.contains("not for reading"),
+            "{said}"
+        );
+        assert!(call(&mut s, "check", &path("fine.crn")).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

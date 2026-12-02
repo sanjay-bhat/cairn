@@ -1,0 +1,39 @@
+error[C0205]: `todo` takes at most one message, but this passes 2 arguments
+  --> errors/C0231-hole-arguments.crn:2:12
+   |
+ 2 | int A() => todo("why", "and more");
+   |            ^^^^^^^^^^^^^^^^^^^^^^^ expected `todo()` or `todo("why")`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-arguments.crn:2:12
+   |
+ 2 | int A() => todo("why", "and more");
+   |            ^^^^^^^^^^^^^^^^^^^^^^^ needs an `int`
+   = note: returning that type: `B()`, `C()`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-arguments.crn:3:12
+   |
+ 3 | int B() => todo(1);
+   |            ^^^^^^^ needs an `int`
+   = note: returning that type: `A()`, `C()`
+
+error[C0204]: expected `string`, found `int`
+  --> errors/C0231-hole-arguments.crn:3:17
+   |
+ 3 | int B() => todo(1);
+   |                 ^ this is `int`
+
+error[C0205]: `todo`'s message isn't named
+  --> errors/C0231-hole-arguments.crn:4:12
+   |
+ 4 | int C() => todo(why: "named");
+   |            ^^^^^^^^^^^^^^^^^^ expected `todo()` or `todo("why")`
+
+warning[C0231]: unfinished code
+  --> errors/C0231-hole-arguments.crn:4:12
+   |
+ 4 | int C() => todo(why: "named");
+   |            ^^^^^^^^^^^^^^^^^^ needs an `int`
+   = note: returning that type: `A()`, `B()`
+

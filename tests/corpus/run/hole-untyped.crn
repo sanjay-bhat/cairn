@@ -1,0 +1,31 @@
+//@ exit: 101
+//@ panic: not written yet: the list
+// Holes that nothing gives a type to: what comes before them still runs, in order, and
+// then the program stops at the first one reached.
+int Loud(int n) {
+    Console.Print($"loud {n}");
+    return n;
+}
+
+int Never(bool go) {
+    if (go) {
+        let first = todo()[0];
+        let total = todo() + todo();
+        foreach (x in todo()) {
+            Console.Print("unreached");
+        }
+        return first + total;
+    }
+    let pick = if (go) { todo() } else { 5 };
+    let wrapped: int? = if (go) { Some(todo()) } else { None };
+    let minus: int = if (go) { -todo() } else { 1 };
+    return pick + minus + (wrapped ?? 0);
+}
+
+int Reached() {
+    let all = [Loud(1), todo("the list"), Loud(2)];
+    return all.Count;
+}
+
+Console.Print($"{Never(false)}");
+Console.Print($"{Reached()}");

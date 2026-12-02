@@ -180,7 +180,9 @@ test("what the first review found stays fixed", () => {
   assert.equal(scopeOf('let s = $"open {x\nlet t = 1;', "let", 1), "storage.type.cairn");
   // Names in any alphabet, and calls that start with a small letter.
   assert.equal(scopeOf("let café = 名前;", "名前"), "variable.other.cairn");
-  assert.equal(scopeOf("todo(1);", "todo"), "entity.name.function.cairn");
+  assert.equal(scopeOf("tidy(1);", "tidy"), "entity.name.function.cairn");
+  // `todo()` is the language's own, like `panic`.
+  assert.equal(scopeOf("let n: int = todo();", "todo"), "support.function.cairn");
 });
 
 function programs(dir, out = []) {

@@ -103,6 +103,7 @@ const STD_NAMES: &[(&str, &str)] = &[
     ("string", "type"),
     ("void", "type"),
     ("panic", "function"),
+    ("todo", "function"),
 ];
 
 fn params_code(ps: &[Param]) -> String {

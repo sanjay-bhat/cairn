@@ -9,13 +9,33 @@ use cairn_compiler::codegen::{self, TestInfo};
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{json_str, Diagnostic, SourceFile};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The runner. `__TESTS__` becomes the exports to call, in order. It writes one line per
 /// finished test to `results.txt`: fields separated by tabs, each percent-encoded, so
 /// nothing a test prints or panics with can be taken for a separator.
+///
+/// The tests run on a second thread. The first only watches: a test that loops for ever
+/// keeps its own thread busy, and something has to notice when whoever started the
+/// runner has gone (its standard input closes), stop, and clear the folder up.
 const RUNNER: &str = r#"import { instantiate, asPanic, cairnFrames } from "./p.mjs";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync, rmSync } from "node:fs";
+import { Worker, isMainThread } from "node:worker_threads";
+if (isMainThread) {
+  const worker = new Worker(new URL(import.meta.url));
+  worker.on("error", (e) => {
+    console.error(`${e?.name ?? "Error"}: ${e?.message ?? e}`);
+    process.exit(1);
+  });
+  worker.on("exit", (code) => process.exit(code));
+  const gone = () => {
+    try { rmSync(new URL("./", import.meta.url), { recursive: true, force: true }); } catch {}
+    process.exit(3);
+  };
+  process.stdin.on("end", gone).on("close", gone).on("error", gone);
+  process.stdin.resume();
+} else {
 const tests = __TESTS__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
@@ -53,6 +73,7 @@ for (const name of tests) {
   }
   const ms = (performance.now() - start).toFixed(2);
   appendFileSync(file, [...row, ms, printed].map((f) => encodeURIComponent(f)).join("\t") + "\n");
+}
 }
 "#;
 
@@ -212,7 +233,52 @@ fn collect(paths: &[String]) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
-fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
+/// How Node ended: what it wrote to standard error, and how it stopped.
+struct Ran {
+    stderr: String,
+    status: String,
+    timed_out: bool,
+}
+
+/// Runs the runner in `dir`. With a limit, Node is stopped when it has run that long: a
+/// test that never finishes is then a failed test, not a command that never returns.
+fn run_node(node: &str, dir: &Path, limit: Option<Duration>) -> Result<Ran, String> {
+    let start_failed = |e: std::io::Error| format!("error: couldn't start {node}: {e}");
+    // Standard error goes to a file, so a runner that says a lot can't fill a pipe and
+    // wait for a reader that is waiting for it.
+    let err_path = dir.join("stderr.txt");
+    let err_file = std::fs::File::create(&err_path)
+        .map_err(|e| format!("error: can't write to {}: {e}", dir.display()))?;
+    let mut child = Command::new(node)
+        .arg(dir.join("run.mjs"))
+        // Held open for as long as this command lives: the runner stops when it closes,
+        // so nothing is left running if this command is killed.
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(err_file))
+        .spawn()
+        .map_err(start_failed)?;
+    let started = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait().map_err(start_failed)? {
+            Some(status) => break status,
+            None if limit.is_some_and(|l| started.elapsed() >= l) => {
+                timed_out = true;
+                let _ = child.kill();
+                break child.wait().map_err(start_failed)?;
+            }
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+    };
+    Ok(Ran {
+        stderr: std::fs::read_to_string(&err_path).unwrap_or_default(),
+        status: status.to_string(),
+        timed_out,
+    })
+}
+
+fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<FileResult>, String> {
     let original = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -294,7 +360,12 @@ fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}", std::process::id()));
+    // The clock alone doesn't tell two runs apart when they start together on two threads
+    // of one process (the MCP server, the tests): they would share a folder, and the
+    // first to finish would remove it from under the other.
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}-{run}", std::process::id()));
     let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
     std::fs::create_dir_all(&dir).map_err(fail)?;
     let exports: Vec<String> = tests.iter().map(|t| json_str(&t.export)).collect();
@@ -303,12 +374,9 @@ fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
         .and_then(|()| std::fs::write(dir.join("run.mjs"), runner));
     // The runner prints nothing itself; what Node says when it dies is kept for the report.
-    let ran = written.map_err(fail).and_then(|()| {
-        Command::new(node)
-            .arg(dir.join("run.mjs"))
-            .output()
-            .map_err(|e| format!("error: couldn't start {node}: {e}"))
-    });
+    let ran = written
+        .map_err(fail)
+        .and_then(|()| run_node(node, &dir, limit));
     let results = std::fs::read_to_string(dir.join("results.txt")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&dir);
     let ran = ran?;
@@ -352,9 +420,16 @@ fn run_file(path: &str, node: &str) -> Result<Option<FileResult>, String> {
             }
             // The runner died in this test (out of memory, most likely) or before
             // reaching it.
+            None if i == finished.len() && ran.timed_out => {
+                let limit = limit.map_or(0.0, |l| l.as_secs_f64());
+                result.message = format!("this test was stopped: the file's tests ran for {limit} seconds without finishing");
+            }
+            None if ran.timed_out => {
+                result.message = "not run: an earlier test ran out of time".into();
+            }
             None if i == finished.len() => {
-                let said = String::from_utf8_lossy(&ran.stderr);
-                let why = said
+                let why = ran
+                    .stderr
                     .lines()
                     .find(|l| l.contains("FATAL ERROR") || l.contains("Error"))
                     .map_or(String::new(), |l| format!(": {}", l.trim()));
@@ -526,6 +601,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
 
 pub fn test_command(args: &[String]) -> Outcome {
     let mut json = false;
+    let mut limit = None;
     let mut paths = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -543,9 +619,23 @@ pub fn test_command(args: &[String]) -> Outcome {
                     }
                 }
             }
+            "--timeout" => {
+                i += 1;
+                match args.get(i).and_then(|s| s.parse::<f64>().ok()) {
+                    Some(seconds) if seconds > 0.0 && seconds <= 86_400.0 => {
+                        limit = Some(Duration::from_secs_f64(seconds))
+                    }
+                    _ => {
+                        return Outcome::fail(format!(
+                            "error: `--timeout` takes a number of seconds up to a day, like `--timeout 30`, not `{}`",
+                            args.get(i).map_or("", String::as_str)
+                        ))
+                    }
+                }
+            }
             flag if flag.starts_with('-') => {
                 return Outcome::fail(format!(
-                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [file.crn or folder]..."
+                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]..."
                 ))
             }
             path => paths.push(path.to_string()),
@@ -565,7 +655,7 @@ pub fn test_command(args: &[String]) -> Outcome {
     }
     let mut results = Vec::new();
     for f in &files {
-        match run_file(f, &node) {
+        match run_file(f, &node, limit) {
             Ok(Some(r)) => results.push((f.clone(), r)),
             Ok(None) => {}
             Err(e) => return Outcome::fail(e),

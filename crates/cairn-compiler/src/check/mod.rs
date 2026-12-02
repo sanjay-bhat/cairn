@@ -146,6 +146,8 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             type_names,
             diags,
             scopes: Vec::new(),
+            holes: Vec::new(),
+            assigning: None,
             globals: HashMap::new(),
             ctx: FnCtx {
                 top_level: true,
@@ -228,6 +230,10 @@ struct FnCtx {
     in_header: bool,
     /// The file's top-level statements (not a function, a test or an eval).
     top_level: bool,
+    /// The function or method being checked, so a hole in it isn't told to call itself.
+    fn_name: Option<String>,
+    /// Checking a field's initialiser, where the object isn't built yet.
+    in_init: bool,
 }
 
 struct Checker<'a> {
@@ -248,6 +254,11 @@ struct Checker<'a> {
     local_fns: Vec<FnSig>,
     /// Is the expression being checked used as a value (rather than as a statement)?
     value_ctx: bool,
+    /// Where each `todo()` of the language's own is, so a `let` can tell it has one.
+    holes: Vec<Span>,
+    /// The name being assigned to, while its new value is checked: a hole there isn't
+    /// offered the name it's about to replace.
+    assigning: Option<String>,
     /// `return` types seen in a lambda whose return type is being inferred.
     /// With each, how strongly it decides a numeric type (`literal_rank`).
     returns: Vec<(Ty, Span, u8)>,
@@ -1015,7 +1026,8 @@ impl Checker<'_> {
                 let (Some(owner), Some(init)) = (owner, &fd.init) else {
                     return;
                 };
-                let ctx = self.member_ctx(owner, false, None);
+                let mut ctx = self.member_ctx(owner, false, None);
+                ctx.in_init = true;
                 self.with_ctx(ctx, |c| {
                     let ty = c.resolve(&fd.ty);
                     let found = c.value(init, Some(&ty));
@@ -1245,6 +1257,10 @@ impl Checker<'_> {
         ctx.generics.extend(sig.generics.iter().cloned());
         ctx.bounds.retain(|(n, _)| !sig.generics.contains(n));
         ctx.bounds.extend(sig.bounds.iter().cloned());
+        let ctx = FnCtx {
+            fn_name: Some(sig.name.clone()),
+            ..ctx
+        };
         self.with_ctx(ctx, |c| c.fn_body(f, sig));
     }
 
@@ -1340,11 +1356,13 @@ impl Checker<'_> {
         self.value_ctx = saved;
         let ty = match &b.tail {
             Some(t) => {
-                let t = self.expr(t, expected);
-                if diverges {
+                let ty = self.expr(t, expected);
+                // A block that ends in a hole of no known type never finishes there: the
+                // other branches of an `if` or `match` say what the whole is.
+                if diverges || (ty.is_vague() && self.is_hole(t)) {
                     Ty::Never
                 } else {
-                    t
+                    ty
                 }
             }
             None if diverges => Ty::Never,
@@ -1381,7 +1399,17 @@ impl Checker<'_> {
                 if let (None, Some(e)) = (&declared, init) {
                     self.untyped_literal(e, &found);
                 }
-                let ty = declared.unwrap_or(found);
+                // `let path = todo();`: nothing says what `path` is, so nothing that uses it
+                // is checked until the hole is filled or the `let` is given a type.
+                // The same goes for a hole that leaves the value's type open from inside
+                // it: `let n = todo() + todo();`, `let first = todo()[0];`.
+                let untyped_hole =
+                    declared.is_none() && self.hole_leaves_open(&found, init.as_ref(), pat, s.span);
+                let ty = if untyped_hole {
+                    Ty::Unknown
+                } else {
+                    declared.unwrap_or(found)
+                };
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
                 }
@@ -1667,7 +1695,12 @@ impl Checker<'_> {
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, expected),
             ExprKind::Assign { op, target, value } => {
                 let tt = self.assign_target(target);
+                let before = match &target.kind {
+                    ExprKind::Name(id) => self.assigning.replace(id.name.clone()),
+                    _ => self.assigning.take(),
+                };
                 let vt = self.value(value, Some(&tt));
+                self.assigning = before;
                 match op {
                     AssignOp::Set => self.expect_ty(value.span, &vt, &tt),
                     AssignOp::Add if tt == Ty::Str => {}
@@ -1857,7 +1890,7 @@ impl Checker<'_> {
                     (Some(v), Some(r)) => {
                         let t = self.value(v, Some(&r));
                         if r == Ty::Void {
-                            if !t.is_vague() && t != Ty::Void {
+                            if !t.is_vague() && t != Ty::Void && t != Ty::Never {
                                 self.err(Diagnostic::error(
                                     "C0213",
                                     "this returns `void`, so `return` takes no value",
@@ -2099,7 +2132,9 @@ impl Checker<'_> {
         }
         let mut result: Option<Ty> = None;
         for (t, span) in branches {
-            if *t == Ty::Never {
+            // A branch that is a hole of no known type decides nothing, like one that
+            // never finishes.
+            if *t == Ty::Never || (t.is_vague() && self.holes.contains(span)) {
                 continue;
             }
             match &result {
@@ -2816,7 +2851,9 @@ impl Checker<'_> {
     /// Checks two operands so that a number literal on either side takes the other side's
     /// numeric type: `1 < n`, `2.0 * f`, `(1 + 2) * n` all work for any numeric `n`.
     fn operands(&mut self, lhs: &Expr, rhs: &Expr, hint: Option<&Ty>) -> (Ty, Ty) {
-        if literal_rank(lhs) > literal_rank(rhs) {
+        // A hole on the left takes its type from the right, as a literal does.
+        let hole_first = self.looks_like_hole(lhs) && !self.looks_like_hole(rhs);
+        if literal_rank(lhs) > literal_rank(rhs) || hole_first {
             let r = self.value(rhs, hint);
             let want = if r.is_numeric() || decides(&r) {
                 Some(r.clone())
@@ -2916,6 +2953,93 @@ impl Checker<'_> {
 
     /// `let xs = [];`, `let o = None;`, `let r = Ok(1);`: nothing says what the list holds,
     /// what the Option would hold, or what the other half of the Result is.
+    /// Is there a hole inside `span`?
+    fn hole_within(&self, span: Span) -> bool {
+        self.holes
+            .iter()
+            .any(|h| h.start >= span.start && h.end <= span.end)
+    }
+
+    /// For a `let` with no type: does a hole leave the type of its value open? If so, and
+    /// something else has to know the type, that is an error here.
+    ///
+    /// Kept out of `stmt` (as `lambda_of_a_hole` is out of `lambda`): those call
+    /// themselves once per level of nesting, and what they keep on the stack is what
+    /// limits how deep code can nest.
+    #[inline(never)]
+    fn hole_leaves_open(
+        &mut self,
+        found: &Ty,
+        init: Option<&Expr>,
+        pat: &Pattern,
+        stmt: Span,
+    ) -> bool {
+        if !(found.is_vague() || found.has_unknown())
+            || !init.is_some_and(|e| self.hole_within(e.span))
+        {
+            return false;
+        }
+        // Only a plain local can go without a type: code after it in its block never
+        // runs. A top-level `let` is read from functions, a loop's variable by the loop's
+        // condition, and a pattern needs a shape.
+        let global = self.ctx.top_level && self.scopes.len() <= 1;
+        let plain = matches!(pat.kind, PatternKind::Name(_));
+        if global || self.ctx.in_header || !plain {
+            let what = if global {
+                "a top-level `let`"
+            } else if !plain {
+                "a pattern"
+            } else {
+                "a loop's variable"
+            };
+            self.err(
+                Diagnostic::error(
+                    "C0234",
+                    format!("{what} needs a type for a `todo()` to stand for"),
+                    init.map_or(stmt, |e| e.span),
+                )
+                .with_label("write the type on the `let`")
+                .with_note("as in `let total: int = todo();`"),
+            );
+        }
+        true
+    }
+
+    /// `x => todo()`, with nothing else to say what the lambda gives back.
+    #[inline(never)]
+    fn lambda_of_a_hole(&mut self, body: &Expr) {
+        if !self.hole_within(body.span) {
+            return;
+        }
+        self.err(
+            Diagnostic::error(
+                "C0234",
+                "can't tell what this lambda returns: its result is a `todo()`",
+                body.span,
+            )
+            .with_label("say what it returns")
+            .with_note("give the lambda a name and a type first, as in `let f: Func<int, string> = x => todo();`"),
+        );
+    }
+
+    /// Is `e` a `todo()` of the language's own, already checked?
+    fn is_hole(&self, e: &Expr) -> bool {
+        self.holes.contains(&e.span)
+    }
+
+    /// Is `e` written as a `todo(...)` that will be the language's own once checked?
+    fn looks_like_hole(&self, e: &Expr) -> bool {
+        let ExprKind::Call { callee, .. } = &e.kind else {
+            return false;
+        };
+        matches!(&callee.kind, ExprKind::Name(id) if id.name == "todo")
+            && self.lookup_local("todo").is_none()
+            && !self.syms.funcs.contains_key("todo")
+            && self.ctx.self_def.as_ref().is_none_or(|o| {
+                self.method_of(o, "todo").is_none() && self.self_member("todo").is_none()
+            })
+    }
+
     fn untyped_literal(&mut self, init: &Expr, found: &Ty) {
         if let (ExprKind::Lambda { .. }, Ty::Func(ps, _)) = (&init.kind, found) {
             if ps.iter().any(Ty::has_unknown) {
@@ -3162,6 +3286,9 @@ impl Checker<'_> {
                 r
             }
             None => {
+                if body_ty.is_vague() && returned.is_empty() {
+                    self.lambda_of_a_hole(body);
+                }
                 let mut candidates = returned;
                 if body_ty != Ty::Never && !(falls_off && !candidates.is_empty()) {
                     let tail = block.and_then(|b| b.tail.as_deref()).unwrap_or(body);
@@ -3246,6 +3373,9 @@ impl Checker<'_> {
                     if id.name == "panic" {
                         self.panic_args(args, span);
                         return Ty::Never;
+                    }
+                    if id.name == "todo" {
+                        return self.hole(args, expected, span);
                     }
                     // `Bytes(1024)`: that many zero bytes.
                     if id.name == "Bytes" && !self.syms.types.contains_key("Bytes") {
@@ -3449,6 +3579,267 @@ impl Checker<'_> {
                 );
             }
         }
+    }
+
+    /// `todo()` or `todo("why")`: code not written yet (decisions 0016 and 0031). It
+    /// fits anywhere, and the warning says what would fit there: the type, what in scope
+    /// has it, and what is one step away.
+    ///
+    /// Its type is the type wanted where it stands, so everything around it is checked
+    /// and compiled as if the value were there. Where nothing says, it is unknown, which
+    /// every check lets pass; and as a statement it never finishes, like `panic`.
+    fn hole(&mut self, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
+        let as_value = self.value_ctx;
+        let mut why = None;
+        match args {
+            [] => {}
+            [arg] if arg.name.is_none() => {
+                let t = self.value(&arg.value, Some(&Ty::Str));
+                self.expect_ty(arg.value.span, &t, &Ty::Str);
+                if let ExprKind::Lit(Lit::Str(parts)) = &arg.value.kind {
+                    if let [StrSegment::Text(text)] = parts.as_slice() {
+                        why = Some(text.trim().to_string()).filter(|w| !w.is_empty());
+                    }
+                }
+            }
+            _ => {
+                self.args_unknown(args);
+                let message = match args {
+                    [_] => "`todo`'s message isn't named".to_string(),
+                    _ => format!(
+                        "`todo` takes at most one message, but this passes {}",
+                        count(args.len(), "argument")
+                    ),
+                };
+                self.err(
+                    Diagnostic::error("C0205", message, span)
+                        .with_label("expected `todo()` or `todo(\"why\")`"),
+                );
+            }
+        }
+        self.holes.push(span);
+        let wanted = expected
+            .filter(|t| !t.has_unknown() && !t.is_vague() && **t != Ty::Never)
+            .cloned();
+        let message = match &why {
+            Some(w) => format!("unfinished code: {w}"),
+            None => "unfinished code".to_string(),
+        };
+        let mut d = Diagnostic::warning("C0231", message, span);
+        let mut hole = crate::diag::Hole {
+            ty: None,
+            in_scope: Vec::new(),
+            nearby: Vec::new(),
+            functions: Vec::new(),
+        };
+        match &wanted {
+            Some(Ty::Void) => {
+                d = d.with_label("needs nothing: a statement goes here");
+                hole.ty = Some("void".to_string());
+            }
+            Some(t) => {
+                d = d.with_label(format!("needs {} `{t}`", article(&t.to_string())));
+                hole.ty = Some(t.to_string());
+                let visible = self.visible_names();
+                hole.in_scope = visible
+                    .iter()
+                    .filter(|(_, ty)| self.fits(ty, t))
+                    .map(|(n, _)| n.clone())
+                    .collect();
+                hole.nearby = self.one_step_away(&visible, t);
+                hole.functions = self.functions_returning(&visible, t);
+                if !hole.in_scope.is_empty() {
+                    d = d.with_note(format!(
+                        "in scope with that type: {}",
+                        some_of(&hole.in_scope)
+                    ));
+                }
+                if !hole.nearby.is_empty() {
+                    d = d.with_note(format!("one step away: {}", some_of(&hole.nearby)));
+                }
+                if !hole.functions.is_empty() {
+                    d = d.with_note(format!("returning that type: {}", some_of(&hole.functions)));
+                }
+                if hole.in_scope.is_empty() && hole.nearby.is_empty() && hole.functions.is_empty() {
+                    d = d.with_note("nothing in scope has that type or returns it");
+                }
+            }
+            // A type is written but isn't one the program has: that error says so.
+            None if expected.is_some_and(|t| !t.is_vague() && *t != Ty::Never) => {
+                d = d.with_label("not written yet");
+            }
+            None if as_value => {
+                d = d
+                    .with_label("nothing here says what type it needs")
+                    .with_note("where a type is written, as in `let total: int = todo();`, this says what would fit");
+            }
+            None => {
+                d = d.with_label("not written yet");
+            }
+        }
+        d.hole = Some(hole);
+        self.err(d);
+        match wanted {
+            // Where a value is wanted, the hole is one, of that type.
+            Some(t) if t != Ty::Void => t,
+            None if as_value => Ty::Unknown,
+            // A statement, or where nothing is wanted: it never finishes, like `panic`.
+            _ => Ty::Never,
+        }
+    }
+
+    /// Could a value of type `t` stand where a `wanted` is needed?
+    fn fits(&self, t: &Ty, wanted: &Ty) -> bool {
+        !t.is_vague()
+            && !t.has_unknown()
+            && *t != Ty::Never
+            && *t != Ty::Void
+            && self.assignable(t, wanted)
+    }
+
+    /// Every name that can be read here, with its type, nearest first: locals and
+    /// parameters, then `this` and the fields and properties of the type the code is in,
+    /// then top-level `let`s. A name that hides another counts once, as what it is here.
+    /// Left out: the name being assigned to, and in a constructor or a field's initialiser
+    /// the object itself, which isn't built yet (C0232).
+    fn visible_names(&self) -> Vec<(String, Ty)> {
+        let mut out: Vec<(String, Ty)> = Vec::new();
+        let add = |name: &str, t: &Ty, out: &mut Vec<(String, Ty)>| {
+            if name != "_" && !out.iter().any(|(n, _)| n == name) {
+                out.push((name.to_string(), t.clone()));
+            }
+        };
+        for (name, l) in self.is_bindings.iter().rev() {
+            add(name, &l.ty, &mut out);
+        }
+        for scope in self.scopes.iter().rev() {
+            let mut here: Vec<(&String, &Local)> = scope.iter().collect();
+            here.sort_by_key(|(_, l)| std::cmp::Reverse(l.def.start));
+            for (name, l) in here {
+                add(name, &l.ty, &mut out);
+            }
+        }
+        let building = self.ctx.in_ctor || self.ctx.in_init;
+        if !self.ctx.in_static && !building {
+            if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
+                if let Some(this) = &self.ctx.self_ty {
+                    add("this", this, &mut out);
+                }
+                for f in &def.fields {
+                    add(&f.name, &f.ty, &mut out);
+                }
+                for (name, t) in &def.properties {
+                    add(name, t, &mut out);
+                }
+            }
+        }
+        let mut globals: Vec<(&String, &Local)> = self.globals.iter().collect();
+        globals.sort_by_key(|(_, l)| l.def.start);
+        for (name, l) in globals {
+            // A member of the type the code is in comes before a top-level `let` of the
+            // same name, whether or not it can be read here.
+            if self.ctx.self_def.is_some() && self.self_member(name).is_some() {
+                continue;
+            }
+            add(name, &l.ty, &mut out);
+        }
+        // Dropped only now, so that what the assigned name hides stays hidden.
+        out.retain(|(n, _)| self.assigning.as_deref() != Some(n));
+        out
+    }
+
+    /// What is one step from a visible name and would fit: the name wrapped (`Some(item)`
+    /// where an `Item?` is wanted, `Ok(n)` where a `Result<int, E>` is), or a field or
+    /// property of it (`item.Price`).
+    fn one_step_away(&self, visible: &[(String, Ty)], wanted: &Ty) -> Vec<String> {
+        const MOST: usize = 12;
+        let mut out = Vec::new();
+        for (name, t) in visible {
+            let wrap = match wanted {
+                Ty::Option(inner) if self.fits(t, inner) && !self.fits(t, wanted) => "Some",
+                Ty::Result(ok, _) if self.fits(t, ok) && !self.fits(t, wanted) => "Ok",
+                _ => continue,
+            };
+            out.push(format!("{wrap}({name})"));
+        }
+        for (name, t) in visible {
+            let Ty::Named(n, args) = t else { continue };
+            let Some(def) = self.def(n) else { continue };
+            // `this.X` is `X`, already listed as a name in scope.
+            if def.kind == DefKind::Enum || name == "this" {
+                continue;
+            }
+            let subst = self.type_subst(n, args);
+            let members = def
+                .fields
+                .iter()
+                .map(|f| (&f.name, &f.ty))
+                .chain(def.properties.iter().map(|(n, t)| (n, t)));
+            for (member, mt) in members {
+                if self.fits(&mt.subst(&subst), wanted) {
+                    out.push(format!("{name}.{member}"));
+                }
+            }
+        }
+        out.truncate(MOST);
+        out
+    }
+
+    /// What can be called here by its bare name and returns a `wanted`: locals that hold
+    /// a function, the methods of the type the code is in (its interfaces' default ones
+    /// included), then top-level functions. Generic ones are left out, since what they
+    /// return depends on the call; so is the function the hole is in.
+    fn functions_returning(&self, visible: &[(String, Ty)], wanted: &Ty) -> Vec<String> {
+        if matches!(wanted, Ty::Void) {
+            return Vec::new();
+        }
+        let list = |ps: &[Ty]| ps.iter().map(Ty::to_string).collect::<Vec<_>>().join(", ");
+        let show = |f: &FnSig| {
+            let ps: Vec<Ty> = f.params.iter().map(|p| p.ty.clone()).collect();
+            format!("{}({})", f.name, list(&ps))
+        };
+        let fits = |f: &FnSig| f.generics.is_empty() && self.fits(&f.call_ret(), wanted);
+        let mut out = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for (name, t) in visible {
+            seen.push(name.clone());
+            if let Ty::Func(ps, ret) = t {
+                if self.fits(ret, wanted) {
+                    out.push(format!("{name}({})", list(ps)));
+                }
+            }
+        }
+        let building = self.ctx.in_ctor || self.ctx.in_init;
+        if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
+            let mut methods: Vec<FnSig> = def.methods.clone();
+            for iface in &def.implements {
+                let Ty::Named(n, _) = iface else { continue };
+                let theirs = self.def(n).map(|d| d.methods.clone()).unwrap_or_default();
+                for m in theirs {
+                    if m.has_body && !methods.iter().any(|x| x.name == m.name) {
+                        methods.extend(self.method_of(&def.name, &m.name));
+                    }
+                }
+            }
+            for m in &methods {
+                if seen.contains(&m.name) || (!m.is_static && (self.ctx.in_static || building)) {
+                    continue;
+                }
+                seen.push(m.name.clone());
+                if fits(m) && self.ctx.fn_name.as_deref() != Some(&m.name) {
+                    out.push(show(m));
+                }
+            }
+        }
+        let mut funcs: Vec<&FnSig> = self.syms.funcs.values().collect();
+        funcs.sort_by_key(|f| f.span.start);
+        for f in funcs {
+            let own = self.ctx.self_def.is_none() && self.ctx.fn_name.as_deref() == Some(&f.name);
+            if f.name != "Main" && !own && !seen.contains(&f.name) && fits(f) {
+                out.push(show(f));
+            }
+        }
+        out
     }
 
     /// A loop body: the only place `break` and `continue` can appear.
@@ -4869,6 +5260,29 @@ fn known(subst: Vec<(String, Ty)>) -> Vec<(String, Ty)> {
         }
     }
     subst.into_iter().filter(|(_, t)| !has_unknown(t)).collect()
+}
+
+/// `a` or `an`, for the type named next.
+fn article(name: &str) -> &'static str {
+    match name.chars().next() {
+        Some('a' | 'e' | 'i' | 'o' | 'A' | 'E' | 'I' | 'O') => "an",
+        _ => "a",
+    }
+}
+
+/// The first few of `names` in backticks, and how many more there are.
+fn some_of(names: &[String]) -> String {
+    const SHOWN: usize = 6;
+    let mut out = names
+        .iter()
+        .take(SHOWN)
+        .map(|n| format!("`{n}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.len() > SHOWN {
+        out.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    out
 }
 
 fn count(n: usize, noun: &str) -> String {

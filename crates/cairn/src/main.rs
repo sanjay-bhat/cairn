@@ -15,6 +15,7 @@ use std::process::{Command, ExitCode};
 mod fmt_cmd;
 mod json;
 mod lsp;
+mod mcp;
 mod test_cmd;
 
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
@@ -31,6 +32,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
     ("fmt", "Format source files (one style, no options)", 3),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
+    ("mcp", "Run the MCP server, for coding agents", 3),
     (
         "eval",
         "Run eval blocks against recorded or live model calls",
@@ -41,7 +43,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 ];
 
 /// Commands that work today.
-const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt", "lsp"];
+const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt", "lsp", "mcp"];
 
 /// What a command printed and how it ended, so tests can check it without a process.
 #[derive(Debug, Default)]
@@ -87,7 +89,7 @@ fn usage() -> String {
     out.push_str("\ncairn check [--format text|json] [--emit outline] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
-    out.push_str("cairn test [--format text|json] [file.crn or folder]...\n");
+    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out
 }
@@ -105,6 +107,9 @@ fn run(args: &[String]) -> Outcome {
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::fail(
             "error: `cairn lsp` takes no arguments: an editor starts it and talks to it over standard input and output".into(),
+        ),
+        Some("mcp") => Outcome::fail(
+            "error: `cairn mcp` takes no arguments: a coding agent starts it and talks to it over standard input and output".into(),
         ),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
             Some((name, _, phase)) => Outcome::fail(format!(
@@ -641,6 +646,17 @@ fn main() -> ExitCode {
             Ok(code) => ExitCode::from(code),
             Err(e) => {
                 eprintln!("error: the language server lost its connection: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    // The same for coding agents, which speak the Model Context Protocol.
+    if args.first().map(String::as_str) == Some("mcp") && args[1..].iter().all(|a| a == "--stdio") {
+        let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
+        return match mcp::serve(&mut stdin.lock(), &mut stdout.lock()) {
+            Ok(code) => ExitCode::from(code),
+            Err(e) => {
+                eprintln!("error: the MCP server lost its connection: {e}");
                 ExitCode::FAILURE
             }
         };

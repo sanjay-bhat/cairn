@@ -29,7 +29,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M3. Playground | Done |
 | M4. Language server | Done |
 | M5. Grammars and editors | Done for five editors; four are untested drafts |
-| M6. Typed holes and the MCP server | Not started |
+| M6. Typed holes and the MCP server | Done |
 | M7. Benchmarks | Done |
 
 ## What M1 adds
@@ -88,6 +88,28 @@ Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md))
 - **Only highlighting uses the tree-sitter grammar** so far: no indentation, folding or text objects from it.
 - **The grammar accepts a little more than the compiler does** (a trailing comma in a few places, a function with no body outside an interface): harmless for highlighting, and listed here so nobody takes it for the language's definition.
 - **The spec's operator table disagrees with the parser** about where `is` and ranges sit (`spec/01-syntax.md`). The grammar follows the parser; the spec or the parser needs correcting.
+
+## What M6 adds
+
+- **Typed holes** ([decision 0031](decisions/0031-holes-and-mcp-server.md)): `todo()` and `todo("why")` fit anywhere. `cairn check` warns (C0231) with the type the hole needs, the names in scope whose values could stand there (nearest first), what is one step from a name (`item.Price`, `Some(item)`) and the functions that return one. In JSON these are the diagnostic's `hole` field.
+- **A hole has the type wanted where it stands**, so the code around it is checked and compiled as usual; where nothing says the type, the compiler runs what comes before the hole and stops there.
+- **A hole with nothing to say its type** (`let path = todo();`) is accepted, as the spec's example writes it: the warning says how to be told, and what uses the name isn't checked until then. A top-level `let`, a pattern, a loop's variable and a lambda whose result is only a hole need the type written (C0234).
+- **A program with holes builds and runs**, and stops with `panic: not written yet` (and the message) if it reaches one.
+- **`cairn mcp`** (`crates/cairn/src/mcp.rs`): a Model Context Protocol server over standard input and output, answering from the same queries as `cairn lsp`. Eight tools: `check`, `type_at`, `definition`, `references`, `outline`, `docs`, `test`, `explain`. A position can be a line and a name instead of a line and a column.
+- **Both forms of the protocol**: the one that opens with `initialize` (up to revision 2025-11-25), and revision 2026-07-28, where each request names its revision.
+- **`explain` is built from the tests' own files** (`crates/cairn/build.rs`): the meaning of each code from `docs/errors.md` and a program from `tests/corpus/errors` with what the compiler says and its fix.
+- **`cairn test --timeout <seconds>`** stops a file's tests that run too long and reports the test as failed; the server's `test` tool always sets one. The test runner also stops, and removes its folder, when the command that started it is killed.
+- **The independent review found the first version's holes didn't fit where they claimed to**: a dozen everyday shapes (`Some(todo())`, `[todo(), 1]`, `-todo()`, a hole on an untyped top-level `let`) passed `cairn check` and then failed to build, or didn't check at all, because a hole was treated as a value that never arrives. A hole is now a value of the wanted type. The review also found a rule added for holes let `bool + panic("x")` through (removed), holes offering names that are errors in a constructor (fixed), the server ending on bytes that aren't text (fixed), a killed server leaving a test running (fixed), and `explain` showing fixes that didn't fix (now shown only when they do). Filling holes itself with only the server's answers, it found the value wanted was usually one step from a name in scope, which is why holes now list that.
+- **`todo` is coloured as a built-in** in every editor package.
+- **How to connect an agent** is in [docs/agents.md](agents.md).
+- Tests: the corpus has programs with holes in every kind of place, run and not reached, typed and not; every one of the review's 534 programs that checks without errors was built and validated; `mcp.rs` has whole conversations in both forms of the protocol, asks every tool for what it can't do, explains every code, and fills the holes of a program using only the server's answers before running its test through the server; `tests/mcp_process.rs` runs the real process over pipes.
+
+## Known gaps after M6
+
+- **No published MCP client has been run against the server.** It is tested by speaking the protocol to it; the 2026-07-28 form is built from the specification's text alone.
+- **Holes are only a warning**: nothing refuses a release build that has them.
+- **One file at a time**, as everywhere until the language has modules.
+- **The server doesn't change files**: fixes come back as exact edits for the agent to apply.
 
 ## What M4 adds
 

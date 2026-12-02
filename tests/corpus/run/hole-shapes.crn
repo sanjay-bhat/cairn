@@ -1,0 +1,39 @@
+// Holes in every kind of place, none of them reached. A program's own `todo` is its own.
+record Point(int X, int Y);
+
+class Box {
+    int size = 3;
+
+    int Area() => if (size > 100) { todo() } else { size * size };
+
+    void Grow() {
+        if (size > 100) {
+            todo("growing a large box");
+        }
+        size += 1;
+    }
+}
+
+int Pick(List<int> xs, bool hard) {
+    if (hard) {
+        let unknown = todo();
+        return unknown + 1;
+    }
+    let f: Func<int, int> = x => if (x < 0) { todo("negatives") } else { x + 1 };
+    return match xs.Count {
+        0 => 0,
+        1 => f(xs[0]),
+        _ => if (xs[0] > 1000) { Pick(todo(), todo()) } else { xs[0] + xs[1] },
+    };
+}
+
+string Name(Point p) => if (p.X < 0) { todo() } else { $"({p.X}, {p.Y})" };
+
+int Own() {
+    let todo = (int n) => n + 1;
+    return todo(41);
+}
+
+let box = Box();
+box.Grow();
+Console.Print($"{box.Area()} {Pick([4, 5], false)} {Name(Point(1, 2))} {Own()}");

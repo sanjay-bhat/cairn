@@ -65,7 +65,7 @@
 ((identifier) @constant
   (#match? @constant "^(None)$"))
 ((identifier) @function
-  (#match? @function "^(Some|Ok|Err|panic)$"))
+  (#match? @function "^(Some|Ok|Err|panic|todo)$"))
 ((identifier) @type
   (#match? @type "^(Console|Math|Assert)$"))
 (wildcard) @variable.special

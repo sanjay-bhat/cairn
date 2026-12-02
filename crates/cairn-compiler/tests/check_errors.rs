@@ -1180,3 +1180,157 @@ fn ampersand_recovery_only_between_operands() {
         );
     }
 }
+
+/// The hole (C0231) in `src`, which must have exactly one.
+fn hole(src: &str) -> cairn_compiler::diag::Hole {
+    let ds = diags(src);
+    let holes: Vec<_> = ds.iter().filter_map(|d| d.hole.clone()).collect();
+    assert_eq!(holes.len(), 1, "{ds:#?}");
+    assert!(ds.iter().all(|d| !d.is_error()), "{ds:#?}");
+    holes[0].clone()
+}
+
+#[test]
+fn a_hole_says_its_type_and_what_in_scope_has_it() {
+    let src = "int Far(int a, string s) {\n    let b = a + 1;\n    let t = s;\n    return todo();\n}\nint Other() => 1;\nstring Words() => \"\";\n";
+    let h = hole(src);
+    assert_eq!(h.ty.as_deref(), Some("int"));
+    // Nearest first; the string isn't offered, and neither is the function it's in.
+    assert_eq!(h.in_scope, ["b", "a"]);
+    assert_eq!(h.functions, ["Other()"]);
+}
+
+#[test]
+fn a_hole_sees_names_as_they_are_where_it_stands() {
+    // The inner `x` hides the outer one, and has the wrong type: neither is offered.
+    // `later` is declared after the hole, and `gone` in a block that has ended.
+    let src = "int F(int x) {\n    { let gone = 1; }\n    if (x > 0) {\n        let x = \"s\";\n        let y: int = todo();\n        return y;\n    }\n    let later = 2;\n    return later;\n}\n";
+    let h = hole(src);
+    assert_eq!(h.in_scope, Vec::<String>::new());
+    // A static method can't use the fields, or name the type's methods on their own.
+    let src = "class C {\n    int n = 0;\n    int Get() => n;\n    static int Zero() => 0;\n    static int Make() => todo();\n}\n";
+    let h = hole(src);
+    assert_eq!(h.in_scope, Vec::<String>::new());
+    assert_eq!(h.functions, Vec::<String>::new());
+    let src = "class C {\n    int n = 0;\n    int Get() => n;\n    int Make() => todo();\n}\nlet top = 3;\n";
+    let h = hole(src);
+    assert_eq!(h.in_scope, ["n", "top"]);
+    assert_eq!(h.functions, ["Get()"]);
+}
+
+#[test]
+fn a_hole_fits_what_would_be_accepted_there() {
+    // A record fits where its interface is wanted. An `int` doesn't fit an `int?`: it
+    // would need `Some(...)`, so offering it would be offering an error.
+    let src = "interface Shape { double Area(); }\nrecord Sq(double S) : Shape { double Area() => S * S; }\nShape Pick(Sq a, int n) => todo();\n";
+    let h = hole(src);
+    assert_eq!(h.ty.as_deref(), Some("Shape"));
+    assert_eq!(h.in_scope, ["a"]);
+    let src = "int? Find(int n, string s) => todo();\n";
+    assert_eq!(hole(src).in_scope, Vec::<String>::new());
+    assert_eq!(
+        hole("int? Find(int? m, int n) => todo();\n").in_scope,
+        ["m"]
+    );
+}
+
+#[test]
+fn a_hole_with_nothing_to_go_on_says_so() {
+    let ds = diags("void F() {\n    let x = todo();\n    x.Anything(1) + x;\n    todo();\n}\n");
+    assert_eq!(
+        ds.iter().map(|d| d.code).collect::<Vec<_>>(),
+        ["C0231", "C0231"]
+    );
+    assert_eq!(ds[0].hole.as_ref().unwrap().ty, None);
+    assert_eq!(
+        ds[0].label.as_deref(),
+        Some("nothing here says what type it needs")
+    );
+    assert_eq!(ds[1].label.as_deref(), Some("not written yet"));
+    // A generic parameter is a type like any other.
+    let h = hole("T First<T>(List<T> xs, T fallback) => todo();\n");
+    assert_eq!(h.ty.as_deref(), Some("T"));
+    assert_eq!(h.in_scope, ["fallback"]);
+}
+
+#[test]
+fn a_hole_is_in_the_json_and_a_programs_own_todo_is_not_one() {
+    let src = "int F(int a) => todo(\"later\");\n";
+    let ds = diags(src);
+    let json = ds[0].to_json(&SourceFile::new("f.crn", src));
+    assert!(
+        json.ends_with(
+            ",\"hole\":{\"type\":\"int\",\"inScope\":[\"a\"],\"nearby\":[],\"functions\":[]}}"
+        ),
+        "{json}"
+    );
+    assert_eq!(ds[0].message, "unfinished code: later");
+    // Other messages have no `hole` at all.
+    let other = diags("int G() => \"s\";\n");
+    assert!(!other[0]
+        .to_json(&SourceFile::new("g.crn", ""))
+        .contains("hole"));
+    assert_eq!(
+        codes("int todo() => 1;\nint F() => todo();\n"),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        codes("int F() {\n    let todo = () => 1;\n    let n = todo();\n    return n;\n}\n"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn what_the_holes_review_found_stays_fixed() {
+    // An operand that never finishes doesn't make nonsense arithmetic acceptable.
+    for src in [
+        "bool F(bool b) {\n    let a = b + panic(\"x\");\n    return a;\n}\n",
+        "string F(string s) => s - panic(\"x\");\n",
+    ] {
+        assert!(codes(src).contains(&"C0204"), "{src}");
+    }
+    // A hole is a value of the type wanted, on either side, in a list, behind a minus.
+    for src in [
+        "int F(int n) {\n    let b = todo() + n;\n    return b;\n}\n",
+        "int F() => todo() + todo();\n",
+        "int F() {\n    let v: int? = Some(todo());\n    let xs: List<int> = [todo(), 1];\n    let z: int = -todo();\n    return z;\n}\n",
+        "void F() {\n    return todo();\n}\n",
+        "int F(bool c) {\n    let pick = if (c) { todo() } else { 5 };\n    return pick + 1;\n}\n",
+        "int F() {\n    let first = todo()[0];\n    foreach (x in todo()) {}\n    return match todo() { 1 => 2, _ => 3 };\n}\n",
+    ] {
+        let ds = diags(src);
+        assert!(ds.iter().all(|d| d.code == "C0231"), "{src}: {ds:#?}");
+    }
+    assert_eq!(
+        hole("int F(int n) {\n    let b = todo() + n;\n    return b;\n}\n")
+            .ty
+            .as_deref(),
+        Some("int")
+    );
+    // Where something else has to know the type, it has to be written.
+    for src in [
+        "let x = todo();\n",
+        "let pair = (todo(), 1);\n",
+        "void F() {\n    let (a, b) = todo();\n}\n",
+        "void F() {\n    for (var i = todo(); i < 3; i += 1) {}\n}\n",
+        "void F(List<int> xs) {\n    let ys = xs.Select(x => todo());\n}\n",
+    ] {
+        assert!(codes(src).contains(&"C0234"), "{src}: {:?}", codes(src));
+    }
+    // The name being assigned isn't offered to itself; what is one step away is.
+    let h = hole("record Item(double Price);\ndouble F(Item item) {\n    var sum = 0.0;\n    sum += todo();\n    return sum;\n}\n");
+    assert_eq!(
+        (h.in_scope, h.nearby),
+        (vec![], vec!["item.Price".to_string()])
+    );
+    let h = hole("int? F(int n, string s) => todo();\n");
+    assert_eq!(h.nearby, ["Some(n)"]);
+    // Nothing of an object that isn't built yet.
+    let h = hole("class A {\n    int n = todo();\n    int m = 2;\n    int Get() => m;\n}\n");
+    assert_eq!((h.in_scope.len(), h.functions.len()), (0, 0));
+    // An empty message is no message.
+    assert_eq!(
+        diags("int F() => todo(\"\");\n")[0].message,
+        "unfinished code"
+    );
+}

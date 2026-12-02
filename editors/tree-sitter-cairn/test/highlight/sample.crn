@@ -1,0 +1,39 @@
+/// Twice the number.
+// <- comment.documentation
+int Double(int n) => n * 2;
+// <- type.builtin
+//  ^ function
+//             ^ variable.parameter
+//                ^ operator
+//                       ^ number
+
+public record Cell(int Row, int Col) {
+// <- keyword.modifier
+//     ^ keyword
+//            ^ type
+//                     ^ variable.parameter
+    public int Sum() => Row + Col;
+}
+
+let cells = [Cell(1, 2)];
+// <- keyword
+//  ^ variable
+//           ^ function
+foreach (c in cells) {
+// <- keyword
+//         ^ keyword
+    Console.Print($"{c.Row:F2} ok\n");
+//  ^ module
+//          ^ function.method
+//                  ^ punctuation.special
+//                     ^ property
+//                        ^ string.special
+//                             ^ string
+//                               ^ string.escape
+}
+let none: int? = None;
+//        ^ type.builtin
+//               ^ constant.builtin
+let flag = true && !false;
+//         ^ boolean
+//              ^ operator

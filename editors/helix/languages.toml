@@ -1,0 +1,24 @@
+# Cairn for Helix. Add this to ~/.config/helix/languages.toml, and copy the queries
+# directory beside this file to ~/.config/helix/runtime/queries/cairn/. Then:
+#
+#   hx --grammar fetch && hx --grammar build
+#
+# `hx --health cairn` says whether Helix found everything.
+
+[[language]]
+name = "cairn"
+scope = "source.cairn"
+injection-regex = "^(cairn|crn)$"
+file-types = ["crn"]
+comment-tokens = ["//", "///"]
+block-comment-tokens = { start = "/*", end = "*/" }
+indent = { tab-width = 4, unit = "    " }
+language-servers = ["cairn"]
+
+[language-server.cairn]
+command = "cairn"
+args = ["lsp"]
+
+[[grammar]]
+name = "cairn"
+source = { git = "https://github.com/sanjay-bhat/cairn", rev = "main", subpath = "editors/tree-sitter-cairn" }

@@ -1,0 +1,11 @@
+// Settings for Sublime Text's LSP package (https://lsp.sublimetext.io): add the "cairn"
+// entry to the "clients" of your LSP settings. UNTESTED, like the syntax beside it.
+{
+  "clients": {
+    "cairn": {
+      "enabled": true,
+      "command": ["cairn", "lsp"],
+      "selector": "source.cairn"
+    }
+  }
+}

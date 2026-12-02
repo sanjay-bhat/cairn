@@ -101,8 +101,29 @@ jobs:
           name: spec
           path: cairn-spec-*.tar.gz
 
+  # The VS Code extension, as a file to install: nothing is on a marketplace yet.
+  vscode:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Package the extension
+        working-directory: editors/vscode
+        run: |
+          npm ci --no-audit --no-fund
+          npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
+          npx vsce package --out "cairn-vscode-${{ needs.version.outputs.tag }}.vsix" --skip-license
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vscode
+          path: editors/vscode/cairn-vscode-*.vsix
+
   publish:
-    needs: [version, cli, spec]
+    needs: [version, cli, spec, vscode]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

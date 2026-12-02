@@ -1,0 +1,109 @@
+%YAML 1.2
+---
+# Cairn for Sublime Text. UNTESTED: written from Sublime's documentation, not yet run
+# in Sublime Text. The TextMate grammar in ../textmate is the tested one.
+name: Cairn
+file_extensions: [crn]
+scope: source.cairn
+
+variables:
+  ident: '[A-Za-z_][A-Za-z0-9_]*'
+
+contexts:
+  main:
+    - include: comments
+    - include: strings
+    - match: '\b(if|else|match|when|while|for|foreach|in|return|break|continue|await)\b'
+      scope: keyword.control.cairn
+    - match: '\b(is|with|uses|using|where)\b'
+      scope: keyword.other.cairn
+    - match: '\b(record|class|enum|interface)\s+({{ident}})'
+      captures:
+        1: storage.type.cairn
+        2: entity.name.type.cairn
+    - match: '\b(let|var|record|class|enum|interface|extend|test|eval)\b'
+      scope: storage.type.cairn
+    - match: '\b(public|static|async|extern)\b'
+      scope: storage.modifier.cairn
+    - match: '\b(true|false|None)\b'
+      scope: constant.language.cairn
+    - match: '\bthis\b'
+      scope: variable.language.cairn
+    - match: '\b(actor|const|dyn|effect|impl|macro|module|new|null|private|protected|yield)\b'
+      scope: invalid.illegal.reserved.cairn
+    - match: '\b(int|long|byte|float|double|bool|string|void)\b'
+      scope: support.type.cairn
+    - match: '\b0x[0-9a-fA-F_]+L?\b'
+      scope: constant.numeric.hex.cairn
+    - match: '\b0b[01_]+L?\b'
+      scope: constant.numeric.binary.cairn
+    - match: '\b[0-9][0-9_]*(\.[0-9][0-9_]*([eE][+-]?[0-9]+)?f?|[eE][+-]?[0-9]+f?|f)\b'
+      scope: constant.numeric.float.cairn
+    - match: '\b[0-9][0-9_]*L?\b'
+      scope: constant.numeric.integer.cairn
+    - match: '\b(Some|Ok|Err|panic)\b'
+      scope: support.function.cairn
+    - match: '\b(Console|Math|Assert)\b'
+      scope: support.class.cairn
+    - match: '\b({{ident}})(?=\s*(<[^<>()]*>)?\s*\()'
+      scope: variable.function.cairn
+    - match: '\b[A-Z][A-Za-z0-9_]*\b'
+      scope: entity.name.type.cairn
+    - match: '=>|\.\.=?|\?\?|\?\.|==|!=|<=|>=|&&|\|\||[-+*/%<>=!?]'
+      scope: keyword.operator.cairn
+
+  comments:
+    - match: '///.*$'
+      scope: comment.line.documentation.cairn
+    - match: '//.*$'
+      scope: comment.line.double-slash.cairn
+    - match: '/\*'
+      push:
+        - meta_scope: comment.block.cairn
+        - match: '\*/'
+          pop: true
+
+  strings:
+    - match: '\$"""'
+      push:
+        - meta_scope: string.quoted.triple.cairn
+        - match: '"""'
+          pop: true
+        - include: holes
+    - match: '"""'
+      push:
+        - meta_scope: string.quoted.triple.cairn
+        - match: '"""'
+          pop: true
+    - match: '\$"'
+      push:
+        - meta_scope: string.quoted.double.cairn
+        - match: '"|$'
+          pop: true
+        - include: escapes
+        - include: holes
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.cairn
+        - match: '"|$'
+          pop: true
+        - include: escapes
+
+  escapes:
+    - match: '\\([nrt0\\"''{}]|u\{[0-9a-fA-F]{1,6}\})'
+      scope: constant.character.escape.cairn
+
+  holes:
+    - match: '\{\{|\}\}'
+      scope: constant.character.escape.cairn
+    - match: '\{'
+      scope: punctuation.section.interpolation.begin.cairn
+      push:
+        - clear_scopes: 1
+        - meta_scope: meta.interpolation.cairn
+        - match: '(:[^}"]*)?(\})'
+          captures:
+            1: constant.other.format.cairn
+            2: punctuation.section.interpolation.end.cairn
+          pop: true
+        - include: main

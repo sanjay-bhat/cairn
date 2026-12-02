@@ -1,0 +1,85 @@
+{
+  "name": "cairn",
+  "displayName": "Cairn",
+  "description": "Cairn language support: highlighting, errors with quick fixes, hover, go to definition, rename, completion and formatting.",
+  "version": "0.0.0",
+  "publisher": "cairnlang",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sanjay-bhat/cairn.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://cairnlang.ing",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "cairn",
+    "crn",
+    "webassembly"
+  ],
+  "icon": "icon.png",
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "cairn",
+        "aliases": [
+          "Cairn",
+          "cairn"
+        ],
+        "extensions": [
+          ".crn"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "cairn",
+        "scopeName": "source.cairn",
+        "path": "./syntaxes/cairn.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Cairn",
+      "properties": {
+        "cairn.server.path": {
+          "type": "string",
+          "default": "cairn",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `cairn` command to run as the language server. A name is looked up on your `PATH`; a full path is used as it is."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "cairn.restartServer",
+        "title": "Restart the language server",
+        "category": "Cairn"
+      }
+    ],
+    "configurationDefaults": {
+      "[cairn]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true
+      }
+    }
+  },
+  "scripts": {
+    "package": "vsce package --out cairn.vsix",
+    "test": "node test/run.mjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "2.5.2",
+    "@vscode/vsce": "3.6.0"
+  }
+}

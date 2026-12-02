@@ -1,0 +1,14 @@
+{
+  "name": "cairn-editors",
+  "private": true,
+  "description": "Tools for testing Cairn's editor grammars. Nothing here is shipped.",
+  "type": "module",
+  "scripts": {
+    "test": "node test/textmate.test.mjs && node test/tree-sitter.test.mjs"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "0.25.10",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.2.0"
+  }
+}

@@ -1,0 +1,117 @@
+==================
+A call is a call, a declaration a declaration
+==================
+
+Foo(1);
+int Foo(int a) => a;
+
+---
+
+(source_file
+  (expression_statement
+    (call_expression
+      function: (identifier)
+      arguments: (arguments (argument value: (number)))))
+  (function_declaration
+    return_type: (named_type name: (identifier))
+    name: (identifier)
+    parameters: (parameters
+      (parameter type: (named_type name: (identifier)) name: (identifier)))
+    body: (identifier)))
+
+==================
+Comparisons, and type arguments before a call
+==================
+
+let a = x < y && z > (w);
+let b = Parse<int>("1");
+let c = Llm.Ask<Review>(text);
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    value: (binary_expression
+      left: (binary_expression left: (identifier) right: (identifier))
+      right: (binary_expression
+        left: (identifier)
+        right: (parenthesized_expression (identifier)))))
+  (let_statement
+    pattern: (identifier)
+    value: (call_expression
+      function: (generic_name
+        name: (identifier)
+        (type_arguments (named_type name: (identifier))))
+      arguments: (arguments (argument value: (string (text))))))
+  (let_statement
+    pattern: (identifier)
+    value: (call_expression
+      function: (generic_name
+        name: (field_expression object: (identifier) field: (identifier))
+        (type_arguments (named_type name: (identifier))))
+      arguments: (arguments (argument value: (identifier))))))
+
+==================
+Strings with holes
+==================
+
+let s = $"Hi {user.Name}, {price:F2} {{ok}}\n";
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    value: (string
+      (text)
+      (interpolation (field_expression object: (identifier) field: (identifier)))
+      (text)
+      (interpolation (identifier) (format))
+      (text)
+      (brace_escape)
+      (text)
+      (brace_escape)
+      (escape))))
+
+==================
+Match, patterns and lambdas
+==================
+
+let n = match shape {
+    Circle(r) when r > 0.0 => r,
+    Shape.Empty => 0.0,
+    _ => -1.0,
+};
+let f = (a, b) => a + b;
+let g = x => x * 2;
+
+---
+
+(source_file
+  (let_statement
+    pattern: (identifier)
+    value: (match_expression
+      value: (identifier)
+      (match_arm
+        pattern: (case_pattern name: (identifier) (identifier))
+        guard: (binary_expression left: (identifier) right: (number))
+        value: (identifier))
+      (match_arm
+        pattern: (case_pattern name: (qualified_name (identifier) (identifier)))
+        value: (number))
+      (match_arm
+        pattern: (wildcard)
+        value: (unary_expression operand: (number)))))
+  (let_statement
+    pattern: (identifier)
+    value: (lambda_expression
+      parameters: (lambda_parameters
+        (parameter name: (identifier))
+        (parameter name: (identifier)))
+      body: (binary_expression left: (identifier) right: (identifier))))
+  (let_statement
+    pattern: (identifier)
+    value: (lambda_expression
+      parameters: (identifier)
+      body: (binary_expression left: (identifier) right: (number)))))

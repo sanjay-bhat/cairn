@@ -52,6 +52,12 @@ The project builds one real program in Cairn for itself, and it is an agent prod
 
 **The first choice is the maintainer's film recommendation engine** ([sanjay-bhat/film_recommendation_engine](https://github.com/sanjay-bhat/film_recommendation_engine)). Its recommender already exists as a command-line program in Python, Rust, C# and Go, so a Cairn version has four to be compared with. It grows with the roadmap: the plain recommender first, the service once Phase 4 and 5 allow, and then what such a product would be built as today, an agent that takes a request in words, calls typed tools (search by meaning, filter, look up a title) and returns typed picks with reasons, within a budget and replayable. The choice can change if a better fit appears; it is confirmed or replaced before Phase 4 is done.
 
+### Cairn's first real library is a client for a payments API
+
+Once Phase 4 lands, the first library written in Cairn for others to use is an unofficial, typed client for Stripe's public API: every request and response a record, every failure a `Result`. It is chosen because almost every startup takes payments on its first day, and because it leans on exactly what makes Cairn safe: the API key is a `Secret`, and the code is granted the network for one host and nothing else.
+
+It is run against the provider's test mode only. The project never handles real payment credentials or moves real money.
+
 ### Phase 5 is designed as one layer, and ends with an AI preview
 
 Grants, budgets, recording and tracing share one place where the host sees every capability call. They are designed together, with:
@@ -61,6 +67,8 @@ Grants, budgets, recording and tracing share one place where the host sees every
 - **A trace format that can carry more later**: resuming a run from its trace, and replaying it with each call's errors injected.
 
 **An AI preview release follows Phase 5**: permissions, one typed model call, tools and replay, before the whole AI library. It lets someone outside the project try the second half of the line months before v0.1.
+
+**What the preview shows is an agent that can spend money, safely.** The hardest question in agent products is letting an agent take actions that cost money. Built on the payments client, the preview's demonstration is an agent whose payment tool carries a budget: going past it returns a typed error and charges nothing, a tool that moves money asks for approval once outside content has entered the conversation, and every call is recorded so a disputed charge can be replayed exactly. Other languages can promise these by convention; here the compiler and the sandbox enforce them. It is the most direct demonstration there is of "your product can safely run".
 
 ### Phase 6 gains
 
@@ -102,6 +110,7 @@ Phases 10 (UI with signals) and 13 (native mobile apps) stay where they are, aft
 - **The fuzzer and the benchmark are the counterweight to speed.** One finds what the reviews found by hand; the other turns the project's main claim into a number, and its failures say what to improve.
 - **Modules first**, because every tool built in Phase 3 stops at the edge of one file.
 - **A preview after Phase 5**, because a team judging Cairn before then sees none of what makes it different.
+- **The order of what is built in Cairn follows what each needs**: the film recommender first because it needs the least, the payments client once programs can reach the network, and the paying agent once permissions and budgets are enforced.
 - **The MCP server and the npm route are small first steps**: a team can try Cairn on one piece of what it already has.
 - **The OCaml practices are about review, not power.** Each makes a change smaller to read: a diff of expected output, an interface in place of a file, a type that can't be built wrongly, a name that says how a function fails.
 
@@ -116,5 +125,5 @@ Phases 10 (UI with signals) and 13 (native mobile apps) stay where they are, aft
 
 - The benchmark's exact models, settled when M9 starts from what free access exists then.
 - Whether the film recommendation engine stays the application the project builds in Cairn.
-- Raised and not decided: a typed Cairn client for a payments API such as Stripe's (its key a `Secret`, its permission scoped to one host), and with it an agent that can spend money only within a budget the sandbox enforces, run against the provider's test mode. A candidate for Cairn's first real library after Phase 4 and for what the AI preview shows.
+- The payments client's name and scope: which parts of the API it covers first.
 - The design of modules beyond what spec chapter 6 says.

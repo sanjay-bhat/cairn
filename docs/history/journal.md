@@ -450,3 +450,15 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   defence against prompt injection.
 - **Not designed yet.** It needs a decision record (names, the `cairn.toml` shape, how a
   person is reached, what a ticket holds) before Phase 5.
+
+## 2026-12-03: two checkouts shared one compiled grammar
+
+- **What happened.** A push was stopped by the editors' test: the grammar couldn't parse a
+  match guard, the bug fixed earlier the same day. The fix was there; the parser wasn't.
+  The tree-sitter tool caches the compiled grammar by its name alone, and a worktree of
+  `main` (made to build decision 0037 apart from milestone 9) had compiled `main`'s older
+  grammar into the shared cache, which this checkout then used.
+- **Fixed** in the test: it now gives the tool a cache of its own for each run, so two
+  checkouts can't run each other's parser. A push over SSH also kept failing while the
+  four-minute pre-push check ran (the connection was dropped while it waited); pushing
+  over HTTPS, which connects again after the check, works.

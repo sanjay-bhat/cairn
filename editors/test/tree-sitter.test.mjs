@@ -17,8 +17,15 @@ const root = resolve(here, "..", "..");
 const cli = join(here, "..", "node_modules", ".bin", "tree-sitter");
 const work = mkdtempSync(join(tmpdir(), "cairn-ts-"));
 process.on("exit", () => rmSync(work, { recursive: true, force: true }));
-// The tool's own settings, kept out of the user's home.
-const env = { ...process.env, TREE_SITTER_DIR: join(work, "config"), XDG_CONFIG_HOME: join(work, "config") };
+// The tool's own settings, kept out of the user's home. So is the compiled grammar: the
+// tool caches it by the grammar's name alone, so two checkouts of the repository (a
+// worktree beside the main one) would otherwise run each other's parser.
+const env = {
+  ...process.env,
+  TREE_SITTER_DIR: join(work, "config"),
+  XDG_CONFIG_HOME: join(work, "config"),
+  TREE_SITTER_LIBDIR: join(work, "lib"),
+};
 const ts = (args) => spawnSync(cli, args, { cwd: grammar, encoding: "utf8", env });
 
 let failed = 0;

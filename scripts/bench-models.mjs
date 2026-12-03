@@ -46,6 +46,8 @@ const MAX_TOOL_CALLS = 12;
 const MAX_OUTPUT_TOKENS = 16_000;
 /** How long the hidden tests may run. */
 const TEST_SECONDS = 20;
+/** How long to wait for one answer: a large model on a busy host can take over ten minutes. */
+const REQUEST_SECONDS = Number(process.env.CAIRN_BENCH_REQUEST_SECONDS) || 1800;
 /** The longest tool answer passed back to a model, in characters. */
 const MAX_TOOL_TEXT = 20_000;
 /** The tools a model may call. `test` is left out: it runs files on disk, and the model writes none. */
@@ -345,8 +347,7 @@ class Budget {
   /** Stops before a request that could take the total past the limit. */
   before(price, messages) {
     if (!price || this.limit === undefined) return;
-    const inputTokens = JSON.stringify(messages).length / 3;
-    const worst = (inputTokens * price.input + MAX_OUTPUT_TOKENS * price.output) / 1e6;
+    const worst = Budget.worst(price, messages);
     if (this.spent + worst > this.limit) {
       throw new BudgetReached(
         `the next request could cost $${worst.toFixed(4)}, and $${this.spent.toFixed(4)} of $${this.limit} is spent`,
@@ -356,6 +357,16 @@ class Budget {
   add(dollars) {
     this.spent += dollars;
   }
+  /** The most one request could cost: every input token, and the longest answer allowed. */
+  static worst(price, messages) {
+    const inputTokens = JSON.stringify(messages).length / 3;
+    return (inputTokens * price.input + MAX_OUTPUT_TOKENS * price.output) / 1e6;
+  }
+}
+
+/** A request that was sent but whose answer never arrived in full: the host may still charge for it. */
+function mayHaveCost(e) {
+  return Object.assign(new Error(`no full answer (${e.message}); the host may still have charged for it`), { mayHaveCost: true });
 }
 
 // ------------------------------------------------------------------ the models
@@ -384,14 +395,23 @@ class ChatModel {
           method: "POST",
           headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json" },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(600_000),
+          signal: AbortSignal.timeout(REQUEST_SECONDS * 1000),
         });
       } catch (e) {
+        // A request that timed out was sent, and may have been answered and charged for, so
+        // it isn't sent again.
+        if (e.name === "TimeoutError") throw mayHaveCost(e);
         if (attempt >= waits.length) throw new Error(`the request failed: ${e.message}`);
         await new Promise((r) => setTimeout(r, waits[attempt] * 1000));
         continue;
       }
-      if (res.ok) return res.json();
+      if (res.ok) {
+        try {
+          return await res.json();
+        } catch (e) {
+          throw mayHaveCost(e);
+        }
+      }
       const text = (await res.text()).slice(0, 500);
       if ((res.status === 429 || res.status >= 500) && attempt < waits.length) {
         await new Promise((r) => setTimeout(r, waits[attempt] * 1000));
@@ -414,7 +434,14 @@ class ChatModel {
       if (this.model.route) body.provider = this.model.route;
       // OpenRouter says what a request cost only when asked.
       if (new URL(this.model.base).hostname === "openrouter.ai") body.usage = { include: true };
-      const res = await this.post(body);
+      let res;
+      try {
+        res = await this.post(body);
+      } catch (e) {
+        // An answer that never arrived may still be on the bill: count the most it could cost.
+        if (e.mayHaveCost && this.model.price) this.budget.add(Budget.worst(this.model.price, this.messages));
+        throw e;
+      }
       const u = res.usage ?? {};
       got.tokensIn += u.prompt_tokens ?? 0;
       got.tokensOut += u.completion_tokens ?? 0;
@@ -431,10 +458,13 @@ class ChatModel {
       const msg = res.choices?.[0]?.message ?? {};
       const content = Array.isArray(msg.content) ? msg.content.map((c) => c.text ?? "").join("") : (msg.content ?? "");
       const calls = msg.tool_calls ?? [];
-      // A reasoning model's thinking goes back with its tool calls: some refuse the next
-      // request without it, and the rest think better with it.
-      const thinking = msg.reasoning_details ? { reasoning_details: msg.reasoning_details } : {};
-      this.messages.push({ role: "assistant", content, ...(calls.length ? { tool_calls: calls, ...thinking } : {}) });
+      // A reasoning model's thinking goes back with everything it said: some hosts refuse the
+      // next request without it (Beam on Together refused a second round), and the rest
+      // think better with it.
+      const thinking = msg.reasoning_details ? { reasoning_details: msg.reasoning_details }
+        : msg.reasoning ? { reasoning: msg.reasoning }
+        : {};
+      this.messages.push({ role: "assistant", content, ...thinking, ...(calls.length ? { tool_calls: calls } : {}) });
       if (!calls.length || !this.mcp) {
         got.text = content;
         return got;

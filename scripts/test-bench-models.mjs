@@ -115,13 +115,21 @@ try {
 
   // A local server in place of a provider: a tool call, then a wrong answer, then the right one.
   const solution = readFileSync(join(ROOT, "bench/models/tasks/001-sum-of-evens/solution.crn"), "utf8");
-  const seen = { auth: new Set(), tools: [], toolAnswers: [], routes: {}, thinkingBack: {} };
+  const seen = { auth: new Set(), tools: [], toolAnswers: [], routes: {}, thinkingBack: {}, answerThinking: {}, requests: {} };
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
     req.on("end", () => {
       seen.auth.add(req.headers.authorization);
       const sent = JSON.parse(body);
+      seen.requests[sent.model] = (seen.requests[sent.model] ?? 0) + 1;
+      // "m-slow" starts an answer and never finishes it.
+      if (sent.model === "m-slow") {
+        res.setHeader("Content-Type", "application/json");
+        res.write("{");
+        setTimeout(() => res.destroy(), 3000);
+        return;
+      }
       seen.tools.push((sent.tools ?? []).map((t) => t.function.name));
       (seen.routes[sent.model] ??= new Set()).add(JSON.stringify(sent.provider ?? null));
       const last = sent.messages.at(-1);
@@ -144,9 +152,11 @@ try {
           tool_calls: [{ id: "c1", type: "function", function: { name: "check", arguments: JSON.stringify({ file: "solution.crn", text: "int F() => null;" }) } }],
         };
       } else if (last.content.includes("hidden tests fail")) {
+        // The plain condition comes first: its round-one answer came with thinking.
+        seen.answerThinking[sent.model] ??= sent.messages.at(-2).reasoning;
         message = { content: "Fixed.\n```cairn\n" + solution + "```" };
       } else {
-        message = { content: "```cairn\nint SumOfEvens(List<int> nums) => 0;\n```" };
+        message = { content: "```cairn\nint SumOfEvens(List<int> nums) => 0;\n```", reasoning: "zero is a start" };
       }
       res.setHeader("Content-Type", "application/json");
       // "m-billed" is a provider that says what each request cost, as OpenRouter does.
@@ -163,6 +173,7 @@ try {
       { id: "local", provider: "openai", base, model: "m", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "billed", provider: "openai", base, model: "m-billed", route, key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "flaky", provider: "openai", base, model: "m-flaky", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "slow", provider: "openai", base, model: "m-slow", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "unpriced", provider: "openai", base: "http://127.0.0.1:1", model: "m", key: "BENCH_TEST_KEY", price: null },
     ],
   }));
@@ -208,6 +219,8 @@ try {
       // No route in models.json, so none is sent; the thinking went back with the tool call.
       assert.deepEqual([...seen.routes.m], ["null"]);
       assert.deepEqual(seen.thinkingBack.m, [{ type: "reasoning.text", text: "ask the compiler first" }]);
+      // And with a plain answer, so a host that wants every turn's thinking gets it.
+      assert.equal(seen.answerThinking.m, "zero is a start");
     });
 
     await test("a provider's own bill is counted, and the route goes with every request", async () => {
@@ -237,6 +250,24 @@ try {
       assert.deepEqual(after.attempts.map((a) => [a.condition, a.passedRound, a.error]), [["plain", 2, undefined], ["mcp", 2, undefined]]);
       assert.equal(after.failed.length, 1);
       assert.equal(after.failed[0].dollars.toFixed(4), "0.0020");
+    });
+
+    await test("an answer that never arrives is counted at the most it could cost, and not sent again", async () => {
+      const out = join(dir, "slow.json");
+      const r = await harness(
+        ["--models-file", models, "--tasks", "001-sum-of-evens", "--models", "slow", "--max-dollars", "1", "--out", out, "--quiet"],
+        { BENCH_TEST_KEY: KEY, CAIRN_BENCH_REQUEST_SECONDS: "1" },
+      );
+      assert.equal(r.code, 0, r.out);
+      const attempts = read(out).attempts;
+      assert.equal(attempts.length, 2);
+      for (const a of attempts) {
+        assert.match(a.error, /may still have charged/);
+        // 16,000 tokens out at $10 a million is $0.16, before the input.
+        assert.ok(a.dollars > 0.16 && a.dollars < 0.2, String(a.dollars));
+      }
+      // One request for each attempt: none was sent twice.
+      assert.equal(seen.requests["m-slow"], 2);
     });
 
     await test("the run stops before a request that could pass the limit", async () => {

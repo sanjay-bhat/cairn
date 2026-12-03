@@ -501,3 +501,27 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   conditions is $24 to $42, against a $10 key. A pilot of two tasks (about $2, and its
   attempts count toward the full run) measures the real cost; then the full run is cut
   to fit, by models or by tasks.
+
+## 2026-12-03: the first paid trial of milestone 9
+
+- **Attempt.** One request to each of the five models on the easiest task, then a trial
+  of two tasks (balanced brackets, medium; build order, hard), with and without the
+  compiler's tools, each model capped, $2 in all.
+- **What happened.** Four of the five answered the first request; DeepSeek's own endpoint
+  was refused by the account's setting against hosts that may train on what they're
+  sent. The setting stayed on and DeepSeek went to Alibaba Cloud, which charges the same
+  or less. In the trial, 18 of 20 attempts passed on the first answer. The other two were
+  the harness's fault: Beam's host refused a second round because an earlier answer came
+  back without its thinking (the harness sent thinking back only with tool calls), and
+  one Qwen answer took longer than the ten minutes the harness waited.
+- **What the bill showed.** The harness first counted every request at the listed price,
+  three times what OpenRouter charged: OpenRouter says what a request cost only when
+  asked. Asked, it does. Its meter still came out about $0.12 above the harness's count:
+  the Qwen answer the harness gave up on was finished, and charged for, after it left.
+- **Fixed.** Thinking goes back with every answer. A request may take 30 minutes. An
+  answer that never arrives isn't sent again, and counts against the budget at the most
+  it could have cost. An attempt that ended in an error is tried again on a rerun, and
+  what it spent still counts. Results record the commit they started from.
+- **Measured cost.** About $0.005 an attempt for Beam, $0.01 for DeepSeek, $0.02 for
+  Kimi, $0.04 to $0.06 for Qwen and GLM (one GLM attempt made 11 tool calls and cost
+  $0.12). All five on the other 28 tasks should come to $6 to $8.

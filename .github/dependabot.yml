@@ -19,7 +19,7 @@ updates:
     commit-message:
       prefix: chore
   - package-ecosystem: npm
-    directories: [/editors, /editors/vscode]
+    directories: [/editors, /editors/vscode, /.github/deploy]
     schedule:
       interval: weekly
     groups:

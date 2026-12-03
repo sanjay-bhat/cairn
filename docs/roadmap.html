@@ -565,6 +565,9 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> <code>Std.Crypto</code>, over the host's Web Crypto (decision 0036): the parts that hold no key, which are hashing, HMAC, HKDF and verifying a signature</li>
         <li><span class="new">NEW</span> A written list of the v0.1 standard library, set by an application the project builds in Cairn for itself (first choice: the maintainer's film recommendation engine, grown into a tool-using agent), with one naming rule that says from a function's name whether it panics or returns an <code>Option</code></li>
         <li><span class="new">NEW</span> The compiler on npm (<code>npx cairn-lang check</code>), and a <code>.crn</code> file imported into a TypeScript project with its types</li>
+        <li><span class="new">NEW</span> A GitHub Action that runs <code>cairn check</code> on a pull request and posts each error with its fix. Small, and it can come earlier than the rest of this phase</li>
+        <li><span class="new">NEW</span> Edge functions: a template for a webhook handler or a small API on an edge worker, where a module of a few kilobytes that starts at once is worth having</li>
+        <li><span class="new">NEW</span> Rules written once: a worked example of pricing, validation or policy logic in one Cairn file that gives the same answer in the browser and on the server</li>
         <li><span class="new">NEW</span> After this phase, Cairn's first real library: an unofficial typed client for Stripe's API, its key a <code>Secret</code> and its network permission scoped to one host. It is where Cairn's own generator of clients is built; GitHub, Postgres with Supabase, and email through Resend follow from it</li>
         <li>Moved to after v0.1: the <code>.d.ts</code> importer. Until then bindings are written by hand or by an agent, and a tool checks them against the <code>.d.ts</code></li>
       </ul>
@@ -589,6 +592,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> One rule for lambdas: a function uses whatever its function-typed parameter uses</li>
         <li><span class="new">NEW</span> An AI preview release at the end: permissions, one typed model call, tools and replay, before the whole AI library. What it shows: first an agent that cannot delete production, because its client exposes only safe operations; then an agent that spends money within a budget, checked against the payment provider's own limits, in test mode</li>
         <li><span class="new">NEW</span> A grant names operations and resources, not only a host, and binds a credential; a capability call can pause for a person's approval (decision 0033)</li>
+        <li><span class="new">NEW</span> After this phase, Cairn as the scripting layer inside someone else's product: an API for a host application to run a script its user or an agent wrote (a rule, a macro, a plugin) with a list of grants and a budget, where the list of what the script may touch is part of the script. The job Lua or sandboxed JavaScript does today</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 4</dd></div>
@@ -628,7 +632,8 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Fault-injection replay: a recording run again once per capability call, with that call replaced by each error its type allows (decision 0033)</li>
         <li><span class="new">NEW</span> Resuming a run from its trace: recorded effects replayed up to a crash or pause, then live</li>
         <li><span class="new">NEW</span> Expect tests: a test prints a value and <code>cairn test</code> writes what it printed into the source beside it; a change shows as a diff, accepted with one command</li>
-        <li><span class="new">NEW</span> After this phase, a prototype: a program runs Cairn that a model wrote, in a sandbox with narrower permissions and a budget, if the Phase 3 benchmark shows models write Cairn well enough</li>
+        <li><span class="new">NEW</span> After this phase, code mode: in place of calling tools one at a time, a model writes a small Cairn program that calls them, and the host runs it in a sandbox with narrower permissions, a budget and a recording that replays. The clearest showing of the whole line, built if the Phase 3 benchmark shows models write Cairn well enough</li>
+        <li><span class="new">NEW</span> Evals in CI as something others can use: a GitHub Action that runs a project's <code>eval</code> blocks from recordings on each pull request, with no model called and no cost, and reports what changed</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 6</dd></div>
@@ -642,9 +647,11 @@ svg .ttl-sm { font-size: 12px; }
       <ul>
         <li><span class="new">NEW</span> <code>cairn add github.com/you/lib@v1.2</code>: packages come straight from git as source, Go-style. No registry to run for v0.1.</li>
         <li><span class="new">NEW</span> The lockfile records each dependency's permissions; an upgrade that asks for new ones, such as <code>Net</code>, fails until you approve it</li>
+        <li><span class="new">NEW</span> Tool servers that can't misbehave: MCP servers written in Cairn and published as packages, each one's lockfile showing all it can reach (one host, no files). The first are the project's own, from the clients of Phase 4</li>
         <li><span class="new">NEW</span> <code>cairn publish --npm</code>: compiled Wasm, JS glue and <code>.d.ts</code> types, so TypeScript projects can use Cairn libraries</li>
         <li>Builds cached by content hash; a static index or caching proxy only if usage justifies it</li>
         <li>Docs site and examples; dogfood on your own projects</li>
+        <li><span class="new">NEW</span> A course for people new to programming, in the playground: lessons that run in the page, with the compiler's own errors and fixes as the teacher. Later, worked LeetCode problems that run live beside their walkthroughs</li>
         <li>Publish <code>cairn-lang</code> on crates.io and npm; logo and brand already locked</li>
         <li><span class="new">NEW</span> After this release, once the language has stopped moving: an open-weight coding model tuned on Cairn's spec, corpus and examples, measured on the Phase 3 benchmark. A new language has no training data, and open weights are the only kind that can be given some. Each model's licence is read first</li>
       </ul>

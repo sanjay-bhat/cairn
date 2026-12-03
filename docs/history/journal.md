@@ -226,3 +226,20 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   new language has no training data and only open weights can be given some. And in
   Phase 11, a small transformer in Cairn on WebGPU as a showcase.
 - **Not started.** These are lines on the roadmap; M9 is still waiting for the word.
+
+## 2026-12-03: eight things to build with Cairn go on the roadmap
+
+- **Asked by the maintainer:** what else can be done with Cairn? All eight ideas offered
+  were accepted.
+- **The test each had to pass:** does it use what only Cairn has (a sandbox, permissions in
+  the code, a module of a few kilobytes, a compiler made for agents)? Anything that would
+  compete on raw speed or on an existing ecosystem was left out: systems programming,
+  data science, game engines.
+- **Added.** Phase 4: a GitHub Action for `cairn check`, an edge-function template, a
+  worked example of rules shared by browser and server. After Phase 5: Cairn as the
+  scripting layer inside another product. After Phase 7: code mode (a model writes a
+  program that calls its tools, run in a sandbox), which sharpens the prototype decision
+  0033 already listed; and evals in CI as an Action. Phase 8: tool servers published
+  with their permissions in the lockfile, and a beginners' course in the playground.
+- **Nothing started, and no phase reordered.** Two of these sharpen lines that were
+  already there (code mode, tool servers) and six are new.

@@ -1,0 +1,35 @@
+//@ exit: 101
+//@ panic: stop
+// More uses of names whose value never arrived (decision 0035). None of `Use` runs, and
+// all of it builds: `++`, a lambda that reads one, a comparison with a value of open type.
+record P(int X, int Y);
+
+void Use() uses Console {
+    a++;
+    a += 1;
+    let f = () => a;
+    Console.Print(f());
+    let r = a == a;
+    let s = a == None;
+    let t = [] == a;
+    (a, b) = (b, a);
+}
+
+int Blocks(bool c) uses Console {
+    // A block ends where the checker says it does, whatever follows.
+    if (c) {
+        return 2;
+    } else {
+        while (true) { }
+    }
+    match c {
+        true => Some(1),
+        false => [],
+    };
+    return 1;
+}
+
+Console.Print(Blocks(true));
+Console.Print([1, 2].Count);
+var (a, b) = (panic("stop"), 2);
+Use();

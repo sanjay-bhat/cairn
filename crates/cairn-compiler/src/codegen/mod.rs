@@ -1378,6 +1378,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
         match &s.kind {
             StmtKind::Expr { expr, .. } => {
                 let t = self.expr_as(expr, &Ty::Void)?;
+                // The checker's answer ends the block, whatever was generated: `while
+                // (true) { }`, an `if` whose branches both end.
+                if t != Ty::Never && self.ends(expr) {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(false);
+                }
                 Ok(t != Ty::Never)
             }
             StmtKind::Let {
@@ -1430,7 +1436,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         // (At the top level too: what reads the name there never runs either.)
         let _ = top;
         if let (None, Some(e)) = (ty, init) {
-            if self.m.types.diverges(e.span) {
+            if self.ends(e) {
                 self.expr(e)?;
                 self.emit(Instruction::Unreachable);
                 return Ok(false);
@@ -1660,16 +1666,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
-    /// Does working out `e` never finish? The checker decided (`Types::diverges`): its
-    /// type is `never`, or holds one, or a part of it that always runs never finishes.
+    /// Does working out `e` never finish? The checker decided for the code as written
+    /// (`Types::diverges`). The one thing it can't see is generic code made for a type
+    /// parameter that is `never` (`Try<never>` calling its `Func<T>`): there the type
+    /// this copy gives `e` says so.
+    fn ends(&mut self, e: &Expr) -> bool {
+        self.m.types.diverges(e.span) || self.ty(e) == Ty::Never
+    }
+
     fn bare_never(&mut self, e: &Expr) -> bool {
-        self.m.types.diverges(e.span) && !self.cut_short(e)
+        self.ends(e) && !self.cut_short(e)
     }
 
     /// Is `e` cut short: does a part of it that always runs never finish? Then nothing
     /// of `e` itself is ever done, whatever its type would have been.
     fn cut_short(&mut self, e: &Expr) -> bool {
-        operands(e).iter().any(|op| self.m.types.diverges(op.span))
+        operands(e).iter().any(|op| self.ends(op))
     }
 
     /// An expression with an operand that never finishes and has no type of its own:
@@ -1706,6 +1718,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             match &e.kind {
                 // A name whose value never arrived: nothing that reads it runs.
                 ExprKind::Name(_) => {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(Ty::Never);
+                }
+                // `a++`, `a += 1` on one.
+                ExprKind::IncDec { target, .. } | ExprKind::Assign { target, .. }
+                    if matches!(target.kind, ExprKind::Name(_))
+                        && self.m.types.diverges(target.span) =>
+                {
                     self.emit(Instruction::Unreachable);
                     return Ok(Ty::Never);
                 }

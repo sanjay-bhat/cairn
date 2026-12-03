@@ -1,0 +1,14 @@
+error[C0234]: can't tell what `T` is for `Try`: what is passed never gives a value
+  --> errors/C0234-never-type-argument.crn:13:13
+   |
+13 |     let r = Try(false, () => panic("boom"));
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `T` would be `never`
+   = note: write it, as in `Try<int>(...)`
+
+error[C0234]: can't tell what `T` is for `Holder`: what is passed never gives a value
+  --> errors/C0234-never-type-argument.crn:14:13
+   |
+14 |     let h = Holder(() => panic("boom"), 3);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `T` would be `never`
+   = note: write it, as in `Holder<int>(...)`
+

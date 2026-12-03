@@ -1,0 +1,57 @@
+// Values whose type is left part open where they are written, and said by the code
+// around them (decision 0035). Each was once refused by the pass that looks for open
+// types; the independent review of that pass found them.
+record Box<T>(List<T> Items, T? Extra);
+
+enum Two<T> {
+    Pair(List<T> Left, T Right),
+    Nothing,
+}
+
+class Cell<T> {
+    List<T> items;
+    T last;
+
+    Cell(List<T> items, T last) {
+        this.items = items;
+        this.last = last;
+    }
+
+    public int Count => items.Count;
+}
+
+List<int> Mk() => [];
+
+void Main() uses Console {
+    let xs = [1, 2, 3];
+    let o: int? = Some(1);
+
+    // The other parameters of a constructor say what `T` is.
+    let box = Box([], Some(2));
+    let cell = Cell([], 2);
+    let two = Two.Pair([], 2);
+    Console.Print($"{box.Items.Count} {cell.Count} {two is Pair(_, _)}");
+
+    // The type on the `let` says what a built-in method gives, and so what its
+    // arguments are.
+    let a: List<int> = xs.Fold([], (acc, x) => acc);
+    let b: List<List<int>> = xs.Select(x => []);
+    let c: List<int?> = xs.Select(x => None);
+    let d: int? = xs.Fold(None, (acc, x) => Some(x));
+    let e: List<(int, int?)> = xs.Select(x => (x, None));
+    Console.Print($"{a.Count} {b.Count} {c.Count} {d} {e.Count}");
+
+    // One `return` says what another leaves open.
+    let pick = (int n) => {
+        if (n > 0) {
+            return Some(n);
+        }
+        return None;
+    };
+    Console.Print($"{pick(2)} {pick(0)}");
+
+    // Each side of `==` says the other, however deep.
+    let f = Some(1) == o && Some(None) != Some(o);
+    let g = Some(Mk()) == Some([]) || Some([]) == Some(Mk());
+    Console.Print($"{f} {g} {[] == xs} {None == o}");
+}

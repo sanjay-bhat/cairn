@@ -30,6 +30,8 @@ pub(super) struct Settle<'a> {
     never: HashSet<Key>,
     /// The parameters of lambdas that are written without a type.
     untyped_params: HashSet<Key>,
+    /// What the lambdas being walked give back, innermost last.
+    returns: Vec<Option<Ty>>,
     /// Values whose type is still part open, where nothing more can say the rest.
     pub open: Vec<(Span, Ty)>,
 }
@@ -50,6 +52,7 @@ impl<'a> Settle<'a> {
             wants,
             never: HashSet::new(),
             untyped_params: HashSet::new(),
+            returns: Vec::new(),
             open: Vec::new(),
         }
     }
@@ -200,7 +203,7 @@ impl<'a> Settle<'a> {
         }
         let ends = block_ends
             || self.holes.contains(&key)
-            || self.types.at(e.span).has_never()
+            || self.types.at(e.span) == Ty::Never
             || walk::operands(e).into_iter().any(|op| self.known(op))
             || match &e.kind {
                 ExprKind::Name(_) => self.uses.get(&key).is_some_and(|d| self.never.contains(d)),
@@ -219,8 +222,20 @@ impl<'a> Settle<'a> {
                 // Calling a name whose value never arrived (`let f = todo(); f(1)`). A
                 // function's own name isn't among the parts that are worked out.
                 ExprKind::Call { callee, .. } => self.known(called_name(callee)),
+                // `a++` and `a += 1` read it too. (`a = 1` doesn't, and never runs
+                // anyway: the statement that should have made `a` stopped the program.)
+                ExprKind::IncDec { target, .. } => self.known(target),
+                ExprKind::Assign { target, .. } => self.known(target),
                 _ => false,
             };
+        // `() => a`, where `a` never arrived: the lambda is a value, and gives none.
+        if let ExprKind::Lambda { body, .. } = &e.kind {
+            if let (true, Ty::Func(ps, r)) = (self.known(body), self.types.at(e.span)) {
+                if r.has_unknown() {
+                    self.types.0.insert(key, Ty::Func(ps, Box::new(Ty::Never)));
+                }
+            }
+        }
         if ends {
             self.types.2.insert(key);
             if let Some(names) = self.lets.get(&key) {
@@ -369,7 +384,7 @@ impl<'a> Settle<'a> {
                 .uses
                 .get(&(c.span.start, c.span.end))
                 .is_some_and(|d| self.untyped_params.contains(d));
-            let vague = self.types.at(c.span).is_vague() && !self.known(c) && !param;
+            let vague = self.types.at(c.span).is_vague() && !param;
             found = vague || self.untyped_part(c);
         });
         found
@@ -378,7 +393,9 @@ impl<'a> Settle<'a> {
     fn open_expr(&mut self, e: &Expr, want: Option<&Ty>) {
         let key = (e.span.start, e.span.end);
         let mut t = self.types.at(e.span);
-        // What the code around it says fills what it left open.
+        // What the code around it says fills what it left open: what the checker wanted
+        // here, or else what the expression it is part of gives it.
+        let want = self.wants.get(&key).or(want);
         if let Some(w) = want {
             if t.has_unknown() && !t.is_vague() {
                 let filled = t.fill_unknown(w);
@@ -403,11 +420,17 @@ impl<'a> Settle<'a> {
         let parts = walk::operands(e);
         if parts.iter().any(|op| self.known(op)) {
             for op in parts {
-                self.open_expr(op, None);
+                // A part before it whose type is open has nothing the builder can
+                // make, and is left out: `[] == a` where `a` never arrived.
+                let open = self.types.at(op.span).has_unknown() && !self.known(op);
+                if !open {
+                    self.open_expr(op, None);
+                }
                 if self.known(op) {
                     return;
                 }
             }
+            return;
         }
         let own = (!t.has_unknown()).then_some(&t);
         match &e.kind {
@@ -455,6 +478,44 @@ impl<'a> Settle<'a> {
                     self.open_expr(i, parts.get(n).filter(|p| !p.has_unknown()));
                 }
             }
+            // A lambda's body, and each `return` in it, gives what the lambda does.
+            ExprKind::Lambda { params, body } => {
+                for p in params {
+                    if let Some(d) = &p.default {
+                        self.open_expr(d, None);
+                    }
+                }
+                let gives = match &t {
+                    Ty::Func(_, r) if !r.has_unknown() && **r != Ty::Void => Some((**r).clone()),
+                    _ => None,
+                };
+                self.returns.push(gives.clone());
+                self.open_expr(body, gives.as_ref());
+                self.returns.pop();
+            }
+            ExprKind::Return(Some(value)) => {
+                let gives = self.returns.last().cloned().flatten();
+                self.open_expr(value, gives.as_ref());
+            }
+            // `Some(None) == Some(o)`: what is wrapped is the inside of the whole.
+            ExprKind::Call { callee, args }
+                if args.len() == 1
+                    && own.is_some()
+                    && matches!(&callee.kind, ExprKind::Name(id)
+                        if ["Some", "Ok", "Err"].contains(&id.name.as_str())
+                            && !self.uses.contains_key(&(callee.span.start, callee.span.end))) =>
+            {
+                let ExprKind::Name(id) = &callee.kind else {
+                    return;
+                };
+                let inside = match (&t, id.name.as_str()) {
+                    (Ty::Option(i), "Some") => Some((**i).clone()),
+                    (Ty::Result(ok, _), "Ok") => Some((**ok).clone()),
+                    (Ty::Result(_, err), "Err") => Some((**err).clone()),
+                    _ => None,
+                };
+                self.open_expr(&args[0].value, inside.as_ref());
+            }
             ExprKind::Call { callee, args } => {
                 // A function's name isn't a value here; what a method is called on is.
                 let mut called = &**callee;
@@ -469,8 +530,7 @@ impl<'a> Settle<'a> {
                     _ => self.open_expr(called, None),
                 }
                 for a in args {
-                    let wanted = self.wants.get(&(a.value.span.start, a.value.span.end));
-                    self.open_expr(&a.value, wanted);
+                    self.open_expr(&a.value, None);
                 }
             }
             // `None ?? later`: the left is an Option of what the whole gives.

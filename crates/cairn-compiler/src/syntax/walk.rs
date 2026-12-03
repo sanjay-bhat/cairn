@@ -300,6 +300,8 @@ pub fn operands(e: &Expr) -> Vec<&Expr> {
             ExprKind::Name(_) => vec![value],
             ExprKind::Index { base, index } => vec![base, index, value],
             ExprKind::Field { base, .. } => vec![base, value],
+            // `(a, b) = (b, a)`: the names are only written to.
+            ExprKind::Tuple(_) => vec![value],
             _ => Vec::new(),
         },
         // `xs[i]++`: the same order, with nothing on the right.

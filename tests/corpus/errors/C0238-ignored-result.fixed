@@ -1,0 +1,27 @@
+// A `Result` left unused loses the error in it. In a function that returns a `Result` with
+// the same error type, `?` passes the error on; an unused `Option` gets no warning.
+enum SaveError {
+    Empty,
+    Locked,
+}
+
+Result<void, SaveError> Save(string note) {
+    if (note.IsEmpty) {
+        return Err(SaveError.Empty);
+    }
+    return Ok(());
+}
+
+Result<void, SaveError> SaveBoth(string a, string b) {
+    Save(a)?;
+    return Save(b);
+}
+
+void SaveQuietly(string note) {
+    Save(note);
+    let _ = Save(note);
+    var notes = ["a", "b"];
+    notes.RemoveLast();
+}
+
+let _ = SaveBoth("a", "b");

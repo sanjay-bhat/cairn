@@ -61,6 +61,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0235 | **Warning:** a `Main` function that never runs, because the file has top-level statements other than `let`s (decision 0021) | |
 | C0236 | **Warning:** a top-level statement calls a function that reads a top-level `let` further down, which hasn't run yet (decision 0021) | |
 | C0237 | `using` on something that isn't a `Bytes` or `Buffer`, on a pattern, or on a top-level `let` (decision 0023) | |
+| C0238 | **Warning:** a `Result` used as a statement, so the error in it is lost: `Save(note);`. Pass it on with `?` (offered as the fix in a function that returns a `Result` with the same error type), deal with it with `match` or `is Err(e)`, or drop it on purpose with `let _ = ...;`. An unused `Option` gets no warning (decision 0037) | `?`, where it compiles |
 
 ## Code generation (C03xx)
 

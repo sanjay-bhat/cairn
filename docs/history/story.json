@@ -2091,6 +2091,38 @@
       ]
     },
     {
+      "id": "borrowed",
+      "title": "Borrowed, with thanks",
+      "when": "3 December 2026",
+      "intro": "The maintainer asks what Cairn can take from other languages. Rust's answer turns up a hole in Cairn itself. It's not stealing if you write down where it came from.",
+      "panels": [
+        {
+          "id": "d0037-a-result-left-on-the-floor",
+          "title": "A Result left on the floor",
+          "scene": "code",
+          "caption": "A function that can fail returns a Result. Call it as a statement, and until now any error in it was thrown away without a word.",
+          "file": "decision 0037",
+          "lines": [
+            "Save(note);",
+            "// warning C0238: this Result is ignored",
+            "Save(note)?;",
+            "let _ = Save(note);"
+          ],
+          "stamp": "warns",
+          "kind": "warn",
+          "says": [
+            {
+              "who": "record",
+              "text": "A warning people learn to ignore is worse than none, so an unused Option stays quiet."
+            }
+          ],
+          "sources": [
+            "decision:0037"
+          ]
+        }
+      ]
+    },
+    {
       "id": "today",
       "title": "Today",
       "when": "2 December 2026",
@@ -2142,8 +2174,8 @@
           "scene": "stone",
           "caption": "Every decision is still on the record, with the options it turned down. None has been rewritten.",
           "count": 9,
-          "label": "36 decisions",
-          "sub": "the newest: borrow the platform's crypto",
+          "label": "37 decisions",
+          "sub": "the newest: an unused Result is a warning",
           "says": [
             {
               "who": "record",

@@ -313,3 +313,18 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   every host has Web Crypto's algorithms; that isn't confirmed for all five.
 - **Left open.** `cairn test` on a file within a few bytes of 2 MB wasn't looked at
   again. No per-request watchdog in the servers yet: the limits are the defence.
+
+## 2026-12-03: an unused Result is a warning (decision 0037)
+
+- **Found** while listing what Cairn could take from Rust: `Save(note);`, where `Save`
+  returns a `Result`, compiled without a word, and any error in it was lost.
+- **Decided: a warning, C0238, for `Result` only.** Not an error: a deliberate drop
+  shouldn't fail a build, and the warning already stops an agent that reads `cairn
+  check`. Not for `Option`: dropping one is routine (`list.RemoveLast();`), and a warning
+  people learn to ignore is worse than none. The fix, `?`, is offered only where it
+  compiles as it stands; `let _ = ...;` is the way to drop one on purpose.
+- **What happened.** Only one program in the repository was affected, a corpus program
+  for C0234 whose `Err("lost");` already had an error; a `Result` of unknown type now
+  gets no second message. Built on its own branch from `main`, apart from milestone 9.
+- **Left.** A `Result` returned by a lambda whose value is dropped
+  (`items.ForEach(x => Save(x))`).

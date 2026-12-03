@@ -1,22 +1,22 @@
 # How Cairn got here, explained for new developers
 
-This is the story of how a programming language gets built, told through the first five days of one: Cairn. You don't need to have built a language, or to know any of the jargon. Every term is explained the first time it shows up, and there's a [list of them](#words-used-on-this-page) at the end.
+So you want to know how a programming language gets built. Bold. Most people get through life without asking, and they sleep fine. This is the story of the first five days of one: Cairn. You don't need to have built a language, or to speak fluent jargon. Every scary word is explained the first time it shows up, and there's a [cheat sheet](#words-used-on-this-page) at the end for when your brain taps out.
 
-Everything here comes from the project's own records. If you want the precise version with every option that was weighed, read [the record for experienced developers](expert.md). If you'd like pictures, read [the story](story.json).
+Nothing here is made up. It all comes from the project's own records, which is more than most origin stories can say. If you want the straight-faced version with every option that was weighed, read [the record for experienced developers](expert.md). If you'd rather look at pictures, no judgement, read [the story](story.json).
 
 ## The short version
 
-Cairn is a new programming language for building AI software. Its makers wanted three things:
+Cairn is a new programming language for building AI software. Yes, another language. The world had only a few thousand, so clearly there was a gap. Its makers wanted three things, and they wanted all three, because apparently picking two is for quitters:
 
-1. It should look familiar, so people can read it on day one.
-2. It should be hard to write bugs in, for people and for AI models that write code.
-3. A program should only be able to touch what it says it touches, so you can run code you didn't write (or that an AI wrote) without fear.
+1. It should look familiar, so people can read it on day one without a decoder ring.
+2. It should be hard to write bugs in, for people and for AI models that write code. (Both are very talented at bugs.)
+3. A program should only be able to touch what it says it touches, so you can run code you didn't write (or that an AI wrote thirty seconds ago with total confidence) without breaking into a cold sweat.
 
-Between 28 November and 2 December 2026 the project wrote the language down, built a working version of it, built the tools around it, and then built a machine that hunts for its own mistakes. Along the way it made 34 written decisions. This page walks through them in order.
+Between 28 November and 3 December 2026 the project wrote the language down, built a working version of it, built the tools around it, and then, in a move that is either wisdom or self-harm, built a machine whose only job is to prove the project wrong. Along the way it made 36 written decisions. This page walks through them in order. Buckle up.
 
 ## First, what is a programming language made of?
 
-A few words that the rest of the page needs.
+A few words the rest of the page needs. Eat your vegetables first; the explosions come later.
 
 **Source code** is the text a programmer writes. Here is a whole Cairn program:
 
@@ -25,36 +25,36 @@ let name = "Cairn";
 Console.Print($"Hello from {name}!");
 ```
 
-A computer can't run that text directly. A **compiler** is a program that translates source code into something a computer can run. Cairn's compiler is called `cairn`, and it is itself written in another language, Rust.
+A computer can't run that text directly. Computers are extremely fast and extremely dim: they need everything spelled out in a format no human would enjoy. A **compiler** is a program that translates source code into something a computer can run. Cairn's compiler is called `cairn` (weeks of brainstorming, clearly), and it is itself written in another language, Rust. Yes, you need a language to build a language. It's turtles all the way down.
 
-A compiler works in steps:
+A compiler works in steps, like an assembly line where every station is a pedant:
 
 1. The **lexer** cuts the text into words and symbols, called tokens: `let`, `name`, `=`, `"Cairn"`, `;`.
 2. The **parser** works out the structure: "this is a `let` that gives `name` a value".
-3. The **checker** looks for mistakes before the program ever runs: a misspelt name, a number used where text is needed.
+3. The **checker** looks for mistakes before the program ever runs: a misspelt name, a number used where text is needed. Think of the friend who reads your message before you send it and says "you sure about that?".
 4. **Code generation** writes the output the computer runs.
 
-What the compiler says when it finds a mistake is called a **diagnostic**: an error message, usually with the line it happened on.
+What the compiler says when it finds a mistake is called a **diagnostic**: an error message, usually with the line it happened on. It's the compiler's way of saying "I'm not mad, I'm just disappointed".
 
-Cairn's compiler doesn't write code for one kind of chip. It writes **WebAssembly** (Wasm for short), a compact format that every modern browser can run, and so can servers. WebAssembly runs inside a **sandbox**: a sealed box where a program can only reach the outside world through doors that whoever runs it chose to open. That sealed box turns out to be the heart of Cairn's design.
+Cairn's compiler doesn't write code for one kind of chip. It writes **WebAssembly** (Wasm for short), a compact format that every modern browser can run, and so can servers. WebAssembly runs inside a **sandbox**: a sealed box where a program can only reach the outside world through doors that whoever runs it chose to open. Remember that sealed box. It turns out to be the heart of Cairn's design, and yes, there will be a quiz.
 
 ## Day one: writing it down before building it
 
 *28 November 2026. Decisions 1 to 12.*
 
-The project's first step wasn't code. It was a **specification** (spec for short): a written description of exactly what the language is. Alongside it came ten example programs that had to agree with the spec, and a set of **decision records**. A decision record is a short document that says: here was the question, here are the options we looked at, here is the one we picked, and here is why. Nobody is allowed to rewrite one later. If the project changes its mind, it writes a new record that replaces the old one, and both stay. That is why this history can be told at all.
+Here's the plot twist: the project's first step wasn't code. No heroic all-night hacking, no energy drinks. It was paperwork. Specifically a **specification** (spec for short): a written description of exactly what the language is. Alongside it came ten example programs that had to agree with the spec, and a set of **decision records**. A decision record is a short document that says: here was the question, here are the options we looked at, here is the one we picked, and here is why. Nobody is allowed to rewrite one later. No quietly editing history to look smarter. If the project changes its mind, it writes a new record that replaces the old one, and both stay, bad ideas included. That is why this history can be told at all, and why it's occasionally embarrassing.
 
-Twelve decisions were made that first day. The big ones:
+Twelve decisions were made that first day. Twelve! Some people can't pick a lunch. The big ones:
 
 ### What is Cairn for? (decision 1)
 
-AI software. That means two things: programs that call AI models, and code that AI models write. It does *not* mean the heavy maths of training a model; that stays in Python.
+AI software. That means two things: programs that call AI models, and code that AI models write. It does *not* mean the heavy maths of training a model; that stays in Python, and Cairn is not picking that fight. Know your battles.
 
 ### What does it look like? (decision 2)
 
-Cairn borrows its looks from C#, a language millions of people already read, and its safety rules from Rust, a language famous for catching mistakes early. Two examples of those rules:
+Cairn borrows its looks from C#, a language millions of people already read, and its safety rules from Rust, a language famous for catching mistakes early and for being smug about it. Stealing from the best is a time-honoured engineering tradition. Two examples of those rules:
 
-**No `null`.** In many languages any value might secretly be "nothing" (`null`), and using it crashes the program. In Cairn, a value that might be missing has a different *type*, written with a question mark, and the checker makes you deal with the missing case. If you write `null` out of habit, the compiler tells you what to write:
+**No `null`.** In many languages any value might secretly be "nothing" (`null`), and using it crashes the program, usually at 3 a.m., usually in front of a customer. Its own inventor called it his billion-dollar mistake, which is one way to get on the scoreboard. In Cairn, a value that might be missing has a different *type*, written with a question mark, and the checker makes you deal with the missing case. If you write `null` out of habit (old habits die hard), the compiler doesn't just slap your hand. It tells you what to write:
 
 ```text
 error[C0113]: Cairn has no `null`
@@ -65,9 +65,9 @@ error[C0113]: Cairn has no `null`
 help: use `None`
 ```
 
-That `C0113` is an **error code**: every kind of mistake has a number that never changes, so people and tools can look it up. The last line is a **fix**: the compiler doesn't only complain, it offers the correction, in a form a tool can apply automatically.
+That `C0113` is an **error code**: every kind of mistake has a number that never changes, so people and tools can look it up. The last line is a **fix**: the compiler doesn't only complain, it offers the correction, in a form a tool can apply automatically. A critic who also does the work. Rare.
 
-**Nothing forgotten.** When your code handles several cases, the checker makes sure you covered them all. Forget one, and it names it:
+**Nothing forgotten.** When your code handles several cases, the checker makes sure you covered them all. Forget one, and it names it, loudly, like a teacher reading out who didn't hand in homework:
 
 ```text
 error[C0209]: `match` doesn't handle `Empty`
@@ -75,13 +75,13 @@ error[C0209]: `match` doesn't handle `Empty`
 
 ### Where does it run, and who cleans up? (decisions 3, 10 and 11)
 
-Programs use memory, and something has to give memory back when it's no longer needed. Some languages make the programmer do it by hand (fast, but easy to get wrong). Others have a **garbage collector**: a helper that finds memory nobody is using and frees it. Cairn uses the garbage collector that is already built into browsers and other WebAssembly hosts, so it doesn't have to ship its own.
+Programs use memory, and something has to give memory back when it's no longer needed. Some languages make the programmer do it by hand (fast, and about as safe as juggling chainsaws). Others have a **garbage collector**: a helper that finds memory nobody is using and frees it. Cairn uses the garbage collector that is already built into browsers and other WebAssembly hosts, so it doesn't have to ship its own. Why buy a cow when the browser hands out free milk?
 
-The project looked at other ways to run programs (turning them into the chip's own instructions, or into JavaScript, or building a private engine) and turned each down. WebAssembly won because of the sandbox.
+The project looked at other ways to run programs (turning them into the chip's own instructions, or into JavaScript, or building a private engine) and showed each the door. WebAssembly won because of the sandbox. Told you there'd be a quiz.
 
 ### What can a program touch? (decision 5)
 
-This is Cairn's signature idea. A function that reaches outside the program has to say so, with the word `uses`:
+This is Cairn's signature idea, the one it would put on the album cover. A function that reaches outside the program has to say so, with the word `uses`:
 
 ```cairn
 async Result<Order, NotFound> GetOrder(string id) uses Net { ... }
@@ -89,17 +89,17 @@ async Result<Order, NotFound> GetOrder(string id) uses Net { ... }
 
 `uses Net` means "this function talks to the network". A function with no `uses` can only calculate. The compiler checks this, and the sandbox enforces it: a program that never said `uses Net` isn't given a door to the network at all. These are called **permissions** (or capabilities).
 
-Why does it matter? Because today people run code they didn't write all the time, including code an AI wrote a minute ago. With permissions you can read one line and know the worst a piece of code could do.
+Why does it matter? Because today people run code they didn't write all the time, including code an AI wrote a minute ago while sounding very sure of itself. That's a bit like eating gas-station sushi because the label looked confident. With permissions you can read one line and know the worst a piece of code could do.
 
-An honest note, which the project itself insists on: the compiler *checks* permissions today, but the part that *enforces* them when a program runs isn't built yet. It is planned for a later stage.
+Now the fine print, which the project itself insists on saying out loud instead of hiding in size-six font: today the compiler only *reads* the word `uses`. It doesn't yet check that a function sticks to what it declared, and the part that *enforces* permissions when a program runs isn't built either. Both are planned for a later stage. So right now there's a sign on the door that says "members only", and no bouncer. (What keeps programs contained in the meantime: they are only handed a way to print.) Everybody knows, nobody is pretending otherwise.
 
 ### The smaller ones
 
-- Code written once to work with many types, such as a list that can hold numbers or names (programmers call this **generic** code), is compiled into a separate copy for each type it is used with. That is one way of doing it to build and test, not two (decision 4).
+- Code written once to work with many types, such as a list that can hold numbers or names (programmers call this **generic** code), is compiled into a separate copy for each type it is used with. That is one way of doing it to build and test, not two, because one is plenty of rope (decision 4).
 - Text follows the same rules as C# and JavaScript (decision 6).
-- There is a **size budget**: hard limits on how big Cairn's output may be, checked automatically, so it can't quietly bloat (decision 7).
+- There is a **size budget**: hard limits on how big Cairn's output may be, checked automatically, so it can't quietly bloat like every other piece of software you own (decision 7).
 - Libraries will be fetched from git, the tool programmers already use to share code (decision 8).
-- Cairn files end in `.crn` (decision 9).
+- Cairn files end in `.crn` (decision 9). Vowels are for languages with bigger budgets.
 - Editors will be supported through one shared helper program (decision 12).
 
 ## Days one and two: building the compiler
@@ -108,33 +108,33 @@ An honest note, which the project itself insists on: the compiler *checks* permi
 
 The work was split into **phases** (big stages) and each phase into **milestones** (checkpoints with a clear "done when"). Phase 1 had four milestones, and they follow the compiler's steps from earlier: read the text, check it, generate WebAssembly, then make it fast to re-check.
 
-By the end of Phase 1 the compiler could run programs made of numbers and logic. Not yet the famous beginner's exercise Two Sum, though: that needs lists, and lists weren't built until Phase 2. The plan had promised Two Sum in Phase 1. The project wrote down that the plan was wrong and moved the goal, instead of pretending.
+By the end of Phase 1 the compiler could run programs made of numbers and logic. Not yet the famous beginner's exercise Two Sum, though: that needs lists, and lists weren't built until Phase 2. The plan had promised Two Sum in Phase 1. Oops. The project wrote down that the plan was wrong and moved the goal, instead of pretending. Admitting a mistake in writing: a move so rare in software it should be in a museum.
 
 Two decisions came out of this phase:
 
-**The compiler writes WebAssembly itself, and checks its own work (decision 13).** Before saving any output it runs a validator over it. If the output is bad, that is reported as the compiler's own bug, not left for the user to trip over later.
+**The compiler writes WebAssembly itself, and checks its own work (decision 13).** Before saving any output it runs a validator over it. If the output is bad, that is reported as the compiler's own bug, not left for the user to trip over later. It marks its own homework, and it's a harsh marker.
 
-**A memory for answers, and a wall of examples (decision 14).** The compiler remembers what it worked out about each file, so asking twice costs nothing. This matters later, when an editor asks about your file many times a second. The same decision started the **test corpus**: a folder of small programs, each stored next to exactly what the compiler should say about it. A **test** is code that checks other code; the corpus is hundreds of them. Every error code has a program that triggers it. Writing the corpus found seven bugs in the compiler straight away.
+**A memory for answers, and a wall of examples (decision 14).** The compiler remembers what it worked out about each file, so asking twice costs nothing. This matters later, when an editor asks about your file many times a second. The same decision started the **test corpus**: a folder of small programs, each stored next to exactly what the compiler should say about it. A **test** is code that checks other code; the corpus is hundreds of them. Every error code has a program that triggers it. Writing the corpus found seven bugs in the compiler straight away. Seven. The paint wasn't dry. Humility arrives early in this business.
 
 ### Checking the checker: independent reviews
 
 Most of Cairn's commits name an AI model as co-author beside the project's maintainer (the person who owns the project and makes the final calls), and the record says the first three phases were "checked mostly by agents". An **agent** here means an AI model that can run tools, write files and work through a task in steps.
 
-So how do you trust the work? The project's rule: after every milestone, a *different* agent, one that saw none of the work being done, reviews it and tries to break it. The second milestone was reviewed three times before it was accepted. You'll see what these reviews kept finding in a moment.
+So how do you trust work done mostly by robots? Great question, gold star. The project's rule: after every milestone, a *different* agent, one that saw none of the work being done, reviews it and tries to break it. The second milestone was reviewed three times before it was accepted, because third time's the charm. You'll see what these reviews kept finding in a moment. Spoiler: it rhymes with "hugs".
 
 ## How changes get in: branches and pull requests
 
-Programmers keep their code in **git**, which records every change as a **commit** (a saved step with a message saying what it did). The shared copy lives on GitHub, in a **repository**.
+Housekeeping time. It's dull, it matters, we'll be quick. Programmers keep their code in **git**, which records every change as a **commit** (a saved step with a message saying what it did). The shared copy lives on GitHub, in a **repository**.
 
 Work happens on a **branch**: a separate line of work that doesn't disturb the main copy. Cairn's main copy is the branch called `main`. When work on a branch is ready, its author opens a **pull request**: a proposal that says "please merge these changes into `main`", which someone else can read and approve.
 
-Cairn's rules about this changed a few times in its first three days, and since 30 November they have been strict: nothing gets into `main` without a pull request that the maintainer approves, and automatic checks must pass first. Those automatic checks are called **CI** (continuous integration): a computer that builds the project and runs every test on every change. Each merge into `main` also produces a **release**, a numbered version people can download. On 2 December the newest was 0.0.33.
+Cairn's rules about this changed a few times in its first three days (finding your feet is allowed), and since 30 November they have been strict, as in no-exceptions-not-even-for-the-robot strict: nothing gets into `main` without a pull request that the maintainer approves, and automatic checks must pass first. Those automatic checks are called **CI** (continuous integration): a computer that builds the project and runs every test on every change. Each merge into `main` also produces a **release**, a numbered version people can download. On 2 December the newest was 0.0.33. Five days old and already on version 0.0.33. Somebody has a hobby.
 
 ## Days three and four: real data
 
 *30 November to 1 December. Decisions 15 to 23.*
 
-Phase 2 taught the compiler about data that lives in memory: records (a bundle of named values), lists, maps (look up a value by a key), and functions you can pass around like values. At the end, Two Sum finally ran:
+Phase 2 taught the compiler about data that lives in memory: records (a bundle of named values), lists, maps (look up a value by a key), and functions you can pass around like values. At the end, Two Sum finally ran. Better late than never:
 
 ```cairn
 (int, int)? TwoSum(List<int> nums, int target) {
@@ -149,26 +149,26 @@ Phase 2 taught the compiler about data that lives in memory: records (a bundle o
 }
 ```
 
-Notice the `?` after `(int, int)`: this function might find no answer, and its type says so.
+Notice the `?` after `(int, int)`: this function might find no answer, and its type says so up front. No surprises, no "well, technically". If only people came with that label.
 
-Each new kind of data forced a question the spec hadn't answered, and each answer became a decision record. A few, in plain words:
+Each new kind of data forced a question the spec hadn't answered, because no plan survives contact with reality, and each answer became a decision record. A few, in plain words:
 
 - **What does a value look like when you print it? (decision 15)** Like the code that would create it: `Point(X: 1, Y: 2)`. You could paste it back into a program. That is easy for a person to read and easy for an AI to read.
-- **When are two things equal? (decision 15)** Two pieces of data with the same contents are equal. Two objects that can each change over time are only equal to themselves.
-- **How do you make sure an object is fully set up? (decision 17)** Set every field at the top of its constructor (the code that creates it), in plain statements. A simple rule the compiler can check, which closes the last way a "nothing" value could sneak in.
-- **What can a list do? (decisions 18 to 20)** The project wrote down every operation, mostly with C#'s names because that is what people and AI models reach for first. Until then, the checker had accepted *any* name after a list, right or wrong.
-- **What if text isn't a number? (decision 21)** Turning `"12"` into `12` gives back a maybe-number, never a crash.
-- **Sharing bytes with JavaScript (decisions 22 and 23).** For images and other big blocks of raw data, Cairn got a special kind of memory that JavaScript can see without copying. The first design had three problems that showed up on its first day, so a second decision fixed them the same day. Decisions being revisited quickly is normal, and the record shows it.
+- **When are two things equal? (decision 15)** Two pieces of data with the same contents are equal. Two objects that can each change over time are only equal to themselves. Philosophy students, form an orderly queue.
+- **How do you make sure an object is fully set up? (decision 17)** Set every field at the top of its constructor (the code that creates it), in plain statements. A simple rule the compiler can check, which closes the last way a "nothing" value could sneak in. `null` tried the back window. It was nailed shut.
+- **What can a list do? (decisions 18 to 20)** The project wrote down every operation, mostly with C#'s names because that is what people and AI models reach for first. Until then, the checker had accepted *any* name after a list, right or wrong. You could have written `list.DoMyTaxes()` and it would have nodded along. Awkward.
+- **What if text isn't a number? (decision 21)** Turning `"12"` into `12` gives back a maybe-number, never a crash. Ask it to turn `"banana"` into a number and it shrugs politely instead of setting the building on fire.
+- **Sharing bytes with JavaScript (decisions 22 and 23).** For images and other big blocks of raw data, Cairn got a special kind of memory that JavaScript can see without copying. The first design had three problems that showed up on its first day, so a second decision fixed them the same day. Back to the drawing board before dinner. Decisions being revisited quickly is normal, and the record shows it, warts and all.
 
-In the middle of this, one decision looked much further ahead.
+In the middle of this, one decision stopped staring at its shoes and looked at the horizon.
 
 ### Designing for AI as a user (decision 16)
 
-The maintainer asked: what do AI agents need from a language that people don't? Four answers were chosen:
+The maintainer asked: what do AI agents need from a language that people don't? (Besides supervision.) Four answers were chosen:
 
 1. **Holes.** Let an agent write `todo()` wherever it hasn't decided yet, and have the compiler say what belongs there.
 2. **A way to ask the compiler questions.** An agent can't see an editor's pop-ups, so give it a direct line.
-3. **Budgets.** An AI program can spend real money on every model call. Let whoever runs it set a limit.
+3. **Budgets.** An AI program can spend real money on every model call, and it has no idea what rent costs. Let whoever runs it set a limit.
 4. **Record and replay.** AI programs give different answers each run, which makes bugs hard to reproduce. Record everything a run touched, and you can play it back exactly.
 
 The first two were built in Phase 3. The last two are planned for later.
@@ -177,14 +177,14 @@ The first two were built in Phase 3. The last two are planned for later.
 
 *1 December. Decisions 24 to 31.*
 
-A language is more than a compiler. Phase 3 built what surrounds it, all dated the same day:
+A language is more than a compiler, the same way a restaurant is more than a stove. Phase 3 built what surrounds it, all dated the same day, because sleep is apparently optional:
 
 - **`cairn test` (decision 24)** runs the tests written inside your program. Each test starts from a fresh copy of the program, so one test can't spoil another.
-- **`cairn fmt` (decision 25)** is a **formatter**: it tidies spacing and indentation so everyone's code looks the same. It has no settings to argue over, and it checks that it changed nothing but spaces.
-- **The playground (decision 26)** is a web page where you type Cairn and run it. The surprise: there is no server. The whole compiler was itself compiled to WebAssembly and runs in your browser. What you type never leaves your computer.
-- **Benchmarks (decision 27).** A **benchmark** is a timed race. The same programs were written in Cairn, TypeScript and Rust and run in the same engine. If a change makes Cairn more than 10% slower, CI refuses it.
-- **The language server and editor packages (decisions 28 and 29).** A **language server** is the helper that gives a code editor its red squiggles, pop-up types and "rename everywhere". Cairn built one, plus the small packages that plug it into editors. Here the project was honest again: the plan said nine editors, five were actually tested by running them, and the other four are labelled "untested" in plain sight.
-- **A font (decision 30).** Code on the website is shown in JetBrains Mono, after its licence was read to be sure that was allowed.
+- **`cairn fmt` (decision 25)** is a **formatter**: it tidies spacing and indentation so everyone's code looks the same. It has no settings to argue over, which has saved more friendships than therapy, and it checks that it changed nothing but spaces.
+- **The playground (decision 26)** is a web page where you type Cairn and run it. The party trick: there is no server. The whole compiler was itself compiled to WebAssembly and runs in your browser. What you type never leaves your computer. No cloud, no "we value your privacy" banner, nothing.
+- **Benchmarks (decision 27).** A **benchmark** is a timed race. The same programs were written in Cairn, TypeScript and Rust and run in the same engine. If a change makes Cairn more than 10% slower, CI refuses it. You shall not pass, and no, it doesn't care that you worked hard.
+- **The language server and editor packages (decisions 28 and 29).** A **language server** is the helper that gives a code editor its red squiggles, pop-up types and "rename everywhere". Cairn built one, plus the small packages that plug it into editors. Here the project was honest again: the plan said nine editors, five were actually tested by running them, and the other four are labelled "untested" in plain sight. Calling a spade a spade. Refreshing, slightly terrifying.
+- **A font (decision 30).** Code on the website is shown in JetBrains Mono, after its licence was read to be sure that was allowed. Yes, somebody read a font licence. On purpose. Heroes walk among us.
 - **Holes and the agent's direct line (decision 31).** The two ideas from decision 16, now real. Write `todo()` and the compiler tells you what fits:
 
 ```text
@@ -203,33 +203,33 @@ The direct line is called `cairn mcp`. **MCP** (Model Context Protocol) is a sta
 
 *1 December. Decisions 32 and 33.*
 
-With three phases built, the maintainer stepped back and wrote down what the project is *for*, in one line:
+With three phases built, the maintainer finally asked the question you're supposed to ask first: what is all this actually *for*? The answer, in one line:
 
 > The language your model writes and your product can safely run.
 
-"Your model writes" is the first half: AI models should be able to write Cairn correctly. "Your product can safely run" is the second: thanks to permissions, you can run that code without fear. The decision adds a rule of honesty: never show that line without also saying what works today, because the second half isn't fully true until permissions are enforced.
+"Your model writes" is the first half: AI models should be able to write Cairn correctly. "Your product can safely run" is the second: thanks to permissions, you can run that code without fear. The decision adds a rule of honesty: never show that line without also saying what works today, because the second half isn't fully true until permissions are enforced. A slogan with a mandatory asterisk. Marketing departments everywhere just fainted.
 
-Then the plan was re-read against that line, and it had weaknesses. Nobody had *measured* whether models write Cairn well. And, in the record's own words, speed had outrun checking: three phases built in days, with the reviews repeatedly finding the same kind of bug. So the plan gained two things before moving on: a bug-hunting machine, and a public scoreboard of how well AI models write Cairn.
+Then the plan was re-read against that line, and it had weaknesses. Nobody had *measured* whether models write Cairn well. Everyone just sort of assumed, and you know what they say about assuming. And, in the record's own words, speed had outrun checking: three phases built in days, with the reviews repeatedly finding the same kind of bug. Moving fast, breaking things, then being surprised things are broken. So the plan gained two things before moving on: a bug-hunting machine, and a public scoreboard of how well AI models write Cairn.
 
 ## Day five: the machine that hunts bugs
 
 *2 and 3 December. Decisions 34 and 35.*
 
-The bug the reviews kept finding was this: a program that the checker said was fine, which then failed in the next step. For an AI agent that is the worst kind of bug, because it trusts "no errors" and then gets stuck.
+The bug the reviews kept finding was this: a program that the checker said was fine, which then failed in the next step. For an AI agent that is the worst kind of bug, because it trusts "no errors" and then gets stuck. It's a green light with a brick wall right behind it.
 
-Finding these by hand doesn't scale, so the project built a **fuzzer**: a program that makes thousands of slightly broken programs and feeds them to the compiler to see what goes wrong. Cairn's fuzzer takes every real program in the repository and changes it a little at random: swaps a name, drops a line, moves a piece. Then it holds the compiler to five promises. The main one: *if the checker says no errors, the program must build.*
+Finding these by hand doesn't scale, and it's boring, so the project did what any reasonable mad scientist would do and built a robot to do it. That robot is a **fuzzer**: a program that makes thousands of slightly broken programs and feeds them to the compiler to see what goes wrong. Cairn's fuzzer takes every real program in the repository and changes it a little at random: swaps a name, drops a line, moves a piece. A toddler loose in a library, but a very thorough toddler. Then it holds the compiler to five promises. The main one: *if the checker says no errors, the program must build.*
 
-Randomness needs a starting number, called a **seed**. The same seed always produces the same programs, so when the fuzzer finds a bug it prints the seed, and anyone can make that exact bug happen again.
+Randomness needs a starting number, called a **seed**. The same seed always produces the same programs, so when the fuzzer finds a bug it prints the seed, and anyone can make that exact bug happen again. Chaos, but with a receipt.
 
-What happened:
+What happened? Oh, it was a bloodbath:
 
-- While it was being built, the fuzzer ran about 75,000 programs and found about 35 bugs. Ten kinds turned up in the first four seconds.
-- A reviewer then noticed it only came back clean on the one seed it had been built with. Other seeds found about 20 more.
-- Run at full size (60,000 programs per seed), four more rounds found about 30 more, including one that had already been released.
+- While it was being built, the fuzzer ran about 75,000 programs and found about 35 bugs. Ten kinds turned up in the first four seconds. Four. Seconds. Barely time to say "I'm sure it's fine".
+- A reviewer then noticed it only came back clean on the one seed it had been built with. Other seeds found about 20 more. It had been passing the one exam it had memorised the answers to.
+- Run at full size (60,000 programs per seed), four more rounds found about 30 more, including one that had already been released. Into the wild. With a version number and everything.
 
-And it still isn't clean. In the last round half the seeds came back with nothing, but two attempts at a deeper fix made things worse and were set aside on a separate branch instead of being merged. The project's notes say the remaining problem "needs designing, not patching". The next section is what that design turned out to be.
+And it still wasn't clean. In the last round half the seeds came back with nothing, but two attempts at a deeper fix made things worse (the classic "hold on, I can fix this" followed by more smoke) and were set aside on a separate branch instead of being merged. The project's notes say the remaining problem "needs designing, not patching". The next section is what that design turned out to be.
 
-The same milestone made crashes easier to understand. When a Cairn program stops because of a bug (a **panic**), it now says exactly where:
+The same milestone made crashes easier to understand. When a Cairn program stops because of a bug (a **panic**), it now says exactly where, instead of dying mysteriously like a character in a detective novel:
 
 ```text
 panic: index 5 is out of range for a list of 3
@@ -240,11 +240,11 @@ panic: index 5 is out of range for a list of 3
 
 ### One answer instead of two (decision 35)
 
-Fixing the fuzzer's finds one at a time was not ending. Each round fixed a few and the next round found a few more. So the question changed from "what is this bug?" to "why do these bugs keep coming?".
+Fixing the fuzzer's finds one at a time was not ending. Each round fixed a few and the next round found a few more. Whack-a-mole, except the moles had unionised. So the question changed from "what is this bug?" to "why do these bugs keep coming?".
 
-The answer: two parts of the compiler were each answering the same two questions on their own. The **checker** (which reads your code and reports mistakes) and the **builder** (which turns checked code into a program) both decided "does this line ever finish?" and "do we know exactly what type this is?". Think of two referees with slightly different rulebooks. Wherever they disagreed, the checker said "fine" and the builder said "can't".
+The answer: two parts of the compiler were each answering the same two questions on their own. The **checker** (which reads your code and reports mistakes) and the **builder** (which turns checked code into a program) both decided "does this line ever finish?" and "do we know exactly what type this is?". Think of two referees with slightly different rulebooks, both blowing whistles. Wherever they disagreed, the checker said "fine" and the builder said "can't", and the poor program stood in the middle wondering who to believe.
 
-Decision 35 gives the question to one referee. The checker decides once, writes its answer down, and the builder only reads it. For example, after this line nothing else in the block can run:
+Decision 35 fires one referee. (Well, takes away its whistle.) The checker decides once, writes its answer down, and the builder only reads it. For example, after this line nothing else in the block can run:
 
 ```text
 let path = todo();     // never finishes: there is no value yet
@@ -258,30 +258,49 @@ error[C0234]: can't tell the full type of this value: it's `List<_>`
   = note: give it a type first, as in `let xs: List<int> = [];`
 ```
 
-It was not right the first time. A fresh reviewer wrote about 240 small test programs and found the new code wrong in both directions: too strict in some places, too loose in others. One of the fixes for that then caused a new bug, which the fuzzer caught in every single run. After those were fixed, seventeen runs of 60,000 programs each came back with nothing to report, and the fuzzer now runs by itself every day.
+Was it right the first time? Ha. No. A fresh reviewer wrote about 240 small test programs and found the new code wrong in both directions: too strict in some places, too loose in others. An impressive double. One of the fixes for that then caused a new bug, which the fuzzer caught in every single run: nine out of nine, a perfect score in the wrong direction. After those were fixed, seventeen runs of 60,000 programs each came back with nothing to report, and the fuzzer now runs by itself every day, like a very suspicious rooster.
 
-The lesson: when the same kind of bug keeps coming back, stop fixing bugs and look for the reason there are two answers to one question.
+The lesson: when the same kind of bug keeps coming back, stop mopping the floor and go turn off the tap. Look for the reason there are two answers to one question.
+
+### Somebody tries to break in, on purpose (decision 36)
+
+Then the maintainer said the two words that ruin every engineer's afternoon: "what about security?". So a fresh reviewer was sent in with one job: break things.
+
+It could not get a Cairn program out of its sandbox, and found no passwords lying around in the project's history. Good. It did find three tiny files that could knock the compiler flat. The best one was a type followed by 300,000 question marks, which is the programming equivalent of defeating a bank vault by asking "are you sure?" until it faints. Each is now a normal error message with a number in it.
+
+It also caught the project in a fib. The documentation said the compiler *checks* permissions today. It doesn't; it just reads the word `uses` and nods. That is corrected everywhere, which is what the rule of honesty from decision 32 is for.
+
+And the encryption question got an answer, as decision 36: **don't write your own**. Encryption is the one area of programming where being clever gets people hurt. Every browser and server Cairn runs on already ships encryption that experts have spent years attacking, so Cairn will hand the job to that, and wrap it so it is hard to hold wrong:
+
+```cairn
+let sealed = await key.Seal(note.ToBytes());   // lock it
+let plain  = await key.Open(sealed)?;          // unlock it, or get an error. Never half of it.
+```
+
+A key can't be printed (it shows up as `AeadKey(***)`), and there are no dials to set wrong. It isn't built yet: it needs parts of the language that arrive in later phases. The design is written down so nobody improvises it later, because improvised encryption is how you end up in the news.
 
 ## Where things stand
 
-As of 2 December 2026:
+As of 3 December 2026, the state of the union:
 
 - Three phases are finished and the fourth of fourteen planned phases is eight-ninths done.
 - The one milestone left in Phase 3 is the scoreboard of AI models writing Cairn.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
-- What doesn't yet: programs spread over several files, talking to the network, enforced permissions and the AI library. The compiler will check code that uses these and tell you which phase will run it.
+- What doesn't yet: programs spread over several files, talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you which phase will run it, which is the polite version of "not today".
 
 ## What to take from this
 
-If you're new to building software, a few habits in this story are worth copying, whatever you build:
+If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:
 
-- **Write the decision down, with the options you didn't pick.** Five days later you won't remember why. A month later nobody will.
-- **Check work with someone who didn't do it.** The reviews found things every single time.
-- **Say what isn't done.** "Untested" on a label is more useful than silence.
-- **When the same kind of bug keeps appearing, build a tool to find it** instead of finding each one by hand.
-- **When patching stops working, stop patching.** Set the attempt aside and design the fix.
+- **Write the decision down, with the options you didn't pick.** Five days later you won't remember why. A month later nobody will, and you'll be arguing with a stranger who turns out to be past you.
+- **Check work with someone who didn't do it.** The reviews found things every single time. Every. Single. Time. Nobody can proofread their own homework.
+- **Say what isn't done.** "Untested" on a label is more useful than silence, and a lot more useful than "should be fine".
+- **When the same kind of bug keeps appearing, build a tool to find it** instead of finding each one by hand. Work smarter, then make a robot do it.
+- **When patching stops working, stop patching.** Set the attempt aside and design the fix. If you find yourself in a hole, stop digging.
 
 ## Words used on this page
+
+The cheat sheet. No jokes in here: you came for answers.
 
 | Word | Meaning |
 |---|---|

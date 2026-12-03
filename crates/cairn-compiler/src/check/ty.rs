@@ -125,6 +125,26 @@ impl Ty {
         }
     }
 
+    /// Does writing this type out take more than `limit` parts? It stops counting there, so
+    /// asking is cheap for the small types nearly every expression has.
+    pub fn larger_than(&self, limit: usize) -> bool {
+        self.parts_up_to(limit) > limit
+    }
+
+    /// How many parts writing this type out takes, counted no further than `limit + 1`.
+    pub fn parts_up_to(&self, limit: usize) -> usize {
+        let mut n = 0;
+        let mut stack = vec![self];
+        while let Some(t) = stack.pop() {
+            n += 1;
+            if n > limit {
+                break;
+            }
+            stack.extend(t.parts());
+        }
+        n
+    }
+
     /// Is this `never`, or a type no value of which can be made because a part of it is
     /// (`(int, never)`)? What a function gives back isn't a part in this sense.
     pub fn has_never(&self) -> bool {

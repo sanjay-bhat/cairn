@@ -713,6 +713,11 @@ fn comments(src: &str, tokens: &[Token]) -> Vec<String> {
 /// Formats Cairn source. `Err` has what stops it: a file whose text can't be split into
 /// tokens is left alone.
 pub fn format(src: &str) -> Result<String, Vec<Diagnostic>> {
+    // A file the compiler won't read isn't formatted either: saying "already formatted"
+    // about it would be saying it had been looked at.
+    if let Some(d) = super::parser::too_large(src) {
+        return Err(vec![d]);
+    }
     let (tokens, diags) = lex(src);
     if diags.iter().any(Diagnostic::is_error) {
         return Err(diags);

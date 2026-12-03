@@ -586,15 +586,40 @@ fn capabilities() -> Value {
     ])
 }
 
+/// The longest message the server reads (the compiler refuses a file over 2 MB anyway).
+const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+/// The longest header line it keeps.
+const MAX_HEADER_BYTES: u64 = 8 * 1024;
+
 /// Reads one framed message: headers, a blank line, then `Content-Length` bytes.
 /// `Ok(None)` is the end of the input.
 fn read_message(input: &mut impl BufRead) -> std::io::Result<Option<Result<Value, String>>> {
     let mut length: Option<usize> = None;
     loop {
-        let mut line = String::new();
-        if input.read_line(&mut line)? == 0 {
+        // A header line is short. One that never ends is dropped as it arrives, not kept.
+        let mut bytes = Vec::new();
+        let mut limited = std::io::Read::take(&mut *input, MAX_HEADER_BYTES + 1);
+        if limited.read_until(b'\n', &mut bytes)? == 0 {
             return Ok(None);
         }
+        if bytes.len() as u64 > MAX_HEADER_BYTES && bytes.last() != Some(&b'\n') {
+            loop {
+                let buf = input.fill_buf()?;
+                if buf.is_empty() {
+                    return Ok(None);
+                }
+                let (n, ended) = match buf.iter().position(|b| *b == b'\n') {
+                    Some(i) => (i + 1, true),
+                    None => (buf.len(), false),
+                };
+                input.consume(n);
+                if ended {
+                    break;
+                }
+            }
+            continue;
+        }
+        let line = String::from_utf8_lossy(&bytes);
         let line = line.trim_end_matches(['\r', '\n']);
         if line.is_empty() {
             if length.is_some() {
@@ -609,10 +634,31 @@ fn read_message(input: &mut impl BufRead) -> std::io::Result<Option<Result<Value
             }
         }
     }
-    // A message can't sensibly be larger than this; a wrong length shouldn't take all memory.
-    let length = length.filter(|n| *n <= 256 * 1024 * 1024).unwrap_or(0);
-    let mut body = vec![0u8; length];
-    input.read_exact(&mut body)?;
+    let length = length.unwrap_or(0);
+    // A message can't sensibly be larger than this. Its bytes are read and dropped, so
+    // that the next message starts where it should, and the editor is told.
+    if length > MAX_MESSAGE_BYTES {
+        let dropped = std::io::copy(
+            &mut std::io::Read::take(&mut *input, length as u64),
+            &mut std::io::sink(),
+        )?;
+        if dropped < length as u64 {
+            return Ok(None);
+        }
+        return Ok(Some(Err(format!(
+            "this message is longer than {} MB, the most the server reads",
+            MAX_MESSAGE_BYTES / (1024 * 1024)
+        ))));
+    }
+    // Nor is the memory taken before the bytes have arrived: a header can claim anything.
+    let mut body = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(&mut *input, length as u64),
+        &mut body,
+    )?;
+    if body.len() < length {
+        return Ok(None);
+    }
     Ok(Some(
         String::from_utf8(body)
             .map_err(|_| "the message isn't UTF-8".to_string())
@@ -1356,5 +1402,26 @@ mod tests {
             contents.get("value").as_str(),
             Some("int Double(int n)\n\nTwice the number.")
         );
+    }
+
+    #[test]
+    fn endless_headers_and_oversized_messages_are_skipped() {
+        // [M1] A header line that never ends was kept whole, and a body over the limit
+        // was left in the input to be read as the next message's headers.
+        let ping = br#"{"jsonrpc":"2.0","id":5,"method":"shutdown"}"#;
+        let framed = |body: &[u8]| {
+            let mut m = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+            m.extend_from_slice(body);
+            m
+        };
+        let mut input = vec![b'h'; 3 * MAX_HEADER_BYTES as usize];
+        input.extend_from_slice(b"\r\n");
+        input.extend(framed(&vec![b' '; MAX_MESSAGE_BYTES + 1]));
+        input.extend(framed(ping));
+        let mut out = Vec::new();
+        serve(&mut &input[..], &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("longer than 16 MB"), "{out}");
+        assert!(out.contains(r#""id":5"#), "{out}");
     }
 }

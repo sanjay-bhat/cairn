@@ -18,3 +18,12 @@ updates:
         patterns: ['*']
     commit-message:
       prefix: chore
+  - package-ecosystem: npm
+    directories: [/editors, /editors/vscode, /.github/deploy]
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ['*']
+    commit-message:
+      prefix: chore

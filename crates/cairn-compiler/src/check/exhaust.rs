@@ -42,6 +42,33 @@ pub trait Ctors {
     fn ctors(&self, ty: &Ty) -> Option<Vec<(Ctor, Vec<Ty>)>>;
 }
 
+/// How much work checking one file's patterns may take, counted in rows looked at. A tuple
+/// of n values matched by arms that each name one of them has 2ⁿ combinations to rule out,
+/// so twenty lines can ask for a million times the work of twenty ordinary ones.
+const MAX_WORK: usize = 4_000_000;
+
+thread_local! {
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Starts the count again, for a new file.
+pub fn start_file() {
+    WORK.with(|w| w.set(0));
+}
+
+/// Has this file used up its work? Answers given since then are not answers: nothing is
+/// missing and everything is reachable.
+pub fn spent() -> bool {
+    WORK.with(|w| w.get() > MAX_WORK)
+}
+
+fn spend(rows: usize) -> bool {
+    WORK.with(|w| {
+        w.set(w.get().saturating_add(rows + 1));
+        w.get() > MAX_WORK
+    })
+}
+
 /// What's missing from a `match`.
 pub struct Missing {
     pub patterns: Vec<Pat>,
@@ -181,6 +208,9 @@ fn all_wild(row: &[Pat]) -> bool {
 
 /// A vector of values (one per column) that no row matches, if there is one.
 fn witness(rows: &[Vec<Pat>], tys: &[Ty], src: &dyn Ctors) -> Option<Vec<Pat>> {
+    if spend(rows.len()) {
+        return None;
+    }
     if rows.iter().any(|r| all_wild(r)) {
         return None;
     }
@@ -232,6 +262,9 @@ fn witness(rows: &[Vec<Pat>], tys: &[Ty], src: &dyn Ctors) -> Option<Vec<Pat>> {
 }
 
 fn useful(rows: &[Vec<Pat>], q: &[Pat], tys: &[Ty], src: &dyn Ctors) -> bool {
+    if spend(rows.len()) {
+        return true;
+    }
     if rows.iter().any(|r| all_wild(r)) {
         return false;
     }

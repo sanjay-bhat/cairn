@@ -13,10 +13,9 @@ on:
     types: [completed]
   workflow_dispatch:
 
+# Only the job that publishes may publish: the job that builds runs cargo, Binaryen and npm.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -30,17 +29,21 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # The WebAssembly target is for the playground: the compiler itself, built for the browser.
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
       # The benchmarks on the site need a Node that runs Wasm GC and TypeScript.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       # wasm-opt makes the demos as small as a release build would be.
       - name: Install Binaryen (wasm-opt)
         run: |
-          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
+          curl -sSfL -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
+          echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  binaryen.tar.gz" | sha256sum -c -
+          tar xzf binaryen.tar.gz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
       # The compiler on the site says the version of the release it was built beside.
       - name: Take the version from the newest release
@@ -54,16 +57,19 @@ jobs:
         run: python3 scripts/build-site.py --cairn target/release/cairn --out _site --base /cairn/
         env:
           GH_TOKEN: ${{ github.token }} # to read the newest release for the download commands
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
 
   deploy:
     needs: build
     # Not after a release that failed: the site would name one that isn't there.
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

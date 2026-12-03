@@ -419,7 +419,7 @@ footer .wordmark { color: var(--fg); }
     <div class="intro">
       <a class="pill" href="roadmap/"><b id="phase-pill">{{phase_pill}}</b><span>Being built in the open: see the roadmap →</span></a>
       <h1>The language your model writes and your product can <em>safely run.</em></h1>
-      <p class="lede"><b>A language for building AI software.</b> C#-style syntax, Rust-style types, and permissions on every function, compiled to WebAssembly so the same code runs in the browser, on servers and at the edge. Easy for people to read, and for coding agents to write.</p>
+      <p class="lede"><b>A language for building AI software.</b> C#-style syntax, Rust-style types, and permissions on every function, compiled to WebAssembly so the same code runs in the browser, on servers and at the edge. Easy for people to read, and for coding agents to write. Yes, another programming language. This one checks the robot's homework.</p>
       <p class="today">{{today}}</p>
       <div class="install" role="group" aria-label="Install Cairn">
         <div class="tabs" role="tablist" aria-label="How to install" id="installtabs">
@@ -463,7 +463,7 @@ footer .wordmark { color: var(--fg); }
 <svg id="trail" aria-hidden="true"></svg>
 <div class="wrap artpanel" id="artpanel" hidden>
   <div class="card">
-    <p class="say">These mountains, stars and stones aren't a picture. This Cairn program computes them: it was compiled to WebAssembly when the page was built, and your browser runs it to work out each ridge and each stone. The page's script only draws what it returns.</p>
+    <p class="say">These mountains, stars and stones aren't a picture. Nobody here can draw. This Cairn program computes them: it was compiled to WebAssembly when the page was built, and your browser runs it to work out each ridge and each stone. The page's script only draws what it returns.</p>
     <pre class="code" tabindex="0" role="region" aria-label="The Cairn program that computes the landscape">{{artcode}}</pre>
   </div>
 </div>
@@ -473,7 +473,7 @@ footer .wordmark { color: var(--fg); }
     <div class="head reveal">
       <p class="eyebrow">LeetCode #1, three ways</p>
       <h2>Two Sum in C#, Rust and Cairn</h2>
-      <p>Find two numbers in a list that add up to a target, and return their positions. Pick an idea below to see how each language says it, or point at any line to find its match in the others.</p>
+      <p>Find two numbers in a list that add up to a target, and return their positions: the "hello world" of job interviews. Pick an idea below to see how each language says it, or point at any line to find its match in the others.</p>
       <div class="badges"><span class="badge ok">cairn check: no errors</span><span class="badge ok">runs today: it's the first program in <a href="#try">Try it</a></span></div>
     </div>
     <div class="controls reveal">
@@ -506,8 +506,8 @@ footer .wordmark { color: var(--fg); }
   <div class="wrap">
     <div class="head reveal">
       <p class="eyebrow">Errors built for people and agents</p>
-      <h2>Make a mistake. Get the fix.</h2>
-      <p>Break the Cairn version of Two Sum the way people (and models) often do, or type a mistake of your own: the compiler runs in this page. Every message below is what <code>cairn check</code> really prints, and every fix is data an editor or coding agent can apply without guessing.</p>
+      <h2>Make a mistake. Go on. Get the fix.</h2>
+      <p>Break the Cairn version of Two Sum the way people (and models, with great confidence) often do, or type a mistake of your own: the compiler runs in this page. Every message below is what <code>cairn check</code> really prints, and every fix is data an editor or coding agent can apply without guessing. A critic that also does the work.</p>
     </div>
     <div class="mistakes reveal" id="mistakes" role="group" aria-label="Mistakes to make"></div>
     <div class="breakit reveal">
@@ -540,7 +540,7 @@ footer .wordmark { color: var(--fg); }
     <div class="head reveal">
       <p class="eyebrow">Why Cairn</p>
       <h2>Made for the software AI is changing</h2>
-      <p>Model calls, tools and evals are part of the language, so the compiler can check them. These programs pass <code>cairn check</code> today; the features they use compile in the phases shown.</p>
+      <p>Model calls, tools and evals are part of the language, so the compiler can check them, instead of you finding out in production like an animal. These programs pass <code>cairn check</code> today; the features they use compile in the phases shown.</p>
     </div>
     <div class="why reveal">
       <div class="whytabs" role="tablist" aria-label="Examples" id="whytabs">{{whytabs}}</div>
@@ -558,7 +558,7 @@ footer .wordmark { color: var(--fg); }
     <div class="head reveal">
       <p class="eyebrow">In your editor</p>
       <h2>Errors, fixes and types, where you already work</h2>
-      <p>One language server, <code>cairn lsp</code>, gives every editor the same things: errors with quick fixes as you type, hover, go to definition, rename, completion and formatting. {{editorcount}} editors are checked by running them on every change; the rest say plainly that they haven't been.</p>
+      <p>One language server, <code>cairn lsp</code>, gives every editor the same things: errors with quick fixes as you type, hover, go to definition, rename, completion and formatting. {{editorcount}} editors are checked by running them on every change; the rest say plainly that they haven't been. We call a spade a spade.</p>
     </div>
     <div class="edplay reveal" id="edplay">
       <div class="edbar">
@@ -570,7 +570,7 @@ footer .wordmark { color: var(--fg); }
         <p class="edcap" id="edcap" aria-live="polite">{{edfirstcap}}</p>
         <div class="eddots" id="eddots" role="group" aria-label="Steps of the recording"></div>
       </div>
-      <p class="stat" id="edsource">Recorded from the editor itself: every frame is what it drew. <a href="https://github.com/sanjay-bhat/cairn/tree/main/editors/demo">How the recordings are made</a>.</p>
+      <p class="stat" id="edsource">Recorded from the editor itself: every frame is what it drew. No actors, no stunt doubles. <a href="https://github.com/sanjay-bhat/cairn/tree/main/editors/demo">How the recordings are made</a>.</p>
     </div>
     <div class="eds reveal">{{editors}}</div>
     <p class="muted reveal" style="margin-top:16px">Each release attaches the VS Code extension. <a href="https://github.com/sanjay-bhat/cairn/blob/main/editors/README.md">How to set up each editor</a>.</p>
@@ -582,7 +582,7 @@ footer .wordmark { color: var(--fg); }
     <div class="head reveal">
       <p class="eyebrow">For coding agents</p>
       <h2>Outline first. The compiler says what fits.</h2>
-      <p>Write <code>todo()</code> wherever code isn't written yet. It fits anywhere, the program still builds, and <code>cairn check</code> says for each one the type it needs, the names in scope that have it, what is one step away (a field, or a name wrapped in <code>Some</code>) and the functions that return it. An agent that can't see an editor asks the same compiler through <code>cairn mcp</code>, a Model Context Protocol server with {{agenttoolcount}} tools: {{agenttools}}.</p>
+      <p>Write <code>todo()</code> wherever code isn't written yet. Procrastination, but official. It fits anywhere, the program still builds, and <code>cairn check</code> says for each one the type it needs, the names in scope that have it, what is one step away (a field, or a name wrapped in <code>Some</code>) and the functions that return it. An agent that can't see an editor asks the same compiler through <code>cairn mcp</code>, a Model Context Protocol server with {{agenttoolcount}} tools: {{agenttools}}.</p>
     </div>
     <div class="breakit agentgrid reveal">
       <div class="card">
@@ -606,7 +606,7 @@ footer .wordmark { color: var(--fg); }
     <div class="head reveal">
       <p class="eyebrow">Where it's at</p>
       <h2>Built in the open, phase by phase</h2>
-      <p>Each phase ends on a test you can run. Phases 9 to 13 (notebooks, UI, WebGPU, data tables, native mobile apps) come after the v0.1 release.</p>
+      <p>Each phase ends on a test you can run, because "trust me" is not a test. Phases 9 to 13 (notebooks, UI, WebGPU, data tables, native mobile apps) come after the v0.1 release.</p>
     </div>
     <div class="track reveal" id="track">{{track}}</div>
     <div class="ms reveal" id="ms">{{ms}}</div>
@@ -735,14 +735,15 @@ const data = JSON.parse($("#data").textContent);
 const REPO = "https://github.com/sanjay-bhat/cairn";
 const tag = data.release;
 const asset = (name) => `${REPO}/releases/download/${tag}/cairn-${tag}-${name}`;
+const VERIFY = ` <a href="${REPO}/blob/main/SECURITY.md#checking-a-download">Check the download</a>.`;
 const INSTALL = [
   ...(tag ? [
     { id: "macos", label: "macOS", cmd: `curl -L ${asset("macos-arm64.tar.gz")} | tar xz`,
-      hint: `Unpacks <code>cairn-${tag}-macos-arm64/cairn</code>. On an Intel Mac, use <code>macos-x64</code> in the address.` },
+      hint: `Unpacks <code>cairn-${tag}-macos-arm64/cairn</code>. On an Intel Mac, use <code>macos-x64</code> in the address.${VERIFY}` },
     { id: "linux", label: "Linux", cmd: `curl -L ${asset("linux-x64.tar.gz")} | tar xz`,
-      hint: `Unpacks <code>cairn-${tag}-linux-x64/cairn</code>.` },
+      hint: `Unpacks <code>cairn-${tag}-linux-x64/cairn</code>.${VERIFY}` },
     { id: "windows", label: "Windows", cmd: `curl.exe -L -o cairn.zip ${asset("windows-x64.zip")}; tar -xf cairn.zip`,
-      hint: `In PowerShell. Unpacks <code>cairn-${tag}-windows-x64\\cairn.exe</code>.` },
+      hint: `In PowerShell. Unpacks <code>cairn-${tag}-windows-x64\\cairn.exe</code>.${VERIFY}` },
   ] : []),
   { id: "source", label: "From source", cmd: `cargo install --git ${REPO} cairn`,
     hint: `Needs Rust. ${tag ? "" : `Prebuilt downloads are on <a href="${REPO}/releases">GitHub Releases</a>.`}` },

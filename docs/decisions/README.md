@@ -39,5 +39,6 @@ Each record states one design decision, the options that were considered and why
 | [0033](0033-roadmap-after-phase-3.md) | What proves the line comes sooner: a fuzzer and a benchmark of models writing Cairn close Phase 3, modules open Phase 4, an AI preview follows Phase 5; five editors, not nine; four practices from OCaml; clients for what AI teams depend on, from Cairn's own generator | Accepted (v0) |
 | [0034](0034-fuzzer-and-panic-lines.md) | A fuzzer that changes real programs and holds the compiler to five promises; a panic names the file, line and column of every frame, from a table in the module | Accepted (v0) |
 | [0035](0035-one-answer-on-what-never-finishes.md) | The checker decides once, after checking, which code never finishes and whether every type is known; the builder reads the answer | Accepted (v0) |
+| [0036](0036-cryptography-from-the-platform.md) | Encryption comes from the platform's Web Crypto, behind `Std.Crypto`: keys that can't be printed, no nonce to supply, decryption that is all or nothing; designed now, shipped in Phases 4 and 5 | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

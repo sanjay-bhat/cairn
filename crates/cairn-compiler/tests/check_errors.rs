@@ -1334,3 +1334,229 @@ fn what_the_holes_review_found_stays_fixed() {
         "unfinished code"
     );
 }
+
+// ------------------------------------------------- the security review (December 2026)
+
+#[test]
+fn hostile_sizes_are_errors_not_crashes() {
+    // [F3] A long run of `?` wrapped the type once each and overflowed the stack when the
+    // tree was walked or dropped.
+    let optionals = format!("let x: int{} = None;", "?".repeat(300_000));
+    let (_, parse) = parse_file(&optionals);
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+    assert_eq!(codes("let x: int???????? = None;"), Vec::<&str>::new());
+
+    // [F1] `(a, a)` doubles a type: 40 lines of it must not take time or memory.
+    let mut doubling = String::from("let a0 = (1, 1);\n");
+    for i in 1..40 {
+        doubling += &format!("let a{i} = (a{}, a{});\n", i - 1, i - 1);
+    }
+    let started = std::time::Instant::now();
+    assert_eq!(codes(&doubling), ["C0118"]);
+    // The same through calls, with no name in between.
+    let nested = format!(
+        "(T, T) Pair<T>(T x) {{ return (x, x); }}\nlet z = {}1{};",
+        "Pair(".repeat(40),
+        ")".repeat(40)
+    );
+    assert_eq!(codes(&nested), ["C0118"]);
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+
+    // [F8] A file larger than any program is refused before it is read.
+    let huge = format!("let s = \"{}\";", "a".repeat(3 * 1024 * 1024));
+    let (_, parse) = parse_file(&huge);
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0119"]);
+}
+
+// ------------------------------------------------- re-review of the security fixes
+
+/// Runs `f` and fails if it takes longer than a hang would: these inputs took from eight
+/// seconds to for ever before their fixes.
+fn quickly<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    let started = std::time::Instant::now();
+    let r = f();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{what} took {:?}",
+        started.elapsed()
+    );
+    r
+}
+
+#[test]
+fn nothing_is_parsed_twice_at_every_level() {
+    // [H1] `if (c) { ... } else 1;` as a statement was read as a block, then again as an
+    // expression, at each level of nesting: 30 levels was a thousand million readings.
+    let ifs = format!(
+        "void F(bool c) {{{}1;{}}}",
+        "if (c) { ".repeat(60),
+        " } else 1;".repeat(60)
+    );
+    assert_eq!(
+        quickly("nested if/else", || codes(&ifs)),
+        Vec::<&str>::new()
+    );
+    // The same reading twice, for attributes whose arguments hold blocks.
+    let attrs = format!(
+        "void F() {{{}1;{}}}",
+        "[A({ ".repeat(60),
+        " })] void G() {}".repeat(60)
+    );
+    let (_, parse) = quickly("nested attributes", || parse_file(&attrs));
+    assert!(
+        parse.is_empty(),
+        "{:?}",
+        parse.iter().map(|d| d.code).collect::<Vec<_>>()
+    );
+    let open = format!("void F() {{{}}}", "[A({ ".repeat(60));
+    quickly("unclosed attributes", || parse_file(&open));
+    // What was kept from the first reading is the same tree a second reading gave.
+    assert_eq!(
+        codes("int F(bool c) { let n = 1; if (c) 1 else 2; return if (c) { n } else { 2 }; }"),
+        Vec::<&str>::new()
+    );
+
+    // `a<a<a<...` tries each `<` as a type's bracket and reads to the end to find out.
+    let angles = format!("void F() {{ let x = a{}; }}", "<a".repeat(40_000));
+    let (_, parse) = quickly("a run of `<`", || parse_file(&angles));
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+
+    // Chains that went round the limits the others have.
+    let tries = format!("void F() {{ let x = await y{}; }}", " ?".repeat(300_000));
+    let (_, parse) = quickly("await with a run of `?`", || parse_file(&tries));
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+    let news = format!("let x = {}Foo();", "new ".repeat(200_000));
+    let (_, parse) = quickly("a run of `new`", || parse_file(&news));
+    assert!(parse.iter().any(|d| d.code == "C0116"));
+}
+
+#[test]
+fn a_file_of_errors_lists_the_first_two_hundred() {
+    use cairn_compiler::db::{Database, MAX_DIAGNOSTICS};
+    // [H4] 40,000 errors on one line cost the line's length each: gigabytes of text.
+    let src = format!("let xs = [{}];", "null, ".repeat(40_000));
+    let mut db = Database::new();
+    db.set_file("a.crn", src.as_str());
+    let diags = quickly("40,000 errors", || db.diagnostics("a.crn"));
+    assert_eq!(diags.len(), MAX_DIAGNOSTICS + 1);
+    let last = diags.last().unwrap();
+    assert_eq!(last.code, "C0120");
+    assert!(last.is_error());
+    assert!(
+        last.message.starts_with("398")
+            && last
+                .message
+                .ends_with(" more errors in this file not shown"),
+        "{}",
+        last.message
+    );
+    let file = SourceFile::new("a.crn", src.as_str());
+    let text: String = quickly("printing them", || {
+        diags.iter().map(|d| d.render(&file)).collect()
+    });
+    assert!(text.len() < 200_000, "{} bytes", text.len());
+    // The part of the long line that is shown has the mark under the right word.
+    let shown = diags[100].render(&file);
+    let lines: Vec<&str> = shown.lines().collect();
+    let (code, marks) = (lines[3], lines[4]);
+    assert!(code.contains('…') && code.chars().count() < 200, "{code}");
+    let at = marks.find('^').unwrap();
+    let under: String = code
+        .chars()
+        .skip(marks[..at].chars().count())
+        .take(4)
+        .collect();
+    assert_eq!(under, "null", "{shown}");
+
+    // A short line is printed as it always was.
+    let short = diags_of_db("let name: string? = null;");
+    assert!(
+        short.contains(" 1 | let name: string? = null;\n   |                     ^^^^ "),
+        "{short}"
+    );
+}
+
+fn diags_of_db(src: &str) -> String {
+    let mut db = cairn_compiler::db::Database::new();
+    db.set_file("a.crn", src);
+    let file = SourceFile::new("a.crn", src);
+    db.diagnostics("a.crn")
+        .iter()
+        .map(|d| d.render(&file))
+        .collect()
+}
+
+#[test]
+fn copies_of_generic_code_are_counted() {
+    // [H2] Two different larger types each time: every type stays small and the copies
+    // double at each level, so the build never ended.
+    let src = "T Grow<T>(T x, int n) {\n    if (n == 0) {\n        return x;\n    }\n    let a = Grow<(T, int)>((x, 1), n - 1);\n    let b = Grow<(int, T)>((1, x), n - 1);\n    return x;\n}\n\nlet z = Grow<int>(1, 3);\n";
+    assert_eq!(codes(src), Vec::<&str>::new());
+    let mut db = cairn_compiler::db::Database::new();
+    db.set_file("a.crn", src);
+    let Err(diags) = quickly("the build", || db.build("a.crn")) else {
+        panic!("this can't be built");
+    };
+    assert!(diags.iter().all(|d| d.code == "C0301"));
+}
+
+#[test]
+fn large_types_and_large_matches_have_a_budget() {
+    // [H5] A type just under the limit, used hundreds of times, cost as much as one far
+    // over it: the file's large types are added up.
+    let mut src = String::from("let a0 = (1, 1);\n");
+    for i in 1..8 {
+        src += &format!("let a{i} = (a{}, a{});\n", i - 1, i - 1);
+    }
+    // `a7` has 511 parts: allowed once, and a few times.
+    assert_eq!(
+        codes(&format!("{src}let b = a7;\nlet c = a7;")),
+        Vec::<&str>::new()
+    );
+    for i in 0..3000 {
+        src += &format!("let b{i} = a7;\n");
+    }
+    assert_eq!(
+        quickly("many uses of a large type", || codes(&src)),
+        ["C0118"]
+    );
+
+    // [H6] n values matched by arms that each name one of them: 2ⁿ combinations.
+    let n = 18;
+    let row = |at: usize, what: &str, last: &str| {
+        let mut cells = vec!["_"; n];
+        cells[at] = what;
+        cells[n - 1] = last;
+        format!("        ({}) => 1,\n", cells.join(", "))
+    };
+    let mut arms = String::new();
+    for i in 0..n - 1 {
+        arms += &row(i, "true", "true");
+        arms += &row(i, "false", "true");
+    }
+    let src = format!(
+        "int F(({}) t) {{\n    return match t {{\n{arms}        _ => 0,\n    }};\n}}",
+        vec!["bool"; n].join(", ")
+    );
+    let found = quickly("a match of 2^18 combinations", || codes(&src));
+    assert!(found.contains(&"C0118"), "{found:?}");
+    // An ordinary match is nowhere near it, and the count starts again for each file.
+    assert_eq!(
+        codes("int F((bool, bool) t) => match t { (true, _) => 1, (false, true) => 2, (false, false) => 3 };"),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn a_very_long_string_is_an_error_not_a_broken_build() {
+    // A 200,000-byte literal passed the check and then failed the build with an internal
+    // error: WebAssembly's limit on a name, met too late.
+    let src = format!("let s = \"{}\";", "a".repeat(200_000));
+    let (_, parse) = parse_file(&src);
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+    let src = format!("let s = \"{}\";\nConsole.Print(s);", "a".repeat(60_000));
+    assert_eq!(codes(&src), Vec::<&str>::new());
+    let mut db = cairn_compiler::db::Database::new();
+    db.set_file("a.crn", src.as_str());
+    assert!(db.build("a.crn").is_ok());
+}

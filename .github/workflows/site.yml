@@ -23,25 +23,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # Two jobs, so that the secrets that publish the site are never in the same machine as
+  # the tools that build it (cargo, Binaryen, npm): `build` has no secrets, and `deploy`
+  # runs nothing but the publishing tool, which `.github/deploy/package-lock.json` pins
+  # with everything it depends on.
+  build:
     # Not after a release that failed: the site would name one that isn't there.
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # The WebAssembly target is for the playground: the compiler itself, built for the browser.
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
       # The benchmarks on the site need a Node that runs Wasm GC and TypeScript.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       # wasm-opt makes the demos as small as a release build would be.
       - name: Install Binaryen (wasm-opt)
         run: |
-          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
+          curl -sSfL -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
+          echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  binaryen.tar.gz" | sha256sum -c -
+          tar xzf binaryen.tar.gz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
       # The compiler on the site says the version of the release it was built beside.
       - name: Take the version from the newest release
@@ -55,10 +60,43 @@ jobs:
         run: python3 scripts/build-site.py --cairn target/release/cairn --out _site
         env:
           GH_TOKEN: ${{ github.token }} # to read the newest release for the download commands
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: site
+          path: _site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      # Only whether the token is there, for the two `if`s below. The token itself is
+      # given to the one step that publishes.
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      # Only the folder that pins the publishing tool: its exact version and, in
+      # package-lock.json, the exact version and checksum of everything it depends on.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/deploy
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: site
+          path: _site
+      # No install scripts run, and no secret is in this step's environment.
+      - name: Install the publishing tool
+        run: npm ci --ignore-scripts --prefix .github/deploy
       - name: Publish to Cloudflare Pages
-        if: env.CLOUDFLARE_API_TOKEN != ''
+        if: env.HAS_TOKEN == 'true'
         # The Pages project `cairn` was made once by hand in the Cloudflare dashboard.
-        run: npx --yes wrangler@4 pages deploy _site --project-name cairn --branch main --commit-dirty=true
+        run: .github/deploy/node_modules/.bin/wrangler pages deploy _site --project-name cairn --branch main --commit-dirty=true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Not published
-        if: env.CLOUDFLARE_API_TOKEN == ''
+        if: env.HAS_TOKEN != 'true'
         run: echo "::warning::CLOUDFLARE_API_TOKEN isn't set, so the site was built but not published."

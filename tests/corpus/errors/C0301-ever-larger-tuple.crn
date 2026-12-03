@@ -1,0 +1,10 @@
+// Each call asks for a copy made for a tuple twice the size of the last.
+T Grow<T>(T x, int n) {
+    if (n == 0) {
+        return x;
+    }
+    let y = Grow<(T, T)>((x, x), n - 1);
+    return x;
+}
+
+let z = Grow<int>(1, 5);

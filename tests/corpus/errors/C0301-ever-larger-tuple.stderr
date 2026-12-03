@@ -1,0 +1,7 @@
+error[C0301]: a generic call that needs ever larger types (it calls itself with a bigger type each time) can't be compiled to WebAssembly yet
+  --> errors/C0301-ever-larger-tuple.crn:6:13
+   |
+ 6 |     let y = Grow<(T, T)>((x, x), n - 1);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: Phase 2 of the roadmap adds this; `cairn check` already checks it
+

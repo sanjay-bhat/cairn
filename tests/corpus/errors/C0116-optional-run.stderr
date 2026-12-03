@@ -1,0 +1,6 @@
+error[C0116]: this type has more than 8 `?` in a row
+  --> errors/C0116-optional-run.crn:2:21
+   |
+ 2 | let x: int????????? = None;
+   |                     ^ one `?` says the value may be missing
+

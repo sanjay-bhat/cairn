@@ -6,7 +6,7 @@ The design is in decisions [0016](decisions/0016-ai-first-tooling.md) and [0031]
 
 ## Connecting
 
-The server is the command `cairn mcp`. It talks over standard input and output, takes no options, and stops when its input closes. Most clients are set up with a few lines like these:
+The server is the command `cairn mcp`. It talks over standard input and output and stops when its input closes. It reads files and runs tests only under one folder: the one it was started in, or the one named with `cairn mcp --root <folder>`. Start it in the project's folder (it warns if that folder is your home folder or a whole disk), since an agent that has read hostile text can ask it to read any `.crn` file in there. Most clients are set up with a few lines like these:
 
 ```json
 {

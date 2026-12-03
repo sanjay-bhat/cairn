@@ -1,0 +1,7 @@
+error[C0118]: the type of this expression is too large to check
+  --> errors/C0118-type-too-large.crn:10:10
+   |
+10 | let a8 = (a7, a7);
+   |          ^^^^^^^^ its type has more than 1000 parts
+   = note: give the repeated part a name: a record holds it once
+

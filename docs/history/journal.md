@@ -129,3 +129,187 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Left open, written in decision 0035:** a generic function of the program's own takes
   nothing from the type its result is wanted as; `let x = [];` still complains in code
   that never runs; whether decision 0031's three "write the type" places are still needed.
+
+## 2026-12-03: the newcomer's history and the site get a sense of humour
+
+- **Asked for by the maintainer:** sarcasm, idioms and a mad-scientist voice in the
+  newcomer's history, on the website and wherever else it fits. "Make it fun."
+- **Where it went.** `docs/history/newbie.md` throughout; a line at the end of each
+  chapter of the story; a sentence here and there on the home page, the history page
+  and the benchmarks page.
+- **Where it did not go, on purpose.** Compiler messages, the spec, the decision records,
+  the expert history and the guides for agents stay plain: tools and models read them,
+  and a joke in an error message is a bug. The words in the story's `says` fields are the
+  records' own and are not touched. The line of decision 0032 is unchanged.
+- **Rules kept.** Every fact, number and code sample is as it was. Nothing is quoted from
+  any show or film: the voice is the project's own.
+
+## 2026-12-03: an independent security review, and what it found
+
+- **Asked for by the maintainer:** look for what a hostile input could do, and add
+  safeguards. A fresh agent with no context reviewed the compiler, both servers, the
+  generated code, the site and the workflows. It read; it changed nothing.
+- **What it found sound.** No way for a Cairn program to leave its sandbox; the buffer
+  code and the one `unsafe` block; the history search; no secret in any commit; no way for
+  a pull request from a fork to reach a secret.
+- **What it found broken, each confirmed by running it.** A long run of `?` in a type
+  overflowed the stack and took the language server with it (the panic net can't catch
+  an abort). Thirty lines of `let b = (a, a);` doubled a type until memory ran out. A
+  generic function calling itself with `(T, T)` made `cairn build` run for ever: the
+  guard counted how deep a type was, and a tuple grows wide. The agent server read `.crn`
+  files anywhere on disk, and neither server limited what it would read.
+- **Fixed.** At most 8 `?` on a type (C0116). A type of more than 10,000 parts is an
+  error at the expression (C0118). The builder's guard counts size as well as depth. A
+  source file over 2 MB is refused before it is parsed (C0119, new). `cairn mcp` reads
+  files and runs tests only under the folder it was started in, forgets files past 64,
+  and skips a line over 16 MB; `cairn lsp` no longer takes a body's memory on a header's word (the header lines
+  themselves were still unbounded: see the re-review entry).
+- **Decided: limits are errors with numbers in them.** Each limit is far above any real
+  program and says its number in the message, so an agent that hits one knows what to
+  change.
+
+## 2026-12-03: the rest of the security review: the pipeline, the site, and three corrections
+
+- **Release pipeline.** The release workflow gave every job a token that could publish,
+  and ran unpinned tools from PyPI beside it. Now only the last job can write, and it
+  runs nothing but GitHub's own actions; the Python tools and Binaryen are pinned by checksum (the Rust toolchain and the
+  site's publishing tool were not: see the re-review entry); each release
+  carries `SHA256SUMS` and a signed statement of where it was built. Actions are pinned to
+  commits. The site's Cloudflare secrets moved to a job that only publishes.
+- **The site.** It sent no Content-Security-Policy. **Attempt considered and dropped:**
+  moving every inline script into a file, as the History pages do; the home page's
+  scripts are filled in by the build, and that is a large change for no more safety.
+  **Chosen:** the build hashes each inline script it wrote and the policy names those
+  hashes, so anything injected later has no hash and doesn't run. Checked in a browser:
+  every page clean, an injected script and a request to another host refused. Fonts are
+  served from the site now, which also stops reporting each visitor to a font host.
+- **A claim that was wrong.** The README and the newcomer's history said the compiler
+  checks `uses` today. It doesn't: the reviewer ran a function without `uses` calling one
+  with it, and it passed. Corrected everywhere, and `SECURITY.md` now says what protects
+  a user today (the loader offers only printing) and what doesn't yet.
+- **Not fixed, on purpose: the predictable hash in `Map` and `Set`.** Seeding only the
+  string hash would look like a fix and not be one: integer and tuple keys collide
+  whatever the seed, because their hashes are combined before any seed could mix in. It
+  needs seeded hashing at every leaf, measured against the benchmarks. No Cairn program
+  takes keys from a stranger until Phase 4's server hosts, so it is on the roadmap there.
+- **Not fixed, on purpose: `uses` checking.** It is Phase 5 work. What the review changed
+  is the order: the compile-time rule has to arrive no later than the first host
+  function that does I/O. Written into the roadmap.
+- **Also left:** `cargo deny` in CI (the advisories are already watched by Dependabot),
+  and a watchdog thread around each server request (the limits above removed the ways to hang known at
+  the time, and the re-review found six more; the fuzzer should look for others before a
+  watchdog hides them).
+
+## 2026-12-03: encryption is decided before it can be built
+
+- **Asked for by the maintainer:** "the best encryption and decryption package as a
+  feature of this language".
+- **Decided (0036):** the platform's Web Crypto behind `Std.Crypto`. Not written in Cairn:
+  WebAssembly can't promise constant time. Not a bundled library, except later for
+  Argon2id. The maintainer chose this from the three the security review compared.
+- **What "best" turned out to mean.** Not the most algorithms. An API with no nonce to
+  pass, no mode to name, keys that can't be printed and decryption that never returns
+  half an answer, because the author is often a model that has read the wrong examples.
+- **Checked before writing it down.** Ed25519 and X25519 are in all three browser engines
+  and Node today; post-quantum key exchange is a draft behind flags. So v0.1 ships
+  without it, and the sealed format carries a version byte so it can arrive later.
+- **Nothing is built.** It needs `async` (Phase 4) and `Secret<T>` (Phase 5). The record,
+  the spec's runtime chapter and the roadmap say when.
+
+## 2026-12-03: open-weight models go on the roadmap, and porting one does not
+
+- **Asked by the maintainer:** is there merit in porting an open-weight model (Qwen,
+  DeepSeek and the like) to Cairn?
+- **Answered: not the model.** Running one is matrix arithmetic on a GPU, Cairn has no
+  GPU until Phase 11, mature engines exist, and decision 0001 already says Cairn doesn't
+  compete on numeric ML. A port would be slower and would show nothing Cairn is for.
+- **Decided: four places they do belong.** In the M9 benchmark beside the paid models
+  (cheap, and anyone can repeat the run). As a local provider in Phase 6, through the
+  OpenAI-compatible adapter. After v0.1, a coding model tuned on Cairn itself, because a
+  new language has no training data and only open weights can be given some. And in
+  Phase 11, a small transformer in Cairn on WebGPU as a showcase.
+- **Not started.** These are lines on the roadmap; M9 is still waiting for the word.
+
+## 2026-12-03: eight things to build with Cairn go on the roadmap
+
+- **Asked by the maintainer:** what else can be done with Cairn? All eight ideas offered
+  were accepted.
+- **The test each had to pass:** does it use what only Cairn has (a sandbox, permissions in
+  the code, a module of a few kilobytes, a compiler made for agents)? Anything that would
+  compete on raw speed or on an existing ecosystem was left out: systems programming,
+  data science, game engines.
+- **Added.** Phase 4: a GitHub Action for `cairn check`, an edge-function template, a
+  worked example of rules shared by browser and server. After Phase 5: Cairn as the
+  scripting layer inside another product. After Phase 7: code mode (a model writes a
+  program that calls its tools, run in a sandbox), which sharpens the prototype decision
+  0033 already listed; and evals in CI as an Action. Phase 8: tool servers published
+  with their permissions in the lockfile, and a beginners' course in the playground.
+- **Nothing started, and no phase reordered.** Two of these sharpen lines that were
+  already there (code mode, tool servers) and six are new.
+
+## 2026-12-03: the re-review of the security fixes finds six more ways to stall the compiler
+
+- **Attempt.** A second fresh agent was given the security fixes and told to break them.
+  The first fixes held (pinned actions, checksums, the site's policy in a real browser,
+  the `?` limit, the path check on a named file). It found more.
+- **What happened: the parser read some text twice at every level.** A statement starting
+  with `if` or `{` was parsed as a block and, when it turned out to be an expression
+  (`if (c) { .. } else 1;`), parsed again; an attribute's arguments were parsed once to
+  see whether an item followed and again for real. Thirty levels is 2³⁰ readings: a file
+  of 500 bytes took from eight seconds to for ever, in `check`, `fmt`, the editor, the
+  agent server and the playground. **Fixed** by keeping the first reading and handing it
+  to the expression parser, and by remembering the answer for each `[`. **Added as a
+  net:** the parser counts the tokens it reads and stops at 64 for each token in the file
+  plus two million (C0116), which also ends `a<a<a<...`, quadratic before.
+- **Dead end.** The first budget was 64 readings a token plus 4,096. Five hundred nested
+  brackets, which are allowed, went over it: every `(` is looked ahead through to see
+  whether it starts a lambda, so brackets cost their depth. Hence the two million.
+- **What happened: a generic function that never stops copying.** `Grow<(T, int)>` and
+  `Grow<(int, T)>` from inside `Grow<T>` keep every type small and double the copies at
+  each level; the limits on a type's depth and size never saw it and `build` never
+  ended. **Fixed:** at most 5,000 copies of generic code in a program (C0301). 20,000
+  was tried first and took six seconds to reach.
+- **What happened: the agent server read a file outside its folder after all.** `test` on
+  a folder skipped linked folders but followed a linked file, so a link called
+  `notes.crn` to anything readable had its text quoted back in the errors. **Fixed:** a
+  linked file is taken only if it resolves inside the folder that was named. Also:
+  `cairn mcp --root <folder>` names the folder, and the server warns when it is a home
+  folder or a whole disk; `text` over 2 MB is refused; a line exactly one byte over the
+  16 MB limit no longer takes the next message with it.
+- **What happened: printing errors cost errors times line length.** 40,000 errors on one
+  line was 9 GB of text. **Fixed:** a file reports its first 200 diagnostics and counts
+  the rest (C0120, new), and a line over 400 bytes is shown as the 80 characters either
+  side of the error.
+- **What happened: types and matches just under their limits.** A type of 8,191 parts
+  used 800 times, and a `match` on a tuple of n values whose arms each name one (2ⁿ
+  combinations to rule out). **Fixed:** a type may have 1,000 parts (was 10,000), a
+  file's large types 1,000,000 between them, and checking a file's patterns has a budget
+  of work (all C0118). **Dead end:** the first match budget, a million rows looked at,
+  refused the corpus's own 1,000-arm `match` on `Some(n)`, which is slow but honest; it
+  is four million now, about two seconds at worst. A generated `match` of a few thousand
+  nested literals would still be refused: the real fix is a faster algorithm, not a
+  larger number.
+- **Smaller.** `cairn lsp` bounds header lines (8 KB) and reads and drops a body over
+  16 MB, answering with an error, where it used to die. `await x ? ? ?...` and
+  `new new new...` now meet the limits other chains meet. A string literal with a piece
+  of text over 64 KB is an error (C0116) and no longer an internal error at build time.
+  `cairn fmt` refuses a file over 2 MB instead of calling it formatted. The playground
+  forgets a text it was stopped on as soon as the text changes.
+- **The workflows.** The site's publishing tool is now installed from a lockfile
+  (`.github/deploy/`), with no install scripts and no secret in that step; the token is
+  given only to the step that publishes, and the job sets up Node first (the tool needs
+  22 or later). **Not done, on purpose:** the Rust toolchain is still `stable` rather
+  than an exact version, and Dependabot doesn't watch the hashed Python pins; both are
+  bumped by hand.
+- **Decision 0036 corrected before it reaches `main`.** HMAC and HKDF are keyed and move
+  to Phase 5. `SealTo` is HPKE (RFC 9180) and doesn't say who sent a message. Nonces and
+  keys never come from the replayed `Random` stream. `Crypto.Equal` says how it is
+  constant-time. The version byte is authenticated. AES-GCM doesn't commit to its key,
+  `SealTo` data can be recorded now and read by a quantum computer later, and PBKDF2's
+  count is limited by the strictest host. "Can promise constant time" became "is written
+  to".
+- **Claims corrected.** The README said most errors carry a fix (19 of 53 do) and that
+  `uses` gives a one-line answer today (nothing checks it until Phase 5). The spec said
+  every host has Web Crypto's algorithms; that isn't confirmed for all five.
+- **Left open.** `cairn test` on a file within a few bytes of 2 MB wasn't looked at
+  again. No per-request watchdog in the servers yet: the limits are the defence.

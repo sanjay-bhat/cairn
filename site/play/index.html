@@ -416,18 +416,29 @@ const play = new Playground({
   onFailed: (message) => note(`The compiler didn't load: ${message}`),
 });
 
-let round = 0, timer;
+let round = 0, timer, stoppedOn = null;
 async function check() {
   const mine = ++round, text = source.value;
   const r = await play.check(text, NAME);
   // Typed over, or cut short by a stopped program: the newer check answers instead.
   if (mine !== round) return;
-  if (r.stopped) return check();
+  if (r.stopped) {
+    // Asked again once: a stopped program takes a waiting check with it. A text that
+    // stops the compiler twice is one it can't check in time, and asking for ever would
+    // keep a processor busy for as long as the page is open.
+    if (stoppedOn === text) return showCrash("The compiler took too long on this program, so it was stopped. Change the program to check it again.");
+    stoppedOn = text;
+    return check();
+  }
+  stoppedOn = null;
   if (r.crash) return showCrash(r.crash);
   if (text === source.value) showReport(r.report, r.checkMs);
 }
 function changed() {
-  // What was known was about the text before: the fixes go, and the rest waits.
+  // What was known was about the text before: the fixes go, and the rest waits. So does
+  // the memory of a text the compiler was stopped on, or coming back to it later would
+  // be told "took too long" after one stop instead of two.
+  stoppedOn = null;
   report = null;
   $("#fixes").innerHTML = "";
   $("#state").textContent = "checking…";

@@ -19,19 +19,23 @@ jobs:
   compiler:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # The WebAssembly target is for the playground: the compiler itself, built for the browser.
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable && rustup target add wasm32-unknown-unknown
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       # Wasm GC and JS String Builtins for the tests that run programs, and Binaryen's
       # wasm-opt for the optimised builds.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: Install Binaryen (wasm-opt)
         run: |
-          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
+          curl -sSfL -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
+          echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  binaryen.tar.gz" | sha256sum -c -
+          tar xzf binaryen.tar.gz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
       - run: wasm-opt --version && node --version
       # Fail, rather than skip, the tests that need Node or wasm-opt.
@@ -70,16 +74,19 @@ jobs:
   bench:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0 # the tags, and the commits since the last one (`Bench-slower:`)
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: Install Binaryen (wasm-opt)
         run: |
-          curl -sSfL https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz | tar xz
+          curl -sSfL -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz
+          echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  binaryen.tar.gz" | sha256sum -c -
+          tar xzf binaryen.tar.gz
           echo "$PWD/binaryen-version_133/bin" >> "$GITHUB_PATH"
       - run: cargo build --release --locked -p cairn
       - name: Fetch the newest release's compiler, to compare with
@@ -105,7 +112,7 @@ jobs:
           else
             node scripts/bench.mjs --require-all --json bench-results.json
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: bench-results
@@ -118,10 +125,12 @@ jobs:
   editors:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --locked -p cairn
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: The grammars' tests, and the copies each package carries
@@ -153,7 +162,7 @@ jobs:
           npm ci --no-audit --no-fund
           xvfb-run -a node test/run.mjs
           npx vsce package --out vscode-extension.vsix --skip-license
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vscode-extension
           path: editors/vscode/vscode-extension.vsix
@@ -165,8 +174,9 @@ jobs:
   history:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0 # the commits since main, to see what they touch
       - name: Every decision record is in all three histories, and every link and source is real
         run: python3 scripts/history_site.py --check
@@ -176,7 +186,9 @@ jobs:
   spec:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Every example is listed in the spec index
         run: |
           missing=0

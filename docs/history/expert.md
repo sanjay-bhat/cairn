@@ -86,7 +86,7 @@ Record: [0004](../decisions/0004-generics-across-modules.md). Spec: [generics](.
 
 **Open.** Scoped capabilities (`Net("api.example.com")`) and capability polymorphism. [0033](#0033-the-roadmap-after-phase-3) settles the direction of both for Phase 5.
 
-**Status today.** The checker reads `uses` clauses; nothing enforces them at run time until Phase 5. [0032](#0032-the-line) requires every page that shows the line to say so.
+**Status today.** The parser reads `uses` clauses and that is all: the checker has no rule about them yet (a function without `uses` can call one with it), and nothing enforces them at run time. Both are Phase 5. The security review of December 2026 confirmed it by running such a program, and asked that the compile-time rule land no later than the first host function that does I/O. [0032](#0032-the-line) requires every page that shows the line to say so.
 
 Record: [0005](../decisions/0005-permissions.md). Spec: [chapter 3](../../spec/03-permissions.md).
 
@@ -478,6 +478,18 @@ Record: [0034](../decisions/0034-fuzzer-and-panic-lines.md). Notes: [phase-3.md]
 **Result.** Full-size rounds went 4 of 8 clean, 6 of 8, 9 of 10, 8 of 9, 5 of 9, 0 of 9, then 9 of 9 and 8 of 8 on new seeds: seventeen seeds of 60,000 with no break. The `fuzz` workflow is daily again. Left open: a generic function of the program's own takes nothing from the type its result is wanted as; `let x = [];` still complains in code that never runs; whether 0031's three "write the type" places are still needed.
 
 Record: [0035](../decisions/0035-one-answer-on-what-never-finishes.md). Notes: [journal.md](journal.md), [phase-3.md](../phase-3.md#known-gaps-after-m8).
+
+### 0036: cryptography from the platform
+
+**Asked for.** An encryption and decryption package as a feature of the language. An independent security review (the same one that found the compiler's three denial-of-service inputs) compared three ways.
+
+**Options.** Host functions over Web Crypto. The algorithms written in Cairn (rejected: WebAssembly can't promise constant time, and checked arithmetic branches on secret values). An audited Rust or C library as a second module (kept only for Argon2id, after v0.1: it costs tens of kilobytes against the budget of 0007 and keeps keys in the program's memory).
+
+**Chosen.** `Std.Crypto` over Web Crypto, with rules aimed at an author that is a model: keys are opaque and print as `AeadKey(***)`; `Seal` draws its own nonce and returns one `Bytes` with a version byte; `Open` returns a `Result` and never partial plaintext; no algorithm names in strings; no caller-chosen nonce, no unauthenticated mode, no MD5 or SHA-1. Randomness is `uses Random`.
+
+**When.** Nothing now. Unkeyed parts with `async` in Phase 4; keys with `Secret<T>` in Phase 5, so that no keyed API exists before the type that keeps keys out of logs. Post-quantum key exchange later, behind the same call: the version byte is what allows it.
+
+Record: [0036](../decisions/0036-cryptography-from-the-platform.md). Notes: [journal.md](journal.md).
 
 ## Where it stands
 

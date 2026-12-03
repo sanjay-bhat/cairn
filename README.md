@@ -161,7 +161,7 @@ The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers
 
 Mostly by an AI agent, with one human making the calls. That sounds reckless, so here are the rules that keep it from being:
 
-- **Every decision is written down** with the options it turned down, and never rewritten. There are [36 of them](docs/decisions/README.md).
+- **Every decision is written down** with the options it turned down, and never rewritten. There are [37 of them](docs/decisions/README.md).
 - **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
 - **A fuzzer throws 60,000 mangled programs at the compiler every day** and holds it to one promise above all: if it says "no errors", the program builds.
 - **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.

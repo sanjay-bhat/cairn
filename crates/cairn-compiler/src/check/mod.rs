@@ -1864,6 +1864,40 @@ impl Checker<'_> {
         ty
     }
 
+    /// A `Result` used as a statement is thrown away, and with it any error it holds: in a
+    /// language with no exceptions, the easiest way to lose a failure (decision 0037). An
+    /// `Option` isn't: dropping one, as `list.RemoveLast();` does, is ordinary.
+    fn ignored_result(&mut self, expr: &Expr, t: &Ty) {
+        let Ty::Result(_, err) = t else {
+            return;
+        };
+        // A `Result` whose type isn't fully known already has its own error (C0234).
+        if t.has_unknown() {
+            return;
+        }
+        let mut d = Diagnostic::warning(
+            "C0238",
+            format!("this `{t}` is ignored, so an error in it is lost"),
+            expr.span,
+        )
+        .with_label("nothing uses this result")
+        .with_note("pass the error on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = ...;` to drop it on purpose");
+        // `?` is the fix only where it compiles as it stands: in a function that returns a
+        // `Result` with the same error type.
+        if let Some(Ty::Result(_, ret_err)) = &self.ctx.ret {
+            if ret_err == err {
+                d = d.with_fix(
+                    "pass the error on with `?`",
+                    vec![Edit {
+                        span: Span::at(expr.span.end),
+                        replacement: "?".into(),
+                    }],
+                );
+            }
+        }
+        self.err(d);
+    }
+
     /// Checks a statement; returns the type of an expression statement, so blocks can tell
     /// when they end in `return`.
     fn stmt(&mut self, s: &Stmt) -> Ty {
@@ -1951,6 +1985,7 @@ impl Checker<'_> {
                 let t = self.expr(expr, None);
                 // `Err("x");` on its own: a value nothing takes, of a type nothing says.
                 self.whole_value(expr, &t);
+                self.ignored_result(expr, &t);
                 t
             }
             StmtKind::Item(item) => {

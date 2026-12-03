@@ -1,0 +1,1952 @@
+{
+  "about": "The story of how Cairn got here, panel by panel. scripts/history_site.py draws each panel from its `scene` and checks that every source exists. Words in `says` are the record's own, shortened. See docs/history/README.md.",
+  "chapters": [
+    {
+      "id": "before-any-code",
+      "title": "Twelve decisions before any code",
+      "when": "28 November 2026",
+      "intro": "Before a line of the compiler existed, the language was written down: seven chapters of specification, ten sample programs, and a record for every choice. Twelve records carry the first day's date.",
+      "panels": [
+        {
+          "id": "d0001-focus",
+          "title": "What is it for?",
+          "scene": "fork",
+          "caption": "The first sketch was a notebook that runs in the browser. The first record sets a wider goal, and says what Cairn won't chase.",
+          "options": [
+            {
+              "label": "Notebook first"
+            },
+            {
+              "label": "AI apps and agents",
+              "chosen": true
+            },
+            {
+              "label": "Numeric ML"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Cairn targets 1 and 2. It does not try to compete on 3: training stays in Python."
+            },
+            {
+              "who": "record",
+              "text": "The notebook moves after the v0.1 release."
+            }
+          ],
+          "sources": [
+            "decision:0001",
+            "commit:af41770"
+          ]
+        },
+        {
+          "id": "d0002-syntax-and-types",
+          "title": "A familiar face, a strict mind",
+          "scene": "fork",
+          "caption": "What should the code look like? Three looks are weighed. C#'s wins, with Rust's types behind it.",
+          "options": [
+            {
+              "label": "Rust syntax"
+            },
+            {
+              "label": "C# look, Rust types",
+              "chosen": true
+            },
+            {
+              "label": "TypeScript syntax"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "C# syntax is familiar to the largest group of typed-language developers, and coding agents produce it reliably."
+            },
+            {
+              "who": "record",
+              "text": "Taking one model per concept (one way to declare data, one way to fail) keeps the language small enough for one person to build and for agents to write consistently."
+            }
+          ],
+          "sources": [
+            "decision:0002",
+            "doc:spec/01-syntax.md"
+          ]
+        },
+        {
+          "id": "d0002-no-null",
+          "title": "No null, and a fix for the habit",
+          "scene": "code",
+          "caption": "The same record rules out `null` and exceptions. Someone who writes `null` anyway is told what to write.",
+          "file": "C0113-null.crn",
+          "lines": [
+            "let name: string? = null;",
+            "",
+            "error[C0113]: Cairn has no `null`",
+            "  absence is `None`"
+          ],
+          "stamp": "C0113",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "No `null`. Absence is `Option<T>`, written `T?`."
+            },
+            {
+              "who": "record",
+              "text": "help: use `None`"
+            }
+          ],
+          "sources": [
+            "decision:0002",
+            "doc:tests/corpus/errors/C0113-null.crn",
+            "doc:docs/errors.md"
+          ]
+        },
+        {
+          "id": "d0003-memory",
+          "title": "Who gives memory back?",
+          "scene": "fork",
+          "caption": "Not the programmer, and not Cairn. The host that runs the program already has a collector.",
+          "options": [
+            {
+              "label": "Borrow checker"
+            },
+            {
+              "label": "The host's collector",
+              "chosen": true
+            },
+            {
+              "label": "Ship a collector"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Cairn ships no collector and has no borrow checker or lifetimes."
+            },
+            {
+              "who": "record",
+              "text": "Browsers older than the versions above can't run Cairn. There is no fallback."
+            }
+          ],
+          "sources": [
+            "decision:0003",
+            "doc:spec/07-runtime.md#mapping-to-webassembly"
+          ]
+        },
+        {
+          "id": "d0004-generics",
+          "title": "One copy per type",
+          "scene": "fork",
+          "caption": "Generic code is compiled once for each type it is used with. An independent review had flagged the hard case: pieces compiled apart that must work together.",
+          "options": [
+            {
+              "label": "Dictionary passing"
+            },
+            {
+              "label": "Per type, everywhere",
+              "chosen": true
+            },
+            {
+              "label": "A mix of the two"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "One code-generation model to build and test."
+            },
+            {
+              "who": "record",
+              "text": "Functions are not comparable. `==` on function values is a compile error, so two copies of one instance can't be told apart."
+            }
+          ],
+          "sources": [
+            "decision:0004",
+            "doc:spec/02-types.md#generics"
+          ]
+        },
+        {
+          "id": "d0005-permissions",
+          "title": "Say what you touch",
+          "scene": "code",
+          "caption": "The idea Cairn is built around: a function that reaches outside the program says so, and the sandbox holds it to that.",
+          "file": "decision 0005",
+          "lines": [
+            "async Result<Order, NotFound>",
+            "    GetOrder(string id) uses Net {",
+            "    ...",
+            "}"
+          ],
+          "stamp": "uses Net",
+          "kind": "warn",
+          "says": [
+            {
+              "who": "record",
+              "text": "A function without a `uses` clause is pure: it can compute, allocate and call other pure functions, nothing else."
+            },
+            {
+              "who": "record",
+              "text": "A module whose entry point lacks `Net` doesn't import any network function, so it can't reach the network even if the compiler had a bug."
+            }
+          ],
+          "sources": [
+            "decision:0005",
+            "doc:spec/03-permissions.md"
+          ]
+        },
+        {
+          "id": "d0006-strings",
+          "title": "What a string is",
+          "scene": "fork",
+          "caption": "Text crosses into the browser constantly, so strings follow the browser's rules.",
+          "options": [
+            {
+              "label": "UTF-8 everywhere"
+            },
+            {
+              "label": "UTF-16, as C# and JS",
+              "chosen": true
+            },
+            {
+              "label": "Differs per host"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Using JS strings directly makes those calls free on the main browsers."
+            },
+            {
+              "who": "record",
+              "text": "A program must behave the same in every runtime."
+            }
+          ],
+          "sources": [
+            "decision:0006"
+          ]
+        },
+        {
+          "id": "d0007-size-budget",
+          "title": "A number for small",
+          "scene": "ledger",
+          "caption": "How big may Cairn's output be? Three limits, to be checked by CI, and a new record needed to raise any of them.",
+          "file": "compressed",
+          "rows": [
+            [
+              "Hello world and its loader",
+              "20 KB"
+            ],
+            [
+              "A typical AI example",
+              "60 KB"
+            ],
+            [
+              "The compiler as Wasm",
+              "3 MB"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Without a number, size grows quietly until Cairn has the same download problem as Blazor, which is one of the reasons it exists."
+            }
+          ],
+          "sources": [
+            "decision:0007"
+          ]
+        },
+        {
+          "id": "d0008-packages",
+          "title": "Where libraries come from",
+          "scene": "fork",
+          "caption": "Sharing code needs somewhere to fetch it from. Git already exists.",
+          "options": [
+            {
+              "label": "npm or Cargo"
+            },
+            {
+              "label": "Git, as source",
+              "chosen": true
+            },
+            {
+              "label": "Our own registry"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "npm and Cargo don't understand Cairn's types or capabilities."
+            },
+            {
+              "who": "record",
+              "text": "An upgrade that adds a capability fails until the user approves it."
+            }
+          ],
+          "sources": [
+            "decision:0008",
+            "doc:spec/06-modules-and-packages.md"
+          ]
+        },
+        {
+          "id": "d0009-extension",
+          "title": "Three letters",
+          "scene": "fork",
+          "caption": "What a Cairn file is called.",
+          "options": [
+            {
+              "label": ".cairn"
+            },
+            {
+              "label": ".crn",
+              "chosen": true
+            },
+            {
+              "label": ".cn"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Short, reads as \"cairn\"."
+            },
+            {
+              "who": "record",
+              "text": "`.cn`: China's internet domain, so `parser.cn` reads as a web address."
+            }
+          ],
+          "sources": [
+            "decision:0009"
+          ]
+        },
+        {
+          "id": "d0011-target",
+          "title": "One target: WebAssembly",
+          "scene": "fork",
+          "caption": "Where should a Cairn program run? The record weighs four roads and takes one.",
+          "options": [
+            {
+              "label": "LLVM native"
+            },
+            {
+              "label": "Wasm GC",
+              "chosen": true
+            },
+            {
+              "label": "JavaScript"
+            },
+            {
+              "label": "Own VM"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The sandbox is what makes `uses` permissions enforceable: a module without network imports can't reach the network."
+            },
+            {
+              "who": "record",
+              "text": "One backend covers browser, server and edge."
+            }
+          ],
+          "sources": [
+            "decision:0011",
+            "decision:0003",
+            "commit:50a87e4"
+          ]
+        },
+        {
+          "id": "d0010-platforms",
+          "title": "Phones, without a second compiler",
+          "scene": "fork",
+          "caption": "Native apps on iOS and Android are placed last on the roadmap, and reached by carrying a small runtime inside the app.",
+          "options": [
+            {
+              "label": "LLVM backend"
+            },
+            {
+              "label": "Embed a runtime",
+              "chosen": true
+            },
+            {
+              "label": "Web view only"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Native apps embed a runtime; there is no second compiler backend."
+            },
+            {
+              "who": "record",
+              "text": "Wasm GC in embeddable runtimes is still maturing."
+            }
+          ],
+          "sources": [
+            "decision:0010",
+            "commit:50a87e4"
+          ]
+        },
+        {
+          "id": "d0012-editors",
+          "title": "Every editor, one brain",
+          "scene": "ledger",
+          "caption": "Nine editors are named. None gets its own analysis: all of them are to ask one server.",
+          "file": "the plan",
+          "rows": [
+            [
+              "One language server",
+              "cairn lsp"
+            ],
+            [
+              "Two grammars",
+              "TextMate, tree-sitter"
+            ],
+            [
+              "Thin packages",
+              "for nine editors"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "One analysis engine: an error fixed in the compiler is fixed in every editor."
+            }
+          ],
+          "sources": [
+            "decision:0012",
+            "commit:d7a6306"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "teaching-the-compiler-to-read",
+      "title": "Teaching the compiler to read",
+      "when": "28 to 29 November 2026",
+      "intro": "Phase 1: four milestones that follow a compiler's own steps. Read the text, check it, write WebAssembly, then remember the answers.",
+      "panels": [
+        {
+          "id": "phase-1-milestones",
+          "title": "Four steps",
+          "scene": "pipeline",
+          "caption": "Each milestone has a \"done when\". All four were finished in two days and merged into `main` on 30 November.",
+          "stages": [
+            "M1 syntax",
+            "M2 checking",
+            "M3 Wasm",
+            "M4 database"
+          ],
+          "lit": 4,
+          "says": [
+            {
+              "who": "record",
+              "text": "Phase 1 turns the spec into a compiler that checks programs and runs simple ones."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-1.md",
+            "commit:125dba0",
+            "commit:50b14a6",
+            "commit:a3813b6",
+            "commit:8e8661d",
+            "commit:6122f1c"
+          ]
+        },
+        {
+          "id": "phase-1-missing-case",
+          "title": "The error that proves the checker",
+          "scene": "code",
+          "caption": "Milestone 2 is done when a forgotten case comes back as an error that carries its own fix.",
+          "file": "C0209-missing-cases.crn",
+          "lines": [
+            "enum Shape { Circle(double R),",
+            "    Square(double Side), Empty }",
+            "",
+            "double Area(Shape s) => match s {",
+            "    Circle(r) => 3.14 * r * r,",
+            "    Square(side) => side * side,",
+            "};"
+          ],
+          "stamp": "C0209",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "A missing `match` case gives a JSON error with a machine-applicable fix."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-1.md",
+            "doc:tests/corpus/errors/C0209-missing-cases.crn"
+          ]
+        },
+        {
+          "id": "phase-1-scope-correction",
+          "title": "The goal that had to move",
+          "scene": "fork",
+          "caption": "The roadmap promised Two Sum would run in Phase 1. It can't: it needs lists and maps. The plan is corrected in writing.",
+          "options": [
+            {
+              "label": "Two Sum now"
+            },
+            {
+              "label": "Numbers first",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Two-sum needs `List` and `Map`, which are heap data from Phase 2. So Phase 1 runs scalar programs, and the two-sum target moves to Phase 2 alongside BFS."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-1.md#a-scope-correction"
+          ]
+        },
+        {
+          "id": "d0013-code-generation",
+          "title": "Write the Wasm ourselves",
+          "scene": "fork",
+          "caption": "How does checked code become WebAssembly? Directly, and every module is validated before it is saved.",
+          "options": [
+            {
+              "label": "Binaryen backend"
+            },
+            {
+              "label": "Write Wasm directly",
+              "chosen": true
+            },
+            {
+              "label": "Write WAT text"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Invalid output is an internal compiler error (C0399), never a file that fails later in an engine."
+            },
+            {
+              "who": "record",
+              "text": "Code that needs a later phase is an error, not a crash."
+            }
+          ],
+          "sources": [
+            "decision:0013",
+            "commit:a3813b6"
+          ]
+        },
+        {
+          "id": "d0014-query-database",
+          "title": "A memory for answers",
+          "scene": "fork",
+          "caption": "An editor will ask about the same file many times a second. The compiler keeps what it worked out, keyed by the file's content.",
+          "options": [
+            {
+              "label": "salsa"
+            },
+            {
+              "label": "Our own, by content",
+              "chosen": true
+            },
+            {
+              "label": "A disk cache"
+            },
+            {
+              "label": "No cache"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Setting a file to the text it already has changes nothing."
+            },
+            {
+              "who": "record",
+              "text": "It also adds a dozen dependencies to a compiler that must fit in 3 MB as Wasm."
+            }
+          ],
+          "sources": [
+            "decision:0014",
+            "commit:8e8661d"
+          ]
+        },
+        {
+          "id": "d0014-corpus",
+          "title": "A wall of small programs",
+          "scene": "ledger",
+          "caption": "The same record starts the test corpus: programs stored next to exactly what the compiler should say about them.",
+          "file": "tests/corpus/",
+          "rows": [
+            [
+              "errors/",
+              "one for every error code"
+            ],
+            [
+              "run/",
+              "output checked exactly"
+            ],
+            [
+              "valid/",
+              "waits for a later phase"
+            ],
+            [
+              "perf/",
+              "under 10 seconds each"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Writing the corpus found and fixed seven problems."
+            },
+            {
+              "who": "record",
+              "text": "\"`Area` takes 2 arguments, found 2\" for a misspelt named argument. It now says which argument is missing."
+            }
+          ],
+          "sources": [
+            "decision:0014",
+            "doc:tests/corpus/README.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "the-reviewer-who-wasnt-there",
+      "title": "The reviewer who wasn't there",
+      "when": "28 to 29 November 2026",
+      "intro": "Most commits name an AI model as co-author. So who checks the work? Another agent, one that saw none of it being done.",
+      "panels": [
+        {
+          "id": "independent-reviews",
+          "title": "Three times round",
+          "scene": "review",
+          "caption": "Milestone 2 was reviewed, fixed, reviewed again, fixed, and reviewed a third time. Each pass has its own commit.",
+          "found": [
+            "first review: 08cb4d7",
+            "second review: b14879a",
+            "third review: 4af467f"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "After each milestone, an independent reviewer (a fresh agent with no context from the work) reviews the diff and tests it. Fix what it finds before moving on."
+            }
+          ],
+          "sources": [
+            "doc:AGENTS.md#workflow",
+            "commit:08cb4d7",
+            "commit:b14879a",
+            "commit:4af467f"
+          ]
+        },
+        {
+          "id": "known-gaps",
+          "title": "What's left is written down",
+          "scene": "ledger",
+          "caption": "What a review finds and the phase can't fix yet goes into a list of known gaps. Two of these were closed later: `Main` by decision 0021, and lines in stack traces by decision 0034.",
+          "file": "known gaps",
+          "rows": [
+            [
+              "Nested literal matches",
+              "still quadratic"
+            ],
+            [
+              "Globals read too early",
+              "see zero"
+            ],
+            [
+              "Main beside statements",
+              "ignored, no warning"
+            ],
+            [
+              "Stack traces",
+              "functions, no lines"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Found by the independent reviews and left for later on purpose."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-1.md#known-gaps-after-m2",
+            "doc:docs/phase-1.md#known-gaps-after-m3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "house-rules",
+      "title": "House rules",
+      "when": "28 to 30 November 2026",
+      "intro": "How does a change get in? The answer changed several times in three days. The commits say what changed each time; they don't say why.",
+      "panels": [
+        {
+          "id": "rules-change",
+          "title": "Tighter, looser, settled",
+          "scene": "ledger",
+          "caption": "Six commits about process in three days.",
+          "file": "git log",
+          "rows": [
+            [
+              "28 Nov",
+              "a branch for each phase"
+            ],
+            [
+              "29 Nov",
+              "every pull request needs approval"
+            ],
+            [
+              "29 Nov",
+              "agents open them as a GitHub App"
+            ],
+            [
+              "29 Nov",
+              "milestone merges need none"
+            ],
+            [
+              "30 Nov",
+              "no rules enforced, for now"
+            ],
+            [
+              "30 Nov",
+              "main needs an approved pull request"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "GitHub doesn't let anyone approve their own pull request."
+            }
+          ],
+          "sources": [
+            "commit:d7a6306",
+            "commit:e1ce6d1",
+            "commit:60906ef",
+            "commit:584bd16",
+            "commit:c06b068",
+            "commit:e1ddbcb",
+            "doc:AGENTS.md#workflow"
+          ]
+        },
+        {
+          "id": "main-is-protected",
+          "title": "The gate on main",
+          "scene": "gate",
+          "caption": "Since 30 November, three things have to be true before anything reaches `main`. Every merge then cuts a release and updates the website.",
+          "label": "main",
+          "rules": [
+            "a pull request",
+            "the maintainer's yes",
+            "CI passing"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Nothing reaches it except a pull request the maintainer approves, with CI passing, and no one can bypass that, the project's AI agent included."
+            }
+          ],
+          "sources": [
+            "pr:9",
+            "commit:e1ddbcb",
+            "doc:AGENTS.md#workflow"
+          ]
+        },
+        {
+          "id": "the-site-goes-live",
+          "title": "A site that can't flatter",
+          "scene": "pipeline",
+          "caption": "The website is published at cairnlang.ing the same day. An independent review compared it with another language's site; its first five items were done at once.",
+          "stages": [
+            "run the compiler",
+            "real output",
+            "build the page",
+            "cairnlang.ing"
+          ],
+          "lit": 4,
+          "says": [
+            {
+              "who": "record",
+              "text": "Say in the hero what works today."
+            },
+            {
+              "who": "record",
+              "text": "The hero has since become a generative landscape computed by a Cairn program."
+            }
+          ],
+          "sources": [
+            "commit:ff36b03",
+            "doc:docs/site-review.md",
+            "pr:9",
+            "pr:10"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "things-that-live-in-memory",
+      "title": "Things that live in memory",
+      "when": "30 November to 1 December 2026",
+      "intro": "Phase 2: records, classes, enums, lists, maps, closures and bytes. Each new kind of data raised a question the spec hadn't answered, and each answer became a record.",
+      "panels": [
+        {
+          "id": "phase-2-milestones",
+          "title": "Five steps to Two Sum",
+          "scene": "pipeline",
+          "caption": "The phase's goal: Two Sum, a search on a grid and a linked list run, and bytes reach JavaScript without a copy.",
+          "stages": [
+            "M1 objects",
+            "M2 generics",
+            "M3 library",
+            "M4 closures",
+            "M5 bytes"
+          ],
+          "lit": 5,
+          "says": [
+            {
+              "who": "record",
+              "text": "Language questions the phase has to settle go through decision records, starting with how values print and when `==` compares by value."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-2.md",
+            "commit:04c8d10"
+          ]
+        },
+        {
+          "id": "d0015-printing",
+          "title": "Print it as the code that makes it",
+          "scene": "fork",
+          "caption": "What should a record look like when printed? Like something you could paste back into a program.",
+          "options": [
+            {
+              "label": "Point(1, 2)"
+            },
+            {
+              "label": "Point(X: 1, Y: 2)",
+              "chosen": true
+            },
+            {
+              "label": "Point { X = 1 }"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Code you could paste back is the easiest output to read for people and for coding agents."
+            },
+            {
+              "who": "record",
+              "text": "Quoting strings inside a value tells `\"1\"` from `1`."
+            }
+          ],
+          "sources": [
+            "decision:0015",
+            "doc:spec/02-types.md#equality-and-printing"
+          ]
+        },
+        {
+          "id": "d0015-equality",
+          "title": "When are two things equal?",
+          "scene": "fork",
+          "caption": "The same record settles `==`.",
+          "options": [
+            {
+              "label": "Value for everything"
+            },
+            {
+              "label": "Data by value",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "`==` compares data by value and objects by identity."
+            },
+            {
+              "who": "record",
+              "text": "Classes hold state that changes, so identity is the only equality that stays true."
+            }
+          ],
+          "sources": [
+            "decision:0015"
+          ]
+        },
+        {
+          "id": "d0017-class-fields",
+          "title": "Set your fields first",
+          "scene": "code",
+          "caption": "A field the constructor forgot would read as a null, and Cairn has no null. The checker rules it out with one plain rule.",
+          "file": "decision 0017",
+          "lines": [
+            "public Account(string owner) {",
+            "    Log(\"opening\");",
+            "    this.owner = owner;",
+            "}"
+          ],
+          "stamp": "C0232",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "One rule that fits in a sentence: set your fields first, at the top of the constructor."
+            },
+            {
+              "who": "record",
+              "text": "It closes the only way a Cairn program could see a null."
+            }
+          ],
+          "sources": [
+            "decision:0017",
+            "commit:6a651eb"
+          ]
+        },
+        {
+          "id": "d0018-standard-library",
+          "title": "What a list can do",
+          "scene": "ledger",
+          "caption": "Until now the checker accepted any member name on a list or a string. The members are written down, with C#'s names.",
+          "file": "List<T>",
+          "rows": [
+            [
+              "list[i]",
+              "T, or a panic"
+            ],
+            [
+              "First(), Last()",
+              "T?"
+            ],
+            [
+              "IndexOf(x)",
+              "int?"
+            ],
+            [
+              "Count, IsEmpty",
+              "int, bool"
+            ],
+            [
+              "Add, Insert, RemoveAt",
+              ""
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Indexing panics because an Option on every `list[i]` would bury ordinary loops in `Unwrap()`."
+            },
+            {
+              "who": "record",
+              "text": "A member that isn't listed is error C0203, with a fix when it's a near miss or the other collection's word (`xs.Length` → `xs.Count`)."
+            }
+          ],
+          "sources": [
+            "decision:0018",
+            "doc:spec/02-types.md#lists-and-strings"
+          ]
+        },
+        {
+          "id": "d0019-closures",
+          "title": "A captured variable is shared",
+          "scene": "fork",
+          "caption": "A lambda and the code around it both use a variable that changes. Who sees what?",
+          "options": [
+            {
+              "label": "No assigning (Java)"
+            },
+            {
+              "label": "Shared (C#)",
+              "chosen": true
+            },
+            {
+              "label": "A copy (C++, Rust)"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A lambda and the code around it see the same variable."
+            },
+            {
+              "who": "record",
+              "text": "Silently different from C#: the worst kind of difference for people arriving from C#."
+            }
+          ],
+          "sources": [
+            "decision:0019",
+            "doc:tests/corpus/run/closures.crn"
+          ]
+        },
+        {
+          "id": "d0020-two-sum-runs",
+          "title": "Two Sum runs",
+          "scene": "code",
+          "caption": "Maps, sets and deques arrive, with keys compared by value and nothing to declare. With them the phase's goal is met.",
+          "file": "02-two-sum.crn",
+          "lines": [
+            "var seen: Map<int, int> = [:];",
+            "foreach ((i, n) in nums.Indexed()) {",
+            "    if (seen.Get(target - n) is Some(j)) {",
+            "        return Some((j, i));",
+            "    }",
+            "    seen[n] = i;",
+            "}",
+            "return None;"
+          ],
+          "stamp": "runs",
+          "kind": "ok",
+          "says": [
+            {
+              "who": "record",
+              "text": "No `Hashable` to implement. A hand-written hash that disagrees with `==` is a classic bug, and one an agent can't see in review."
+            }
+          ],
+          "sources": [
+            "decision:0020",
+            "commit:7bede4c",
+            "doc:examples/02-two-sum.crn"
+          ]
+        },
+        {
+          "id": "d0021-parsing",
+          "title": "A maybe-number, never a crash",
+          "scene": "code",
+          "caption": "Gaps the reviews had listed are closed before the last milestone: `Math`, turning text into numbers, and `Main` beside top-level `let`s.",
+          "file": "decision 0021",
+          "lines": [
+            "int.Parse(\"12\")        // the number",
+            "int.Parse(\" 1\")        // None",
+            "double.Parse(\"1e999\")  // None"
+          ],
+          "stamp": "an Option",
+          "kind": "ok",
+          "says": [
+            {
+              "who": "record",
+              "text": "Strict parsing because lenient parsing hides bad input, and what counts as a number then differs between hosts."
+            }
+          ],
+          "sources": [
+            "decision:0021",
+            "pr:15"
+          ]
+        },
+        {
+          "id": "d0022-buffers",
+          "title": "Bytes JavaScript can see",
+          "scene": "fork",
+          "caption": "Images and other raw data live in a second kind of memory, shared with JavaScript without a copy. Who frees it?",
+          "options": [
+            {
+              "label": "Collector only"
+            },
+            {
+              "label": "Collector, and Free()",
+              "chosen": true
+            },
+            {
+              "label": "Free() only, as in C"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A 100 MB buffer looks like a 12-byte object to it, so it's in no hurry."
+            },
+            {
+              "who": "record",
+              "text": "A freed buffer has length 0, so every access fails its bounds check. There's no dangling pointer to read through."
+            }
+          ],
+          "sources": [
+            "decision:0022",
+            "pr:16"
+          ]
+        },
+        {
+          "id": "d0023-scoped-buffers",
+          "title": "Fixed the same day",
+          "scene": "code",
+          "caption": "The buffer design shipped with three limits, all found on its first day. A second record answers them before the day is out.",
+          "file": "decision 0023",
+          "lines": [
+            "using let pixels =",
+            "    Bytes(width * height * 4);",
+            "Render(pixels);",
+            "// freed when this block ends"
+          ],
+          "stamp": "by scope",
+          "kind": "ok",
+          "says": [
+            {
+              "who": "record",
+              "text": "Freeing by scope is the only prompt release there is."
+            },
+            {
+              "who": "record",
+              "text": "The compiler does it where it can because the best rule to remember is none."
+            }
+          ],
+          "sources": [
+            "decision:0023",
+            "pr:17"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-language-for-agents-too",
+      "title": "A language for agents too",
+      "when": "30 November 2026",
+      "intro": "In the middle of Phase 2, one record looks further ahead. Existing languages were designed for people who remember their codebase and debug by watching a program run. What does an agent need?",
+      "panels": [
+        {
+          "id": "d0016-four-needs",
+          "title": "Four needs, four features",
+          "scene": "ledger",
+          "caption": "Four observations about agents and AI programs, and the feature chosen for each. The first two are built in Phase 3; the last two are planned for Phase 5.",
+          "file": "decision 0016",
+          "rows": [
+            [
+              "Plans first, fills in second",
+              "typed holes"
+            ],
+            [
+              "Can't see the editor",
+              "cairn mcp"
+            ],
+            [
+              "Spends on every model call",
+              "budgets"
+            ],
+            [
+              "Differs every run",
+              "record and replay"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The maintainer chose four features to address these."
+            }
+          ],
+          "sources": [
+            "decision:0016",
+            "commit:805ca4a"
+          ]
+        },
+        {
+          "id": "d0016-budgets-and-replay",
+          "title": "Everything goes through the host",
+          "scene": "pipeline",
+          "caption": "Budgets and replay are possible for one reason: permissions already route every side effect through one place. Neither is built yet.",
+          "stages": [
+            "the program",
+            "a capability",
+            "the host",
+            "the world"
+          ],
+          "lit": 2,
+          "note": "planned for Phase 5",
+          "says": [
+            {
+              "who": "record",
+              "text": "Functions keep declaring only *what* they use (`uses Llm`), never how much. The limit is a property of the grant."
+            },
+            {
+              "who": "record",
+              "text": "It makes no model calls and no network requests, costs nothing, and behaves exactly the same each time."
+            }
+          ],
+          "sources": [
+            "decision:0016",
+            "doc:spec/03-permissions.md#budgets",
+            "doc:spec/03-permissions.md#record-and-replay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "the-workshop",
+      "title": "The workshop",
+      "when": "1 December 2026",
+      "intro": "Phase 3 is what surrounds a compiler: tests, a formatter, a playground, editors, and tools for agents. Eight records carry this one date.",
+      "panels": [
+        {
+          "id": "d0024-tests",
+          "title": "A fresh copy for every test",
+          "scene": "code",
+          "caption": "The examples had carried tests since the first day, and nothing ran them. Now `cairn test` does.",
+          "file": "02-two-sum.crn",
+          "lines": [
+            "test \"finds the pair\" {",
+            "    Assert.Equal(",
+            "        TwoSum([2, 7, 11, 15], 9),",
+            "        Some((0, 1)));",
+            "}"
+          ],
+          "stamp": "passes",
+          "kind": "ok",
+          "says": [
+            {
+              "who": "record",
+              "text": "Each test gets a fresh copy of the program."
+            },
+            {
+              "who": "record",
+              "text": "Shared state between tests is the commonest cause of tests that pass alone and fail together."
+            }
+          ],
+          "sources": [
+            "decision:0024",
+            "pr:18",
+            "doc:examples/02-two-sum.crn"
+          ]
+        },
+        {
+          "id": "d0025-formatter",
+          "title": "A formatter that can't change meaning",
+          "scene": "fork",
+          "caption": "One style, no options. But how should the tool work?",
+          "options": [
+            {
+              "label": "Print from the tree"
+            },
+            {
+              "label": "Work on tokens",
+              "chosen": true
+            },
+            {
+              "label": "Indent only"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The first job of a formatter is to be safe to run on everything, every time, and this one can't change a program's meaning by construction."
+            }
+          ],
+          "sources": [
+            "decision:0025",
+            "pr:19"
+          ]
+        },
+        {
+          "id": "d0026-playground",
+          "title": "The compiler, in your browser",
+          "scene": "fork",
+          "caption": "A page where anyone can try Cairn. Where do programs get compiled?",
+          "options": [
+            {
+              "label": "A server"
+            },
+            {
+              "label": "Browser, in a worker",
+              "chosen": true
+            },
+            {
+              "label": "The page's thread"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "No program is sent anywhere; the site stays a folder of static files."
+            },
+            {
+              "who": "record",
+              "text": "It's only possible because the compiler is small: about 360 KB compressed against a budget of 3 MB."
+            }
+          ],
+          "sources": [
+            "decision:0026",
+            "pr:20"
+          ]
+        },
+        {
+          "id": "d0027-benchmarks",
+          "title": "Three languages, one engine",
+          "scene": "bars",
+          "caption": "The same programs in Cairn, TypeScript and Rust. These are the record's first numbers: Cairn's time as a multiple of TypeScript's, on one laptop.",
+          "file": "against TypeScript",
+          "bars": [
+            {
+              "label": "TypeScript",
+              "value": 1.0,
+              "says": "1.0"
+            },
+            {
+              "label": "Grid search",
+              "value": 1.1,
+              "says": "about 1.1 times",
+              "strong": true
+            },
+            {
+              "label": "Prompts",
+              "value": 1.2,
+              "says": "about 1.2 times",
+              "strong": true
+            },
+            {
+              "label": "Parsing",
+              "value": 2.4,
+              "says": "about 2.4 times",
+              "strong": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The runner refuses to time anything until they agree."
+            },
+            {
+              "who": "record",
+              "text": "Side by side is the only comparison a shared machine can make reliably."
+            }
+          ],
+          "sources": [
+            "decision:0027",
+            "pr:22"
+          ]
+        },
+        {
+          "id": "d0028-language-server",
+          "title": "Answers from what the checker knows",
+          "scene": "fork",
+          "caption": "The editor's helper needs to know what every name means. Where from?",
+          "options": [
+            {
+              "label": "A second pass"
+            },
+            {
+              "label": "The checker's notes",
+              "chosen": true
+            },
+            {
+              "label": "Tokens alone"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A rename is only handed to the editor if the renamed program means what it did."
+            },
+            {
+              "who": "record",
+              "text": "No dependencies were added."
+            }
+          ],
+          "sources": [
+            "decision:0028",
+            "pr:23"
+          ]
+        },
+        {
+          "id": "d0029-editors",
+          "title": "Five that were run, four that say so",
+          "scene": "screens",
+          "caption": "The plan said nine editors. Five were tested by starting the real editor. The other four are marked untested, in the files and in the table people read first.",
+          "screens": [
+            {
+              "label": "VS Code",
+              "ok": true
+            },
+            {
+              "label": "Neovim",
+              "ok": true
+            },
+            {
+              "label": "Emacs",
+              "ok": true
+            },
+            {
+              "label": "Vim",
+              "ok": true
+            },
+            {
+              "label": "Helix",
+              "ok": true
+            },
+            {
+              "label": "Zed"
+            },
+            {
+              "label": "Sublime Text"
+            },
+            {
+              "label": "JetBrains"
+            },
+            {
+              "label": "Visual Studio"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Tested means run in the editor."
+            },
+            {
+              "who": "record",
+              "text": "The milestone asked for nine editors; five are verified, and the rest are honest drafts."
+            }
+          ],
+          "sources": [
+            "decision:0029",
+            "pr:24",
+            "doc:editors/README.md"
+          ]
+        },
+        {
+          "id": "d0030-font",
+          "title": "The licence is read first",
+          "scene": "fork",
+          "caption": "The maintainer asks for JetBrains Mono for code. Before adopting it, its licence is checked.",
+          "options": [
+            {
+              "label": "IBM Plex Mono"
+            },
+            {
+              "label": "JetBrains Mono",
+              "chosen": true
+            },
+            {
+              "label": "A look-alike"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "No look-alike is needed. JetBrains Mono is open source under the SIL Open Font License 1.1."
+            },
+            {
+              "who": "record",
+              "text": "Ligatures are off."
+            }
+          ],
+          "sources": [
+            "decision:0030",
+            "commit:f6a8274"
+          ]
+        },
+        {
+          "id": "d0031-holes",
+          "title": "A hole that says what fits",
+          "scene": "code",
+          "caption": "`todo()` stands for code not written yet. The first version treated it like `panic`; the review found a dozen everyday shapes that then checked and didn't build, so the design changed inside the milestone.",
+          "file": "bfs.crn",
+          "lines": [
+            "let path: List<Cell> =",
+            "    todo(\"the way there\");",
+            "",
+            "warning[C0231]: unfinished code"
+          ],
+          "stamp": "C0231",
+          "kind": "warn",
+          "says": [
+            {
+              "who": "record",
+              "text": "needs a `List<Cell>`"
+            },
+            {
+              "who": "record",
+              "text": "in scope with that type: `queue`, `seen`"
+            }
+          ],
+          "sources": [
+            "decision:0031",
+            "decision:0016",
+            "pr:25"
+          ]
+        },
+        {
+          "id": "d0031-mcp",
+          "title": "A direct line for agents",
+          "scene": "ledger",
+          "caption": "`cairn mcp`: eight tools that answer from the same queries as the editor.",
+          "file": "cairn mcp",
+          "rows": [
+            [
+              "check",
+              "messages, fixes, holes"
+            ],
+            [
+              "type_at",
+              "the type at a place"
+            ],
+            [
+              "definition, references",
+              "where a name lives"
+            ],
+            [
+              "outline, docs",
+              "what a file offers"
+            ],
+            [
+              "test",
+              "runs the tests"
+            ],
+            [
+              "explain",
+              "what an error code means"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A position is a line with either a column or a name. Agents count columns badly, and know what name they mean."
+            },
+            {
+              "who": "record",
+              "text": "No published MCP client has been run against the server."
+            }
+          ],
+          "sources": [
+            "decision:0031",
+            "doc:docs/agents.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "one-line-to-aim-at",
+      "title": "One line to aim at",
+      "when": "1 December 2026",
+      "intro": "With three phases built, the maintainer states what the project is for, and the plan is read again against it.",
+      "panels": [
+        {
+          "id": "d0032-the-line",
+          "title": "The line",
+          "scene": "banner",
+          "caption": "The two aims of the first record turn out to be one aim, seen from two sides.",
+          "lines": [
+            "The language your model writes",
+            "and your product can safely run."
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A language can't aim at being noticed. It can aim at being depended on."
+            },
+            {
+              "who": "record",
+              "text": "The line is never shown without what runs today."
+            }
+          ],
+          "sources": [
+            "decision:0032",
+            "commit:b8e855a",
+            "pr:26"
+          ]
+        },
+        {
+          "id": "d0033-three-weaknesses",
+          "title": "Three weaknesses",
+          "scene": "ledger",
+          "caption": "Read against the line, the roadmap falls short in three places. Each gets an answer.",
+          "file": "decision 0033",
+          "rows": [
+            [
+              "Nothing measured \"writes\"",
+              "a benchmark of models"
+            ],
+            [
+              "What's different arrives late",
+              "an AI preview"
+            ],
+            [
+              "Speed outran validation",
+              "a fuzzer"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Speed had outrun validation. Three phases were built in days and checked mostly by agents."
+            }
+          ],
+          "sources": [
+            "decision:0033"
+          ]
+        },
+        {
+          "id": "d0033-roadmap",
+          "title": "Nothing removed, more added",
+          "scene": "map",
+          "caption": "An independent agent proposed about sixty additions. The maintainer accepted nine changes.",
+          "phases": [
+            {
+              "n": 0,
+              "state": "done"
+            },
+            {
+              "n": 1,
+              "state": "done"
+            },
+            {
+              "n": 2,
+              "state": "done"
+            },
+            {
+              "n": 3,
+              "state": "now",
+              "label": "a fuzzer, a benchmark"
+            },
+            {
+              "n": 4,
+              "state": "later",
+              "label": "modules first"
+            },
+            {
+              "n": 5,
+              "state": "later",
+              "label": "then an AI preview"
+            },
+            {
+              "n": 6,
+              "state": "later"
+            },
+            {
+              "n": 7,
+              "state": "later"
+            },
+            {
+              "n": 8,
+              "state": "later",
+              "label": "v0.1"
+            },
+            {
+              "n": 9,
+              "state": "later"
+            },
+            {
+              "n": 10,
+              "state": "later"
+            },
+            {
+              "n": 11,
+              "state": "later"
+            },
+            {
+              "n": 12,
+              "state": "later"
+            },
+            {
+              "n": 13,
+              "state": "later"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "No phase is removed or reordered. Each gains work that proves the line sooner."
+            }
+          ],
+          "sources": [
+            "decision:0033",
+            "doc:docs/roadmap.html",
+            "pr:27"
+          ]
+        },
+        {
+          "id": "d0033-against-the-premise",
+          "title": "What the research found against it",
+          "scene": "review",
+          "caption": "Three independent agents researched the idea itself. What they found against it is kept in the record.",
+          "found": [
+            "sandboxes already exist",
+            "a permission limits, it doesn't stop",
+            "nobody is asking for a language"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Sandboxes that keep credentials from model-written code already exist for JavaScript and Python."
+            },
+            {
+              "who": "record",
+              "text": "A permission limits the damage of injected instructions; it does not stop them misusing what was rightly granted."
+            },
+            {
+              "who": "record",
+              "text": "No large AI company was found asking publicly for a new language."
+            }
+          ],
+          "sources": [
+            "decision:0033"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "the-machine-that-hunts-bugs",
+      "title": "The machine that hunts bugs",
+      "when": "2 December 2026",
+      "intro": "The reviews kept finding one kind of bug by hand: a program that passes the check and then fails to build. Milestone 6's review alone found a dozen. Time for a machine.",
+      "panels": [
+        {
+          "id": "d0034-fuzzer-design",
+          "title": "Change real programs a little",
+          "scene": "fork",
+          "caption": "Where should thousands of test programs come from?",
+          "options": [
+            {
+              "label": "From the grammar"
+            },
+            {
+              "label": "Change real ones",
+              "chosen": true
+            },
+            {
+              "label": "Coverage-guided"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The copies are near enough to valid Cairn to get past the parser and far enough to reach what nobody wrote a test for."
+            }
+          ],
+          "sources": [
+            "decision:0034",
+            "commit:c4b8448"
+          ]
+        },
+        {
+          "id": "d0034-five-promises",
+          "title": "Five promises",
+          "scene": "ledger",
+          "caption": "Every changed program holds the compiler to five promises. The second is the one that matters most to an agent.",
+          "file": "the fuzzer",
+          "rows": [
+            [
+              "1",
+              "no crash, no internal error"
+            ],
+            [
+              "2",
+              "no errors means it builds"
+            ],
+            [
+              "3",
+              "what builds is valid Wasm"
+            ],
+            [
+              "4",
+              "formatting twice changes nothing"
+            ],
+            [
+              "5",
+              "the editor's questions never crash"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "\"No errors\" followed by a build failure is the worst thing the compiler can do to a model that trusts it."
+            }
+          ],
+          "sources": [
+            "decision:0034"
+          ]
+        },
+        {
+          "id": "d0034-what-it-found",
+          "title": "Ten kinds in four seconds",
+          "scene": "swarm",
+          "caption": "While it was being built, the fuzzer found nearly all of one kind: the checker accepting what could never run.",
+          "left": "about 75,000 changed programs",
+          "right": "about 35 gaps",
+          "breaks": 3,
+          "says": [
+            {
+              "who": "record",
+              "text": "Ten kinds of break turned up in the first four seconds."
+            },
+            {
+              "who": "record",
+              "text": "The checker now refuses each, and the corpus has a program for each."
+            }
+          ],
+          "sources": [
+            "decision:0034",
+            "pr:28"
+          ]
+        },
+        {
+          "id": "d0034-one-seed",
+          "title": "Clean on one seed only",
+          "scene": "review",
+          "caption": "Then the independent review ran other seeds.",
+          "found": [
+            "clean on its own seed only",
+            "about twenty more gaps",
+            "valid programs refused"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "It also found the fuzzer clean only on the seed it was built with. Other seeds turned up more of the same kind, about twenty in all, now refused."
+            },
+            {
+              "who": "record",
+              "text": "The independent review found the new rules refusing valid programs."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-3.md#what-m8-adds",
+            "commit:4863bbb"
+          ]
+        },
+        {
+          "id": "d0034-full-size",
+          "title": "Full size",
+          "scene": "swarm",
+          "caption": "After the milestone is released as 0.0.32, the fuzzer is run at 60,000 programs a seed, eight seeds a round, four rounds. One find had already reached `main`.",
+          "left": "8 seeds of 60,000, four rounds",
+          "right": "about 30 more",
+          "breaks": 2,
+          "says": [
+            {
+              "who": "record",
+              "text": "About thirty more gaps in four rounds, an internal error among them."
+            },
+            {
+              "who": "record",
+              "text": "The last round had four seeds of eight clean."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-3.md#known-gaps-after-m8",
+            "pr:29",
+            "release:v0.0.33"
+          ]
+        },
+        {
+          "id": "d0034-stop-patching",
+          "title": "Designing, not patching",
+          "scene": "fork",
+          "caption": "Two more rounds try a deeper fix. They mend some shapes and break others. They are kept on a side branch and not merged, and the daily run stays off.",
+          "options": [
+            {
+              "label": "Keep patching"
+            },
+            {
+              "label": "Design the fix",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "What a hole or a value that never arrives means to the code around it needs designing, not patching."
+            },
+            {
+              "who": "record",
+              "text": "A run that is red most mornings teaches people to ignore it."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-3.md#known-gaps-after-m8",
+            "decision:0034",
+            "commit:7c467aa"
+          ]
+        },
+        {
+          "id": "d0034-panic-lines",
+          "title": "A panic says where",
+          "scene": "code",
+          "caption": "The same milestone closes a gap listed since Phase 1: a panic now names the file, line and column of every frame.",
+          "file": "decision 0034",
+          "lines": [
+            "panic: index 5 is out of range",
+            "       for a list of 3",
+            "    at Third (lists.crn:3:16)",
+            "    at Outer (lists.crn:8:16)",
+            "    at main (lists.crn:14:18)"
+          ],
+          "stamp": "every frame",
+          "kind": "ok",
+          "says": [
+            {
+              "who": "record",
+              "text": "A table keyed by offset covers every panic, whoever raised it, with no cost when nothing panics and none at all in a release build."
+            }
+          ],
+          "sources": [
+            "decision:0034",
+            "commit:e944e3d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "today",
+      "title": "Today",
+      "when": "2 December 2026",
+      "intro": "Five days after the first commit.",
+      "panels": [
+        {
+          "id": "where-it-stands",
+          "title": "Where it stands",
+          "scene": "ledger",
+          "caption": "What is done, and what comes next.",
+          "file": "2 December 2026",
+          "rows": [
+            [
+              "Phases 0, 1 and 2",
+              "done"
+            ],
+            [
+              "Phase 3",
+              "8 of 9 milestones"
+            ],
+            [
+              "Newest release",
+              "0.0.33"
+            ],
+            [
+              "Next",
+              "models writing Cairn (M9)"
+            ],
+            [
+              "Then",
+              "Phase 4: modules across files"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Don't start work from a later phase without saying so."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-3.md#status",
+            "release:v0.0.33",
+            "doc:AGENTS.md#rules"
+          ]
+        },
+        {
+          "id": "thirty-four-stones",
+          "title": "Thirty-four records",
+          "scene": "stone",
+          "caption": "Every decision is still on the record, with the options it turned down. None has been rewritten.",
+          "count": 9,
+          "label": "34 decisions",
+          "sub": "and the next is being weighed",
+          "says": [
+            {
+              "who": "record",
+              "text": "A record is never edited to say something different: a later record supersedes it and both stay."
+            }
+          ],
+          "sources": [
+            "doc:docs/decisions/README.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

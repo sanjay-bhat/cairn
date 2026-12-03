@@ -28,6 +28,19 @@ else
   echo "skipped: Node isn't installed"
 fi
 
+step "The histories are current with the decision records (scripts/history_site.py --check)"
+python3 scripts/history_site.py --check
+
+step "The journal has an entry for work on the compiler, the spec or the decisions (scripts/check-journal.py)"
+python3 scripts/check-journal.py
+
+step "The History pages' search (scripts/test-history.mjs)"
+if command -v node >/dev/null; then
+  node scripts/test-history.mjs target/site
+else
+  echo "skipped: Node isn't installed"
+fi
+
 step "The editor grammars and packages (editors/)"
 # The grammar tests need Node and `npm install` in editors/; the editors themselves are
 # run where they're installed, and all of them in CI.

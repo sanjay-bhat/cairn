@@ -1,0 +1,34 @@
+test "small numbers" {
+    Assert.Equal(FromRoman("III"), Ok(3));
+    Assert.Equal(FromRoman("IV"), Ok(4));
+    Assert.Equal(FromRoman("IX"), Ok(9));
+    Assert.Equal(FromRoman("LVIII"), Ok(58));
+}
+
+test "large numbers" {
+    Assert.Equal(FromRoman("MCMXCIV"), Ok(1994));
+    Assert.Equal(FromRoman("MMMCMXCIX"), Ok(3999));
+    Assert.Equal(FromRoman("CDXLIV"), Ok(444));
+}
+
+test "not the standard form" {
+    Assert.True(FromRoman("") is Err(_));
+    Assert.True(FromRoman("IIII") is Err(_));
+    Assert.True(FromRoman("VX") is Err(_));
+    Assert.True(FromRoman("IC") is Err(_));
+    Assert.True(FromRoman("MMMM") is Err(_));
+    Assert.True(FromRoman("IIV") is Err(_));
+}
+
+test "not Roman numerals" {
+    Assert.True(FromRoman("iv") is Err(_));
+    Assert.True(FromRoman("ABC") is Err(_));
+    Assert.True(FromRoman("X I") is Err(_));
+}
+
+test "letters out of the standard order" {
+    Assert.True(FromRoman("VV") is Err(_));
+    Assert.True(FromRoman("IXIX") is Err(_));
+    Assert.True(FromRoman("VIV") is Err(_));
+    Assert.True(FromRoman("XCX") is Err(_));
+}

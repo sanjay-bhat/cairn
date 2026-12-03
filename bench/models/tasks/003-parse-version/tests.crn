@@ -20,3 +20,9 @@ test "parts that aren't numbers" {
 test "negative numbers" {
     Assert.True(ParseVersion("1.-2.3") is Err(_));
 }
+
+test "signs and spaces aren't allowed" {
+    Assert.True(ParseVersion("+1.2.3") is Err(_));
+    Assert.True(ParseVersion("1.-0.3") is Err(_));
+    Assert.True(ParseVersion("1.2.3 ") is Err(_));
+}

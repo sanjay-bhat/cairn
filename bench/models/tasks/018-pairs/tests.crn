@@ -1,0 +1,13 @@
+test "two pairs" {
+    Assert.Equal(PairsSummingTo([1, 2, 3, 4], 5), [(0, 3), (1, 2)]);
+}
+
+test "repeated numbers" {
+    Assert.Equal(PairsSummingTo([2, 2, 2], 4), [(0, 1), (0, 2), (1, 2)]);
+}
+
+test "no pairs" {
+    Assert.Equal(PairsSummingTo([], 0), []);
+    Assert.Equal(PairsSummingTo([1], 2), []);
+    Assert.Equal(PairsSummingTo([1, 2], 10), []);
+}

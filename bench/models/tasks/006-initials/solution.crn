@@ -1,0 +1,9 @@
+string Initials(string fullName) {
+    var out = "";
+    foreach (word in fullName.Split(" ")) {
+        if (!word.IsEmpty) {
+            out = out + word.Slice(0..1).ToUpper();
+        }
+    }
+    return out;
+}

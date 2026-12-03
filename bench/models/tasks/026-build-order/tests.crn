@@ -1,0 +1,24 @@
+test "dependencies come first" {
+    Assert.Equal(BuildOrder(["app": ["lib", "log"], "lib": ["log"]]), Ok(["log", "lib", "app"]));
+    Assert.Equal(BuildOrder(["x": ["y"]]), Ok(["y", "x"]));
+}
+
+test "alphabetical among the ready" {
+    Assert.Equal(BuildOrder(["b": [], "a": []]), Ok(["a", "b"]));
+    Assert.Equal(BuildOrder(["c": ["a", "b"], "b": ["a"], "d": []]), Ok(["a", "b", "c", "d"]));
+    Assert.Equal(BuildOrder(["z": [], "m": ["z"], "a": ["m"]]), Ok(["z", "m", "a"]));
+}
+
+test "nothing to do" {
+    Assert.Equal(BuildOrder([:]), Ok([]));
+}
+
+test "circles" {
+    Assert.True(BuildOrder(["a": ["b"], "b": ["a"]]) is Err(_));
+    Assert.True(BuildOrder(["a": ["a"]]) is Err(_));
+    Assert.True(BuildOrder(["a": ["b"], "b": ["c"], "c": ["a"], "d": []]) is Err(_));
+}
+
+test "ready names go first, even when another name is earlier" {
+    Assert.Equal(BuildOrder(["a": ["d"], "b": [], "c": [], "d": []]), Ok(["b", "c", "d", "a"]));
+}

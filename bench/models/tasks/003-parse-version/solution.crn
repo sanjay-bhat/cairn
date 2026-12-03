@@ -7,9 +7,15 @@ Result<Version, string> ParseVersion(string text) {
     }
     var numbers: List<int> = [];
     foreach (part in parts) {
+        var digits = !part.IsEmpty;
+        foreach (i in 0..part.Length) {
+            if (!"0123456789".Contains(part.Slice(i..i + 1))) {
+                digits = false;
+            }
+        }
         match int.Parse(part) {
-            Some(n) when n >= 0 => numbers.Add(n),
-            _ => return Err($"`{part}` is not a whole number of zero or more"),
+            Some(n) when digits => numbers.Add(n),
+            _ => return Err($"`{part}` is not a whole number written with digits"),
         }
     }
     return Ok(Version(numbers[0], numbers[1], numbers[2]));

@@ -1,0 +1,15 @@
+test "the example" {
+    Assert.Equal(LastStanding(5, 2), 3);
+}
+
+test "known answers" {
+    Assert.Equal(LastStanding(7, 3), 4);
+    Assert.Equal(LastStanding(10, 2), 5);
+    Assert.Equal(LastStanding(41, 3), 31);
+}
+
+test "small circles" {
+    Assert.Equal(LastStanding(1, 5), 1);
+    Assert.Equal(LastStanding(5, 1), 5);
+    Assert.Equal(LastStanding(2, 2), 1);
+}

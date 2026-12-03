@@ -1,0 +1,11 @@
+enum Shape {
+    Circle(double Radius),
+    Rect(double Width, double Height),
+    Triangle(double Base, double Height),
+}
+
+double Area(Shape shape) => match shape {
+    Circle(r) => Math.PI * r * r,
+    Rect(w, h) => w * h,
+    Triangle(b, h) => b * h / 2.0,
+};

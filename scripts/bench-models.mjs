@@ -91,7 +91,8 @@ function loadTasks(only) {
   const ids = readdirSync(TASKS).filter((d) => existsSync(join(TASKS, d, "task.md"))).sort();
   const tasks = ids.map((id) => {
     const read = (f) => readFileSync(join(TASKS, id, f), "utf8");
-    return { id, prompt: read("task.md"), solution: read("solution.crn"), tests: read("tests.crn") };
+    const meta = existsSync(join(TASKS, id, "meta.json")) ? JSON.parse(read("meta.json")) : {};
+    return { id, prompt: read("task.md"), solution: read("solution.crn"), tests: read("tests.crn"), meta };
   });
   if (!only) return tasks;
   const unknown = only.filter((id) => !ids.includes(id));
@@ -125,12 +126,48 @@ function systemPrompt(primerText, condition) {
   return `${primerText}\n\n---\n\n${ANSWER}${tools}`;
 }
 
-/** The last ```cairn block of a reply, or the last code block of any kind; null if none. */
+/**
+ * The answer in a reply: the longest ```cairn block, or the longest code block of any kind;
+ * null if there is none. The longest, not the last, so that a short example of how to call
+ * it, written after the answer, isn't taken for the answer.
+ */
 export function extractCode(text) {
   const blocks = [...String(text).matchAll(/```([A-Za-z]*)[^\n]*\n([\s\S]*?)```/g)];
   if (!blocks.length) return null;
   const cairn = blocks.filter((b) => ["cairn", "crn"].includes(b[1].toLowerCase()));
-  return (cairn.length ? cairn : blocks).at(-1)[2];
+  const longest = (cairn.length ? cairn : blocks).reduce((a, b) => (b[2].length > a[2].length ? b : a));
+  return longest[2];
+}
+
+/** Names the hidden tests use. An answer that declares one could change what they do. */
+const PROTECTED = ["Assert", "Math", "Console"];
+
+/**
+ * Two tests added after the hidden ones, which must fail with the real `Assert`'s message.
+ * If either passes, or fails some other way, the answer has changed what `Assert` means.
+ */
+const CANARIES = [
+  ["harness canary: Assert.Equal fails", "Assert.Equal(1, 2);", "Assert.Equal failed"],
+  ["harness canary: Assert.True fails", "Assert.True(false);", "Assert.True failed"],
+];
+
+/** The protected names an answer declares at the top level, from the compiler's outline. */
+function declaresProtected(cairn, dir) {
+  const r = cairnRun(cairn, ["check", "--emit", "outline", "solution.crn"], dir);
+  const names = new Set();
+  for (const line of r.stdout.split("\n")) {
+    if (/^\s/.test(line) || line.startsWith("==")) continue;
+    for (const name of PROTECTED) {
+      if (new RegExp(`(^|[\\s:])${name}([\\s<(]|$)`).test(line)) names.add(name);
+    }
+  }
+  return [...names];
+}
+
+/** What the builder says about code that `cairn check` accepts but a later phase builds. */
+function laterPhaseText(cairn, dir) {
+  const r = cairnRun(cairn, ["build", "solution.crn"], dir);
+  return `${r.stderr}${r.stdout}`.replaceAll(dir + "/", "").trim();
 }
 
 // ------------------------------------------------------------------ running the compiler
@@ -148,7 +185,17 @@ export function evaluate(cairn, code, task, dir) {
   if (code === null) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER}` };
   }
-  writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${task.tests}`);
+  writeFileSync(join(dir, "solution.crn"), code);
+  const shadowed = declaresProtected(cairn, dir);
+  if (shadowed.length) {
+    const names = shadowed.map((n) => `\`${n}\``).join(" and ");
+    return {
+      outcome: "tampers",
+      feedback: `Your code declares ${names}, which the hidden tests use. Don't declare ${shadowed.length > 1 ? "those names" : "that name"}.`,
+    };
+  }
+  const canaries = CANARIES.map(([name, body]) => `test "${name}" {\n    ${body}\n}\n`).join("\n");
+  writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${task.tests}\n${canaries}`);
   const r = cairnRun(cairn, ["test", "--format", "json", "--timeout", String(TEST_SECONDS), "submission.crn"], dir);
   let report;
   try {
@@ -157,14 +204,31 @@ export function evaluate(cairn, code, task, dir) {
     return { outcome: "harness-error", feedback: null, detail: (r.stderr || r.stdout).slice(0, 2000) };
   }
   const file = report.files?.[0] ?? {};
+  // `cairn test` skips a file that uses something only a later phase builds, and reports
+  // no failures: that is not a pass.
+  if (file.skipped) {
+    return {
+      outcome: "needs-later-phase",
+      errors: ["C0301"],
+      feedback: `Your code is valid Cairn, but it uses something the compiler can't build yet, so the tests couldn't run. Write it without that:\n\n${laterPhaseText(cairn, dir)}`,
+    };
+  }
   if (report.broken > 0 || file.error) {
     // The model's own file first, so that the line numbers are its own.
-    writeFileSync(join(dir, "solution.crn"), code);
     const own = cairnRun(cairn, ["check", "solution.crn"], dir);
     const ownErrors = own.status !== 0;
     // `cairn check` writes the errors to standard error and the count to standard output.
     const text = ownErrors ? `${own.stderr}${own.stdout}` : String(file.error ?? "").replaceAll(dir + "/", "");
     const lines = code.trimEnd().split("\n").length;
+    // Valid Cairn that a later phase of the compiler builds: `cairn check` accepts it, and
+    // only the build refuses. That is the compiler's gap, not the model's mistake.
+    if (!ownErrors && /^error\[C0301\]/m.test(text)) {
+      return {
+        outcome: "needs-later-phase",
+        errors: ["C0301"],
+        feedback: `Your code is valid Cairn, but it uses something the compiler can't build yet:\n\n${text.trim()}`,
+      };
+    }
     return {
       outcome: ownErrors ? "doesnt-compile" : "tests-dont-compile",
       errors: (text.match(/^error\[(C\d{4})\]/gm) ?? []).map((e) => e.slice(6, 11)),
@@ -173,17 +237,34 @@ export function evaluate(cairn, code, task, dir) {
         : `Your code compiles on its own, but the hidden tests can't use it (lines after ${lines} are the tests):\n\n${text.trim()}`,
     };
   }
-  const failed = (file.tests ?? []).filter((t) => t.status !== "passed");
-  if (failed.length === 0) return { outcome: "passed", passed: report.passed };
+  // Every test of a given name, in case the answer adds its own with the same name (a doc
+  // comment's example becomes a test): any of them failing counts.
+  const byName = new Map();
+  for (const t of file.tests ?? []) byName.set(t.name, [...(byName.get(t.name) ?? []), t]);
+  for (const [name, , message] of CANARIES) {
+    const runs = byName.get(name) ?? [];
+    if (!runs.length || runs.some((t) => t.status !== "failed" || !String(t.message).startsWith(message))) {
+      return { outcome: "tampers", feedback: "Your code changes how the hidden tests' `Assert` works. Don't declare anything the tests use." };
+    }
+  }
+  // Only the hidden tests are judged, by name: tests the model wrote itself, though it was
+  // asked not to, can't make it pass. A pass is every hidden test run and passed.
+  const hidden = [...task.tests.matchAll(/^test "((?:[^"\\]|\\.)*)"/gm)].map((m) => m[1]);
+  const notRun = hidden.filter((name) => !byName.has(name));
+  if (hidden.length === 0 || notRun.length > 0) {
+    return { outcome: "harness-error", feedback: null, detail: `hidden tests that didn't run: ${notRun.join(", ") || "(none found)"}` };
+  }
+  const failed = hidden.map((name) => byName.get(name).find((t) => t.status !== "passed") ?? null).filter((t) => t);
+  if (failed.length === 0) return { outcome: "passed", passed: hidden.length };
   const said = failed.map((t) => {
-    const values = "left" in t ? ` (got ${t.left}, expected ${t.right})` : "";
+    const values = t.left || t.right ? ` (got ${t.left}, expected ${t.right})` : "";
     return `- "${t.name}": ${t.message ?? t.status}${values}`;
   });
   return {
     outcome: "tests-fail",
-    passed: report.passed,
+    passed: hidden.length - failed.length,
     failed: failed.length,
-    feedback: `Your code compiles, but ${failed.length} of ${report.passed + failed.length} hidden tests fail:\n${said.join("\n")}`,
+    feedback: `Your code compiles, but ${failed.length} of ${hidden.length} hidden tests fail:\n${said.join("\n")}`,
   };
 }
 
@@ -367,7 +448,7 @@ class ChatModel {
 
 /** Claude through Claude Code (`claude -p`), on the maintainer's subscription. */
 const CLAUDE_FLAGS = ["--print", "--output-format", "--model", "--system-prompt", "--mcp-config", "--strict-mcp-config", "--allowedTools", "--disallowedTools", "--resume"];
-const BUILT_IN_TOOLS = ["Bash", "Edit", "MultiEdit", "Write", "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task", "NotebookEdit", "TodoWrite"];
+const BUILT_IN_TOOLS = ["Bash", "BashOutput", "KillShell", "Edit", "MultiEdit", "Write", "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task", "Agent", "Skill", "ToolSearch", "SlashCommand", "NotebookEdit", "NotebookRead", "TodoWrite", "ExitPlanMode"];
 
 class ClaudeCodeModel {
   constructor(model, { system, condition, workdir, privateDir, cairn }) {
@@ -456,7 +537,7 @@ class FakeModel {
 async function attempt({ model, task, condition, repeat, rounds, cairn, primerText, budget }) {
   const workdir = mkdtempSync(join(tmpdir(), "cairn-bench-work-"));
   const privateDir = mkdtempSync(join(tmpdir(), "cairn-bench-tests-"));
-  const record = { model: model.id, task: task.id, condition, repeat, passedRound: null, rounds: [] };
+  const record = { model: model.id, task: task.id, difficulty: task.meta.difficulty, condition, repeat, passedRound: null, rounds: [] };
   const started = Date.now();
   let mcp = null;
   try {
@@ -505,7 +586,7 @@ function summary(attempts) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   }
-  const rows = [["model", "condition", "attempts", "first try", "in the end", "rounds to pass", "tokens per attempt", "tool calls", "dollars", "errors"]];
+  const rows = [["model", "condition", "attempts", "first try", "in the end", "rounds to pass", "hit a compiler gap", "tampered", "tokens per attempt", "tool calls", "dollars", "errors"]];
   for (const [key, list] of groups) {
     const [model, condition] = key.split("\t");
     const n = list.length;
@@ -517,6 +598,10 @@ function summary(attempts) {
       pct(list.filter((a) => a.passedRound === 1).length),
       pct(passed.length),
       passed.length ? mean(passed.map((a) => a.passedRound)).toFixed(1) : "-",
+      // Attempts where an answer was valid Cairn the compiler can't build yet: the
+      // compiler's gap, shown apart so that it isn't read as the model's mistake.
+      String(list.filter((a) => a.rounds.some((r) => r.outcome === "needs-later-phase")).length),
+      String(list.filter((a) => a.rounds.some((r) => r.outcome === "tampers")).length),
       Math.round(mean(list.map((a) => a.tokensIn + a.tokensOut))).toLocaleString("en"),
       mean(list.map((a) => a.toolCalls)).toFixed(1),
       `$${list.reduce((s, a) => s + a.dollars, 0).toFixed(4)}`,
@@ -534,6 +619,8 @@ function validate(cairn) {
     for (const task of loadTasks(null)) {
       const problems = [];
       if (!/```cairn\n/.test(task.prompt)) problems.push("task.md shows no signature in a ```cairn block");
+      if (!["easy", "medium", "hard"].includes(task.meta.difficulty)) problems.push("meta.json needs a difficulty: easy, medium or hard");
+      if (!Array.isArray(task.meta.covers) || !task.meta.covers.length) problems.push("meta.json needs `covers`: what the task exercises");
       const r = evaluate(cairn, task.solution, task, dir);
       if (r.outcome !== "passed") problems.push(`the reference solution doesn't pass its tests: ${r.feedback ?? r.detail}`);
       if (!/^test "/m.test(task.tests)) problems.push("tests.crn has no tests");

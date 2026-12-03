@@ -1,0 +1,90 @@
+class Parser {
+    List<string> tokens;
+    int pos = 0;
+
+    public Parser(List<string> tokens) {
+        this.tokens = tokens;
+    }
+
+    string? Peek() => if (pos < tokens.Count) Some(tokens[pos]) else None;
+
+    public Result<int, string> Whole() {
+        let value = Sum()?;
+        if (pos != tokens.Count) {
+            return Err($"unexpected `{tokens[pos]}`");
+        }
+        return Ok(value);
+    }
+
+    Result<int, string> Sum() {
+        var value = Product()?;
+        while (Peek() is Some(op) && (op == "+" || op == "-")) {
+            pos++;
+            let right = Product()?;
+            value = if (op == "+") value + right else value - right;
+        }
+        return Ok(value);
+    }
+
+    Result<int, string> Product() {
+        var value = Atom()?;
+        while (Peek() == Some("*")) {
+            pos++;
+            value = value * Atom()?;
+        }
+        return Ok(value);
+    }
+
+    Result<int, string> Atom() {
+        match Peek() {
+            None => return Err("a number is missing at the end"),
+            Some("(") => {
+                pos++;
+                let value = Sum()?;
+                if (Peek() != Some(")")) {
+                    return Err("a `)` is missing");
+                }
+                pos++;
+                return Ok(value);
+            },
+            Some(t) => {
+                match int.Parse(t) {
+                    Some(n) => {
+                        pos++;
+                        return Ok(n);
+                    },
+                    None => return Err($"expected a number, found `{t}`"),
+                }
+            },
+        }
+    }
+}
+
+Result<List<string>, string> Tokens(string expr) {
+    var out: List<string> = [];
+    var number = "";
+    foreach (i in 0..expr.Length) {
+        let c = expr.Slice(i..i + 1);
+        if ("0123456789".Contains(c)) {
+            number = number + c;
+            continue;
+        }
+        if (!number.IsEmpty) {
+            out.Add(number);
+            number = "";
+        }
+        if (c == " ") {
+            continue;
+        }
+        if (!"+-*()".Contains(c)) {
+            return Err($"`{c}` isn't allowed");
+        }
+        out.Add(c);
+    }
+    if (!number.IsEmpty) {
+        out.Add(number);
+    }
+    return Ok(out);
+}
+
+Result<int, string> Calculate(string expr) => Parser(Tokens(expr)?).Whole();

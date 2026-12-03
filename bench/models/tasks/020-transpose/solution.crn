@@ -1,0 +1,14 @@
+List<List<int>> Transpose(List<List<int>> rows) {
+    var out: List<List<int>> = [];
+    if (rows.IsEmpty) {
+        return out;
+    }
+    foreach (c in 0..rows[0].Count) {
+        var column: List<int> = [];
+        foreach (row in rows) {
+            column.Add(row[c]);
+        }
+        out.Add(column);
+    }
+    return out;
+}

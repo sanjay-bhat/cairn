@@ -1,0 +1,25 @@
+test "a plain palindrome" {
+    Assert.True(IsPalindrome("racecar"));
+}
+
+test "spaces and capitals are ignored" {
+    Assert.True(IsPalindrome("Never odd or even"));
+}
+
+test "not a palindrome" {
+    Assert.True(!IsPalindrome("abca"));
+}
+
+test "punctuation counts" {
+    Assert.True(!IsPalindrome("ab,"));
+    Assert.True(IsPalindrome("a,a"));
+}
+
+test "empty and blank" {
+    Assert.True(IsPalindrome(""));
+    Assert.True(IsPalindrome("   "));
+}
+
+test "punctuation isn't skipped" {
+    Assert.True(!IsPalindrome("ab,a"));
+}

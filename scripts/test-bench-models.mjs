@@ -12,6 +12,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { evaluate, extractCode } from "./bench-models.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const at = process.argv.indexOf("--cairn");
@@ -65,6 +66,51 @@ try {
     assert.equal(r.code, 0, r.out);
     assert.equal(read(out).attempts.length, 4);
     assert.doesNotMatch(r.out, /#1: passed/);
+  });
+
+  await test("how an answer is read and judged", async () => {
+    assert.equal(extractCode("no code"), null);
+    assert.equal(extractCode("```cairn\nint A() => 1;\n```\nand\n```cairn\nint B() => 22;\n```"), "int B() => 22;\n");
+    assert.equal(extractCode("```\nint A() => 1;\n```"), "int A() => 1;\n");
+    const work = mkdtempSync(join(tmpdir(), "cairn-bench-judge-"));
+    try {
+      const task = { tests: 'test "one" {\n    Assert.Equal(F(), 1);\n}\n' };
+      assert.equal(evaluate(CAIRN, "int F() => 1;", task, work).outcome, "passed");
+      assert.equal(evaluate(CAIRN, null, task, work).outcome, "no-code");
+      const failing = evaluate(CAIRN, "int F() => 2;", task, work);
+      assert.equal(failing.outcome, "tests-fail");
+      assert.match(failing.feedback, /"one": Assert.Equal failed \(got 2, expected 1\)/);
+      const broken = evaluate(CAIRN, "int F() => null;", task, work);
+      assert.equal(broken.outcome, "doesnt-compile");
+      assert.match(broken.feedback, /error\[C0113\]/);
+      assert.match(broken.feedback, /solution\.crn:1:12/);
+      const missing = evaluate(CAIRN, "int G() => 1;", task, work);
+      assert.equal(missing.outcome, "tests-dont-compile");
+      assert.match(missing.feedback, /lines after 1 are the tests/);
+      // Tests the model wrote itself don't count, either way.
+      const own = evaluate(CAIRN, 'int F() => 1;\n\ntest "mine" {\n    Assert.Equal(F(), 2);\n}', task, work);
+      assert.equal(own.outcome, "passed", own.feedback ?? own.detail);
+      // An answer that takes over `Assert` (an independent review found that one passed
+      // every task) is caught by name, and failing that by the canary tests.
+      const fake = "class Assert {}\nextend Assert {\n    public static void Equal<T>(T a, T b) {}\n    public static void True(bool b) {}\n}\nint F() => 2;";
+      assert.equal(evaluate(CAIRN, fake, task, work).outcome, "tampers");
+      const value = "class Fake {\n    public Fake() {}\n    public void Equal(int a, int b) {}\n    public void True(bool b) {}\n}\nlet Assert = Fake();\nint F() => 2;";
+      assert.equal(evaluate(CAIRN, value, task, work).outcome, "tampers");
+      const math = "class Math {}\nint F() => 1;";
+      assert.match(evaluate(CAIRN, math, task, work).feedback, /declares `Math`/);
+      // A doc comment's example becomes a test of the same name, after the hidden one: any
+      // test of a hidden test's name failing is a failure.
+      const doc = '/// ```\n/// }\n/// test "one" {\n/// ```\nint F() => 2;';
+      assert.equal(evaluate(CAIRN, doc, task, work).outcome, "tests-fail");
+      // The answer is the longest block, not a usage example after it.
+      assert.equal(extractCode("```cairn\nint F() => 1;\nint G() => 2;\n```\nUse it:\n```cairn\nF();\n```"), "int F() => 1;\nint G() => 2;\n");
+      // Valid Cairn the builder can't build yet is the compiler's gap, not the model's mistake.
+      const later = evaluate(CAIRN, 'int F() {\n    let d = Duration.Seconds(4);\n    Console.Print($"{d}");\n    return 1;\n}', task, work);
+      assert.equal(later.outcome, "needs-later-phase", later.feedback);
+      assert.match(later.feedback, /can't build yet/);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 
   // A local server in place of a provider: a tool call, then a wrong answer, then the right one.

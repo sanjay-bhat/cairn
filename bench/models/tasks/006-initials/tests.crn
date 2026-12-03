@@ -1,0 +1,16 @@
+test "two words" {
+    Assert.Equal(Initials("Ada Lovelace"), "AL");
+}
+
+test "lower case and extra spaces" {
+    Assert.Equal(Initials("  grace   brewster hopper "), "GBH");
+}
+
+test "one letter" {
+    Assert.Equal(Initials("x"), "X");
+}
+
+test "nothing" {
+    Assert.Equal(Initials(""), "");
+    Assert.Equal(Initials("   "), "");
+}

@@ -1,0 +1,15 @@
+test "areas and labels" {
+    Assert.Equal(Square(3.0).Area(), 9.0);
+    Assert.True(Math.Abs(Circle(1.0).Area() - 3.14159265) < 0.000001);
+    Assert.Equal(Circle(1.0).Label(), "circle");
+    Assert.Equal(Square(1.0).Label(), "square");
+}
+
+test "the largest" {
+    Assert.Equal(LargestLabel([Circle(1.0), Square(2.0)]), Some("square"));
+    Assert.Equal(LargestLabel([Square(1.0), Circle(1.0)]), Some("circle"));
+}
+
+test "none" {
+    Assert.Equal(LargestLabel([]), None);
+}

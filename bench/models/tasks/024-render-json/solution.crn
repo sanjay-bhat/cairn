@@ -1,0 +1,22 @@
+enum Json {
+    Null,
+    Bool(bool Value),
+    Number(int Value),
+    Text(string Value),
+    Array(List<Json> Items),
+    Object(List<(string, Json)> Fields),
+}
+
+string Quote(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
+string Render(Json value) => match value {
+    Null => "null",
+    Bool(b) => if (b) "true" else "false",
+    Number(n) => $"{n}",
+    Text(s) => Quote(s),
+    Array(items) => "[" + items.Select(x => Render(x)).Join(",") + "]",
+    Object(fields) => "{" + fields.Select(f => {
+        let (name, v) = f;
+        Quote(name) + ":" + Render(v)
+    }).Join(",") + "}",
+};

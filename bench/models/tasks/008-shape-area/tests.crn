@@ -1,0 +1,12 @@
+test "a rectangle" {
+    Assert.Equal(Area(Shape.Rect(2.0, 3.0)), 6.0);
+    Assert.Equal(Area(Shape.Rect(0.0, 5.0)), 0.0);
+}
+
+test "a triangle" {
+    Assert.Equal(Area(Shape.Triangle(4.0, 3.0)), 6.0);
+}
+
+test "a circle" {
+    Assert.True(Math.Abs(Area(Shape.Circle(2.0)) - 12.566370614) < 0.000001);
+}

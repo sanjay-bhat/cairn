@@ -1,0 +1,14 @@
+string Compress(string text) {
+    var out = "";
+    var i = 0;
+    while (i < text.Length) {
+        let c = text.Slice(i..i + 1);
+        var run = 1;
+        while (i + run < text.Length && text.Slice(i + run..i + run + 1) == c) {
+            run++;
+        }
+        out = out + $"{c}{run}";
+        i += run;
+    }
+    return out;
+}

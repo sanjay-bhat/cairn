@@ -5,7 +5,18 @@ Milestone 9 of Phase 3 ([decision 0033](../../docs/decisions/0033-roadmap-after-
 ## What a model is given
 
 - **A primer:** [primer.md](primer.md), then the spec's chapters on syntax and on types. Nothing else: no examples from this repository, no earlier answers. The run records a hash of the primer, and results made with different primers aren't mixed.
-- **A task:** a few sentences and the signature to write ([tasks/](tasks/)). Each task also has a reference solution and hidden tests, which the model never sees.
+- **A task:** a few sentences and the signature to write ([tasks/](tasks/)). Each task also has a reference solution and hidden tests, which the model never sees, and a `meta.json` with its difficulty and what it exercises.
+
+## The tasks
+
+30 tasks: 10 easy, 14 medium and 6 hard. Between them they cover lists, strings, maps, sets, deques, tuples, records and `with`, classes, enums and `match`, interfaces, generics with and without bounds, closures, `Option`, `Result` and `?`, recursion and parsing.
+
+Rules every task keeps:
+
+- **Solvable from the primer.** Everything a solution needs is in chapters 1 and 2 of the spec. The reference solution shows one way, using only what those chapters document.
+- **The tests check what the task says, and nothing else.** Every edge case a test checks is stated in `task.md`. Where only "an error" matters, the test checks only that the result is an `Err`.
+- **Types given are declared exactly.** When a task shows a record, enum or interface, the model declares it as shown, so the tests can use it.
+- **Builds today.** Every reference solution compiles and passes with the current compiler (`--validate`, in CI).
 
 It answers with a file of Cairn in a code block. The harness adds the hidden tests and runs them with `cairn test`, in a folder the model can't reach.
 
@@ -19,6 +30,11 @@ It answers with a file of Cairn in a code block. The harness adds the hidden tes
 `cairn mcp` is started with `--root` on an empty folder, so it can read nothing but what the model sends it. Its `test` tool is left out: it runs files on disk, and the model writes none.
 
 A model gets four answers in all (the first and three corrections), and up to 12 tool calls while writing each one.
+
+Each answer ends as one of: `passed` (every hidden test ran and passed, judged by the tests' names, so tests a model writes itself don't count), `tests-fail`, `doesnt-compile`, `tests-dont-compile` (the code compiles but the tests can't use it, for instance a missing declaration), `needs-later-phase` (valid Cairn the compiler can't build yet), `tampers` (the answer declares `Assert`, `Math` or `Console`, or otherwise changes what the tests do), and `no-code`.
+
+- **Compiler gaps are shown apart.** `cairn check` accepts some code that `cairn build` can't build yet, and models write it naturally: `foreach (c in text)`, `text[i]`. Such an answer fails, and is told what to change, but the summary counts these attempts in a column of their own ("hit a compiler gap"), so that a low score can be read as the compiler's gap rather than the model's mistake.
+- **The judge can't be talked round.** Two canary tests are added after the hidden ones and must fail with the real `Assert`'s message; if either passes, the answer has changed what `Assert` means. A test the answer adds itself under a hidden test's name (a doc comment's example becomes a test) can only make it fail.
 
 ## What is measured
 
@@ -46,6 +62,6 @@ node scripts/bench-models.mjs --models deepseek --max-dollars 2 --out bench/mode
 
 ## Limits worth knowing
 
-- **Three tasks are samples,** written to test the harness. The real set is designed next: enough tasks, of a range of difficulty, that a model's score means something.
+- **30 tasks is a small set.** A difference of one or two tasks between models is noise; repeats help.
 - **The tasks are public.** A model trained on this repository later could have seen them. Results say when the tasks were published, and new tasks are added for later runs.
 - **One file, no modules,** as Cairn is until Phase 4. Tasks stay within what the compiler builds today.

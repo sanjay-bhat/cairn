@@ -1,0 +1,16 @@
+test "the first five" {
+    Assert.Equal(FizzBuzz(5), ["1", "2", "Fizz", "4", "Buzz"]);
+}
+
+test "fifteen is FizzBuzz" {
+    let seq = FizzBuzz(15);
+    Assert.Equal(seq.Count, 15);
+    Assert.Equal(seq[14], "FizzBuzz");
+    Assert.Equal(seq[9], "Buzz");
+    Assert.Equal(seq[8], "Fizz");
+}
+
+test "nothing for zero or less" {
+    Assert.Equal(FizzBuzz(0).Count, 0);
+    Assert.Equal(FizzBuzz(-3).Count, 0);
+}

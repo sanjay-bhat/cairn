@@ -1,0 +1,19 @@
+bool Balanced(string text) {
+    var open: List<string> = [];
+    foreach (i in 0..text.Length) {
+        let c = text.Slice(i..i + 1);
+        if (c == "(" || c == "[" || c == "{") {
+            open.Add(c);
+        } else if (c == ")" || c == "]" || c == "}") {
+            let want = match c {
+                ")" => "(",
+                "]" => "[",
+                _ => "{",
+            };
+            if (open.RemoveLast() != Some(want)) {
+                return false;
+            }
+        }
+    }
+    return open.IsEmpty;
+}

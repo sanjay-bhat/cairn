@@ -1,0 +1,1 @@
+string? FirstLongWord(List<string> words, int minLength) => words.Find(w => w.Length >= minLength);

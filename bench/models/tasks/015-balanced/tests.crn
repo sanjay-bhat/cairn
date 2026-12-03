@@ -1,0 +1,21 @@
+test "balanced" {
+    Assert.True(Balanced(""));
+    Assert.True(Balanced("([]{})"));
+    Assert.True(Balanced("{[()()]}x"));
+}
+
+test "other characters don't matter" {
+    Assert.True(Balanced("a(b)c"));
+    Assert.True(Balanced("no brackets"));
+}
+
+test "wrong kind or order" {
+    Assert.True(!Balanced("(]"));
+    Assert.True(!Balanced("([)]"));
+}
+
+test "left open or closed too soon" {
+    Assert.True(!Balanced("(("));
+    Assert.True(!Balanced(")("));
+    Assert.True(!Balanced("())"));
+}

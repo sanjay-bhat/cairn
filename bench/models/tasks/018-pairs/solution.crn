@@ -1,0 +1,11 @@
+List<(int, int)> PairsSummingTo(List<int> nums, int target) {
+    var out: List<(int, int)> = [];
+    foreach (i in 0..nums.Count) {
+        foreach (j in i + 1..nums.Count) {
+            if (nums[i] + nums[j] == target) {
+                out.Add((i, j));
+            }
+        }
+    }
+    return out;
+}

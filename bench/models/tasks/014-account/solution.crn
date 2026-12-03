@@ -1,0 +1,30 @@
+class Account {
+    string owner;
+    int balance = 0;
+
+    public Account(string owner) {
+        this.owner = owner;
+    }
+
+    public string Owner => owner;
+    public int Balance => balance;
+
+    public bool Deposit(int amount) {
+        if (amount <= 0) {
+            return false;
+        }
+        balance += amount;
+        return true;
+    }
+
+    public Result<int, string> Withdraw(int amount) {
+        if (amount <= 0) {
+            return Err("the amount must be more than 0");
+        }
+        if (amount > balance) {
+            return Err("not enough money");
+        }
+        balance -= amount;
+        return Ok(balance);
+    }
+}

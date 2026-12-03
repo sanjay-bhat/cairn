@@ -1,0 +1,17 @@
+record Interval(int Start, int End);
+
+List<Interval> Merge(List<Interval> intervals) {
+    var sorted = intervals.Select(i => i);
+    sorted.SortBy(i => i.Start);
+    var out: List<Interval> = [];
+    foreach (i in sorted) {
+        match out.Last() {
+            Some(last) when i.Start <= last.End => {
+                out.RemoveLast();
+                out.Add(last with { End = Math.Max(last.End, i.End) });
+            },
+            _ => out.Add(i),
+        }
+    }
+    return out;
+}

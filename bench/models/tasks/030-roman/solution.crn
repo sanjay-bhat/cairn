@@ -1,0 +1,32 @@
+string ToRoman(int n) {
+    let values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+    let letters = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
+    var left = n;
+    var out = "";
+    foreach (i in 0..values.Count) {
+        while (left >= values[i]) {
+            out = out + letters[i];
+            left -= values[i];
+        }
+    }
+    return out;
+}
+
+Result<int, string> FromRoman(string text) {
+    let value = ["I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000];
+    var total = 0;
+    foreach (i in 0..text.Length) {
+        let here = value.Get(text.Slice(i..i + 1));
+        match here {
+            None => return Err($"`{text.Slice(i..i + 1)}` isn't a Roman numeral"),
+            Some(v) => {
+                let next = if (i + 1 < text.Length) value.Get(text.Slice(i + 1..i + 2)) ?? 0 else 0;
+                total += if (v < next) -v else v;
+            },
+        }
+    }
+    if (total < 1 || total > 3999 || ToRoman(total) != text) {
+        return Err($"`{text}` isn't a number written in the standard way");
+    }
+    return Ok(total);
+}

@@ -1,0 +1,10 @@
+int? Largest(List<int> nums) {
+    var best: int? = None;
+    foreach (n in nums) {
+        if (best is Some(b) && b >= n) {
+            continue;
+        }
+        best = Some(n);
+    }
+    return best;
+}

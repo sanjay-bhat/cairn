@@ -1,0 +1,15 @@
+T? MostCommon<T>(List<T> items) {
+    var counts: Map<T, int> = [:];
+    foreach (x in items) {
+        counts[x] = (counts.Get(x) ?? 0) + 1;
+    }
+    var best: T? = None;
+    var bestCount = 0;
+    foreach ((x, n) in counts) {
+        if (n > bestCount) {
+            best = Some(x);
+            bestCount = n;
+        }
+    }
+    return best;
+}

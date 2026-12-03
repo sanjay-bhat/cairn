@@ -1,0 +1,34 @@
+int? ShortestPath(List<string> grid) {
+    let rows = grid.Count;
+    let cols = grid[0].Length;
+    let at = (int r, int c) => grid[r].Slice(c..c + 1);
+    var start = (0, 0);
+    foreach (r in 0..rows) {
+        foreach (c in 0..cols) {
+            if (at(r, c) == "S") {
+                start = (r, c);
+            }
+        }
+    }
+    let queue = Deque<(int, int, int)>();
+    let seen = Set<(int, int)>();
+    let (sr, sc) = start;
+    queue.PushBack((sr, sc, 0));
+    seen.Add(start);
+    while (queue.PopFront() is Some((r, c, d))) {
+        if (at(r, c) == "E") {
+            return Some(d);
+        }
+        foreach ((dr, dc) in [(1, 0), (-1, 0), (0, 1), (0, -1)]) {
+            let nr = r + dr;
+            let nc = c + dc;
+            if (nr < 0 || nc < 0 || nr >= rows || nc >= cols || at(nr, nc) == "#") {
+                continue;
+            }
+            if (seen.Add((nr, nc))) {
+                queue.PushBack((nr, nc, d + 1));
+            }
+        }
+    }
+    return None;
+}

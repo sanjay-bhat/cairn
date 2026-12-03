@@ -216,6 +216,9 @@ impl<'a> Settle<'a> {
                 ExprKind::For {
                     init: Some(first), ..
                 } => self.first_ends(first),
+                // Calling a name whose value never arrived (`let f = todo(); f(1)`). A
+                // function's own name isn't among the parts that are worked out.
+                ExprKind::Call { callee, .. } => self.known(called_name(callee)),
                 _ => false,
             };
         if ends {
@@ -502,5 +505,13 @@ impl<'a> Settle<'a> {
                 }
             }
         }
+    }
+}
+
+/// What is called, without its type arguments: `F` in `F<int>(x)`.
+pub(crate) fn called_name(callee: &Expr) -> &Expr {
+    match &callee.kind {
+        ExprKind::Generic { base, .. } => base,
+        _ => callee,
     }
 }

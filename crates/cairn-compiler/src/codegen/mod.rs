@@ -1709,6 +1709,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.emit(Instruction::Unreachable);
                     return Ok(Ty::Never);
                 }
+                // Calling one: `let f = todo(); f(1)`.
+                ExprKind::Call { callee, .. }
+                    if self
+                        .m
+                        .types
+                        .diverges(crate::check::called_name(callee).span) =>
+                {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(Ty::Never);
+                }
                 // `for (var i = todo(); ...)`: the loop never starts.
                 ExprKind::For {
                     init: Some(first), ..

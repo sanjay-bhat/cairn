@@ -8,6 +8,7 @@ pub mod early;
 pub mod exhaust;
 pub mod fields;
 mod settle;
+pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;

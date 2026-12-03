@@ -64,3 +64,18 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   another mistake, and the existing corpus of error messages stayed exactly as it was.
 - **Not built, and said so**: refusing a type argument worked out to be `never`. It is
   listed as open in decision 0035.
+- **Round with both halves (seeds 401 to 408): 6 of 8 clean**, the best so far, with two
+  single breaks. Neither was about holes. One was a record whose field had the name of
+  a method its interface has (the checker and the builder each picked a different
+  `Hello`): now an error, C0229. The other was an open type excused by mistake, because
+  a lambda's untyped parameter looked like a value from a later phase's module.
+- **The four shapes left over from the patching rounds** were fixed in the same pass, as
+  ordinary errors: assigning to a name that isn't a variable (`None = None;`), `match`
+  on `void`, and the builder now names the real reason for `text[0][1] = x` (indexing a
+  string, a known gap).
+- **Next round (seeds 501 to 508, plus the two that had failed): 9 of 10 clean.** The one
+  break came from a regression program added an hour earlier: the fuzzer changed it
+  into a call of a name whose value never arrived (`first("x")`), which nothing had
+  covered. Fixed: calling such a name never finishes.
+- **An independent reviewer** (a fresh agent, told only what the change claims) was set
+  to break it while a confirmation round ran.

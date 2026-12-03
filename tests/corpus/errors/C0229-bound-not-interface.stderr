@@ -1,0 +1,21 @@
+error[C0229]: `(Show, Show)` isn't an interface, so it can't be a bound
+  --> errors/C0229-bound-not-interface.crn:11:31
+   |
+11 | string Both<T>(T x) where T : (Show, Show) => x.T();
+   |                               ^^^^^^^^^^^^ an interface goes here
+   = note: as in `where T : Comparable<T>`
+
+error[C0229]: `Pair` isn't an interface, so it can't be a bound
+  --> errors/C0229-bound-not-interface.crn:12:31
+   |
+12 | string Same<T>(T x) where T : Pair => x.Text();
+   |                               ^^^^ an interface goes here
+   = note: as in `where T : Comparable<T>`
+
+error[C0229]: `int` isn't an interface, so it can't be a bound
+  --> errors/C0229-bound-not-interface.crn:13:32
+   |
+13 | string Whole<T>(T x) where T : int => "n";
+   |                                ^^^ an interface goes here
+   = note: as in `where T : Comparable<T>`
+

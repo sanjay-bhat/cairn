@@ -398,3 +398,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   becomes a living leaderboard, rerun on each notable model release through OpenRouter:
   a few dollars for an open-weight model, a smaller sample for the most expensive unless
   a run is sponsored. Added to the roadmap after Phase 3.
+
+## 2026-12-03: four ideas from Zig go on the roadmap
+
+- **Asked by the maintainer:** what can Cairn adopt from Zig? All four ideas offered were
+  accepted.
+- **Added.** Error return traces in Phase 5: in tests and debug builds an `Err` carries
+  the `?` sites it passed through, so an agent reads where an error began instead of
+  guessing. Dependencies pinned by a hash of their contents in Phase 8, beside the
+  permissions the lockfile already records. Compile-time evaluation of pure functions
+  (no `uses`) with constant arguments, after v0.1, with no new syntax. And a `cairn test`
+  check for `Bytes` and `Buffer` memory a test leaves allocated, in Phase 4 or sooner.
+- **Turned down, with reasons.** Allocators passed by hand (Cairn is garbage-collected);
+  `comptime` as the way to write generics (powerful, and hard for models to get right);
+  build scripts written in the language (code that runs on every machine that builds the
+  project, a supply-chain risk); release modes without safety checks.
+- **Already in Cairn from Zig's book:** tests beside the code, one formatter, and Zig's
+  cross-compiler in the release workflow. Each new idea still needs a decision record
+  before it is built.

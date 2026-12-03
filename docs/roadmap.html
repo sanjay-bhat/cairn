@@ -224,6 +224,7 @@ svg .ttl-sm { font-size: 12px; }
   <div class="changed">
     <p class="eyebrow">What changed</p>
     <ul>
+      <li>Draft 6, updated: four ideas from Zig. Error return traces (Phase 5): an <code>Err</code> says every <code>?</code> it passed through. Dependencies pinned by a hash of their contents (Phase 8). Pure functions worked out while compiling (after v0.1). And <code>cairn test</code> catching buffer memory a test leaves behind (Phase 4).</li>
       <li>Draft 6, updated: the benchmark of models writing Cairn has its harness and thirty tasks with hidden tests, reviewed by an agent told to break them (it did, and the judge was hardened). After Phase 3 it becomes a living leaderboard: each notable model release measured within days, through one OpenRouter key.</li>
       <li>Draft 6, updated: the compiler has a fuzzer (decision 0034). It changes every program in the repository a little, thousands of times, and holds the compiler to its promises, the first being that a program with no errors builds. It and the review after it found about fifty-five gaps in the checker, all fixed; it will go on finding more. A panic now names the file, line and column of every frame.</li>
       <li>Draft 6: Cairn has one line to be weighed against, "the language your model writes and your product can safely run" (decision 0032), and the roadmap changes so that what proves it comes sooner (decision 0033). Phase 3 gains a compiler fuzzer with line numbers in panics, and a public benchmark of models writing Cairn; its goal is five tested editors, not nine. Phase 4 starts with multi-file modules, and the <code>.d.ts</code> importer moves after v0.1. Phase 5 is designed as one layer and ends with an AI preview release. Phase 6 adds Cairn programs as MCP servers, and Phase 7 fault-injection replay and resuming a run from its trace. Four practices come from OCaml as Jane Street uses it: expect tests, types that hide what they're made of, a generated interface for every module, and a naming rule for functions that can fail.</li>
@@ -567,6 +568,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> <code>Std.Crypto</code>, over the host's Web Crypto (decision 0036): the parts that hold no key, which are hashing, HMAC, HKDF and verifying a signature</li>
         <li><span class="new">NEW</span> A written list of the v0.1 standard library, set by an application the project builds in Cairn for itself (first choice: the maintainer's film recommendation engine, grown into a tool-using agent), with one naming rule that says from a function's name whether it panics or returns an <code>Option</code></li>
         <li><span class="new">NEW</span> The compiler on npm (<code>npx cairn-lang check</code>), and a <code>.crn</code> file imported into a TypeScript project with its types</li>
+        <li><span class="new">NEW</span> From Zig's testing allocator: <code>cairn test</code> fails a test that leaves <code>Bytes</code> or <code>Buffer</code> memory allocated when it ends, naming where it was made. Small, and it can come earlier than the rest of this phase</li>
         <li><span class="new">NEW</span> A GitHub Action that runs <code>cairn check</code> on a pull request and posts each error with its fix. Small, and it can come earlier than the rest of this phase</li>
         <li><span class="new">NEW</span> Edge functions: a template for a webhook handler or a small API on an edge worker, where a module of a few kilobytes that starts at once is worth having</li>
         <li><span class="new">NEW</span> Rules written once: a worked example of pricing, validation or policy logic in one Cairn file that gives the same answer in the browser and on the server</li>
@@ -587,6 +589,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> The host grants capabilities when it loads a module; anything not granted is refused at run time</li>
         <li><span class="new">NEW</span> Workers as actors, with a <code>Transferable</code> marker for data that can cross threads</li>
         <li><span class="new">NEW</span> Budgets on capability grants: number of calls and total time; going over returns a typed <code>BudgetExceeded</code> error (decision 0016)</li>
+        <li><span class="new">NEW</span> From Zig, error return traces: in tests and debug builds an <code>Err</code> carries the trail of <code>?</code> sites it passed through, so a failure says where the error began and every function it crossed, and an agent can read the trail in place of guessing. Release builds leave it out</li>
         <li><span class="new">NEW</span> Record and replay: <code>cairn run --record</code> saves every capability call's result, and <code>cairn replay</code> reruns the program exactly, with no network or model calls (decision 0016)</li>
         <li><span class="new">NEW</span> Designed as one layer where the host sees every capability call: grants, budgets, recording and tracing together, with a trace format that can later carry resuming and injected faults (decision 0033)</li>
         <li><span class="new">NEW</span> <code>Secret&lt;T&gt;</code>: prints as <code>Secret(***)</code>, is redacted in traces, and is what <code>Env</code> returns</li>
@@ -649,12 +652,14 @@ svg .ttl-sm { font-size: 12px; }
       <ul>
         <li><span class="new">NEW</span> <code>cairn add github.com/you/lib@v1.2</code>: packages come straight from git as source, Go-style. No registry to run for v0.1.</li>
         <li><span class="new">NEW</span> The lockfile records each dependency's permissions; an upgrade that asks for new ones, such as <code>Net</code>, fails until you approve it</li>
+        <li><span class="new">NEW</span> From Zig: the lockfile pins each dependency by a hash of its exact contents, not only by its tag, so a moved tag or a rewritten repository is refused rather than built. With the permissions beside it, a dependency can't change under you</li>
         <li><span class="new">NEW</span> Tool servers that can't misbehave: MCP servers written in Cairn and published as packages, each one's lockfile showing all it can reach (one host, no files). The first are the project's own, from the clients of Phase 4</li>
         <li><span class="new">NEW</span> <code>cairn publish --npm</code>: compiled Wasm, JS glue and <code>.d.ts</code> types, so TypeScript projects can use Cairn libraries</li>
         <li>Builds cached by content hash; a static index or caching proxy only if usage justifies it</li>
         <li>Docs site and examples; dogfood on your own projects</li>
         <li><span class="new">NEW</span> A course for people new to programming, in the playground: lessons that run in the page, with the compiler's own errors and fixes as the teacher. Later, worked LeetCode problems that run live beside their walkthroughs</li>
         <li>Publish <code>cairn-lang</code> on crates.io and npm; logo and brand already locked</li>
+        <li><span class="new">NEW</span> After this release, from Zig's <code>comptime</code>, the light version: a function without <code>uses</code> is pure, so a call to one with constant arguments (a lookup table, a parsed configuration) can be worked out while compiling and shipped as data. No new syntax; generics stay as they are</li>
         <li><span class="new">NEW</span> After this release, once the language has stopped moving: an open-weight coding model tuned on Cairn's spec, corpus and examples, measured on the Phase 3 benchmark. A new language has no training data, and open weights are the only kind that can be given some. Each model's licence is read first</li>
       </ul>
       <dl class="meta">

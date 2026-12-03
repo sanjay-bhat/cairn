@@ -5205,7 +5205,7 @@ impl Checker<'_> {
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
                     if let Some((_, t)) = inferred
                         .iter()
-                        .find(|(_, t)| matches!(t, Ty::Void | Ty::Never))
+                        .find(|(_, t)| *t == Ty::Void || t.has_never())
                     {
                         let why = if *t == Ty::Void {
                             "gives nothing back"
@@ -5240,6 +5240,10 @@ impl Checker<'_> {
                             }
                             for (p, a) in params.iter().zip(args) {
                                 let wanted = p.ty.subst(&all).subst(&unknown);
+                                // Checked before `U` was known, so once more now it is:
+                                // `let d: double? = xs.Fold(None, (acc, x) => Some(x));`.
+                                let found = self.types.at(a.value.span);
+                                self.expect_ty(a.value.span, &found, &wanted);
                                 if !wanted.has_unknown() {
                                     self.wants
                                         .insert((a.value.span.start, a.value.span.end), wanted);
@@ -5498,7 +5502,7 @@ impl Checker<'_> {
     ) {
         let Some((name, _)) = subst
             .iter()
-            .find(|(n, t)| generics.contains(n) && *t == Ty::Never)
+            .find(|(n, t)| generics.contains(n) && t.has_never())
         else {
             return;
         };

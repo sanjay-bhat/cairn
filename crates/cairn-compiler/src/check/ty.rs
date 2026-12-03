@@ -125,6 +125,16 @@ impl Ty {
         }
     }
 
+    /// Is this `never`, or a type no value of which can be made because a part of it is
+    /// (`(int, never)`)? What a function gives back isn't a part in this sense.
+    pub fn has_never(&self) -> bool {
+        match self {
+            Ty::Never => true,
+            Ty::Func(..) => false,
+            _ => self.parts().into_iter().any(Ty::has_never),
+        }
+    }
+
     /// Does `_` appear anywhere in this type's name?
     pub fn has_unknown(&self) -> bool {
         *self == Ty::Unknown || self.parts().into_iter().any(Ty::has_unknown)

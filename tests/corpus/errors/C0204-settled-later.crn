@@ -1,0 +1,10 @@
+// The type a built-in method's result is wanted as says what its arguments have to be,
+// and they are checked against it. (For a moment they weren't, and these built wrongly
+// or not at all.)
+void Main() uses Console {
+    let xs = [1, 2, 3];
+    let d: double? = xs.Fold(None, (acc, x) => Some(x));
+    let f: int? = xs.Fold(None, (acc, x) => Some([x]));
+    let e: List<(int, int?)> = xs.Select(x => (x, panic("x")));
+    Console.Print(d);
+}

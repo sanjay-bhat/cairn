@@ -397,6 +397,13 @@ impl<'a> Settle<'a> {
         // here, or else what the expression it is part of gives it.
         let want = self.wants.get(&key).or(want);
         if let Some(w) = want {
+            // A function that never returns stands for one that returns anything.
+            if let (Ty::Func(ps, r), Ty::Func(wps, _)) = (&t, w) {
+                if **r == Ty::Never && ps.len() == wps.len() && !w.has_unknown() {
+                    self.types.0.insert(key, w.clone());
+                    t = w.clone();
+                }
+            }
             if t.has_unknown() && !t.is_vague() {
                 let filled = t.fill_unknown(w);
                 if filled != t {

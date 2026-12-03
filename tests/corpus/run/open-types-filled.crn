@@ -55,3 +55,21 @@ void Main() uses Console {
     let g = Some(Mk()) == Some([]) || Some([]) == Some(Mk());
     Console.Print($"{f} {g} {[] == xs} {None == o}");
 }
+
+// A function that never returns can stand for one that returns anything.
+T? Try<T>(bool go, Func<T> make) {
+    if (go) {
+        return Some(make());
+    }
+    return None;
+}
+
+void Never() uses Console {
+    let fine = Try<int>(false, () => panic("boom"));
+    Console.Print(fine is None);
+    let folded: int? = [1].Fold(None, (acc, x) => if (x > 5) { panic("big") } else { acc });
+    Console.Print(folded);
+}
+
+Main();
+Never();

@@ -385,3 +385,16 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   now read both ways and the reading that fails is dropped; lambdas still parse as before.
 - **Dead end.** My own expected answer for one maze was wrong (it was walled off), and so
   was one new palindrome test; Python and the compiler agreed against me both times.
+
+## 2026-12-03: after Phase 3, a living leaderboard
+
+- **Asked by the maintainer:** what from OpenRouter could adopt into Cairn, and which of it
+  would be a multiplier?
+- **Offered:** fallback models, routing by what a call needs (which the compiler knows),
+  a data-retention policy checked against `Secret<T>`, and cost on every answer, all for
+  Phase 6; and an OpenAI-compatible adapter as the answer to the open question of v0.1's
+  providers. Not adopted yet: they wait for a decision record.
+- **Decided: the multiplier is one key for every model.** After Phase 3 the M9 benchmark
+  becomes a living leaderboard, rerun on each notable model release through OpenRouter:
+  a few dollars for an open-weight model, a smaller sample for the most expensive unless
+  a run is sponsored. Added to the roadmap after Phase 3.

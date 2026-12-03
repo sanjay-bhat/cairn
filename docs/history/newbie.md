@@ -12,7 +12,7 @@ Cairn is a new programming language for building AI software. Yes, another langu
 2. It should be hard to write bugs in, for people and for AI models that write code. (Both are very talented at bugs.)
 3. A program should only be able to touch what it says it touches, so you can run code you didn't write (or that an AI wrote thirty seconds ago with total confidence) without breaking into a cold sweat.
 
-Between 28 November and 3 December 2026 the project wrote the language down, built a working version of it, built the tools around it, and then, in a move that is either wisdom or self-harm, built a machine whose only job is to prove the project wrong. Along the way it made 35 written decisions. This page walks through them in order. Buckle up.
+Between 28 November and 3 December 2026 the project wrote the language down, built a working version of it, built the tools around it, and then, in a move that is either wisdom or self-harm, built a machine whose only job is to prove the project wrong. Along the way it made 36 written decisions. This page walks through them in order. Buckle up.
 
 ## First, what is a programming language made of?
 
@@ -91,7 +91,7 @@ async Result<Order, NotFound> GetOrder(string id) uses Net { ... }
 
 Why does it matter? Because today people run code they didn't write all the time, including code an AI wrote a minute ago while sounding very sure of itself. That's a bit like eating gas-station sushi because the label looked confident. With permissions you can read one line and know the worst a piece of code could do.
 
-Now the fine print, which the project itself insists on saying out loud instead of hiding in size-six font: the compiler *checks* permissions today, but the part that *enforces* them when a program runs isn't built yet. It is planned for a later stage. So right now the bouncer checks your ID, but the door isn't actually locked. Everybody knows, nobody is pretending otherwise.
+Now the fine print, which the project itself insists on saying out loud instead of hiding in size-six font: today the compiler only *reads* the word `uses`. It doesn't yet check that a function sticks to what it declared, and the part that *enforces* permissions when a program runs isn't built either. Both are planned for a later stage. So right now there's a sign on the door that says "members only", and no bouncer. (What keeps programs contained in the meantime: they are only handed a way to print.) Everybody knows, nobody is pretending otherwise.
 
 ### The smaller ones
 
@@ -261,6 +261,23 @@ error[C0234]: can't tell the full type of this value: it's `List<_>`
 Was it right the first time? Ha. No. A fresh reviewer wrote about 240 small test programs and found the new code wrong in both directions: too strict in some places, too loose in others. An impressive double. One of the fixes for that then caused a new bug, which the fuzzer caught in every single run: nine out of nine, a perfect score in the wrong direction. After those were fixed, seventeen runs of 60,000 programs each came back with nothing to report, and the fuzzer now runs by itself every day, like a very suspicious rooster.
 
 The lesson: when the same kind of bug keeps coming back, stop mopping the floor and go turn off the tap. Look for the reason there are two answers to one question.
+
+### Somebody tries to break in, on purpose (decision 36)
+
+Then the maintainer said the two words that ruin every engineer's afternoon: "what about security?". So a fresh reviewer was sent in with one job: break things.
+
+It could not get a Cairn program out of its sandbox, and found no passwords lying around in the project's history. Good. It did find three tiny files that could knock the compiler flat. The best one was a type followed by 300,000 question marks, which is the programming equivalent of defeating a bank vault by asking "are you sure?" until it faints. Each is now a normal error message with a number in it.
+
+It also caught the project in a fib. The documentation said the compiler *checks* permissions today. It doesn't; it just reads the word `uses` and nods. That is corrected everywhere, which is what the rule of honesty from decision 32 is for.
+
+And the encryption question got an answer, as decision 36: **don't write your own**. Encryption is the one area of programming where being clever gets people hurt. Every browser and server Cairn runs on already ships encryption that experts have spent years attacking, so Cairn will hand the job to that, and wrap it so it is hard to hold wrong:
+
+```cairn
+let sealed = await key.Seal(note.ToBytes());   // lock it
+let plain  = await key.Open(sealed)?;          // unlock it, or get an error. Never half of it.
+```
+
+A key can't be printed (it shows up as `AeadKey(***)`), and there are no dials to set wrong. It isn't built yet: it needs parts of the language that arrive in later phases. The design is written down so nobody improvises it later, because improvised encryption is how you end up in the news.
 
 ## Where things stand
 

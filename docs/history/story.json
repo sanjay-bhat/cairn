@@ -2009,6 +2009,88 @@
       ]
     },
     {
+      "id": "the-break-in",
+      "title": "The break-in, by invitation",
+      "when": "3 December 2026",
+      "intro": "The maintainer asks what a stranger could do with a hostile file. A fresh reviewer is sent to find out. If you want to know where your roof leaks, pray for rain.",
+      "panels": [
+        {
+          "id": "security-review-found",
+          "title": "Three tiny files",
+          "scene": "review",
+          "caption": "The reviewer found no way out of the sandbox and no secret in any commit. It did find three small inputs that stopped the compiler, and a claim in the README that wasn't true.",
+          "found": [
+            "300,000 `?` in a type: stack overflow",
+            "`(a, a)` thirty times: memory gone",
+            "a generic that grows: build never ends",
+            "`uses` is read, not checked",
+            "releases could not be verified"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Limits are errors with numbers in them."
+            }
+          ],
+          "sources": [
+            "doc:docs/history/journal.md",
+            "doc:SECURITY.md"
+          ]
+        },
+        {
+          "id": "d0036-do-not-roll-your-own",
+          "title": "Don't write your own",
+          "scene": "fork",
+          "caption": "Where should encryption come from? WebAssembly can't promise that code takes the same time whatever the key, and timing that depends on a key leaks the key.",
+          "options": [
+            {
+              "label": "Write it in Cairn"
+            },
+            {
+              "label": "The platform's own",
+              "chosen": true
+            },
+            {
+              "label": "Bundle a library"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The safest implementation is the one already on the machine, audited by the people who ship it, and it weighs nothing."
+            }
+          ],
+          "sources": [
+            "decision:0036"
+          ]
+        },
+        {
+          "id": "d0036-nothing-to-get-wrong",
+          "title": "Nothing to get wrong",
+          "scene": "code",
+          "caption": "Agents copy what they have seen, and most examples they have seen pass a nonce and pick a mode by name. This API has neither.",
+          "file": "decision 0036",
+          "lines": [
+            "let sealed = await key.Seal(data);",
+            "let plain = await key.Open(sealed)?;",
+            "Console.Print(key);",
+            "// AeadKey(***)"
+          ],
+          "stamp": "designed",
+          "kind": "warn",
+          "says": [
+            {
+              "who": "record",
+              "text": "No keyed API exists before the type that keeps keys out of logs."
+            }
+          ],
+          "sources": [
+            "decision:0036"
+          ]
+        }
+      ]
+    },
+    {
       "id": "today",
       "title": "Today",
       "when": "2 December 2026",
@@ -2060,8 +2142,8 @@
           "scene": "stone",
           "caption": "Every decision is still on the record, with the options it turned down. None has been rewritten.",
           "count": 9,
-          "label": "35 decisions",
-          "sub": "the newest: one answer, not two",
+          "label": "36 decisions",
+          "sub": "the newest: borrow the platform's crypto",
           "says": [
             {
               "who": "record",

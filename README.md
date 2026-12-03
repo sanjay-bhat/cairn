@@ -16,7 +16,7 @@
 
 **The language your model writes and your product can safely run.** Cairn is a language for building AI software: C#-style syntax, Rust-style types, permissions declared on every function, and it compiles to WebAssembly so the same code runs in the browser, on servers and at the edge.
 
-That line is where Cairn is going, and half of it is true today ([decision 0032](docs/decisions/0032-positioning.md)). Coding agents have what they need to write it: one style, errors that carry their own fix, typed holes, and a server that answers their questions. Permissions are checked by the compiler but not yet enforced when a program runs; that arrives in Phase 5.
+That line is where Cairn is going, and half of it is true today ([decision 0032](docs/decisions/0032-positioning.md)). Coding agents have what they need to write it: one style, errors that carry their own fix, typed holes, and a server that answers their questions. Permissions are written and read today, and nothing more: the compiler doesn't yet check that a function calls only what its `uses` covers, and nothing enforces them when a program runs. Both arrive in Phase 5. Until then a program is contained by what its loader offers, which is printing and nothing else.
 
 > **Status: Phase 3, tooling.** Phase 2 (heap data on Wasm GC) is done. The compiler checks the whole language and runs programs with numbers, strings, functions, control flow, records, classes, enums, tuples, generics, interfaces, `Option`, `Result`, lists, lambdas, maps, sets, and bytes shared with JavaScript without a copy; `async`, permissions and the AI features come in later phases. This repository holds the compiler, the [language specification](spec/README.md), the [design decisions](docs/decisions/README.md) and eleven [sample programs](examples/). [docs/phase-3.md](docs/phase-3.md) has the current milestones, and the [roadmap](https://cairnlang.ing/roadmap/) shows what comes next. The [website](https://cairnlang.ing/) runs real Cairn programs in your browser.
 
@@ -47,7 +47,7 @@ test "a broken lid is a problem" {
 | | |
 |---|---|
 | **Typed AI building blocks** | Schemas come from your types, `[Tool]` turns a function into a tool definition, and model output is parsed into real types. The compiler checks all of it. |
-| **Declared permissions** | `uses Net`, `uses Llm`, `uses Fs`. The compiler checks them, the host grants them, and the WebAssembly sandbox enforces them. Agent-written code and dependencies can't reach what you didn't allow. |
+| **Declared permissions** | `uses Net`, `uses Llm`, `uses Fs`. The compiler checks them, the host grants them, and the WebAssembly sandbox enforces them (Phase 5: today they are declared only). Agent-written code and dependencies can't reach what you didn't allow. |
 | **Easy for AI to write** | One way to do things, a formatter with no options, compiler errors as JSON with fixes, and docs generated for LLMs. |
 | **Tests and evals built in** | `test` and `eval` blocks, with record-and-replay for model calls. |
 | **Runs wherever WebAssembly runs** | Browsers, Node, Deno, Bun and edge workers; phones through a web view, and natively from Phase 13. Uses the host's garbage collector, so there is no runtime to download. |

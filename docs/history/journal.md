@@ -166,3 +166,49 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Decided: limits are errors with numbers in them.** Each limit is far above any real
   program and says its number in the message, so an agent that hits one knows what to
   change.
+
+## 2026-12-03: the rest of the security review: the pipeline, the site, and three corrections
+
+- **Release pipeline.** The release workflow gave every job a token that could publish,
+  and ran unpinned tools from PyPI beside it. Now only the last job can write, and it
+  runs nothing but GitHub's own actions; the tools are pinned by checksum; each release
+  carries `SHA256SUMS` and a signed statement of where it was built. Actions are pinned to
+  commits. The site's Cloudflare secrets moved to a job that only publishes.
+- **The site.** It sent no Content-Security-Policy. **Attempt considered and dropped:**
+  moving every inline script into a file, as the History pages do; the home page's
+  scripts are filled in by the build, and that is a large change for no more safety.
+  **Chosen:** the build hashes each inline script it wrote and the policy names those
+  hashes, so anything injected later has no hash and doesn't run. Checked in a browser:
+  every page clean, an injected script and a request to another host refused. Fonts are
+  served from the site now, which also stops reporting each visitor to a font host.
+- **A claim that was wrong.** The README and the newcomer's history said the compiler
+  checks `uses` today. It doesn't: the reviewer ran a function without `uses` calling one
+  with it, and it passed. Corrected everywhere, and `SECURITY.md` now says what protects
+  a user today (the loader offers only printing) and what doesn't yet.
+- **Not fixed, on purpose: the predictable hash in `Map` and `Set`.** Seeding only the
+  string hash would look like a fix and not be one: integer and tuple keys collide
+  whatever the seed, because their hashes are combined before any seed could mix in. It
+  needs seeded hashing at every leaf, measured against the benchmarks. No Cairn program
+  takes keys from a stranger until Phase 4's server hosts, so it is on the roadmap there.
+- **Not fixed, on purpose: `uses` checking.** It is Phase 5 work. What the review changed
+  is the order: the compile-time rule has to arrive no later than the first host
+  function that does I/O. Written into the roadmap.
+- **Also left:** `cargo deny` in CI (the advisories are already watched by Dependabot),
+  and a watchdog thread around each server request (the limits above remove the known
+  ways to hang; the fuzzer should look for others before a watchdog hides them).
+
+## 2026-12-03: encryption is decided before it can be built
+
+- **Asked for by the maintainer:** "the best encryption and decryption package as a
+  feature of this language".
+- **Decided (0036):** the platform's Web Crypto behind `Std.Crypto`. Not written in Cairn:
+  WebAssembly can't promise constant time. Not a bundled library, except later for
+  Argon2id. The maintainer chose this from the three the security review compared.
+- **What "best" turned out to mean.** Not the most algorithms. An API with no nonce to
+  pass, no mode to name, keys that can't be printed and decryption that never returns
+  half an answer, because the author is often a model that has read the wrong examples.
+- **Checked before writing it down.** Ed25519 and X25519 are in all three browser engines
+  and Node today; post-quantum key exchange is a draft behind flags. So v0.1 ships
+  without it, and the sealed format carries a version byte so it can arrive later.
+- **Nothing is built.** It needs `async` (Phase 4) and `Secret<T>` (Phase 5). The record,
+  the spec's runtime chapter and the roadmap say when.

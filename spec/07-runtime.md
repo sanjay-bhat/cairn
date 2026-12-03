@@ -41,6 +41,16 @@ All struct types of a module are in one recursive type group, so they can refer 
 
 A host provides the imports for the capabilities it grants, chooses model providers for `Llm` and a directory for `Fs`, and refuses to load a program that declares capabilities it won't grant.
 
+## Cryptography
+
+Encryption, hashing and signing are done by the host's Web Cryptography API, which every host in the table has, and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed algorithm is written in Cairn or compiled into a program: WebAssembly can't promise that code takes the same time whatever the key, and native code behind a handle can.
+
+- A key is an opaque value (`AeadKey`, `SigningKey`, `KeyPair`): it has no bytes to read, and prints as `AeadKey(***)`.
+- `key.Seal(data)` draws its own nonce and returns one `Bytes`; `key.Open(sealed)` returns a `Result`, and never part of the plaintext.
+- What draws randomness declares `uses Random`. Hashing and verifying are host calls with no capability.
+
+Designed, not built: the parts that hold no key arrive with `async` in Phase 4, and keys with `Secret<T>` in Phase 5.
+
 ## Feature detection
 
 The loader checks once at start-up and picks code paths:

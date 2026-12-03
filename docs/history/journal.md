@@ -432,3 +432,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   garbage collector so that models and newcomers don't fight a borrow checker); macros
   (hard for models to read and write); Cargo's feature flags (a build for every
   combination); two string types.
+
+## 2026-12-03: Cairn can ask to speak to the manager
+
+- **Asked by the maintainer:** a "manager" Cairn can call when it can't get its way, after
+  the customer who demands one, with ideas from the stories people tell about them.
+- **Decided, onto the roadmap:** `uses Manager` (Phase 5). Code escalates what it may not
+  decide itself to a chain the host names in `cairn.toml` (a stronger model, then a
+  person): `Manager.Approve` for something outside its grants, answered `Approved`,
+  `Denied(reason)` or `Countered(offer)`; `Manager.Extend` for more budget. Sending a
+  failed answer back to a stronger model (Phase 6). Every call kept as a ticket that can
+  become an eval case (Phase 7). A `manager` tool in `cairn mcp` for a coding agent stuck
+  on the same error (Phase 4 or sooner).
+- **The serious part.** Most of those stories end with the manager backing the staff. So
+  here: a denial is final for the run, a program can't approve itself, a model can't act
+  as the manager, and text in a prompt claiming approval counts for nothing. That is the
+  defence against prompt injection.
+- **Not designed yet.** It needs a decision record (names, the `cairn.toml` shape, how a
+  person is reached, what a ticket holds) before Phase 5.

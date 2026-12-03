@@ -34,7 +34,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M6. Typed holes and the MCP server | Done |
 | M7. Benchmarks | Done |
 | M8. A fuzzer, and line numbers in panics | Done |
-| M9. A benchmark of models writing Cairn | Not started |
+| M9. A benchmark of models writing Cairn | In progress: the harness is built and tested (`bench/models/`, `scripts/bench-models.mjs`); next, the task set, then the runs |
 
 ## What M1 adds
 

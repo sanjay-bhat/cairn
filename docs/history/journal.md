@@ -313,3 +313,32 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   every host has Web Crypto's algorithms; that isn't confirmed for all five.
 - **Left open.** `cairn test` on a file within a few bytes of 2 MB wasn't looked at
   again. No per-request watchdog in the servers yet: the limits are the defence.
+
+## 2026-12-03: the harness for milestone 9
+
+- **Asked by the maintainer:** start M9, on a budget of $20, open-weight models first and
+  Claude through their Claude Max plan after; no GPT for now.
+- **Built.** `scripts/bench-models.mjs`: a model gets a primer (the spec's chapters on
+  syntax and types) and a task, answers with a file, and the harness adds hidden tests and
+  runs `cairn test`. Four answers in all, with the compiler's errors or the failing tests
+  told back after each. Two conditions, `plain` and `mcp`; in `mcp` the harness is itself
+  an MCP client of `cairn mcp --root` on an empty folder. Adapters for any OpenAI-style
+  chat API (OpenRouter, and the open-weight models' own providers), for Claude Code, and
+  two offline stand-ins.
+- **Decided: money can't run away.** A model with a price runs only with `--max-dollars`,
+  and the harness stops before a request whose worst case (its input plus 16,000 tokens
+  out) could pass it. A model with no checked price isn't run. Keys stay in environment
+  variables; a test checks the key reaches the server and appears nowhere else.
+- **Decided: `test` is not one of the tools.** It runs files on disk and the model writes
+  none; the other seven `cairn mcp` tools are offered.
+- **Dead end, and a good sign for the benchmark.** Writing the three sample tasks, three
+  mistakes in Cairn got past the author (an agent with this whole repository open):
+  `UnwrapOr` (Cairn has `??`), a guard written `if` (it is `when`), and `IsErr` (Cairn
+  has `is Err(_)`). The compiler caught all three. This is exactly what M9 measures.
+- **What happened: the first test run found a real bug.** `cairn check` writes its errors
+  to standard error, and the harness read standard output only, so a model in `plain`
+  would have been told "your code doesn't compile" with no errors. The offline stand-in
+  now refuses feedback that doesn't show the error itself.
+- **Not done yet.** The real task set (three samples so far); the Claude Code adapter
+  has not run, because the `claude` command isn't installed here; prices and model ids
+  are left blank until they are checked on the providers' pages.

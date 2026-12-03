@@ -1,0 +1,11 @@
+Map<string, int> WordCounts(string text) {
+    var counts: Map<string, int> = [:];
+    foreach (word in text.Split(" ")) {
+        if (word.IsEmpty) {
+            continue;
+        }
+        let key = word.ToLower();
+        counts[key] = (counts.Get(key) ?? 0) + 1;
+    }
+    return counts;
+}

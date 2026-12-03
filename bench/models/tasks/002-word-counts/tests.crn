@@ -1,0 +1,22 @@
+test "each word is counted" {
+    let counts = WordCounts("the cat saw the dog");
+    Assert.Equal(counts.Get("the"), Some(2));
+    Assert.Equal(counts.Get("cat"), Some(1));
+    Assert.Equal(counts.Get("bird"), None);
+}
+
+test "case doesn't matter" {
+    let counts = WordCounts("The THE the");
+    Assert.Equal(counts.Get("the"), Some(3));
+    Assert.Equal(counts.Count, 1);
+}
+
+test "extra spaces add nothing" {
+    let counts = WordCounts("  a  b ");
+    Assert.Equal(counts.Count, 2);
+    Assert.Equal(counts.Get("a"), Some(1));
+}
+
+test "an empty text has no words" {
+    Assert.Equal(WordCounts("").Count, 0);
+}

@@ -1,0 +1,608 @@
+// Milestone 9 of Phase 3: how well models write Cairn (decision 0033).
+//
+//   node scripts/bench-models.mjs --models <id,...> [--tasks <id,...>] [--conditions plain,mcp]
+//        [--repeats N] [--rounds N] [--max-dollars X] [--out results.json] [--cairn <compiler>]
+//   node scripts/bench-models.mjs --validate [--cairn <compiler>]
+//
+// Each task in bench/models/tasks/ is a short description (task.md), a reference solution
+// (solution.crn) and hidden tests (tests.crn). A model is given a primer on Cairn (the spec's
+// chapters on syntax and types) and the description, and answers with a file of Cairn. The
+// harness adds the hidden tests and runs them with `cairn test`. If they fail, the model is
+// told what the compiler or the tests said, and tries again, up to --rounds times in all.
+//
+// Two conditions:
+//   plain  the model writes on its own and hears from the compiler only after each answer
+//   mcp    while writing, it may also ask the compiler through `cairn mcp` (check, explain,
+//          types, outline...), which runs in a folder holding nothing but what it sends
+//
+// What is measured, per attempt: whether the first answer passes, after how many rounds it
+// passed (or that it never did), tokens in and out, tool calls, and what it cost.
+//
+// Money: a model with a price is only run with --max-dollars, and the harness stops before
+// a request that could take the total past it. A model with no price in models.json isn't
+// run at all. Keys come from environment variables named in models.json; the harness never
+// prints or writes them. Results are written after every attempt, and a run given the same
+// --out again skips the attempts already there, so a run can be spread over days.
+
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const TASKS = join(ROOT, "bench/models/tasks");
+const USAGE =
+  "Usage: node scripts/bench-models.mjs --models <id,...> [--tasks <id,...>] [--conditions plain,mcp] [--repeats N] [--rounds N] [--max-dollars X] [--out <file>] [--cairn <compiler>] [--models-file <file>] [--quiet]\n" +
+  "       node scripts/bench-models.mjs --validate [--cairn <compiler>]";
+
+/** How many tool calls a model may make while writing one answer. */
+const MAX_TOOL_CALLS = 12;
+/** The most a model may write in one reply. */
+const MAX_OUTPUT_TOKENS = 16_000;
+/** How long the hidden tests may run. */
+const TEST_SECONDS = 20;
+/** The longest tool answer passed back to a model, in characters. */
+const MAX_TOOL_TEXT = 20_000;
+/** The tools a model may call. `test` is left out: it runs files on disk, and the model writes none. */
+const TOOLS = ["check", "type_at", "definition", "references", "outline", "docs", "explain"];
+
+class BudgetReached extends Error {}
+
+function fail(message, code = 2) {
+  console.error(message);
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const o = { conditions: ["plain", "mcp"], repeats: 1, rounds: 4, tasks: null, models: null };
+  const value = (i) => argv[i + 1] ?? fail(`${argv[i]} needs a value\n${USAGE}`);
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--validate") o.validate = true;
+    else if (a === "--quiet") o.quiet = true;
+    else if (a === "--models") o.models = value(i++).split(",");
+    else if (a === "--tasks") o.tasks = value(i++).split(",");
+    else if (a === "--conditions") o.conditions = value(i++).split(",");
+    else if (a === "--repeats") o.repeats = Number(value(i++));
+    else if (a === "--rounds") o.rounds = Number(value(i++));
+    else if (a === "--max-dollars") o.maxDollars = Number(value(i++));
+    else if (a === "--out") o.out = resolve(value(i++));
+    else if (a === "--cairn") o.cairn = resolve(value(i++));
+    else if (a === "--models-file") o.modelsFile = resolve(value(i++));
+    else fail(`unknown option ${a}\n${USAGE}`);
+  }
+  for (const c of o.conditions) if (c !== "plain" && c !== "mcp") fail(`unknown condition ${c}: plain or mcp`);
+  for (const [k, v] of [["--repeats", o.repeats], ["--rounds", o.rounds]]) {
+    if (!Number.isInteger(v) || v < 1) fail(`${k} must be a whole number of 1 or more`);
+  }
+  if (o.maxDollars !== undefined && !(o.maxDollars >= 0)) fail("--max-dollars must be a number of 0 or more");
+  o.cairn ??= join(ROOT, "target/debug/cairn");
+  if (!existsSync(o.cairn)) fail(`no compiler at ${o.cairn}: build it, or name one with --cairn`);
+  if (!o.validate && !o.models) fail(`name the models to run with --models\n${USAGE}`);
+  return o;
+}
+
+// ------------------------------------------------------------------ tasks, models, primer
+
+function loadTasks(only) {
+  const ids = readdirSync(TASKS).filter((d) => existsSync(join(TASKS, d, "task.md"))).sort();
+  const tasks = ids.map((id) => {
+    const read = (f) => readFileSync(join(TASKS, id, f), "utf8");
+    return { id, prompt: read("task.md"), solution: read("solution.crn"), tests: read("tests.crn") };
+  });
+  if (!only) return tasks;
+  const unknown = only.filter((id) => !ids.includes(id));
+  if (unknown.length) fail(`no such task: ${unknown.join(", ")} (there are ${ids.join(", ")})`);
+  return tasks.filter((t) => only.includes(t.id));
+}
+
+function loadModels(only, file) {
+  const all = JSON.parse(readFileSync(file ?? join(ROOT, "bench/models/models.json"), "utf8")).models;
+  const unknown = only.filter((id) => !all.some((m) => m.id === id));
+  if (unknown.length) fail(`no such model in bench/models/models.json: ${unknown.join(", ")}`);
+  return only.map((id) => all.find((m) => m.id === id));
+}
+
+function primer() {
+  const parts = ["bench/models/primer.md", "spec/01-syntax.md", "spec/02-types.md"].map((f) =>
+    readFileSync(join(ROOT, f), "utf8"),
+  );
+  const text = parts.join("\n\n---\n\n");
+  return { text, hash: createHash("sha256").update(text).digest("hex").slice(0, 12) };
+}
+
+const ANSWER =
+  "Reply with the complete Cairn file in one ```cairn code block: every declaration the task asks for, and nothing that runs at the top level. Don't write tests: hidden tests are added to your file and run.";
+
+function systemPrompt(primerText, condition) {
+  const tools =
+    condition === "mcp"
+      ? "\n\nWhile you work you may ask the Cairn compiler about your code with the tools you have. Pass your draft as `text`, with `file` set to \"solution.crn\". Only your final answer counts."
+      : "";
+  return `${primerText}\n\n---\n\n${ANSWER}${tools}`;
+}
+
+/** The last ```cairn block of a reply, or the last code block of any kind; null if none. */
+export function extractCode(text) {
+  const blocks = [...String(text).matchAll(/```([A-Za-z]*)[^\n]*\n([\s\S]*?)```/g)];
+  if (!blocks.length) return null;
+  const cairn = blocks.filter((b) => ["cairn", "crn"].includes(b[1].toLowerCase()));
+  return (cairn.length ? cairn : blocks).at(-1)[2];
+}
+
+// ------------------------------------------------------------------ running the compiler
+
+function cairnRun(cairn, args, cwd) {
+  const r = spawnSync(cairn, args, { cwd, encoding: "utf8", timeout: (TEST_SECONDS + 30) * 1000 });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
+/**
+ * Runs the hidden tests against `code`, in `dir`, which the model can't see. Returns the
+ * outcome and what to tell the model about it.
+ */
+export function evaluate(cairn, code, task, dir) {
+  if (code === null) {
+    return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER}` };
+  }
+  writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${task.tests}`);
+  const r = cairnRun(cairn, ["test", "--format", "json", "--timeout", String(TEST_SECONDS), "submission.crn"], dir);
+  let report;
+  try {
+    report = JSON.parse(r.stdout);
+  } catch {
+    return { outcome: "harness-error", feedback: null, detail: (r.stderr || r.stdout).slice(0, 2000) };
+  }
+  const file = report.files?.[0] ?? {};
+  if (report.broken > 0 || file.error) {
+    // The model's own file first, so that the line numbers are its own.
+    writeFileSync(join(dir, "solution.crn"), code);
+    const own = cairnRun(cairn, ["check", "solution.crn"], dir);
+    const ownErrors = own.status !== 0;
+    // `cairn check` writes the errors to standard error and the count to standard output.
+    const text = ownErrors ? `${own.stderr}${own.stdout}` : String(file.error ?? "").replaceAll(dir + "/", "");
+    const lines = code.trimEnd().split("\n").length;
+    return {
+      outcome: ownErrors ? "doesnt-compile" : "tests-dont-compile",
+      errors: (text.match(/^error\[(C\d{4})\]/gm) ?? []).map((e) => e.slice(6, 11)),
+      feedback: ownErrors
+        ? `Your code doesn't compile:\n\n${text.trim()}`
+        : `Your code compiles on its own, but the hidden tests can't use it (lines after ${lines} are the tests):\n\n${text.trim()}`,
+    };
+  }
+  const failed = (file.tests ?? []).filter((t) => t.status !== "passed");
+  if (failed.length === 0) return { outcome: "passed", passed: report.passed };
+  const said = failed.map((t) => {
+    const values = "left" in t ? ` (got ${t.left}, expected ${t.right})` : "";
+    return `- "${t.name}": ${t.message ?? t.status}${values}`;
+  });
+  return {
+    outcome: "tests-fail",
+    passed: report.passed,
+    failed: failed.length,
+    feedback: `Your code compiles, but ${failed.length} of ${report.passed + failed.length} hidden tests fail:\n${said.join("\n")}`,
+  };
+}
+
+// ------------------------------------------------------------------ the compiler as an MCP server
+
+/** A client for `cairn mcp`, started in `root`, which holds only what the model sends. */
+class McpClient {
+  constructor(cairn, root) {
+    this.proc = spawn(cairn, ["mcp", "--root", root], { cwd: root, stdio: ["pipe", "pipe", "ignore"] });
+    this.next = 1;
+    this.pending = new Map();
+    createInterface({ input: this.proc.stdout }).on("line", (line) => {
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return;
+      }
+      const waiting = this.pending.get(msg.id);
+      if (!waiting) return;
+      this.pending.delete(msg.id);
+      waiting(msg);
+    });
+  }
+
+  request(method, params) {
+    const id = this.next++;
+    this.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    return new Promise((ok, no) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        no(new Error(`cairn mcp didn't answer ${method} in 120 seconds`));
+      }, 120_000);
+      this.pending.set(id, (msg) => {
+        clearTimeout(timer);
+        msg.error ? no(new Error(msg.error.message)) : ok(msg.result);
+      });
+    });
+  }
+
+  async start() {
+    await this.request("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "cairn-bench", version: "1" },
+    });
+    this.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+    const { tools } = await this.request("tools/list", {});
+    this.tools = tools.filter((t) => TOOLS.includes(t.name));
+    return this;
+  }
+
+  async call(name, args) {
+    if (!TOOLS.includes(name)) return `error: there is no tool called ${name}`;
+    try {
+      const r = await this.request("tools/call", { name, arguments: args });
+      const text = (r.content ?? []).map((c) => c.text ?? "").join("\n");
+      return ((r.isError ? "error: " : "") + text).slice(0, MAX_TOOL_TEXT);
+    } catch (e) {
+      return `error: ${e.message}`;
+    }
+  }
+
+  close() {
+    this.proc.kill();
+  }
+}
+
+// ------------------------------------------------------------------ money
+
+class Budget {
+  constructor(limit) {
+    this.limit = limit;
+    this.spent = 0;
+  }
+  /** Stops before a request that could take the total past the limit. */
+  before(price, messages) {
+    if (!price || this.limit === undefined) return;
+    const inputTokens = JSON.stringify(messages).length / 3;
+    const worst = (inputTokens * price.input + MAX_OUTPUT_TOKENS * price.output) / 1e6;
+    if (this.spent + worst > this.limit) {
+      throw new BudgetReached(
+        `the next request could cost $${worst.toFixed(4)}, and $${this.spent.toFixed(4)} of $${this.limit} is spent`,
+      );
+    }
+  }
+  add(dollars) {
+    this.spent += dollars;
+  }
+}
+
+// ------------------------------------------------------------------ the models
+
+/** A model behind an OpenAI-style chat completions API (OpenRouter, DeepSeek, Qwen, Kimi, GLM...). */
+class ChatModel {
+  constructor(model, { system, mcp, budget }) {
+    this.model = model;
+    this.key = process.env[model.key];
+    if (!this.key) throw new Error(`the environment variable ${model.key} isn't set`);
+    this.mcp = mcp;
+    this.budget = budget;
+    this.messages = [{ role: "system", content: system }];
+    this.tools = mcp?.tools.map((t) => ({
+      type: "function",
+      function: { name: t.name, description: t.description, parameters: t.inputSchema },
+    }));
+  }
+
+  async post(body) {
+    const waits = [5, 20, 60];
+    for (let attempt = 0; ; attempt++) {
+      let res;
+      try {
+        res = await fetch(`${this.model.base}/chat/completions`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(600_000),
+        });
+      } catch (e) {
+        if (attempt >= waits.length) throw new Error(`the request failed: ${e.message}`);
+        await new Promise((r) => setTimeout(r, waits[attempt] * 1000));
+        continue;
+      }
+      if (res.ok) return res.json();
+      const text = (await res.text()).slice(0, 500);
+      if ((res.status === 429 || res.status >= 500) && attempt < waits.length) {
+        await new Promise((r) => setTimeout(r, waits[attempt] * 1000));
+        continue;
+      }
+      throw new Error(`${this.model.base} answered ${res.status}: ${text}`);
+    }
+  }
+
+  async say(text) {
+    this.messages.push({ role: "user", content: text });
+    const got = { text: "", tokensIn: 0, tokensOut: 0, toolCalls: 0, dollars: 0 };
+    let stopTools = false;
+    for (;;) {
+      this.budget.before(this.model.price, this.messages);
+      const body = { model: this.model.model, messages: this.messages, max_tokens: MAX_OUTPUT_TOKENS };
+      if (this.tools && !stopTools) body.tools = this.tools;
+      const res = await this.post(body);
+      const u = res.usage ?? {};
+      got.tokensIn += u.prompt_tokens ?? 0;
+      got.tokensOut += u.completion_tokens ?? 0;
+      const dollars = this.model.price
+        ? ((u.prompt_tokens ?? 0) * this.model.price.input + (u.completion_tokens ?? 0) * this.model.price.output) / 1e6
+        : 0;
+      got.dollars += dollars;
+      this.budget.add(dollars);
+      const msg = res.choices?.[0]?.message ?? {};
+      const content = Array.isArray(msg.content) ? msg.content.map((c) => c.text ?? "").join("") : (msg.content ?? "");
+      const calls = msg.tool_calls ?? [];
+      this.messages.push({ role: "assistant", content, ...(calls.length ? { tool_calls: calls } : {}) });
+      if (!calls.length || !this.mcp) {
+        got.text = content;
+        return got;
+      }
+      // Every call gets an answer, or the API refuses the next request.
+      for (const call of calls) {
+        let answer;
+        if (got.toolCalls >= MAX_TOOL_CALLS) {
+          answer = "No more tool calls for this answer: give your final answer now.";
+          stopTools = true;
+        } else {
+          got.toolCalls++;
+          let args = {};
+          try {
+            args = JSON.parse(call.function?.arguments || "{}");
+          } catch {
+            answer = "error: the arguments weren't valid JSON";
+          }
+          answer ??= await this.mcp.call(call.function?.name, args);
+        }
+        this.messages.push({ role: "tool", tool_call_id: call.id, content: answer });
+      }
+    }
+  }
+}
+
+/** Claude through Claude Code (`claude -p`), on the maintainer's subscription. */
+const CLAUDE_FLAGS = ["--print", "--output-format", "--model", "--system-prompt", "--mcp-config", "--strict-mcp-config", "--allowedTools", "--disallowedTools", "--resume"];
+const BUILT_IN_TOOLS = ["Bash", "Edit", "MultiEdit", "Write", "Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch", "Task", "NotebookEdit", "TodoWrite"];
+
+class ClaudeCodeModel {
+  constructor(model, { system, condition, workdir, privateDir, cairn }) {
+    const claude = process.env.CAIRN_BENCH_CLAUDE || "claude";
+    const help = spawnSync(claude, ["--help"], { encoding: "utf8" });
+    if (help.error) throw new Error(`can't run ${claude}: install Claude Code's command, or name it with CAIRN_BENCH_CLAUDE`);
+    // Every option this uses has to be one this version has, or the run would measure the wrong thing.
+    const missing = CLAUDE_FLAGS.filter((f) => !help.stdout.includes(f));
+    if (missing.length) throw new Error(`this version of ${claude} has no ${missing.join(", ")}`);
+    this.claude = claude;
+    this.model = model;
+    this.system = system;
+    this.workdir = workdir;
+    this.mcp = condition === "mcp";
+    this.config = join(privateDir, "mcp.json");
+    const servers = this.mcp ? { cairn: { command: cairn, args: ["mcp", "--root", workdir] } } : {};
+    writeFileSync(this.config, JSON.stringify({ mcpServers: servers }));
+  }
+
+  async say(text) {
+    const args = [
+      "--print", "--output-format", "json", "--model", this.model.model,
+      "--system-prompt", this.system,
+      "--strict-mcp-config", "--mcp-config", this.config,
+      "--disallowedTools", BUILT_IN_TOOLS.join(","),
+    ];
+    if (this.mcp) args.push("--allowedTools", TOOLS.map((t) => `mcp__cairn__${t}`).join(","));
+    if (this.session) args.push("--resume", this.session);
+    const r = spawnSync(this.claude, args, { input: text, cwd: this.workdir, encoding: "utf8", timeout: 15 * 60_000 });
+    let out;
+    try {
+      out = JSON.parse(r.stdout);
+    } catch {
+      throw new Error(`claude didn't answer in JSON: ${(r.stderr || r.stdout || "").slice(0, 500)}`);
+    }
+    if (out.is_error) throw new Error(`claude said: ${String(out.result).slice(0, 500)}`);
+    this.session = out.session_id;
+    const u = out.usage ?? {};
+    return {
+      text: out.result ?? "",
+      tokensIn: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+      tokensOut: u.output_tokens ?? 0,
+      toolCalls: Math.max(0, (out.num_turns ?? 1) - 1),
+      dollars: 0,
+      listPrice: out.total_cost_usd ?? 0,
+    };
+  }
+}
+
+/** Offline stand-ins, for testing the harness itself. */
+class FakeModel {
+  constructor(model, { task, condition, mcp }) {
+    this.kind = model.id;
+    this.task = task;
+    this.condition = condition;
+    this.mcp = mcp;
+    this.turn = 0;
+  }
+  async say(text) {
+    this.turn++;
+    const got = { tokensIn: Math.ceil(text.length / 4), tokensOut: 0, toolCalls: 0, dollars: 0 };
+    const broken = `${this.task.solution}\nlet broken: int = null;\n`;
+    let code = this.task.solution;
+    // What it is told after a wrong answer has to show the compiler's errors themselves.
+    if (this.turn === 2 && this.condition === "plain" && !text.includes("error[C0113]")) {
+      throw new Error(`the feedback didn't show the compiler's errors: ${text.slice(0, 300)}`);
+    }
+    if (this.kind === "fake-learner" && this.turn === 1) {
+      if (this.condition === "mcp") {
+        // Asks the compiler, and fixes what it says before answering.
+        got.toolCalls++;
+        const said = await this.mcp.call("check", { file: "solution.crn", text: broken });
+        if (!said.includes("C0113")) throw new Error(`the compiler's answer was unexpected: ${said.slice(0, 300)}`);
+      } else {
+        code = broken;
+      }
+    }
+    got.text = `Here it is.\n\n\`\`\`cairn\n${code}\`\`\`\n`;
+    got.tokensOut = Math.ceil(got.text.length / 4);
+    return got;
+  }
+}
+
+// ------------------------------------------------------------------ one attempt
+
+async function attempt({ model, task, condition, repeat, rounds, cairn, primerText, budget }) {
+  const workdir = mkdtempSync(join(tmpdir(), "cairn-bench-work-"));
+  const privateDir = mkdtempSync(join(tmpdir(), "cairn-bench-tests-"));
+  const record = { model: model.id, task: task.id, condition, repeat, passedRound: null, rounds: [] };
+  const started = Date.now();
+  let mcp = null;
+  try {
+    const system = systemPrompt(primerText, condition);
+    if (condition === "mcp" && model.provider !== "claude-code") mcp = await new McpClient(cairn, workdir).start();
+    const ctx = { system, condition, workdir, privateDir, cairn, task, mcp, budget };
+    const chat =
+      model.provider === "fake" ? new FakeModel(model, ctx)
+      : model.provider === "openai" ? new ChatModel(model, ctx)
+      : model.provider === "claude-code" ? new ClaudeCodeModel(model, ctx)
+      : null;
+    if (!chat) throw new Error(`unknown provider ${model.provider}`);
+    let say = `${task.prompt.trim()}\n\n${ANSWER}`;
+    for (let round = 1; round <= rounds; round++) {
+      const got = await chat.say(say);
+      const result = evaluate(cairn, extractCode(got.text), task, privateDir);
+      const { feedback, ...kept } = result;
+      record.rounds.push({ ...kept, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}) });
+      if (result.outcome === "passed") {
+        record.passedRound = round;
+        break;
+      }
+      if (result.outcome === "harness-error") break;
+      say = `${feedback}\n\n${ANSWER}`;
+    }
+  } catch (e) {
+    if (e instanceof BudgetReached) throw e;
+    record.error = e.message;
+  } finally {
+    mcp?.close();
+    rmSync(workdir, { recursive: true, force: true });
+    rmSync(privateDir, { recursive: true, force: true });
+    record.seconds = Math.round((Date.now() - started) / 100) / 10;
+  }
+  const sum = (k) => record.rounds.reduce((n, r) => n + (r[k] ?? 0), 0);
+  Object.assign(record, { tokensIn: sum("tokensIn"), tokensOut: sum("tokensOut"), toolCalls: sum("toolCalls"), dollars: sum("dollars") });
+  return record;
+}
+
+// ------------------------------------------------------------------ the run
+
+function summary(attempts) {
+  const groups = new Map();
+  for (const a of attempts) {
+    const key = `${a.model}\t${a.condition}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(a);
+  }
+  const rows = [["model", "condition", "attempts", "first try", "in the end", "rounds to pass", "tokens per attempt", "tool calls", "dollars", "errors"]];
+  for (const [key, list] of groups) {
+    const [model, condition] = key.split("\t");
+    const n = list.length;
+    const passed = list.filter((a) => a.passedRound !== null);
+    const pct = (k) => `${Math.round((100 * k) / n)}%`;
+    const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+    rows.push([
+      model, condition, String(n),
+      pct(list.filter((a) => a.passedRound === 1).length),
+      pct(passed.length),
+      passed.length ? mean(passed.map((a) => a.passedRound)).toFixed(1) : "-",
+      Math.round(mean(list.map((a) => a.tokensIn + a.tokensOut))).toLocaleString("en"),
+      mean(list.map((a) => a.toolCalls)).toFixed(1),
+      `$${list.reduce((s, a) => s + a.dollars, 0).toFixed(4)}`,
+      String(list.filter((a) => a.error).length),
+    ]);
+  }
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => r[i].length)));
+  return rows.map((r) => r.map((c, i) => c.padEnd(widths[i])).join("  ")).join("\n");
+}
+
+function validate(cairn) {
+  const dir = mkdtempSync(join(tmpdir(), "cairn-bench-validate-"));
+  let bad = 0;
+  try {
+    for (const task of loadTasks(null)) {
+      const problems = [];
+      if (!/```cairn\n/.test(task.prompt)) problems.push("task.md shows no signature in a ```cairn block");
+      const r = evaluate(cairn, task.solution, task, dir);
+      if (r.outcome !== "passed") problems.push(`the reference solution doesn't pass its tests: ${r.feedback ?? r.detail}`);
+      if (!/^test "/m.test(task.tests)) problems.push("tests.crn has no tests");
+      if (problems.length) {
+        bad++;
+        console.error(`${task.id}:\n  ${problems.join("\n  ")}`);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  if (bad) fail(`${bad} task(s) are broken`, 1);
+  console.log(`Every task's reference solution passes its hidden tests.`);
+}
+
+async function main() {
+  const o = parseArgs(process.argv.slice(2));
+  if (o.validate) return validate(o.cairn);
+  const tasks = loadTasks(o.tasks);
+  const models = loadModels(o.models, o.modelsFile);
+  for (const m of models) {
+    if (m.provider === "openai") {
+      if (!m.price) fail(`${m.id} has no price in bench/models/models.json: check it on the provider's page and add it before a run`);
+      if (o.maxDollars === undefined) fail(`${m.id} costs money: say how much the run may spend with --max-dollars`);
+      if (!m.model || m.model.startsWith("CHECK")) fail(`${m.id} has no model id in bench/models/models.json yet`);
+    }
+  }
+  const { text: primerText, hash } = primer();
+  const version = cairnRun(o.cairn, ["--version"], ROOT).stdout.trim();
+  const out = o.out ?? join(ROOT, "target/bench-models", `${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`);
+  mkdirSync(dirname(out), { recursive: true });
+  const results = existsSync(out)
+    ? JSON.parse(readFileSync(out, "utf8"))
+    : { run: { started: new Date().toISOString(), cairn: version, primer: hash, rounds: o.rounds }, attempts: [] };
+  if (results.run.primer !== hash || results.run.rounds !== o.rounds) {
+    fail(`${out} was made with a different primer or number of rounds: start a new file`);
+  }
+  writeFileSync(out, JSON.stringify(results, null, 1) + "\n");
+  const done = new Set(results.attempts.map((a) => `${a.model}/${a.task}/${a.condition}/${a.repeat}`));
+  const budget = new Budget(o.maxDollars);
+  budget.spent = results.attempts.reduce((s, a) => s + a.dollars, 0);
+  const log = o.quiet ? () => {} : (s) => console.log(s);
+  let stopped = null;
+  outer: for (const model of models) {
+    for (const task of tasks) {
+      for (const condition of o.conditions) {
+        for (let repeat = 1; repeat <= o.repeats; repeat++) {
+          if (done.has(`${model.id}/${task.id}/${condition}/${repeat}`)) continue;
+          let record;
+          try {
+            record = await attempt({ model, task, condition, repeat, rounds: o.rounds, cairn: o.cairn, primerText, budget });
+          } catch (e) {
+            if (!(e instanceof BudgetReached)) throw e;
+            stopped = e.message;
+            break outer;
+          }
+          results.attempts.push(record);
+          writeFileSync(out, JSON.stringify(results, null, 1) + "\n");
+          const how = record.error ? `error: ${record.error}` : record.passedRound ? `passed in round ${record.passedRound}` : `failed (${record.rounds.map((r) => r.outcome).join(", ")})`;
+          log(`${model.id} ${task.id} ${condition} #${repeat}: ${how}`);
+        }
+      }
+    }
+  }
+  log(`\n${summary(results.attempts)}\n\nResults: ${out}`);
+  if (stopped) {
+    console.error(`\nStopped to stay inside --max-dollars: ${stopped}. Run again with the same --out and a larger limit to go on.`);
+    process.exit(3);
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

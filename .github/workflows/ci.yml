@@ -67,6 +67,9 @@ jobs:
       # index as HTML or as a pattern, and the pages keep the site's Content-Security-Policy.
       - name: The History pages' search finds things and refuses hostile input
         run: node scripts/test-history.mjs target/site
+      # Milestone 9's tasks and harness, with stand-ins for the models: nothing is paid for.
+      - name: The model benchmark's tasks pass their own tests, and the harness works
+        run: node scripts/test-bench-models.mjs --cairn target/debug/cairn
 
   # Decision 0011: the same programs in Cairn, TypeScript and Rust, and a guard against
   # Cairn getting slower. The new compiler and the newest release's build the benchmarks,

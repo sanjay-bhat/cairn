@@ -1,0 +1,53 @@
+{
+  "_about": "The models the benchmark can call. `price` is US dollars per million tokens, input and output, and must be checked on the provider's own page before a paid run: the harness refuses a paid model with no price. `key` is the NAME of the environment variable that holds the API key, never the key. Model ids at a provider change: check them before a run.",
+  "models": [
+    {
+      "id": "fake-perfect",
+      "provider": "fake",
+      "about": "Offline: answers with the reference solution. Tests the harness, costs nothing."
+    },
+    {
+      "id": "fake-learner",
+      "provider": "fake",
+      "about": "Offline: answers with a broken solution, then the reference once told what's wrong. In the mcp condition it asks the compiler first."
+    },
+    {
+      "id": "claude-code-sonnet",
+      "provider": "claude-code",
+      "model": "claude-sonnet-5-5",
+      "about": "Claude through Claude Code on the maintainer's subscription. Measures Claude Code's agent, not the bare model."
+    },
+    {
+      "id": "deepseek",
+      "provider": "openai",
+      "base": "https://openrouter.ai/api/v1",
+      "model": "CHECK-BEFORE-RUNNING",
+      "key": "OPENROUTER_API_KEY",
+      "price": null
+    },
+    {
+      "id": "qwen",
+      "provider": "openai",
+      "base": "https://openrouter.ai/api/v1",
+      "model": "CHECK-BEFORE-RUNNING",
+      "key": "OPENROUTER_API_KEY",
+      "price": null
+    },
+    {
+      "id": "kimi",
+      "provider": "openai",
+      "base": "https://openrouter.ai/api/v1",
+      "model": "CHECK-BEFORE-RUNNING",
+      "key": "OPENROUTER_API_KEY",
+      "price": null
+    },
+    {
+      "id": "glm",
+      "provider": "openai",
+      "base": "https://openrouter.ai/api/v1",
+      "model": "CHECK-BEFORE-RUNNING",
+      "key": "OPENROUTER_API_KEY",
+      "price": null
+    }
+  ]
+}

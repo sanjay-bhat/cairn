@@ -1,0 +1,9 @@
+int SumOfEvens(List<int> nums) {
+    var total = 0;
+    foreach (n in nums) {
+        if (n % 2 == 0) {
+            total += n;
+        }
+    }
+    return total;
+}

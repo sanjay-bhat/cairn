@@ -1,0 +1,16 @@
+record Version(int Major, int Minor, int Patch);
+
+Result<Version, string> ParseVersion(string text) {
+    let parts = text.Split(".");
+    if (parts.Count != 3) {
+        return Err($"expected three numbers separated by dots, found {parts.Count} parts");
+    }
+    var numbers: List<int> = [];
+    foreach (part in parts) {
+        match int.Parse(part) {
+            Some(n) when n >= 0 => numbers.Add(n),
+            _ => return Err($"`{part}` is not a whole number of zero or more"),
+        }
+    }
+    return Ok(Version(numbers[0], numbers[1], numbers[2]));
+}

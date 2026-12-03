@@ -115,7 +115,7 @@ try {
 
   // A local server in place of a provider: a tool call, then a wrong answer, then the right one.
   const solution = readFileSync(join(ROOT, "bench/models/tasks/001-sum-of-evens/solution.crn"), "utf8");
-  const seen = { auth: new Set(), tools: [], toolAnswers: [] };
+  const seen = { auth: new Set(), tools: [], toolAnswers: [], routes: {}, thinkingBack: {} };
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -123,14 +123,17 @@ try {
       seen.auth.add(req.headers.authorization);
       const sent = JSON.parse(body);
       seen.tools.push((sent.tools ?? []).map((t) => t.function.name));
+      (seen.routes[sent.model] ??= new Set()).add(JSON.stringify(sent.provider ?? null));
       const last = sent.messages.at(-1);
       let message;
       if (last.role === "tool") {
         seen.toolAnswers.push(last.content);
+        seen.thinkingBack[sent.model] = sent.messages.at(-2).reasoning_details;
         message = { content: "```cairn\nint SumOfEvens(List<int> nums) => 0;\n```" };
       } else if (sent.tools && sent.messages.filter((m) => m.role === "user").length === 1) {
         message = {
           content: null,
+          reasoning_details: [{ type: "reasoning.text", text: "ask the compiler first" }],
           tool_calls: [{ id: "c1", type: "function", function: { name: "check", arguments: JSON.stringify({ file: "solution.crn", text: "int F() => null;" }) } }],
         };
       } else if (last.content.includes("hidden tests fail")) {
@@ -139,14 +142,19 @@ try {
         message = { content: "```cairn\nint SumOfEvens(List<int> nums) => 0;\n```" };
       }
       res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ choices: [{ message }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }));
+      // "m-billed" is a provider that says what each request cost, as OpenRouter does.
+      const usage = { prompt_tokens: 1000, completion_tokens: 100, ...(sent.model === "m-billed" ? { cost: 0.0005 } : {}) };
+      res.end(JSON.stringify({ choices: [{ message }], usage }));
     });
   });
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const models = join(dir, "models.json");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const route = { order: ["maker"], allow_fallbacks: false };
   writeFileSync(models, JSON.stringify({
     models: [
-      { id: "local", provider: "openai", base: `http://127.0.0.1:${server.address().port}`, model: "m", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "local", provider: "openai", base, model: "m", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "billed", provider: "openai", base, model: "m-billed", route, key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "unpriced", provider: "openai", base: "http://127.0.0.1:1", model: "m", key: "BENCH_TEST_KEY", price: null },
     ],
   }));
@@ -186,6 +194,20 @@ try {
       // The key went to the server, and nowhere else.
       assert.deepEqual([...seen.auth], [`Bearer ${KEY}`]);
       assert.doesNotMatch(readFileSync(out, "utf8") + r.out, new RegExp(KEY));
+      // No route in models.json, so none is sent; the thinking went back with the tool call.
+      assert.deepEqual([...seen.routes.m], ["null"]);
+      assert.deepEqual(seen.thinkingBack.m, [{ type: "reasoning.text", text: "ask the compiler first" }]);
+    });
+
+    await test("a provider's own bill is counted, and the route goes with every request", async () => {
+      const out = join(dir, "billed.json");
+      const r = await paid(["--models", "billed", "--max-dollars", "1", "--out", out, "--quiet"]);
+      assert.equal(r.code, 0, r.out);
+      const [plain, mcp] = read(out).attempts;
+      // $0.0005 a request as billed, not the $0.002 the listed price makes it.
+      assert.equal(plain.dollars.toFixed(4), "0.0010");
+      assert.equal(mcp.dollars.toFixed(4), "0.0015");
+      assert.deepEqual([...seen.routes["m-billed"]], [JSON.stringify(route)]);
     });
 
     await test("the run stops before a request that could pass the limit", async () => {

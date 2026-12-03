@@ -477,3 +477,27 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   checkouts can't run each other's parser. A push over SSH also kept failing while the
   four-minute pre-push check ran (the connection was dropped while it waited); pushing
   over HTTPS, which connects again after the check, works.
+
+## 2026-12-03: picking the open-weight models, and paying for them
+
+- **Attempt.** Fill in the four open-weight models for milestone 9 (DeepSeek, Qwen, Kimi,
+  GLM) from OpenRouter's own catalog, rather than from memory: its list of models, and
+  for each model the list of hosts that serve it.
+- **What happened.** One model id is many hosts at different prices: DeepSeek V4 Pro
+  from $0.12 to $1.98 per million tokens in, depending on who serves it, and the
+  cheapest hosts say they run 4-bit copies, which can write worse code. DeepSeek's own
+  endpoint charges double at busy hours. The benchmark sites disagree on which open
+  model codes best (one ranks GLM first, another Reflection AI's Beam 1.0, an American
+  open-weight model the original four didn't include). Some reasoning models want their
+  thinking sent back with a tool call, or refuse the next request.
+- **Decided.** The strongest of each family, each sent to its maker's own endpoint with
+  no fallback (`route` in models.json, OpenRouter's `provider` field): DeepSeek V4 Pro
+  0813, Qwen3.8 2.4T, Kimi K3.1 Pro, GLM-5.4. Beam 1.0 added as a fifth, cheap and not
+  Chinese, on Together (its maker doesn't serve it). The price written down is the
+  highest the host charges, so the budget never under-counts; the results record what
+  OpenRouter says each request cost. Thinking goes back with tool calls. The key stays
+  in the macOS Keychain, read by the run command, never in a file.
+- **The money doesn't fit yet.** A rough guess for all five on 30 tasks in both
+  conditions is $24 to $42, against a $10 key. A pilot of two tasks (about $2, and its
+  attempts count toward the full run) measures the real cost; then the full run is cut
+  to fit, by models or by tasks.

@@ -20,7 +20,9 @@
 //
 // Money: a model with a price is only run with --max-dollars, and the harness stops before
 // a request that could take the total past it. A model with no price in models.json isn't
-// run at all. Keys come from environment variables named in models.json; the harness never
+// run at all. The price is the highest the provider charges (some charge more at busy hours);
+// when the provider says what a request cost (`usage.cost`, as OpenRouter does), that is what
+// is counted. Keys come from environment variables named in models.json; the harness never
 // prints or writes them. Results are written after every attempt, and a run given the same
 // --out again skips the attempts already there, so a run can be spread over days.
 
@@ -407,19 +409,28 @@ class ChatModel {
       this.budget.before(this.model.price, this.messages);
       const body = { model: this.model.model, messages: this.messages, max_tokens: MAX_OUTPUT_TOKENS };
       if (this.tools && !stopTools) body.tools = this.tools;
+      // Which of a model's hosts may answer (OpenRouter's `provider` field): the maker's own,
+      // so every model runs as its maker serves it, at the price in models.json.
+      if (this.model.route) body.provider = this.model.route;
       const res = await this.post(body);
       const u = res.usage ?? {};
       got.tokensIn += u.prompt_tokens ?? 0;
       got.tokensOut += u.completion_tokens ?? 0;
-      const dollars = this.model.price
+      // What the provider says it charged, when it says (it knows about cached input and busy
+      // hours); otherwise the tokens at the price in models.json.
+      const listed = this.model.price
         ? ((u.prompt_tokens ?? 0) * this.model.price.input + (u.completion_tokens ?? 0) * this.model.price.output) / 1e6
         : 0;
+      const dollars = Number.isFinite(u.cost) && u.cost >= 0 ? u.cost : listed;
       got.dollars += dollars;
       this.budget.add(dollars);
       const msg = res.choices?.[0]?.message ?? {};
       const content = Array.isArray(msg.content) ? msg.content.map((c) => c.text ?? "").join("") : (msg.content ?? "");
       const calls = msg.tool_calls ?? [];
-      this.messages.push({ role: "assistant", content, ...(calls.length ? { tool_calls: calls } : {}) });
+      // A reasoning model's thinking goes back with its tool calls: some refuse the next
+      // request without it, and the rest think better with it.
+      const thinking = msg.reasoning_details ? { reasoning_details: msg.reasoning_details } : {};
+      this.messages.push({ role: "assistant", content, ...(calls.length ? { tool_calls: calls, ...thinking } : {}) });
       if (!calls.length || !this.mcp) {
         got.text = content;
         return got;

@@ -599,9 +599,11 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
     let say = `${task.prompt.trim()}\n\n${ANSWER}`;
     for (let round = 1; round <= rounds; round++) {
       const got = await chat.say(say);
-      const result = evaluate(cairn, extractCode(got.text), task, privateDir);
+      // The answer is kept with its round, so anyone can read what passed and what didn't.
+      const answer = extractCode(got.text);
+      const result = evaluate(cairn, answer, task, privateDir);
       const { feedback, ...kept } = result;
-      record.rounds.push({ ...kept, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}), ...(got.atListPrice ? { atListPrice: got.atListPrice } : {}) });
+      record.rounds.push({ ...kept, answer, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}), ...(got.atListPrice ? { atListPrice: got.atListPrice } : {}) });
       if (result.outcome === "passed") {
         record.passedRound = round;
         break;

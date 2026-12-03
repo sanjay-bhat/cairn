@@ -52,6 +52,10 @@ try {
     assert.equal(r.code, 0, r.out);
     const got = Object.fromEntries(read(out).attempts.map((a) => [`${a.model} ${a.condition}`, a]));
     assert.equal(got["fake-perfect plain"].passedRound, 1);
+    // Every round keeps the code it was judged on.
+    const reference = readFileSync(join(ROOT, "bench/models/tasks/001-sum-of-evens/solution.crn"), "utf8");
+    assert.equal(got["fake-perfect plain"].rounds[0].answer.trim(), reference.trim());
+    assert.notEqual(got["fake-learner plain"].rounds[0].answer.trim(), reference.trim());
     assert.equal(got["fake-learner plain"].passedRound, 2);
     assert.equal(got["fake-learner plain"].rounds[0].outcome, "doesnt-compile");
     assert.deepEqual(got["fake-learner plain"].rounds[0].errors, ["C0113", "C0204"]);

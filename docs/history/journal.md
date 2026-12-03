@@ -212,3 +212,17 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   without it, and the sealed format carries a version byte so it can arrive later.
 - **Nothing is built.** It needs `async` (Phase 4) and `Secret<T>` (Phase 5). The record,
   the spec's runtime chapter and the roadmap say when.
+
+## 2026-12-03: open-weight models go on the roadmap, and porting one does not
+
+- **Asked by the maintainer:** is there merit in porting an open-weight model (Qwen,
+  DeepSeek and the like) to Cairn?
+- **Answered: not the model.** Running one is matrix arithmetic on a GPU, Cairn has no
+  GPU until Phase 11, mature engines exist, and decision 0001 already says Cairn doesn't
+  compete on numeric ML. A port would be slower and would show nothing Cairn is for.
+- **Decided: four places they do belong.** In the M9 benchmark beside the paid models
+  (cheap, and anyone can repeat the run). As a local provider in Phase 6, through the
+  OpenAI-compatible adapter. After v0.1, a coding model tuned on Cairn itself, because a
+  new language has no training data and only open weights can be given some. And in
+  Phase 11, a small transformer in Cairn on WebGPU as a showcase.
+- **Not started.** These are lines on the roadmap; M9 is still waiting for the word.

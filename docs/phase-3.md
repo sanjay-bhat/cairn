@@ -14,7 +14,7 @@ The roadmap's goal: **five editors, each tested by running it, show highlighting
 | **M6. Typed holes and the MCP server** | `todo()` fits anywhere and `cairn check` says the type it needs and what in scope has it; an MCP server that answers a coding agent's questions about errors, types, definitions, references, docs and test results (decision 0016) | An agent fills a `todo()` using only `cairn mcp` |
 | **M7. Benchmarks** | BFS, JSON parsing, string-heavy work and start-up, against TypeScript, Kotlin/Wasm and Rust, run in CI; a 10% slowdown fails it (decision 0011) | The benchmark job runs on every push and its numbers are on the website |
 | **M8. A fuzzer, and line numbers in panics** | Generated programs checked for a chain of promises: what passes `cairn check` builds, what builds is valid WebAssembly, and formatting twice changes nothing. A panic names its file and line (decision 0033) | The fuzzer runs in CI on every push, and a panic in a test names the line it happened on |
-| **M9. A benchmark of models writing Cairn** | Tasks with hidden tests, run by more than one vendor's models, with and without `cairn mcp`: first-try pass rate, rounds of fixes, tokens (decision 0033) | The numbers are on the website, and a published MCP client has run against `cairn mcp` |
+| **M9. A benchmark of models writing Cairn** | Tasks with hidden tests, run by more than one vendor's models, open-weight coding models among them, with and without `cairn mcp`: first-try pass rate, rounds of fixes, tokens (decision 0033) | The numbers are on the website, and a published MCP client has run against `cairn mcp` |
 
 Each milestone ends with an independent review, and what it adds joins the tests.
 

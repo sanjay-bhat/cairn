@@ -543,7 +543,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Typed holes: <code>todo()</code> fits anywhere, and <code>cairn check</code> says the type it needs and which names in scope have it, so an agent can outline first and fill in after (decision 0016)</li>
         <li><span class="new">NEW</span> <code>cairn mcp</code>: an MCP server that lets coding agents ask the compiler for errors, types, definitions, references, docs and test results (decision 0016)</li>
         <li><span class="new">NEW</span> A fuzzer for the compiler: a generated program that passes <code>cairn check</code> must build to valid WebAssembly and format stably. Panics name their file and line (decision 0033)</li>
-        <li><span class="new">NEW</span> A public benchmark of models writing Cairn: tasks with hidden tests, more than one vendor's models, with and without <code>cairn mcp</code>, published on the website (decision 0033)</li>
+        <li><span class="new">NEW</span> A public benchmark of models writing Cairn: tasks with hidden tests, more than one vendor's models, with and without <code>cairn mcp</code>, published on the website (decision 0033). Open-weight coding models (Qwen, DeepSeek and the like) run beside the paid ones: they cost little, and anyone can run them again and get the same answer</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phase 2</dd></div>
@@ -608,6 +608,7 @@ svg .ttl-sm { font-size: 12px; }
         <li><span class="new">NEW</span> Cairn programs as MCP servers: <code>cairn serve --mcp</code> exposes a program's <code>[Tool]</code> functions, typed, sandboxed, permissions declared (decision 0033)</li>
         <li><span class="new">NEW</span> MCP servers as typed tools: a command reads a server's tools and writes typed Cairn declarations with their permissions</li>
         <li><span class="new">NEW</span> Replies that carry usage (tokens, cost, model, stop reason); two adapters, Anthropic and OpenAI-compatible</li>
+        <li><span class="new">NEW</span> A local open-weight model is a provider like any other: the OpenAI-compatible adapter reaches one served on the same machine, so an agent written in Cairn can run with no cloud at all</li>
         <li><span class="new">NEW</span> A panic inside a tool is a tool error the model sees, not the end of the run; once fetched content has entered a conversation, a tool that can write needs approval</li>
       </ul>
       <dl class="meta">
@@ -645,6 +646,7 @@ svg .ttl-sm { font-size: 12px; }
         <li>Builds cached by content hash; a static index or caching proxy only if usage justifies it</li>
         <li>Docs site and examples; dogfood on your own projects</li>
         <li>Publish <code>cairn-lang</code> on crates.io and npm; logo and brand already locked</li>
+        <li><span class="new">NEW</span> After this release, once the language has stopped moving: an open-weight coding model tuned on Cairn's spec, corpus and examples, measured on the Phase 3 benchmark. A new language has no training data, and open weights are the only kind that can be given some. Each model's licence is read first</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 3 and 7</dd></div>
@@ -700,6 +702,7 @@ svg .ttl-sm { font-size: 12px; }
         <li>Typed GPU buffers through <code>Buffer&lt;T&gt;</code>; WGSL shaders as strings first, a shader DSL maybe later</li>
         <li>Load Rust libraries compiled to Wasm with wasm-bindgen, passing buffers and handles</li>
         <li>WebGPU where the browser has it, with a clear error where it doesn't</li>
+        <li><span class="new">NEW</span> A showcase, not a product: a tokenizer and a very small transformer written in Cairn and run on WebGPU. Cairn doesn't port or compete with inference engines (decision 0001); the model's weights stay with the engines built for them</li>
       </ul>
       <dl class="meta">
         <div><dt>Needs</dt><dd>Phases 2 and 4</dd></div>
@@ -896,7 +899,7 @@ svg .ttl-sm { font-size: 12px; }
     <div class="decision">
       <span class="state open">Open · Phase 6</span>
       <h3>First model providers</h3>
-      <p>Which providers ship adapters in v0.1, and whether local models are in scope.</p>
+      <p>Which providers ship adapters in v0.1. Local open-weight models are in scope, through the OpenAI-compatible adapter; which servers of them are tested is still open.</p>
     </div>
   </div>
 </section>

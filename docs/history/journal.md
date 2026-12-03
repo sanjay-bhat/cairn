@@ -416,3 +416,19 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Already in Cairn from Zig's book:** tests beside the code, one formatter, and Zig's
   cross-compiler in the release workflow. Each new idea still needs a decision record
   before it is built.
+
+## 2026-12-03: six ideas from Rust go on the roadmap
+
+- **Asked by the maintainer:** what can Cairn adopt from Rust? All six ideas offered were
+  accepted, and the first was to be done at once.
+- **What happened: a hole found while answering.** `F();`, where `F` returns a `Result`,
+  compiled without a word: in a language with no exceptions, the easiest way to lose a
+  failure. Rust warns (`#[must_use]`). The warning is being added now, on its own branch.
+- **Added.** `cairn fix` applying only the fixes marked certain (Phase 4); enums that may
+  gain cases, for the AI library's error types (Phase 6); editions and a check that a
+  release doesn't break its API without a new major version (Phase 8); every published
+  package built with each new compiler before it ships (after v0.1).
+- **Turned down, with reasons.** Ownership, borrowing and lifetimes (Cairn chose a
+  garbage collector so that models and newcomers don't fight a borrow checker); macros
+  (hard for models to read and write); Cargo's feature flags (a build for every
+  combination); two string types.

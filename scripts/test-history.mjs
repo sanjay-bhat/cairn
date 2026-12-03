@@ -429,8 +429,8 @@ await test("the site's headers contain a mistake, and no page asks another host 
     assert.ok(!/fonts\.(googleapis|gstatic)\.com/.test(page), `${file} asks a font host`);
     assert.ok(!/<(script|link|img|iframe)[^>]+(src|href)="https?:\/\/(?!cairnlang\.ing)[^"]+"[^>]*(rel="stylesheet"|><\/script>)/.test(page), `${file} loads from another host`);
     // Every inline script that runs is one the policy names: anything else is refused.
-    // Any case, and a closing tag with space before its `>`: a browser runs those too.
-    for (const [, attrs, body] of page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    // Any case, and a closing tag with anything before its `>`: a browser reads those too.
+    for (const [, attrs, body] of page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
       if (/src=|application\/(ld\+)?json/.test(attrs)) continue;
       inline++;
       const hash = `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`;

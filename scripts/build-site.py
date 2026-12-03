@@ -13,6 +13,8 @@ CI runs it on every push (scripts/check.sh) and deploys it from `main` (pages.ym
 """
 
 import argparse
+import base64
+import hashlib
 import html
 import json
 import os
@@ -598,6 +600,7 @@ def main():
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
     write_pages(data, out, args.base, history_pages)
+    secure(out, args.base)
     c = data["compilerWasm"]
     print(f"Built the site in {out} with {version}: {len(data['demos'])} demos, "
           f"{len(data['mistakes'])} mistakes, the playground "
@@ -690,6 +693,70 @@ def write_pages(data, out, base, more_pages=()):
         f.write(read("site/404.html").replace("{{base}}", base))
     if os.path.exists(os.path.join(ROOT, "site/og.png")):
         shutil.copy(os.path.join(ROOT, "site/og.png"), os.path.join(out, "og.png"))
+
+
+FONT_LINK = re.compile(r'<link rel="stylesheet" href="https://fonts\.googleapis\.com/[^"]*">\n?')
+FONT_HINT = re.compile(r'<link rel="preconnect" href="https://fonts\.(?:googleapis|gstatic)\.com"[^>]*>\n?')
+INLINE_SCRIPT = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.S)
+
+# What every response says, whatever the page (Cloudflare Pages reads `_headers`).
+HEADERS = [
+    "Strict-Transport-Security: max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options: nosniff",
+    "X-Frame-Options: DENY",
+    "Referrer-Policy: strict-origin-when-cross-origin",
+    "Cross-Origin-Opener-Policy: same-origin",
+    "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+]
+
+
+def secure(out, base):
+    """The fonts served from the site itself, and the headers that contain a mistake.
+
+    Every page's link to a font host becomes a link to `fonts/fonts.css`, so that no
+    visitor is reported to one and the policy below can name this site alone. Then the
+    Content-Security-Policy: nothing loads but from the site, and the only inline scripts
+    that run are the ones this build wrote, named by their hashes. A script injected
+    through a bug in a page has no hash and doesn't run.
+    """
+    shutil.copytree(os.path.join(ROOT, "site/fonts"), os.path.join(out, "fonts"))
+    hashes = []
+    for folder, _, names in os.walk(out):
+        for name in names:
+            if not name.endswith(".html"):
+                continue
+            path = os.path.join(folder, name)
+            with open(path, encoding="utf-8") as f:
+                page = f.read()
+            fixed, n = FONT_LINK.subn(f'<link rel="stylesheet" href="{base}fonts/fonts.css">\n', page)
+            fixed = FONT_HINT.sub("", fixed)
+            if "fonts.googleapis.com" in fixed or "fonts.gstatic.com" in fixed:
+                sys.exit(f"{path} still names a font host: the policy would refuse it")
+            if fixed != page:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(fixed)
+            for m in INLINE_SCRIPT.finditer(fixed):
+                attrs = m.group("attrs")
+                if "src=" in attrs or "application/json" in attrs or "application/ld+json" in attrs:
+                    continue  # a file is covered by 'self'; data isn't run
+                digest = base64.b64encode(hashlib.sha256(m.group("body").encode("utf-8")).digest()).decode()
+                if digest not in hashes:
+                    hashes.append(digest)
+            if re.search(r"<[^>]+\son[a-z]+=", fixed):
+                sys.exit(f"{path} has an inline event handler (onclick=...): the policy refuses those; use addEventListener")
+    scripts = " ".join(f"'sha256-{h}'" for h in sorted(hashes))
+    csp = ("default-src 'none'; "
+           f"script-src 'self' 'wasm-unsafe-eval' {scripts}; "
+           "worker-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; "
+           "style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; "
+           "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    if len(csp) > 1900:
+        sys.exit(f"the Content-Security-Policy is {len(csp)} characters, and Cloudflare stops at 2000: move an inline script into a file")
+    with open(os.path.join(out, "_headers"), "w", encoding="utf-8") as f:
+        f.write("# Written by scripts/build-site.py (secure): don't edit.\n/*\n")
+        for h in [*HEADERS, f"Content-Security-Policy: {csp}"]:
+            f.write(f"  {h}\n")
+    return csp
 
 
 if __name__ == "__main__":

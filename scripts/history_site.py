@@ -863,8 +863,8 @@ def story_markdown(story):
 
 # ------------------------------------------------------------------------------ the pages
 
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; "
+       "font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")
 
 
 def check_links(path):

@@ -402,4 +402,43 @@ await test("nothing in the History folder is a kind of file the pages don't use"
   assert.equal(KINDS.length, new Set(KINDS.map(([k]) => k)).size);
 });
 
+// --------------------------------------------------------------------------- the whole site
+
+await test("the site's headers contain a mistake, and no page asks another host for anything", async () => {
+  const { createHash } = await import("node:crypto");
+  const headers = readFileSync(resolve(site, "_headers"), "utf8");
+  for (const name of ["Strict-Transport-Security", "X-Frame-Options: DENY", "X-Content-Type-Options: nosniff", "Permissions-Policy"]) {
+    assert.ok(headers.includes(name), `_headers has no ${name}`);
+  }
+  const policy = headers.match(/Content-Security-Policy: (.*)/)?.[1];
+  assert.ok(policy, "_headers has no Content-Security-Policy");
+  const rules = Object.fromEntries(policy.split(";").map((r) => r.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+  assert.deepEqual(rules["default-src"], ["'none'"]);
+  assert.deepEqual(rules["frame-ancestors"], ["'none'"]);
+  assert.deepEqual(rules["base-uri"], ["'none'"]);
+  assert.deepEqual(rules["connect-src"], ["'self'"]);
+  assert.deepEqual(rules["font-src"], ["'self'"]);
+  // Scripts: the site's own files, WebAssembly, and the inline scripts the build wrote.
+  for (const source of rules["script-src"]) {
+    assert.ok(source === "'self'" || source === "'wasm-unsafe-eval'" || /^'sha256-[A-Za-z0-9+/]{43}='$/.test(source), source);
+  }
+  const walk = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
+  let inline = 0;
+  for (const file of walk(site).filter((f) => f.endsWith(".html"))) {
+    const page = readFileSync(file, "utf8");
+    assert.ok(!/fonts\.(googleapis|gstatic)\.com/.test(page), `${file} asks a font host`);
+    assert.ok(!/<(script|link|img|iframe)[^>]+(src|href)="https?:\/\/(?!cairnlang\.ing)[^"]+"[^>]*(rel="stylesheet"|><\/script>)/.test(page), `${file} loads from another host`);
+    // Every inline script that runs is one the policy names: anything else is refused.
+    for (const [, attrs, body] of page.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+      if (/src=|application\/(ld\+)?json/.test(attrs)) continue;
+      inline++;
+      const hash = `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`;
+      assert.ok(rules["script-src"].includes(hash), `${file} has an inline script the policy would refuse`);
+    }
+  }
+  assert.ok(inline >= 3, `${inline} inline scripts`);
+  assert.ok(statSync(resolve(site, "fonts/fonts.css")).size > 1000);
+  assert.ok(readFileSync(resolve(site, "fonts/OFL.txt"), "utf8").includes("SIL OPEN FONT LICENSE"));
+});
+
 console.log(`history: ${passed} tests passed${process.exitCode ? ", some failed" : ""}.`);

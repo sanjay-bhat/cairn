@@ -1,6 +1,6 @@
 # 1. Syntax
 
-Status: v0 draft. Nothing here compiles yet; Phase 1 builds the parser from this chapter.
+Status: v0 draft. `cairn check` checks everything in this chapter; `cairn build` builds most of it, and says which phase brings anything it can't build yet.
 
 Cairn reads like C#. Where it differs, the difference is listed under [Differences from C#](#differences-from-c).
 

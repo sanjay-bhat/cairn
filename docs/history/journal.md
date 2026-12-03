@@ -342,3 +342,46 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Not done yet.** The real task set (three samples so far); the Claude Code adapter
   has not run, because the `claude` command isn't installed here; prices and model ids
   are left blank until they are checked on the providers' pages.
+
+## 2026-12-03: thirty tasks for milestone 9, and a review that broke the judge
+
+- **Built.** 30 tasks (10 easy, 14 medium, 6 hard) covering lists, strings, maps, sets,
+  deques, tuples, records and `with`, classes, enums, interfaces, generics with and
+  without bounds, closures, `Option`, `Result`, recursion and parsing. Each has a
+  statement, a reference solution, hidden tests and `meta.json`. Every feature used was
+  probed first; every reference passes (`--validate`, now in CI).
+- **What happened: two harness bugs, found by its own tests before any money was spent.**
+  `cairn test` skips a file that uses something only a later phase builds and reports no
+  failures, and the harness read that as a pass. And a model writing its own tests
+  would have thrown the count off. **Fixed:** a pass is every hidden test, by name, run
+  and passed; a skipped file is its own outcome, `needs-later-phase`.
+- **An independent review broke the judge.** A model that declared its own `Assert`
+  (`class Assert` with do-nothing `Equal` and `True`) passed every task. **Fixed twice
+  over:** the harness refuses an answer that declares `Assert`, `Math` or `Console`
+  (read from the compiler's outline, which also catches `let Assert = ...`), and two
+  canary tests, added after the hidden ones, must fail with the real `Assert`'s
+  message. A doc comment's example, which `cairn test` runs as a test, could also have
+  replaced a hidden test of the same name; now every test of a hidden name must pass.
+- **The review also found tests too weak to fail plausible wrong answers** (026 sorted
+  depth first, 027 not refreshing a replaced key or evicting before checking, 030
+  accepting `VV`, 007 stripping punctuation, 014 refusing to withdraw everything), each
+  shown with a solution that passed. Each now has a test that fails it. Two statements
+  were tightened (003: digits only; 016: an untestable tie rule removed), and three
+  difficulty labels moved as measured (011 easy, 012 hard, 027 medium).
+- **The primer was wrong in one place:** chapter 1 still said "Nothing here compiles
+  yet". Corrected, and chapter 2 now says strings have `Length` and `IsEmpty` and that a
+  character is `s.Slice(i..i + 1)`, which the compiler already accepted.
+- **Found, not fixed: a gap models will fall into.** `cairn check` accepts
+  `foreach (c in text)`, `text[i]` and `grid[r][c]` on strings, and `cairn build`
+  refuses them (C0301, with a note naming Phase 2, which is over). Models reach for
+  these first. The benchmark reports such attempts in their own column; whether the
+  language should build them or the checker refuse them is a decision for the
+  maintainer, and the benchmark's numbers will say how much it matters.
+- **What happened: the editors' grammar couldn't read a match guard that is a single
+  name.** `Some(n) when digits => ...` was read as a lambda, `digits => ...`, because the
+  grammar always preferred that reading; the compiler has a flag for it (`in_guard`) and
+  tree-sitter can't. Found because the editor tests parse every program in the
+  repository, and a task's reference solution used one. **Fixed:** a name before `=>` is
+  now read both ways and the reading that fails is dropped; lambdas still parse as before.
+- **Dead end.** My own expected answer for one maze was wrong (it was walled off), and so
+  was one new palindrome test; Python and the compiler agreed against me both times.

@@ -90,6 +90,7 @@ let at = primes.IndexOf(5);                 // int?; Contains(5) gives a bool
 foreach ((i, p) in primes.Indexed()) { }    // the position with each element
 
 let s = "  Ada Lovelace ".Trim();           // also TrimStart(), TrimEnd(), ToUpper(), ToLower()
+let size = s.Length;                        // also IsEmpty; a character is s.Slice(i..i + 1)
 let parts = s.Split(" ");                   // List<string>; ["a", "b"].Join(", ") goes back
 let ok = s.StartsWith("Ada");               // also EndsWith, Contains; IndexOf gives an int?
 let padded = "7".PadLeft(3);                // also PadRight, Repeat(n), Replace(from, to), Slice(a..b)

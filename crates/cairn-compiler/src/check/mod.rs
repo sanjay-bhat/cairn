@@ -1504,6 +1504,48 @@ impl Checker<'_> {
         let Some(def) = self.def(ty_name).cloned() else {
             return;
         };
+        // Two interfaces that give a property of the same name different types: the type
+        // has to say which it is, with a property or field of its own.
+        let mut given: Vec<(String, Ty, String)> = Vec::new();
+        for iface in &def.implements {
+            let Ty::Named(iname, iargs) = iface else {
+                continue;
+            };
+            let Some(idef) = self.def(iname).cloned() else {
+                continue;
+            };
+            if idef.kind != DefKind::Interface {
+                continue;
+            }
+            let subst = self.type_subst(iname, iargs);
+            for (pname, pty) in &idef.properties {
+                let own = def.properties.iter().any(|(n, _)| n == pname)
+                    || def.fields.iter().any(|f| f.name == *pname);
+                if own {
+                    continue;
+                }
+                let ty = pty.subst(&subst);
+                match given.iter().find(|(n, ..)| n == pname) {
+                    Some((_, other, from)) if *other != ty && !ty.has_unknown() => {
+                        self.err(
+                            Diagnostic::error(
+                                "C0229",
+                                format!(
+                                    "`{ty_name}.{pname}` is `{other}` in `{from}` and `{ty}` in `{iname}`"
+                                ),
+                                span,
+                            )
+                            .with_label("the two interfaces disagree")
+                            .with_note(format!(
+                                "give `{ty_name}` a `{pname}` of its own, or rename one of them"
+                            )),
+                        );
+                    }
+                    Some(_) => {}
+                    None => given.push((pname.clone(), ty, iname.clone())),
+                }
+            }
+        }
         for iface in &def.implements {
             let Ty::Named(iname, _) = iface else { continue };
             let Some(idef) = self.def(iname).cloned() else {

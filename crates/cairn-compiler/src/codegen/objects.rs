@@ -1396,6 +1396,9 @@ impl FnGen<'_, '_> {
     /// A property of the type whose method this is, used by its name alone.
     pub(super) fn own_property(&self, name: &str) -> Option<(Ty, Ty)> {
         self.this?;
+        if self.not_the_interfaces(name) {
+            return None;
+        }
         let owner = self.owner.as_ref()?;
         self.m.property_of(owner, name).map(|t| (owner.clone(), t))
     }

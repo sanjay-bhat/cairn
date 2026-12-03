@@ -79,3 +79,32 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   covered. Fixed: calling such a name never finishes.
 - **An independent reviewer** (a fresh agent, told only what the change claims) was set
   to break it while a confirmation round ran.
+
+## 2026-12-03: the independent review finds the first version wrong in both directions
+
+- **What it found.** In about 230 probe programs, compared against the compiler on
+  `main`: two programs that now built and then stopped wrongly (a call that returns
+  normally was marked as never finishing, because the type of its result mentioned
+  `never`); generic code made for `never` that no longer built; fourteen ordinary programs
+  the new pass refused, such as `Assert.Equal([], xs)` and
+  `let ws: List<int> = xs.Fold([], ...)`; four shapes where the builder still ended a
+  block by its own rule; `a++` on a name that never arrived; and the spec's own new
+  example (`[1, panic("x"), 3]`) rejected.
+- **Fixed, each with a program in the corpus.** Only the type `never` itself ends code. The
+  builder also asks the type its copy of generic code gives. A block ends where the mark
+  says. The checker now notes what every place wants as it goes, and the pass reads
+  that, instead of the pass guessing from the shape of the code. A list item that never
+  arrives says nothing about what the list holds.
+- **A decision the review forced.** `Try(false, () => panic("boom"))` makes `T` "a value
+  that never arrives". Some such programs built on `main` and others failed in the
+  builder with a misleading message. Refused now, at the call, with the fix in the
+  message (`Try<int>(...)`): one rule in place of "sometimes".
+- **A bug in the fix itself, found by re-running the review's programs.** Names declared at
+  the top level were linked to their `let` by counting declarations made while checking
+  it, and top-level names are declared earlier. The link is by the names written in the
+  pattern now.
+- **Meanwhile the fuzzer kept finding bugs that have nothing to do with holes**: arguments
+  to `List<float>(2)`, `Stack.Count<int>()` on a class with no such method, a generic bound
+  that isn't an interface, a field with the name of a method its interface has. Each is
+  fixed. The lesson recorded: the redesign ended one family of bugs; the fuzzer's job is
+  the others, one at a time, and that work doesn't end at a date.

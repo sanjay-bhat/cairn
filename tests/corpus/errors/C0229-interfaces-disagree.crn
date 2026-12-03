@@ -1,0 +1,24 @@
+// Two interfaces give a property of one name different types, and the type that
+// implements both doesn't say which it is. (This once built into a broken module.)
+interface A {
+    string Name => "A";
+}
+
+interface B {
+    long Name => 4;
+    string Title => $"title {Name}";
+}
+
+record Both(int X) : A, B { }
+
+// With a property of its own it has to match each, and can't.
+record Mine(int X) : A, B {
+    public string Name => "mine";
+}
+
+// One that both agree on is fine.
+interface C {
+    string Name => "C";
+}
+
+record Fine(int X) : A, C { }

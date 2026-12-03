@@ -29,7 +29,7 @@ Numbers never convert implicitly: `int` to `long` needs `long(x)`, `double` to `
 
 Anything that needs a value which never arrives never finishes either: `[1, panic("x"), 3]`, `F(return)`, and every read of `a` after `let (a, b) = (panic("x"), 2);`. The parts that come first run, and nothing after them does. The compiler decides this once, after checking a file, and the code it builds follows that answer (decision 0035).
 
-A value's type has to be fully known where the value is made. `[]` and `None` take the rest of their type from the code around them: the type written on a `let`, the other branch of an `if` or `match`, the other items of a list, a parameter, the other side of `==`. Where nothing says, that is an error (C0234) at the value, and the fix is to write the type.
+A value's type has to be fully known where the value is made. `[]` and `None` take the rest of their type from the code around them: the type written on a `let`, the other branch of an `if` or `match`, the other items of a list, a parameter, the other side of `==`, the other `return`s of a lambda. Where nothing says, that is an error (C0234) at the value, and the fix is to write the type. The same goes for a type parameter: `Try(() => panic("x"))` doesn't say what `T` is, and `Try<int>(...)` does.
 
 ## Records, classes and enums
 

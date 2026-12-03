@@ -1238,6 +1238,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             .insert(name.to_string(), Var::Local(idx, ty));
     }
 
+    /// In an interface's default body, is `name` something the interface doesn't have?
+    /// Then it isn't a member at all, whatever the type the body is being built for has
+    /// by that name: the body was written, and checked, without knowing that type.
+    fn not_the_interfaces(&self, name: &str) -> bool {
+        self.home.as_ref().is_some_and(|home| {
+            self.m.property_of(home, name).is_none() && self.m.method_sig(home, name).is_none()
+        })
+    }
+
     fn lookup(&self, name: &str) -> Option<Var> {
         for s in self.scopes.iter().rev() {
             if let Some(v) = s.get(name) {
@@ -1249,6 +1258,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         // Inside a method, the type's own members come before top-level bindings. Fields are
         // variables; properties and methods are handled by the caller.
+        if self.not_the_interfaces(name) {
+            return self.m.global_names.get(name).map(|&i| Var::Global(i));
+        }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
             if let Some((field, ty)) = self.m.field_of(owner, name) {
                 return Some(Var::Field {
@@ -2863,7 +2875,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         match &callee.kind {
             ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
                 // Inside a method, the type's own methods come first, as in the checker.
-                if let (Some(this), Some(owner)) = (self.this, self.owner.clone()) {
+                let mine = !self.not_the_interfaces(&id.name);
+                if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
                     if let Some(sig) = self.m.method_sig(&owner, &id.name) {
                         if !sig.is_static {
                             self.emit(Instruction::LocalGet(this));

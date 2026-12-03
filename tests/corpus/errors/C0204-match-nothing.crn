@@ -1,0 +1,12 @@
+// A `match` looks at a value, and `void` isn't one.
+void Log(string s) { }
+
+void Main() uses Console {
+    let s = match () {
+        _ => 0,
+    };
+    let t = match Log("x") {
+        _ => 1,
+    };
+    Console.Print(s + t);
+}

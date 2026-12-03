@@ -49,3 +49,18 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **The mark is worked out in one pass after checking** (`check/settle.rs`), not while
   checking, because a function can read a top-level name declared below it. The builder's
   own two functions for the question (`bare_never`, `cut_short`) now just read the mark.
+- **Result of the mark alone** (round on seeds 301 to 308, before the second half existed):
+  4 of 8 seeds clean and two kinds of break left, both about names: a top-level tuple
+  declared from a value that never arrives, and the variable of a `for` declared from
+  one. Both fixed by the same rule (reading such a name never finishes) in the builder.
+- **Second half: open types are reported once, at the end of checking.** A pass walks
+  every value the program would make, gives each what the code around it says (the other
+  branch, the list's item type, the parameter, the other side of `==`), and reports what
+  is still open. Seven of about 190 valid programs tripped the first version, for three
+  reasons, each a real rule the pass was missing: a part from a later phase's module, an
+  argument whose type the call settles afterwards, and code after a top-level statement
+  that never finishes. With those three rules the sweep is clean.
+- **It runs only when there are no other errors.** An open type is often the result of
+  another mistake, and the existing corpus of error messages stayed exactly as it was.
+- **Not built, and said so**: refusing a type argument worked out to be `never`. It is
+  listed as open in decision 0035.

@@ -1,0 +1,10 @@
+// A field can't stand for a method an interface has: `Hello` would be a number to the
+// record and a method to the interface's own code.
+interface Sized {
+    int Size => 5;
+    string Hello() => "hi";
+}
+
+record Thing(int Hello) : Sized {
+    public int Twice() => Size * 2 + Hello().Length;
+}

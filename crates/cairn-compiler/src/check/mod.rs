@@ -1554,6 +1554,30 @@ impl Checker<'_> {
                     self.compare_to_interface(ty_name, x, iface, m, &subst);
                     continue;
                 }
+                // A field or property can't stand for a method: `Hello` would mean one
+                // thing to the type and another to the interface's own code.
+                let what = if def.fields.iter().any(|f| f.name == m.name) {
+                    Some("field")
+                } else if def.properties.iter().any(|(n, _)| *n == m.name) {
+                    Some("property")
+                } else {
+                    None
+                };
+                if let Some(what) = what {
+                    self.err(
+                        Diagnostic::error(
+                            "C0229",
+                            format!(
+                                "`{ty_name}.{}` is a {what}, but `{iname}` says it's a method",
+                                m.name
+                            ),
+                            span,
+                        )
+                        .with_label("doesn't match the interface")
+                        .with_note(format!("give the {what} another name")),
+                    );
+                    continue;
+                }
                 if !m.has_body {
                     self.err(
                         Diagnostic::error(
@@ -3601,7 +3625,21 @@ impl Checker<'_> {
                     );
                     return Ty::Unknown;
                 }
-                self.value(target, None)
+                // `None = x;`, `Point = x;`: a name, but of nothing that holds a value.
+                let before = self.diags.len();
+                let t = self.value(target, None);
+                if self.diags.len() == before {
+                    self.err(
+                        Diagnostic::error(
+                            "C0219",
+                            format!("can't assign to `{}`", id.name),
+                            id.span,
+                        )
+                        .with_label("not a variable"),
+                    );
+                    return Ty::Unknown;
+                }
+                t
             }
             ExprKind::Field { base, name } => {
                 let bt = self.value(base, None);
@@ -5623,6 +5661,17 @@ impl Checker<'_> {
         let mut st = self.value(scrutinee, None);
         if st.is_vague() {
             st = self.infer_from_patterns(arms).unwrap_or(st);
+        }
+        // `match () { ... }`, `match Log("x") { ... }`: there is nothing to look at.
+        if st == Ty::Void {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    "a `match` needs a value, and this is `void`",
+                    scrutinee.span,
+                )
+                .with_label("gives no value"),
+            );
         }
         // `match None { ... }`: what is matched has to say what it holds.
         self.open_type(scrutinee, &st);

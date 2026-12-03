@@ -1,0 +1,7 @@
+error[C0229]: `Thing.Hello` is a field, but `Sized` says it's a method
+  --> errors/C0229-field-for-method.crn:8:8
+   |
+ 8 | record Thing(int Hello) : Sized {
+   |        ^^^^^ doesn't match the interface
+   = note: give the field another name
+

@@ -1,0 +1,22 @@
+// A value's type has to be fully known wherever the value is made, not only where it is
+// printed or kept (decision 0035). These once checked and then failed to build.
+class Counter {
+    void Add(int n) { }
+}
+
+void Step(bool ok) {
+    match ok {
+        true => Some(1),
+        false => [],
+    };
+    match ok {
+        true => 1,
+        false => None,
+    };
+}
+
+void Main() uses Console {
+    let counter = Counter();
+    ([2, 2, 3], n => counter.Add(n));
+    Step(true);
+}

@@ -1,0 +1,21 @@
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  --> errors/C0234-open-anywhere.crn:10:18
+   |
+10 |         false => [],
+   |                  ^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `_?`
+  --> errors/C0234-open-anywhere.crn:14:18
+   |
+14 |         false => None,
+   |                  ^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+
+error[C0234]: can't tell the full type of this value: it's `(List<int>, Func<_, void>)`
+  --> errors/C0234-open-anywhere.crn:20:5
+   |
+20 |     ([2, 2, 3], n => counter.Add(n));
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

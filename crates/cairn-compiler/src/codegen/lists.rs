@@ -796,6 +796,10 @@ impl FnGen<'_, '_> {
     pub(super) fn index_target(&mut self, base: &Expr, index: &Expr, span: Span) -> R<(Var, Ty)> {
         let bt = self.ty(base);
         if !matches!(bt, Ty::List(_)) {
+            // What is indexed may have its own reason (`text[0][1] = x`): say that one.
+            let before = self.code.len();
+            self.expr(base)?;
+            self.cut_back(before);
             return self.unsupported("assigning to an element of this", 2, span);
         }
         let (lt, e) = self.list_parts(&bt, base.span)?;

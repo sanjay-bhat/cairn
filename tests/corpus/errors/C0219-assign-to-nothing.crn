@@ -29,3 +29,11 @@ class Basket {
 void Count<K>(K key) {
     key[key] = 1;
 }
+
+// A name that isn't a variable at all.
+record Place(int X, int Y) {
+    void Move() {
+        None = None;
+        Place = Place(1, 2);
+    }
+}

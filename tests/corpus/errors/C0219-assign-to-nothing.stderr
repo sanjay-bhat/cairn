@@ -56,3 +56,15 @@ error[C0204]: can't index `K`
 30 |     key[key] = 1;
    |     ^^^ not a list, a map, a string or a buffer
 
+error[C0219]: can't assign to `None`
+  --> errors/C0219-assign-to-nothing.crn:36:9
+   |
+36 |         None = None;
+   |         ^^^^ not a variable
+
+error[C0219]: can't assign to `Place`
+  --> errors/C0219-assign-to-nothing.crn:37:9
+   |
+37 |         Place = Place(1, 2);
+   |         ^^^^^ not a variable
+

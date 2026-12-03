@@ -1,0 +1,7 @@
+warning[C0231]: unfinished code: x
+  --> run/never-arrives-names.crn:20:15
+   |
+20 | let tokens = (todo("x").Word(""), Token.Word("kitten"));
+   |               ^^^^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+

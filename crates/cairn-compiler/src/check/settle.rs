@@ -28,6 +28,8 @@ pub(super) struct Settle<'a> {
     pub wants: &'a HashMap<Key, Ty>,
     /// Names whose value never arrives.
     never: HashSet<Key>,
+    /// The parameters of lambdas that are written without a type.
+    untyped_params: HashSet<Key>,
     /// Values whose type is still part open, where nothing more can say the rest.
     pub open: Vec<(Span, Ty)>,
 }
@@ -47,6 +49,7 @@ impl<'a> Settle<'a> {
             lets,
             wants,
             never: HashSet::new(),
+            untyped_params: HashSet::new(),
             open: Vec::new(),
         }
     }
@@ -177,6 +180,12 @@ impl<'a> Settle<'a> {
 
     fn expr(&mut self, e: &Expr) -> bool {
         let key = (e.span.start, e.span.end);
+        if let ExprKind::Lambda { params, .. } = &e.kind {
+            for p in params.iter().filter(|p| p.ty.is_none()) {
+                self.untyped_params
+                    .insert((p.name.span.start, p.name.span.end));
+            }
+        }
         // Its parts first.
         let mut block_ends = false;
         match &e.kind {
@@ -333,8 +342,18 @@ impl<'a> Settle<'a> {
             if let ExprKind::Generic { base, .. } = &c.kind {
                 c = base;
             }
-            if matches!(c.kind, ExprKind::Name(_)) {
-                called = Some(c.span);
+            match &c.kind {
+                ExprKind::Name(_) => called = Some(c.span),
+                // A method's name has no type either; what it is called on does.
+                ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } => {
+                    let vague = self.types.at(base.span).is_vague() && !self.known(base);
+                    let named = matches!(self.types.at(base.span), Ty::TypeName(_));
+                    if !named && (vague || self.untyped_part(base)) {
+                        return true;
+                    }
+                    called = Some(c.span);
+                }
+                _ => {}
             }
         }
         let mut found = false;
@@ -342,7 +361,12 @@ impl<'a> Settle<'a> {
             if Some(c.span) == called || found {
                 return;
             }
-            let vague = self.types.at(c.span).is_vague() && !self.known(c);
+            // (A lambda's parameter that nothing gave a type is not from a later phase.)
+            let param = self
+                .uses
+                .get(&(c.span.start, c.span.end))
+                .is_some_and(|d| self.untyped_params.contains(d));
+            let vague = self.types.at(c.span).is_vague() && !self.known(c) && !param;
             found = vague || self.untyped_part(c);
         });
         found

@@ -9,8 +9,11 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Nothing here can write to the repository except the last job, which runs no code but
+# GitHub's own: the jobs that build run tools from PyPI and npm, and must not hold a token
+# that could publish a release.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   checks:
@@ -25,13 +28,14 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - id: v
         run: bash scripts/next-version.sh
       - if: steps.v.outputs.skip != 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-notes
           path: release-notes.md
@@ -58,13 +62,15 @@ jobs:
       # The oldest macOS the Mac versions run on (Rust's own default for Apple Silicon).
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - shell: bash
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
           for pair in ${{ matrix.targets }}; do rustup target add "${pair%%:*}"; done
-          if [ "${{ matrix.build }}" = zigbuild ]; then pip install --quiet ziglang cargo-zigbuild; fi
+          if [ "${{ matrix.build }}" = zigbuild ]; then pip install --quiet --require-hashes -r .github/release-requirements.txt; fi
       - name: Build and package
         shell: bash
         run: |
@@ -77,7 +83,7 @@ jobs:
             cp "target/$target/release/${{ matrix.exe }}" README.md LICENSE-MIT LICENSE-APACHE "$dir"/
             if [ "$name" = windows-x64 ]; then 7z a "$dir.zip" "$dir" >/dev/null; else tar czf "$dir.tar.gz" "$dir"; fi
           done
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cli-${{ matrix.name }}
           path: cairn-*.*z*
@@ -87,7 +93,9 @@ jobs:
     if: needs.version.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Bundle the spec, decisions and examples
         run: |
           dir=cairn-spec-${{ needs.version.outputs.tag }}
@@ -96,7 +104,7 @@ jobs:
           mkdir "$dir/docs" && cp -r docs/decisions docs/roadmap.html "$dir/docs"/
           cp README.md LICENSE-MIT LICENSE-APACHE "$dir"/
           tar czf "$dir.tar.gz" "$dir"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: spec
           path: cairn-spec-*.tar.gz
@@ -107,8 +115,10 @@ jobs:
     if: needs.version.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: Package the extension
@@ -117,7 +127,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
           npx vsce package --out "cairn-vscode-${{ needs.version.outputs.tag }}.vsix" --skip-license
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vscode
           path: editors/vscode/cairn-vscode-*.vsix
@@ -125,17 +135,28 @@ jobs:
   publish:
     needs: [version, cli, spec, vscode]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the attestation
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
           merge-multiple: true
+      # A list of checksums, and a signed statement that these files were built by this
+      # workflow from this commit: `gh attestation verify <file> --repo sanjay-bhat/cairn`.
+      - name: Checksums
+        run: cd dist && sha256sum cairn-* > SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""
           if [ "${{ needs.version.outputs.prerelease }}" = "true" ]; then pre="--prerelease"; fi
-          gh release create "${{ needs.version.outputs.tag }}" dist/cairn-* $pre \
+          gh release create "${{ needs.version.outputs.tag }}" dist/cairn-* dist/SHA256SUMS $pre \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "Cairn ${{ needs.version.outputs.tag }}" --notes-file dist/release-notes.md

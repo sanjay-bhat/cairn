@@ -176,6 +176,8 @@ extend AppError : From<ParseError> {
 }
 ```
 
+**A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
+
 **Bugs trap instead:** indexing out of range, integer overflow, `panic("...")` and `Unwrap()` on `None` or `Err` stop the program with a stack trace. They are not catchable. A host can restart a crashed worker; the program itself can't recover.
 
 ## Pattern matching

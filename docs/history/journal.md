@@ -433,6 +433,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   (hard for models to read and write); Cargo's feature flags (a build for every
   combination); two string types.
 
+## 2026-12-03: an unused Result is a warning (decision 0037)
+
+- **Found** while listing what Cairn could take from Rust: `Save(note);`, where `Save`
+  returns a `Result`, compiled without a word, and any error in it was lost.
+- **Decided: a warning, C0238, for `Result` only.** Not an error: a deliberate drop
+  shouldn't fail a build, and the warning already stops an agent that reads `cairn
+  check`. Not for `Option`: dropping one is routine (`list.RemoveLast();`), and a warning
+  people learn to ignore is worse than none. The fix, `?`, is offered only where it
+  compiles as it stands; `let _ = ...;` is the way to drop one on purpose.
+- **What happened.** Only one program in the repository was affected, a corpus program
+  for C0234 whose `Err("lost");` already had an error; a `Result` of unknown type now
+  gets no second message. Built on its own branch from `main`, apart from milestone 9.
+- **Left.** A `Result` returned by a lambda whose value is dropped
+  (`items.ForEach(x => Save(x))`).
+
 ## 2026-12-03: Cairn can ask to speak to the manager
 
 - **Asked by the maintainer:** a "manager" Cairn can call when it can't get its way, after

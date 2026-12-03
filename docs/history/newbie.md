@@ -12,7 +12,7 @@ Cairn is a new programming language for building AI software. Yes, another langu
 2. It should be hard to write bugs in, for people and for AI models that write code. (Both are very talented at bugs.)
 3. A program should only be able to touch what it says it touches, so you can run code you didn't write (or that an AI wrote thirty seconds ago with total confidence) without breaking into a cold sweat.
 
-Between 28 November and 3 December 2026 the project wrote the language down, built a working version of it, built the tools around it, and then, in a move that is either wisdom or self-harm, built a machine whose only job is to prove the project wrong. Along the way it made 36 written decisions. This page walks through them in order. Buckle up.
+Between 28 November and 3 December 2026 the project wrote the language down, built a working version of it, built the tools around it, and then, in a move that is either wisdom or self-harm, built a machine whose only job is to prove the project wrong. Along the way it made 37 written decisions. This page walks through them in order. Buckle up.
 
 ## First, what is a programming language made of?
 
@@ -278,6 +278,22 @@ let plain  = await key.Open(sealed)?;          // unlock it, or get an error. Ne
 ```
 
 A key can't be printed (it shows up as `AeadKey(***)`), and there are no dials to set wrong. It isn't built yet: it needs parts of the language that arrive in later phases. The design is written down so nobody improvises it later, because improvised encryption is how you end up in the news.
+
+### Errors you can't lose down the back of the sofa (decision 37)
+
+Cairn has no exceptions, the things other languages throw when something goes wrong. A function that can fail hands back a `Result` instead: either `Ok` with the answer, or `Err` with what went wrong. Honest, and it only works if somebody actually reads it.
+
+Until decision 37, nobody had to. This compiled without a peep:
+
+```cairn
+Save(note);   // if saving failed, the error went straight in the bin
+```
+
+That is the one line every AI model is most likely to write, because in the languages they grew up on, a failure shouts by itself. In Cairn it whispers, and then it's gone.
+
+Now the compiler speaks up with a warning, C0238, and says how to keep the error: pass it on with `?`, deal with it with `match`, or write `let _ = Save(note);` to say "yes, I'm throwing this away, on purpose, with my eyes open". The idea was borrowed from Rust, which has been nagging people about exactly this for years. Good artists copy; good compilers copy warnings.
+
+An `Option`, the "maybe nothing" type, gets no such warning. Ignoring one is usually fine: `list.RemoveLast();` throws the removed item away and nobody minds. A warning that cries wolf every day trains people to ignore it, which is worse than no warning at all.
 
 ## Where things stand
 

@@ -491,6 +491,18 @@ Record: [0035](../decisions/0035-one-answer-on-what-never-finishes.md). Notes: [
 
 Record: [0036](../decisions/0036-cryptography-from-the-platform.md). Notes: [journal.md](journal.md).
 
+### 0037: an ignored Result is a warning
+
+**Found.** While listing what Cairn could take from Rust: `Save(note);`, where `Save` returns a `Result`, compiled silently. With no exceptions, that is the easiest way to lose a failure, and a model trained on languages with exceptions writes exactly that.
+
+**Options.** A warning. An error (rejected: a warning already stops an agent reading `cairn check`, and a deliberate drop shouldn't fail a build). Warning on `Option` too (rejected: `list.RemoveLast();` drops one routinely, and a warning people learn to ignore is worse than none).
+
+**Chosen.** Warning C0238 on a statement whose value is a `Result`. Its fix, `?`, is offered only where it compiles as it stands, in a function returning a `Result` with the same error type; otherwise the warning names `match`, `is Err(e)` and `let _ = ...;`. A `Result` of unknown type already has error C0234 and gets no second message. Nothing else in the repository was affected.
+
+**Left.** A `Result` returned by a lambda whose value is dropped (`items.ForEach(x => Save(x))`) isn't caught yet.
+
+Record: [0037](../decisions/0037-an-ignored-result-is-a-warning.md). Notes: [journal.md](journal.md).
+
 ## Where it stands
 
 As of 2 December 2026, release 0.0.33:

@@ -38,5 +38,6 @@ Each record states one design decision, the options that were considered and why
 | [0032](0032-positioning.md) | The line: the language your model writes and your product can safely run; the two aims of 0001 are one; each phase is weighed against it | Accepted (v0) |
 | [0033](0033-roadmap-after-phase-3.md) | What proves the line comes sooner: a fuzzer and a benchmark of models writing Cairn close Phase 3, modules open Phase 4, an AI preview follows Phase 5; five editors, not nine; four practices from OCaml; clients for what AI teams depend on, from Cairn's own generator | Accepted (v0) |
 | [0034](0034-fuzzer-and-panic-lines.md) | A fuzzer that changes real programs and holds the compiler to five promises; a panic names the file, line and column of every frame, from a table in the module | Accepted (v0) |
+| [0035](0035-one-answer-on-what-never-finishes.md) | The checker decides once, after checking, which code never finishes and whether every type is known; the builder reads the answer | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

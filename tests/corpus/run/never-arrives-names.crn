@@ -1,0 +1,25 @@
+//@ exit: 101
+//@ panic: in the loop
+// Names for values that never arrive (decision 0035): reading one never finishes, so the
+// code that reads them is let pass and none of it runs. At the top level they are read
+// from functions declared above them; in a `for`, by a lambda in the loop.
+enum Token { Word(string Text), End }
+
+let fs: List<Func<long>> = [];
+
+int Peek() => first.Text.Length + after;
+
+void Loop() {
+    for (var j = panic("in the loop"); j < 3; j++) {
+        fs.Add(() => j);
+    }
+}
+
+Console.Print("before");
+Loop();
+let tokens = (todo("x").Word(""), Token.Word("kitten"));
+let (first, second) = tokens;
+let after = 4;
+if (second is Word(w) && w.Length == 6) {
+    Console.Print(Peek());
+}

@@ -1,0 +1,14 @@
+//@ exit: 101
+//@ panic: x
+// An item that never arrives says nothing about what the list holds, wherever it stands.
+// (`[1, panic("x"), 3]` was once "expected `never`, found `int`".)
+int Say(string s, int v) uses Console {
+    Console.Print(s);
+    return v;
+}
+
+void Main() uses Console {
+    Console.Print("before");
+    let xs = [Say("one", 1), panic("x"), Say("three", 3)];
+    Console.Print("after");
+}

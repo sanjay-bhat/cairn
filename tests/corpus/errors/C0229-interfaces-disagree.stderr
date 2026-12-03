@@ -1,0 +1,13 @@
+error[C0229]: `Both.Name` is `string` in `A` and `long` in `B`
+  --> errors/C0229-interfaces-disagree.crn:12:8
+   |
+12 | record Both(int X) : A, B { }
+   |        ^^^^ the two interfaces disagree
+   = note: give `Both` a `Name` of its own, or rename one of them
+
+error[C0229]: `Mine.Name` is `string`, but `B` says it's `long`
+  --> errors/C0229-interfaces-disagree.crn:15:8
+   |
+15 | record Mine(int X) : A, B {
+   |        ^^^^ doesn't match the interface
+

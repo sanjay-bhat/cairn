@@ -27,6 +27,7 @@ use crate::check::ty::{Ty, PRIMITIVE_NAMES};
 use crate::check::{Analysis, Types};
 use crate::diag::{Diagnostic, SourceFile, Span};
 use crate::syntax::ast::*;
+use crate::syntax::walk::operands;
 use objects::{GcDef, GcKey, Member, TypeAst};
 use runtime::{Helper, Import};
 use std::collections::HashMap;
@@ -1024,79 +1025,8 @@ enum Var {
 }
 
 /// Generates one function's body.
-/// What `e` works out before anything else, in order: the parts that always run.
-fn operands(e: &Expr) -> Vec<&Expr> {
-    match &e.kind {
-        ExprKind::Lit(Lit::Str(segments)) => segments
-            .iter()
-            .filter_map(|s| match s {
-                StrSegment::Expr { expr, .. } => Some(&**expr),
-                StrSegment::Text(_) => None,
-            })
-            .collect(),
-        ExprKind::Field { base, .. }
-        | ExprKind::OptField { base, .. }
-        | ExprKind::Generic { base, .. } => vec![base],
-        ExprKind::Call { callee, args } => {
-            let mut out = Vec::new();
-            // A method's receiver comes first; a function's name isn't worked out.
-            let mut callee = &**callee;
-            if let ExprKind::Generic { base, .. } = &callee.kind {
-                callee = base;
-            }
-            match &callee.kind {
-                ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } => out.push(&**base),
-                // A function's own name isn't worked out. Anything else that is called
-                // is: `todo()(1)`, `pick()(x)`.
-                ExprKind::Name(_) => {}
-                _ => out.push(callee),
-            }
-            out.extend(args.iter().map(|a| &a.value));
-            out
-        }
-        ExprKind::Index { base, index } => vec![base, index],
-        ExprKind::Unary { expr, .. } | ExprKind::Try(expr) | ExprKind::Await(expr) => vec![expr],
-        // The right of `&&`, `||` and `??` runs only sometimes.
-        ExprKind::Binary {
-            op: BinOp::And | BinOp::Or | BinOp::Coalesce,
-            lhs,
-            ..
-        } => vec![lhs],
-        ExprKind::Binary { lhs, rhs, .. } => vec![lhs, rhs],
-        // What is assigned to is worked out first, then the value.
-        ExprKind::Assign { target, value, .. } => match &target.kind {
-            ExprKind::Name(_) => vec![value],
-            ExprKind::Index { base, index } => vec![base, index, value],
-            ExprKind::Field { base, .. } => vec![base, value],
-            _ => Vec::new(),
-        },
-        // `xs[i]++`: the same order, with nothing on the right.
-        ExprKind::IncDec { target, .. } => match &target.kind {
-            ExprKind::Index { base, index } => vec![base, index],
-            ExprKind::Field { base, .. } => vec![base],
-            _ => Vec::new(),
-        },
-        ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
-        ExprKind::Match { scrutinee, .. } => vec![scrutinee],
-        ExprKind::Foreach { iter, .. } => vec![iter],
-        ExprKind::Return(Some(value)) => vec![value],
-        ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().collect(),
-        ExprKind::Map(pairs) => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
-        ExprKind::Range { start, end, .. } => {
-            start.iter().chain(end.iter()).map(|e| &**e).collect()
-        }
-        ExprKind::Is { expr, .. } => vec![expr],
-        ExprKind::With { base, fields } => std::iter::once(&**base)
-            .chain(fields.iter().map(|(_, v)| v))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 struct FnGen<'g, 'a> {
     m: &'g mut Gen<'a>,
-    /// Whether each expression asked about so far is cut short by a hole (`cut_short`).
-    cuts: HashMap<(u32, u32), bool>,
     /// The place in the source the code being generated comes from, and where that
     /// changed so far (`Body::marks`). A panic's stack is given its lines from these.
     at: u32,
@@ -1149,7 +1079,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ret,
             is_main,
             nparams: 0,
-            cuts: HashMap::new(),
             at: NO_PLACE,
             marks: Vec::new(),
             locals: Vec::new(),
@@ -1309,6 +1238,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             .insert(name.to_string(), Var::Local(idx, ty));
     }
 
+    /// In an interface's default body, is `name` something the interface doesn't have?
+    /// Then it isn't a member at all, whatever the type the body is being built for has
+    /// by that name: the body was written, and checked, without knowing that type.
+    fn not_the_interfaces(&self, name: &str) -> bool {
+        self.home.as_ref().is_some_and(|home| {
+            self.m.property_of(home, name).is_none() && self.m.method_sig(home, name).is_none()
+        })
+    }
+
     fn lookup(&self, name: &str) -> Option<Var> {
         for s in self.scopes.iter().rev() {
             if let Some(v) = s.get(name) {
@@ -1320,6 +1258,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         // Inside a method, the type's own members come before top-level bindings. Fields are
         // variables; properties and methods are handled by the caller.
+        if self.not_the_interfaces(name) {
+            return self.m.global_names.get(name).map(|&i| Var::Global(i));
+        }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
             if let Some((field, ty)) = self.m.field_of(owner, name) {
                 return Some(Var::Field {
@@ -1449,6 +1390,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
         match &s.kind {
             StmtKind::Expr { expr, .. } => {
                 let t = self.expr_as(expr, &Ty::Void)?;
+                // The checker's answer ends the block, whatever was generated: `while
+                // (true) { }`, an `if` whose branches both end.
+                if t != Ty::Never && self.ends(expr) {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(false);
+                }
                 Ok(t != Ty::Never)
             }
             StmtKind::Let {
@@ -1498,9 +1445,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let top = self.is_main && self.scopes.len() == 1 && self.labels.is_empty();
         // `let path = todo();`: the value never arrives, so there is nothing to bind and
         // nothing after it in the block runs.
-        if let (None, Some(e), false) = (ty, init, top) {
-            if self.bare_never(e) || self.cut_short(e) {
+        // (At the top level too: what reads the name there never runs either.)
+        let _ = top;
+        if let (None, Some(e)) = (ty, init) {
+            if self.ends(e) {
                 self.expr(e)?;
+                self.emit(Instruction::Unreachable);
                 return Ok(false);
             }
         }
@@ -1728,51 +1678,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
-    /// The language's own `todo(...)` or `panic(...)` standing where a value is used but
-    /// nothing said of what type: `todo().Count`, `[todo()]`, `-todo()`.
-    fn bare_never(&mut self, e: &Expr) -> bool {
-        // Anything the checker found never finishes: `return 4`, `break`, a block that
-        // ends in one. What is around it is never done either.
-        if self.ty(e) == Ty::Never {
-            return true;
-        }
-        let ExprKind::Call { callee, .. } = &e.kind else {
-            return false;
-        };
-        let ExprKind::Name(id) = &callee.kind else {
-            return false;
-        };
-        if !["todo", "panic"].contains(&id.name.as_str())
-            || self.lookup(&id.name).is_some()
-            || self.m.fn_names.contains_key(&id.name)
-        {
-            return false;
-        }
-        if let Some(owner) = self.owner.clone() {
-            if self.m.method_sig(&owner, &id.name).is_some() {
-                return false;
-            }
-        }
-        let t = self.ty(e);
-        self.vt(&t).is_none()
+    /// Does working out `e` never finish? The checker decided for the code as written
+    /// (`Types::diverges`). The one thing it can't see is generic code made for a type
+    /// parameter that is `never` (`Try<never>` calling its `Func<T>`): there the type
+    /// this copy gives `e` says so.
+    fn ends(&mut self, e: &Expr) -> bool {
+        self.m.types.diverges(e.span) || self.ty(e) == Ty::Never
     }
 
-    /// Is `e` cut short: does working it out always reach a `bare_never` first? Then
-    /// nothing of `e` itself is ever done, whatever its type would have been.
+    fn bare_never(&mut self, e: &Expr) -> bool {
+        self.ends(e) && !self.cut_short(e)
+    }
+
+    /// Is `e` cut short: does a part of it that always runs never finish? Then nothing
+    /// of `e` itself is ever done, whatever its type would have been.
     fn cut_short(&mut self, e: &Expr) -> bool {
-        let key = (e.span.start, e.span.end);
-        if let Some(&known) = self.cuts.get(&key) {
-            return known;
-        }
-        let mut cut = false;
-        for op in operands(e) {
-            if self.bare_never(op) || self.cut_short(op) {
-                cut = true;
-                break;
-            }
-        }
-        self.cuts.insert(key, cut);
-        cut
+        operands(e).iter().any(|op| self.ends(op))
     }
 
     /// An expression with an operand that never finishes and has no type of its own:
@@ -1787,10 +1708,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if !ends && self.vt(&t).is_none() {
                 continue;
             }
-            let made = self.expr(op)?;
+            self.expr(op)?;
             if ends {
+                // Whatever it left behind, nothing after this runs.
+                self.emit(Instruction::Unreachable);
                 return Ok(Ty::Never);
             }
+            let made = self.ty(op);
             if self.vt(&made).is_some() {
                 self.emit(Instruction::Drop);
             }
@@ -1801,6 +1725,48 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn expr_inner(&mut self, e: &Expr, want: Option<&Ty>) -> R<Ty> {
         if self.cut_short(e) {
             return self.cut(e);
+        }
+        if self.m.types.diverges(e.span) {
+            match &e.kind {
+                // A name whose value never arrived: nothing that reads it runs.
+                ExprKind::Name(_) => {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(Ty::Never);
+                }
+                // `a++`, `a += 1` on one.
+                ExprKind::IncDec { target, .. } | ExprKind::Assign { target, .. }
+                    if matches!(target.kind, ExprKind::Name(_))
+                        && self.m.types.diverges(target.span) =>
+                {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(Ty::Never);
+                }
+                // Calling one: `let f = todo(); f(1)`.
+                ExprKind::Call { callee, .. }
+                    if self
+                        .m
+                        .types
+                        .diverges(crate::check::called_name(callee).span) =>
+                {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(Ty::Never);
+                }
+                // `for (var i = todo(); ...)`: the loop never starts.
+                ExprKind::For {
+                    init: Some(first), ..
+                } => {
+                    if let StmtKind::Let { init: Some(v), .. } | StmtKind::Expr { expr: v, .. } =
+                        &first.kind
+                    {
+                        if self.m.types.diverges(v.span) {
+                            self.expr(v)?;
+                            self.emit(Instruction::Unreachable);
+                            return Ok(Ty::Never);
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         let mut t = self.ty(e);
         // `Chain.End` passed where a `Chain<int>` is wanted: the checker typed it before it
@@ -2909,7 +2875,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         match &callee.kind {
             ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
                 // Inside a method, the type's own methods come first, as in the checker.
-                if let (Some(this), Some(owner)) = (self.this, self.owner.clone()) {
+                let mine = !self.not_the_interfaces(&id.name);
+                if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
                     if let Some(sig) = self.m.method_sig(&owner, &id.name) {
                         if !sig.is_static {
                             self.emit(Instruction::LocalGet(this));

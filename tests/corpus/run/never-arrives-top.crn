@@ -1,0 +1,18 @@
+//@ exit: 101
+//@ panic: not written yet: the first token
+// The same at the top level, reached: the statements before it run, and the program stops
+// there. (These once failed to build: the tuple had a part with no type.)
+enum Token { Word(string Text), End }
+
+int Peek() => first.Text.Length + after;
+
+Console.Print("before");
+let tokens = (todo("the first token").Word(""), Token.Word("kitten"));
+let (first, second) = tokens;
+let after = 4;
+Console.Print(Peek());
+
+// Never reached, and built all the same: a name that never arrived, called.
+void Later() {
+    for (var j = first("called"); j < 3; j++) { }
+}

@@ -213,7 +213,7 @@ Then the plan was re-read against that line, and it had weaknesses. Nobody had *
 
 ## Day five: the machine that hunts bugs
 
-*2 December. Decision 34.*
+*2 and 3 December. Decisions 34 and 35.*
 
 The bug the reviews kept finding was this: a program that the checker said was fine, which then failed in the next step. For an AI agent that is the worst kind of bug, because it trusts "no errors" and then gets stuck.
 
@@ -227,7 +227,7 @@ What happened:
 - A reviewer then noticed it only came back clean on the one seed it had been built with. Other seeds found about 20 more.
 - Run at full size (60,000 programs per seed), four more rounds found about 30 more, including one that had already been released.
 
-And it still isn't clean. In the last round half the seeds came back with nothing, but two attempts at a deeper fix made things worse and were set aside on a separate branch instead of being merged. The project's notes say the remaining problem "needs designing, not patching". That is where the work stands today.
+And it still isn't clean. In the last round half the seeds came back with nothing, but two attempts at a deeper fix made things worse and were set aside on a separate branch instead of being merged. The project's notes say the remaining problem "needs designing, not patching". The next section is what that design turned out to be.
 
 The same milestone made crashes easier to understand. When a Cairn program stops because of a bug (a **panic**), it now says exactly where:
 
@@ -237,6 +237,30 @@ panic: index 5 is out of range for a list of 3
     at Outer (lists.crn:8:16)
     at main (lists.crn:14:18)
 ```
+
+### One answer instead of two (decision 35)
+
+Fixing the fuzzer's finds one at a time was not ending. Each round fixed a few and the next round found a few more. So the question changed from "what is this bug?" to "why do these bugs keep coming?".
+
+The answer: two parts of the compiler were each answering the same two questions on their own. The **checker** (which reads your code and reports mistakes) and the **builder** (which turns checked code into a program) both decided "does this line ever finish?" and "do we know exactly what type this is?". Think of two referees with slightly different rulebooks. Wherever they disagreed, the checker said "fine" and the builder said "can't".
+
+Decision 35 gives the question to one referee. The checker decides once, writes its answer down, and the builder only reads it. For example, after this line nothing else in the block can run:
+
+```text
+let path = todo();     // never finishes: there is no value yet
+Console.Print(path);   // so this never runs, and the compiler knows it
+```
+
+And when a type can't be worked out, the checker now says so at the exact spot, with the fix:
+
+```text
+error[C0234]: can't tell the full type of this value: it's `List<_>`
+  = note: give it a type first, as in `let xs: List<int> = [];`
+```
+
+It was not right the first time. A fresh reviewer wrote about 240 small test programs and found the new code wrong in both directions: too strict in some places, too loose in others. One of the fixes for that then caused a new bug, which the fuzzer caught in every single run. After those were fixed, seventeen runs of 60,000 programs each came back with nothing to report, and the fuzzer now runs by itself every day.
+
+The lesson: when the same kind of bug keeps coming back, stop fixing bugs and look for the reason there are two answers to one question.
 
 ## Where things stand
 

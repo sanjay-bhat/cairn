@@ -1,0 +1,19 @@
+// A type parameter worked out to be "a value that never arrives": the type has to be
+// written (decision 0035). With it written, the same calls build and run.
+record Holder<T>(Func<T> Make, int N);
+
+T? Try<T>(bool go, Func<T> make) {
+    if (go) {
+        return Some(make());
+    }
+    return None;
+}
+
+void Main() uses Console {
+    let r = Try(false, () => panic("boom"));
+    let h = Holder(() => panic("boom"), 3);
+    let fine = Try<int>(false, () => panic("boom"));
+    let held = Holder<int>(() => panic("boom"), 3);
+    Console.Print(fine is None);
+    Console.Print(held.N);
+}

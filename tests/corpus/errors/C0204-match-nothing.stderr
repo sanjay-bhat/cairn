@@ -1,0 +1,12 @@
+error[C0204]: a `match` needs a value, and this is `void`
+  --> errors/C0204-match-nothing.crn:5:19
+   |
+ 5 |     let s = match () {
+   |                   ^^ gives no value
+
+error[C0204]: a `match` needs a value, and this is `void`
+  --> errors/C0204-match-nothing.crn:8:19
+   |
+ 8 |     let t = match Log("x") {
+   |                   ^^^^^^^^ gives no value
+

@@ -1,0 +1,21 @@
+// A name in an interface's default body means what it meant where the body was written,
+// whatever the type that takes the body has by that name. (A field called `Helper` once
+// took the place of the function, and the program didn't build.)
+int Helper() => 7;
+let scale = 100;
+
+interface Sized {
+    int Width => 2;
+    int Size => Helper() + scale + Width;
+    string Hello() => $"size {Size}";
+}
+
+record Thing(string Helper, string scale) : Sized { }
+
+record Wide(int Width) : Sized {
+    public int Helper() => -1;
+}
+
+Console.Print(Thing("a", "b").Size);
+Console.Print(Thing("a", "b").Hello());
+Console.Print(Wide(40).Size);

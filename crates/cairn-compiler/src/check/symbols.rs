@@ -559,7 +559,31 @@ pub fn fn_sig(
                 let tys = w
                     .bounds
                     .iter()
-                    .map(|b| r.resolve(b, &generics, diags))
+                    .map(|b| {
+                        let t = r.resolve(b, &generics, diags);
+                        // `where T : (A, B)`, `where T : int`, `where T : Point`: a
+                        // bound is an interface, and nothing else has members to promise.
+                        let interface = match &t {
+                            Ty::Named(n, _) => r
+                                .type_names
+                                .get(n)
+                                .is_none_or(|(kind, _)| *kind == DefKind::Interface),
+                            t => t.is_vague(),
+                        };
+                        if !interface {
+                            diags.push(
+                                Diagnostic::error(
+                                    "C0229",
+                                    format!("`{t}` isn't an interface, so it can't be a bound"),
+                                    b.span,
+                                )
+                                .with_label("an interface goes here")
+                                .with_note("as in `where T : Comparable<T>`"),
+                            );
+                            return Ty::Unknown;
+                        }
+                        t
+                    })
                     .collect();
                 (w.param.name.clone(), tys)
             })

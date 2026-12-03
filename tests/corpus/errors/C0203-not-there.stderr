@@ -47,3 +47,23 @@ error[C0234]: can't tell the full type of this value: it's `List<_>`
    |         ^^ nothing here says the rest
    = note: give it a type first, as in `let xs: List<int> = [];`
 
+error[C0203]: `Stack` has no static method `Count`
+  --> errors/C0203-not-there.crn:26:19
+   |
+26 |     let s = Stack.Count<int>();
+   |                   ^^^^^ not found
+
+error[C0205]: `List<float>()` takes no arguments, but this passes 1
+  --> errors/C0203-not-there.crn:27:25
+   |
+27 |     let f = List<float>(2);
+   |                         ^ it makes an empty one
+   = note: add the items afterwards, or write them out: `[1, 2]`
+
+error[C0205]: `Map<string, int>()` takes no arguments, but this passes 1
+  --> errors/C0203-not-there.crn:28:30
+   |
+28 |     let m = Map<string, int>(3);
+   |                              ^ it makes an empty one
+   = note: add the items afterwards, or write them out: `[1, 2]`
+

@@ -18,3 +18,12 @@ void Main() uses Console {
     if (() is End) { }
     if ([] is End) { }
 }
+
+// A method with type arguments that the program's own type doesn't have.
+class Stack<T> { }
+
+void Generic() {
+    let s = Stack.Count<int>();
+    let f = List<float>(2);
+    let m = Map<string, int>(3);
+}

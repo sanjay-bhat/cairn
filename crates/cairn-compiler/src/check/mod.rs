@@ -7,6 +7,8 @@
 pub mod early;
 pub mod exhaust;
 pub mod fields;
+mod settle;
+pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
@@ -72,9 +74,21 @@ pub enum Named {
 
 /// The type of each checked expression, keyed by the expression's span.
 #[derive(Default)]
-pub struct Types(HashMap<(u32, u32), Ty>, HashMap<(u32, u32), Vec<Ty>>);
+pub struct Types(
+    HashMap<(u32, u32), Ty>,
+    HashMap<(u32, u32), Vec<Ty>>,
+    /// The expressions that never finish (`diverges`).
+    std::collections::HashSet<(u32, u32)>,
+);
 
 impl Types {
+    /// Does working out the expression at `span` never finish? Its type is `never` or
+    /// holds one, a part of it that always runs never finishes, or every way through it
+    /// ends so. This is the one place that is decided: the builder reads it.
+    pub fn diverges(&self, span: Span) -> bool {
+        self.2.contains(&(span.start, span.end))
+    }
+
     /// The checked type of the expression at `span`.
     pub fn at(&self, span: Span) -> Ty {
         self.0
@@ -163,8 +177,35 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             resolved: HashMap::new(),
             locals: Locals::default(),
             block_ends: Vec::new(),
+            untyped_holes: Default::default(),
+            let_names: HashMap::new(),
+            wants: HashMap::new(),
         };
         c.file(file);
+        let uses = c
+            .locals
+            .uses
+            .iter()
+            .map(|(u, d)| ((u.start, u.end), (d.start, d.end)))
+            .collect();
+        let mut settle =
+            settle::Settle::new(&mut c.types, &c.untyped_holes, uses, &c.let_names, &c.wants);
+        settle.run(file);
+        // With errors already, a type may be open because of one of them: say only those.
+        if !c.diags.iter().any(|d| d.is_error()) {
+            settle.open_types(file);
+            for (span, t) in std::mem::take(&mut settle.open) {
+                c.diags.push(
+                    Diagnostic::error(
+                        "C0234",
+                        format!("can't tell the full type of this value: it's `{t}`"),
+                        span,
+                    )
+                    .with_label("nothing here says the rest")
+                    .with_note("give it a type first, as in `let xs: List<int> = [];`"),
+                );
+            }
+        }
         c.main_beside_statements(file);
         c.diags.extend(early::early_reads(file));
         let mut diags = c.diags;
@@ -269,6 +310,13 @@ struct Checker<'a> {
     types: Types,
     /// Inside a type's members: what each name resolved to, by the name's span.
     resolved: HashMap<(u32, u32), Resolved>,
+    /// Holes nothing gives a type, and for each `let` with a value, the names it
+    /// declares: what `settle` needs to say which expressions never finish.
+    untyped_holes: std::collections::HashSet<(u32, u32)>,
+    let_names: HashMap<(u32, u32), Vec<(u32, u32)>>,
+    /// What each argument of a call is wanted as, once the call's type parameters are
+    /// settled.
+    wants: HashMap<(u32, u32), Ty>,
 }
 
 impl Checker<'_> {
@@ -969,6 +1017,9 @@ impl Checker<'_> {
         kind: LocalKind,
         visible_to: Option<u32>,
     ) -> Local {
+        // A name for a value that never arrives (`let (a, b) = (panic("x"), 2);`): what
+        // reads it never runs, so it is let pass like any value nothing says the type of.
+        let ty = if ty == Ty::Never { Ty::Unknown } else { ty };
         if name != "_" && !span.is_empty() {
             self.locals.defs.push(LocalDef {
                 name: name.to_string(),
@@ -1453,6 +1504,48 @@ impl Checker<'_> {
         let Some(def) = self.def(ty_name).cloned() else {
             return;
         };
+        // Two interfaces that give a property of the same name different types: the type
+        // has to say which it is, with a property or field of its own.
+        let mut given: Vec<(String, Ty, String)> = Vec::new();
+        for iface in &def.implements {
+            let Ty::Named(iname, iargs) = iface else {
+                continue;
+            };
+            let Some(idef) = self.def(iname).cloned() else {
+                continue;
+            };
+            if idef.kind != DefKind::Interface {
+                continue;
+            }
+            let subst = self.type_subst(iname, iargs);
+            for (pname, pty) in &idef.properties {
+                let own = def.properties.iter().any(|(n, _)| n == pname)
+                    || def.fields.iter().any(|f| f.name == *pname);
+                if own {
+                    continue;
+                }
+                let ty = pty.subst(&subst);
+                match given.iter().find(|(n, ..)| n == pname) {
+                    Some((_, other, from)) if *other != ty && !ty.has_unknown() => {
+                        self.err(
+                            Diagnostic::error(
+                                "C0229",
+                                format!(
+                                    "`{ty_name}.{pname}` is `{other}` in `{from}` and `{ty}` in `{iname}`"
+                                ),
+                                span,
+                            )
+                            .with_label("the two interfaces disagree")
+                            .with_note(format!(
+                                "give `{ty_name}` a `{pname}` of its own, or rename one of them"
+                            )),
+                        );
+                    }
+                    Some(_) => {}
+                    None => given.push((pname.clone(), ty, iname.clone())),
+                }
+            }
+        }
         for iface in &def.implements {
             let Ty::Named(iname, _) = iface else { continue };
             let Some(idef) = self.def(iname).cloned() else {
@@ -1497,6 +1590,30 @@ impl Checker<'_> {
             for m in &idef.methods {
                 if let Some(x) = def.methods.iter().find(|x| x.name == m.name) {
                     self.compare_to_interface(ty_name, x, iface, m, &subst);
+                    continue;
+                }
+                // A field or property can't stand for a method: `Hello` would mean one
+                // thing to the type and another to the interface's own code.
+                let what = if def.fields.iter().any(|f| f.name == m.name) {
+                    Some("field")
+                } else if def.properties.iter().any(|(n, _)| *n == m.name) {
+                    Some("property")
+                } else {
+                    None
+                };
+                if let Some(what) = what {
+                    self.err(
+                        Diagnostic::error(
+                            "C0229",
+                            format!(
+                                "`{ty_name}.{}` is a {what}, but `{iname}` says it's a method",
+                                m.name
+                            ),
+                            span,
+                        )
+                        .with_label("doesn't match the interface")
+                        .with_note(format!("give the {what} another name")),
+                    );
                     continue;
                 }
                 if !m.has_body {
@@ -1808,6 +1925,13 @@ impl Checker<'_> {
                     }
                     _ => self.binding_pattern(pat, &ty, *mutable),
                 }
+                if let Some(e) = init {
+                    // The names as written: a top-level `let` was declared before this,
+                    // when the file's names were collected.
+                    let mut names = Vec::new();
+                    pattern_name_spans(pat, &mut names);
+                    self.let_names.insert((e.span.start, e.span.end), names);
+                }
                 Ty::Void
             }
             StmtKind::Expr { expr, .. } => {
@@ -1934,6 +2058,15 @@ impl Checker<'_> {
             }
         }
         self.types.0.insert((e.span.start, e.span.end), t.clone());
+        // What this place wants, where the code around it says: `settle` fills a type
+        // left part open from it.
+        if let Some(w) = expected {
+            if !w.has_unknown() && !matches!(w, Ty::Never | Ty::Void) {
+                self.wants
+                    .entry((e.span.start, e.span.end))
+                    .or_insert_with(|| w.clone());
+            }
+        }
         t
     }
 
@@ -2447,6 +2580,9 @@ impl Checker<'_> {
                                 elem = Some(et.fill_unknown(&t));
                             }
                         }
+                        // `[panic("x"), 1]`: an item that never arrives says nothing
+                        // about what the list holds.
+                        None if t == Ty::Never => {}
                         None => elem = Some(t),
                     }
                 }
@@ -3349,8 +3485,10 @@ impl Checker<'_> {
                             self.whole_value(side, t);
                         }
                     }
-                } else if l.has_unknown() && r.has_unknown() {
-                    // `[] == []`, `None != None`: neither side says the rest.
+                } else if l.has_unknown() && r.has_unknown() && !r.is_vague() {
+                    // `[] == []`, `None != None`: neither side says the rest. (A side
+                    // with no type at all has its own story: an error, or a name whose
+                    // value never arrived.)
                     self.open_type(lhs, &l);
                 }
                 if matches!(l, Ty::Void | Ty::Func(..)) && self.assignable(&r, &l) {
@@ -3435,6 +3573,17 @@ impl Checker<'_> {
     /// Checks two operands so that a number literal on either side takes the other side's
     /// numeric type: `1 < n`, `2.0 * f`, `(1 + 2) * n` all work for any numeric `n`.
     fn operands(&mut self, lhs: &Expr, rhs: &Expr, hint: Option<&Ty>) -> (Ty, Ty) {
+        let (l, r) = self.operands_inner(lhs, rhs, hint);
+        // `[] == big`, `Assert.Equal(None, found)`: each side is the other's type.
+        for (e, own, other) in [(lhs, &l, &r), (rhs, &r, &l)] {
+            if own.has_unknown() && !other.has_unknown() && !matches!(other, Ty::Never | Ty::Void) {
+                self.wants.insert((e.span.start, e.span.end), other.clone());
+            }
+        }
+        (l, r)
+    }
+
+    fn operands_inner(&mut self, lhs: &Expr, rhs: &Expr, hint: Option<&Ty>) -> (Ty, Ty) {
         // A hole on the left takes its type from the right, as a literal does.
         let hole_first = self.looks_like_hole(lhs) && !self.looks_like_hole(rhs);
         if literal_rank(lhs) > literal_rank(rhs) || hole_first {
@@ -3538,7 +3687,21 @@ impl Checker<'_> {
                     );
                     return Ty::Unknown;
                 }
-                self.value(target, None)
+                // `None = x;`, `Point = x;`: a name, but of nothing that holds a value.
+                let before = self.diags.len();
+                let t = self.value(target, None);
+                if self.diags.len() == before {
+                    self.err(
+                        Diagnostic::error(
+                            "C0219",
+                            format!("can't assign to `{}`", id.name),
+                            id.span,
+                        )
+                        .with_label("not a variable"),
+                    );
+                    return Ty::Unknown;
+                }
+                t
             }
             ExprKind::Field { base, name } => {
                 let bt = self.value(base, None);
@@ -4024,6 +4187,10 @@ impl Checker<'_> {
                     .map_or(Ty::Never, |(t, ..)| t.clone());
                 // Every `return` must agree with it; number literals take its type.
                 for (t, span, rank) in &candidates {
+                    // `return None;` beside `return Some(n);`: the others say the rest.
+                    if t.has_unknown() && !rt.has_unknown() {
+                        self.wants.insert((span.start, span.end), rt.clone());
+                    }
                     let literal_fits = rt.is_numeric()
                         && (*rank == 2 || (*rank == 1 && matches!(rt, Ty::Float | Ty::Double)));
                     if *t != Ty::Never && !literal_fits && !self.assignable(t, &rt) {
@@ -4264,6 +4431,23 @@ impl Checker<'_> {
                         };
                         if let Some(t) = made {
                             self.args_unknown(args);
+                            // `List<float>(2)`: an empty one is all there is to ask for.
+                            if let Some(first) = args.first() {
+                                self.err(
+                                    Diagnostic::error(
+                                        "C0205",
+                                        format!(
+                                            "`{t}()` takes no arguments, but this passes {}",
+                                            args.len()
+                                        ),
+                                        first.value.span,
+                                    )
+                                    .with_label("it makes an empty one")
+                                    .with_note(
+                                        "add the items afterwards, or write them out: `[1, 2]`",
+                                    ),
+                                );
+                            }
                             self.check_keys(&t, callee.span);
                             return t;
                         }
@@ -4309,6 +4493,25 @@ impl Checker<'_> {
                         let found = self.method_of(tn, &name.name).filter(|m| m.is_static);
                         if let Some(sig) = found {
                             return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
+                        }
+                    }
+                    // `Stack.Count<int>()`, `stack.Count<int>()`: the program's own type,
+                    // and it has no such method.
+                    if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
+                        if self.def(tn).is_some() {
+                            let kind = if matches!(bt, Ty::TypeName(_)) {
+                                "static method"
+                            } else {
+                                "method"
+                            };
+                            self.err(
+                                Diagnostic::error(
+                                    "C0203",
+                                    format!("`{tn}` has no {kind} `{}`", name.name),
+                                    name.span,
+                                )
+                                .with_label("not found"),
+                            );
                         }
                     }
                     self.args_unknown(args);
@@ -4548,7 +4751,12 @@ impl Checker<'_> {
         match wanted {
             // Where a value is wanted, the hole is one, of that type.
             Some(t) if t != Ty::Void => t,
-            None if as_value => Ty::Unknown,
+            // Where nothing says the type it is a value that never arrives (decision
+            // 0035): every check lets it pass, and nothing that needs it runs.
+            None if as_value => {
+                self.untyped_holes.insert((span.start, span.end));
+                Ty::Unknown
+            }
             // A statement, or where nothing is wanted: it never finishes, like `panic`.
             _ => Ty::Never,
         }
@@ -4997,7 +5205,7 @@ impl Checker<'_> {
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
                     if let Some((_, t)) = inferred
                         .iter()
-                        .find(|(_, t)| matches!(t, Ty::Void | Ty::Never))
+                        .find(|(_, t)| *t == Ty::Void || t.has_never())
                     {
                         let why = if *t == Ty::Void {
                             "gives nothing back"
@@ -5016,7 +5224,34 @@ impl Checker<'_> {
                             .with_label(why),
                         );
                     }
-                    let made = ret.subst(&inferred).subst(&unknown);
+                    let mut made = ret.subst(&inferred).subst(&unknown);
+                    // `let ws: List<List<int>> = xs.Select(x => []);`: what is expected
+                    // says what `U` is, and so what each argument is wanted as.
+                    if let (true, Some(exp)) = (made.has_unknown(), expected) {
+                        if !exp.has_unknown() && self.assignable(&made, exp) {
+                            let mut all = inferred.clone();
+                            let mut found = Vec::new();
+                            self.unify(&ret, exp, &mut found);
+                            for (n, t) in found {
+                                if generics.contains(&n) && !t.has_unknown() {
+                                    all.retain(|(m, _)| *m != n);
+                                    all.push((n, t));
+                                }
+                            }
+                            for (p, a) in params.iter().zip(args) {
+                                let wanted = p.ty.subst(&all).subst(&unknown);
+                                // Checked before `U` was known, so once more now it is:
+                                // `let d: double? = xs.Fold(None, (acc, x) => Some(x));`.
+                                let found = self.types.at(a.value.span);
+                                self.expect_ty(a.value.span, &found, &wanted);
+                                if !wanted.has_unknown() {
+                                    self.wants
+                                        .insert((a.value.span.start, a.value.span.end), wanted);
+                                }
+                            }
+                            made = ret.subst(&all).subst(&unknown);
+                        }
+                    }
                     self.check_keys(&made, name.span);
                     return made;
                 }
@@ -5177,6 +5412,7 @@ impl Checker<'_> {
                 subst.push((n, t));
             }
         }
+        self.never_inferred(&subst, &def.generics, tn, span);
         Ty::Named(
             tn.into(),
             def.generics
@@ -5231,6 +5467,7 @@ impl Checker<'_> {
             .map(|g| (g.clone(), Ty::Unknown))
             .collect();
         subst.extend(leftover);
+        self.never_inferred(&subst, &sig.generics, label, span);
         self.check_bounds(sig, &subst, label, span);
         if !sig.generics.is_empty() {
             let args = sig
@@ -5251,6 +5488,35 @@ impl Checker<'_> {
             self.check_keys(&sig.call_ret().subst(&subst), span);
         }
         sig.call_ret().subst(&subst)
+    }
+
+    /// `Try(() => panic("x"))`: the only thing that says what `T` is never gives one. A
+    /// copy of the code made for "a value that never arrives" has nothing to keep in its
+    /// fields and lists, so the type has to be written (decision 0035).
+    fn never_inferred(
+        &mut self,
+        subst: &[(String, Ty)],
+        generics: &[String],
+        label: &str,
+        span: Span,
+    ) {
+        let Some((name, _)) = subst
+            .iter()
+            .find(|(n, t)| generics.contains(n) && t.has_never())
+        else {
+            return;
+        };
+        self.err(
+            Diagnostic::error(
+                "C0234",
+                format!(
+                    "can't tell what `{name}` is for `{label}`: what is passed never gives a value"
+                ),
+                span,
+            )
+            .with_label(format!("`{name}` would be `never`"))
+            .with_note(format!("write it, as in `{label}<int>(...)`")),
+        );
     }
 
     /// At a call, each generic argument must implement its parameter's `where` bounds.
@@ -5387,6 +5653,7 @@ impl Checker<'_> {
         let mut filled = vec![false; params.len()];
         let mut positional = 0usize;
         let mut too_many = false;
+        let mut placed: Vec<(usize, Span)> = Vec::new();
         let erase_unknown = |t: &Ty, subst: &[(String, Ty)]| -> Ty {
             // Generic parameters of the callee that aren't known yet accept anything.
             let pending: Vec<(String, Ty)> = generics
@@ -5456,6 +5723,7 @@ impl Checker<'_> {
                 ));
             }
             filled[i] = true;
+            placed.push((i, a.value.span));
             let want = erase_unknown(&params[i].ty, &subst);
             let at = self.value(&a.value, Some(&want));
             let mut found = Vec::new();
@@ -5468,6 +5736,15 @@ impl Checker<'_> {
             }
             let pty = erase_unknown(&params[i].ty, &subst);
             self.expect_ty(a.value.span, &at, &pty);
+        }
+        // What each argument is wanted as, now every type parameter that can be is
+        // settled: an argument checked before that may have been left part open
+        // (`Push(Chain.End, 1)`), and `settle` fills it from this.
+        for (i, at) in placed {
+            let wanted = erase_unknown(&params[i].ty, &subst);
+            if !wanted.has_unknown() {
+                self.wants.insert((at.start, at.end), wanted);
+            }
         }
         let required = params.iter().filter(|p| !p.has_default).count();
         if too_many || filled.iter().zip(params).any(|(f, p)| !f && !p.has_default) {
@@ -5540,6 +5817,17 @@ impl Checker<'_> {
         let mut st = self.value(scrutinee, None);
         if st.is_vague() {
             st = self.infer_from_patterns(arms).unwrap_or(st);
+        }
+        // `match () { ... }`, `match Log("x") { ... }`: there is nothing to look at.
+        if st == Ty::Void {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    "a `match` needs a value, and this is `void`",
+                    scrutinee.span,
+                )
+                .with_label("gives no value"),
+            );
         }
         // `match None { ... }`: what is matched has to say what it holds.
         self.open_type(scrutinee, &st);
@@ -6481,4 +6769,17 @@ fn holds_void(t: &Ty) -> bool {
     );
     let parts = t.parts();
     (holder && parts.iter().any(|p| **p == Ty::Void)) || parts.iter().any(|p| holds_void(p))
+}
+
+/// Where each name in a pattern is written. (A name that turns out to be a case, like
+/// `None`, is among them: nothing is declared there, so nothing refers to it.)
+fn pattern_name_spans(p: &Pattern, out: &mut Vec<(u32, u32)>) {
+    match &p.kind {
+        PatternKind::Name(id) => out.push((id.span.start, id.span.end)),
+        PatternKind::Case {
+            args: Some(args), ..
+        } => args.iter().for_each(|a| pattern_name_spans(a, out)),
+        PatternKind::Tuple(parts) => parts.iter().for_each(|a| pattern_name_spans(a, out)),
+        _ => {}
+    }
 }

@@ -461,13 +461,31 @@ Record: [0033](../decisions/0033-roadmap-after-phase-3.md). Roadmap: [roadmap.ht
 
 Record: [0034](../decisions/0034-fuzzer-and-panic-lines.md). Notes: [phase-3.md](../phase-3.md#known-gaps-after-m8).
 
+### 0035: one answer on what never finishes, and on open types
+
+**The problem.** Rounds of fixing what each full-size fuzz round found were not ending. Nearly every break came from two questions answered twice, by the checker and again by the builder, with rules written separately: does this code stop before it produces a value (`todo()`, `panic`, `return`, and whatever needs their value first), and is every type fully known (`[]`, `None`). Where the two disagreed, a program checked and did not build.
+
+**Options.** Keep fixing each shape (four rounds said it doesn't end). Refuse a `todo()` whose type isn't written (simple, but it undoes what 0031 accepted for outlines, and does nothing for `panic` and `return`). The checker decides both, once, and the builder reads the answer: chosen.
+
+**What was built.** One pass after checking, `check/settle.rs`. It marks every expression that never finishes (`Types::diverges`); the builder's own two functions for the question are gone. Then, only in a file with no errors, it looks at every value the program would make and reports C0234 where a type is still part open, at the value. The checker notes what each place wants as it goes (`wants`).
+
+**A mark, not a type.** The first attempt gave the unfinished value the type `never`. Six corpus programs broke (`can't apply + to never and int`), and `never` would have had to be taught to some forty places. The value keeps its type and is also marked.
+
+**The review.** About 240 probe programs against `main` found the first version wrong in both directions: a call that returns marked as never finishing, and fourteen ordinary programs refused. A fix for one of those then let wrong arguments through and broke every seed of the next round. All fixed, each with a corpus program.
+
+**Changed on purpose.** A type parameter worked out to be `never` is an error (write `Try<int>(...)`). A name declared from a value that never arrives is no longer of type `never`.
+
+**Result.** Full-size rounds went 4 of 8 clean, 6 of 8, 9 of 10, 8 of 9, 5 of 9, 0 of 9, then 9 of 9 and 8 of 8 on new seeds: seventeen seeds of 60,000 with no break. The `fuzz` workflow is daily again. Left open: a generic function of the program's own takes nothing from the type its result is wanted as; `let x = [];` still complains in code that never runs; whether 0031's three "write the type" places are still needed.
+
+Record: [0035](../decisions/0035-one-answer-on-what-never-finishes.md). Notes: [journal.md](journal.md), [phase-3.md](../phase-3.md#known-gaps-after-m8).
+
 ## Where it stands
 
 As of 2 December 2026, release 0.0.33:
 
 - **Done.** Phases 0, 1 and 2. Phase 3 M1 to M8.
 - **Next.** M9, the benchmark of models writing Cairn; then Phase 4, starting with modules across files.
-- **In progress on `phase-3`.** The design work the fuzzer called for. Its running notes are in `docs/history/journal.md` on that branch when it has one; this page describes only what is on `main`.
+- **Just done.** The design work the fuzzer called for (0035). Running notes for work in progress are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301.
 
 ## Patterns across the decisions

@@ -1,0 +1,14 @@
+// A bound promises members, so it has to be an interface. (A tuple of interfaces was once
+// accepted, and then any member at all was.)
+interface Show {
+    string Text();
+}
+
+record Pair(int A, int B) : Show {
+    public string Text() => "pair";
+}
+
+string Both<T>(T x) where T : (Show, Show) => x.T();
+string Same<T>(T x) where T : Pair => x.Text();
+string Whole<T>(T x) where T : int => "n";
+string Fine<T>(T x) where T : Show => x.Text();

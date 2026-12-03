@@ -129,3 +129,17 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Left open, written in decision 0035:** a generic function of the program's own takes
   nothing from the type its result is wanted as; `let x = [];` still complains in code
   that never runs; whether decision 0031's three "write the type" places are still needed.
+
+## 2026-12-03: the newcomer's history and the site get a sense of humour
+
+- **Asked for by the maintainer:** sarcasm, idioms and a mad-scientist voice in the
+  newcomer's history, on the website and wherever else it fits. "Make it fun."
+- **Where it went.** `docs/history/newbie.md` throughout; a line at the end of each
+  chapter of the story; a sentence here and there on the home page, the history page
+  and the benchmarks page.
+- **Where it did not go, on purpose.** Compiler messages, the spec, the decision records,
+  the expert history and the guides for agents stay plain: tools and models read them,
+  and a joke in an error message is a bug. The words in the story's `says` fields are the
+  records' own and are not touched. The line of decision 0032 is unchanged.
+- **Rules kept.** Every fact, number and code sample is as it was. Nothing is quoted from
+  any show or film: the voice is the project's own.

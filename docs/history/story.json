@@ -5,7 +5,7 @@
       "id": "before-any-code",
       "title": "Twelve decisions before any code",
       "when": "28 November 2026",
-      "intro": "Before a line of the compiler existed, the language was written down: seven chapters of specification, ten sample programs, and a record for every choice. Twelve records carry the first day's date.",
+      "intro": "Before a line of the compiler existed, the language was written down: seven chapters of specification, ten sample programs, and a record for every choice. Twelve records carry the first day's date. Paperwork first, heroics later. Not how the movies do it.",
       "panels": [
         {
           "id": "d0001-focus",
@@ -423,7 +423,7 @@
       "id": "teaching-the-compiler-to-read",
       "title": "Teaching the compiler to read",
       "when": "28 to 29 November 2026",
-      "intro": "Phase 1: four milestones that follow a compiler's own steps. Read the text, check it, write WebAssembly, then remember the answers.",
+      "intro": "Phase 1: four milestones that follow a compiler's own steps. Read the text, check it, write WebAssembly, then remember the answers. Turns out teaching a computer to read is mostly teaching it to complain.",
       "panels": [
         {
           "id": "phase-1-milestones",
@@ -616,7 +616,7 @@
       "id": "the-reviewer-who-wasnt-there",
       "title": "The reviewer who wasn't there",
       "when": "28 to 29 November 2026",
-      "intro": "Most commits name an AI model as co-author. So who checks the work? Another agent, one that saw none of it being done.",
+      "intro": "Most commits name an AI model as co-author. So who checks the work? Another agent, one that saw none of it being done. Trust, but verify. Then verify again, because the first verifier was also a robot.",
       "panels": [
         {
           "id": "independent-reviews",
@@ -682,7 +682,7 @@
       "id": "house-rules",
       "title": "House rules",
       "when": "28 to 30 November 2026",
-      "intro": "How does a change get in? The answer changed several times in three days. The commits say what changed each time; they don't say why.",
+      "intro": "How does a change get in? The answer changed several times in three days. The commits say what changed each time; they don't say why. Every house needs rules. This one changed the locks three times in three days.",
       "panels": [
         {
           "id": "rules-change",
@@ -790,7 +790,7 @@
       "id": "things-that-live-in-memory",
       "title": "Things that live in memory",
       "when": "30 November to 1 December 2026",
-      "intro": "Phase 2: records, classes, enums, lists, maps, closures and bytes. Each new kind of data raised a question the spec hadn't answered, and each answer became a record.",
+      "intro": "Phase 2: records, classes, enums, lists, maps, closures and bytes. Each new kind of data raised a question the spec hadn't answered, and each answer became a record. No plan survives contact with real data.",
       "panels": [
         {
           "id": "phase-2-milestones",
@@ -1101,7 +1101,7 @@
       "id": "a-language-for-agents-too",
       "title": "A language for agents too",
       "when": "30 November 2026",
-      "intro": "In the middle of Phase 2, one record looks further ahead. Existing languages were designed for people who remember their codebase and debug by watching a program run. What does an agent need?",
+      "intro": "In the middle of Phase 2, one record looks further ahead. Existing languages were designed for people who remember their codebase and debug by watching a program run. What does an agent need? The robots are writing the code now. Somebody should ask what they need.",
       "panels": [
         {
           "id": "d0016-four-needs",
@@ -1173,7 +1173,7 @@
       "id": "the-workshop",
       "title": "The workshop",
       "when": "1 December 2026",
-      "intro": "Phase 3 is what surrounds a compiler: tests, a formatter, a playground, editors, and tools for agents. Eight records carry this one date.",
+      "intro": "Phase 3 is what surrounds a compiler: tests, a formatter, a playground, editors, and tools for agents. Eight records carry this one date. A stove is not a restaurant.",
       "panels": [
         {
           "id": "d0024-tests",
@@ -1514,7 +1514,7 @@
       "id": "one-line-to-aim-at",
       "title": "One line to aim at",
       "when": "1 December 2026",
-      "intro": "With three phases built, the maintainer states what the project is for, and the plan is read again against it.",
+      "intro": "With three phases built, the maintainer states what the project is for, and the plan is read again against it. Better late than never.",
       "panels": [
         {
           "id": "d0032-the-line",
@@ -1684,7 +1684,7 @@
       "id": "the-machine-that-hunts-bugs",
       "title": "The machine that hunts bugs",
       "when": "2 December 2026",
-      "intro": "The reviews kept finding one kind of bug by hand: a program that passes the check and then fails to build. Milestone 6's review alone found a dozen. Time for a machine.",
+      "intro": "The reviews kept finding one kind of bug by hand: a program that passes the check and then fails to build. Milestone 6's review alone found a dozen. Time for a machine. Why suffer by hand when you can build a robot to suffer at scale?",
       "panels": [
         {
           "id": "d0034-fuzzer-design",
@@ -1886,7 +1886,7 @@
       "id": "one-answer",
       "title": "One answer, not two",
       "when": "3 December 2026",
-      "intro": "Patching was not ending. The fuzzer kept finding programs the checker passed and the builder refused, and each fix made room for the next.",
+      "intro": "Patching was not ending. The fuzzer kept finding programs the checker passed and the builder refused, and each fix made room for the next. When you're in a hole, stop digging.",
       "panels": [
         {
           "id": "d0035-two-referees",
@@ -2012,7 +2012,7 @@
       "id": "today",
       "title": "Today",
       "when": "2 December 2026",
-      "intro": "Five days after the first commit.",
+      "intro": "Five days after the first commit. Nobody has slept.",
       "panels": [
         {
           "id": "where-it-stands",

@@ -1,0 +1,66 @@
+<section class="hero">
+  <p class="eyebrow">History</p>
+  <h1>How Cairn got here, one decision at a time.</h1>
+  <p class="lede">Cairn has {{decisions}} written decisions behind it, and each one says what was chosen, what was turned down and why. This section tells that history three ways, and lets you search all of it.</p>
+  <p class="stamp">{{stamp}} These pages are made again from the project's records every time a change is merged.</p>
+</section>
+
+<section class="search" aria-labelledby="search-h">
+  <h2 id="search-h">Search everything about Cairn</h2>
+  <form role="search" action="#" autocomplete="off">
+    <label for="q">Search decisions, the spec, error codes, examples and notes</label>
+    <div class="field">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" name="q" type="search" maxlength="200" spellcheck="false" autocapitalize="off" placeholder="Try: typed holes, C0113, uses Net, fuzzer, why WebAssembly" data-index="search-index.json" disabled>
+    </div>
+  </form>
+  <div id="kinds" class="chips" role="group" aria-label="What to search"></div>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <ol id="results" class="results"></ol>
+  <noscript><p class="status">The search needs JavaScript. Without it, everything it searches is still here to read: the three histories below, and <a href="https://github.com/sanjay-bhat/cairn/tree/main/docs/decisions">the decision records</a>, <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">the spec</a> and <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/errors.md">the error codes</a> in the repository.</p></noscript>
+  <p class="small">The search runs in your browser over {{entries}} entries made when this site was built: {{kinds}}. What you type is not sent anywhere. Where an entry has a program that shows it, the result opens it.</p>
+</section>
+
+<section class="levels" aria-labelledby="levels-h">
+  <h2 id="levels-h">Three ways to read it</h2>
+  <div class="cards">
+    <a class="card" href="story/">
+      <span class="tag">The story</span>
+      <b>Behind the scenes, panel by panel</b>
+      <span>{{chapters}} chapters and {{panels}} drawn panels, from the first sketch to today. Scroll, or turn pages with the arrow keys.</span>
+    </a>
+    <a class="card" href="newbie/">
+      <span class="tag">For new developers</span>
+      <b>Explained from the ground up</b>
+      <span>The same history in plain words. Every term (compiler, checker, WebAssembly, fuzzer) is explained the first time it appears, with small examples.</span>
+    </a>
+    <a class="card" href="expert/">
+      <span class="tag">For experienced developers and coding agents</span>
+      <b>Every decision, precisely</b>
+      <span>What was chosen, what was rejected and what it cost, with links to each record, spec chapter and phase note.</span>
+    </a>
+    {{journalcard}}
+  </div>
+</section>
+
+<section class="chapterlist latest" aria-labelledby="latest-h">
+  <h2 id="latest-h">Latest</h2>
+  <ol>{{latest}}</ol>
+</section>
+
+<section class="chapterlist" aria-labelledby="chapters-h">
+  <h2 id="chapters-h">The story's chapters</h2>
+  <ol>{{chapterlist}}</ol>
+</section>
+
+<section class="agents" aria-labelledby="agents-h">
+  <h2 id="agents-h">For coding agents</h2>
+  <p>Each history is also plain Markdown at a fixed address, and the search index is one JSON file. Headings have stable anchors, the same ones GitHub makes.</p>
+  <ul>
+    <li><a href="expert.md"><code>/history/expert.md</code></a>: every decision, with links to the records</li>
+    <li><a href="newbie.md"><code>/history/newbie.md</code></a>: the plain-words version</li>
+    <li><a href="story.md"><code>/history/story.md</code></a>: the story's text, panel by panel, with each panel's sources</li>
+    {{journallink}}
+    <li><a href="search-index.json"><code>/history/search-index.json</code></a>: <code>{"version": 1, "entries": [{"kind", "title", "section", "text", "url", "example"}]}</code></li>
+  </ul>
+</section>

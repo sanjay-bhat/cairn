@@ -1,0 +1,531 @@
+# How Cairn got here: the record
+
+This is the history of Cairn's design for experienced developers and coding agents: every decision in the order it was made, what was chosen, what was turned down, what it cost, and where the full record is. It covers 28 November to 2 December 2026, from the first commit to release 0.0.33.
+
+It is written from the repository and nothing else: the [decision records](../decisions/README.md), the [specification](../../spec/README.md), the phase notes ([1](../phase-1.md), [2](../phase-2.md), [3](../phase-3.md)), the [error codes](../errors.md), the commit history of `main` and its merged pull requests. Where those say little, this says so ([what the record doesn't say](#what-the-record-doesnt-say)). A decision record is never edited to say something different, so each link below is to the text as it was accepted.
+
+Other forms of the same history: [for new developers](newbie.md), and [as a story](story.json). On the website, <https://cairnlang.ing/history/> has a search over all of it, and this page as plain Markdown at `/history/expert.md`.
+
+## Summary
+
+- **What Cairn is.** A language for building AI software: C#-style syntax, Rust-style types, a `uses` clause on every function that reaches outside the program, compiled to WebAssembly GC. The compiler is written in Rust. The positioning line, since [decision 0032](../decisions/0032-positioning.md): *the language your model writes and your product can safely run*.
+- **How it was built.** Spec and decisions first (Phase 0), then a compiler in milestones, each ending with a review by an agent that had no context from the work. Three phases were built in five days. [Decision 0033](../decisions/0033-roadmap-after-phase-3.md) says plainly that this speed outran validation, and adds a fuzzer and a benchmark of models writing Cairn as the counterweight.
+- **Where it stands.** Phase 3 (tooling), eight of nine milestones done. What runs: numbers, strings, functions, records, classes, enums, generics, interfaces, closures, lists, maps, sets, deques and byte buffers shared with JavaScript; `cairn check`, `build`, `run`, `test`, `fmt`, `lsp` and `mcp`; a playground; benchmarks. What doesn't yet: `async`, modules across files, permissions enforced at run time (Phase 5) and the AI library (Phase 6). The compiler checks those and says which phase compiles them (C0301).
+- **The recurring fault.** A program that passes `cairn check` and then fails to build. Reviews found it by hand in every phase; the fuzzer ([0034](../decisions/0034-fuzzer-and-panic-lines.md)) found about eighty-five more shapes of it (about thirty-five while it was built, twenty on other seeds, thirty at full size), and is still not clean at full size.
+
+## Timeline
+
+Dates are the records' and the commits' own. Releases are `0.0.x` pre-releases: until v0.1.0 every merge into `main` cuts one ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
+
+| Date | What happened | Record |
+|---|---|---|
+| 28 Nov | Phase 0: the spec's seven chapters, ten sample programs, decisions 0001 to 0009 in one commit (`af41770`); 0010 and 0011 (`50a87e4`) and 0012 (`d7a6306`) the same day | [Phase 0](#phase-0-the-spec-and-twelve-decisions) |
+| 28 Nov | Phase 1 M1 (lexer, parser, diagnostics, `cairn check`) and M2 (names, types, exhaustiveness) | [Phase 1](#phase-1-the-language-core) |
+| 28 to 29 Nov | Three independent reviews of M2, each followed by a fix commit | [Reviews](#independent-reviews) |
+| 29 Nov | M3: numeric programs compile to WebAssembly ([0013](../decisions/0013-code-generation.md)); M4: the query database and the test corpus ([0014](../decisions/0014-query-database.md)) | [Phase 1](#phase-1-the-language-core) |
+| 30 Nov | Phase 1 merged into `main`. Phase 2 planned. Decisions 0015, 0016 and 0017. M1 (objects) and M2 (generics and interfaces) | [Phase 2](#phase-2-heap-data-on-wasm-gc) |
+| 30 Nov | The website becomes an interactive page, is reviewed, and is published at cairnlang.ing; `main` is protected (pull request 9) | [Process](#process-how-the-work-is-governed) |
+| 30 Nov to 1 Dec | Phase 2 M3 to M5 and their follow-ups: decisions 0018 to 0023, pull requests 13 to 17. Two Sum and BFS run | [Phase 2](#phase-2-heap-data-on-wasm-gc) |
+| 1 Dec | Phase 3 M1 to M7: `cairn test`, `cairn fmt`, the playground, benchmarks, `cairn lsp`, editor packages, typed holes and `cairn mcp`: decisions 0024 to 0031, pull requests 18 to 25 | [Phase 3](#phase-3-tooling) |
+| 1 Dec | The line, and the roadmap changed to prove it sooner: decisions 0032 and 0033, pull requests 26 and 27 | [The line](#the-line-and-the-roadmap-after-phase-3) |
+| 2 Dec | M8: the fuzzer and panic lines ([0034](../decisions/0034-fuzzer-and-panic-lines.md)), pull request 28, release 0.0.32. Four rounds of full-size fuzzing, pull request 29, release 0.0.33 | [The fuzzer](#0034-a-fuzzer-and-lines-in-panics) |
+
+## Phase 0: the spec and twelve decisions
+
+Phase 0 wrote the language down before any of it was built: [seven spec chapters](../../spec/README.md), ten sample programs (three of them AI programs) that had to agree with the spec, and the decision records. The first commit carries nine records; three more landed the same day. All twelve are dated 28 November 2026.
+
+### 0001: focus
+
+**Chosen.** Cairn is a general-purpose language for AI development in two senses: building AI applications and agents (model calls, tools, structured output), and being a language coding agents write well and whose code can be run safely. Numeric ML work stays in Python.
+
+**Before this.** The first sketch centred on a notebook that runs in the browser. The record moves the notebook to after v0.1 (roadmap Phase 9). That one sentence is all the repository says about the sketch.
+
+**Consequences.** The features that matter most are typed model calls, tools, declared permissions, machine-readable diagnostics and built-in evals. Numeric performance is not a design driver. MoonBit is named as the closest competitor.
+
+**Left open, closed later.** Which of the two aims leads. [0032](#0032-the-line) answers: neither, they are one aim.
+
+Record: [0001](../decisions/0001-focus.md). Spec: [chapter 5, AI building blocks](../../spec/05-ai.md).
+
+### 0002: syntax and types
+
+**Chosen.** C# syntax where C# has a good answer (braces, return type before the name, `record`, `interface`, `async`/`await`, `$"..."`, `=>`, `foreach`, attributes), and Rust's types where C# is weaker: enums that carry data, `match` as an exhaustive expression, no `null` (`Option<T>`, written `T?`), no exceptions (`Result<T, E>` and `?`; a bug traps), `let` immutable and `var` mutable, interfaces with trait semantics and `extend`. `int` is 32-bit and `long` 64-bit; overflow traps.
+
+**Left out of v0.** Class inheritance, operator overloading beyond interfaces, implicit conversions, reflection, `goto`, `unsafe`.
+
+**Rejected.** Rust syntax (less familiar to the audience; lifetimes are pointless with a GC). TypeScript syntax (structural types and unions don't map onto Wasm GC's nominal types). Exceptions beside `Result` (two error models, which agents mix up).
+
+**Why.** C# is what the largest group of typed-language developers reads and what coding agents produce reliably; Rust's enums and `Option` remove classes of bugs and map onto JSON schemas for model output; one model per concept keeps the language small enough for one person to build.
+
+Record: [0002](../decisions/0002-syntax-and-types.md). Spec: [chapter 1](../../spec/01-syntax.md) (and its [differences from C#](../../spec/01-syntax.md#differences-from-c)), [chapter 2](../../spec/02-types.md). The habits it rules out have their own errors with fixes: C0112 (`new`), C0113 (`null`) in [errors.md](../errors.md).
+
+### 0003: memory
+
+**Chosen.** Cairn objects are WebAssembly GC structs and arrays, collected by the host. No collector shipped, no borrow checker, no lifetimes. A second, narrow model for bytes that must be shared without a copy: `Buffer<T>` and `Bytes` in linear memory, `T` a primitive number type.
+
+**Cost.** Browsers older than Chrome and Edge 119, Firefox 120 and Safari 18.2 can't run Cairn and there is no fallback. GC references can't live in linear memory, so Rust interop passes buffers or handles. Wasmtime's Wasm GC support needs checking before it is promised.
+
+Record: [0003](../decisions/0003-memory-wasm-gc.md). Spec: [chapter 7](../../spec/07-runtime.md#mapping-to-webassembly). The buffers were designed later: [0022](#0022-bytes-and-buffers) and [0023](#0023-buffers-freed-by-scope).
+
+### 0004: generics across modules
+
+**Chosen.** Monomorphisation everywhere: generic code is compiled once per concrete type, in the unit that needs it, deduplicated by a hash of the item and its type arguments. `cairn build` is whole-program, which works because packages ship as source ([0008](#0008-packages)).
+
+**Rejected.** Dictionary passing (slower, boxed, a second compilation model), and a mix of the two (two models, two sets of bugs).
+
+**Rules that make duplicate instances harmless.** No mutable statics inside generic items; functions are not comparable with `==`; type identity is structural at the Wasm level. An interface value is the object and a vtable, generated by the unit that declares the implementation.
+
+**Status.** Accepted for v0. Modules across files don't exist yet, so only the single-file case is built ([Phase 2 M2](#phase-2-heap-data-on-wasm-gc)).
+
+Record: [0004](../decisions/0004-generics-across-modules.md). Spec: [generics](../../spec/02-types.md#generics).
+
+### 0005: permissions
+
+**Chosen.** A function that reaches outside the program declares it: `uses Net`, `Llm`, `Fs`, `Env`, `Clock`, `Random`, `Dom`, `Spawn`, `Ffi`. A function with no clause is pure. Six rules: the compiler checks calls; lambdas infer and function types carry their capabilities; the entry point declares the program's maximum and a host that grants less refuses to load it; capabilities become Wasm imports, so a module without `Net` imports no network function; packages declare theirs in the manifest; tools report theirs to the agent loop.
+
+**Why.** Running code an agent wrote, or a dependency nobody reviewed, is normal; a compiler-checked list of what code can touch, enforced by the sandbox, is the strongest protection a language can offer. `Clock` and `Random` are capabilities so that record and replay is exact.
+
+**Open.** Scoped capabilities (`Net("api.example.com")`) and capability polymorphism. [0033](#0033-the-roadmap-after-phase-3) settles the direction of both for Phase 5.
+
+**Status today.** The checker reads `uses` clauses; nothing enforces them at run time until Phase 5. [0032](#0032-the-line) requires every page that shows the line to say so.
+
+Record: [0005](../decisions/0005-permissions.md). Spec: [chapter 3](../../spec/03-permissions.md).
+
+### 0006: strings
+
+**Chosen.** UTF-16 semantics, as in C#, Java and JavaScript. The representation depends on the host: a JS string held as `externref` where JS String Builtins exist, a GC `i16` array elsewhere. No integer indexing of a string.
+
+**Rejected.** UTF-8 everywhere (a transcode on every JavaScript call; `.Length` would surprise the audience). Different semantics per host.
+
+**Still open.** What `Length` and `Slice` count on a non-JavaScript host ([0018](#0018-the-first-standard-library) restates it; it is in the spec's [open questions](../../spec/README.md#open-questions-for-v0)).
+
+Record: [0006](../decisions/0006-strings.md).
+
+### 0007: size budget
+
+**Chosen.** Hello world with its loader: 20 KB compressed, 50 KB not. A typical AI example: 60 KB and 150 KB. The compiler as Wasm: 3 MB and 10 MB. CI fails over budget; raising one needs a new record.
+
+**Why.** "No runtime to ship" is half true: the library, the glue and the compiler still ship, and without a number size grows quietly.
+
+**Enforced since.** [0026](#0026-the-playground): the site's build checks the first and third on every push. The compiler is about 360 KB compressed. The AI example can't be checked until Phase 6 compiles one. The budget is why the compiler has two dependencies and no `salsa`, `serde`, `wasm-bindgen` or LSP library ([0013](#0013-code-generation), [0014](#0014-the-query-database-and-the-corpus), [0026](#0026-the-playground), [0028](#0028-the-language-server)).
+
+Record: [0007](../decisions/0007-size-budget.md).
+
+### 0008: packages
+
+**Chosen.** Packages come from git as source at a tagged commit, as Go modules do. `cairn.toml` names dependencies and capabilities; `cairn.lock` pins commits and records capabilities, and an upgrade that adds one fails until approved. No registry for v0.1. `cairn publish --npm` produces Wasm, glue and `.d.ts`.
+
+**Why.** npm and Cargo understand neither Cairn's types nor its capabilities; a registry means security, squatting and uptime; npm is the fastest route to TypeScript developers.
+
+**Status.** Not built (Phase 8). [0033](#0033-the-roadmap-after-phase-3) pulls the npm route forward to Phase 4.
+
+Record: [0008](../decisions/0008-packages.md). Spec: [chapter 6](../../spec/06-modules-and-packages.md).
+
+### 0009: file extension
+
+**Chosen.** `.crn`. Rejected: `.cairn` (long) and `.cn` (a country's internet domain). GitHub highlights `.crn` as C# until Linguist has a Cairn grammar.
+
+Record: [0009](../decisions/0009-file-extension.md).
+
+### 0010: platform targets
+
+**Chosen.** Browser natively; desktop through Node, Deno or Bun; phones through a web view at v0.1 and, in Phase 13, Cairn modules inside SwiftUI and Jetpack Compose apps run by an embedded Wasm runtime. No second compiler backend. Apple TV and watches are not planned.
+
+**Rejected for native apps.** A native backend through LLVM (a second compiler to keep in step) and web view only (already available).
+
+**Risks recorded.** Wasm GC in embeddable runtimes is still maturing; iOS forbids JIT.
+
+Record: [0010](../decisions/0010-platform-targets.md).
+
+### 0011: target and optimisation
+
+**Chosen.** WebAssembly GC is the only target for v0.1. Every build runs Binaryen's `wasm-opt` after Cairn's own code generation. A benchmark suite runs in CI from Phase 3; a result more than 10% slower than the previous release fails.
+
+**Rejected.** Native code through LLVM (a very large compiler, no browser, no sandbox). Compiling to JavaScript (no real integers, permissions can't be enforced as strongly); kept as a possible second backend. An own bytecode VM (slow, and a VM to ship).
+
+**Why.** The sandbox is what makes `uses` enforceable: a module without network imports can't reach the network. One backend covers browser, server and edge. AI workloads wait on models and networks, so the gap to native rarely matters.
+
+**As built.** [0027](#0027-benchmarks): three languages, not four, and the guard compares side by side.
+
+Record: [0011](../decisions/0011-target-and-optimisation.md).
+
+### 0012: editor support
+
+**Chosen.** One language server (`cairn lsp`) and two grammars (TextMate and tree-sitter), with a thin package per editor, for nine editors.
+
+**As built.** [0028](#0028-the-language-server) and [0029](#0029-editor-packages); [0033](#0033-the-roadmap-after-phase-3) changes Phase 3's goal from nine editors to five tested ones.
+
+Record: [0012](../decisions/0012-editor-support.md).
+
+## Phase 1: the language core
+
+Four milestones on the `phase-1` branch, 28 to 29 November, merged into `main` on 30 November (`6122f1c`). Plan and gaps: [phase-1.md](../phase-1.md).
+
+| Milestone | Delivered |
+|---|---|
+| M1 | Lexer, parser and syntax tree for the whole v0 grammar; diagnostics as text and JSON; `cairn check` |
+| M2 | Name resolution, type checking, exhaustiveness with a fix that inserts the missing cases |
+| M3 | Wasm for numbers, booleans, functions, locals and control flow; `cairn build` and `cairn run`; `wasm-opt` when installed |
+| M4 | The query database, `cairn check --watch`, and a test corpus of more than 80 programs |
+
+**A scope correction.** The roadmap said Phase 1 was done when Two Sum ran. Two Sum needs `List` and `Map`, which are heap data, so the target moved to Phase 2 and Phase 1 ran scalar programs ([phase-1.md](../phase-1.md#a-scope-correction)).
+
+### 0013: code generation
+
+**Chosen.** The compiler encodes Wasm itself with `wasm-encoder`, straight from the syntax tree and the types the checker recorded (`check::Analysis`); no intermediate representation. Every module is validated with `wasmparser` before it is written; invalid output is an internal error (C0399), never a file that fails later. Strings are JS strings through JS String Builtins, with JavaScript fallbacks in the loader. `cairn build` writes `<name>.wasm` and a loader `<name>.mjs`. A panic prints the Cairn functions on the stack and exits with 101. Code that needs a later phase is error C0301, once per piece of code, not a crash.
+
+**Rejected.** Binaryen as the backend (a large C++ dependency against a 3 MB budget; it stays the optional optimiser). Writing WAT text and assembling it.
+
+**Overflow.** `int` arithmetic is done in 64 bits and checked to fit; `long` addition and subtraction check sign bits; `long` multiplication checks `(a * b) / b == a`.
+
+**Expected an IR in Phase 2.** It didn't arrive: Phase 2 kept reading the checker's types and compiles generics by substituting type arguments ([phase-2.md](../phase-2.md#how-its-built)).
+
+Record: [0013](../decisions/0013-code-generation.md). Spec: [chapter 7](../../spec/07-runtime.md).
+
+### 0014: the query database and the corpus
+
+**Chosen.** Every caller goes through `cairn_compiler::db::Database`: set a file's text, ask for `parse`, `analysis`, `diagnostics`, `outline` or `build`. Results are keyed by the file's content, not its path; the 16 most recent texts are kept, so undoing an edit costs nothing. `cairn check --watch` polls four times a second.
+
+**Rejected.** `salsa` (nothing for it to track with one input per file, a dozen dependencies, an API still changing). A disk cache (saves milliseconds, adds invalidation bugs). No cache (the language server would re-check on every keystroke).
+
+**The corpus.** `tests/corpus/`, after rustc's `tests/ui`: `errors/` (at least one program per error code, named after it), `run/` (programs with expected output), `valid/` (no errors, waits for a later phase), `perf/`. Expected files are `.stderr`, `.stdout` and `.fixed`; `CAIRN_BLESS=1` rewrites them and the diff is reviewed like code.
+
+**What writing it found.** Seven compiler problems, listed in the record, among them "`Area` takes 2 arguments, found 2" for a misspelt named argument.
+
+Record: [0014](../decisions/0014-query-database.md). Guide: [tests/corpus/README.md](../../tests/corpus/README.md).
+
+### Independent reviews
+
+From M2 on, every milestone ends with a review by an agent that has no context from the work ([AGENTS.md](../../AGENTS.md#workflow)). M2 was reviewed three times (`08cb4d7`, `b14879a`, `4af467f`), M3 twice. What each found and what was left on purpose is in each phase note's "Known gaps" sections. The reviews are the reason for most `fix:` commits in the history, and their recurring finding is the reason for [0034](#0034-a-fuzzer-and-lines-in-panics).
+
+## Process: how the work is governed
+
+The rules changed several times in three days, and the commit subjects record each change:
+
+| Date | Rule | Commit |
+|---|---|---|
+| 28 Nov | A branch per phase and a release policy; CI on every branch, CodeQL, Dependabot; code owner review for `main` | `d7a6306`, `72787f9`, `a1b78b3` |
+| 29 Nov | Every pull request needs the code owner's approval, phase branches included | `e1ce6d1` |
+| 29 Nov | Agents open pull requests as the `cairn-claude-agent` GitHub App, since GitHub lets nobody approve their own | `60906ef` |
+| 29 Nov | Milestone pull requests into phase branches merge without the approval | `584bd16` |
+| 30 Nov | GitHub enforces no rules while Cairn is being built out | `c06b068` |
+| 30 Nov | The site is published to Cloudflare at cairnlang.ing, and `main` needs an approved pull request (pull request 9) | `e1ddbcb` |
+
+The last is the rule today: nothing reaches `main` except a pull request the maintainer approves with CI passing, nobody can bypass it, phase branches are free, and every merge into `main` cuts a release and deploys the site ([AGENTS.md](../../AGENTS.md#workflow)). The commit subjects say what changed and not why; the reasons for the two loosenings are not recorded.
+
+**The website** grew beside the compiler: an interactive home page with Two Sum in C#, Rust and Cairn (`ff36b03`, 30 Nov); an independent review against bun.com the same day, whose first five items were done at once ([site-review.md](../site-review.md)); a landscape computed by a Cairn program running in the visitor's browser (pull requests 10 and 11); the logo on every page (12). Everything the page shows about the compiler comes from running it during the build.
+
+## Phase 2: heap data on Wasm GC
+
+Five milestones on `phase-2`, 30 November to 1 December, pull requests 13 to 17. The goal: Two Sum, BFS on a grid and a linked list run, and bytes reach JavaScript without a copy. Plan and gaps: [phase-2.md](../phase-2.md).
+
+| Milestone | Delivered | Decisions |
+|---|---|---|
+| M1 | Records, classes, enums with data and tuples as GC structs; patterns; `==` and printing | 0015, 0017 |
+| M2 | Generics compiled per type, `where` bounds, interfaces with default methods, `extend`, interface values | 0004 as built |
+| M3 | `Option`, `Result`, `?`, `??`, `?.`; `List<T>`; string methods; number formats | 0018 |
+| M4 | Lambdas, functions as values, list methods that take a function, `Map`, `Set`, `Deque` | 0019, 0020 |
+| after M4 | Known gaps closed: `Math`, parsing, `Main` beside top-level `let`s (pull request 15) | 0021 |
+| M5 | `Bytes` and `Buffer<T>` in linear memory, viewed from JavaScript without a copy | 0022, 0023 |
+
+### 0015: printing and equality
+
+**Chosen.** A value prints as the Cairn code that would make it, with field names: `Point(X: 1, Y: 2)`, `Some(9)`, `[1, 2, 3]`. Strings are quoted inside a value and bare on their own. `==` compares data by value (records, enum cases, tuples, `Option`, `Result`, `List`, `Map`, `Set`) and classes by identity. Functions can't be compared.
+
+**Rejected.** Positional printing (which value is which?). C# style `Point { X = 1 }` (not valid Cairn; strings unquoted). Value equality for everything (two objects that change independently could be equal now and not later).
+
+**Why.** Output that can be pasted back is the easiest to read for people and agents; it is also what later makes expect tests cheap ([0033](#0033-the-roadmap-after-phase-3)).
+
+**Gap accepted later.** `Set[1, 2]`, `Deque[1, 2]` and `Bytes[1, 2]` print as something that isn't a literal ([0020](#0020-map-set-and-deque), [0022](#0022-bytes-and-buffers)).
+
+Record: [0015](../decisions/0015-printing-and-equality.md). Spec: [equality and printing](../../spec/02-types.md#equality-and-printing).
+
+### 0016: AI-first tooling
+
+Dated 30 November, in the middle of Phase 2. It is the first record that designs for coding agents as users of the toolchain, on four observations: an agent plans first and fills in second; it can't see the editor; an AI program spends money on every model call; and it gives a different answer each run.
+
+**Chosen, four features.**
+
+1. **Typed holes** (Phase 3): `todo()` fits anywhere, and the compiler says what type is needed and what in scope has it.
+2. **`cairn mcp`** (Phase 3): a Model Context Protocol server answering from the same database as the language server.
+3. **Budgets on capabilities** (Phase 5): the grant carries the limit; going past it returns a typed `BudgetExceeded`, not a crash. Functions still declare only what they use.
+4. **Record and replay** (Phase 5): every source of difference between runs already goes through a capability, so the host can record each call and replay the run exactly, at no cost.
+
+**Considered and not chosen then.** Contracts with generated property tests, `cairn explain` as a command, snapshot assertions, doc examples as tests. Two came back: doc examples are tests in [0024](#0024-cairn-test), and `explain` is a tool of the MCP server in [0031](#0031-typed-holes-and-cairn-mcp-as-built).
+
+**As built.** [0031](#0031-typed-holes-and-cairn-mcp-as-built) differs from this record's example in one way: a `let` with an untyped hole is accepted without inferring its type from later use.
+
+Record: [0016](../decisions/0016-ai-first-tooling.md). Spec: [budgets](../../spec/03-permissions.md#budgets), [record and replay](../../spec/03-permissions.md#record-and-replay), [for coding agents](../../spec/05-ai.md#for-coding-agents).
+
+### 0017: setting class fields
+
+**Chosen.** A constructor sets every field without an initialiser by an assignment written directly in its body (not inside an `if`, loop, `match`, lambda or block), before any `return` and before `this` is used for anything else. One constructor per class. Breaking the rule is C0232.
+
+**Rejected.** The every-path rule of C# structs and Swift (needs flow analysis; errors are harder to act on). Requiring an initialiser on every field (no sensible placeholder for some types).
+
+**Why.** It closes the only way a Cairn program could see a null, with a rule that fits in a sentence. `if` is an expression, so `label = if (vip) "VIP" else name;` covers the main case the stricter rule gives up.
+
+Record: [0017](../decisions/0017-setting-class-fields.md).
+
+### 0018: the first standard library
+
+**Chosen.** The members of `List<T>` and `string` written down, with C#'s names where C# has one. Number formats `F2`, `N2`, `D5`, `X` (others are C0233). Out of range is a panic: `list[i]` returns a `T`. `First()`, `Last()`, `RemoveLast()` and `IndexOf()` return an Option because "nothing there" is an ordinary answer. An unknown member is C0203, with a fix for near misses and for the other collection's word (`xs.Length` to `xs.Count`).
+
+**Why.** Before this the checker accepted any member name on a list or a string. `check/stdlib.rs` is now the one list the checker and the compiler share.
+
+**Known weakness.** Indexing panics and `Get` returns an option with no rule stated; [0033](#0033-the-roadmap-after-phase-3) asks for one naming rule for what can fail.
+
+Record: [0018](../decisions/0018-standard-library-core.md). Spec: [lists and strings](../../spec/02-types.md#lists-and-strings).
+
+### 0019: closures
+
+**Chosen.** A lambda and the code around it share a captured `var`, as in C#, JavaScript, Kotlin and Swift. Only a `var` some lambda mentions is boxed. The list methods that take a function: `Where`, `Select`, `Any`, `All`, `Find`, `Fold`, `Sort` and others; a program that writes `Map`, `Filter` or `Reduce` gets a fix.
+
+**Rejected.** Captured variables that can't be assigned, as in Java (`items.ForEach(x => total += x)` would be an error). Capture by copy, as in C++ `[=]` and Rust `move` (silently different from C#).
+
+Record: [0019](../decisions/0019-closures.md). Example: [tests/corpus/run/closures.crn](../../tests/corpus/run/closures.crn).
+
+### 0020: Map, Set and Deque
+
+**Chosen.** Keys are any type `==` compares by value all the way down; the compiler generates the hash to match, and nothing has to be declared. A class, a list, a map, a set or a function as a key is C0229. Maps and sets keep insertion order (an array of entries plus an index, as Python and V8 do). `map[key]` panics on a missing key; `Get` returns an option.
+
+**Why.** A hand-written hash that disagrees with `==` is a classic bug that an agent can't see in review. Insertion order makes output and tests repeatable, which record and replay needs.
+
+**With this, Phase 2's goal is met:** Two Sum and the BFS example run (`7bede4c`).
+
+Record: [0020](../decisions/0020-hashed-collections.md). Spec: [maps, sets and deques](../../spec/02-types.md#maps-sets-and-deques). Examples: [02-two-sum.crn](../../examples/02-two-sum.crn), [04-bfs-grid.crn](../../examples/04-bfs-grid.crn).
+
+### 0021: Math, parsing and Main
+
+**Chosen.** `Math` has two constants and eight functions. `int.Parse`, `long.Parse` and `double.Parse` return an Option and are strict (`int.Parse(" 1")` is `None`). When a file has a `Main` and its top-level statements are all `let`s and `var`s, those are globals and `Main` runs after them; otherwise the statements are the program, with warning C0235. A statement that calls a function reading a `let` further down gets warning C0236.
+
+**Why an Option.** Cairn has neither exceptions nor `out`, so neither of C#'s forms fits.
+
+Record: [0021](../decisions/0021-math-parsing-and-main.md).
+
+### 0022: Bytes and buffers
+
+**Chosen.** `Buffer<T>` is a fixed number of `T`s in linear memory; `Bytes` is `Buffer<byte>`. Released by the collector (through a `FinalizationRegistry` in the loader), or now by `Free()`. A freed buffer has length 0, so every access fails its bounds check: no dangling pointer. The loader exports `view` (a typed array on the same memory) and `newBytes`.
+
+**Rejected.** Automatic only (a 100 MB buffer looks like a 12-byte object to the collector). `Free()` only, as in C (the forgotten `Free()` is the mistake people and agents make).
+
+Record: [0022](../decisions/0022-buffers.md). Spec: [bytes and buffers](../../spec/02-types.md#bytes-and-buffers).
+
+### 0023: buffers freed by scope
+
+Dated the same day as 0022, and written because 0022 "shipped with three limits, all found on the first day".
+
+**Chosen.** The compiler frees a buffer at the end of its block where it can see that is safe (the `let` makes a new buffer and the block only indexes, measures, loops over, compares or prints it). `using let` says so for the rest (C0237 polices its form). A view stays attached when memory grows, where the engine supports resizable buffers; `live()` is the fallback. Blocks over 64 KB are exact size, and a buffer can be just under 4 GB.
+
+**Why.** Scope is the only prompt release there is: finalizers can't run inside a loop, and reference counting would cost every assignment. A wrong `using` is safe here, because a freed buffer panics and doesn't corrupt.
+
+Record: [0023](../decisions/0023-scoped-buffers.md). Notes: [phase-2.md](../phase-2.md#buffers-after-m5).
+
+## Phase 3: tooling
+
+Planned as seven milestones on 1 December (`758820d`); [0033](#0033-the-roadmap-after-phase-3) added two. Pull requests 18 to 25, 28 and 29. Plan and gaps: [phase-3.md](../phase-3.md).
+
+| Milestone | Delivered | Decision | Pull request |
+|---|---|---|---|
+| M1 | `cairn test`, `Assert`, doc examples as tests | 0024 | 18 |
+| M2 | `cairn fmt` | 0025 | 19 |
+| M3 | The playground; size budgets checked | 0026 | 20 |
+| M7 | Benchmarks and the 10% guard | 0027 | 22 |
+| M4 | `cairn lsp` | 0028 | 23 |
+| M5 | Two grammars and editor packages; the code font | 0029, 0030 | 24 |
+| M6 | Typed holes and `cairn mcp` | 0031 | 25 |
+| M8 | The fuzzer; lines in panics | 0034 | 28, 29 |
+| M9 | A benchmark of models writing Cairn | 0033 | not started |
+
+### 0024: cairn test
+
+**Chosen.** Each test gets a fresh instance of the program: its top-level `let`s run, then the test. The program's own statements and `Main` don't run. `Assert` has six members (`Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail`). Code fenced in a `///` comment runs as a test. A failure shows both values, printed as [0015](#0015-printing-and-equality) prints them, with the place; `--format json` gives the same as data.
+
+**Why.** Shared state is the commonest cause of tests that pass alone and fail together, and instantiating a module costs under a millisecond. The reader of a test report is often a coding agent.
+
+**What the review found.** The runner trusting what tests said: separator characters in a panic message moved results onto the wrong tests, so two failing tests were reported as passed ([phase-3.md](../phase-3.md#what-m1-adds)).
+
+Record: [0024](../decisions/0024-tests.md).
+
+### 0025: cairn fmt
+
+**Chosen.** The formatter works on tokens: it keeps every token and comment and decides the white space between them. It keeps the author's line breaks. No options. It checks its own work: the output's tokens must be the input's, or the file is left alone with an internal error.
+
+**Rejected.** Printing from the syntax tree, as Prettier, rustfmt and Gleam do (the best result, but a mistake changes or loses code; "worth doing later, behind the same command"). Indentation only.
+
+**Why.** A formatter's first job is to be safe on everything, every time, and one that changes only white space can't change meaning by construction. It also formats code that doesn't parse, which is what format-on-save meets most.
+
+Record: [0025](../decisions/0025-formatter.md).
+
+### 0026: the playground
+
+**Chosen.** The compiler is built to `compiler.wasm` (`crates/cairn-wasm`, plain exported functions, hand-written JavaScript) and runs in a worker in the visitor's browser. No server; nothing is sent anywhere. A program that runs past five seconds or prints past 200,000 characters is stopped by ending the worker.
+
+**Rejected.** A server that compiles and runs (cost, sandboxing, and the visitor's code leaves their computer). The page's own thread (a loop freezes the tab). `wasm-bindgen` (two more tools for an interface of four functions).
+
+**Consequence.** The browser's stack is smaller, so the nesting limits are lower there (about 90 brackets against about 500): the one place the playground and `cairn check` can disagree.
+
+Record: [0026](../decisions/0026-playground.md). Code: `site/play/`, tested by `scripts/test-playground.mjs`.
+
+### 0027: benchmarks
+
+**Chosen.** Four benchmarks (grid search, JSON parsing, prompt handling, start-up), each in Cairn, TypeScript and Rust, all run in one Node. Answers have to agree before anything is timed. The guard builds the benchmarks with the new compiler and with the newest release's and times both in the same run; more than 10% slower, three times in a row, fails. A commit line `Bench-slower(<benchmark>): <why>` turns one failure into a warning.
+
+**Rejected.** Stored times (CI machines differ by more than 10% run to run). A stored ratio to TypeScript (still moves with the CPU).
+
+**Changed from 0011.** Kotlin/Wasm is left for later (the maintainer's choice, 1 December).
+
+**First numbers** (an Intel laptop, Node 24, no `wasm-opt`): against TypeScript, Cairn takes about 1.1 times as long on the grid search, 1.2 on prompts and 2.4 on parsing, where each character is a host call for a one-character string. Current numbers are on <https://cairnlang.ing/bench/>, measured again every time the site is built.
+
+Record: [0027](../decisions/0027-benchmarks.md). Code: `bench/`, `scripts/bench.mjs`.
+
+### 0028: the language server
+
+**Chosen.** The checker records, as it checks, where each local is declared and what each bare name means; `ide.rs` in the compiler answers from that. `cairn lsp` is a thin layer with hand-written JSON (about 350 lines) and whole-document sync. A rename is applied to a copy, re-checked, and refused if any name changed meaning.
+
+**Rejected.** A second name-resolution pass for the editor (two sets of scoping rules that would drift). `tower-lsp` or `lsp-server` with `serde` (dozens of dependencies for a compiler with two). Incremental document sync (an off-by-one corrupts every later answer).
+
+**Why `ide.rs` is in the compiler.** So the MCP server and the playground can ask the same questions.
+
+Record: [0028](../decisions/0028-language-server.md).
+
+### 0029: editor packages
+
+**Chosen.** Everything in `editors/` in the main repository; two grammars each kept in one place, with generated copies checked in CI; thin packages. "Tested" means the real editor was started and asked what it shows. The website's recordings are made from the real editors. Packages that couldn't be run are marked untested in the files and in the table people read first.
+
+**Outcome against 0012.** Five editors verified (VS Code, Neovim, Emacs, Vim, Helix), not nine. Zed and Sublime Text are untested drafts; JetBrains has instructions; Visual Studio has highlighting only.
+
+**What running real editors found.** Emacs was showing hovers as raw Markdown, because the server sent Markdown to an editor that had asked for plain text.
+
+Record: [0029](../decisions/0029-editor-packages.md). Table: [editors/README.md](../../editors/README.md).
+
+### 0030: the code font
+
+**Chosen.** Code on everything Cairn publishes is set in JetBrains Mono, with ligatures off so that what a reader copies is what they saw. The licence was read first (SIL Open Font License 1.1), with a look-alike as the fallback if it had been restricted.
+
+Record: [0030](../decisions/0030-code-font.md).
+
+### 0031: typed holes and cairn mcp, as built
+
+**Holes.** `todo()` takes the type wanted where it stands, so the code around it is checked and compiled as ordinary code. Warning C0231 names the type, the names in scope that could stand there, what is one step away (`Some(item)`, `item.Price`) and the functions that return one; in JSON the same facts are a `hole` field. An untyped hole is still accepted (`let path = todo();`); three places need the type written (C0234). A program with holes builds and runs; reaching one panics with "not written yet".
+
+**A change of design inside the milestone.** The first version treated a hole as `panic` is treated, a value that never arrives. The review found a dozen everyday shapes (`Some(todo())`, `[todo(), 1]`, `-todo()`) that then checked but didn't build.
+
+**The server.** Eight tools (`check`, `type_at`, `definition`, `references`, `outline`, `docs`, `test`, `explain`). A position is a line with a column or a name, because agents count columns badly. Only `.crn` files are read. `explain` is built from [errors.md](../errors.md) and the corpus, so it can't describe an error the compiler no longer gives. Both forms of the protocol are spoken (the `initialize` form and revision 2026-07-28).
+
+**Open.** No published MCP client has been run against it; M9 will.
+
+Record: [0031](../decisions/0031-holes-and-mcp-server.md). Guide: [agents.md](../agents.md).
+
+## The line, and the roadmap after Phase 3
+
+### 0032: the line
+
+**Chosen.** Cairn's positioning is one line: *the language your model writes and your product can safely run*. The two aims of [0001](#0001-focus) are one aim seen from two sides. Each phase is weighed against it. The line is never shown without what runs today, because its second half is a promise the language doesn't keep until permissions are enforced in Phase 5.
+
+**The reasoning.** A language can't aim at being noticed; it can aim at being depended on. Go, Swift and Kotlin each solved a problem their sponsor had. The problems AI companies have that Python and TypeScript handle badly are three: running model-written code safely, reproducing what an agent did, and code a model writes correctly the first time. A library can offer typed model calls; it can't retrofit safe execution or exact replay, because both need every side effect to go through one place.
+
+Record: [0032](../decisions/0032-positioning.md).
+
+### 0033: the roadmap after Phase 3
+
+Read against the line, the roadmap had three weaknesses: nothing measured "your model writes"; everything that makes Cairn different arrived in Phases 5 to 7; and speed had outrun validation. An independent agent proposed about sixty additions; the maintainer accepted nine changes. No phase was removed or reordered.
+
+**The changes.**
+
+- Phase 3 gains M8 (a fuzzer, lines in panics) and M9 (a public benchmark of models writing Cairn, run by hand before each release).
+- Phase 3's goal is five editors, not nine.
+- Phase 4 starts with multi-file modules, and takes two practices from OCaml: a type that hides what it is made of, and a generated public interface per module. It also gains a written v0.1 standard library with one naming rule for what can fail, and the compiler on npm.
+- The `.d.ts` importer moves to after v0.1.
+- An application is built in Cairn (first choice: the maintainer's film recommendation engine), and the first library is a typed client for a payments API, run against test mode only.
+- Phase 5 is designed as one layer (grants, budgets, recording, tracing) with `Secret<T>`, and ends with an AI preview whose first demonstration is an agent that cannot delete production: a grant names what may be done, not only where.
+- Clients come from Cairn's own generator: GitHub, Postgres and email next.
+- Phases 6 and 7 gain MCP in both directions, usage on replies, a panic boundary for tools, fault-injection replay and expect tests.
+
+**What the research found against the premise,** kept in the record: sandboxes that keep credentials from model-written code already exist for JavaScript and Python; a permission limits the damage of injected instructions and does not stop them; no large AI company was found asking publicly for a new language.
+
+**Not doing.** Macros, operator overloading, a pipeline operator, a general effect system, exceptions; from OCaml, functors, polymorphic variants, GADTs and effect handlers.
+
+Record: [0033](../decisions/0033-roadmap-after-phase-3.md). Roadmap: [roadmap.html](../roadmap.html).
+
+### 0034: a fuzzer and lines in panics
+
+**The fuzzer.** Programs are made by changing real ones: every program in the repository gets one to three small changes. Each is held to five promises: no crash or internal error; a program with no errors builds; what builds is valid Wasm; formatting twice changes nothing and never changes what the checker says; the editor's questions never crash. A break is cut down and printed with its seed.
+
+**Rejected.** Generating from the grammar (mostly syntax errors, or a second type checker to keep in step). A coverage-guided fuzzer (a toolchain for a compiler with two dependencies; its unit is bytes).
+
+**What it found.** About thirty-five gaps in about 75,000 programs while it was built, nearly all the checker accepting what could never run. The review then found the fuzzer clean only on the seed it was built with; other seeds found about twenty more. After the milestone merged (0.0.32), four rounds of eight 60,000-program seeds found about thirty more, an internal compiler error that had reached `main` among them (pull request 29, 0.0.33).
+
+**Not clean.** The last round had four of eight seeds clean. Two further rounds tried to make `todo()`, `return` and `panic` inside a tuple, an argument or a pattern stop what surrounds them; they fixed some shapes and broke others, and are kept on the branch `fuzz-rounds-5-6` and not merged. The phase note's conclusion: what a value that never arrives means to the code around it "needs designing, not patching". The `fuzz` workflow stays manual until several full-size seeds in a row are clean.
+
+**Lines in panics.** The compiler writes a table (`cairn.lines`, a custom section) of where each instruction came from; the loader looks up each frame of an engine's stack trace and prints `file:line:column`. Development builds only (16% to 30% larger). The table goes through `wasm-opt` as a source map and back. Rejected: passing the line to each `panic` (misses traps and callers) and DWARF or a separate source map file.
+
+Record: [0034](../decisions/0034-fuzzer-and-panic-lines.md). Notes: [phase-3.md](../phase-3.md#known-gaps-after-m8).
+
+## Where it stands
+
+As of 2 December 2026, release 0.0.33:
+
+- **Done.** Phases 0, 1 and 2. Phase 3 M1 to M8.
+- **Next.** M9, the benchmark of models writing Cairn; then Phase 4, starting with modules across files.
+- **In progress on `phase-3`.** The design work the fuzzer called for. Its running notes are in `docs/history/journal.md` on that branch when it has one; this page describes only what is on `main`.
+- **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301.
+
+## Patterns across the decisions
+
+For a reader deciding how to extend Cairn, the decisions repeat a small number of arguments:
+
+- **One way to do things.** No exceptions beside `Result` (0002), no formatter options (0025), six assertions (0024), no `Hashable` to write (0020), one constructor (0017). The reason given each time is the same: people and models mix up alternatives.
+- **C#'s names and behaviour unless there is a reason.** 0018, 0019, 0021, 0023. Where Cairn differs it is deliberate and has a fix: an Option in place of `-1` or an exception.
+- **Few dependencies, because of the size budget.** 0007 is cited by 0013, 0014, 0026, 0028 and 0034 to turn down a library.
+- **One source of truth, reused.** The query database (0014) serves the CLI, the playground (0026), the language server (0028) and the MCP server (0031). `ide.rs` lives in the compiler for that reason.
+- **Checked by running the real thing.** Editors are started (0029), benchmarks agree before timing (0027), the formatter verifies its own output (0025), a rename is re-checked (0028).
+- **Saying what isn't done.** Untested editors are marked (0029); the line is never shown without what runs today (0032); known gaps are lists in the phase notes and in the fuzzer (0034).
+
+## What the record doesn't say
+
+- **Before the first commit.** One sentence in 0001 mentions an earlier notebook sketch. Nothing else about how the idea formed is in the repository.
+- **Why the name.** No record explains "Cairn". [0009](../decisions/0009-file-extension.md) covers only the file extension.
+- **Why the process rules loosened twice** on 29 and 30 November. The commits say what changed.
+- **Dates.** Records 0019 and 0020 are dated 1 December; the commit that added them is dated 30 November. The dates on this page are the records' own.
+- **Who did what.** Commits are authored under the maintainer's name, and 104 of the 137 on `main` carry a co-author line naming an AI model. The records say "the maintainer" for choices that were theirs (the four features of 0016, the font of 0030, Kotlin/Wasm in 0027, the nine changes of 0033) and "an independent agent" for reviews and research; they don't otherwise attribute work.
+- **The reviews themselves.** What each review found is summarised in the phase notes and fix commits; the reviews' full text is not in the repository.
+- **Decisions without a record.** The scope correction of Phase 1, Phase 2 going without an IR, and the process rules are in phase notes and commits, not decision records.
+
+## Index of decisions
+
+| # | Date | Phase | Decision | Here |
+|---|---|---|---|---|
+| [0001](../decisions/0001-focus.md) | 28 Nov | 0 | A general-purpose language for AI development | [0001](#0001-focus) |
+| [0002](../decisions/0002-syntax-and-types.md) | 28 Nov | 0 | C#-style syntax, Rust-style types | [0002](#0002-syntax-and-types) |
+| [0003](../decisions/0003-memory-wasm-gc.md) | 28 Nov | 0 | Memory managed by WebAssembly GC | [0003](#0003-memory) |
+| [0004](../decisions/0004-generics-across-modules.md) | 28 Nov | 0 | Generics instantiated per type | [0004](#0004-generics-across-modules) |
+| [0005](../decisions/0005-permissions.md) | 28 Nov | 0 | Functions declare the capabilities they use | [0005](#0005-permissions) |
+| [0006](../decisions/0006-strings.md) | 28 Nov | 0 | UTF-16 strings, host-dependent representation | [0006](#0006-strings) |
+| [0007](../decisions/0007-size-budget.md) | 28 Nov | 0 | A size budget, enforced in CI | [0007](#0007-size-budget) |
+| [0008](../decisions/0008-packages.md) | 28 Nov | 0 | Packages from git as source | [0008](#0008-packages) |
+| [0009](../decisions/0009-file-extension.md) | 28 Nov | 0 | The `.crn` extension | [0009](#0009-file-extension) |
+| [0010](../decisions/0010-platform-targets.md) | 28 Nov | 0 | Platform targets; native apps embed a runtime | [0010](#0010-platform-targets) |
+| [0011](../decisions/0011-target-and-optimisation.md) | 28 Nov | 0 | WebAssembly as the only target; `wasm-opt`; benchmarks | [0011](#0011-target-and-optimisation) |
+| [0012](../decisions/0012-editor-support.md) | 28 Nov | 0 | One language server, two grammars | [0012](#0012-editor-support) |
+| [0013](../decisions/0013-code-generation.md) | 29 Nov | 1 | Wasm written directly and validated | [0013](#0013-code-generation) |
+| [0014](../decisions/0014-query-database.md) | 29 Nov | 1 | A query database keyed by content; the corpus | [0014](#0014-the-query-database-and-the-corpus) |
+| [0015](../decisions/0015-printing-and-equality.md) | 30 Nov | 2 | Values print as code; data compares by value | [0015](#0015-printing-and-equality) |
+| [0016](../decisions/0016-ai-first-tooling.md) | 30 Nov | 2 | Holes, an MCP server, budgets, record and replay | [0016](#0016-ai-first-tooling) |
+| [0017](../decisions/0017-setting-class-fields.md) | 30 Nov | 2 | A constructor sets every field first | [0017](#0017-setting-class-fields) |
+| [0018](../decisions/0018-standard-library-core.md) | 30 Nov | 2 | List and string members; out of range panics | [0018](#0018-the-first-standard-library) |
+| [0019](../decisions/0019-closures.md) | 1 Dec | 2 | A lambda shares the variables it captures | [0019](#0019-closures) |
+| [0020](../decisions/0020-hashed-collections.md) | 1 Dec | 2 | `Map`, `Set`, `Deque`; keys compared by value | [0020](#0020-map-set-and-deque) |
+| [0021](../decisions/0021-math-parsing-and-main.md) | 1 Dec | 2 | `Math`, parsing returns an Option, `Main` | [0021](#0021-math-parsing-and-main) |
+| [0022](../decisions/0022-buffers.md) | 1 Dec | 2 | `Bytes` and `Buffer<T>` | [0022](#0022-bytes-and-buffers) |
+| [0023](../decisions/0023-scoped-buffers.md) | 1 Dec | 2 | Buffers freed at the end of their block | [0023](#0023-buffers-freed-by-scope) |
+| [0024](../decisions/0024-tests.md) | 1 Dec | 3 | `cairn test` | [0024](#0024-cairn-test) |
+| [0025](../decisions/0025-formatter.md) | 1 Dec | 3 | `cairn fmt` works on tokens | [0025](#0025-cairn-fmt) |
+| [0026](../decisions/0026-playground.md) | 1 Dec | 3 | The playground runs in the browser | [0026](#0026-the-playground) |
+| [0027](../decisions/0027-benchmarks.md) | 1 Dec | 3 | Benchmarks and the side-by-side guard | [0027](#0027-benchmarks) |
+| [0028](../decisions/0028-language-server.md) | 1 Dec | 3 | `cairn lsp` | [0028](#0028-the-language-server) |
+| [0029](../decisions/0029-editor-packages.md) | 1 Dec | 3 | Editor packages, tested by running editors | [0029](#0029-editor-packages) |
+| [0030](../decisions/0030-code-font.md) | 1 Dec | 3 | JetBrains Mono, ligatures off | [0030](#0030-the-code-font) |
+| [0031](../decisions/0031-holes-and-mcp-server.md) | 1 Dec | 3 | Typed holes and `cairn mcp`, as built | [0031](#0031-typed-holes-and-cairn-mcp-as-built) |
+| [0032](../decisions/0032-positioning.md) | 1 Dec | 3 | The line | [0032](#0032-the-line) |
+| [0033](../decisions/0033-roadmap-after-phase-3.md) | 1 Dec | 3 | The roadmap after Phase 3 | [0033](#0033-the-roadmap-after-phase-3) |
+| [0034](../decisions/0034-fuzzer-and-panic-lines.md) | 2 Dec | 3 | A fuzzer; lines in panics | [0034](#0034-a-fuzzer-and-lines-in-panics) |

@@ -22,10 +22,10 @@
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "deepseek/deepseek-v4-pro-0813",
-      "route": { "order": ["deepseek"], "allow_fallbacks": false },
+      "route": { "order": ["alibaba"], "allow_fallbacks": false },
       "key": "OPENROUTER_API_KEY",
       "price": { "input": 1.32, "output": 3.96 },
-      "about": "DeepSeek V4 Pro (0813), open weights, served by DeepSeek. Half this price outside its busy hours; cached input $0.022-0.044. Checked on openrouter.ai 2026-12-03."
+      "about": "DeepSeek V4 Pro (0813), open weights, served by Alibaba Cloud: DeepSeek's own endpoint may train on what it is sent, so OpenRouter's privacy setting (kept on) refuses it. Alibaba charges $0.58/$1.74, about double at its busy hours, and $1.32/$3.96 in its US region; cached input a tenth of that. Checked on openrouter.ai 2026-12-03."
     },
     {
       "id": "qwen",

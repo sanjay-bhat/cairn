@@ -412,16 +412,20 @@ class ChatModel {
       // Which of a model's hosts may answer (OpenRouter's `provider` field): the maker's own,
       // so every model runs as its maker serves it, at the price in models.json.
       if (this.model.route) body.provider = this.model.route;
+      // OpenRouter says what a request cost only when asked.
+      if (new URL(this.model.base).hostname === "openrouter.ai") body.usage = { include: true };
       const res = await this.post(body);
       const u = res.usage ?? {};
       got.tokensIn += u.prompt_tokens ?? 0;
       got.tokensOut += u.completion_tokens ?? 0;
       // What the provider says it charged, when it says (it knows about cached input and busy
-      // hours); otherwise the tokens at the price in models.json.
+      // hours); otherwise the tokens at the price in models.json, and the round says so.
       const listed = this.model.price
         ? ((u.prompt_tokens ?? 0) * this.model.price.input + (u.completion_tokens ?? 0) * this.model.price.output) / 1e6
         : 0;
-      const dollars = Number.isFinite(u.cost) && u.cost >= 0 ? u.cost : listed;
+      const billed = Number.isFinite(u.cost) && u.cost >= 0;
+      if (!billed && this.model.price) got.atListPrice = (got.atListPrice ?? 0) + 1;
+      const dollars = billed ? u.cost : listed;
       got.dollars += dollars;
       this.budget.add(dollars);
       const msg = res.choices?.[0]?.message ?? {};
@@ -550,6 +554,7 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
   const privateDir = mkdtempSync(join(tmpdir(), "cairn-bench-tests-"));
   const record = { model: model.id, task: task.id, difficulty: task.meta.difficulty, condition, repeat, passedRound: null, rounds: [] };
   const started = Date.now();
+  const spentBefore = budget.spent;
   let mcp = null;
   try {
     const system = systemPrompt(primerText, condition);
@@ -566,7 +571,7 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
       const got = await chat.say(say);
       const result = evaluate(cairn, extractCode(got.text), task, privateDir);
       const { feedback, ...kept } = result;
-      record.rounds.push({ ...kept, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}) });
+      record.rounds.push({ ...kept, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}), ...(got.atListPrice ? { atListPrice: got.atListPrice } : {}) });
       if (result.outcome === "passed") {
         record.passedRound = round;
         break;
@@ -584,11 +589,19 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
     record.seconds = Math.round((Date.now() - started) / 100) / 10;
   }
   const sum = (k) => record.rounds.reduce((n, r) => n + (r[k] ?? 0), 0);
-  Object.assign(record, { tokensIn: sum("tokensIn"), tokensOut: sum("tokensOut"), toolCalls: sum("toolCalls"), dollars: sum("dollars") });
+  // A round cut short by an error still cost what its requests cost, though it has no record.
+  const dollars = Math.max(sum("dollars"), budget.spent - spentBefore);
+  Object.assign(record, { tokensIn: sum("tokensIn"), tokensOut: sum("tokensOut"), toolCalls: sum("toolCalls"), dollars });
   return record;
 }
 
 // ------------------------------------------------------------------ the run
+
+/** The commit the run started from: a build from a branch says `cairn 0.0.0`, which isn't enough. */
+function commit() {
+  const r = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
 
 function summary(attempts) {
   const groups = new Map();
@@ -665,14 +678,20 @@ async function main() {
   mkdirSync(dirname(out), { recursive: true });
   const results = existsSync(out)
     ? JSON.parse(readFileSync(out, "utf8"))
-    : { run: { started: new Date().toISOString(), cairn: version, primer: hash, rounds: o.rounds }, attempts: [] };
+    : { run: { started: new Date().toISOString(), cairn: version, commit: commit(), primer: hash, rounds: o.rounds }, attempts: [] };
   if (results.run.primer !== hash || results.run.rounds !== o.rounds) {
     fail(`${out} was made with a different primer or number of rounds: start a new file`);
   }
+  // An attempt that ended in an error (a host down, a request timed out) says nothing about
+  // the model, so a run given the same file tries it again. The old one is kept aside, since
+  // what it spent was spent.
+  results.failed ??= [];
+  results.failed.push(...results.attempts.filter((a) => a.error));
+  results.attempts = results.attempts.filter((a) => !a.error);
   writeFileSync(out, JSON.stringify(results, null, 1) + "\n");
   const done = new Set(results.attempts.map((a) => `${a.model}/${a.task}/${a.condition}/${a.repeat}`));
   const budget = new Budget(o.maxDollars);
-  budget.spent = results.attempts.reduce((s, a) => s + a.dollars, 0);
+  budget.spent = [...results.attempts, ...results.failed].reduce((s, a) => s + a.dollars, 0);
   const log = o.quiet ? () => {} : (s) => console.log(s);
   let stopped = null;
   outer: for (const model of models) {

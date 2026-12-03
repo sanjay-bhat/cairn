@@ -125,6 +125,13 @@ try {
       seen.tools.push((sent.tools ?? []).map((t) => t.function.name));
       (seen.routes[sent.model] ??= new Set()).add(JSON.stringify(sent.provider ?? null));
       const last = sent.messages.at(-1);
+      // "m-flaky" is a host that fails once, halfway through a round: after a tool call.
+      if (sent.model === "m-flaky" && last.role === "tool" && !seen.flaked) {
+        seen.flaked = true;
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: { message: "No endpoints found for this route" } }));
+        return;
+      }
       let message;
       if (last.role === "tool") {
         seen.toolAnswers.push(last.content);
@@ -155,6 +162,7 @@ try {
     models: [
       { id: "local", provider: "openai", base, model: "m", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "billed", provider: "openai", base, model: "m-billed", route, key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "flaky", provider: "openai", base, model: "m-flaky", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "unpriced", provider: "openai", base: "http://127.0.0.1:1", model: "m", key: "BENCH_TEST_KEY", price: null },
     ],
   }));
@@ -194,6 +202,9 @@ try {
       // The key went to the server, and nowhere else.
       assert.deepEqual([...seen.auth], [`Bearer ${KEY}`]);
       assert.doesNotMatch(readFileSync(out, "utf8") + r.out, new RegExp(KEY));
+      // The server didn't say what the requests cost, so each round says it was counted at the
+      // listed price.
+      assert.deepEqual(plain.rounds.map((r) => r.atListPrice), [1, 1]);
       // No route in models.json, so none is sent; the thinking went back with the tool call.
       assert.deepEqual([...seen.routes.m], ["null"]);
       assert.deepEqual(seen.thinkingBack.m, [{ type: "reasoning.text", text: "ask the compiler first" }]);
@@ -207,7 +218,25 @@ try {
       // $0.0005 a request as billed, not the $0.002 the listed price makes it.
       assert.equal(plain.dollars.toFixed(4), "0.0010");
       assert.equal(mcp.dollars.toFixed(4), "0.0015");
+      assert.ok(mcp.rounds.every((r) => r.atListPrice === undefined));
       assert.deepEqual([...seen.routes["m-billed"]], [JSON.stringify(route)]);
+    });
+
+    await test("an attempt that ended in an error is tried again, and what it spent still counts", async () => {
+      const out = join(dir, "flaky.json");
+      const first = await paid(["--models", "flaky", "--max-dollars", "1", "--out", out, "--quiet"]);
+      assert.equal(first.code, 0, first.out);
+      const broken = read(out).attempts.find((a) => a.condition === "mcp");
+      assert.match(broken.error, /400/);
+      // The tool call before the error was paid for, though no round was recorded.
+      assert.equal(broken.rounds.length, 0);
+      assert.equal(broken.dollars.toFixed(4), "0.0020");
+      const second = await paid(["--models", "flaky", "--max-dollars", "1", "--out", out, "--quiet"]);
+      assert.equal(second.code, 0, second.out);
+      const after = read(out);
+      assert.deepEqual(after.attempts.map((a) => [a.condition, a.passedRound, a.error]), [["plain", 2, undefined], ["mcp", 2, undefined]]);
+      assert.equal(after.failed.length, 1);
+      assert.equal(after.failed[0].dollars.toFixed(4), "0.0020");
     });
 
     await test("the run stops before a request that could pass the limit", async () => {

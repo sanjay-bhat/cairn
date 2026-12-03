@@ -200,8 +200,8 @@ fn with_doc_tests(text: &str) -> (String, Vec<usize>) {
 const MAX_TEST_FILES: usize = 5_000;
 
 /// Every `.crn` file named, or under a directory named, in a stable order.
-fn collect(paths: &[String]) -> Result<Vec<String>, String> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+pub(crate) fn collect(paths: &[String]) -> Result<Vec<String>, String> {
+    fn walk(dir: &Path, top: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
         let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)?
             .filter_map(|e| e.ok().map(|e| e.path()))
             .collect();
@@ -214,18 +214,27 @@ fn collect(paths: &[String]) -> Result<Vec<String>, String> {
                 continue;
             }
             // A link to a folder isn't followed: it can point anywhere, or back at itself.
+            // A link to a file is taken only if the file is under the folder that was named:
+            // a link called `notes.crn` to a private file elsewhere would otherwise have
+            // that file read, and quoted in the errors.
             let linked = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink());
             if p.is_dir() {
                 if !linked && p.file_name().is_some_and(|n| n != "target") {
-                    walk(&p, out)?;
-                }
-                if out.len() > MAX_TEST_FILES {
-                    return Err(std::io::Error::other(format!(
-                        "more than {MAX_TEST_FILES} Cairn files here; name a smaller folder"
-                    )));
+                    walk(&p, top, out)?;
                 }
             } else if p.extension().is_some_and(|e| e == "crn") {
-                out.push(p);
+                let stays = !linked
+                    || std::fs::canonicalize(&p).is_ok_and(|real| {
+                        real.starts_with(top) && real.extension().is_some_and(|e| e == "crn")
+                    });
+                if stays {
+                    out.push(p);
+                }
+            }
+            if out.len() > MAX_TEST_FILES {
+                return Err(std::io::Error::other(format!(
+                    "more than {MAX_TEST_FILES} Cairn files here; name a smaller folder"
+                )));
             }
         }
         Ok(())
@@ -235,7 +244,9 @@ fn collect(paths: &[String]) -> Result<Vec<String>, String> {
         let path = Path::new(p);
         if path.is_dir() {
             let mut found = Vec::new();
-            walk(path, &mut found).map_err(|e| format!("error: can't read {p}: {e}"))?;
+            let top =
+                std::fs::canonicalize(path).map_err(|e| format!("error: can't read {p}: {e}"))?;
+            walk(path, &top, &mut found).map_err(|e| format!("error: can't read {p}: {e}"))?;
             files.extend(found.iter().map(|f| f.to_string_lossy().into_owned()));
         } else {
             files.push(p.clone());

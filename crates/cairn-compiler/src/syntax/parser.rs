@@ -31,32 +31,87 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
     // Checking takes a few hundred bytes of memory for each byte of source. A file far
     // larger than any program is refused before it costs anything: the editor, the agent
     // server and the playground all take text from whoever is on the other end.
-    if src.len() > MAX_SOURCE_BYTES {
+    if let Some(diag) = too_large(src) {
         let (file, _) = parse_file("");
-        let diag = Diagnostic::error(
-            "C0119",
-            format!(
-                "this file is too large to compile: {} MB, and the most is {} MB",
-                src.len() / (1024 * 1024),
-                MAX_SOURCE_BYTES / (1024 * 1024)
-            ),
-            Span { start: 0, end: 0 },
-        )
-        .with_note("split it into smaller files, or keep large data outside the program");
         return (file, vec![diag]);
     }
     crate::with_big_stack(|| {
         let (toks, mut diags) = super::lexer::lex(src);
+        // WebAssembly holds a program's text as names, and a name has a largest size.
+        for t in &toks {
+            let TokenKind::Str { parts, .. } = &t.kind else {
+                continue;
+            };
+            let long = parts.iter().any(
+                |p| matches!(p, super::lexer::StrPart::Text(text) if text.len() > MAX_STRING_BYTES),
+            );
+            if long {
+                diags.push(
+                    Diagnostic::error("C0116", "this string is too long", t.span)
+                        .with_label(format!(
+                            "one piece of text can be at most {} KB",
+                            MAX_STRING_BYTES / 1024
+                        ))
+                        .with_note(
+                            "build it from shorter pieces, or keep the data outside the program",
+                        ),
+                );
+            }
+        }
         let mut p = Parser::new(src, toks);
         let file = p.file();
+        if p.spent {
+            // The report may have been made inside a look-ahead, which forgets its errors.
+            p.diags.retain(|d| d.message != SPENT);
+            let end = src.len() as u32;
+            p.diags.push(
+                Diagnostic::error("C0116", SPENT, Span { start: end, end })
+                    .with_label("the parser stopped here")
+                    .with_note("something in this file made the parser read the same text over and over; split it into smaller pieces"),
+            );
+        }
         diags.append(&mut p.diags);
         diags.sort_by_key(|d| d.span.start);
         (file, diags)
     })
 }
 
+/// The error for a file over `MAX_SOURCE_BYTES`, if this is one.
+pub fn too_large(src: &str) -> Option<Diagnostic> {
+    if src.len() <= MAX_SOURCE_BYTES {
+        return None;
+    }
+    Some(
+        Diagnostic::error(
+            "C0119",
+            format!(
+                "this file is too large to compile: it is {} bytes, and the most is {} MB",
+                src.len(),
+                MAX_SOURCE_BYTES / (1024 * 1024)
+            ),
+            Span { start: 0, end: 0 },
+        )
+        .with_note("split it into smaller files, or keep large data outside the program"),
+    )
+}
+
 /// The largest source file the compiler reads.
 pub const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
+
+/// How many tokens the parser may read for each token in the file, plus a little for small
+/// files. It looks ahead in a few places and reads those tokens twice; ordinary code stays
+/// under three. Past this, the file is built to waste time, and parsing stops.
+const MAX_READS_PER_TOKEN: usize = 64;
+
+/// Brackets inside brackets are each looked ahead through (is this a lambda's parameter
+/// list?), which costs the nesting depth for each token and is already bounded by
+/// `MAX_NESTING`: this much is spare for that, whatever the file's size.
+const SPARE_READS: usize = 2_000_000;
+
+const SPENT: &str = "this file takes too much work to read";
+
+/// The longest piece of text in a string literal, in bytes.
+const MAX_STRING_BYTES: usize = 64 * 1024;
 
 /// How many `?` one type may end in. Nobody means the ninth.
 const MAX_OPTIONALS: usize = 8;
@@ -95,6 +150,17 @@ struct Parser<'a> {
     quiet: bool,
     /// Where each `<` or `>` used as a type bracket starts.
     angles: Vec<u32>,
+    /// Tokens read so far, look-aheads included.
+    reads: usize,
+    /// Set once `reads` passes its limit: from then on every token is the end of the file.
+    spent: bool,
+    /// A statement that began like a block (`if`, `match`, `{`) and turned out to be an
+    /// ordinary expression: where it started and ended, what it was and what it reported.
+    /// The expression parser takes it from here and doesn't read it a second time.
+    kept: Option<(usize, usize, Expr, Vec<Diagnostic>)>,
+    /// Whether an item starts at a `[`, by token position: asked more than once when
+    /// attributes hold blocks that hold attributes.
+    item_at: std::collections::HashMap<usize, bool>,
 }
 
 /// What kind of body a member is being parsed in; decides which member forms are allowed.
@@ -120,6 +186,10 @@ impl<'a> Parser<'a> {
             in_guard: false,
             quiet: false,
             angles: Vec::new(),
+            reads: 0,
+            spent: false,
+            kept: None,
+            item_at: std::collections::HashMap::new(),
         }
     }
 
@@ -173,6 +243,9 @@ impl<'a> Parser<'a> {
     // ---------------------------------------------------------------- token helpers
 
     fn tok(&self) -> &Token {
+        if self.spent {
+            return &self.toks[self.toks.len() - 1];
+        }
         &self.toks[self.pos.min(self.toks.len() - 1)]
     }
 
@@ -181,6 +254,9 @@ impl<'a> Parser<'a> {
     }
 
     fn peek_n(&self, n: usize) -> &TokenKind {
+        if self.spent {
+            return &self.toks[self.toks.len() - 1].kind;
+        }
         &self.toks[(self.pos + n).min(self.toks.len() - 1)].kind
     }
 
@@ -207,6 +283,10 @@ impl<'a> Parser<'a> {
         let t = self.tok().clone();
         if self.pos < self.toks.len() - 1 {
             self.pos += 1;
+        }
+        self.reads += 1;
+        if self.reads > self.toks.len() * MAX_READS_PER_TOKEN + SPARE_READS {
+            self.spent = true;
         }
         t
     }
@@ -272,7 +352,7 @@ impl<'a> Parser<'a> {
     }
 
     fn error_expected(&mut self, what: &str) {
-        if self.quiet {
+        if self.quiet || self.spent {
             return;
         }
         let found = self.peek().describe();
@@ -511,14 +591,22 @@ impl<'a> Parser<'a> {
                 | Kw::Test
                 | Kw::Eval,
             ) => true,
-            TokenKind::Punct(P::LBracket) => self.lookahead(|p| {
-                p.attributes()?;
-                if p.at_item() {
-                    Ok(())
-                } else {
-                    Err(())
+            TokenKind::Punct(P::LBracket) => {
+                let at = self.pos;
+                if let Some(known) = self.item_at.get(&at) {
+                    return *known;
                 }
-            }),
+                let is = self.lookahead(|p| {
+                    p.attributes()?;
+                    if p.at_item() {
+                        Ok(())
+                    } else {
+                        Err(())
+                    }
+                });
+                self.item_at.insert(at, is);
+                is
+            }
             TokenKind::Ident(_) | TokenKind::Punct(P::LParen) => self.lookahead(|p| {
                 p.ty()?;
                 p.ident()?;
@@ -1122,9 +1210,15 @@ impl<'a> Parser<'a> {
             if e.kind.is_block_like() {
                 return Ok(e);
             }
-            // Not block-like (`if (c) a else b`): parse again as an ordinary expression.
+            // Not block-like (`if (c) a else b`): it is the start of an ordinary expression.
+            // Go back, and hand what was read to `primary`, which would read it again; a
+            // second reading at every level of nesting doubles the work each time.
+            let said = self.diags.split_off(n);
+            self.kept = Some((pos, self.pos, e, said));
             self.pos = pos;
-            self.diags.truncate(n);
+            let r = self.expr();
+            self.kept = None;
+            return r;
         }
         self.expr()
     }
@@ -1463,9 +1557,15 @@ impl<'a> Parser<'a> {
             // `await f()?` means `(await f())?`: the operand stops before postfix `?`.
             let operand = self.postfix(false)?;
             let mut e = self.mk(ExprKind::Await(Box::new(operand)), start);
+            let mut links = 0;
             while self.eat(P::Question) {
+                if let Err(()) = self.chain_link(&mut links) {
+                    self.chain_depth -= links;
+                    return Err(());
+                }
                 e = self.mk(ExprKind::Try(Box::new(e)), start);
             }
+            self.chain_depth -= links;
             return Ok(e);
         }
         self.postfix(true)
@@ -1649,6 +1749,12 @@ impl<'a> Parser<'a> {
     }
 
     fn primary(&mut self) -> PResult<Expr> {
+        if self.kept.as_ref().is_some_and(|k| k.0 == self.pos) {
+            let (_, end, e, mut said) = self.kept.take().unwrap();
+            self.pos = end;
+            self.diags.append(&mut said);
+            return Ok(e);
+        }
         let start = self.span();
         match self.peek().clone() {
             TokenKind::Int { text, suffix } => {
@@ -1712,7 +1818,7 @@ impl<'a> Parser<'a> {
                                 }],
                             ),
                     );
-                    return self.primary();
+                    return self.nested(|p| p.primary());
                 }
                 if name == "null" {
                     let span = self.bump().span;

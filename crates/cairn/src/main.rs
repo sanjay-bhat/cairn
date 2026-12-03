@@ -110,7 +110,7 @@ fn run(args: &[String]) -> Outcome {
             "error: `cairn lsp` takes no arguments: an editor starts it and talks to it over standard input and output".into(),
         ),
         Some("mcp") => Outcome::fail(
-            "error: `cairn mcp` takes no arguments: a coding agent starts it and talks to it over standard input and output".into(),
+            "error: `cairn mcp` takes only `--root <folder>` (the folder it may read files and run tests in; without it, the folder it was started in): a coding agent starts it and talks to it over standard input and output".into(),
         ),
         Some(cmd) => match COMMANDS.iter().find(|(name, _, _)| *name == cmd) {
             Some((name, _, phase)) => Outcome::fail(format!(
@@ -676,6 +676,24 @@ fn node_problem(node: &str) -> Option<String> {
     None
 }
 
+/// `cairn mcp [--stdio] [--root <folder>]`: `Some` when that is what was asked for, holding
+/// the folder if one was named. Anything else after `mcp` is left for the usual error.
+fn mcp_root(args: &[String]) -> Option<Option<&str>> {
+    if args.first().map(String::as_str) != Some("mcp") {
+        return None;
+    }
+    let mut root = None;
+    let mut rest = args[1..].iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--stdio" => {}
+            "--root" => root = Some(rest.next()?.as_str()),
+            _ => return None,
+        }
+    }
+    Some(root)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The language server talks to an editor until told to stop; `--stdio` is what some
@@ -691,9 +709,29 @@ fn main() -> ExitCode {
         };
     }
     // The same for coding agents, which speak the Model Context Protocol.
-    if args.first().map(String::as_str) == Some("mcp") && args[1..].iter().all(|a| a == "--stdio") {
+    if let Some(root) = mcp_root(&args) {
+        let root = match root {
+            Some(dir) => std::path::PathBuf::from(dir),
+            None => match std::env::current_dir() {
+                Ok(dir) => dir,
+                Err(e) => {
+                    eprintln!("error: `cairn mcp` can't tell which folder it is in ({e}); name one with `--root <folder>`");
+                    return ExitCode::FAILURE;
+                }
+            },
+        };
+        if !root.is_dir() {
+            eprintln!("error: `{}` is not a folder", root.display());
+            return ExitCode::FAILURE;
+        }
+        if mcp::too_wide(&root) {
+            eprintln!(
+                "warning: `cairn mcp` may read Cairn files and run tests anywhere under {}, which is a whole home folder or disk; start it in the project's folder, or name it with `--root <folder>`",
+                root.display()
+            );
+        }
         let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
-        return match mcp::serve(&mut stdin.lock(), &mut stdout.lock()) {
+        return match mcp::serve_within(&root, &mut stdin.lock(), &mut stdout.lock()) {
             Ok(code) => ExitCode::from(code),
             Err(e) => {
                 eprintln!("error: the MCP server lost its connection: {e}");

@@ -174,6 +174,10 @@ const MAX_TYPE_DEPTH: usize = 24;
 /// And types of more parts than this: `F<(T, T)>` is one level deeper each time and twice
 /// the size, so depth alone lets it reach millions of parts.
 const MAX_TYPE_PARTS: usize = 512;
+/// And more copies than this in one program. A function that calls itself with two
+/// different larger types, `F<(T, int)>` and `F<(int, T)>`, doubles its copies at every
+/// level while each type stays small: neither limit above sees it.
+const MAX_COPIES: usize = 5_000;
 
 fn depth(t: &Ty) -> usize {
     match t {
@@ -1530,6 +1534,13 @@ impl FnGen<'_, '_> {
         }
         let recorded = self.m.types.call_args(call).cloned().unwrap_or_default();
         let targs: Vec<Ty> = recorded.into_iter().map(|t| self.concrete(t)).collect();
+        if self.m.members.len() > MAX_COPIES {
+            return self.unsupported(
+                "a program that needs this many copies of its generic code (a generic function may be calling itself with a different type each time)",
+                2,
+                span,
+            );
+        }
         // Depth alone misses `F<(T, T)>`: one level deeper each time, and twice the size.
         if targs
             .iter()

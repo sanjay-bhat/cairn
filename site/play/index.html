@@ -435,7 +435,10 @@ async function check() {
   if (text === source.value) showReport(r.report, r.checkMs);
 }
 function changed() {
-  // What was known was about the text before: the fixes go, and the rest waits.
+  // What was known was about the text before: the fixes go, and the rest waits. So does
+  // the memory of a text the compiler was stopped on, or coming back to it later would
+  // be told "took too long" after one stop instead of two.
+  stoppedOn = null;
   report = null;
   $("#fixes").innerHTML = "";
   $("#state").textContent = "checking…";

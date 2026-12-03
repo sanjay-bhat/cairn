@@ -160,9 +160,10 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   files anywhere on disk, and neither server limited what it would read.
 - **Fixed.** At most 8 `?` on a type (C0116). A type of more than 10,000 parts is an
   error at the expression (C0118). The builder's guard counts size as well as depth. A
-  source file over 2 MB is refused before it is read (C0119, new). `cairn mcp` reads
+  source file over 2 MB is refused before it is parsed (C0119, new). `cairn mcp` reads
   files and runs tests only under the folder it was started in, forgets files past 64,
-  and skips a line over 16 MB; `cairn lsp` no longer takes memory on a header's word.
+  and skips a line over 16 MB; `cairn lsp` no longer takes a body's memory on a header's word (the header lines
+  themselves were still unbounded: see the re-review entry).
 - **Decided: limits are errors with numbers in them.** Each limit is far above any real
   program and says its number in the message, so an agent that hits one knows what to
   change.
@@ -171,7 +172,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 
 - **Release pipeline.** The release workflow gave every job a token that could publish,
   and ran unpinned tools from PyPI beside it. Now only the last job can write, and it
-  runs nothing but GitHub's own actions; the tools are pinned by checksum; each release
+  runs nothing but GitHub's own actions; the Python tools and Binaryen are pinned by checksum (the Rust toolchain and the
+  site's publishing tool were not: see the re-review entry); each release
   carries `SHA256SUMS` and a signed statement of where it was built. Actions are pinned to
   commits. The site's Cloudflare secrets moved to a job that only publishes.
 - **The site.** It sent no Content-Security-Policy. **Attempt considered and dropped:**
@@ -194,8 +196,9 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   is the order: the compile-time rule has to arrive no later than the first host
   function that does I/O. Written into the roadmap.
 - **Also left:** `cargo deny` in CI (the advisories are already watched by Dependabot),
-  and a watchdog thread around each server request (the limits above remove the known
-  ways to hang; the fuzzer should look for others before a watchdog hides them).
+  and a watchdog thread around each server request (the limits above removed the ways to hang known at
+  the time, and the re-review found six more; the fuzzer should look for others before a
+  watchdog hides them).
 
 ## 2026-12-03: encryption is decided before it can be built
 
@@ -243,3 +246,70 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   with their permissions in the lockfile, and a beginners' course in the playground.
 - **Nothing started, and no phase reordered.** Two of these sharpen lines that were
   already there (code mode, tool servers) and six are new.
+
+## 2026-12-03: the re-review of the security fixes finds six more ways to stall the compiler
+
+- **Attempt.** A second fresh agent was given the security fixes and told to break them.
+  The first fixes held (pinned actions, checksums, the site's policy in a real browser,
+  the `?` limit, the path check on a named file). It found more.
+- **What happened: the parser read some text twice at every level.** A statement starting
+  with `if` or `{` was parsed as a block and, when it turned out to be an expression
+  (`if (c) { .. } else 1;`), parsed again; an attribute's arguments were parsed once to
+  see whether an item followed and again for real. Thirty levels is 2³⁰ readings: a file
+  of 500 bytes took from eight seconds to for ever, in `check`, `fmt`, the editor, the
+  agent server and the playground. **Fixed** by keeping the first reading and handing it
+  to the expression parser, and by remembering the answer for each `[`. **Added as a
+  net:** the parser counts the tokens it reads and stops at 64 for each token in the file
+  plus two million (C0116), which also ends `a<a<a<...`, quadratic before.
+- **Dead end.** The first budget was 64 readings a token plus 4,096. Five hundred nested
+  brackets, which are allowed, went over it: every `(` is looked ahead through to see
+  whether it starts a lambda, so brackets cost their depth. Hence the two million.
+- **What happened: a generic function that never stops copying.** `Grow<(T, int)>` and
+  `Grow<(int, T)>` from inside `Grow<T>` keep every type small and double the copies at
+  each level; the limits on a type's depth and size never saw it and `build` never
+  ended. **Fixed:** at most 5,000 copies of generic code in a program (C0301). 20,000
+  was tried first and took six seconds to reach.
+- **What happened: the agent server read a file outside its folder after all.** `test` on
+  a folder skipped linked folders but followed a linked file, so a link called
+  `notes.crn` to anything readable had its text quoted back in the errors. **Fixed:** a
+  linked file is taken only if it resolves inside the folder that was named. Also:
+  `cairn mcp --root <folder>` names the folder, and the server warns when it is a home
+  folder or a whole disk; `text` over 2 MB is refused; a line exactly one byte over the
+  16 MB limit no longer takes the next message with it.
+- **What happened: printing errors cost errors times line length.** 40,000 errors on one
+  line was 9 GB of text. **Fixed:** a file reports its first 200 diagnostics and counts
+  the rest (C0120, new), and a line over 400 bytes is shown as the 80 characters either
+  side of the error.
+- **What happened: types and matches just under their limits.** A type of 8,191 parts
+  used 800 times, and a `match` on a tuple of n values whose arms each name one (2ⁿ
+  combinations to rule out). **Fixed:** a type may have 1,000 parts (was 10,000), a
+  file's large types 1,000,000 between them, and checking a file's patterns has a budget
+  of work (all C0118). **Dead end:** the first match budget, a million rows looked at,
+  refused the corpus's own 1,000-arm `match` on `Some(n)`, which is slow but honest; it
+  is four million now, about two seconds at worst. A generated `match` of a few thousand
+  nested literals would still be refused: the real fix is a faster algorithm, not a
+  larger number.
+- **Smaller.** `cairn lsp` bounds header lines (8 KB) and reads and drops a body over
+  16 MB, answering with an error, where it used to die. `await x ? ? ?...` and
+  `new new new...` now meet the limits other chains meet. A string literal with a piece
+  of text over 64 KB is an error (C0116) and no longer an internal error at build time.
+  `cairn fmt` refuses a file over 2 MB instead of calling it formatted. The playground
+  forgets a text it was stopped on as soon as the text changes.
+- **The workflows.** The site's publishing tool is now installed from a lockfile
+  (`.github/deploy/`), with no install scripts and no secret in that step; the token is
+  given only to the step that publishes, and the job sets up Node first (the tool needs
+  22 or later). **Not done, on purpose:** the Rust toolchain is still `stable` rather
+  than an exact version, and Dependabot doesn't watch the hashed Python pins; both are
+  bumped by hand.
+- **Decision 0036 corrected before it reaches `main`.** HMAC and HKDF are keyed and move
+  to Phase 5. `SealTo` is HPKE (RFC 9180) and doesn't say who sent a message. Nonces and
+  keys never come from the replayed `Random` stream. `Crypto.Equal` says how it is
+  constant-time. The version byte is authenticated. AES-GCM doesn't commit to its key,
+  `SealTo` data can be recorded now and read by a quantum computer later, and PBKDF2's
+  count is limited by the strictest host. "Can promise constant time" became "is written
+  to".
+- **Claims corrected.** The README said most errors carry a fix (19 of 53 do) and that
+  `uses` gives a one-line answer today (nothing checks it until Phase 5). The spec said
+  every host has Web Crypto's algorithms; that isn't confirmed for all five.
+- **Left open.** `cairn test` on a file within a few bytes of 2 MB wasn't looked at
+  again. No per-request watchdog in the servers yet: the limits are the defence.

@@ -94,7 +94,10 @@ fn it_takes_no_arguments() {
     let (code, out, err) = talk(&["mcp", "file.crn"], "");
     assert_eq!(code, Some(1));
     assert_eq!(out, "");
-    assert!(err.contains("`cairn mcp` takes no arguments"), "{err}");
+    assert!(
+        err.contains("`cairn mcp` takes only `--root <folder>`"),
+        "{err}"
+    );
     let (_, help, _) = talk(&["--help"], "");
     assert!(
         help.contains("  mcp      Run the MCP server, for coding agents\n"),

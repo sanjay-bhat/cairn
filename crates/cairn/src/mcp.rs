@@ -634,6 +634,13 @@ impl Server {
             return Err(format!("`{path}` isn't a Cairn file: those end in `.crn`"));
         }
         let text = match args.get("text") {
+            Value::Str(t) if t.len() > cairn_compiler::syntax::MAX_SOURCE_BYTES => {
+                return Err(format!(
+                    "`text` is {} bytes, and the largest file the compiler reads is {} MB",
+                    t.len(),
+                    cairn_compiler::syntax::MAX_SOURCE_BYTES / (1024 * 1024)
+                ));
+            }
             Value::Str(t) => t.clone(),
             Value::Null => {
                 // A link called `x.crn` to something else isn't a Cairn file either.
@@ -971,11 +978,28 @@ fn skip_line(input: &mut impl BufRead) -> std::io::Result<bool> {
 }
 
 /// Runs the server until its input closes. Returns the exit code.
+#[cfg(test)]
 pub fn serve(input: &mut impl BufRead, output: &mut impl Write) -> std::io::Result<u8> {
-    let mut server = match std::env::current_dir() {
-        Ok(dir) => Server::within(&dir),
-        Err(_) => Server::new(),
-    };
+    serve_within(&std::env::current_dir().unwrap(), input, output)
+}
+
+/// Is this folder so wide that staying inside it protects nothing: the whole disk, or a
+/// whole home folder?
+pub fn too_wide(root: &std::path::Path) -> bool {
+    let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .and_then(|h| std::fs::canonicalize(h).ok());
+    real.parent().is_none() || home.is_some_and(|h| h == real)
+}
+
+/// The server, reading files and running tests only under `root`.
+pub fn serve_within(
+    root: &std::path::Path,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> std::io::Result<u8> {
+    let mut server = Server::within(root);
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
@@ -985,9 +1009,11 @@ pub fn serve(input: &mut impl BufRead, output: &mut impl Write) -> std::io::Resu
             return Ok(0);
         }
         if bytes.len() as u64 > MAX_MESSAGE_BYTES {
-            // Too long to be a message: skip to the end of the line without keeping it.
+            // Too long to be a message: skip to the end of the line without keeping it. A
+            // line one byte over the limit has just ended, and the next line is a message.
+            let ended = bytes.last() == Some(&b'\n');
             bytes.clear();
-            if !skip_line(input)? {
+            if !ended && !skip_line(input)? {
                 return Ok(0);
             }
             let reply = error(
@@ -1601,9 +1627,9 @@ mod tests {
                 );
             }
         }
-        // All but the two the corpus leaves out on purpose (tests/corpus.rs).
+        // All but the three the corpus leaves out on purpose (tests/corpus.rs).
         assert!(
-            with_example >= CODES.len() - 2,
+            with_example >= CODES.len() - 3,
             "{with_example} of {}",
             CODES.len()
         );
@@ -1884,6 +1910,43 @@ mod tests {
             Value::from(outside.join("new.crn").to_str().unwrap()).to_json()
         );
         assert!(call(&mut s, "check", &sent).is_ok());
+        // [H3] Nor by way of a link: a folder of tests holding a link called `notes.crn`
+        // to a file elsewhere must not have that file read and quoted in the errors.
+        #[cfg(unix)]
+        {
+            std::fs::write(outside.join("private.txt"), "hunter2 is the password\n").unwrap();
+            std::fs::write(outside.join("other.crn"), "let hunter2 = ;\n").unwrap();
+            let tests = inside.join("tests");
+            std::fs::create_dir_all(&tests).unwrap();
+            std::fs::write(
+                tests.join("real.crn"),
+                "test \"one\" { Assert.True(true); }\n",
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(outside.join("private.txt"), tests.join("notes.crn"))
+                .unwrap();
+            std::os::unix::fs::symlink(outside.join("other.crn"), tests.join("other.crn")).unwrap();
+            // A link that stays inside the folder is still an ordinary file.
+            std::os::unix::fs::symlink(tests.join("real.crn"), tests.join("again.crn")).unwrap();
+            let found = crate::test_cmd::collect(&[tests.to_str().unwrap().to_string()]).unwrap();
+            let names: Vec<&str> = found
+                .iter()
+                .map(|f| f.rsplit('/').next().unwrap())
+                .collect();
+            assert_eq!(names, ["again.crn", "real.crn"]);
+            let said = match call(&mut s, "test", &arg("path", tests.clone())) {
+                Ok(v) => v.to_json(),
+                Err(e) => e,
+            };
+            assert!(!said.contains("hunter2"), "{said}");
+        }
+        // [H3] Text far larger than a program is refused before it is kept.
+        let huge = format!(
+            r#"{{"file":"big.crn","text":"{}"}}"#,
+            "a".repeat(cairn_compiler::syntax::MAX_SOURCE_BYTES + 1)
+        );
+        let said = call(&mut s, "check", &huge).unwrap_err();
+        assert!(said.contains("largest file"), "{said}");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -1908,5 +1971,19 @@ mod tests {
         assert_eq!(lines.len(), 2, "{out}");
         assert!(lines[0].contains("longer than 16 MB"), "{}", lines[0]);
         assert!(lines[1].contains(r#""id":7"#), "{}", lines[1]);
+
+        // A line that ends exactly one byte over the limit: the message after it is not
+        // thrown away with it.
+        let mut input = vec![b'x'; MAX_MESSAGE_BYTES as usize];
+        input.push(b'\n');
+        input.extend_from_slice(br#"{"jsonrpc":"2.0","id":8,"method":"ping"}"#);
+        input.push(b'\n');
+        let mut out = Vec::new();
+        assert_eq!(serve(&mut &input[..], &mut out).unwrap(), 0);
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.lines().count() == 2 && out.contains(r#""id":8"#),
+            "{out}"
+        );
     }
 }

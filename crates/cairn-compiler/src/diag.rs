@@ -210,14 +210,18 @@ impl Diagnostic {
         );
         let _ = writeln!(out, "{pad}--> {}:{line}:{col}", file.name);
         let _ = writeln!(out, "{pad} |");
-        let text = file.line_text(line);
+        // A very long line is shown as the part around the error: printing all of it under
+        // every error on it costs the line's length each time.
+        let whole = file.line_text(line);
+        let (text, at) = excerpt(whole, col - 1);
         let _ = writeln!(out, "{line:>gutter$} | {text}");
-        // Underline up to the end of the first line of the span.
+        // Underline up to the end of the first line of the span, or of what is shown.
         let (end_line, end_col) = file.line_col(self.span.end);
+        let shown = text.chars().count().saturating_sub(at).max(1);
         let width = if end_line == line {
-            end_col.saturating_sub(col).max(1)
+            end_col.saturating_sub(col).max(1).min(shown)
         } else {
-            text.chars().count().saturating_sub(col - 1).max(1)
+            shown
         };
         let marker = if self.span.is_empty() {
             "^"
@@ -225,7 +229,7 @@ impl Diagnostic {
             &"^".repeat(width)
         };
         let label = self.label.as_deref().unwrap_or("");
-        let _ = writeln!(out, "{pad} | {}{} {}", " ".repeat(col - 1), marker, label);
+        let _ = writeln!(out, "{pad} | {}{} {}", " ".repeat(at), marker, label);
         for note in &self.notes {
             let _ = writeln!(out, "{pad} = note: {note}");
         }
@@ -297,6 +301,30 @@ impl Diagnostic {
         out.push('}');
         out
     }
+}
+
+/// The longest line an error shows whole, in bytes, and how much of a longer one it shows:
+/// this many characters before the place and after it.
+const WHOLE_LINE: usize = 400;
+const AROUND: usize = 80;
+
+/// The part of `line` to show for an error at character `col` (0-based), and where that
+/// character is in it. A line cut short has `…` at the cut.
+fn excerpt(line: &str, col: usize) -> (std::borrow::Cow<'_, str>, usize) {
+    if line.len() <= WHOLE_LINE {
+        return (line.into(), col);
+    }
+    let from = col.saturating_sub(AROUND);
+    let mut chars = line.chars().skip(from);
+    let mut out = String::new();
+    if from > 0 {
+        out.push('…');
+    }
+    out.extend(chars.by_ref().take(col - from + AROUND));
+    if chars.next().is_some() {
+        out.push('…');
+    }
+    (out.into(), col - from + usize::from(from > 0))
 }
 
 fn span_json(file: &SourceFile, span: Span) -> String {

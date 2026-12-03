@@ -72,6 +72,9 @@ pub struct Database {
     counters: Counters,
 }
 
+/// The most diagnostics one file reports.
+pub const MAX_DIAGNOSTICS: usize = 200;
+
 impl Database {
     pub fn new() -> Database {
         Database::default()
@@ -218,6 +221,31 @@ impl Database {
                 diags.extend(self.analysis_of(text, r).diags.iter().cloned());
                 // Stable, so a syntax error stays before a type error at the same place.
                 diags.sort_by_key(|d| d.span.start);
+                // Past this many, the rest say nothing new, and each one costs the reader
+                // (and whatever prints it) as much as the first.
+                if diags.len() > MAX_DIAGNOSTICS {
+                    let rest = diags.split_off(MAX_DIAGNOSTICS);
+                    let errors = rest.iter().filter(|d| d.is_error()).count();
+                    let warnings = rest.len() - errors;
+                    let count = |n: usize, what: &str| match n {
+                        1 => format!("1 more {what}"),
+                        n => format!("{n} more {what}s"),
+                    };
+                    let message = match (errors, warnings) {
+                        (e, 0) => count(e, "error"),
+                        (0, w) => count(w, "warning"),
+                        (e, w) => format!("{} and {}", count(e, "error"), count(w, "warning")),
+                    };
+                    let message = format!("{message} in this file not shown");
+                    let last = if errors > 0 {
+                        Diagnostic::error("C0120", message, rest[0].span)
+                    } else {
+                        Diagnostic::warning("C0120", message, rest[0].span)
+                    };
+                    diags.push(last.with_label("the next one is here").with_note(format!(
+                        "only the first {MAX_DIAGNOSTICS} are listed; fix some and check again"
+                    )));
+                }
                 Arc::from(diags)
             })
             .clone()

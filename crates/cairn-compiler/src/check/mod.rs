@@ -148,6 +148,7 @@ pub enum Resolved {
 /// Checks a parsed file and returns everything code generation needs.
 pub fn analyze(file: &File, src: &str) -> Analysis {
     crate::with_big_stack(|| {
+        exhaust::start_file();
         let mut diags = Vec::new();
         let syms = symbols::collect(file, &mut diags);
         let mut type_names = HashMap::new();
@@ -172,6 +173,7 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             value_ctx: false,
             returns: Vec::new(),
             depth: 0,
+            type_parts: 0,
             bind_mutable: false,
             types: Types::default(),
             resolved: HashMap::new(),
@@ -223,7 +225,13 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
 const MAX_DEPTH: usize = 20_000;
 /// The most parts (`int`, `List<..>`, each tuple and each of its items) one expression's type
 /// may have. Real programs stay in the tens.
-const MAX_TYPE_PARTS: usize = 10_000;
+const MAX_TYPE_PARTS: usize = 1_000;
+/// A type this small costs nothing however often it is used.
+const SMALL_TYPE_PARTS: usize = 32;
+/// The most parts all the larger types of a file's expressions may have between them. Each
+/// use of a value copies its type: a type just under the limit above, used ten thousand
+/// times, is as costly as one far over it.
+const MAX_FILE_TYPE_PARTS: usize = 1_000_000;
 
 /// How many missing cases a `match` error lists before saying "and more".
 const MISSING_LIMIT: usize = 12;
@@ -307,6 +315,8 @@ struct Checker<'a> {
     /// With each, how strongly it decides a numeric type (`literal_rank`).
     returns: Vec<(Ty, Span, u8)>,
     depth: usize,
+    /// The parts of every type larger than `SMALL_TYPE_PARTS` seen so far, added up.
+    type_parts: usize,
     /// Pattern bindings are mutable while checking a `var (a, b) = ...` pattern.
     bind_mutable: bool,
     /// The type of each expression checked so far.
@@ -1993,6 +2003,9 @@ impl Checker<'_> {
             return;
         }
         let missing = exhaust::missing_patterns(std::slice::from_ref(&p), ty, self, 1);
+        if self.matches_too_large(pat.span) {
+            return;
+        }
         if let Some(m) = missing.patterns.first() {
             self.err(
                 Diagnostic::error(
@@ -2044,15 +2057,26 @@ impl Checker<'_> {
         self.depth -= 1;
         // A type is copied wherever it is used, and `(a, a)` doubles one: thirty lines of
         // that would be a type of a billion parts. Stop long before it costs anything.
-        if t.larger_than(MAX_TYPE_PARTS) {
+        let parts = t.parts_up_to(MAX_TYPE_PARTS);
+        if parts > SMALL_TYPE_PARTS {
+            self.type_parts += parts;
+        }
+        if parts > MAX_TYPE_PARTS || self.type_parts > MAX_FILE_TYPE_PARTS {
             if !self.diags.iter().any(|d| d.code == "C0118") {
+                let label = if parts > MAX_TYPE_PARTS {
+                    format!("its type has more than {MAX_TYPE_PARTS} parts")
+                } else {
+                    format!(
+                        "its type has {parts} parts, and the large types in this file now come to more than {MAX_FILE_TYPE_PARTS}"
+                    )
+                };
                 self.err(
                     Diagnostic::error(
                         "C0118",
                         "the type of this expression is too large to check",
                         e.span,
                     )
-                    .with_label(format!("its type has more than {MAX_TYPE_PARTS} parts"))
+                    .with_label(label)
                     .with_note("give the repeated part a name: a record holds it once"),
                 );
             }
@@ -5940,8 +5964,35 @@ impl Checker<'_> {
         None
     }
 
+    /// Has checking this file's patterns taken more work than it is given? Says so once, at
+    /// the pattern that went over. From then on no arm is called missing or unreachable.
+    fn matches_too_large(&mut self, span: Span) -> bool {
+        if !exhaust::spent() {
+            return false;
+        }
+        if !self
+            .diags
+            .iter()
+            .any(|d| d.code == "C0118" && d.message.contains("`match`"))
+        {
+            self.err(
+                Diagnostic::error(
+                    "C0118",
+                    "this `match` has too many combinations of cases to check",
+                    span,
+                )
+                .with_label("checking that every case is handled took too long")
+                .with_note("match on fewer values at once, or handle the rest with `_`"),
+            );
+        }
+        true
+    }
+
     fn exhaustiveness(&mut self, e: &Expr, arms: &[MatchArm], rows: &[Pat], st: &Ty) {
         let missing = exhaust::missing_patterns(rows, st, self, MISSING_LIMIT);
+        if self.matches_too_large(e.span) {
+            return;
+        }
         if missing.patterns.is_empty() {
             return;
         }

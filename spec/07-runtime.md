@@ -43,7 +43,7 @@ A host provides the imports for the capabilities it grants, chooses model provid
 
 ## Cryptography
 
-Encryption, hashing and signing are done by the host's Web Cryptography API, which every host in the table has, and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed algorithm is written in Cairn or compiled into a program: WebAssembly can't promise that code takes the same time whatever the key, and native code behind a handle can.
+Encryption, hashing and signing are done by the host's Web Cryptography API, which each host in the table offers (not yet confirmed for every algorithm on every one), and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed algorithm is written in Cairn or compiled into a program: WebAssembly can't promise that code takes the same time whatever the key; the platform's native code is written to, and keeps the key behind a handle the program can't read.
 
 - A key is an opaque value (`AeadKey`, `SigningKey`, `KeyPair`): it has no bytes to read, and prints as `AeadKey(***)`.
 - `key.Seal(data)` draws its own nonce and returns one `Bytes`; `key.Open(sealed)` returns a `Result`, and never part of the plaintext.

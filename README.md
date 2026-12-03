@@ -31,7 +31,7 @@ Your AI agent writes code faster than you can read it, and then you run that cod
 
 - It looks like **C#**, so you can read it on day one.
 - It has **Rust's** habits: no `null`, no exceptions, no forgotten cases.
-- Every function says what it touches (`uses Net`, `uses Fs`), so "what's the worst this code can do?" has a one-line answer.
+- Every function that touches the outside world says so (`uses Net`, `uses Fs`). Today that is written down, not checked; from Phase 5 it is enforced, and "what's the worst this code can do?" gets a one-line answer.
 - It compiles to **WebAssembly**, so the same program runs in a browser, on a server and at the edge, inside a sandbox.
 
 ## Try it before you believe it
@@ -85,7 +85,7 @@ error[C0113]: Cairn has no `null`
 help: use `None`
 ```
 
-Every error has a code that never changes. Most carry a fix that a tool can apply without guessing, and `--format json` hands the whole thing to your agent. Not sure what goes somewhere? Write `todo()` and the compiler tells you the type it needs and which names in scope already have it.
+Every error has a code that never changes. About a third carry a fix that a tool can apply without guessing, and `--format json` hands the whole thing to your agent. Not sure what goes somewhere? Write `todo()` and the compiler tells you the type it needs and which names in scope already have it.
 
 ## Where it's going
 

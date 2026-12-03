@@ -108,3 +108,24 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   that isn't an interface, a field with the name of a method its interface has. Each is
   fixed. The lesson recorded: the redesign ended one family of bugs; the fuzzer's job is
   the others, one at a time, and that work doesn't end at a date.
+
+## 2026-12-03: a fix for the review breaks every seed, and then two clean rounds
+
+- **0 of 9.** One of the review's fourteen over-rejections was a built-in method whose
+  result type is settled by what the result is wanted as (`let ws: List<int> =
+  xs.Fold([], ...)`). The fix settled the type and forgot to check the arguments again
+  against it, so a wrong argument passed the checker and failed in the builder. Every
+  seed of the next round found it. Fixed: the arguments are checked again once the type
+  is settled (`errors/C0204-settled-later`). The lesson recorded: a fix that makes the
+  checker accept more is exactly what the fuzzer is for, and it gets a full round before
+  anything else is built on it.
+- **9 of 9, then 8 of 8.** Seeds 607, 701, 702, 707, 801 to 805, then the new seeds 901
+  to 908: about 956,000 changed programs, no break. The first fully clean rounds at
+  this size.
+- **Decision: the fuzzer goes back on its daily timer.** Decision 0035 said it would
+  once several rounds in a row were clean. It was taken off because a workflow that is
+  red most mornings gets ignored; that reason no longer holds. A clean round is not a
+  proof, and the documents say so.
+- **Left open, written in decision 0035:** a generic function of the program's own takes
+  nothing from the type its result is wanted as; `let x = [];` still complains in code
+  that never runs; whether decision 0031's three "write the type" places are still needed.

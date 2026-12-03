@@ -85,7 +85,7 @@ Decision 0031 stands as written: a hole has the type wanted where it stands, an 
 - The independent review of the first version found it wrong in both directions: a call that finishes marked as never finishing, and fourteen ordinary programs refused because the pass didn't know every way code says a type. Both are fixed and in the corpus (`run/open-types-filled`, `run/never-arrives-uses`, `errors/C0234-never-type-argument`). The pass is only as good as its list of ways; a missing one shows as an error asking for a type the code already says.
 - The builder's own rules for the question are gone (`bare_never`, `cut_short` read the mark); a value of open type reaching it is now a bug in the checker.
 - A new way of making a value in the language has to say, in `settle.rs`, what its parts are wanted as, and in `walk::operands`, which of its parts always run.
-- The fuzzer's `fuzz` workflow goes back on its daily timer once several full-size rounds in a row are clean.
+- The fuzzer's `fuzz` workflow goes back on its daily timer once several full-size rounds in a row are clean. Two were (seventeen seeds of 60,000, none with a break), and it is daily from this change on.
 
 ## Open
 

@@ -18,8 +18,9 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0113 | `null` (Cairn has none) | Use `None` |
 | C0114 | `var`/`let` in a `foreach` binding | Remove it |
 | C0115 | Interpolated string used as a pattern | |
-| C0116 | Nested too deeply (the parser allows 1024 levels, and a bracket or block can take more than one, so about 500 brackets inside each other is the most), or a chain of more than 10,000 operators or `.member`s | |
-| C0118 | An expression too deeply nested to type-check | |
+| C0116 | Nested too deeply (the parser allows 1024 levels, and a bracket or block can take more than one, so about 500 brackets inside each other is the most), or a chain of more than 10,000 operators or `.member`s, or a type ending in more than 8 `?` | |
+| C0118 | An expression too deeply nested to type-check, or one whose type has more than 10,000 parts (`(a, a)` doubles a type; give the repeated part a name) | |
+| C0119 | A source file of more than 2 MB | |
 
 ## Names and types (C02xx)
 

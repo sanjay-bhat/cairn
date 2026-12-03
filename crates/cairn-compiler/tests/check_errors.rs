@@ -1334,3 +1334,36 @@ fn what_the_holes_review_found_stays_fixed() {
         "unfinished code"
     );
 }
+
+// ------------------------------------------------- the security review (December 2026)
+
+#[test]
+fn hostile_sizes_are_errors_not_crashes() {
+    // [F3] A long run of `?` wrapped the type once each and overflowed the stack when the
+    // tree was walked or dropped.
+    let optionals = format!("let x: int{} = None;", "?".repeat(300_000));
+    let (_, parse) = parse_file(&optionals);
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0116"]);
+    assert_eq!(codes("let x: int???????? = None;"), Vec::<&str>::new());
+
+    // [F1] `(a, a)` doubles a type: 40 lines of it must not take time or memory.
+    let mut doubling = String::from("let a0 = (1, 1);\n");
+    for i in 1..40 {
+        doubling += &format!("let a{i} = (a{}, a{});\n", i - 1, i - 1);
+    }
+    let started = std::time::Instant::now();
+    assert_eq!(codes(&doubling), ["C0118"]);
+    // The same through calls, with no name in between.
+    let nested = format!(
+        "(T, T) Pair<T>(T x) {{ return (x, x); }}\nlet z = {}1{};",
+        "Pair(".repeat(40),
+        ")".repeat(40)
+    );
+    assert_eq!(codes(&nested), ["C0118"]);
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+
+    // [F8] A file larger than any program is refused before it is read.
+    let huge = format!("let s = \"{}\";", "a".repeat(3 * 1024 * 1024));
+    let (_, parse) = parse_file(&huge);
+    assert_eq!(parse.iter().map(|d| d.code).collect::<Vec<_>>(), ["C0119"]);
+}

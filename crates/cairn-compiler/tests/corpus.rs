@@ -23,8 +23,8 @@ const SLOW: Duration = Duration::from_secs(10);
 /// Error codes the corpus doesn't need an example of, and why.
 const NOT_IN_CORPUS: &[(&str, &str)] = &[
     (
-        "C0118",
-        "needs an expression 20,000 levels deep; tests/check_errors.rs generates one",
+        "C0119",
+        "needs a file of more than 2 MB; the parser's own tests make one",
     ),
     (
         "C0399",

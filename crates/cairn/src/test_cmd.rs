@@ -196,6 +196,9 @@ fn with_doc_tests(text: &str) -> (String, Vec<usize>) {
     (out, origin)
 }
 
+/// The most files one run collects: a folder far larger than a project was named by mistake.
+const MAX_TEST_FILES: usize = 5_000;
+
 /// Every `.crn` file named, or under a directory named, in a stable order.
 fn collect(paths: &[String]) -> Result<Vec<String>, String> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -210,9 +213,16 @@ fn collect(paths: &[String]) -> Result<Vec<String>, String> {
             if hidden {
                 continue;
             }
+            // A link to a folder isn't followed: it can point anywhere, or back at itself.
+            let linked = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink());
             if p.is_dir() {
-                if p.file_name().is_some_and(|n| n != "target") {
+                if !linked && p.file_name().is_some_and(|n| n != "target") {
                     walk(&p, out)?;
+                }
+                if out.len() > MAX_TEST_FILES {
+                    return Err(std::io::Error::other(format!(
+                        "more than {MAX_TEST_FILES} Cairn files here; name a smaller folder"
+                    )));
                 }
             } else if p.extension().is_some_and(|e| e == "crn") {
                 out.push(p);

@@ -143,3 +143,26 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   records' own and are not touched. The line of decision 0032 is unchanged.
 - **Rules kept.** Every fact, number and code sample is as it was. Nothing is quoted from
   any show or film: the voice is the project's own.
+
+## 2026-12-03: an independent security review, and what it found
+
+- **Asked for by the maintainer:** look for what a hostile input could do, and add
+  safeguards. A fresh agent with no context reviewed the compiler, both servers, the
+  generated code, the site and the workflows. It read; it changed nothing.
+- **What it found sound.** No way for a Cairn program to leave its sandbox; the buffer
+  code and the one `unsafe` block; the history search; no secret in any commit; no way for
+  a pull request from a fork to reach a secret.
+- **What it found broken, each confirmed by running it.** A long run of `?` in a type
+  overflowed the stack and took the language server with it (the panic net can't catch
+  an abort). Thirty lines of `let b = (a, a);` doubled a type until memory ran out. A
+  generic function calling itself with `(T, T)` made `cairn build` run for ever: the
+  guard counted how deep a type was, and a tuple grows wide. The agent server read `.crn`
+  files anywhere on disk, and neither server limited what it would read.
+- **Fixed.** At most 8 `?` on a type (C0116). A type of more than 10,000 parts is an
+  error at the expression (C0118). The builder's guard counts size as well as depth. A
+  source file over 2 MB is refused before it is read (C0119, new). `cairn mcp` reads
+  files and runs tests only under the folder it was started in, forgets files past 64,
+  and skips a line over 16 MB; `cairn lsp` no longer takes memory on a header's word.
+- **Decided: limits are errors with numbers in them.** Each limit is far above any real
+  program and says its number in the message, so an agent that hits one knows what to
+  change.

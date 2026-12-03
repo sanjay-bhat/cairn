@@ -412,12 +412,50 @@ fn find_symbols<'s>(
 
 pub struct Server {
     db: Database,
+    /// The folder the server was started in. Files on disk are read, and tests run, only
+    /// inside it: an agent that has read hostile text mustn't be able to point the server
+    /// at the rest of the disk. `None` (in tests) is no limit.
+    root: Option<std::path::PathBuf>,
+    /// The files the database holds, oldest first, so that it can't grow without end.
+    held: std::collections::VecDeque<String>,
+}
+
+/// How many files the server remembers at once.
+const HELD_FILES: usize = 64;
+
+/// The longest message the server reads. A line that never ends would otherwise take all
+/// the memory there is.
+const MAX_MESSAGE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Is `real` (already resolved, links and `..` followed) inside `root`?
+fn inside(root: &Option<std::path::PathBuf>, real: &std::path::Path) -> bool {
+    root.as_ref().is_none_or(|r| real.starts_with(r))
 }
 
 impl Server {
     pub fn new() -> Server {
         Server {
             db: Database::new(),
+            root: None,
+            held: Default::default(),
+        }
+    }
+
+    /// A server that reads files and runs tests only under `root`.
+    pub fn within(root: &std::path::Path) -> Server {
+        let mut s = Server::new();
+        s.root = Some(std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()));
+        s
+    }
+
+    /// Remembers that the database holds `path`, forgetting the oldest file past the limit.
+    fn hold(&mut self, path: &str) {
+        self.held.retain(|p| p != path);
+        self.held.push_back(path.to_string());
+        while self.held.len() > HELD_FILES {
+            if let Some(old) = self.held.pop_front() {
+                self.db.remove_file(&old);
+            }
         }
     }
 
@@ -606,11 +644,17 @@ impl Server {
                         "`{path}` is a link to a file that isn't a Cairn file"
                     ));
                 }
+                if !inside(&self.root, &real) {
+                    return Err(format!(
+                        "`{path}` is outside the folder this server was started in, and it only reads files inside it (send the file's `text` to ask about one that isn't)"
+                    ));
+                }
                 std::fs::read_to_string(&real).map_err(|e| format!("can't read {path}: {e}"))?
             }
             _ => return Err("`text` must be a string".into()),
         };
         self.db.set_file(path, text.clone());
+        self.hold(path);
         Ok(Asked {
             path: path.to_string(),
             source: SourceFile::new(path, text),
@@ -619,7 +663,7 @@ impl Server {
 
     fn call(&mut self, tool: &str, args: &Value) -> Answer {
         match tool {
-            "test" => return run_tests(args),
+            "test" => return run_tests(args, &self.root),
             "explain" => return explain(args),
             _ => {}
         }
@@ -798,7 +842,7 @@ fn check_json(asked: &Asked, diags: &[Diagnostic]) -> Value {
     ])
 }
 
-fn run_tests(args: &Value) -> Answer {
+fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
     let Some(path) = args.get("path").as_str().or(args.get("file").as_str()) else {
         return Err("`path` is needed: a .crn file or a folder".into());
     };
@@ -811,7 +855,13 @@ fn run_tests(args: &Value) -> Answer {
             ))
         }
     };
-    let is_dir = std::path::Path::new(path).is_dir();
+    let real = std::fs::canonicalize(path).map_err(|e| format!("can't read {path}: {e}"))?;
+    if !inside(root, &real) {
+        return Err(format!(
+            "`{path}` is outside the folder this server was started in, and it only runs tests inside it"
+        ));
+    }
+    let is_dir = real.is_dir();
     if !is_dir && !path.ends_with(".crn") {
         return Err(format!(
             "`{path}` is neither a folder nor a Cairn file (those end in `.crn`)"
@@ -900,15 +950,58 @@ fn explain(args: &Value) -> Answer {
     Ok(with(obj([]), fields))
 }
 
+/// Reads and drops the rest of a line. `false` is the end of the input.
+fn skip_line(input: &mut impl BufRead) -> std::io::Result<bool> {
+    loop {
+        let buf = input.fill_buf()?;
+        if buf.is_empty() {
+            return Ok(false);
+        }
+        match buf.iter().position(|b| *b == b'\n') {
+            Some(i) => {
+                input.consume(i + 1);
+                return Ok(true);
+            }
+            None => {
+                let n = buf.len();
+                input.consume(n);
+            }
+        }
+    }
+}
+
 /// Runs the server until its input closes. Returns the exit code.
 pub fn serve(input: &mut impl BufRead, output: &mut impl Write) -> std::io::Result<u8> {
-    let mut server = Server::new();
+    let mut server = match std::env::current_dir() {
+        Ok(dir) => Server::within(&dir),
+        Err(_) => Server::new(),
+    };
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
         // The client closing the input is how it says it's done.
-        if input.read_until(b'\n', &mut bytes)? == 0 {
+        let mut limited = std::io::Read::take(&mut *input, MAX_MESSAGE_BYTES + 1);
+        if limited.read_until(b'\n', &mut bytes)? == 0 {
             return Ok(0);
+        }
+        if bytes.len() as u64 > MAX_MESSAGE_BYTES {
+            // Too long to be a message: skip to the end of the line without keeping it.
+            bytes.clear();
+            if !skip_line(input)? {
+                return Ok(0);
+            }
+            let reply = error(
+                &Value::Null,
+                -32600,
+                &format!(
+                    "this message is longer than {} MB, the most the server reads",
+                    MAX_MESSAGE_BYTES / (1024 * 1024)
+                ),
+                None,
+            );
+            writeln!(output, "{}", reply.to_json())?;
+            output.flush()?;
+            continue;
         }
         // Bytes that aren't text are a message that can't be read, not the end of the
         // conversation.
@@ -1756,5 +1849,64 @@ mod tests {
         );
         assert!(call(&mut s, "check", &path("fine.crn")).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn files_outside_the_servers_folder_are_not_read_or_run() {
+        // [F9] An agent that has read hostile text mustn't be able to point the server at
+        // the rest of the disk.
+        let base = std::env::temp_dir().join(format!("cairn-mcp-root-{}", std::process::id()));
+        let (inside, outside) = (base.join("project"), base.join("elsewhere"));
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(inside.join("in.crn"), "let n = 1;\n").unwrap();
+        std::fs::write(outside.join("out.crn"), "let secret = 42;\n").unwrap();
+        let mut s = Server::within(&inside);
+        let arg = |key: &str, p: std::path::PathBuf| {
+            format!(
+                r#"{{"{key}":{}}}"#,
+                Value::from(p.to_str().unwrap()).to_json()
+            )
+        };
+        assert!(call(&mut s, "check", &arg("file", inside.join("in.crn"))).is_ok());
+        for p in [outside.join("out.crn"), inside.join("../elsewhere/out.crn")] {
+            let said = call(&mut s, "outline", &arg("file", p)).unwrap_err();
+            assert!(
+                said.contains("outside the folder") && !said.contains("secret"),
+                "{said}"
+            );
+        }
+        let said = call(&mut s, "test", &arg("path", outside.clone())).unwrap_err();
+        assert!(said.contains("outside the folder"), "{said}");
+        // Text the agent sends itself is still answered: nothing is read from disk.
+        let sent = format!(
+            r#"{{"file":{},"text":"let n = 1;"}}"#,
+            Value::from(outside.join("new.crn").to_str().unwrap()).to_json()
+        );
+        assert!(call(&mut s, "check", &sent).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_server_forgets_old_files_and_skips_endless_lines() {
+        // [F8] The database can't grow without end, and one line can't take all memory.
+        let mut s = Server::new();
+        for i in 0..HELD_FILES + 40 {
+            let sent = format!(r#"{{"file":"f{i}.crn","text":"let n = {i};"}}"#);
+            call(&mut s, "check", &sent).unwrap();
+        }
+        assert_eq!(s.held.len(), HELD_FILES);
+
+        let mut input = vec![b'x'; MAX_MESSAGE_BYTES as usize + 10];
+        input.push(b'\n');
+        input.extend_from_slice(br#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#);
+        input.push(b'\n');
+        let mut out = Vec::new();
+        assert_eq!(serve(&mut &input[..], &mut out).unwrap(), 0);
+        let out = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].contains("longer than 16 MB"), "{}", lines[0]);
+        assert!(lines[1].contains(r#""id":7"#), "{}", lines[1]);
     }
 }

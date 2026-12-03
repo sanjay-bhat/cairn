@@ -171,6 +171,9 @@ pub(super) fn is_concrete(t: &Ty) -> bool {
 /// Types nested deeper than this stop generic code being copied: a function that calls
 /// itself with `Box<T>` would otherwise be copied for ever.
 const MAX_TYPE_DEPTH: usize = 24;
+/// And types of more parts than this: `F<(T, T)>` is one level deeper each time and twice
+/// the size, so depth alone lets it reach millions of parts.
+const MAX_TYPE_PARTS: usize = 512;
 
 fn depth(t: &Ty) -> usize {
     match t {
@@ -1527,7 +1530,11 @@ impl FnGen<'_, '_> {
         }
         let recorded = self.m.types.call_args(call).cloned().unwrap_or_default();
         let targs: Vec<Ty> = recorded.into_iter().map(|t| self.concrete(t)).collect();
-        if targs.iter().any(|t| depth(t) > MAX_TYPE_DEPTH) {
+        // Depth alone misses `F<(T, T)>`: one level deeper each time, and twice the size.
+        if targs
+            .iter()
+            .any(|t| depth(t) > MAX_TYPE_DEPTH || t.larger_than(MAX_TYPE_PARTS))
+        {
             return self.unsupported(
                 "a generic call that needs ever larger types (it calls itself with a bigger type each time)",
                 2,

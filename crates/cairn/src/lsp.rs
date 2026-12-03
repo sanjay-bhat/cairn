@@ -586,6 +586,9 @@ fn capabilities() -> Value {
     ])
 }
 
+/// The longest message the server reads (the compiler refuses a file over 2 MB anyway).
+const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
 /// Reads one framed message: headers, a blank line, then `Content-Length` bytes.
 /// `Ok(None)` is the end of the input.
 fn read_message(input: &mut impl BufRead) -> std::io::Result<Option<Result<Value, String>>> {
@@ -610,9 +613,16 @@ fn read_message(input: &mut impl BufRead) -> std::io::Result<Option<Result<Value
         }
     }
     // A message can't sensibly be larger than this; a wrong length shouldn't take all memory.
-    let length = length.filter(|n| *n <= 256 * 1024 * 1024).unwrap_or(0);
-    let mut body = vec![0u8; length];
-    input.read_exact(&mut body)?;
+    // Nor is the memory taken before the bytes have arrived: a header can claim anything.
+    let length = length.filter(|n| *n <= MAX_MESSAGE_BYTES).unwrap_or(0);
+    let mut body = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(&mut *input, length as u64),
+        &mut body,
+    )?;
+    if body.len() < length {
+        return Ok(None);
+    }
     Ok(Some(
         String::from_utf8(body)
             .map_err(|_| "the message isn't UTF-8".to_string())

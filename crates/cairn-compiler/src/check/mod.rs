@@ -221,6 +221,9 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
 
 /// Expressions nested deeper than this are reported instead of checked.
 const MAX_DEPTH: usize = 20_000;
+/// The most parts (`int`, `List<..>`, each tuple and each of its items) one expression's type
+/// may have. Real programs stay in the tens.
+const MAX_TYPE_PARTS: usize = 10_000;
 
 /// How many missing cases a `match` error lists before saying "and more".
 const MISSING_LIMIT: usize = 12;
@@ -2039,6 +2042,22 @@ impl Checker<'_> {
         }
         let mut t = self.expr_inner(e, expected);
         self.depth -= 1;
+        // A type is copied wherever it is used, and `(a, a)` doubles one: thirty lines of
+        // that would be a type of a billion parts. Stop long before it costs anything.
+        if t.larger_than(MAX_TYPE_PARTS) {
+            if !self.diags.iter().any(|d| d.code == "C0118") {
+                self.err(
+                    Diagnostic::error(
+                        "C0118",
+                        "the type of this expression is too large to check",
+                        e.span,
+                    )
+                    .with_label(format!("its type has more than {MAX_TYPE_PARTS} parts"))
+                    .with_note("give the repeated part a name: a record holds it once"),
+                );
+            }
+            return Ty::Unknown;
+        }
         // `Maybe.Nothing` says nothing about `T`: take it from what's expected here, as
         // `None` does.
         if let (Ty::Named(n, args), Some(Ty::Named(m, wanted))) = (&t, expected) {

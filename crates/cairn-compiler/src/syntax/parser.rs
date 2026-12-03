@@ -28,6 +28,23 @@ pub fn type_brackets(src: &str) -> Option<Vec<u32>> {
 }
 
 pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
+    // Checking takes a few hundred bytes of memory for each byte of source. A file far
+    // larger than any program is refused before it costs anything: the editor, the agent
+    // server and the playground all take text from whoever is on the other end.
+    if src.len() > MAX_SOURCE_BYTES {
+        let (file, _) = parse_file("");
+        let diag = Diagnostic::error(
+            "C0119",
+            format!(
+                "this file is too large to compile: {} MB, and the most is {} MB",
+                src.len() / (1024 * 1024),
+                MAX_SOURCE_BYTES / (1024 * 1024)
+            ),
+            Span { start: 0, end: 0 },
+        )
+        .with_note("split it into smaller files, or keep large data outside the program");
+        return (file, vec![diag]);
+    }
     crate::with_big_stack(|| {
         let (toks, mut diags) = super::lexer::lex(src);
         let mut p = Parser::new(src, toks);
@@ -37,6 +54,12 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
         (file, diags)
     })
 }
+
+/// The largest source file the compiler reads.
+pub const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
+
+/// How many `?` one type may end in. Nobody means the ninth.
+const MAX_OPTIONALS: usize = 8;
 
 /// How deeply expressions, blocks, patterns and types may nest before the parser gives up.
 #[cfg(not(target_family = "wasm"))]
@@ -944,6 +967,7 @@ impl<'a> Parser<'a> {
             }
         };
         // `int??` reads as one `??` token: in a type it's two `?`.
+        let mut optionals = 0usize;
         while self.at(P::Question) || self.at(P::QuestionQuestion) {
             let twice = self.at(P::QuestionQuestion);
             if twice {
@@ -952,6 +976,24 @@ impl<'a> Parser<'a> {
             }
             self.bump();
             for _ in 0..=usize::from(twice) {
+                // Each `?` wraps the type once more, and the tree is walked and dropped a
+                // level at a time: without a stop, a long run of `?` overflows the stack.
+                optionals += 1;
+                if optionals > MAX_OPTIONALS {
+                    let first = !self.quiet;
+                    self.quiet = true;
+                    if first {
+                        self.diags.push(
+                            Diagnostic::error(
+                                "C0116",
+                                format!("this type has more than {MAX_OPTIONALS} `?` in a row"),
+                                self.span(),
+                            )
+                            .with_label("one `?` says the value may be missing"),
+                        );
+                    }
+                    return Err(());
+                }
                 ty = Type {
                     kind: TypeKind::Optional(Box::new(ty)),
                     span: self.since(start),

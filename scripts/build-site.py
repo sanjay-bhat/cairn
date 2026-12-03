@@ -22,6 +22,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import history_site  # noqa: E402  (the History pages: scripts/history_site.py)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Programs from the test corpus, so CI already checks they build and print the right thing.
@@ -341,6 +344,7 @@ try {{ var t = localStorage.getItem("cairn-theme"); if (t) document.documentElem
   <a href="{home}">Home</a>
   <a href="{home}play/">Playground</a>
   <a href="{home}bench/">Benchmarks</a>
+  <a href="{home}history/">History</a>
   <a href="{home}roadmap/">Roadmap</a>
   <a href="{home}brand/">Brand</a>
   <a href="https://github.com/sanjay-bhat/cairn">GitHub</a>
@@ -589,17 +593,20 @@ def main():
     data["recordings"] = editor_recordings(out)
     write_playground(data, out, cairn)
     write_benchmarks(data, out, cairn)
+    # The History section: three histories and a search index, from docs/ and the corpus.
+    history_pages = history_site.write_history(data, out)
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    write_pages(data, out, args.base)
+    write_pages(data, out, args.base, history_pages)
     c = data["compilerWasm"]
     print(f"Built the site in {out} with {version}: {len(data['demos'])} demos, "
-          f"{len(data['mistakes'])} mistakes, and the playground "
+          f"{len(data['mistakes'])} mistakes, the playground "
           f"(compiler.wasm: {c['bytes'] // 1024} KB, {c['compressed'] // 1024} KB with {c['compression']}; "
-          f"hello world: {data['helloWorld']['compressed'] / 1024:.1f} KB).")
+          f"hello world: {data['helloWorld']['compressed'] / 1024:.1f} KB), and the History pages "
+          f"({data['history']['panels']} panels, {data['history']['entries']} search entries).")
 
 
-def write_pages(data, out, base):
+def write_pages(data, out, base, more_pages=()):
     """Fills the home page's `{{placeholders}}` and writes the files search engines want."""
     demo, example, now = data["demos"][0], data["examples"][0], next(p for p in data["phases"] if p["state"] == "now")
     # A milestone's name inside a sentence: its first letter in lower case, the rest as written.
@@ -677,7 +684,7 @@ def write_pages(data, out, base):
     with open(os.path.join(out, "robots.txt"), "w") as f:
         f.write(f"User-agent: *\nAllow: /\nSitemap: {SITE}sitemap.xml\n")
     with open(os.path.join(out, "sitemap.xml"), "w") as f:
-        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "play/", "bench/", "roadmap/", "brand/"])
+        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "play/", "bench/", "roadmap/", "brand/", *more_pages])
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
     with open(os.path.join(out, "404.html"), "w", encoding="utf-8") as f:
         f.write(read("site/404.html").replace("{{base}}", base))

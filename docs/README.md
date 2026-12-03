@@ -10,6 +10,7 @@
 | [../examples/](../examples/) | Sample programs |
 | [phase-2.md](phase-2.md) | The current phase: milestones, status and known gaps |
 | [phase-1.md](phase-1.md) | Phase 1 (done): what each milestone added, and its known gaps |
+| [history/](history/README.md) | How Cairn got here, told three ways (for experienced developers and agents, for new developers, and as a storybook). Published with a search over everything at <https://cairnlang.ing/history/> |
 | [errors.md](errors.md) | Every error code |
 | [editors.md](editors.md) | Using Cairn in an editor: the language server and the editor packages |
 | [agents.md](agents.md) | Using Cairn from a coding agent: `cairn mcp` and typed holes |

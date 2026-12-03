@@ -1427,9 +1427,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let top = self.is_main && self.scopes.len() == 1 && self.labels.is_empty();
         // `let path = todo();`: the value never arrives, so there is nothing to bind and
         // nothing after it in the block runs.
-        if let (None, Some(e), false) = (ty, init, top) {
-            if self.bare_never(e) || self.cut_short(e) {
+        // (At the top level too: what reads the name there never runs either.)
+        let _ = top;
+        if let (None, Some(e)) = (ty, init) {
+            if self.m.types.diverges(e.span) {
                 self.expr(e)?;
+                self.emit(Instruction::Unreachable);
                 return Ok(false);
             }
         }
@@ -1698,6 +1701,30 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn expr_inner(&mut self, e: &Expr, want: Option<&Ty>) -> R<Ty> {
         if self.cut_short(e) {
             return self.cut(e);
+        }
+        if self.m.types.diverges(e.span) {
+            match &e.kind {
+                // A name whose value never arrived: nothing that reads it runs.
+                ExprKind::Name(_) => {
+                    self.emit(Instruction::Unreachable);
+                    return Ok(Ty::Never);
+                }
+                // `for (var i = todo(); ...)`: the loop never starts.
+                ExprKind::For {
+                    init: Some(first), ..
+                } => {
+                    if let StmtKind::Let { init: Some(v), .. } | StmtKind::Expr { expr: v, .. } =
+                        &first.kind
+                    {
+                        if self.m.types.diverges(v.span) {
+                            self.expr(v)?;
+                            self.emit(Instruction::Unreachable);
+                            return Ok(Ty::Never);
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         let mut t = self.ty(e);
         // `Chain.End` passed where a `Chain<int>` is wanted: the checker typed it before it

@@ -7,7 +7,9 @@
 //! (`let x = todo();`), when a part of it that always runs never finishes, or when every
 //! way through it ends so.
 
+use super::ty::Ty;
 use super::Types;
+use crate::diag::Span;
 use crate::syntax::ast::*;
 use crate::syntax::walk;
 use std::collections::{HashMap, HashSet};
@@ -22,8 +24,12 @@ pub(super) struct Settle<'a> {
     pub uses: HashMap<Key, Key>,
     /// For a `let` with a value: the value, and the names the `let` declares.
     pub lets: &'a HashMap<Key, Vec<Key>>,
+    /// What each argument of a call is wanted as.
+    pub wants: &'a HashMap<Key, Ty>,
     /// Names whose value never arrives.
     never: HashSet<Key>,
+    /// Values whose type is still part open, where nothing more can say the rest.
+    pub open: Vec<(Span, Ty)>,
 }
 
 impl<'a> Settle<'a> {
@@ -32,13 +38,16 @@ impl<'a> Settle<'a> {
         holes: &'a HashSet<Key>,
         uses: HashMap<Key, Key>,
         lets: &'a HashMap<Key, Vec<Key>>,
+        wants: &'a HashMap<Key, Ty>,
     ) -> Self {
         Settle {
             types,
             holes,
             uses,
             lets,
+            wants,
             never: HashSet::new(),
+            open: Vec::new(),
         }
     }
 
@@ -154,6 +163,14 @@ impl<'a> Settle<'a> {
         ends
     }
 
+    /// Does a `for`'s first statement never finish?
+    fn first_ends(&self, first: &Stmt) -> bool {
+        match &first.kind {
+            StmtKind::Let { init: Some(e), .. } | StmtKind::Expr { expr: e, .. } => self.known(e),
+            _ => false,
+        }
+    }
+
     fn known(&self, e: &Expr) -> bool {
         self.types.diverges(e.span)
     }
@@ -186,6 +203,10 @@ impl<'a> Settle<'a> {
                 ExprKind::Match { arms, .. } => {
                     !arms.is_empty() && arms.iter().all(|a| self.known(&a.body))
                 }
+                // `for (var i = todo(); ...)`: the loop never starts.
+                ExprKind::For {
+                    init: Some(first), ..
+                } => self.first_ends(first),
                 _ => false,
             };
         if ends {
@@ -195,5 +216,267 @@ impl<'a> Settle<'a> {
             }
         }
         ends
+    }
+
+    // ------------------------------------------------------------------ open types
+
+    /// Finds every value the program would make whose type is still part open (`[]` is a
+    /// list of what?), having first given each what the code around it says: a branch
+    /// takes the type the branches agree on, an item the list's. What is left can't be
+    /// built, so it is an error here and never a surprise in the builder.
+    ///
+    /// Code that never runs isn't looked at: what follows the part of an expression that
+    /// never finishes, and what follows such a statement in its block.
+    pub fn open_types(&mut self, file: &File) {
+        // Once a top-level statement never finishes, the ones after it never run.
+        let mut live = true;
+        for d in &file.decls {
+            match d {
+                TopDecl::Item(item) => self.open_item(item),
+                TopDecl::Stmt(s) => {
+                    live = live && self.open_stmt(s);
+                }
+                TopDecl::Using(..) | TopDecl::Uses(..) => {}
+            }
+        }
+    }
+
+    fn open_item(&mut self, item: &Item) {
+        match &item.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) => {
+                self.open_params(&f.params);
+                match &f.body {
+                    Some(FnBody::Expr(e)) => self.open_expr(e, None),
+                    Some(FnBody::Block(b)) => self.open_block(b, None),
+                    None => {}
+                }
+            }
+            ItemKind::Record(d) => {
+                self.open_params(&d.params);
+                self.open_items(&d.members);
+            }
+            ItemKind::Class(d) => self.open_items(&d.members),
+            ItemKind::Enum(d) => {
+                for c in &d.cases {
+                    if let Some(ps) = &c.params {
+                        self.open_params(ps);
+                    }
+                }
+                self.open_items(&d.members);
+            }
+            ItemKind::Interface(d) => self.open_items(&d.members),
+            ItemKind::Extend(d) => self.open_items(&d.members),
+            ItemKind::Test(t) => self.open_block(&t.body, None),
+            ItemKind::Eval(e) => {
+                self.open_expr(&e.source, None);
+                self.open_block(&e.body, None);
+            }
+            ItemKind::Field(f) => {
+                if let Some(e) = &f.init {
+                    self.open_expr(e, None);
+                }
+            }
+            ItemKind::Property(p) => self.open_expr(&p.body, None),
+            ItemKind::Constructor(c) => {
+                self.open_params(&c.params);
+                self.open_block(&c.body, None);
+            }
+        }
+    }
+
+    fn open_items(&mut self, items: &[Item]) {
+        for i in items {
+            self.open_item(i);
+        }
+    }
+
+    fn open_params(&mut self, params: &[Param]) {
+        for p in params {
+            if let Some(e) = &p.default {
+                self.open_expr(e, None);
+            }
+        }
+    }
+
+    /// Returns false if nothing after the statement runs.
+    fn open_stmt(&mut self, s: &Stmt) -> bool {
+        match &s.kind {
+            StmtKind::Let { init: Some(e), .. } | StmtKind::Expr { expr: e, .. } => {
+                self.open_expr(e, None);
+                !self.known(e)
+            }
+            StmtKind::Let { init: None, .. } => true,
+            StmtKind::Item(item) => {
+                self.open_item(item);
+                true
+            }
+        }
+    }
+
+    fn open_block(&mut self, b: &Block, want: Option<&Ty>) {
+        for s in &b.stmts {
+            if !self.open_stmt(s) {
+                return;
+            }
+        }
+        if let Some(t) = &b.tail {
+            self.open_expr(t, want);
+        }
+    }
+
+    /// Does something inside `e` have a type that isn't known at all? (The name being
+    /// called has none of its own, and doesn't count.)
+    fn untyped_part(&self, e: &Expr) -> bool {
+        let mut called = None;
+        if let ExprKind::Call { callee, .. } = &e.kind {
+            let mut c = &**callee;
+            if let ExprKind::Generic { base, .. } = &c.kind {
+                c = base;
+            }
+            if matches!(c.kind, ExprKind::Name(_)) {
+                called = Some(c.span);
+            }
+        }
+        let mut found = false;
+        walk::children(e, &mut |c| {
+            if Some(c.span) == called || found {
+                return;
+            }
+            let vague = self.types.at(c.span).is_vague() && !self.known(c);
+            found = vague || self.untyped_part(c);
+        });
+        found
+    }
+
+    fn open_expr(&mut self, e: &Expr, want: Option<&Ty>) {
+        let key = (e.span.start, e.span.end);
+        let mut t = self.types.at(e.span);
+        // What the code around it says fills what it left open.
+        if let Some(w) = want {
+            if t.has_unknown() && !t.is_vague() {
+                let filled = t.fill_unknown(w);
+                if filled != t {
+                    self.types.0.insert(key, filled.clone());
+                    t = filled;
+                }
+            }
+        }
+        let ends = self.known(e);
+        // A name was settled, or complained about, where it was declared.
+        let named = matches!(e.kind, ExprKind::Name(_)) && self.uses.contains_key(&key);
+        if !ends && !named && t.has_unknown() && !t.is_vague() {
+            // A part from a later phase's module (`(1, Http.Get(url))`) is unknown for a
+            // reason of its own, and the builder says which phase brings it.
+            if !self.untyped_part(e) {
+                self.open.push((e.span, t));
+            }
+            return;
+        }
+        // Cut short by a part that never finishes: only what comes before it runs.
+        let parts = walk::operands(e);
+        if parts.iter().any(|op| self.known(op)) {
+            for op in parts {
+                self.open_expr(op, None);
+                if self.known(op) {
+                    return;
+                }
+            }
+        }
+        let own = (!t.has_unknown()).then_some(&t);
+        match &e.kind {
+            ExprKind::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                self.open_expr(cond, None);
+                self.open_expr(then, own);
+                if let Some(o) = otherwise {
+                    self.open_expr(o, own);
+                }
+            }
+            ExprKind::Match { scrutinee, arms } => {
+                self.open_expr(scrutinee, None);
+                for a in arms {
+                    if let Some(g) = &a.guard {
+                        self.open_expr(g, None);
+                    }
+                    self.open_expr(&a.body, own);
+                }
+            }
+            ExprKind::Block(b) => self.open_block(b, own),
+            ExprKind::For {
+                init: Some(first), ..
+            } if self.first_ends(first) => {
+                self.open_stmt(first);
+            }
+            ExprKind::List(items) => {
+                let item = match &t {
+                    Ty::List(item) if !item.has_unknown() => Some((**item).clone()),
+                    _ => None,
+                };
+                for i in items {
+                    self.open_expr(i, item.as_ref());
+                }
+            }
+            ExprKind::Tuple(items) => {
+                let parts = match &t {
+                    Ty::Tuple(parts) if parts.len() == items.len() => parts.clone(),
+                    _ => Vec::new(),
+                };
+                for (n, i) in items.iter().enumerate() {
+                    self.open_expr(i, parts.get(n).filter(|p| !p.has_unknown()));
+                }
+            }
+            ExprKind::Call { callee, args } => {
+                // A function's name isn't a value here; what a method is called on is.
+                let mut called = &**callee;
+                if let ExprKind::Generic { base, .. } = &called.kind {
+                    called = base;
+                }
+                match &called.kind {
+                    ExprKind::Name(_) => {}
+                    ExprKind::Field { base, .. } | ExprKind::OptField { base, .. } => {
+                        self.open_expr(base, None)
+                    }
+                    _ => self.open_expr(called, None),
+                }
+                for a in args {
+                    let wanted = self.wants.get(&(a.value.span.start, a.value.span.end));
+                    self.open_expr(&a.value, wanted);
+                }
+            }
+            // `None ?? later`: the left is an Option of what the whole gives.
+            ExprKind::Binary {
+                op: BinOp::Coalesce,
+                lhs,
+                rhs,
+            } => {
+                let left = own.map(|t| Ty::Option(Box::new(t.clone())));
+                self.open_expr(lhs, left.as_ref());
+                self.open_expr(rhs, own);
+            }
+            ExprKind::Binary {
+                op: BinOp::And | BinOp::Or,
+                lhs,
+                rhs,
+            } => {
+                self.open_expr(lhs, None);
+                self.open_expr(rhs, None);
+            }
+            // `[] == big`: each side is the other's type.
+            ExprKind::Binary { lhs, rhs, .. } => {
+                let (l, r) = (self.types.at(lhs.span), self.types.at(rhs.span));
+                self.open_expr(lhs, Some(&r).filter(|t| !t.has_unknown()));
+                self.open_expr(rhs, Some(&l).filter(|t| !t.has_unknown()));
+            }
+            _ => {
+                let mut inside = Vec::new();
+                walk::children(e, &mut |c| inside.push(c));
+                for c in inside {
+                    self.open_expr(c, None);
+                }
+            }
+        }
     }
 }

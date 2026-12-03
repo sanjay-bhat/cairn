@@ -178,6 +178,7 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             block_ends: Vec::new(),
             untyped_holes: Default::default(),
             let_names: HashMap::new(),
+            arg_wants: HashMap::new(),
         };
         c.file(file);
         let uses = c
@@ -186,7 +187,29 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             .iter()
             .map(|(u, d)| ((u.start, u.end), (d.start, d.end)))
             .collect();
-        settle::Settle::new(&mut c.types, &c.untyped_holes, uses, &c.let_names).run(file);
+        let mut settle = settle::Settle::new(
+            &mut c.types,
+            &c.untyped_holes,
+            uses,
+            &c.let_names,
+            &c.arg_wants,
+        );
+        settle.run(file);
+        // With errors already, a type may be open because of one of them: say only those.
+        if !c.diags.iter().any(|d| d.is_error()) {
+            settle.open_types(file);
+            for (span, t) in std::mem::take(&mut settle.open) {
+                c.diags.push(
+                    Diagnostic::error(
+                        "C0234",
+                        format!("can't tell the full type of this value: it's `{t}`"),
+                        span,
+                    )
+                    .with_label("nothing here says the rest")
+                    .with_note("give it a type first, as in `let xs: List<int> = [];`"),
+                );
+            }
+        }
         c.main_beside_statements(file);
         c.diags.extend(early::early_reads(file));
         let mut diags = c.diags;
@@ -295,6 +318,9 @@ struct Checker<'a> {
     /// declares: what `settle` needs to say which expressions never finish.
     untyped_holes: std::collections::HashSet<(u32, u32)>,
     let_names: HashMap<(u32, u32), Vec<(u32, u32)>>,
+    /// What each argument of a call is wanted as, once the call's type parameters are
+    /// settled.
+    arg_wants: HashMap<(u32, u32), Ty>,
 }
 
 impl Checker<'_> {
@@ -5273,6 +5299,21 @@ impl Checker<'_> {
             .map(|g| (g.clone(), Ty::Unknown))
             .collect();
         subst.extend(leftover);
+        // What each argument is wanted as, now every type parameter is settled: an
+        // argument checked before that may have been left part open (`Push(Chain.End, 1)`).
+        for (i, a) in args.iter().enumerate() {
+            let param = match &a.name {
+                Some(n) => sig.params.iter().find(|p| p.name == n.name),
+                None => sig.params.get(i),
+            };
+            if let Some(p) = param {
+                let wanted = p.ty.subst(&subst);
+                if !wanted.has_unknown() {
+                    self.arg_wants
+                        .insert((a.value.span.start, a.value.span.end), wanted);
+                }
+            }
+        }
         self.check_bounds(sig, &subst, label, span);
         if !sig.generics.is_empty() {
             let args = sig

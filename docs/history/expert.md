@@ -324,7 +324,7 @@ Record: [0023](../decisions/0023-scoped-buffers.md). Notes: [phase-2.md](../phas
 
 ## Phase 3: tooling
 
-Planned as seven milestones on 1 December (`758820d`); [0033](#0033-the-roadmap-after-phase-3) added two. Pull requests 18 to 25, 28 and 29. Plan and gaps: [phase-3.md](../phase-3.md).
+Planned as seven milestones on 1 December (`758820d`); [0033](#0033-the-roadmap-after-phase-3) added two. Pull requests 18 to 25, 28, 29 and 37. Plan and gaps: [phase-3.md](../phase-3.md).
 
 | Milestone | Delivered | Decision | Pull request |
 |---|---|---|---|
@@ -336,7 +336,7 @@ Planned as seven milestones on 1 December (`758820d`); [0033](#0033-the-roadmap-
 | M5 | Two grammars and editor packages; the code font | 0029, 0030 | 24 |
 | M6 | Typed holes and `cairn mcp` | 0031 | 25 |
 | M8 | The fuzzer; lines in panics | 0034 | 28, 29 |
-| M9 | A benchmark of models writing Cairn | 0033 | PRNUM |
+| M9 | A benchmark of models writing Cairn | 0033 | 37 |
 
 ### 0024: cairn test
 

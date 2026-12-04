@@ -1,8 +1,8 @@
 # Using Cairn from a coding agent
 
-A coding agent can't see an editor. `cairn mcp` gives it what an editor would show: the compiler's errors with their fixes, the type of an expression, where a name is declared and used, a file's outline and documentation, test results, and what an error code means. It is a [Model Context Protocol](https://modelcontextprotocol.io) server, so any agent that speaks the protocol can use it.
+A coding agent can't see an editor. `cairn mcp` gives it what an editor would show: the compiler's errors with their fixes, the type of an expression, where a name is declared and used, a file's outline and documentation, test results, and what an error code means. When an agent can't shift an error, it notices, and hands over everything about it at once. It is a [Model Context Protocol](https://modelcontextprotocol.io) server, so any agent that speaks the protocol can use it.
 
-The design is in decisions [0016](decisions/0016-ai-first-tooling.md) and [0031](decisions/0031-holes-and-mcp-server.md).
+The design is in decisions [0016](decisions/0016-ai-first-tooling.md), [0031](decisions/0031-holes-and-mcp-server.md) and [0038](decisions/0038-a-manager-for-stuck-agents.md).
 
 ## Connecting
 
@@ -68,6 +68,33 @@ A hole needs its type written in three places: a top-level `let`, a pattern or a
 
 `cairn check --format json` prints the same without the server.
 
+## When an error won't go away
+
+The server counts, for each file, how many edits in a row each error has survived. An edit is any change to the file between two `check`s; checking the same text again doesn't count. The error is followed by its code and message, not its line, so it is still the same error when lines above it are added. After three edits, `check` marks it:
+
+```json
+{
+  "code": "C0117",
+  "message": "Cairn has no casts",
+  "stuck": {
+    "edits": 3,
+    "advice": "This error has survived 3 edits in a row, so the message alone isn't enough. Call `manager` with this file and `line` 3 for everything about it at once: ..."
+  }
+}
+```
+
+`manager` then hands over, for each error it covers:
+
+- where the error is, with its line of code, the message, the notes, and `editsSurvived`;
+- each fix the compiler offers, tried on a copy of the file: the lines `before` and `after`, whether it `clears` the error, and how many errors are left. The file itself is never changed. Where there is no fix, `noFix` says so;
+
+and once for each code:
+
+- what it means, a program from the compiler's tests that produces it, what the compiler says about that program, and the program fixed (as `explain` gives them);
+- `spec`: the section of the spec the rule comes from, its own words, and a link to it. Each row of [`errors.md`](errors.md) names its section; the few that are the compiler's limits rather than rules of the language have `noSpec` instead.
+
+Without `line` or `code`, `manager` covers the errors marked `stuck`, or every error if none is, at most five. It can be called at any time, not only on a stuck error.
+
 ## The tools
 
 Every tool that takes a `file` reads it from disk. Pass `text` as well to ask about text that isn't saved. Only files ending in `.crn` are read.
@@ -76,14 +103,15 @@ A position is a `line` with either a `column` or a `name`: `{"line": 3, "name": 
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `check` | `file` | `errors`, `warnings`, `holes` (counts) and `diagnostics`: each with its code, message, span, notes, fixes as exact edits, and `hole` for a `todo()` |
+| `check` | `file` | `errors`, `warnings`, `holes`, `stuck` (counts) and `diagnostics`: each with its code, message, span, notes, fixes as exact edits, `hole` for a `todo()`, and `stuck` for an error that has survived three edits |
 | `type_at` | `file`, a position | `text`, `type`, and for a name its `declaration` and `docs` |
 | `definition` | `file`, a position | `line`, `column` and the `code` on that line |
 | `references` | `file`, a position, `declaration` (default true) | `count` and `references`, each with its line of code |
 | `outline` | `file` | `declarations`: name, kind, signature, lines, and `members` for a type |
 | `docs` | `file`, `name` (`Parse` or `Cell.Row`) | The declaration and its `///` documentation |
 | `test` | `path` (a file or folder), `timeoutSeconds` for each file (default 60) | Each test's result: passed or failed, the two values of a failed `Assert`, the stack, and the first 4,000 characters of what it printed |
-| `explain` | `code` (`C0204`) | What the code means, a program that produces it, what the compiler says about it, and the program after the compiler's fix where that leaves no errors |
+| `explain` | `code` (`C0204`) | What the code means, a program that produces it, what the compiler says about it, the program after the compiler's fix where that leaves no errors, and the section of the spec it comes from |
+| `manager` | `file`, and `line` or `code` to choose | `errors`, each with its place, line of code, notes, edits survived and its fixes tried on the file; `codes`, each as `explain` gives it; `notShown` past five |
 
 When a tool can't answer (no such file, nothing at that position), it says why in words, and the result is marked as an error.
 

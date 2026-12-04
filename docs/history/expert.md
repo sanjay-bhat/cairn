@@ -31,6 +31,7 @@ Dates are the records' and the commits' own. Releases are `0.0.x` pre-releases: 
 | 2 Dec | M8: the fuzzer and panic lines ([0034](../decisions/0034-fuzzer-and-panic-lines.md)), pull request 28, release 0.0.32. Four rounds of full-size fuzzing, pull request 29, release 0.0.33 | [The fuzzer](#0034-a-fuzzer-and-lines-in-panics) |
 | 3 Dec | One answer on what never finishes (0035, pull request 30); the History section (31); a security review's fixes and cryptography from the platform (0036, pull request 33, release 0.0.36); an ignored `Result` is a warning (0037, pull request 35, release 0.0.37) | [0035](#0035-one-answer-on-what-never-finishes-and-on-open-types) |
 | 3 Dec | M9: five open-weight models through thirty tasks, 480 answers, 98.1% right the first time; four errors made clearer from what they got wrong; an audit and a readiness score at the end of every phase from Phase 4, and a Phase 3 baseline of 28 / 100 | [M9](#m9-a-benchmark-of-models-writing-cairn) |
+| 4 Dec | Milestone 9 merged (pull request 37, release 0.0.38), closing Phase 3; Dependabot's three alerts fixed by hand (pull request 38, release 0.0.39). A piece of Phase 4 built early: the manager for stuck coding agents (0038) | [0038](#0038-a-manager-for-stuck-coding-agents) |
 
 ## Phase 0: the spec and twelve decisions
 
@@ -523,12 +524,30 @@ Record: [0037](../decisions/0037-an-ignored-result-is-a-warning.md). Notes: [jou
 
 Record: [0033](../decisions/0033-roadmap-after-phase-3.md). Notes: [phase-3.md](../phase-3.md#what-m9-adds), [journal.md](journal.md).
 
+## Phase 4, ahead of its plan
+
+Phase 4's list on the [roadmap](../roadmap.html) marks some items as small enough to come before the rest of the phase. The first to be built:
+
+### 0038: a manager for stuck coding agents
+
+**Context.** An agent that can't fix an error tries again with the same idea. `cairn mcp` already had `check` (errors with fixes) and `explain` (what a code means, with a program), but an agent in that loop rarely asks for more, and nothing tied an error code to the rule in the spec behind it.
+
+**Options.** The agent calls a fuller `explain` when it chooses (rejected: nothing tells a looping agent the tool exists). `check` hands over the whole bundle itself after enough failed edits (rejected: some `check` answers several times bigger, and no way to ask sooner). Chosen by the maintainer: `check` nudges, the agent calls.
+
+**Chosen.** `check` counts, per file, how many edits in a row each error survives. An error is identified by its code, its message and its rank among identical ones, not its place, which moves. An edit is any change to the text between two checks, and warnings aren't counted. At three, the error carries `stuck` with advice to call `manager`. That ninth tool covers the stuck errors, or the ones a `line` or `code` picks, at most five. For each, it tries the compiler's fixes on a copy of the agent's file (before and after, whether the error clears, how many errors are left). For each code, it gives what `explain` gives plus the spec section, read at build time from the Spec column that [docs/errors.md](../errors.md) gained. Six codes have a dash there: the compiler's limits (C0116, C0118, C0119, C0120), code it can't build yet (C0301), and its own faults (C0399).
+
+**Why.** Three, because the model benchmark allowed four tries; fewer would interrupt an agent that was getting there. Trying the fix on the agent's own file answers what the agent can't cheaply learn itself: does the offered fix clear this error, here? A column rather than a search of the spec, because a search would find the wrong section often enough to mislead.
+
+**Left.** Whether three is right waits for a benchmark hard enough to get stuck on. A fix marked certain or a guess (from Rust's `cargo fix`, on the roadmap) would say how far to trust one. The program's own manager, `uses Manager`, is Phase 5's and a separate design.
+
+Record: [0038](../decisions/0038-a-manager-for-stuck-agents.md). Guide: [agents.md](../agents.md#when-an-error-wont-go-away). Notes: [journal.md](journal.md).
+
 ## Where it stands
 
 As of 3 December 2026, release 0.0.37:
 
 - **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
-- **Next.** Phase 4, starting with modules across files, once its plan is written.
+- **Next.** Phase 4, starting with modules across files, once its plan is written. One of its small items came first, on 4 December: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
 - **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 
@@ -591,3 +610,7 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0032](../decisions/0032-positioning.md) | 1 Dec | 3 | The line | [0032](#0032-the-line) |
 | [0033](../decisions/0033-roadmap-after-phase-3.md) | 1 Dec | 3 | The roadmap after Phase 3 | [0033](#0033-the-roadmap-after-phase-3) |
 | [0034](../decisions/0034-fuzzer-and-panic-lines.md) | 2 Dec | 3 | A fuzzer; lines in panics | [0034](#0034-a-fuzzer-and-lines-in-panics) |
+| [0035](../decisions/0035-one-answer-on-what-never-finishes.md) | 3 Dec | 3 | One answer on what never finishes, and on open types | [0035](#0035-one-answer-on-what-never-finishes-and-on-open-types) |
+| [0036](../decisions/0036-cryptography-from-the-platform.md) | 3 Dec | 3 | Cryptography from the platform | [0036](#0036-cryptography-from-the-platform) |
+| [0037](../decisions/0037-an-ignored-result-is-a-warning.md) | 3 Dec | 3 | An ignored `Result` is a warning | [0037](#0037-an-ignored-result-is-a-warning) |
+| [0038](../decisions/0038-a-manager-for-stuck-agents.md) | 4 Dec | 4 | A manager for stuck coding agents | [0038](#0038-a-manager-for-stuck-coding-agents) |

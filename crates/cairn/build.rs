@@ -1,10 +1,91 @@
-//! Builds the table `cairn mcp`'s `explain` tool answers from: every error code in
-//! `docs/errors.md` with what it means, and one program from the test corpus that
-//! produces it, with what the compiler says and (where it offers a fix) the program
-//! after the fix. Made from the same files the tests check, so it can't drift from them.
+//! Builds the table `cairn mcp`'s `explain` and `manager` tools answer from: every error
+//! code in `docs/errors.md` with what it means, one program from the test corpus that
+//! produces it, with what the compiler says and (where it offers a fix) the program after
+//! the fix, and the section of the spec its row links to (decision 0038). Made from the
+//! same files the tests check, so it can't drift from them.
 
 use std::fmt::Write as _;
 use std::path::Path;
+
+/// The most of a spec section kept, in bytes: the sections are short, and an agent needs
+/// the rule, not the chapter.
+const SECTION_MOST: usize = 6000;
+
+/// A heading's anchor as GitHub makes it: lower case, punctuation dropped, spaces as `-`.
+fn slug(heading: &str) -> String {
+    heading
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-' || *c == '_')
+        .map(|c| if c.is_whitespace() { '-' } else { c })
+        .collect()
+}
+
+/// The `Spec` value, as Rust source, for a row's Spec cell: the section its link leads to,
+/// `NotLanguage` for a dash, or `Broken` with the reason (a test fails on that).
+fn spec_part(root: &Path, cell: &str) -> String {
+    if cell == "—" {
+        return "Spec::NotLanguage".into();
+    }
+    let broken = |why: String| format!("Spec::Broken({why:?})");
+    let Some(target) = cell
+        .split_once("](../")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(t, _)| t)
+    else {
+        return broken(format!(
+            "the Spec cell `{cell}` is neither a link into spec/ nor `—`"
+        ));
+    };
+    let Some((file, anchor)) = target.split_once('#') else {
+        return broken(format!("the link `{target}` names no section (`#...`)"));
+    };
+    if !file.starts_with("spec/") || file.contains("..") {
+        return broken(format!("the link `{target}` isn't into spec/"));
+    }
+    let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+        return broken(format!("the link `{target}` leads to no file"));
+    };
+    let text = text.replace("\r\n", "\n");
+    // The section is its heading's lines up to the next heading, outside code blocks.
+    let mut heading = None;
+    let mut body = String::new();
+    let mut in_code = false;
+    for line in text.lines() {
+        if line.starts_with("```") {
+            in_code = !in_code;
+        }
+        let is_heading = !in_code && line.starts_with('#');
+        if is_heading && heading.is_some() {
+            break;
+        }
+        if heading.is_some() {
+            body.push_str(line);
+            body.push('\n');
+        } else if is_heading {
+            let title = line.trim_start_matches('#').trim();
+            if slug(title) == anchor {
+                heading = Some(title.to_string());
+            }
+        }
+    }
+    let Some(heading) = heading else {
+        return broken(format!("{file} has no heading whose anchor is `#{anchor}`"));
+    };
+    let mut body = body.trim().to_string();
+    if body.len() > SECTION_MOST {
+        let mut end = SECTION_MOST;
+        while !body.is_char_boundary(end) {
+            end -= 1;
+        }
+        let cut = body[..end].rfind('\n').unwrap_or(end);
+        body.truncate(cut);
+        body.push_str(&format!("\n\n... (the rest is in {file}#{anchor})"));
+    }
+    format!(
+        "Spec::Section {{ file: {file:?}, heading: {heading:?}, anchor: {anchor:?}, text: {body:?} }}"
+    )
+}
 
 /// The cells of a Markdown table row; `\|` is a bar inside a cell.
 fn cells(line: &str) -> Vec<String> {
@@ -29,6 +110,7 @@ fn main() {
     let corpus = root.join("tests/corpus/errors");
     println!("cargo:rerun-if-changed={}", errors_md.display());
     println!("cargo:rerun-if-changed={}", corpus.display());
+    println!("cargo:rerun-if-changed={}", root.join("spec").display());
 
     let mut names: Vec<String> = std::fs::read_dir(&corpus)
         .map(|d| {
@@ -54,10 +136,11 @@ fn main() {
             continue;
         }
         let row = cells(line);
-        // `| C0101 | Meaning | Fix |` splits into an empty cell, the three, and another.
+        // `| C0101 | Meaning | Fix | Spec |` splits into an empty cell, the four, and another.
         let [_, code, meaning, fix, ..] = row.as_slice() else {
             continue;
         };
+        let spec = spec_part(&root, row.get(4).map_or("", String::as_str));
         if !(code.len() == 5
             && code.starts_with('C')
             && code[1..].chars().all(|c| c.is_ascii_digit()))
@@ -94,7 +177,7 @@ fn main() {
         };
         let _ = writeln!(
             out,
-            "    Code {{ code: {code:?}, group: {group:?}, meaning: {meaning:?}, fix: {fix:?}, example: {example} }},"
+            "    Code {{ code: {code:?}, group: {group:?}, meaning: {meaning:?}, fix: {fix:?}, example: {example}, spec: {spec} }},"
         );
     }
     out.push_str("];\n");

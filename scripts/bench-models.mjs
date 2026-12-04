@@ -141,7 +141,15 @@ export function extractCode(text) {
   // or at one ending a line of code. A block left open at the end runs to the end.
   const blocks = [];
   let open = null;
+  let inText = false;
   for (const line of String(text).split("\n")) {
+    // Inside a `"""` string, a fence is text.
+    if (open !== null && inText) {
+      open.lines.push(line);
+      if ((line.match(/"""/g) ?? []).length % 2 === 1) inText = false;
+      continue;
+    }
+    if (open !== null && (line.match(/"""/g) ?? []).length % 2 === 1) inText = true;
     if (open === null) {
       const m = line.match(/^\s*(`{3,})\s*([A-Za-z]*)/);
       if (m) open = { fence: m[1].length, lang: m[2].toLowerCase(), lines: [] };
@@ -246,8 +254,10 @@ function declaresProtected(cairn, dir, task) {
   const reshaped = [];
   for (const [name, kind] of required) {
     const kinds = new Set(declared.filter((d) => d.name === name && d.kind !== "extend").map((d) => d.kind));
-    // Not declared at all is left to the compiler: the tests won't compile.
-    if (kinds.size && (kinds.size > 1 || !kinds.has(kind))) reshaped.push({ name, kind, as: [...kinds].sort() });
+    // Not declared at all is left to the compiler: the tests won't compile. A function may
+    // be written as a named lambda (`let F = (int x) => ...`); a type keeps its kind.
+    const allowed = kind === "fn" ? ["fn", "let"] : [kind];
+    if (kinds.size && ![...kinds].every((k) => allowed.includes(k))) reshaped.push({ name, kind, as: [...kinds].sort() });
   }
   return { shadowed, reshaped };
 }

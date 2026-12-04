@@ -736,3 +736,12 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   no longer count toward the three tries an erring attempt gets, and the page names any
   attempt left out after three errors; the audit check's heading rule no longer catches
   "High-level summary"; a `//` comment ending in a fence is a comment.
+- **A fourth pass found no way to a false pass.** It tried, on all thirty tasks, records
+  that keep their kind but collapse values (a constructor that drops its arguments is
+  refused at build, default parameters and generics still compare every field, nothing
+  converts implicitly), and found nothing. Its last findings were small and are fixed: a
+  correct answer written as a named lambda was called tampering (a function may be one); the
+  page missed an attempt whose third error was still among the attempts; the audit check
+  now knows a finding written as a heading by its ID (`4-1`), not by guessing at words; a
+  fence inside a `"""` string is text. Still not counted: a request a provider refuses with
+  429 or 5xx, retried, which the README says.

@@ -44,8 +44,11 @@ def main():
         # Markup where the harness only ever writes codes and numbers.
         bad = attempt("kimi", "002", passedRound=None, repeat=EVIL,
                       rounds=[{"outcome": "doesnt-compile", "errors": [EVIL]}])
+        # Two errors set aside, and the third still among the attempts, as a run leaves it.
+        erred = lambda: attempt("kimi", "003", passedRound=None, rounds=[], error="host down")
         with open(os.path.join(run, "kimi.json"), "w") as f:
-            json.dump({"run": dict(header, rounds=EVIL), "attempts": [attempt("kimi", "001"), bad]}, f)
+            json.dump({"run": dict(header, rounds=EVIL), "attempts": [attempt("kimi", "001"), bad, erred()],
+                       "failed": [erred(), erred()]}, f)
         models_site.ROOT = root
         data = {"compiler": "cairn 0.0.0", "built": "today"}
         models_site.write_models(data, out)
@@ -56,7 +59,9 @@ def main():
         assert "No attempt was judged for GLM-5.4" in page, "a model with nothing judged should be named as such"
         listed = page.split("Listed but not run yet:", 1)[1].split(".", 1)[0] if "Listed but not run yet:" in page else ""
         assert "GLM-5.4" not in listed, "a model that ran, though nothing was judged, isn't 'not run yet'"
-        print("ok: a model with nothing judged and markup in a results file are both handled")
+        assert "Left out after ending in an error three times: Kimi K3.1 Pro, 003 (plain, run 1)" in page, \
+            "an attempt that erred three times is named, the third still among the attempts"
+        print("ok: a model with nothing judged, an attempt that erred three times, and markup in a results file are handled")
     finally:
         models_site.ROOT = REAL
         shutil.rmtree(root, ignore_errors=True)

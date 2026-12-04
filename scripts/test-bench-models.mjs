@@ -155,6 +155,11 @@ try {
       );
       assert.equal(evaluate(CAIRN, version.solution, version, work).outcome, "passed");
       assert.equal(evaluate(CAIRN, restock.solution, restock, work).outcome, "passed");
+      // A function written as a named lambda is still a function: a correct one passes.
+      assert.equal(
+        evaluate(CAIRN, "let SumOfEvens = (List<int> nums) => nums.Where(n => n % 2 == 0).Sum();\n", sum, work).outcome,
+        "passed",
+      );
       // An enum's case called `Math` declares nothing: a correct answer still passes.
       assert.equal(evaluate(CAIRN, `enum Subject { Art, Math }\n${sum.solution}`, sum, work).outcome, "passed");
       // A correct answer with a panic at the top of the file fails every test, the canaries
@@ -186,6 +191,11 @@ try {
     // A four-backtick fence closes at four, and a fence can close the last line of code.
     assert.equal(extractCode("````cairn\nint A() => 1;\n````\nAnd that's it."), "int A() => 1;\n");
     assert.equal(extractCode("```cairn\nint F() => 1;```\nThat's all."), "int F() => 1;\n");
+    // A fence inside a `"""` string is text.
+    assert.equal(
+      extractCode('```cairn\nlet doc = """\n```\n""";\nint F() => 1;\n```'),
+      'let doc = """\n```\n""";\nint F() => 1;\n',
+    );
   });
 
   await test("how an answer is read and judged", async () => {

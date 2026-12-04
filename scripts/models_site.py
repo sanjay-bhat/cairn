@@ -137,6 +137,25 @@ def load(run):
     return models
 
 
+def given_up(models):
+    """Attempts that ended in an error three times and were never judged, as the page names
+    them. The latest error may still be among the attempts (the harness moves it aside on its
+    next run), so both lists are counted."""
+    lost = []
+    for m in models:
+        judged_keys = {(a["task"], a["condition"], a["repeat"]) for a in m["attempts"] if not a.get("error")}
+        counts = {}
+        for a in m["failed"] + [a for a in m["attempts"] if a.get("error")]:
+            if a.get("stopped"):
+                continue
+            key = (a["task"], a["condition"], a["repeat"])
+            counts[key] = counts.get(key, 0) + 1
+        for key, n in counts.items():
+            if n >= 3 and key not in judged_keys:
+                lost.append(f"{m['info'].get('name', m['id'])}, {key[0]} ({key[1]}, run {key[2]})")
+    return lost
+
+
 def judged(models):
     """The models with at least one attempt judged, and the names of those without."""
     have = [m for m in models if summarise(m["attempts"])["n"]]
@@ -181,6 +200,7 @@ def catalog_others(run_infos):
 
 def page_parts(models, run):
     ran = [m["info"] for m in models]
+    lost = given_up(models)
     models, unjudged = judged(models)
     if not models:
         return empty_parts()
@@ -314,19 +334,6 @@ def page_parts(models, run):
         trips = "<p>Nothing to show: every answer passed.</p>"
 
     infos = [m["info"] for m in models]
-    # Attempts that ended in an error three times and were never judged.
-    lost = []
-    for m in models:
-        judged_keys = {(a["task"], a["condition"], a["repeat"]) for a in m["attempts"]}
-        counts = {}
-        for a in m["failed"]:
-            if a.get("stopped"):
-                continue
-            key = (a["task"], a["condition"], a["repeat"])
-            counts[key] = counts.get(key, 0) + 1
-        for key, n in counts.items():
-            if n >= 3 and key not in judged_keys:
-                lost.append(f"{m['info'].get('name', m['id'])}, {key[0]} ({key[1]})")
     gave_up = esc("; ".join(sorted(lost)))
     bases = sorted({urlparse(i.get("base", "")).hostname or i.get("provider", "") for i in infos})
     hosts = ", ".join(sorted({f'{esc(i.get("name", ""))} on {esc(i.get("host", "?"))}' for i in infos}))

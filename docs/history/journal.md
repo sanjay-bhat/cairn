@@ -950,7 +950,7 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   library milestone. How a value arriving from outside (a model's reply, a host, a replay)
   respects an opaque type is one question for three later designs.
 
-## 2026-12-04: a second pass, and `private`
+## 2026-12-04: a second pass, and a new word, private
 
 - **What happened.** The reviewer went through its twenty findings again: fifteen
   settled, four partly, one with a detail left. It found eight new ones, two of them worth

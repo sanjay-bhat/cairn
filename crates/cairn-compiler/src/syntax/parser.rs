@@ -1598,6 +1598,19 @@ impl<'a> Parser<'a> {
             match self.peek() {
                 TokenKind::Punct(P::Dot) => {
                     self.bump();
+                    // `pair.0`, as Rust writes it (C0121). The tuple is taken apart instead.
+                    if matches!(self.peek(), TokenKind::Int { .. } | TokenKind::Float { .. }) {
+                        let number = self.bump().span;
+                        self.diags.push(
+                            Diagnostic::error("C0121", "Cairn has no `.0`: a tuple's parts aren't numbered", number)
+                                .with_label("not a name")
+                                .with_note(
+                                    "take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach`",
+                                ),
+                        );
+                        e = self.mk(ExprKind::Error, start);
+                        continue;
+                    }
                     let name = self.ident()?;
                     e = self.mk(
                         ExprKind::Field {
@@ -1930,6 +1943,9 @@ impl<'a> Parser<'a> {
 
     /// `()`, a lambda `(a, b) => ...`, a tuple `(a, b)` or a parenthesised expression.
     fn paren(&mut self, start: Span) -> PResult<Expr> {
+        if let Some(e) = self.cast(start)? {
+            return Ok(e);
+        }
         if let Some(params) = self.attempt(|p| {
             p.expect(P::LParen)?;
             let mut params = Vec::new();
@@ -1989,6 +2005,73 @@ impl<'a> Parser<'a> {
             kind: first.kind,
             span: self.since(start),
         })
+    }
+
+    /// `(long)x`, a C# cast (C0117). A type's name alone in brackets with a name or a literal
+    /// right after it is never valid Cairn, so nothing else is read this way; `(long)(x)` is
+    /// a call of `long` and works already. A number type becomes the conversion Cairn writes,
+    /// `long(x)`, with a fix; for any other type there is nothing to convert to, and the
+    /// operand is read on its own.
+    fn cast(&mut self, start: Span) -> PResult<Option<Expr>> {
+        let TokenKind::Ident(name) = self.peek_n(1).clone() else {
+            return Ok(None);
+        };
+        let number = matches!(name.as_str(), "byte" | "int" | "long" | "float" | "double");
+        let a_type = number
+            || matches!(name.as_str(), "string" | "bool" | "char")
+            || name.starts_with(|c: char| c.is_ascii_uppercase());
+        let operand_next = matches!(
+            self.peek_n(3),
+            TokenKind::Ident(_)
+                | TokenKind::Int { .. }
+                | TokenKind::Float { .. }
+                | TokenKind::Str { .. }
+        );
+        if !a_type || *self.peek_n(2) != TokenKind::Punct(P::RParen) || !operand_next {
+            return Ok(None);
+        }
+        let open = self.bump().span;
+        let ty = self.ident()?;
+        let close = self.bump().span;
+        let operand = self.nested(|p| p.postfix(true))?;
+        let cast = Span::new(open.start as usize, close.end as usize);
+        let mut d = Diagnostic::error("C0117", "Cairn has no casts", cast).with_label("a C# cast");
+        if number {
+            d = d
+                .with_note(format!(
+                    "a number becomes a `{name}` by calling `{name}(...)`"
+                ))
+                .with_fix(
+                    format!("use `{name}(...)`"),
+                    vec![
+                        Edit {
+                            span: Span::new(open.start as usize, operand.span.start as usize),
+                            replacement: format!("{name}("),
+                        },
+                        Edit {
+                            span: Span::at(operand.span.end),
+                            replacement: ")".into(),
+                        },
+                    ],
+                );
+            self.diags.push(d);
+            let callee = self.mk(ExprKind::Name(ty), start);
+            return Ok(Some(self.mk(
+                ExprKind::Call {
+                    callee: Box::new(callee),
+                    args: vec![Arg {
+                        name: None,
+                        value: operand,
+                    }],
+                },
+                start,
+            )));
+        }
+        d = d.with_note(
+            "to ask what a value is, use a pattern: `if (shape is Circle c)`, or a `match`",
+        );
+        self.diags.push(d);
+        Ok(Some(operand))
     }
 
     /// `[1, 2]`, `[]`, `["a": 1]` or `[:]`.

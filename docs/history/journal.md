@@ -545,3 +545,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   from the numbers: with nearly everything passing, it says the tasks were what got
   measured, and that harder ones come next. The page's two scripts are the speed page's,
   character for character, so the Content-Security-Policy gained no hashes.
+
+## 2026-12-03: four errors that now say what to write
+
+- **Why.** The benchmark's failed answers were C# and Rust habits, met with errors that
+  named the symptom: `(long)nums[i]` got "expected `)`, found `nums`", `pair.0` got
+  "expected a name, found `0`", `shape?.Label` (a method without its call) got "expected
+  `string?`, found `Func<string>?`", and `big < limit` got "can't order `long` and `int`"
+  with nothing to do about it.
+- **Done.** C0117, a C# cast, with a fix to `long(x)` for a number type and a pointer to
+  patterns for any other; C0121, a tuple part by number, saying to take the tuple apart;
+  C0204 now offers `()` when a method was named where its result was wanted (through `?.`
+  too) and converts the narrower of two number types. Casts are only seen where a type's
+  name alone in brackets meets a name or a literal, which valid Cairn never has: `if`,
+  `while` and `match` read their own brackets, and were checked.
+- **And a stale note.** Every gap the code generator still has said "Phase 2 of the roadmap
+  adds this", though Phase 2 is done and none of them is on its list. A gap from the
+  current phase or an earlier one now promises no phase; a test ties the current phase to
+  README.md's roadmap. `docs/errors.md` no longer says maps and lambdas can't be built.

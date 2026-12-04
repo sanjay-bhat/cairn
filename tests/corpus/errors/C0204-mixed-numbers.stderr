@@ -1,0 +1,24 @@
+error[C0204]: can't order `long` and `int`
+  --> errors/C0204-mixed-numbers.crn:3:36
+   |
+ 3 | bool Below(long big, int limit) => big < limit;
+   |                                    ^^^^^^^^^^^ two different number types
+   = note: Cairn never converts numbers by itself
+help: convert the `int` side: `long(...)`
+
+error[C0204]: can't apply `+` to `long` and `int`
+  --> errors/C0204-mixed-numbers.crn:5:34
+   |
+ 5 | long Total(long sum, int add) => sum + add;
+   |                                  ^^^^^^^^^ two different number types
+   = note: Cairn never converts numbers by itself
+help: convert the `int` side: `long(...)`
+
+error[C0204]: can't compare `double` with `int`
+  --> errors/C0204-mixed-numbers.crn:7:31
+   |
+ 7 | bool Same(double x, int n) => x == n;
+   |                               ^^^^^^ different types
+   = note: Cairn never converts numbers by itself
+help: convert the `int` side: `double(...)`
+

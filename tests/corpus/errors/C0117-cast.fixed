@@ -1,0 +1,5 @@
+// Cairn has no casts: a number is converted by calling its type. The fix turns
+// `(long)x` into `long(x)`.
+bool SumIsTarget(List<int> nums, int i, int j, int target) {
+    return long(nums[i]) + long(nums[j]) == long(target);
+}

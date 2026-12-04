@@ -1,0 +1,10 @@
+// A method named without `()` is the method itself, a `Func<string>`, where its result was
+// wanted. The fix calls it, also after `?.`.
+record Shape(string Name, double Size) {
+    public string Label() => Name;
+    public double Area() => Size * Size;
+}
+
+string Name(Shape s) => s.Label();
+
+string? Biggest(List<Shape> shapes) => shapes.MaxBy(s => s.Area())?.Label();

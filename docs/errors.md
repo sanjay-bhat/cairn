@@ -19,9 +19,11 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0114 | `var`/`let` in a `foreach` binding | Remove it |
 | C0115 | Interpolated string used as a pattern | |
 | C0116 | Nested too deeply (the parser allows 1024 levels, and a bracket or block can take more than one, so about 500 brackets inside each other is the most), or a chain of more than 10,000 operators or `.member`s, or a type ending in more than 8 `?`, or a piece of text in a string longer than 64 KB, or a file built to make the parser read the same text over and over | |
+| C0117 | A C# cast, `(long)x`: Cairn has none. A number is converted by calling its type, `long(x)`; for any other type, a pattern (`is`, `match`) asks what a value is | `(long)x` → `long(x)` |
 | C0118 | An expression too deeply nested to type-check, or one whose type has more than 1,000 parts (`(a, a)` doubles a type; give the repeated part a name), or a file whose large types come to more than 1,000,000 parts between them, or a `match` with too many combinations of cases to check | |
 | C0119 | A source file of more than 2 MB | |
 | C0120 | More than 200 errors and warnings in one file: the rest are counted, not listed | |
+| C0121 | `pair.0`, a tuple's part by number: Cairn has no `.0`. Take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach` | |
 
 ## Names and types (C02xx)
 
@@ -30,7 +32,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0201 | Unknown type | The closest type name |
 | C0202 | Unknown name | The closest name in scope |
 | C0203 | No such member, case or static method. That includes members of `List` and `string` (decision 0018), and any member but `Unwrap()` on an Option or a Result. Also any member of a type that has none (a number, a `bool`, a function, a tuple), an unknown member of `Console`, and a member of one of the language's own types that it doesn't have (`Bytes.Print`, `bool.Parse`) | The closest member; `?.` on an Option |
-| C0204 | Type mismatch. Also a value where none fits: a `void` parameter, a list or a map of `void`, `()` passed to a generic function, a default value of the wrong type (on a parameter, a record's field or an enum case's), indexing something with no positions (`n[0]`, a record), printing a function or putting one in a string | Wrap in `Some(...)` when an optional is expected |
+| C0204 | Type mismatch. Also a value where none fits: a `void` parameter, a list or a map of `void`, `()` passed to a generic function, a default value of the wrong type (on a parameter, a record's field or an enum case's), indexing something with no positions (`n[0]`, a record), printing a function or putting one in a string | Wrap in `Some(...)` when an optional is expected; add `()` to a method named without its call (`shape.Label` → `shape.Label()`); convert the narrower of two number types (`big < long(limit)`) |
 | C0205 | Wrong number of arguments, fields or pattern parts, including `int(...)` with other than one number. Also the wrong number of type arguments for one of the language's own types (`List` alone, `Map<int>`), and type arguments on something that takes none | Add `(_)` to a case that carries data |
 | C0206 | Unknown or repeated named argument | The closest parameter name |
 | C0207 | Calling something that can't be called, such as `string(x)`. Also a module, a type, or a name that has to be called, used where a value goes: `let c = Console;`, `Console("a")`, `F(double)`, `Console.Print` with no call, a bare `Some`, `panic.Print(x)` | Remove `()` from a case without data |
@@ -69,6 +71,6 @@ Reported by `cairn build` and `cairn run`, after checking succeeds.
 
 | Code | Meaning | Fix offered |
 |---|---|---|
-| C0301 | Code that a later phase or milestone compiles, such as maps, lambdas or `async` functions. The message names the phase | |
+| C0301 | Code that `cairn check` accepts but `cairn build` can't compile yet, such as indexing a string or an `async` method. The message names the phase that brings it, when one has it on its list | |
 | C0302 | A `Main` function with parameters, or that returns something other than `void` or `int` | |
 | C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled, or `cairn fmt` would have changed a file's code (it leaves the file as it was). Please report it | |

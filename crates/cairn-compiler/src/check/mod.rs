@@ -1211,9 +1211,36 @@ impl Checker<'_> {
                     ],
                 );
             }
+            _ if self.uncalled(found, expected) => {
+                // `shape.Label` where `shape.Label()` was meant: a method named without its
+                // call is the method itself, a value of type `Func<...>`.
+                d = d
+                    .with_note(
+                        "a method named without `()` is the method itself, not what it returns",
+                    )
+                    .with_fix(
+                        "call it: add `()`",
+                        vec![Edit {
+                            span: Span::at(span.end),
+                            replacement: "()".into(),
+                        }],
+                    );
+            }
             _ => {}
         }
         self.err(d);
+    }
+
+    /// Whether `found` is a function of no arguments whose result is what was `expected`,
+    /// directly or through `?.` (`Func<T>?` where `T?` was wanted).
+    fn uncalled(&self, found: &Ty, expected: &Ty) -> bool {
+        match (found, expected) {
+            (Ty::Func(params, ret), _) => {
+                params.is_empty() && !ret.is_vague() && self.assignable(ret, expected)
+            }
+            (Ty::Option(f), Ty::Option(e)) => self.uncalled(f, e),
+            _ => false,
+        }
     }
 
     fn expect_ty(&mut self, span: Span, found: &Ty, expected: &Ty) {
@@ -3584,14 +3611,13 @@ impl Checker<'_> {
                     );
                 }
                 if !types && !self.assignable(&r, &l) && !self.assignable(&l, &r) {
-                    self.err(
-                        Diagnostic::error(
-                            "C0204",
-                            format!("can't compare `{l}` with `{r}`"),
-                            lhs.span.to(rhs.span),
-                        )
-                        .with_label("different types"),
-                    );
+                    let d = Diagnostic::error(
+                        "C0204",
+                        format!("can't compare `{l}` with `{r}`"),
+                        lhs.span.to(rhs.span),
+                    )
+                    .with_label("different types");
+                    self.err(with_conversion(d, lhs, &l, rhs, &r));
                 }
                 Ty::Bool
             }
@@ -3599,14 +3625,17 @@ impl Checker<'_> {
                 let (l, r) = self.operands(lhs, rhs, None);
                 let ok = |t: &Ty| t.is_numeric() || t.is_vague() || *t == Ty::Str;
                 if !ok(&l) || !ok(&r) || (!self.assignable(&r, &l) && !self.assignable(&l, &r)) {
-                    self.err(
-                        Diagnostic::error(
-                            "C0204",
-                            format!("can't order `{l}` and `{r}`"),
-                            lhs.span.to(rhs.span),
-                        )
-                        .with_label("needs two numbers or two strings"),
-                    );
+                    let d = Diagnostic::error(
+                        "C0204",
+                        format!("can't order `{l}` and `{r}`"),
+                        lhs.span.to(rhs.span),
+                    )
+                    .with_label(if l.is_numeric() && r.is_numeric() {
+                        "two different number types"
+                    } else {
+                        "needs two numbers or two strings"
+                    });
+                    self.err(with_conversion(d, lhs, &l, rhs, &r));
                 }
                 Ty::Bool
             }
@@ -3638,11 +3667,9 @@ impl Checker<'_> {
                     lhs.span.to(rhs.span),
                 );
                 if l.is_numeric() && r.is_numeric() {
-                    d = d.with_note(format!(
-                        "Cairn never converts numbers implicitly; convert one side, as in `{l}(x)`"
-                    ));
+                    d = d.with_label("two different number types");
                 }
-                self.err(d);
+                self.err(with_conversion(d, lhs, &l, rhs, &r));
                 Ty::Unknown
             }
         }
@@ -6636,6 +6663,41 @@ fn decides(t: &Ty) -> bool {
         t,
         Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Tuple(_)
     ) && !t.has_unknown()
+}
+
+/// Two different number types side by side (`i < n` with a `long` and an `int`): says that
+/// Cairn never converts them by itself, and offers to convert the narrower side to the wider
+/// one, as in `long(n)`. Anything else is left as it was.
+fn with_conversion(d: Diagnostic, lhs: &Expr, l: &Ty, rhs: &Expr, r: &Ty) -> Diagnostic {
+    let rank = |t: &Ty| match t {
+        Ty::Byte => 0,
+        Ty::Int => 1,
+        Ty::Long => 2,
+        Ty::Float => 3,
+        _ => 4,
+    };
+    if !l.is_numeric() || !r.is_numeric() || l == r {
+        return d;
+    }
+    let (narrow, wide, from) = if rank(l) < rank(r) {
+        (lhs, r, l)
+    } else {
+        (rhs, l, r)
+    };
+    d.with_note("Cairn never converts numbers by itself")
+        .with_fix(
+            format!("convert the `{from}` side: `{wide}(...)`"),
+            vec![
+                Edit {
+                    span: Span::at(narrow.span.start),
+                    replacement: format!("{wide}("),
+                },
+                Edit {
+                    span: Span::at(narrow.span.end),
+                    replacement: ")".into(),
+                },
+            ],
+        )
 }
 
 /// Codes that mean a pattern itself was wrong, after which exhaustiveness would mislead.

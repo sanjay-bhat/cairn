@@ -2,6 +2,9 @@
 # Runs the same checks as CI (.github/workflows/ci.yml). Used by the pre-push hook; run it by hand any time.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# The commit and the tree as they were at the start, for the note left at the end.
+start_head=$(git rev-parse HEAD)
+start_tree=$(git status --porcelain)
 
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
@@ -74,4 +77,14 @@ for f in examples/*.crn; do
   grep -q "$(basename "$f")" spec/README.md || { echo "not in spec/README.md: $f"; missing=1; }
 done
 [ "$missing" -eq 0 ] && echo "ok"
+
+# Everything passed. If the tree was clean, at the same commit, from start to end, the
+# checks ran on exactly that commit: note it, so the pre-push hook needn't run them all
+# again for the same commit (.githooks/pre-push). Any other state leaves no note.
+stamp="$(git rev-parse --git-dir)/cairn-check-passed"
+rm -f "$stamp"
+if [ "$missing" -eq 0 ] && [ -z "$start_tree" ] && [ -z "$(git status --porcelain)" ] \
+   && [ "$(git rev-parse HEAD)" = "$start_head" ]; then
+  echo "$start_head" > "$stamp"
+fi
 exit "$missing"

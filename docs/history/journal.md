@@ -655,3 +655,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   gives `[""]`. The daily fuzz workflow's 0 runs are expected: its schedule reached `main`
   eighteen minutes after the day's slot. The cancelled Mac smoke test it reported was real:
   GitHub had no macOS runner free (a first check looked in the wrong workflow and missed it). Its report is `docs/audits/phase-3-readiness.md`, with these checks after it.
+
+## 2026-12-03: one check a commit, and pushes over SSH again
+
+- **What happened.** Pushes over HTTPS go through the GitHub CLI's login, which may not
+  change files in `.github/workflows/` without the `workflow` permission, and this branch
+  now changes `ci.yml`. Giving that login more wasn't wanted. Over SSH no such limit
+  applies, but the connection had dropped while the pre-push hook ran the four-minute
+  check, which is why pushes had moved to HTTPS in the first place. Skipping the hook was
+  refused as weakening the check, rightly.
+- **Decided.** `scripts/check.sh` leaves a note naming the commit when every step passed
+  and the tree was clean, at that commit, from start to end. The hook accepts the note only
+  when exactly that commit is what's pushed and nothing has changed since; anything else
+  runs the full check. Tested five ways: no note, a matching note, a changed file, another
+  commit pushed, an older note. So each commit is checked once, and an SSH push takes
+  seconds.
+- **Also.** Private vulnerability reporting and Dependabot security updates were turned on,
+  as the Phase 3 score had found them off. The Mac smoke test, cancelled three times in
+  eleven days for want of a free Apple Silicon machine, ran again at a quiet hour and passed.

@@ -653,5 +653,5 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   SECURITY.md sends reports there (confirmed); a recursive DFS overflows at about 4,000 to
   6,000 frames, sooner than JavaScript; the checker accepts any member of `Llm`; `"".Split("")`
   gives `[""]`. The daily fuzz workflow's 0 runs are expected: its schedule reached `main`
-  eighteen minutes after the day's slot. The cancelled Mac smoke test it reported couldn't
-  be found. Its report is `docs/audits/phase-3-readiness.md`, with these checks after it.
+  eighteen minutes after the day's slot. The cancelled Mac smoke test it reported was real:
+  GitHub had no macOS runner free (a first check looked in the wrong workflow and missed it). Its report is `docs/audits/phase-3-readiness.md`, with these checks after it.

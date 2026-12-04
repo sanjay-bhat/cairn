@@ -63,4 +63,4 @@ Smaller steps:
 
 - **Private vulnerability reporting:** confirmed disabled (`GET /repos/sanjay-bhat/cairn/private-vulnerability-reporting` returns `{"enabled": false}`), though SECURITY.md sends reports there. Turning it on is a repository setting.
 - **The `fuzz` workflow's 0 runs:** expected for now. Its daily schedule (05:17 UTC) reached `main` with pull request 33 at 05:35 UTC on 2026-12-03, eighteen minutes after that day's slot, so the first run falls on 2026-12-04.
-- **"The Mac smoke test of v0.0.37 was cancelled":** not confirmed. Every job of v0.0.37's release run (47173717959) succeeded, the macOS build included.
+- **"The Mac smoke test of v0.0.37 was cancelled":** confirmed. The project's first check of this looked only at the release workflow, whose jobs all succeeded, and wrongly called the finding unconfirmed. The smoke test is its own workflow, `mac-smoke.yml`: its job for v0.0.37 (run 47174646220) was cancelled at 18:45 UTC because GitHub found no macOS runner ("not acquired by Runner of type hosted even after multiple attempts", with a note on macOS arm64 capacity). The build wasn't shown broken; it wasn't run on a Mac at all.

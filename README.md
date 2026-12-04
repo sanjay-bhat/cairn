@@ -138,7 +138,7 @@ That bold one matters. Today `uses` is written down and read, and that's all: no
 | `cairn lsp` | The language server: errors with quick fixes, hover, rename, completion ([editors](editors/README.md)) |
 | `cairn mcp` | The same answers for coding agents, over the Model Context Protocol ([connect one](docs/agents.md)) |
 
-A panic names the file, line and column of every frame. Code that needs a later phase gets an error that says which one.
+A panic names the file, line and column of every frame. Code the compiler can't build yet gets an error that says so, and names the phase that brings it when one does.
 
 ## Roadmap
 

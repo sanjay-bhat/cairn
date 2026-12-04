@@ -295,14 +295,43 @@ Now the compiler speaks up with a warning, C0238, and says how to keep the error
 
 An `Option`, the "maybe nothing" type, gets no such warning. Ignoring one is usually fine: `list.RemoveLast();` throws the removed item away and nobody minds. A warning that cries wolf every day trains people to ignore it, which is worse than no warning at all.
 
+## Day five, late: the robots sit an exam
+
+*3 December. Milestone 9, the last of Phase 3.*
+
+Cairn's whole pitch is "the language your model writes". Saying that is easy. Proving it means handing AI models some Cairn homework and marking it, with no peeking. So that's what happened.
+
+A **benchmark** is a test you can run again and again to compare things fairly. This one works like an exam. Each model gets a **primer**, a short crib sheet: a page of rules, then the two chapters of the spec on how Cairn is written and how its types work. Then it gets a task ("add up the even numbers", "find the shortest way through a maze", up to a small calculator). It writes an answer, and **hidden tests** it has never seen decide whether the answer works. Wrong? It's told what the compiler or the tests said, and gets another go, up to four.
+
+Some exam candidates cheat, so the marking had to be cheat-proof. An independent reviewer was told to break it, and did, within the hour. A model could write its own fake `Assert` (the thing tests use to check answers) that agrees with everything. The fake now gets caught, and two tests that must fail are slipped in to catch any trick nobody thought of.
+
+The candidates were five **open-weight** models: ones anyone can download and run, which makes them cheap, and means anyone can repeat the exam. From China came DeepSeek, Qwen, Kimi and GLM; from America, Reflection AI's Beam. Total budget: ten dollars. Ten. A crisp tenner.
+
+The results:
+
+- 480 answers marked. 471 right first time, which is 98.1%. All 480 right in the end.
+- The cheapest right answer cost under half a cent (Beam). The dearest cost about five cents (Qwen, who thinks very, very hard, once for 20 minutes about a calculator).
+- Spent: $9.00 of the $10. Nobody had to sell a kidney.
+
+Lovely news for Cairn. Useless as a ranking: when everyone aces the exam, the exam was too easy. Harder questions are next.
+
+The few wrong answers were the useful part. They were habits from other languages: a C# **cast** like `(long)x`, which Cairn writes `long(x)`; Rust's `pair.0`, where Cairn takes the pair apart instead; forgetting the `()` that calls a method. The compiler used to answer these with grumbles like "expected `)`". Now it says exactly what to write instead, so the next model gets it right on the second try.
+
+### Report cards from now on
+
+The same day, a new rule: from Phase 4 on, every phase ends with two report cards, each written by a fresh AI that had no part in the work. One is a **security audit**, an organised attempt to break in. The other is a score out of 100 for "how far is Cairn from being something a big company would build its AI products on?", with the same marking scheme every time so the scores can be compared.
+
+A baseline was taken straight away, for Phase 3: **28 out of 100**, "for early adopters and side projects". Honest, and about right for a language whose permissions and AI library are still designs on paper. The scorer also tried fifty of LeetCode's hard puzzles: 44 can be solved in Cairn today. The other six need things Cairn doesn't have yet: bit-twiddling operators, and random numbers.
+
 ## Where things stand
 
 As of 3 December 2026, the state of the union:
 
-- Three phases are finished and the fourth of fourteen planned phases is eight-ninths done.
-- The one milestone left in Phase 3 is the scoreboard of AI models writing Cairn.
+- Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
+- Next is Phase 4, which starts with programs spread over several files.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
-- What doesn't yet: programs spread over several files, talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you which phase will run it, which is the polite version of "not today".
+- What doesn't yet: programs spread over several files, talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
+- The first report card says 28 out of 100. Room to grow, as they say on report cards.
 
 ## What to take from this
 

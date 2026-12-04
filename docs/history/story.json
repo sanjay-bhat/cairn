@@ -2123,9 +2123,101 @@
       ]
     },
     {
+      "id": "the-exam",
+      "title": "The exam",
+      "when": "3 December 2026",
+      "intro": "The pitch says models write Cairn. Time to mark some homework, with ten dollars and hidden tests.",
+      "panels": [
+        {
+          "id": "m9-cost-of-a-right-answer",
+          "title": "All of them passed",
+          "scene": "bars",
+          "caption": "Five open-weight models, thirty tasks, 480 answers: 98.1% right the first time, all of them in the end. The exam was too easy to rank them, so what sets them apart is the price of a right answer.",
+          "file": "dollars a right answer",
+          "bars": [
+            {
+              "label": "Beam 1.0",
+              "value": 0.0037,
+              "says": "$0.0037",
+              "strong": true
+            },
+            {
+              "label": "DeepSeek V4 Pro",
+              "value": 0.0126,
+              "says": "$0.013"
+            },
+            {
+              "label": "Kimi K3.1 Pro",
+              "value": 0.0166,
+              "says": "$0.017"
+            },
+            {
+              "label": "GLM-5.4",
+              "value": 0.0261,
+              "says": "$0.026"
+            },
+            {
+              "label": "Qwen3.8",
+              "value": 0.0539,
+              "says": "$0.054"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "When everyone aces the exam, the exam was the thing being tested. Harder tasks are next."
+            }
+          ],
+          "sources": [
+            "doc:bench/models/README.md",
+            "doc:docs/history/journal.md"
+          ]
+        },
+        {
+          "id": "m9-report-card",
+          "title": "The first report card",
+          "scene": "ledger",
+          "caption": "An independent agent scored release 0.0.37 against a scale that won't move, so every phase from now on can be set beside it.",
+          "file": "Phase 3 baseline",
+          "rows": [
+            [
+              "Score",
+              "28 / 100"
+            ],
+            [
+              "Band",
+              "early adopters, side projects"
+            ],
+            [
+              "LeetCode hard sample",
+              "44 of 50"
+            ],
+            [
+              "Speed against TypeScript",
+              "1.31 times as long"
+            ],
+            [
+              "Next band",
+              "50: Phase 5's permissions"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Only what runs in a released version counts."
+            }
+          ],
+          "sources": [
+            "doc:docs/audits/phase-3-readiness.md",
+            "doc:docs/audits/README.md"
+          ]
+        }
+      ]
+    },
+    {
       "id": "today",
       "title": "Today",
-      "when": "2 December 2026",
+      "when": "3 December 2026",
       "intro": "Five days after the first commit. Nobody has slept.",
       "panels": [
         {
@@ -2133,7 +2225,7 @@
           "title": "Where it stands",
           "scene": "ledger",
           "caption": "What is done, and what comes next.",
-          "file": "2 December 2026",
+          "file": "3 December 2026",
           "rows": [
             [
               "Phases 0, 1 and 2",
@@ -2141,18 +2233,18 @@
             ],
             [
               "Phase 3",
-              "8 of 9 milestones"
+              "9 of 9 milestones"
             ],
             [
               "Newest release",
-              "0.0.33"
+              "0.0.37"
+            ],
+            [
+              "First readiness score",
+              "28 / 100"
             ],
             [
               "Next",
-              "models writing Cairn (M9)"
-            ],
-            [
-              "Then",
               "Phase 4: modules across files"
             ]
           ],
@@ -2164,8 +2256,8 @@
           ],
           "sources": [
             "doc:docs/phase-3.md#status",
-            "release:v0.0.33",
-            "doc:AGENTS.md#rules"
+            "release:v0.0.37",
+            "doc:docs/audits/phase-3-readiness.md"
           ]
         },
         {

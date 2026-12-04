@@ -673,3 +673,16 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Also.** Private vulnerability reporting and Dependabot security updates were turned on,
   as the Phase 3 score had found them off. The Mac smoke test, cancelled three times in
   eleven days for want of a free Apple Silicon machine, ran again at a quiet hour and passed.
+
+## 2026-12-03: milestone 9 done, and Phase 3 with it
+
+- **Done.** The milestone is in all three histories (the expert history's own section and
+  timeline rows, a new chapter for the newbie history, a storybook chapter of two panels:
+  the price of a right answer, and the first report card), marked done in `docs/phase-3.md`
+  with what it adds and what it leaves open, and on the roadmap. The site builds with all 68
+  panels and every link and heading checked.
+- **Two claims corrected on the way.** The README said code needing a later phase gets an
+  error naming the phase; since C0301 stopped promising Phase 2 for gaps no phase has on its
+  list, it names one only when one does. The roadmap still said M9 was left.
+- **Before the pull request:** an independent review of the whole milestone, on a frozen
+  copy of the pushed commit.

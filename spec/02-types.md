@@ -39,7 +39,7 @@ A value's type has to be fully known where the value is made. `[]` and `None` ta
 
 All three can implement interfaces and have methods. None can inherit from another.
 
-Any of the three can be `opaque`: outside the file that declares it, such a type is only its name and its `public` members, so no other file can build one or look inside ([chapter 6](06-modules-and-packages.md#public-and-opaque); Phase 4).
+Any of the three can be `opaque`: outside the file that declares it, nothing such a type is made of can be used, so no other file can build one or look inside ([chapter 6](06-modules-and-packages.md#public-and-opaque); Phase 4).
 
 ### Equality and printing
 
@@ -101,9 +101,9 @@ let price = $"{19.989:F2} {1234567:N0} {7:D3} {255:X}";   // 19.99 1,234,567 007
 
 Two lists are equal when their elements are, in order, and a list prints as `[2, 3, 5]`.
 
-**A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.CodeAt(i)` is that unit as an `int`, `string.FromCode(n)` goes back (a `string?`), and `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
+**A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.Split("")` gives the same one-unit pieces. `text.CodeAt(i)` is that unit as an `int`, `string.FromCode(n)` goes back (a `string?`), and `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
 
-*Not built yet:* `text[i]`, `foreach` over a string, `CodeAt`, `FromCode` and `Runes` arrive in Phase 4. Until then `cairn build` answers them with C0301, and one character is `text.Slice(i..i + 1)`.
+*Not built yet:* `text[i]`, `foreach` over a string, `CodeAt`, `FromCode` and `Runes` arrive in Phase 4. Until then `cairn build` answers them with C0301, one character is `text.Slice(i..i + 1)`, and `Split("")` gives whole characters.
 
 Lists also have the methods that take a function ([decision 0019](../docs/decisions/0019-closures.md)):
 
@@ -192,18 +192,20 @@ The standard library keeps to one rule ([decision 0041](../docs/decisions/0041-q
 
 **A question returns an `Option` or a `Result`, and never panics**: `First`, `Last`, `Find`, `IndexOf`, `Get`, `Parse`, `MaxBy`, `RemoveLast`.
 
-**A promise panics when it's broken. There are four kinds, and nothing else in the library panics:**
+**A promise panics when it's broken.** Four kinds are written by the programmer:
 
 | Promise | Written as |
 |---|---|
 | A position that exists | `x[i]`, `x[a..b]`, a name ending in `At` (`RemoveAt`), `Slice` |
-| Arithmetic that fits | `+` `-` `*` `/` `%` on whole numbers, and a conversion such as `int(x)` |
+| Arithmetic that fits | `+` `-` `*` `/` `%` on whole numbers, a conversion such as `int(x)`, and the library's sums (`Sum`, `Math.Abs`) |
 | A value that is there | `Unwrap()` |
 | Saying so | `Assert`, `panic`, `todo` |
 
+A fifth belongs to no line: running out of stack or memory. Nothing else in the library panics. A negative count is none (`"ab".Repeat(-1)` is `""`), and an argument with no harmless answer makes the function a question.
+
 `x[k]` promises; `x.Get(k)` asks. A panic with a reason is `value ?? panic("why it must be there")`.
 
-*Not built yet:* until Phase 4's library milestone, `Get` is on `Map` only, and a list's `InsertAt(i, x)` is still called `Insert`.
+*Not built yet:* the library is brought to this rule in Phase 4. Until then `Get` is on `Map` only; a list's `InsertAt(i, x)` is still called `Insert`; and four things still panic that won't: `Repeat` with a negative count, `Bytes(n)` and `Buffer<T>(n)` with a negative length, a sort whose key function changes the list, and a buffer's `CopyFrom` given a longer one.
 
 ## Pattern matching
 

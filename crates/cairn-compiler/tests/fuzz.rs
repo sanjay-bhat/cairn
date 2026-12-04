@@ -55,11 +55,6 @@ const KNOWN: &[(&str, &str)] = &[
         "`foreach (i in 0..)` isn't compiled yet",
     ),
     (
-        "a `foreach` over this (here `string`)",
-        "`foreach` over a string's characters isn't compiled yet",
-    ),
-    ("indexing a string", "`text[i]` isn't compiled yet"),
-    (
         "a method used as a value",
         "`Compose(f, Double)` with `Double` a method isn't compiled yet",
     ),

@@ -892,7 +892,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **A claim checked.** Decision 0041 says nothing in the library panics outside four kinds
   of promise. Listing every panic the compiled library can raise found three members that
   do: `Insert`, a sort whose key function changes the list, and a buffer's `CopyFrom`. The
-  record says what each becomes.
+  record says what each becomes. (That list was short: the review in the next entry found
+  more.)
 - **What happened moving the marker.** With `CURRENT_PHASE` at 4, `cairn test` would have
   failed every file with an `async` function: a gap tagged with the phase being built
   counted as left behind, when on the phase's first day it is still to come.
@@ -902,3 +903,50 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   in a variable.
 - **Not built.** Nothing of the four decisions. The spec marks each part that isn't built
   yet, because chapters 1 and 2 are the primer the model benchmark hands to models.
+
+## 2026-12-04: the designs are reviewed before they are accepted
+
+- **Attempt.** An independent agent, on the cheaper model, was given the four records, the
+  spec changes, the plan and the compiler change, and told to find where the designs give no
+  answer, two answers or a wrong one. It built the compiler and ran each claim.
+- **What happened.** Twenty findings. None argued for a different option than the
+  maintainer chose. Seven were High:
+  - "Nothing else in the library panics" was false. `"ab".Repeat(-1)` panics today, and the
+    record had used that call as its example of a harmless answer. So do a buffer made with
+    a negative length, `Sum` and `Math.Abs` on overflow, a string too long, and recursion too
+    deep. The record's own list had found two other members (a sort and `CopyFrom`) by
+    reading the generated code, and missed what the loader raises.
+  - The test meant to hold the rule read the checker's table, where panics aren't.
+  - A half character was said to print as an escape that the lexer rejects, so decision
+    0015's "prints as the code that makes it" couldn't hold.
+  - A constant outside the entry file could run code (`let Big = 2147483647 + 1;` panics
+    when run), had no defined order across files, and could take its type from another file.
+  - The entry file's globals were visible to its whole namespace: the initialisation order
+    the design said it had removed.
+  - Two `public` functions with one name in two namespaces would be exported to the host
+    under one name, which is an invalid module.
+  - What makes a type usable as a map key depends on its fields, and an opaque type's
+    interface hid them.
+- **Decided.**
+  - The compiler works constants out; a written type unless a single literal; a circle is
+    an error.
+  - The entry file's globals are its own.
+  - Exports are named by namespace below the root, and only the package being built
+    exports.
+  - An interface carries what each type can do (be a key, sort, have a schema) without its
+    fields.
+  - Outside its file an opaque type's fields, cases and constructor don't exist, and its
+    methods keep the ordinary rule, so `public` still means one thing.
+  - The rule of questions and promises names a fifth kind, running out, and arithmetic the
+    library does; its table lists every change, and three tests hold it.
+  - `\u{...}` takes half a pair, so one can be written and printed.
+  - A test file is a guest of its namespace. The search for a project stops at `.git`.
+    `Std`'s namespaces wait for the library's list.
+- **Also found.** The `opaque` example was written with `? :`, which Cairn doesn't have.
+  The plan had lost streams and `yield`, strings as GC arrays for hosts without JavaScript,
+  and buffer release there, each promised to Phase 4 by an earlier record. The first draft
+  said "three members" broke the rule; the histories now give the fuller list.
+- **Set aside.** Sorting records field by field needs its own decision record before the
+  library milestone. How a value arriving from outside (a model's reply, a host, a replay)
+  respects an opaque type is one question for three later designs.
+

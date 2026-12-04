@@ -4,8 +4,9 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
 
 ## Projects and namespaces
 
-- **A project is a folder with a `cairn.toml`**, with its source under `src/`. A program's entry file is `src/main.crn`. A `.crn` file with no `cairn.toml` above it is a whole program on its own.
-- **A folder is a namespace.** The package's root namespace is its name in `PascalCase` (`acme-support` is `AcmeSupport`), or what `namespace` in `cairn.toml` says. A folder under `src/` adds its name in `PascalCase`: with `namespace = "Acme"`, `src/orders/lookup.crn` is in `Acme.Orders`. A file's own name is part of no name.
+- **A project is a folder with a `cairn.toml`**, with its source under `src/` and its tests under `tests/`. A program's entry file is `src/main.crn`. Every other `.crn` file is a whole program on its own: one with no `cairn.toml` above it, or one in a project's folder but outside `src/` and `tests/`.
+- **The nearest `cairn.toml` above a file is its project's**, looking no higher than a folder that holds a `.git`. A `cairn.toml` inside another project's folder starts a project of its own.
+- **A folder is a namespace.** The package's root namespace is its name in `PascalCase` (`acme-support` is `AcmeSupport`), or what `namespace` in `cairn.toml` says. A folder under `src/` adds its name in `PascalCase`: with `namespace = "Acme"`, `src/orders/lookup.crn` is in `Acme.Orders`. A file's own name is part of no name. A folder and a type may not end up with the same full name.
 - **Files in one namespace see each other** with no import, whichever file a declaration is in.
 - **`using` opens another namespace**, for the file it is written in. The path is always written in full, and a namespace doesn't see its parent's names without one:
 
@@ -14,47 +15,67 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
   using Acme.Orders;
   ```
 
-- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`.
+- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace.
 - **A bare name** is looked for in the file's own scopes, then its namespace, then the namespaces it opens, then the prelude (the built-in types, `Option` and `Result`, `Console`, `Math`, `Assert`). A name in the file's own namespace wins over one from a `using`. A name found in two opened namespaces is an error that lists both: the order of `using` lines never changes what a program means.
-- **Only the entry file runs code.** Every other file holds declarations and constants: a top-level `let` whose value is a literal, or operators on literals and other constants. So no file's code runs before another's.
-- **`tests/` mirrors `src/`**: a file in `tests/orders/` is in `Acme.Orders` for `cairn test`, and is never part of a build.
+- **Only the entry file runs code**, and its globals are its own: no other file can name them. Every other file holds declarations and constants.
+- **A constant** is a top-level `let` the compiler works out: a literal, or operators on literals and other constants. Its type is written unless its value is a single literal. Constants may refer to each other in any order, and one that depends on itself, or whose arithmetic doesn't fit, is an error when compiled:
+
+  ```cairn
+  let MaxRetries = 3;
+  let Timeout: int = MaxRetries * 500;
+  ```
+
+- **A file under `tests/` is a guest** of the namespace its folder mirrors: a file in `tests/orders/` sees `Acme.Orders` as if it were in it, and nothing sees the guest's own declarations. It is run by `cairn test` only, and is never part of a build.
 
 ```text
 src/main.crn            Acme            the entry file
 src/money.crn           Acme
 src/orders/lookup.crn   Acme.Orders
 src/orders/total.crn    Acme.Orders     sees lookup.crn's declarations, and they see its
-tests/orders/total.crn  Acme.Orders     for `cairn test` only
+tests/orders/total.crn  Acme.Orders     a guest, for `cairn test` only
 ```
+
+The namespaces under `Std` are named by the standard library's list ([decision 0041](../docs/decisions/0041-questions-and-promises.md)); until it is accepted, a `using` of one is not checked.
 
 ## `public` and `opaque`
 
-**`public` means exported, and nothing else.** A declaration with no modifier, top-level or a member, is usable anywhere in its package. One marked `public` is usable from other packages too, and is what a build exports to its host. A `public` declaration's signature mentions only `public` types.
+**`public` means exported, and nothing else.** A declaration with no modifier, top-level or a member, is usable anywhere in its package. One marked `public` is usable from other packages too.
 
-**`opaque` is a wall inside a package.** Outside the file that declares it, an opaque record, enum or class is its name and its `public` members, and nothing else:
+- A record's fields and an enum's cases are as visible as the type: they are the type.
+- A member is exported only if its type is.
+- What is exported names only `public` types: in parameters and results, fields and cases, `where` bounds and implemented interfaces.
+- To its host, a build exports the `public` functions of the package being built: one in the root namespace under its own name, one deeper under its path below the root (`Orders.Find`). Generic functions aren't exported.
+
+**`opaque` is a wall inside a package.** Outside the file that declares it, what an opaque record, enum or class is made of doesn't exist: its fields, its cases and its constructor. Its methods and properties are members like any others.
 
 ```cairn
 // src/email.crn
 public opaque record Email(string Value) {
-    public static Email? Parse(string text) =>
-        text.Contains("@") ? Some(Email(text.Trim().ToLower())) : None;
+    public static Email? Parse(string text) {
+        let clean = text.Trim().ToLower();
+        return if (clean.Contains("@")) Some(Email(clean)) else None;
+    }
 
     public string Text => Value;
 }
 
 // any other file
-let email = Email.Parse(input)?;    // the only way to get one
-Email("x");                         // error: Email is opaque
-email.Value;                        // error: use email.Text
+void Invite(string input) {
+    let email = Email.Parse(input);    // an Email?: the only way to get one
+    let forged = Email("x");           // error: Email is opaque
+    let raw = email.Unwrap().Value;    // error: use .Text
+}
 ```
 
-Another file can name the type, pass it, store it, compare it with `==`, use it as a key and print it. It can't build one, read a field, name a case, match on its shape or copy it `with` changes. A value that was checked when it was made stays checked, and the file to read to be sure of that is one file.
+Another file can name the type, pass it, store it, call its methods, compare it with `==`, print it, and use it as a key when its fields allow. It can't build one, read or write a field, name a case, match on its shape or copy it `with` changes. An `extend` block in another file is another file. So every way to make one is written in the one file, and a value that was checked when it was made stays checked.
+
+An opaque type has no order and no schema from its fields; it sorts if it implements `Comparable` itself.
 
 `opaque` guards how a value is made, not who may see it: it prints like any value. A value that must not be seen is a `Secret<T>`, which Phase 5 brings ([decision 0033](../docs/decisions/0033-roadmap-after-phase-3.md)).
 
 ## The interface
 
-**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`, a record's fields, an enum's cases, a type's members and the first paragraph of each doc comment. No bodies. An opaque type shows as its name and its `public` members. Nobody types an interface: the compiler makes it, and checks every other file against it.
+**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and for each type, whether it can be a key, has an order, has a schema. No bodies. An opaque type shows as its name, its methods and properties, and those facts, with nothing of what it is made of. Nobody types an interface: the compiler makes it, and checks every other file against it.
 
 ```text
 $ cairn check --emit interface src/orders
@@ -69,7 +90,7 @@ public record Order(string Id, Money Total);
 double Total(Order order);
 ```
 
-`--public` keeps only what other packages see. `cairn mcp` has it as the `interface` tool, so a coding agent reads what a namespace offers in place of its files. A published package carries its public interface as a file, whose diff is the change to its API (Phase 8).
+The printed interface adds the first paragraph of each doc comment. `--public` keeps only what other packages see. `cairn mcp` has it as the `interface` tool, so a coding agent reads what a namespace offers in place of its files. A published package carries its public interface as a file, whose diff is the change to its API (Phase 8).
 
 ## A package
 

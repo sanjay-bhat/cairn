@@ -2339,13 +2339,13 @@
           "id": "d0040-opaque",
           "title": "A type nobody else can forge",
           "scene": "code",
-          "caption": "Outside the file that declares it, an `opaque` type is its name and its `public` members. No other file can build one or look inside, so a value checked once stays checked.",
+          "caption": "Outside the file that declares it, nothing an `opaque` type is made of can be used. No other file can build one or look inside, so a value checked once stays checked.",
           "file": "email.crn",
           "lines": [
             "public opaque record Email(string Value) {",
-            "  public static Email? Parse(string text)",
-            "    => text.Contains(\"@\")",
-            "      ? Some(Email(text)) : None;",
+            "  public static Email? Parse(string t) =>",
+            "    if (t.Contains(\"@\")) Some(Email(t))",
+            "    else None;",
             "  public string Text => Value;",
             "}",
             "",
@@ -2368,7 +2368,7 @@
           "id": "d0041-questions-and-promises",
           "title": "Questions and promises",
           "scene": "ledger",
-          "caption": "How a library function fails is now in its name. A question hands back an answer that may be empty. Only four kinds of promise can stop the program.",
+          "caption": "How a library function fails is now in its name. A question hands back an answer that may be empty. Only four kinds of promise that a programmer writes can stop the program.",
           "file": "what can panic",
           "rows": [
             [
@@ -2396,8 +2396,8 @@
               "their job"
             ],
             [
-              "anything else",
-              "never panics"
+              "out of stack or memory",
+              "belongs to no line"
             ]
           ],
           "says": [
@@ -2436,6 +2436,29 @@
           "sources": [
             "decision:0042",
             "decision:0006"
+          ]
+        },
+        {
+          "id": "phase-4-design-review",
+          "title": "Twenty holes, before anything was built",
+          "scene": "review",
+          "caption": "An independent agent read the four decisions and ran the compiler against each claim. No chosen option changed. The details did, before the records were accepted.",
+          "found": [
+            "constants that could run code",
+            "the entry file's globals seen from elsewhere",
+            "two exports with one name",
+            "\"nothing else panics\" was false",
+            "an example in syntax Cairn doesn't have"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Each is settled in the records as merged."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-4.md#the-first-round-of-design-and-its-review",
+            "doc:docs/history/journal.md"
           ]
         }
       ]

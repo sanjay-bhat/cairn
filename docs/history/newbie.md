@@ -385,11 +385,11 @@ Until now, which functions did which was decided one at a time, and you had to j
 So now there's a rule, and it's in the names:
 
 - **A question never panics.** `First()`, `Find()`, `Get()`, `Parse()`: each hands back an answer that might be empty.
-- **A promise panics if you break it**, and there are only four kinds, all easy to spot: square brackets (`list[5]` promises there *is* a number 5), any name ending in `At`, arithmetic that overflows, and the word `Unwrap`.
+- **A promise panics if you break it**, and there are only four kinds you can write, all easy to spot: square brackets (`list[5]` promises there *is* a number 5), any name ending in `At`, arithmetic that overflows, and the word `Unwrap`. (There's a fifth nobody writes on purpose: running out of memory. No name can warn you about that one, in any language.)
 
 Every promise has a question beside it. `list[5]` says "I promise it's there". `list.Get(5)` says "is it there?". Pick the one you mean.
 
-To check the rule was true, every way the library can panic today was listed. Three functions were breaking it, and they'll be brought into line. The rule also says how the full list of the standard library gets decided: by building a real program in Cairn first, the maintainer's film recommender, and writing down what it actually needs. The proof of the pudding is in the eating.
+To check the rule was true, every way the library can panic today was listed. A handful of functions were breaking it, and they'll be brought into line. (The first count was too low. More on that below.) The rule also says how the full list of the standard library gets decided: by building a real program in Cairn first, the maintainer's film recommender, and writing down what it actually needs. The proof of the pudding is in the eating.
 
 ### One letter of a word (decision 42)
 
@@ -398,6 +398,16 @@ Here is a line nearly every programmer and every AI model writes without thinkin
 Decision 42 fills the hole: **`text[0]` is the first letter, as a string one character long.** There's no separate "character" type to learn, and `foreach (c in text)` walks through the letters one at a time. It's the way JavaScript does it, which is the language models have written most.
 
 One honest wrinkle: some characters, emoji among them, take up two slots, so `text[0]` on a 🎬 gives you half an emoji. That was the price of an earlier decision that lets Cairn hand text to the browser without copying it. For when it matters, `Runes()` gives whole characters, emoji intact.
+
+### Marking your own homework doesn't count
+
+Before any of the four was accepted, a fresh AI with no part in the work was told to find the holes. It found twenty. None changed which option was picked, and all were in the details, which is where the devil famously lives:
+
+- "Nothing else in the library panics" turned out to be false. `"ab".Repeat(-1)` panics today, for a start. The awkward part: the decision had used that exact call as its example of something that *doesn't*.
+- The lovely `Email` example was written with `? :`, a piece of syntax Cairn doesn't have. The example of how to keep values valid was itself invalid.
+- Two functions with the same name in different folders would have been handed to the browser under one name, which doesn't work.
+
+All twenty were fixed before the decisions were signed off. It's the same lesson as every day so far: check work with someone who didn't do it.
 
 None of these four is built yet. They're decided, written into the spec, and first in the queue.
 

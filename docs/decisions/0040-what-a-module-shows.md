@@ -16,7 +16,7 @@ Decision 0039 makes a folder a namespace and `public` mean exported, with everyt
 
 For hiding what a type is made of:
 
-1. **`opaque`: hidden outside its file.** Outside the file that declares it, the type is its name and its `public` members.
+1. **`opaque`: hidden outside its file.** Outside the file that declares it, nothing the type is made of can be used: no building one, no fields, no patterns, no `with`.
 2. **Readable, but not buildable.** Only construction and `with` are hidden; other files still read fields and match (OCaml's `private` types, Kotlin's private constructor). Less to write, since no accessor is needed. But it is two rules where option 1 has one, and other files come to depend on the type's fields.
 3. **No new feature.** A class whose constructor isn't `public`. Classes compare by identity, so two equal emails would differ, and it guards only against other packages, not the next file.
 
@@ -37,40 +37,60 @@ Option 1 for each, chosen by the maintainer.
 ```cairn
 // src/email.crn
 public opaque record Email(string Value) {
-    public static Email? Parse(string text) =>
-        text.Contains("@") ? Some(Email(text.Trim().ToLower())) : None;
+    public static Email? Parse(string text) {
+        let clean = text.Trim().ToLower();
+        return if (clean.Contains("@")) Some(Email(clean)) else None;
+    }
 
     public string Text => Value;
+}
+
+// any other file
+void Invite(string input) {
+    let email = Email.Parse(input);    // an Email?: the only way to get one
+    let forged = Email("x");           // error: Email is opaque
+    let raw = email.Unwrap().Value;    // error: use .Text
 }
 ```
 
 **In the file that declares it, it is an ordinary type.**
 
-**Everywhere else, in the same package or another, it is its name and its `public` members, and nothing else:**
+**Everywhere else, in the same package or another, what it is made of doesn't exist:** its fields, its cases and its constructor. Its methods and properties are members like any others, and follow decision 0039's one rule: usable in the package, and outside it when `public`.
 
 | Outside its file | |
 |---|---|
 | Naming it in a type, passing it, storing it, returning it | Yes |
-| `==`, and use as a map key or in a set (by value for a record or an enum, as always) | Yes |
+| Calling its methods and properties, static ones included | Yes, by the usual rule |
+| `==` (by value for a record or an enum, as always) | Yes |
+| Use as a map key or in a set | Yes, when its fields allow it, as for any record |
 | Printing it | Yes |
-| Calling its `public` members, static ones included | Yes |
-| Building one: `Email("x")` | No |
-| Reading a field, naming a case, a member without `public` | No |
-| Taking it apart in a pattern | No |
+| Building one: `Email("x")`, or naming an opaque enum's case | No |
+| Reading a field, or writing one of an opaque class | No |
+| Taking it apart in a pattern, or matching on its cases | No |
 | `with` | No |
 
+- **The constructor is the file's private door.** Every method written in the file is a door too, and must keep what the type promises. That is what "audited by reading one file" means: the file holds every way in.
+- **An `extend` block is in the file it is written in.** One in another file sees the type as that file does, and can't build it.
+- **An interface the type implements is a door the author opened.** If `email.crn` implements `From<string>` for `Email`, any file can convert a string into one through it. That is the author's choice, made in the one file.
 - **Tests are other files too.** A test in another file gets an `Email` the way everyone does. A `test` block in `email.crn` itself sees inside.
-- **A typed hole helps.** `check` lists, for a `todo()` that needs an `Email`, the functions that return one. Outside its file those are the only ways to get one, so the list is the whole answer.
-- **`opaque` guards how a value is made, not who may see it.** An opaque value prints as any value does (decision 0015), which keeps a failed `Assert.Equal` readable. A value that must not be seen is a `Secret<T>` (Phase 5).
-- **No schema is made from an opaque type's fields.** Phase 6 generates a JSON schema from a type and parses a model's reply into it; that parser must not build an `Email` behind the file's back. How an opaque type takes part in typed model output (most likely through a `Parse` it declares) is Phase 6's decision. Until then, asking a model for a type with an opaque type inside it is an error.
+- **A typed hole helps, and tells nothing.** `check` lists, for a `todo()` that needs an `Email`, the functions that return one, which outside its file are the only ways to get one. It never lists a hidden field as something nearby.
+- **`opaque` guards how a value is made, not who may see it.** An opaque value prints as any value does, field names included (decision 0015), which keeps a failed `Assert.Equal` readable. A value that must not be seen is a `Secret<T>` (Phase 5).
+- **Nothing is worked out from its fields for other files, except what `==` needs.** It compares and hashes by value. It has no order from its fields: it sorts if it implements `Comparable` itself. And no schema is made from its fields: Phase 6 parses a model's reply into a type, and that parser must not build an `Email` behind the file's back. Until Phase 6 says how an opaque type takes part (most likely through a `Parse` it declares), asking a model for a type with an opaque type inside it is an error.
 
 ### The interface
 
-**A file's interface is what other files can use of it**: every declaration with its full signature (generics, `where`, `uses`), a record's fields, an enum's cases, a type's members, and the first paragraph of each doc comment. No bodies and no positions. An opaque type shows as its name and its `public` members.
+**A file's interface is what other files can use of it**:
 
-- **`cairn check --emit interface <file or folder>`** prints it as Cairn declarations without bodies, a namespace at a time. `--public` keeps only what other packages and the host see.
+- every declaration with its full signature (generics, `where`, `uses`);
+- a record's fields, an enum's cases, a type's members;
+- for an opaque type, its name and its methods and properties, and not what it is made of;
+- for every type, what it can do that another file's check depends on: whether it can be a key, whether it has an order, whether it has a schema. For an opaque type these are stated without the fields behind them. A change to a field that changes one of them changes the interface; any other change to a hidden field doesn't.
+
+No bodies and no positions.
+
+- **`cairn check --emit interface <file or folder>`** prints it as Cairn declarations without bodies, a namespace at a time, with the first paragraph of each doc comment. `--public` keeps only what other packages see.
 - **`cairn mcp` gains an `interface` tool**, its tenth: a file or a folder, and optionally `public`. An agent asks what `Acme.Orders` offers in place of reading its files.
-- **It is the same thing the compiler uses.** Decision 0039's database checks a file against the interfaces of the files it reads. The printed interface is that, written out, so it can't say something the compiler doesn't believe.
+- **It is the same thing the compiler uses.** Decision 0039's database checks a file against the interfaces of the files it reads. The printed interface is that, written out with the doc comments added, so it can't say something the compiler doesn't believe. Doc comments are not part of what the database compares, so editing one checks no other file again.
 - **Nobody types one, and none is committed in Phase 4.** It is made when asked for, so it is never stale.
 - **At publishing (Phase 8), the public view becomes a file** in the package, checked in CI. Its diff is the change to the package's API, and the check for breaking changes builds on it. `cairn docs --llms` (chapter 5) writes the same view with the doc comments in full.
 
@@ -90,7 +110,8 @@ double Total(Order order);
 ## Why
 
 - **A file is the wall, not the package**, because the invariant of a type is then audited by reading one file. Inside an application there is only one package, and that is where forged values come from.
-- **Everything hidden, not only construction.** One sentence states the rule, and a type's fields can change without touching another file. The cost is a one-line accessor, a pattern every model knows.
+- **Everything it is made of is hidden, not only construction.** One sentence states the rule, and a type's fields can change without touching another file. The cost is a one-line accessor, a pattern every model knows.
+- **Its methods keep the ordinary rule**, so `public` still means one thing (decision 0039). A method is code in the audited file, whoever may call it. A first draft hid every member without `public` from other files; the independent review pointed out that this gave `public` a second meaning and left no way to offer a helper to the package without exporting it.
 - **A modifier, not a private constructor**, because records are Cairn's data, they compare by value, and a record's constructor is its declaration: there is nowhere else to write "private".
 - **"Your product can safely run" (decision 0032).** Permissions limit what code may reach. Opaque types limit what values can exist. An agent's tool that takes a `PositiveAmount` cannot be handed a negative one by any code path, whoever wrote the caller.
 - **On demand, not committed**, because a generated file that must be kept fresh is a step, and steps get skipped. The place a committed interface pays for itself is a published package, where its diff is what a reviewer most needs.
@@ -99,12 +120,13 @@ double Total(Order order);
 ## Consequences
 
 - `opaque` becomes a keyword. Chapters 1, 2 and 6 of the spec describe it.
-- New errors when built, each with a corpus program: building, reading, matching or copying an opaque type outside its file. Each names the type's `public` members that return one.
+- New errors when built, each with a corpus program: building, reading, writing, matching or copying an opaque type outside its file. Each names the functions that return one.
 - `cairn check --emit outline` stays what it is, a view of how the parser read one file. The interface is the view other files get.
 - `docs/agents.md` gains the `interface` tool when it is built.
+- Records, tuples and enums that sort field by field (Phase 4's library milestone) leave opaque types out, as above. That feature needs a decision record of its own.
 
 ## Open
 
-- How an opaque type takes part in schemas and typed model output (Phase 6).
+- **Every way a value arrives from outside the program is the same question**: a model's reply parsed into a type (Phase 6), a host handing a record in (the second round of Phase 4's design), a recording replayed (Phase 5). None may build an opaque value behind its file's back, and each design has to say how.
 - Whether the standard library offers opaque types of its own (`Url`, `Email`), decided with the library's list (decision 0041).
 - A committed interface for an application, not only a package, if reviewers ask for one.

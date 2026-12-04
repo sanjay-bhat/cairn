@@ -556,6 +556,15 @@ Record: [0038](../decisions/0038-a-manager-for-stuck-agents.md). Guide: [agents.
 
 **Moving the marker found a rule that was off by one.** `cairn test` skips a file whose only errors are gaps "a later phase brings", and fails one with a gap left behind. On the first day of a phase none of its work is done, so a gap that names the phase being built (every `async` function, from Phase 4's first day) is still a promise, not a failure. `later_phase_gap` now counts the current phase too.
 
+**The review before acceptance.** An independent agent read the four records, the spec and the plan, and ran today's compiler against each claim. It found no reason to change an option the maintainer chose, and twenty findings in the details, all settled before the records were accepted. The ones that changed a design:
+- Constants in files other than the entry file could run code (`let Big = 2147483647 + 1;` panics when run) and had no order, so the compiler now works them out.
+- The entry file's globals were visible to its whole namespace, which brought back the order-of-initialisation problem the design claimed to remove. They are now the entry file's own.
+- Two `public` functions with one name in two namespaces would have been exported to the host under the same name: an invalid module.
+- `opaque` first hid every member without `public`, which gave `public` the second meaning 0039 had refused it.
+- "Nothing else in the library panics" was false in more ways than the record's own list had found.
+- A half character was said to print as an escape the lexer rejects.
+- The example for `opaque` used `? :`, which Cairn doesn't have.
+
 ### 0039: modules across files
 
 **Context.** Every program was one file, and every tool stopped at its edge. Chapter 6 had a sketch that left out what a compiler needs, and contradicted itself on what happens when two namespaces have the same name.
@@ -568,7 +577,9 @@ Record: [0038](../decisions/0038-a-manager-for-stuck-agents.md). Guide: [agents.
 - `using` opens another namespace, for one file, by its full path.
 - A name found in two opened namespaces is an error, never a matter of the order of `using` lines.
 - `public` means exported and nothing else, for members too: a class's field without it is readable across the package.
-- Only the entry file runs code. Other files hold declarations and constants, so nothing initialises in an order.
+- Only the entry file runs code, and its globals are its own. Other files hold declarations and constants the compiler works out (a written type unless a single literal, no circles, overflow an error when compiled), so nothing initialises in an order.
+- To the host, a build exports its own package's `public` functions, named by namespace below the root, so two called `Find` can't collide.
+- A file under `tests/` is a guest of the namespace its folder mirrors: it sees in, and nothing sees it.
 - The database stays the project's own and gains an interface query for each file, so an edit inside a function's body checks no other file again.
 
 **Rejected with it.** Salsa, reconsidered as decision 0014 said it would be: the queries are still shallow, and the compiler has to fit in 3 MB. Members private to their type, as in C#: `public` would then mean two things.
@@ -582,9 +593,9 @@ Record: [0039](../decisions/0039-modules-across-files.md). Spec: [chapter 6](../
 **Context.** Two practices taken from OCaml in decision 0033: a type that hides what it is made of, and an interface for every module that nobody types. And a gap 0039 opens: with everything in a package visible to all of it, nothing stops another file writing `Email("not an email")`.
 
 **Chosen.**
-- `opaque` on a record, an enum or a class. In its own file the type is ordinary. Everywhere else it is its name and its `public` members: it can be passed, stored, compared and printed, and can't be built, read, matched or copied `with` changes.
+- `opaque` on a record, an enum or a class. In its own file the type is ordinary. Everywhere else what it is made of doesn't exist: it can be passed, stored, compared and printed, and can't be built, read, written, matched or copied `with` changes. Its methods and properties keep 0039's ordinary rule.
 - The wall is the file, so an invariant is audited by reading one file.
-- A file's interface is its declarations without bodies. It is printed by `cairn check --emit interface`, handed to agents by an `interface` tool in `cairn mcp`, and is the same thing the database checks other files against.
+- A file's interface is its declarations without bodies, with what each type can do that another file's check depends on (be a key, sort, have a schema). It is printed by `cairn check --emit interface`, handed to agents by an `interface` tool in `cairn mcp`, and is the same thing the database checks other files against.
 - No interface is committed in Phase 4. A package's public one becomes a file at publishing (Phase 8), where its diff is the API change.
 
 **Rejected.** Readable but not buildable (two rules for one, and other files come to depend on the fields). A class with a private constructor (identity, not value, and no wall inside a package). Committed interfaces from the start (a regenerate step that gets skipped).
@@ -597,9 +608,9 @@ Record: [0040](../decisions/0040-what-a-module-shows.md). Spec: [chapter 6](../.
 
 **Context.** Which library functions panic and which return an Option had been decided one at a time (0018, 0020, 0021), each with a reason and no rule. A model had to guess.
 
-**Chosen.** A question returns an Option or a Result and never panics. A promise panics when broken, and there are four kinds, each visible where it's written: a position (`x[i]`, a range, a name ending in `At`, `Slice`), arithmetic, `Unwrap`, and the words whose job it is (`Assert`, `panic`, `todo`). Nothing else in the library panics. `x.Get(k)` is the question beside every `x[k]`. A test over the checker's table holds the library to it.
+**Chosen.** A question returns an Option or a Result and never panics. A promise panics when broken. Four kinds are written by the programmer and visible where they're written: a position (`x[i]`, a range, a name ending in `At`, `Slice`), arithmetic, `Unwrap`, and the words whose job it is (`Assert`, `panic`, `todo`). A fifth belongs to no line: running out of stack or memory. Nothing else in the library panics. `x.Get(k)` is the question beside `x[k]`. Three tests hold the library to it: a table of every place that can panic, every member called at its edges, and the written list checked against both.
 
-**What it changed.** Listing every panic the compiled library can raise found three members outside the rule: `Insert` (renamed `InsertAt`), a sort whose key function changes the list (it will sort what the list held when it began), and `CopyFrom` on a buffer (it becomes a question).
+**What it changed.** Listing every panic the compiled library can raise found members outside the rule, and the independent review, which ran each case, found more than the first list had: `Insert` (renamed `InsertAt`), `Repeat` with a negative count (it will give `""`), a buffer made with a negative length (an empty one), a sort whose key function changes the list (it will sort what the list held when it began), and `CopyFrom` on a buffer (it becomes a question). `Sum` and `Math.Abs` overflow as arithmetic does, which the rule now says.
 
 **Rejected.** Plain names panic and `OrNone` asks, as in C# and Kotlin (the shortest name becomes the unsafe one, and it reverses 0018 and 0021). No named function panics (ordinary code buried in `?`).
 
@@ -611,11 +622,11 @@ Record: [0041](../decisions/0041-questions-and-promises.md). Spec: [chapter 2](.
 
 **Context.** Decision 0006 banned indexing a string. The checker never enforced it: `text[0]` passed `cairn check` with no type behind it and failed at build with C0301. The benchmark's harness counts an answer that uses it apart, as the compiler's gap; in the published run that happened once in 480 attempts (`s[pos] == " "`, in a parser).
 
-**Chosen.** `text[i]` is a `string` of one UTF-16 unit, the unit `Length` and `Slice` count, on every host (which closes 0018's open question). `foreach` over a string visits them. `CodeAt` and `FromCode` turn a character into a number and back, and `Runes()` gives whole characters. Still no `char`, and `'a'` gets a fix to `"a"`. The compiler must compare `text[i] == "("` as two numbers, with no string made.
+**Chosen.** `text[i]` is a `string` of one UTF-16 unit, the unit `Length` and `Slice` count, on every host (which closes 0018's open question). `foreach` over a string visits them. `CodeAt` and `FromCode` turn a character into a number and back, and `Runes()` gives whole characters. `Split("")` gives the same one-unit pieces. Still no `char`, and `'a'` gets a fix to `"a"`. Half a pair with no partner is a string like any other, and the escape `\u{d83d}` writes and prints one, so values still print as the code that makes them (decision 0015). The compiler must compare `text[i] == "("` as two numbers, with no string made.
 
 **Rejected.** A `char` type as in C# (a new primitive through every part of the compiler, for no more correctness: C#'s is a UTF-16 unit too). Keeping the ban (every model pays a round for it). Indexing by whole character (it would give up handing strings to JavaScript without a copy).
 
-**What it supersedes.** One line of 0006; the rest stands.
+**What it supersedes.** Two lines of 0006, on indexing and on what `Runes()` walks; the rest stands.
 
 Record: [0042](../decisions/0042-a-character-is-a-string.md). Spec: [chapter 2](../../spec/02-types.md#lists-and-strings).
 

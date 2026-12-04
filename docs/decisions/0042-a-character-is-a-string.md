@@ -27,12 +27,15 @@ Option 1, chosen by the maintainer.
 - **`text[i]` is a `string` of one UTF-16 unit.** It is a promise (decision 0041): it panics when `i` is out of range. `text.Get(i)` is the question, a `string?`.
 - **`text[a..b]` is `text.Slice(a..b)`**, as for a list.
 - **`foreach (c in text)` visits `text[0]`, `text[1]` and on**: each `c` is a one-unit string.
+- **`text.Split("")` gives the same pieces**, one unit each. Today it splits between whole characters, the one place a string was counted differently; decision 0018's "between characters" now means units.
 - **A string's `Length`, its indexes and its ranges count UTF-16 units on every host**, the browser or not. That is decision 0006's model, said plainly, and it closes decision 0018's open question.
 - **Characters as numbers**: `text.CodeAt(i)` is the unit at `i` as an `int` from 0 to 65,535, a promise by its name. `string.FromCode(n)` goes back and is a question: a `string?`, `None` when `n` isn't in that range.
-- **Whole characters**: `text.Runes()` is a `List<string>` of them, each one or two units. An emoji is two units and one rune.
-- **There is still no `char`, and no `'a'`.** A C#-style character literal is an error with a fix to `"a"`, one more of the habits from other languages the compiler names (decision 0033).
+- **Whole characters**: `text.Runes()` is a `List<string>` of them, each one or two units. An emoji is two units and one rune. Half a pair with no partner comes out as a one-unit string of its own.
+- **There is still no `char`, and no `'a'`.** A C#-style character literal is an error with a fix to `"a"`, one more of the habits from other languages the compiler names (decision 0033). Today it is two unhelpful errors (an unexpected character, then an unknown name).
 - **A string doesn't change.** `text[i] = "x"` is an error, as assigning to a record's field is.
-- **Half a pair is still a string.** `text[i]` on an emoji gives a string holding one half. It compares and prints (as an escape, `"\ud83d"`) like any string. Where text leaves for a host that wants UTF-8, a half on its own becomes U+FFFD, as it does in JavaScript's own encoder.
+- **Half a pair is still a string.** `text[i]` on an emoji gives a string holding one half. It compares and hashes by its units like any string.
+- **A half can be written and printed.** Values print as the code that makes them (decision 0015), so the escape `\u{...}` takes any value up to `10ffff`, a half included: `"\u{d83d}"`. A half with no partner prints as that escape. Today the lexer refuses such an escape and a half prints as U+FFFD; both change when this is built.
+- **Where text leaves for a host that wants UTF-8**, a half on its own becomes U+FFFD, as it does in JavaScript's own encoder.
 
 Two things the compiler must do, since a loop over a string's characters is the inside of every parser:
 
@@ -52,7 +55,8 @@ C0301 for both now names Phase 4, which has them on its list.
 
 ## Consequences
 
-- **Decision 0006's rule against indexing is superseded by this record.** The rest of 0006 stands.
+- **Two lines of decision 0006 are superseded by this record**: its rule against indexing, and its description of `Runes()` as walking scalar values (a half with no partner is no scalar value, and comes out anyway). The rest of 0006 stands.
+- The lexer keeps string literals as UTF-16 units, not as Rust strings, so that a half can be written. The character literal's error needs the lexer, the formatter and both editor grammars to know `'`.
 - Chapter 2 of the spec describes indexing, and the open question on `Length` and `Slice` leaves `spec/README.md`.
 - Built with the library milestone of Phase 4 (`docs/phase-4.md`): the checker gives `text[i]` and the loop variable the type `string`, the compiler builds both, and the corpus gains programs for them.
 - Programs in `examples/` that take a character with `Slice(i..i + 1)` are changed to `text[i]` when it builds.

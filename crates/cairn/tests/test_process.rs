@@ -66,6 +66,9 @@ fn a_gap_the_phase_being_built_brings_skips_the_file() {
         &[],
     );
     assert_eq!(code, 0, "{printed}");
+    // And it says so: a skipped file is never reported as passed.
+    assert!(printed.contains("skipped"), "{printed}");
+    assert!(!printed.contains("passed"), "{printed}");
 }
 
 #[test]

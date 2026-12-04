@@ -329,7 +329,9 @@ A baseline was taken straight away, for Phase 3: **28 out of 100**, "for early a
 
 Picture an AI coding agent stuck on an error. It reads the message. It changes something. It checks again. Same message. It changes something else. Same message. It's the programming version of pushing a door marked "pull", over and over, with growing conviction.
 
-Cairn's tool server for agents, `cairn mcp`, now notices. It counts, for each file, how many **edits** in a row each error has survived (an edit is any change to the file between two checks). After three, it marks the error **stuck**, and adds a note telling the agent, more or less, "this isn't working: call the manager".
+Cairn's tool server for agents, `cairn mcp`, now notices. It counts, for each error, how many **edits** near it (within three lines) have failed to fix it. After three, it marks the error **stuck**, and adds a note telling the agent, more or less, "this isn't working: call the manager".
+
+The first version counted every edit to the file, and the independent reviewer caught it out straight away: an agent fixing errors one at a time from the top saw the last one, which it hadn't even looked at yet, called stuck. That's like being told off for a mess in a room you haven't walked into. So now only edits near an error count. Each error is followed by its place, which moves when lines are added above it. The message isn't part of it, because an agent trying `Length`, then `Size`, then `Count` gets a different message each time and is very much stuck on the same thing.
 
 The **manager** is a new tool, the server's ninth (decision 38). Ask it about the stuck error and it hands over everything at once, instead of making the agent dig:
 

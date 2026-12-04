@@ -13,6 +13,7 @@
 //! and the one where every request says its revision itself (2026-07-28).
 
 use crate::json::{self, obj, Value};
+use crate::stuck::{Seen, Tally, STUCK_AFTER};
 use crate::test_cmd;
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{apply_fix, Diagnostic, Fix, SourceFile, Span};
@@ -85,19 +86,22 @@ const TEST_SECONDS_MOST: f64 = 600.0;
 /// The most of one test's printed output the `test` tool hands back, in characters.
 const OUTPUT_MOST: usize = 4000;
 
-/// How many edits in a row an error survives before `check` marks it stuck and points at
-/// `manager` (decision 0038).
-const STUCK_AFTER: u32 = 3;
-/// The most errors one `manager` answer covers; the rest are counted.
+/// The most errors one `manager` answer covers; the rest are counted (decision 0038).
 const MANAGER_MOST: usize = 5;
+/// The most of an error's fixes `manager` tries; the rest are counted.
+const FIXES_MOST: usize = 2;
 /// The most lines of a fix's before and after that `manager` shows.
-const FIX_LINES_MOST: usize = 20;
+const FIX_LINES_MOST: usize = 10;
+/// The most characters of one line of the agent's file that `manager` quotes.
+const LINE_MOST: usize = 200;
+/// Past this size a fix isn't tried by checking the whole file again: `manager` stays quick.
+const TRY_BYTES_MOST: usize = 256 * 1024;
 
 /// What an agent is told when it connects.
 const INSTRUCTIONS: &str = "Tools for working on Cairn programs (files ending in .crn). \
 Call `check` after every edit: it returns the compiler's errors and warnings, each with its span and any fix that can be applied as written. \
 Write `todo()` wherever code isn't written yet: `check` then returns, for each one, the type it needs and the names and functions in scope that have that type (the `hole` field). \
-If `check` marks an error `stuck`, it has survived several edits in a row: stop guessing and call `manager`, which hands over what the error means, a program that causes it, the compiler's fix tried on your file, and the section of the spec the rule comes from. \
+If `check` marks an error `stuck`, three edits near it haven't fixed it: call `manager` with the same `file` (and the same `text`, if you sent one), which hands over what the error means, a program that causes it, the compiler's fix tried on your file, and the section of the spec the rule comes from. \
 Lines and columns start at 1 and columns count characters, as in the compiler's own messages. \
 A tool that takes a position accepts `name` instead of `column`: the name as written on that line. \
 Every tool reads the file from disk; pass `text` to ask about text that isn't saved.";
@@ -162,7 +166,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "check",
         title: "Check a file",
-        description: "The compiler's errors and warnings for a Cairn file, as `cairn check --format json` gives them: code, severity, message, span, notes, and fixes as exact edits. A `todo()` is reported as warning C0231 with a `hole` field: the type it needs, the names in scope that have it, and the functions that return it. An error that has survived three edits of the file in a row has a `stuck` field: call `manager` about it.",
+        description: "The compiler's errors and warnings for a Cairn file, as `cairn check --format json` gives them: code, severity, message, span, notes, and fixes as exact edits. A `todo()` is reported as warning C0231 with a `hole` field: the type it needs, the names in scope that have it, and the functions that return it. An error that three edits near it haven't fixed has a `stuck` field: call `manager` about it.",
         on_file: true,
         at_position: false,
         extra: &[],
@@ -460,44 +464,64 @@ pub struct Server {
     root: Option<std::path::PathBuf>,
     /// The files the database holds, oldest first, so that it can't grow without end.
     held: std::collections::VecDeque<String>,
-    /// For each file `check` has been asked about, how many edits in a row each of its
-    /// errors has survived. Forgotten with the file.
+    /// For each file `check` has been asked about, its errors as `stuck.rs` follows them from
+    /// one edit to the next. Keyed by `tally_key`, and forgotten with the file.
     tallies: HashMap<String, Tally>,
 }
 
-/// An error, as `check` follows it from one edit to the next: its code, its message, and
-/// which of the errors with both it is. Not its place, which moves as lines are edited above it.
-type ErrorKey = (&'static str, String, usize);
-
-/// What `check` last saw of a file.
-struct Tally {
-    /// A hash of the text checked: checking the same text again isn't an edit.
-    text: u64,
-    /// How many edits in a row each error has survived.
-    survived: HashMap<ErrorKey, u32>,
-}
-
-fn text_hash(text: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    text.hash(&mut h);
-    h.finish()
-}
-
-/// Each message's key, if it's an error; warnings aren't followed.
-fn error_keys(diags: &[Diagnostic]) -> Vec<Option<ErrorKey>> {
-    let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
+/// The errors of `diags` that are followed from edit to edit, each where it is in `diags`:
+/// warnings aren't, and nor is C0120, which only says how many more there are.
+fn followed(asked: &Asked, diags: &[Diagnostic]) -> Vec<(usize, Seen)> {
     diags
         .iter()
-        .map(|d| {
-            if !d.is_error() {
-                return None;
-            }
-            let n = seen.entry((d.code, d.message.as_str())).or_insert(0);
-            *n += 1;
-            Some((d.code, d.message.clone(), *n))
+        .enumerate()
+        .filter(|(_, d)| d.is_error() && d.code != "C0120")
+        .map(|(i, d)| {
+            let line = asked.source.line_col(d.span.start).0;
+            (i, Seen { code: d.code, line })
         })
         .collect()
+}
+
+/// A syntax error can hide the errors the checker would find, so they aren't forgotten
+/// while there is one.
+fn broken(diags: &[Diagnostic]) -> bool {
+    diags
+        .iter()
+        .any(|d| d.is_error() && d.code.starts_with("C01"))
+}
+
+/// The name a file's counts are kept under: its path made absolute and with `.` and `..`
+/// worked out, so `x.crn`, `./x.crn` and the full path share one.
+fn tally_key(path: &str) -> String {
+    use std::path::{Component, Path, PathBuf};
+    let p = Path::new(path);
+    let full = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(p)
+    };
+    let mut out = PathBuf::new();
+    for c in full.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
+
+/// A line of the agent's file as `manager` quotes it: at most `LINE_MOST` characters.
+fn clip(line: &str) -> String {
+    let n = line.chars().count();
+    if n <= LINE_MOST {
+        return line.to_string();
+    }
+    let kept: String = line.chars().take(LINE_MOST).collect();
+    format!("{kept} ... ({} more characters)", n - LINE_MOST)
 }
 
 /// How many files the server remembers at once.
@@ -536,62 +560,51 @@ impl Server {
         while self.held.len() > HELD_FILES {
             if let Some(old) = self.held.pop_front() {
                 self.db.remove_file(&old);
-                self.tallies.remove(&old);
+                self.tallies.remove(&tally_key(&old));
             }
         }
     }
 
-    /// Counts this check of `text` and says how many edits in a row each of `diags` has
-    /// survived: one more for an error that was there when the file was last checked with
-    /// other text, none for one that's new. Checking the same text again counts nothing.
-    fn count_edits(&mut self, path: &str, text: &str, diags: &[Diagnostic]) -> Vec<u32> {
-        let hash = text_hash(text);
-        let keys = error_keys(diags);
-        let before = self.tallies.get(path);
-        let survived: HashMap<ErrorKey, u32> = match before {
-            Some(t) if t.text == hash => t.survived.clone(),
-            _ => keys
-                .iter()
-                .flatten()
-                .map(|k| {
-                    let n = before.and_then(|t| t.survived.get(k)).map_or(0, |n| n + 1);
-                    (k.clone(), n)
-                })
-                .collect(),
+    /// Counts this check of the file and says, for each of `diags`, how many attempts at it
+    /// (edits near it) it has survived (`stuck.rs`). Checking the same text again counts
+    /// nothing.
+    fn count_edits(&mut self, asked: &Asked, diags: &[Diagnostic]) -> Vec<u32> {
+        let seen = followed(asked, diags);
+        let errors: Vec<Seen> = seen.iter().map(|(_, s)| *s).collect();
+        let key = tally_key(&asked.path);
+        let text = &asked.source.text;
+        let next = match self.tallies.get(&key) {
+            Some(t) => t.next(text, &errors, broken(diags)),
+            None => Tally::first(text, &errors),
         };
-        let counts = keys
-            .iter()
-            .map(|k| {
-                k.as_ref()
-                    .and_then(|k| survived.get(k))
-                    .copied()
-                    .unwrap_or(0)
-            })
-            .collect();
-        self.tallies.insert(
-            path.to_string(),
-            Tally {
-                text: hash,
-                survived,
-            },
-        );
+        let mut counts = vec![0; diags.len()];
+        match next {
+            Some((tally, found)) => {
+                for ((i, _), n) in seen.iter().zip(found) {
+                    counts[*i] = n;
+                }
+                self.tallies.insert(key, tally);
+            }
+            // Too long to follow.
+            None => {
+                self.tallies.remove(&key);
+            }
+        }
         counts
     }
 
     /// What `count_edits` last said about `diags`, without counting: nothing if the file's
     /// text has changed since `check` last saw it.
-    fn edits_survived(&self, path: &str, text: &str, diags: &[Diagnostic]) -> Vec<u32> {
-        let tally = self.tallies.get(path).filter(|t| t.text == text_hash(text));
-        error_keys(diags)
-            .iter()
-            .map(|k| {
-                k.as_ref()
-                    .zip(tally)
-                    .and_then(|(k, t)| t.survived.get(k))
-                    .copied()
-                    .unwrap_or(0)
-            })
-            .collect()
+    fn edits_survived(&self, asked: &Asked, diags: &[Diagnostic]) -> Vec<u32> {
+        let mut counts = vec![0; diags.len()];
+        if let Some(t) = self.tallies.get(&tally_key(&asked.path)) {
+            let seen = followed(asked, diags);
+            let errors: Vec<Seen> = seen.iter().map(|(_, s)| *s).collect();
+            for ((i, _), n) in seen.iter().zip(t.peek(&asked.source.text, &errors)) {
+                counts[*i] = n;
+            }
+        }
+        counts
     }
 
     /// Takes one message and returns the answer to send, if it wants one.
@@ -814,7 +827,7 @@ impl Server {
         let path = asked.path.as_str();
         if tool == "check" {
             let diags = self.db.diagnostics(path);
-            let survived = self.count_edits(path, &asked.source.text, &diags);
+            let survived = self.count_edits(&asked, &diags);
             return Ok(check_json(&asked, &diags, &survived));
         }
         let parsed = self.db.parse(path);
@@ -986,7 +999,7 @@ impl Server {
         let asked = self.open(args)?;
         let path = asked.path.clone();
         let diags = self.db.diagnostics(&path);
-        let survived = self.edits_survived(&path, &asked.source.text, &diags);
+        let survived = self.edits_survived(&asked, &diags);
         let line_of = |d: &Diagnostic| asked.source.line_col(d.span.start).0;
         // Errors only, unless a line or a code is asked about.
         let mut picked: Vec<usize> = (0..diags.len())
@@ -1010,10 +1023,16 @@ impl Server {
             }
         }
         if picked.is_empty() {
+            // Past the compiler's limit on messages, "nothing" isn't known.
+            let cut = if diags.iter().any(|d| d.code == "C0120") {
+                " among the messages it lists (it lists at most 200 for a file: fix the first ones, and the rest will show)"
+            } else {
+                ""
+            };
             return Err(match (&code, line) {
-                (Some(c), Some(l)) => format!("{path} has no {c} on line {l}: `check` lists what it has"),
-                (None, Some(l)) => format!("the compiler says nothing about line {l} of {path}: `check` lists what it has"),
-                (Some(c), None) => format!("{path} has no {c}: `check` lists what it has"),
+                (Some(c), Some(l)) => format!("{path} has no {c} on line {l}{cut}: `check` lists what it has"),
+                (None, Some(l)) => format!("the compiler says nothing about line {l} of {path}{cut}: `check` lists what it has"),
+                (Some(c), None) => format!("{path} has no {c}{cut}: `check` lists what it has"),
                 (None, None) => format!("{path} has no errors, so there's nothing to escalate (ask about a warning by its `code` or `line`)"),
             });
         }
@@ -1033,6 +1052,10 @@ impl Server {
         }
         let mut fields = vec![
             ("file", Value::from(path.as_str())),
+            (
+                "quoted",
+                "`codeLine`, `before` and `after` are quoted from your file as it stands; everything else comes from the compiler and its own documents.".into(),
+            ),
             ("errors", errors.into()),
             (
                 "codes",
@@ -1064,7 +1087,10 @@ fn error_in_full(asked: &Asked, diags: &[Diagnostic], i: usize, survived: u32) -
     ];
     fields.extend(asked.place(d.span));
     let line = asked.source.line_col(d.span.start).0;
-    fields.push(("codeLine", asked.source.line_text(line).trim_end().into()));
+    fields.push((
+        "codeLine",
+        clip(asked.source.line_text(line).trim_end()).into(),
+    ));
     if let Some(label) = &d.label {
         fields.push(("label", label.as_str().into()));
     }
@@ -1092,10 +1118,14 @@ fn error_in_full(asked: &Asked, diags: &[Diagnostic], i: usize, survived: u32) -
             "fixes",
             d.fixes
                 .iter()
+                .take(FIXES_MOST)
                 .map(|f| tried_fix(asked, diags, d, f))
                 .collect::<Vec<_>>()
                 .into(),
         ));
+        if d.fixes.len() > FIXES_MOST {
+            fields.push(("fixesNotShown", (d.fixes.len() - FIXES_MOST).into()));
+        }
     }
     with(obj([]), fields)
 }
@@ -1121,6 +1151,21 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     }
     let fixed = apply_fix(text, fix);
     let (first, before, after) = changed_lines(text, &fixed);
+    if text.len() > TRY_BYTES_MOST {
+        return obj([
+            ("message", fix.message.as_str().into()),
+            ("applies", true.into()),
+            ("line", first.into()),
+            ("before", before.into()),
+            ("after", after.into()),
+            ("clears", Value::Null),
+            (
+                "notTried",
+                "the file is too large to check a second time here: apply the fix and `check`"
+                    .into(),
+            ),
+        ]);
+    }
     let mut db = Database::new();
     db.set_file(&asked.path, fixed);
     let left = db.diagnostics(&asked.path);
@@ -1141,7 +1186,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
 }
 
 /// Where two texts differ, by whole lines: the first line that differs (from 1), and the
-/// lines that differ in each, at most `FIX_LINES_MOST` of them.
+/// lines that differ in each, at most `FIX_LINES_MOST` of them, each cut to `LINE_MOST`.
 fn changed_lines(old: &str, new: &str) -> (usize, String, String) {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
@@ -1156,7 +1201,7 @@ fn changed_lines(old: &str, new: &str) -> (usize, String, String) {
         let mut s = lines
             .iter()
             .take(FIX_LINES_MOST)
-            .copied()
+            .map(|l| clip(l))
             .collect::<Vec<_>>()
             .join("\n");
         if lines.len() > FIX_LINES_MOST {
@@ -1175,7 +1220,8 @@ fn changed_lines(old: &str, new: &str) -> (usize, String, String) {
 }
 
 /// What `check` answers: the counts, then every message as `cairn check --format json`
-/// writes it, an error that has survived `STUCK_AFTER` edits in a row marked `stuck`.
+/// writes it, an error that `STUCK_AFTER` edits near it haven't fixed marked `stuck`, and
+/// what to do about those said once.
 fn check_json(asked: &Asked, diags: &[Diagnostic], survived: &[u32]) -> Value {
     let errors = diags.iter().filter(|d| d.is_error()).count();
     let holes = diags.iter().filter(|d| d.hole.is_some()).count();
@@ -1189,33 +1235,27 @@ fn check_json(asked: &Asked, diags: &[Diagnostic], survived: &[u32]) -> Value {
                 return v;
             }
             stuck += 1;
-            let line = asked.source.line_col(d.span.start).0;
-            with(
-                v,
-                vec![(
-                    "stuck",
-                    obj([
-                        ("edits", n.into()),
-                        (
-                            "advice",
-                            format!(
-                                "This error has survived {n} edits in a row, so the message alone isn't enough. Call `manager` with this file and `line` {line} for everything about it at once: what it means, a program that causes it, the compiler's fix tried on your file, and the section of the spec it comes from."
-                            )
-                            .into(),
-                        ),
-                    ]),
-                )],
-            )
+            with(v, vec![("stuck", obj([("edits", n.into())]))])
         })
         .collect();
-    obj([
-        ("file", asked.path.as_str().into()),
+    let mut fields = vec![
+        ("file", Value::from(asked.path.as_str())),
         ("errors", errors.into()),
         ("warnings", (diags.len() - errors).into()),
         ("holes", holes.into()),
         ("stuck", stuck.into()),
-        ("diagnostics", list.into()),
-    ])
+    ];
+    if stuck > 0 {
+        fields.push((
+            "stuckAdvice",
+            format!(
+                "{stuck} error(s) marked `stuck` have survived {STUCK_AFTER} or more edits near them, so the message alone isn't working. Call `manager` with this `file` (and the same `text`, if you sent one): it covers the stuck errors, with what each means, a program that causes it, the compiler's fix tried on your file, and the section of the spec it comes from."
+            )
+            .into(),
+        ));
+    }
+    fields.push(("diagnostics", list.into()));
+    with(obj([]), fields)
 }
 
 fn run_tests(args: &Value, root: &Option<std::path::PathBuf>) -> Answer {
@@ -2333,6 +2373,11 @@ mod tests {
         }
         let said = call(&mut s, "test", &arg("path", outside.clone())).unwrap_err();
         assert!(said.contains("outside the folder"), "{said}");
+        let said = call(&mut s, "manager", &arg("file", outside.join("out.crn"))).unwrap_err();
+        assert!(
+            said.contains("outside the folder") && !said.contains("secret"),
+            "{said}"
+        );
         // Text the agent sends itself is still answered: nothing is read from disk.
         let sent = format!(
             r#"{{"file":{},"text":"let n = 1;"}}"#,
@@ -2452,15 +2497,27 @@ mod tests {
         assert!(!text.contains("## "), "{text}");
         let ice = call(&mut s, "explain", r#"{"code":"C0399"}"#).unwrap();
         assert!(!ice.has("spec") && ice.has("noSpec"));
+        // A section includes its subsections, so each of these quotes its rule (the review
+        // found the first links stopping short of it).
+        for (code, rule) in [
+            ("C0212", "Assignment; statements only"),
+            ("C0101", "`&&`"),
+            ("C0114", "`foreach (x in xs)`"),
+            ("C0206", "X: 1.0"),
+            ("C0302", "takes no parameters and returns `void` or `int`"),
+        ] {
+            let r = call(&mut s, "explain", &format!(r#"{{"code":"{code}"}}"#)).unwrap();
+            let text = r.get("spec").get("text").as_str().unwrap().to_string();
+            assert!(text.contains(rule), "{code}: {text}");
+        }
     }
 
-    /// The source of a file with a stray `null` on line `at` (from 2), and `extra` comment
-    /// lines at the end, so that each edit changes the text without touching the error.
-    fn with_null(at: usize, extra: usize) -> String {
+    /// A file with a stray `null` on line `top + 7`: `top` comment lines first, well above
+    /// it, and a comment just above it that each attempt changes.
+    fn null_file(top: usize, attempt: usize) -> String {
         format!(
-            "int? F() {{\n{}    return null;\n}}\n{}",
-            "    // above\n".repeat(at - 2),
-            "// edit\n".repeat(extra)
+            "{}\n\n\n\nint? F() {{\n    // try {attempt}\n    return null;\n}}\n",
+            "// top\n".repeat(top)
         )
     }
 
@@ -2473,41 +2530,49 @@ mod tests {
     }
 
     #[test]
-    fn an_error_that_survives_three_edits_is_marked_stuck() {
+    fn an_error_three_edits_near_it_leave_is_marked_stuck() {
         let mut s = Server::new();
         let check = |s: &mut Server, text: &str| call(s, "check", &on(text, "")).unwrap();
-        let r = check(&mut s, &with_null(2, 0));
+        let r = check(&mut s, &null_file(0, 0));
         assert_eq!(
             (stuck_of(&r), r.get("stuck").as_u32()),
             (vec![None], Some(0))
         );
+        assert!(!r.has("stuckAdvice"));
         // Checking the same text again isn't an edit.
         for _ in 0..5 {
-            assert_eq!(stuck_of(&check(&mut s, &with_null(2, 0))), [None]);
+            assert_eq!(stuck_of(&check(&mut s, &null_file(0, 0))), [None]);
         }
-        // Two edits that leave it: not yet.
-        check(&mut s, &with_null(2, 1));
-        assert_eq!(stuck_of(&check(&mut s, &with_null(2, 2))), [None]);
-        // The third, which also moves it down a line: stuck, and `check` says what to do.
-        let r = check(&mut s, &with_null(3, 2));
+        // Two attempts: not yet.
+        check(&mut s, &null_file(0, 1));
+        assert_eq!(stuck_of(&check(&mut s, &null_file(0, 2))), [None]);
+        // Lines added well above move it down: not an attempt, and it's still followed.
+        assert_eq!(stuck_of(&check(&mut s, &null_file(3, 2))), [None]);
+        // The third attempt: stuck, and `check` says once what to do.
+        let r = check(&mut s, &null_file(3, 3));
         assert_eq!(
             (stuck_of(&r), r.get("stuck").as_u32()),
             (vec![Some(3)], Some(1))
         );
-        let advice = r.get("diagnostics").as_array()[0]
-            .get("stuck")
-            .get("advice")
-            .as_str()
-            .unwrap()
-            .to_string();
+        let advice = r.get("stuckAdvice").as_str().unwrap().to_string();
         assert!(
-            advice.contains("Call `manager`") && advice.contains("`line` 3"),
+            advice.contains("Call `manager`") && advice.contains("same `text`"),
             "{advice}"
         );
-        assert_eq!(stuck_of(&check(&mut s, &with_null(3, 3))), [Some(4)]);
+        // Another spelling of the same path is the same file.
+        let again = format!(
+            r#"{{"file":"./a.crn","text":{}}}"#,
+            Value::from(null_file(3, 4)).to_json()
+        );
+        assert_eq!(stuck_of(&call(&mut s, "check", &again).unwrap()), [Some(4)]);
         // Fixed, then back: it starts again from nothing.
         check(&mut s, "int? F() {\n    return None;\n}\n");
-        assert_eq!(stuck_of(&check(&mut s, &with_null(2, 0))), [None]);
+        assert_eq!(stuck_of(&check(&mut s, &null_file(0, 0))), [None]);
+        // Edits far from an error aren't attempts at it, however many.
+        for n in 1..8 {
+            let far = format!("{}{}", null_file(0, 0), "\n\n\n\n// later\n".repeat(n));
+            assert_eq!(stuck_of(&check(&mut s, &far)), [None]);
+        }
         // Each file has its own count, and warnings aren't counted.
         let todo = |n: usize| format!("int F() {{\n    return todo();\n}}\n{}", "// x\n".repeat(n));
         for n in 0..5 {
@@ -2522,26 +2587,90 @@ mod tests {
             .unwrap();
             assert_eq!(stuck_of(&r), [None]);
         }
-        assert_eq!(stuck_of(&check(&mut s, &with_null(2, 1))), [None]);
+    }
+
+    /// The review's case: an agent fixing a file's errors one by one, from the top. The
+    /// last, which it hasn't reached, isn't stuck.
+    #[test]
+    fn errors_not_yet_worked_on_are_not_stuck() {
+        let mut s = Server::new();
+        let parts = [
+            (
+                "    return null;",
+                "    return None;",
+                "int? A() {\n",
+                "}\n",
+            ),
+            (
+                "    let n: int = \"x\";",
+                "    let n: int = 1;",
+                "int B() {\n",
+                "    return n;\n}\n",
+            ),
+            (
+                "    return (long)x;",
+                "    return long(x);",
+                "long C(int x) {\n",
+                "}\n",
+            ),
+            // Never worked on: the same text every time.
+            (
+                "    break;",
+                "    break;",
+                "int D() {\n",
+                "    return 1;\n}\n",
+            ),
+        ];
+        let file = |fixed: usize| {
+            parts
+                .iter()
+                .enumerate()
+                .map(|(i, (bad, good, head, tail))| {
+                    let body = if i < fixed { good } else { bad };
+                    format!("{head}{body}\n{tail}\n\n\n\n")
+                })
+                .collect::<String>()
+        };
+        let mut last = Vec::new();
+        for fixed in 0..4 {
+            let r = call(&mut s, "check", &on(&file(fixed), "")).unwrap();
+            last = r
+                .get("diagnostics")
+                .as_array()
+                .iter()
+                .map(|d| {
+                    (
+                        d.get("code").as_str().unwrap().to_string(),
+                        d.get("stuck").get("edits").as_u32(),
+                    )
+                })
+                .collect();
+        }
+        assert_eq!(last, [("C0230".to_string(), None)]);
     }
 
     #[test]
     fn manager_hands_over_everything_at_once() {
         let mut s = Server::new();
         // A fix the compiler offers is tried on the agent's own file.
-        let r = call(&mut s, "manager", &on(&with_null(2, 0), "")).unwrap();
+        let r = call(&mut s, "manager", &on(&null_file(0, 0), "")).unwrap();
+        assert!(r
+            .get("quoted")
+            .as_str()
+            .unwrap()
+            .contains("quoted from your file"));
         let e = &r.get("errors").as_array()[0];
         assert_eq!(e.get("code").as_str(), Some("C0113"));
         assert_eq!(
             (e.get("line").as_u32(), e.get("column").as_u32()),
-            (Some(2), Some(12))
+            (Some(7), Some(12))
         );
         assert_eq!(e.get("codeLine").as_str(), Some("    return null;"));
         assert!(!e.has("editsSurvived"));
         let fix = &e.get("fixes").as_array()[0];
         assert_eq!(fix.get("before").as_str(), Some("    return null;"));
         assert_eq!(fix.get("after").as_str(), Some("    return None;"));
-        assert_eq!(fix.get("line").as_u32(), Some(2));
+        assert_eq!(fix.get("line").as_u32(), Some(7));
         assert_eq!(fix.get("clears").as_bool(), Some(true));
         assert_eq!(fix.get("errorsLeft").as_u32(), Some(0));
         // What the code means, a program that causes it, and the spec, once a code.
@@ -2577,11 +2706,11 @@ mod tests {
             Some("Statements")
         );
 
-        // Without `line` or `code`: only the stuck error, when there is one.
+        // Without `line` or `code`: only the stuck errors, when there are any. Each edit
+        // here is an attempt at both: it changes the comment above each.
         let two = |n: usize| {
             format!(
-                "int? F() {{\n    return null;\n}}\nint G() {{\n{}    break;\n    return 1;\n}}\n",
-                "    // edit\n".repeat(n)
+                "int? F() {{\n    // {n}\n    return null;\n}}\n\n\n\n\nint G() {{\n    // {n}\n    break;\n    return 1;\n}}\n"
             )
         };
         let file = |n: usize| {
@@ -2593,7 +2722,6 @@ mod tests {
         for n in 0..4 {
             call(&mut s, "check", &file(n)).unwrap();
         }
-        // `break` moved each time but is the same error; `null` never moved. Both survived.
         let both = call(&mut s, "manager", &file(3)).unwrap();
         assert_eq!(both.get("errors").as_array().len(), 2);
         assert!(both
@@ -2622,7 +2750,7 @@ mod tests {
                 Value::from(format!("{}let x: int = \"s\";\n", two(4))).to_json()
             )
         };
-        let r = call(&mut s, "manager", &l(r#""line":12"#)).unwrap();
+        let r = call(&mut s, "manager", &l(r#""line":14"#)).unwrap();
         assert_eq!(
             r.get("errors").as_array()[0].get("code").as_str(),
             Some("C0204")
@@ -2663,6 +2791,36 @@ mod tests {
         assert_eq!(r.get("codes").as_array().len(), 1);
     }
 
+    /// [Review 4] A long line is quoted cut short, so one line can't make an answer of
+    /// megabytes.
+    #[test]
+    fn manager_answers_stay_small() {
+        let mut s = Server::new();
+        let line = "let a: int? = null; ".repeat(2000);
+        let r = call(&mut s, "manager", &on(&format!("{line}\n"), "")).unwrap();
+        let e = &r.get("errors").as_array()[0];
+        let quoted = e.get("codeLine").as_str().unwrap();
+        assert!(
+            quoted.contains("more characters)") && quoted.len() < LINE_MOST + 60,
+            "{}",
+            quoted.len()
+        );
+        let fix = &e.get("fixes").as_array()[0];
+        for side in ["before", "after"] {
+            assert!(
+                fix.get(side).as_str().unwrap().len() < LINE_MOST + 60,
+                "{side}"
+            );
+        }
+        assert!(r.to_json().len() < 30_000, "{}", r.to_json().len());
+        // Past the compiler's limit on messages, "nothing on that line" isn't claimed.
+        let many: String = (0..300)
+            .map(|i| format!("let v{i}: int = \"s\";\n"))
+            .collect();
+        let said = call(&mut s, "manager", &on(&many, r#""line":290"#)).unwrap_err();
+        assert!(said.contains("at most 200"), "{said}");
+    }
+
     #[test]
     fn a_fix_that_leaves_other_errors_says_so() {
         let mut s = Server::new();
@@ -2686,7 +2844,7 @@ mod tests {
             changed_lines("a\nc\n", "a\nb\nc\n"),
             (2, "".into(), "b".into())
         );
-        let long_old = "x\n".repeat(30);
+        let long_old = "x\n".repeat(FIX_LINES_MOST + 10);
         let (_, before, _) = changed_lines(&long_old, "");
         assert!(before.ends_with("(10 more lines)"), "{before}");
     }

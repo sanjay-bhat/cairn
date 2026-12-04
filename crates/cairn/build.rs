@@ -47,29 +47,35 @@ fn spec_part(root: &Path, cell: &str) -> String {
         return broken(format!("the link `{target}` leads to no file"));
     };
     let text = text.replace("\r\n", "\n");
-    // The section is its heading's lines up to the next heading, outside code blocks.
-    let mut heading = None;
+    // The section is its heading's lines, its subsections included, up to the next heading
+    // as high or higher, outside code blocks.
+    let mut heading: Option<(String, usize)> = None;
     let mut body = String::new();
     let mut in_code = false;
     for line in text.lines() {
         if line.starts_with("```") {
             in_code = !in_code;
         }
-        let is_heading = !in_code && line.starts_with('#');
-        if is_heading && heading.is_some() {
-            break;
-        }
-        if heading.is_some() {
+        let level = if in_code {
+            0
+        } else {
+            line.chars().take_while(|c| *c == '#').count()
+        };
+        let is_heading = level > 0 && line[level..].starts_with(' ');
+        if let Some((_, at)) = &heading {
+            if is_heading && level <= *at {
+                break;
+            }
             body.push_str(line);
             body.push('\n');
         } else if is_heading {
-            let title = line.trim_start_matches('#').trim();
+            let title = line[level..].trim();
             if slug(title) == anchor {
-                heading = Some(title.to_string());
+                heading = Some((title.to_string(), level));
             }
         }
     }
-    let Some(heading) = heading else {
+    let Some((heading, _)) = heading else {
         return broken(format!("{file} has no heading whose anchor is `#{anchor}`"));
     };
     let mut body = body.trim().to_string();

@@ -794,3 +794,33 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   like an agent, three edits that keep a C# cast mark it stuck, and `manager` answers with
   the fix tried on the file (it clears the error), the meaning, the corpus program, and the
   "Built-in types" section: about 4.8 KB.
+
+## 2026-12-04: the review breaks the manager's counting
+
+- **What happened.** The independent review of decision 0038's first version found no
+  crash, hang or escape from the server's folder in 394 calls, but broke the counting the
+  feature rests on, three ways, each reproduced against the real server:
+  - An agent fixing four errors from the top saw the fourth, never touched, marked stuck:
+    every edit to the file counted against every error.
+  - A second, identical error added above a stuck one took its count: identical errors
+    were told apart only by their order.
+  - An agent trying `Length`, `Size`, `Count`, `Len` in turn was never caught, since
+    each guess changed the message and the message was part of the error. A syntax slip in
+    the middle reset the count too.
+- **Decided.** An error is its code and its place, and the place moves through each edit's
+  line diff, which is the lines both texts begin and end with. Only an edit within three
+  lines of an error counts as an attempt. While the file has a syntax error, errors that
+  vanished are kept. The logic moved to `crates/cairn/src/stuck.rs`, with a test for each
+  of the review's cases; replayed against the real compiler, the guesses are caught on the
+  third and the slip no longer resets anything.
+- **Also from the review.** A 1.2 MB one-line file made a 36 MB answer: quoted lines are
+  now cut at 200 characters, a fix's before and after at ten lines, two fixes an error,
+  and no second check past 256 KB. The advice is said once in `check`, not on every stuck
+  error, and says to send the same `text`. `x.crn` and `./x.crn` now share their counts.
+  C0120 isn't followed. `manager` says what it quotes from the file. Three spec links
+  stopped short of their rule: a section now includes its subsections, and C0212, C0101,
+  C0114 and C0206 were relinked. C0302's rule wasn't in the spec at all, so the spec now
+  says what `Main` may take and return, as decision 0021 decided.
+- **Set aside.** An attempt made far from its error (changing a declaration twenty lines
+  up) isn't counted; counting edits anywhere in the error's function would catch it and
+  bring back some of the false alarms. Recorded as open in the decision.

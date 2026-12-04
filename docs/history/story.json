@@ -2224,7 +2224,7 @@
           "id": "d0038-who-calls-the-manager",
           "title": "Who calls the manager",
           "scene": "fork",
-          "caption": "An agent stuck on an error rarely asks for help. So the server counts: after three edits that leave an error in place, `check` marks it stuck and points at a ninth tool, `manager`.",
+          "caption": "An agent stuck on an error rarely asks for help. So the server counts: after three edits near an error that leave it in place, `check` marks it stuck and points at a ninth tool, `manager`.",
           "options": [
             {
               "label": "The agent calls it, if it thinks to"
@@ -2249,18 +2249,19 @@
         },
         {
           "id": "d0038-stuck",
-          "title": "Three edits, same error",
+          "title": "Three tries, same error",
           "scene": "code",
-          "caption": "What `check` adds to an error that has survived three edits. `manager` then tries the compiler's fix on the agent's file, and quotes the section of the spec the rule comes from.",
-          "file": "check, after the third edit",
+          "caption": "What `check` says after the third edit near an error that didn't fix it. `manager` then tries the compiler's fix on the agent's file, and quotes the section of the spec the rule comes from.",
+          "file": "check, after the third try",
           "lines": [
-            "\"code\": \"C0117\",",
-            "\"message\": \"Cairn has no casts\",",
-            "\"stuck\": {",
-            "  \"edits\": 3,",
-            "  \"advice\": \"... Call `manager` with",
-            "    this file and `line` 3 ...\"",
-            "}"
+            "\"stuck\": 1,",
+            "\"stuckAdvice\": \"... Call `manager`",
+            "  with this `file` ...\",",
+            "\"diagnostics\": [{",
+            "  \"code\": \"C0117\",",
+            "  \"message\": \"Cairn has no casts\",",
+            "  \"stuck\": { \"edits\": 3 }",
+            "}]"
           ],
           "stamp": "stuck",
           "kind": "warn",
@@ -2273,6 +2274,29 @@
           "sources": [
             "decision:0038",
             "doc:docs/agents.md"
+          ]
+        },
+        {
+          "id": "d0038-the-review",
+          "title": "The first count was wrong",
+          "scene": "review",
+          "caption": "The independent review broke the counting before it shipped, three ways, each reproduced. Errors are now followed by their place, and only edits near them count.",
+          "found": [
+            "an untouched error called stuck",
+            "a new error took a stuck one's count",
+            "changing guesses never caught",
+            "spec links stopping short of the rule",
+            "no limit on a quoted line"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Following the place through the diff, and counting only nearby edits, fixes all three; each case is now a test."
+            }
+          ],
+          "sources": [
+            "decision:0038",
+            "doc:docs/history/journal.md"
           ]
         }
       ]

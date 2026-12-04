@@ -8,7 +8,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 
 | Code | Meaning | Fix offered | Spec |
 |---|---|---|---|
-| C0101 | Unexpected character | `&` → `&&`, `\|` → `\|\|` | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
+| C0101 | Unexpected character | `&` → `&&`, `\|` → `\|\|` | [Operators, highest precedence first](../spec/01-syntax.md#operators-highest-precedence-first) |
 | C0102 | String never closed | Close it at the end of the line | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0103 | Invalid number | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0104 | Block comment never closed | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
@@ -18,7 +18,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0111 | Reserved word used as a name, or a function or type called `Some`, `None`, `Ok`, `Err` or `panic`, which are the language's own | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0112 | `new` (Cairn has none) | Remove it | [Differences from C#](../spec/01-syntax.md#differences-from-c) |
 | C0113 | `null` (Cairn has none) | Use `None` | [No null: Option](../spec/02-types.md#no-null-option) |
-| C0114 | `var`/`let` in a `foreach` binding | Remove it | [Statements](../spec/01-syntax.md#statements) |
+| C0114 | `var`/`let` in a `foreach` binding | Remove it | [Differences from C#](../spec/01-syntax.md#differences-from-c) |
 | C0115 | Interpolated string used as a pattern | | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0116 | Nested too deeply (the parser allows 1024 levels, and a bracket or block can take more than one, so about 500 brackets inside each other is the most), or a chain of more than 10,000 operators or `.member`s, or a type ending in more than 8 `?`, or a piece of text in a string longer than 64 KB, or a file built to make the parser read the same text over and over | | — |
 | C0117 | A C# cast, `(long)x`: Cairn has none. A number is converted by calling its type, `long(x)`, and read from text with `int.Parse(s)`; text comes from `ToString()`, a `bool` from a comparison, and for any other type a pattern (`is`, `match`) asks what a value is | `(long)x` → `long(x)`, unless what follows is text | [Built-in types](../spec/02-types.md#built-in-types) |
@@ -36,12 +36,12 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0203 | No such member, case or static method. That includes members of `List` and `string` (decision 0018), and any member but `Unwrap()` on an Option or a Result. Also any member of a type that has none (a number, a `bool`, a function, a tuple), an unknown member of `Console`, and a member of one of the language's own types that it doesn't have (`Bytes.Print`, `bool.Parse`) | The closest member; `?.` on an Option | [Lists and strings](../spec/02-types.md#lists-and-strings) |
 | C0204 | Type mismatch. Also a value where none fits: a `void` parameter, a list or a map of `void`, `()` passed to a generic function, a default value of the wrong type (on a parameter, a record's field or an enum case's), indexing something with no positions (`n[0]`, a record), printing a function or putting one in a string | Wrap in `Some(...)` when an optional is expected; add `()` to a method named without its call (`shape.Label` → `shape.Label()`); convert the narrower of two number types (`big < long(limit)`) | [Built-in types](../spec/02-types.md#built-in-types) |
 | C0205 | Wrong number of arguments, fields or pattern parts, including `int(...)` with other than one number. Also the wrong number of type arguments for one of the language's own types (`List` alone, `Map<int>`), and type arguments on something that takes none | Add `(_)` to a case that carries data | [Expressions](../spec/01-syntax.md#expressions) |
-| C0206 | Unknown or repeated named argument | The closest parameter name | [Expressions](../spec/01-syntax.md#expressions) |
+| C0206 | Unknown or repeated named argument | The closest parameter name | [Declarations](../spec/01-syntax.md#declarations) |
 | C0207 | Calling something that can't be called, such as `string(x)`. Also a module, a type, or a name that has to be called, used where a value goes: `let c = Console;`, `Console("a")`, `F(double)`, `Console.Print` with no call, a bare `Some`, `panic.Print(x)` | Remove `()` from a case without data | [Expressions](../spec/01-syntax.md#expressions) |
 | C0209 | `match` doesn't handle every case | Insert the missing cases (a catch-all `_` when more than 12 are missing) | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0210 | Assigning to a `let` binding | Declare it with `var` | [Statements](../spec/01-syntax.md#statements) |
 | C0211 | Declared twice, including a second constructor, and two members of one type with the same name, whatever their kinds (a field and a method, two properties) | | [Declarations](../spec/01-syntax.md#declarations) |
-| C0212 | Assignment or `++`/`--` used as a value | | [Expressions](../spec/01-syntax.md#expressions) |
+| C0212 | Assignment or `++`/`--` used as a value | | [Operators, highest precedence first](../spec/01-syntax.md#operators-highest-precedence-first) |
 | C0213 | `return` with a missing or unwanted value (top-level code returns nothing), or a function or block lambda that can reach its end without returning | | [Statements](../spec/01-syntax.md#statements) |
 | C0214 | `?` on something that isn't an Option or Result, in a function that can't return it, or in top-level code | | [Errors: Result](../spec/02-types.md#errors-result) |
 | C0216 | `await` on something that isn't async | | [async and await](../spec/04-async.md#async-and-await) |

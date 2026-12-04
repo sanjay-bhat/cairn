@@ -70,16 +70,16 @@ A hole needs its type written in three places: a top-level `let`, a pattern or a
 
 ## When an error won't go away
 
-The server counts, for each file, how many edits in a row each error has survived. An edit is any change to the file between two `check`s; checking the same text again doesn't count. The error is followed by its code and message, not its line, so it is still the same error when lines above it are added. After three edits, `check` marks it:
+The server counts, for each file, the attempts at each error that have failed. An attempt is an edit within three lines of the error, between two `check`s; checking the same text again isn't one, and nor is an edit somewhere else in the file. An error is followed by its code and its place, and the place moves with the lines: it is still the same error when lines above it are added, or when its message changes because the agent tried something else. An error hidden for a while by a syntax error is remembered. After three failed attempts, `check` marks it, and says once what to do:
 
 ```json
 {
-  "code": "C0117",
-  "message": "Cairn has no casts",
-  "stuck": {
-    "edits": 3,
-    "advice": "This error has survived 3 edits in a row, so the message alone isn't enough. Call `manager` with this file and `line` 3 for everything about it at once: ..."
-  }
+  "errors": 1,
+  "stuck": 1,
+  "stuckAdvice": "1 error(s) marked `stuck` have survived 3 or more edits near them, so the message alone isn't working. Call `manager` with this `file` (and the same `text`, if you sent one): ...",
+  "diagnostics": [
+    { "code": "C0117", "message": "Cairn has no casts", "stuck": { "edits": 3 } }
+  ]
 }
 ```
 
@@ -93,7 +93,7 @@ and once for each code:
 - what it means, a program from the compiler's tests that produces it, what the compiler says about that program, and the program fixed (as `explain` gives them);
 - `spec`: the section of the spec the rule comes from, its own words, and a link to it. Each row of [`errors.md`](errors.md) names its section; the few that are the compiler's limits rather than rules of the language have `noSpec` instead.
 
-Without `line` or `code`, `manager` covers the errors marked `stuck`, or every error if none is, at most five. It can be called at any time, not only on a stuck error.
+Without `line` or `code`, `manager` covers the errors marked `stuck`, or every error if none is, at most five. It can be called at any time, not only on a stuck error. Its `quoted` field says which parts are your file's own text (`codeLine`, `before`, `after`, each line cut at 200 characters) and which come from the compiler.
 
 ## The tools
 
@@ -103,7 +103,7 @@ A position is a `line` with either a `column` or a `name`: `{"line": 3, "name": 
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `check` | `file` | `errors`, `warnings`, `holes`, `stuck` (counts) and `diagnostics`: each with its code, message, span, notes, fixes as exact edits, `hole` for a `todo()`, and `stuck` for an error that has survived three edits |
+| `check` | `file` | `errors`, `warnings`, `holes`, `stuck` (counts), `stuckAdvice` when something is stuck, and `diagnostics`: each with its code, message, span, notes, fixes as exact edits, `hole` for a `todo()`, and `stuck` for an error three edits near it haven't fixed |
 | `type_at` | `file`, a position | `text`, `type`, and for a name its `declaration` and `docs` |
 | `definition` | `file`, a position | `line`, `column` and the `code` on that line |
 | `references` | `file`, a position, `declaration` (default true) | `count` and `references`, each with its line of code |

@@ -39,7 +39,7 @@ A value's type has to be fully known where the value is made. `[]` and `None` ta
 
 All three can implement interfaces and have methods. None can inherit from another.
 
-Any of the three can be `opaque`: outside the file that declares it, nothing such a type is made of can be used, so no other file can build one or look inside ([chapter 6](06-modules-and-packages.md#public-and-opaque); Phase 4).
+Any of the three can be `opaque`: outside the file that declares it, nothing such a type is made of can be used, so no other file can build one or look inside ([chapter 6](06-modules-and-packages.md#private-public-and-opaque); Phase 4).
 
 ### Equality and printing
 

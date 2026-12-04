@@ -64,7 +64,7 @@ The fixes the compiler already offers for C# habits (`FirstOrDefault` to `First`
 A mark in the checker's table can't hold this rule by itself: the panics are raised in the code generator and the loader, and some members (`Math`, the buffer constructors, conversions) aren't in that table. So three tests, built with the library milestone:
 
 - **Every place that can panic is listed.** One table in the compiler names each panic the generated code and the loader can raise, with its kind (a position, arithmetic, `Unwrap`, saying so, running out) and the members that can reach it. A test fails when the sources raise a panic that isn't in the table.
-- **Every member is called at its edges.** A test calls each library member with empty, negative, out-of-range and very large arguments, and fails when one panics that the table doesn't allow, or when a member the table calls a promise isn't written as one (brackets, a range, `At`, `Slice`, `Unwrap`).
+- **Every member is called at its edges.** A test calls each library member with empty, negative, out-of-range and very large arguments, and fails when one panics that the table doesn't allow, or when a member the table calls a promise of position isn't written as one (brackets, a range, `At`, `Slice`). The members that do arithmetic for the caller are the ones the rule names.
 - **The written list and the compiler agree.** `docs/stdlib.md` is checked against the checker's table and the table of panics.
 
 ### How the v0.1 list is set

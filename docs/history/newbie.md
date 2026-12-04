@@ -364,9 +364,9 @@ Other languages make every file list exactly what it borrows from which other fi
 
 Three smaller rules came with it:
 
-- **`public` means one thing: "other packages may use this".** Without it, the whole project can use the code and outsiders can't.
+- **Three settings for who can use a piece of code, and each word means one thing.** `private`: only this file. Nothing written: the whole project. `public`: other packages too.
 - **If two folders both have something called `Parse` and you opened both, the compiler stops and asks which you meant.** It never quietly picks one.
-- **Only one file, the entry file, actually runs code.** The others just define things. So there's never a mystery about which file ran first. Whole careers have been lost to that mystery.
+- **Only one file, the entry file, actually runs code**, and no other file can reach into it. The others just define things. So there's never a mystery about which file ran first. Whole careers have been lost to that mystery.
 
 ### A type nobody else can forge (decision 40)
 
@@ -407,7 +407,7 @@ Before any of the four was accepted, a fresh AI with no part in the work was tol
 - The lovely `Email` example was written with `? :`, a piece of syntax Cairn doesn't have. The example of how to keep values valid was itself invalid.
 - Two functions with the same name in different folders would have been handed to the browser under one name, which doesn't work.
 
-All twenty were fixed before the decisions were signed off. It's the same lesson as every day so far: check work with someone who didn't do it.
+All twenty were fixed, and then the same reviewer was sent back in and found eight more, smaller ones. One of those became a new word in the language: `private`, for code that only its own file may use. All of it was settled before the decisions were signed off. It's the same lesson as every day so far: check work with someone who didn't do it.
 
 None of these four is built yet. They're decided, written into the spec, and first in the queue.
 

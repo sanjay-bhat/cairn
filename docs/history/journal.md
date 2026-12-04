@@ -906,7 +906,7 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 
 ## 2026-12-04: the designs are reviewed before they are accepted
 
-- **Attempt.** An independent agent, on the cheaper model, was given the four records, the
+- **Attempt.** An independent agent, running on Opus 5.5, was given the four records, the
   spec changes, the plan and the compiler change, and told to find where the designs give no
   answer, two answers or a wrong one. It built the compiler and ran each claim.
 - **What happened.** Twenty findings. None argued for a different option than the
@@ -914,8 +914,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   - "Nothing else in the library panics" was false. `"ab".Repeat(-1)` panics today, and the
     record had used that call as its example of a harmless answer. So do a buffer made with
     a negative length, `Sum` and `Math.Abs` on overflow, a string too long, and recursion too
-    deep. The record's own list had found two other members (a sort and `CopyFrom`) by
-    reading the generated code, and missed what the loader raises.
+    deep. The record's own list had found two other members (a sort and `CopyFrom`) and
+    missed these, some raised by the loader and some by the generated code.
   - The test meant to hold the rule read the checker's table, where panics aren't.
   - A half character was said to print as an escape that the lexer rejects, so decision
     0015's "prints as the code that makes it" couldn't hold.
@@ -949,4 +949,31 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Set aside.** Sorting records field by field needs its own decision record before the
   library milestone. How a value arriving from outside (a model's reply, a host, a replay)
   respects an opaque type is one question for three later designs.
+
+## 2026-12-04: a second pass, and `private`
+
+- **What happened.** The reviewer went through its twenty findings again: fifteen
+  settled, four partly, one with a detail left. It found eight new ones, two of them worth
+  settling before the first milestone:
+  - Hiding the entry file's globals wasn't enough. A function in `main.crn` reads them,
+    and another file, or a test, could call that function before they were set: a null, in
+    a language without one.
+  - Working a constant out from another file's constant needs that constant's value, which
+    the interface didn't carry.
+- **Decided.**
+  - Nothing sees the entry file. It is the top of the program, a guest of the root
+    namespace as a test file is of its own.
+  - An interface holds a constant's type and its expression; one step for the project works
+    them all out.
+  - A guest's declaration that hides one of its namespace's is a warning, not silence.
+  - Nothing is named after a root namespace. The search for a project stops at a `.git`
+    file or folder.
+- **Asked of the maintainer.** With an opaque type's methods usable across the package, a
+  helper meant for its own file (`Email.Unchecked`) reopened the wall. Options: a `private`
+  modifier meaning this file only, or leave it for the second milestone. Chosen: `private`.
+  It was a reserved word, and the one models write by habit; it now has a meaning, Swift's
+  `fileprivate` rather than C#'s "this type".
+- **Left for their milestones.** A string literal holding half a pair can't travel as the
+  name of an import, as literals do today (the library milestone). The edge test's wording
+  for arithmetic promises was fixed in the record.
 

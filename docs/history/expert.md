@@ -565,6 +565,8 @@ Record: [0038](../decisions/0038-a-manager-for-stuck-agents.md). Guide: [agents.
 - A half character was said to print as an escape the lexer rejects.
 - The example for `opaque` used `? :`, which Cairn doesn't have.
 
+A second pass confirmed those settled and found eight more, smaller. Two mattered before the first milestone: a function in the entry file could still hand its globals to another file (so now nothing sees the entry file), and a constant's value has to be part of what other files are checked against. One was put to the maintainer: a helper of an opaque type, meant for its own file, was usable by the whole package. The maintainer chose to add `private`, meaning this file only.
+
 ### 0039: modules across files
 
 **Context.** Every program was one file, and every tool stopped at its edge. Chapter 6 had a sketch that left out what a compiler needs, and contradicted itself on what happens when two namespaces have the same name.
@@ -576,15 +578,15 @@ Record: [0038](../decisions/0038-a-manager-for-stuck-agents.md). Guide: [agents.
 - A folder under `src/` is a namespace. Files in one see each other with no import.
 - `using` opens another namespace, for one file, by its full path.
 - A name found in two opened namespaces is an error, never a matter of the order of `using` lines.
-- `public` means exported and nothing else, for members too: a class's field without it is readable across the package.
-- Only the entry file runs code, and its globals are its own. Other files hold declarations and constants the compiler works out (a written type unless a single literal, no circles, overflow an error when compiled), so nothing initialises in an order.
+- Three levels of visibility, one rule for every declaration: `private` is the file, no modifier is the package, `public` is exported. A class's field with no modifier is readable across the package.
+- Only the entry file runs code, and nothing sees it: not its globals, and not its functions, which could read them. Other files hold declarations and constants the compiler works out (a written type unless a single literal, no circles, overflow an error when compiled), so nothing initialises in an order.
 - To the host, a build exports its own package's `public` functions, named by namespace below the root, so two called `Find` can't collide.
 - A file under `tests/` is a guest of the namespace its folder mirrors: it sees in, and nothing sees it.
 - The database stays the project's own and gains an interface query for each file, so an edit inside a function's body checks no other file again.
 
 **Rejected with it.** Salsa, reconsidered as decision 0014 said it would be: the queries are still shallow, and the compiler has to fit in 3 MB. Members private to their type, as in C#: `public` would then mean two things.
 
-**Left.** A short name for a namespace; a declaration private to its file; richer constants.
+**Left.** A short name for a namespace; richer constants.
 
 Record: [0039](../decisions/0039-modules-across-files.md). Spec: [chapter 6](../../spec/06-modules-and-packages.md#projects-and-namespaces).
 
@@ -593,7 +595,7 @@ Record: [0039](../decisions/0039-modules-across-files.md). Spec: [chapter 6](../
 **Context.** Two practices taken from OCaml in decision 0033: a type that hides what it is made of, and an interface for every module that nobody types. And a gap 0039 opens: with everything in a package visible to all of it, nothing stops another file writing `Email("not an email")`.
 
 **Chosen.**
-- `opaque` on a record, an enum or a class. In its own file the type is ordinary. Everywhere else what it is made of doesn't exist: it can be passed, stored, compared and printed, and can't be built, read, written, matched or copied `with` changes. Its methods and properties keep 0039's ordinary rule.
+- `opaque` on a record, an enum or a class. In its own file the type is ordinary. Everywhere else what it is made of doesn't exist: it can be passed, stored, compared and printed, and can't be built, read, written, matched or copied `with` changes. Its methods and properties keep 0039's ordinary rule, so a helper for the file alone is `private`.
 - The wall is the file, so an invariant is audited by reading one file.
 - A file's interface is its declarations without bodies, with what each type can do that another file's check depends on (be a key, sort, have a schema). It is printed by `cairn check --emit interface`, handed to agents by an `interface` tool in `cairn mcp`, and is the same thing the database checks other files against.
 - No interface is committed in Phase 4. A package's public one becomes a file at publishing (Phase 8), where its diff is the API change.
@@ -602,7 +604,7 @@ Record: [0039](../decisions/0039-modules-across-files.md). Spec: [chapter 6](../
 
 **Left.** How an opaque type takes part in typed model output, where a parser must not build one behind its file's back (Phase 6).
 
-Record: [0040](../decisions/0040-what-a-module-shows.md). Spec: [chapter 6](../../spec/06-modules-and-packages.md#public-and-opaque).
+Record: [0040](../decisions/0040-what-a-module-shows.md). Spec: [chapter 6](../../spec/06-modules-and-packages.md#private-public-and-opaque).
 
 ### 0041: questions and promises
 

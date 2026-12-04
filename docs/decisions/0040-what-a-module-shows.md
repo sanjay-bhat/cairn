@@ -55,7 +55,7 @@ void Invite(string input) {
 
 **In the file that declares it, it is an ordinary type.**
 
-**Everywhere else, in the same package or another, what it is made of doesn't exist:** its fields, its cases and its constructor. Its methods and properties are members like any others, and follow decision 0039's one rule: usable in the package, and outside it when `public`.
+**Everywhere else, in the same package or another, what it is made of doesn't exist:** its fields, its cases and its constructor. Its methods and properties are members like any others, and follow decision 0039's one rule: `private` for the file, nothing for the package, `public` for everyone.
 
 | Outside its file | |
 |---|---|
@@ -69,7 +69,13 @@ void Invite(string input) {
 | Taking it apart in a pattern, or matching on its cases | No |
 | `with` | No |
 
-- **The constructor is the file's private door.** Every method written in the file is a door too, and must keep what the type promises. That is what "audited by reading one file" means: the file holds every way in.
+- **The constructor is the file's own door.** Every method written in the file that isn't `private` is a door for the package, and must keep what the type promises. A helper that builds one unchecked, for the file's own use, is marked `private`:
+
+  ```cairn
+  private static Email Unchecked(string s) => Email(s);
+  ```
+
+  That is what "audited by reading one file" means: the file holds every way in, and the ones without `private` are the ones to read.
 - **An `extend` block is in the file it is written in.** One in another file sees the type as that file does, and can't build it.
 - **An interface the type implements is a door the author opened.** If `email.crn` implements `From<string>` for `Email`, any file can convert a string into one through it. That is the author's choice, made in the one file.
 - **Tests are other files too.** A test in another file gets an `Email` the way everyone does. A `test` block in `email.crn` itself sees inside.
@@ -84,6 +90,8 @@ void Invite(string input) {
 - every declaration with its full signature (generics, `where`, `uses`);
 - a record's fields, an enum's cases, a type's members;
 - for an opaque type, its name and its methods and properties, and not what it is made of;
+- for a constant, its type and the expression it is worked out from;
+- nothing that is `private`;
 - for every type, what it can do that another file's check depends on: whether it can be a key, whether it has an order, whether it has a schema. For an opaque type these are stated without the fields behind them. A change to a field that changes one of them changes the interface; any other change to a hidden field doesn't.
 
 No bodies and no positions.
@@ -111,7 +119,7 @@ double Total(Order order);
 
 - **A file is the wall, not the package**, because the invariant of a type is then audited by reading one file. Inside an application there is only one package, and that is where forged values come from.
 - **Everything it is made of is hidden, not only construction.** One sentence states the rule, and a type's fields can change without touching another file. The cost is a one-line accessor, a pattern every model knows.
-- **Its methods keep the ordinary rule**, so `public` still means one thing (decision 0039). A method is code in the audited file, whoever may call it. A first draft hid every member without `public` from other files; the independent review pointed out that this gave `public` a second meaning and left no way to offer a helper to the package without exporting it.
+- **Its methods keep the ordinary rule**, so `public` still means one thing (decision 0039). A first draft hid every member without `public` from other files; the independent review pointed out that this gave `public` a second meaning and left no way to offer a helper to the package without exporting it. Its second pass pointed out the opposite gap, a helper meant for the file alone, and `private` closes that one.
 - **A modifier, not a private constructor**, because records are Cairn's data, they compare by value, and a record's constructor is its declaration: there is nowhere else to write "private".
 - **"Your product can safely run" (decision 0032).** Permissions limit what code may reach. Opaque types limit what values can exist. An agent's tool that takes a `PositiveAmount` cannot be handed a negative one by any code path, whoever wrote the caller.
 - **On demand, not committed**, because a generated file that must be kept fresh is a step, and steps get skipped. The place a committed interface pays for itself is a published package, where its diff is what a reviewer most needs.

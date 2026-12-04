@@ -56,7 +56,9 @@ C0301 for both now names Phase 4, which has them on its list.
 ## Consequences
 
 - **Two lines of decision 0006 are superseded by this record**: its rule against indexing, and its description of `Runes()` as walking scalar values (a half with no partner is no scalar value, and comes out anyway). The rest of 0006 stands.
-- The lexer keeps string literals as UTF-16 units, not as Rust strings, so that a half can be written. The character literal's error needs the lexer, the formatter and both editor grammars to know `'`.
+- The lexer keeps string literals as UTF-16 units, not as Rust strings, so that a half can be written. A literal reaches the module today as the name of an import, and a name must be valid UTF-8, so a literal holding a half needs another way in (built from its units when the module starts). The same care is needed wherever a literal's text passes through UTF-8: messages, and the JSON `cairn lsp` and `cairn mcp` write.
+- The character literal's error needs the lexer, the formatter and both editor grammars to know `'`.
+- Open and inclusive ranges on `Slice` (`text[2..]`, `text[..=3]`), a gap left from Phase 2 for lists too, are built with this.
 - Chapter 2 of the spec describes indexing, and the open question on `Length` and `Slice` leaves `spec/README.md`.
 - Built with the library milestone of Phase 4 (`docs/phase-4.md`): the checker gives `text[i]` and the loop variable the type `string`, the compiler builds both, and the corpus gains programs for them.
 - Programs in `examples/` that take a character with `Slice(i..i + 1)` are changed to `text[i]` when it builds.

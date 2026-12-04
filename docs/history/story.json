@@ -2311,7 +2311,7 @@
           "id": "d0039-a-folder-is-a-namespace",
           "title": "A folder is a namespace",
           "scene": "fork",
-          "caption": "Every program had been one file, and every tool stopped at its edge. Files in one folder now see each other with no import, and `using Acme.Orders;` opens another folder's.",
+          "caption": "Every program had been one file, and every tool stopped at its edge. Files in one folder now see each other with no import, and `using Acme.Orders;` opens another folder's. `private` keeps a declaration to its file; `public` exports it.",
           "options": [
             {
               "label": "Every file imports names"
@@ -2442,7 +2442,7 @@
           "id": "phase-4-design-review",
           "title": "Twenty holes, before anything was built",
           "scene": "review",
-          "caption": "An independent agent read the four decisions and ran the compiler against each claim. No chosen option changed. The details did, before the records were accepted.",
+          "caption": "An independent agent read the four decisions and ran the compiler against each claim, twice. No chosen option changed. The details did, before the records were accepted.",
           "found": [
             "constants that could run code",
             "the entry file's globals seen from elsewhere",
@@ -2453,7 +2453,7 @@
           "says": [
             {
               "who": "record",
-              "text": "Each is settled in the records as merged."
+              "text": "Each is settled in the records as accepted."
             }
           ],
           "sources": [

@@ -3,6 +3,6 @@
   "private": true,
   "description": "The one tool that publishes the website, at exact versions (package-lock.json). Used only by .github/workflows/site.yml.",
   "dependencies": {
-    "wrangler": "4.170.0"
+    "wrangler": "4.171.0"
   }
 }

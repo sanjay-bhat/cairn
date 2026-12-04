@@ -745,3 +745,25 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   now knows a finding written as a heading by its ID (`4-1`), not by guessing at words; a
   fence inside a `"""` string is text. Still not counted: a request a provider refuses with
   429 or 5xx, retried, which the README says.
+
+## 2026-12-04: Phase 3 merged, and the alerts Dependabot couldn't fix
+
+- **What happened.** Pull request 37 merged; release v0.0.38 went out and
+  `/bench/models/` went live. GitHub still listed three open alerts on `main`: `ws` (High,
+  a memory-exhaustion denial of service) in `.github/deploy`, and two Medium ones in
+  `minimatch` under `editors/vscode`. Dependabot's own security updates, turned on the day
+  before, had failed four times: GitHub refused the change it tried to make ("invalid or
+  unauthorized changes"), and Dependabot's grouped pull request 34 fails the `editors` job
+  because the newer `tree-sitter-cli` generates a different `parser.c`. Nothing was going
+  to close the alerts on its own.
+- **Decided.** Fix them by hand. `ws` comes in through `wrangler` → `miniflare`, which pins
+  an exact version, so no override: `wrangler` 4.170.0 → 4.171.0, whose `miniflare` brings
+  `ws` 8.23.1. Of the three `minimatch` copies in the extension's tools only one was in the
+  affected range (10.2.6, under the `glob` that `vsce` uses to collect the package's
+  files); the other two are older than 7.0, which neither advisory reaches. An override
+  gives that `glob` `minimatch` 11.0.10 rather than moving `vsce` up a major version.
+- **Attempt.** Packaging the extension in a scratch folder failed with or without the
+  change (`vsce` found no files there), so it proved nothing. In the repository's own
+  `editors/vscode` folder, `vsce` packages the same 200 files before and after. The deploy
+  tool, installed as `site.yml` installs it (`npm ci --ignore-scripts`), reports 4.171.0
+  and loads `ws` 8.23.1; the real test is the next deploy.

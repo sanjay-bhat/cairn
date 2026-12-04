@@ -82,6 +82,11 @@
     "@vscode/test-electron": "2.5.2",
     "@vscode/vsce": "3.6.0"
   },
+  "overrides": {
+    "glob": {
+      "minimatch": "11.0.10"
+    }
+  },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",

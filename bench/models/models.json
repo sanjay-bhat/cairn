@@ -1,5 +1,5 @@
 {
-  "_about": "The models the benchmark can call. `price` is US dollars per million tokens, input and output: the highest the provider charges (some charge more at busy hours), checked on the provider's own page before a paid run, and the harness refuses a paid model with no price. When the provider reports what a request cost, the harness counts that instead. `route` is OpenRouter's `provider` field, sent with every request: each open-weight model goes to its maker's own endpoint, with no fallback to another host, so it runs as its maker serves it at the price written here. `key` is the NAME of the environment variable that holds the API key, never the key. Model ids and prices at a provider change: check them before a run.",
+  "_about": "The models the benchmark can call. `name`, `maker` and `host` are what the results page shows. `price` is US dollars per million tokens, input and output: the highest the provider charges (some charge more at busy hours), checked on the provider's own page before a paid run, and the harness refuses a paid model with no price. When the provider reports what a request cost, the harness counts that instead. `route` is OpenRouter's `provider` field, sent with every request: each open-weight model goes to its maker's own endpoint, with no fallback to another host, so it runs as its maker serves it at the price written here. `key` is the NAME of the environment variable that holds the API key, never the key. Model ids and prices at a provider change: check them before a run.",
   "models": [
     {
       "id": "fake-perfect",
@@ -13,58 +13,116 @@
     },
     {
       "id": "claude-code-sonnet",
+      "name": "Claude Sonnet 5.5, through Claude Code",
+      "maker": "Anthropic",
+      "host": "Claude Code",
       "provider": "claude-code",
       "model": "claude-sonnet-5-5",
       "about": "Claude through Claude Code on the maintainer's subscription. Measures Claude Code's agent, not the bare model."
     },
     {
       "id": "deepseek",
+      "name": "DeepSeek V4 Pro (0813)",
+      "maker": "DeepSeek",
+      "host": "Alibaba Cloud",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "deepseek/deepseek-v4-pro-0813",
-      "route": { "order": ["alibaba"], "allow_fallbacks": false },
+      "route": {
+        "order": [
+          "alibaba"
+        ],
+        "allow_fallbacks": false
+      },
       "key": "OPENROUTER_API_KEY",
-      "price": { "input": 1.32, "output": 3.96 },
+      "price": {
+        "input": 1.32,
+        "output": 3.96
+      },
       "about": "DeepSeek V4 Pro (0813), open weights, served by Alibaba Cloud: DeepSeek's own endpoint may train on what it is sent, so OpenRouter's privacy setting (kept on) refuses it. Alibaba charges $0.58/$1.74, about double at its busy hours, and $1.32/$3.96 in its US region; cached input a tenth of that. Checked on openrouter.ai 2026-12-03."
     },
     {
       "id": "qwen",
+      "name": "Qwen3.8 2.4T-A95B",
+      "maker": "Alibaba (Qwen)",
+      "host": "Alibaba Cloud",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "qwen/qwen3.8-2.4t-a95b",
-      "route": { "order": ["alibaba"], "allow_fallbacks": false },
+      "route": {
+        "order": [
+          "alibaba"
+        ],
+        "allow_fallbacks": false
+      },
       "key": "OPENROUTER_API_KEY",
-      "price": { "input": 2.0, "output": 6.0 },
+      "price": {
+        "input": 2.0,
+        "output": 6.0
+      },
       "about": "Qwen3.8 2.4T-A95B, Qwen's largest open-weight model, served by Alibaba. Cached input $0.25. Checked on openrouter.ai 2026-12-03."
     },
     {
       "id": "kimi",
+      "name": "Kimi K3.1 Pro",
+      "maker": "Moonshot AI",
+      "host": "Moonshot AI",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "moonshotai/kimi-k3.1-pro",
-      "route": { "order": ["moonshotai/mxfp4"], "allow_fallbacks": false },
+      "route": {
+        "order": [
+          "moonshotai/mxfp4"
+        ],
+        "allow_fallbacks": false
+      },
       "key": "OPENROUTER_API_KEY",
-      "price": { "input": 2.0, "output": 10.0 },
+      "price": {
+        "input": 2.0,
+        "output": 10.0
+      },
       "about": "Kimi K3.1 Pro, open weights, served by Moonshot AI (its standard endpoint, not the $4/$20 fast one). Cached input $0.20. Checked on openrouter.ai 2026-12-03."
     },
     {
       "id": "glm",
+      "name": "GLM-5.4",
+      "maker": "Z.AI",
+      "host": "Z.AI",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "z-ai/glm-5.4",
-      "route": { "order": ["z-ai"], "allow_fallbacks": false },
+      "route": {
+        "order": [
+          "z-ai"
+        ],
+        "allow_fallbacks": false
+      },
       "key": "OPENROUTER_API_KEY",
-      "price": { "input": 1.4, "output": 4.4 },
+      "price": {
+        "input": 1.4,
+        "output": 4.4
+      },
       "about": "GLM-5.4, open weights, served by Z.AI. Cached input $0.26. Released 2026-12-01; checked on openrouter.ai 2026-12-03."
     },
     {
       "id": "beam",
+      "name": "Beam 1.0 (501B-A23B)",
+      "maker": "Reflection AI",
+      "host": "Together",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "reflection/beam-1.0-501b-a23b",
-      "route": { "order": ["together"], "allow_fallbacks": false },
+      "route": {
+        "order": [
+          "together"
+        ],
+        "allow_fallbacks": false
+      },
       "key": "OPENROUTER_API_KEY",
-      "price": { "input": 0.4, "output": 1.2 },
+      "price": {
+        "input": 0.4,
+        "output": 1.2
+      },
       "about": "Reflection AI's Beam 1.0, open weights, not Chinese. Its maker doesn't serve it; Together does, one of the two hosts with tool calls that don't say they run a 4-bit copy. Checked on openrouter.ai 2026-12-03."
     }
   ]

@@ -26,6 +26,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import history_site  # noqa: E402  (the History pages: scripts/history_site.py)
+import models_site  # noqa: E402  (how well models write Cairn: scripts/models_site.py)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -595,6 +596,8 @@ def main():
     data["recordings"] = editor_recordings(out)
     write_playground(data, out, cairn)
     write_benchmarks(data, out, cairn)
+    # Milestone 9: how well models write Cairn, from bench/models/results/.
+    models_site.write_models(data, out)
     # The History section: three histories and a search index, from docs/ and the corpus.
     history_pages = history_site.write_history(data, out)
     with open(os.path.join(out, "data.json"), "w", encoding="utf-8") as f:
@@ -687,7 +690,7 @@ def write_pages(data, out, base, more_pages=()):
     with open(os.path.join(out, "robots.txt"), "w") as f:
         f.write(f"User-agent: *\nAllow: /\nSitemap: {SITE}sitemap.xml\n")
     with open(os.path.join(out, "sitemap.xml"), "w") as f:
-        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "play/", "bench/", "roadmap/", "brand/", *more_pages])
+        urls = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in ["", "play/", "bench/", "bench/models/", "roadmap/", "brand/", *more_pages])
         f.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
     with open(os.path.join(out, "404.html"), "w", encoding="utf-8") as f:
         f.write(read("site/404.html").replace("{{base}}", base))

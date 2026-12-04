@@ -525,3 +525,23 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Measured cost.** About $0.005 an attempt for Beam, $0.01 for DeepSeek, $0.02 for
   Kimi, $0.04 to $0.06 for Qwen and GLM (one GLM attempt made 11 tool calls and cost
   $0.12). All five on the other 28 tasks should come to $6 to $8.
+
+## 2026-12-03: the full run, a lying max_tokens, and the results page
+
+- **What happened.** All five models through all thirty tasks, both ways: 375 answers
+  judged by the time the page was first drawn, 99% right the first time. On the hard
+  tasks Qwen thought for up to 56,663 tokens in one answer, though the request allowed
+  16,000: Alibaba didn't hold it to the limit, so the budget's worst case was wrong. A
+  rerun of ten tasks on Beam with its answers kept passed only six first time, against
+  ten of ten in the run before; reading the answers, the passes were real Cairn, and the
+  misses were C# habits (`long` mixed with `int`, an untyped `[]`, `pair.0`).
+- **Decided.** The worst case for a request is now the longest answer a model has given,
+  when that is longer than the limit; an attempt the budget stops partway is kept with
+  what it spent. Every round now keeps its answer, so a pass can be read later. Beam and
+  DeepSeek were asked a second time to see how far first-try rates move.
+- **The page.** `/bench/models/`, drawn by `scripts/models_site.py` from the newest run in
+  `bench/models/results/`: the rates both ways, the cost of a right answer, run against
+  run, by difficulty, and every error code a failed answer hit. Its verdict is written
+  from the numbers: with nearly everything passing, it says the tasks were what got
+  measured, and that harder ones come next. The page's two scripts are the speed page's,
+  character for character, so the Content-Security-Policy gained no hashes.

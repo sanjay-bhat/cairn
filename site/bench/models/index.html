@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Can a model write Cairn? Milestone 9's benchmark</title>
+<meta name="description" content="Open-weight models, a two-chapter primer and small tasks graded by hidden tests: how often each wrote working Cairn, with and without the compiler's help, and what it cost.">
+<link rel="canonical" href="https://cairnlang.ing/bench/models/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cairn">
+<meta property="og:title" content="Can a model write Cairn?">
+<meta property="og:description" content="Open-weight models, a primer and hidden tests: how often each wrote working Cairn, and what it cost.">
+<meta property="og:url" content="https://cairnlang.ing/bench/models/">
+<meta property="og:image" content="https://cairnlang.ing/og.png">
+<link rel="icon" href="../../brand/favicon.ico" sizes="any">
+<link rel="icon" href="../../brand/cairn-icon.svg" type="image/svg+xml">
+<script>
+// The same light or dark choice as the home page: the visitor's, else the time of day.
+(function () {
+  var root = document.documentElement;
+  try {
+    var saved = localStorage.getItem("cairn-theme");
+    var hour = new Date().getHours();
+    root.dataset.theme = saved || (hour >= 5 && hour < 17 ? "light" : "dark");
+  } catch (e) {
+    root.dataset.theme = "dark";
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<!--
+  How well models write Cairn: milestone 9 of Phase 3. scripts/models_site.py fills the
+  double-brace placeholders from bench/models/results/ (the newest run): nothing here is
+  typed in by hand. The two scripts are the benchmarks page's, character for character, so
+  the site's Content-Security-Policy already knows them.
+-->
+<style>
+:root {
+  --bg: #0d0f13; --bg-2: #11141a; --surface: #161a22; --surface-2: #1c212b; --line: #272d39; --line-2: #343b49;
+  --fg: #ece9e3; --muted: #9aa2b1; --faint: #8891a1;
+  --sand: #d8b46a; --sand-ink: #e3c27c; --sand-tint: rgba(216, 180, 106, 0.12);
+  --display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f6f4ef; --bg-2: #efece5; --surface: #ffffff; --surface-2: #f8f6f1; --line: #e1ddd3; --line-2: #cfc9bc;
+  --fg: #232a35; --muted: #5d6573; --faint: #626977;
+  --sand: #b3862b; --sand-ink: #8f6716; --sand-tint: rgba(179, 134, 43, 0.12);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+/* JetBrains Mono can draw `=>` and `!=` as single shapes; code here shows what is typed. */
+pre, code, kbd, textarea, samp { font-variant-ligatures: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--body); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-2); border: 1px solid var(--line); padding: 0.05em 0.35em; border-radius: 5px; }
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; border-radius: 6px; }
+header { display: flex; align-items: center; gap: 18px; height: 56px; padding: 0 max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.brand img { width: 28px; height: auto; }
+.brand .dark, :root[data-theme="dark"] .brand .light { display: none; }
+:root[data-theme="dark"] .brand .dark { display: block; }
+.brand b { font: 800 24px var(--display); letter-spacing: -0.035em; }
+header nav { display: flex; gap: 18px; margin-left: auto; font-size: 14.5px; }
+header nav a { text-decoration: none; color: var(--muted); }
+header nav a:hover { color: var(--fg); }
+.iconbtn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; flex: none; }
+.iconbtn svg { width: 17px; height: 17px; }
+@media (max-width: 640px) { header nav a.wide { display: none; } }
+main { max-width: 960px; margin: 0 auto; padding: 44px max(20px, env(safe-area-inset-left)) 70px; }
+.eyebrow { font: 12px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--sand-ink); margin: 0; }
+.eyebrow a { text-decoration: none; }
+.eyebrow a:hover { text-decoration: underline; }
+h1 { font: 800 clamp(32px, 6vw, 46px)/1.05 var(--display); letter-spacing: -0.02em; margin: 8px 0 14px; text-wrap: balance; }
+h2 { font: 800 22px/1.2 var(--display); letter-spacing: -0.01em; margin: 0 0 6px; }
+.lede { color: var(--muted); max-width: 66ch; margin: 0 0 26px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px; margin-top: 16px; }
+.card > p, .card li { color: var(--muted); font-size: 14.5px; max-width: 72ch; }
+.card > p { margin: 6px 0 0; }
+.card li b, .card > p b { color: var(--fg); font-weight: 600; }
+.card ul { margin: 10px 0 0; padding-left: 20px; }
+.card li { margin: 5px 0; }
+.stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 6px; }
+.stat { flex: 1 1 140px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+.stat b { display: block; font: 800 26px/1.15 var(--display); letter-spacing: -0.01em; }
+.stat span { font-size: 13px; color: var(--muted); }
+.card .stats { margin-top: 14px; }
+.card .stat { background: var(--bg-2); }
+.verdict { margin-top: 16px; padding: 14px 18px; border-left: 3px solid var(--sand); background: var(--sand-tint); border-radius: 0 12px 12px 0; }
+.verdict p { margin: 0; max-width: 72ch; }
+.tablewrap { overflow-x: auto; margin-top: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { font: 500 12.5px var(--mono); color: var(--muted); border-bottom-color: var(--line-2); white-space: nowrap; }
+tbody th { font-weight: 400; min-width: 12em; }
+tbody th b, td b { display: block; font-weight: 600; }
+th small, td small { display: block; color: var(--muted); font-size: 12.5px; }
+td { font-family: var(--mono); font-size: 13.5px; white-space: nowrap; }
+td b { font-family: var(--body); font-size: 15px; }
+table.codes td:nth-child(2) { white-space: normal; font-family: var(--body); font-size: 14px; color: var(--muted); }
+.bars { margin-top: 18px; display: grid; gap: 12px; font-size: 14px; }
+.bars .row { display: grid; grid-template-columns: 14em max-content; gap: 5px 14px; align-items: baseline; }
+.bars .who { font-weight: 500; }
+.bars .ms { font: 500 13.5px var(--mono); }
+.bars .track { grid-column: 1 / -1; height: 12px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--line); overflow: hidden; }
+.bars .fill { display: block; height: 100%; min-width: 2px; background: var(--sand); border-radius: 0 4px 4px 0; }
+@media (max-width: 520px) { .bars .row { grid-template-columns: 1fr max-content; } }
+.meta { font: 12.5px var(--mono); color: var(--muted); margin-top: 14px; }
+.meta a { color: var(--fg); }
+footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; font: 12.5px var(--mono); color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="../../" aria-label="Cairn home">
+    <img class="light" src="../../brand/cairn-mark.svg" alt=""><img class="dark" src="../../brand/cairn-mark-dark.svg" alt="">
+    <b>cairn</b>
+  </a>
+  <nav aria-label="Site">
+    <a href="../../">Home</a>
+    <a href="../../play/">Playground</a>
+    <a href="../">Speed</a>
+    <a class="wide" href="../../history/">History</a>
+    <a class="wide" href="../../roadmap/">Roadmap</a>
+    <a class="wide" href="https://github.com/sanjay-bhat/cairn">GitHub</a>
+  </nav>
+  <button class="iconbtn" id="theme" aria-label="Switch between light and dark">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</header>
+<main>
+  <p class="eyebrow"><a href="../">Benchmarks</a> · models writing Cairn</p>
+  <h1>Can a model write Cairn from the manual?</h1>
+  <p class="lede">Cairn is new, and the internet holds next to no Cairn for a model to have soaked up the usual way. So each model got what a person would: the first two chapters of the spec and a task. Then hidden tests it never saw decided whether its answer worked. No partial credit, no vibes.</p>
+  <div class="stats">{{summary}}</div>
+  <div class="verdict">{{verdict}}</div>
+
+  <section class="card">
+    <h2>The results</h2>
+    <p><b>Right first time</b> means the first answer passed every hidden test. <b>Right in the end</b> means it passed within the allowed tries, each one told what the compiler or the failing tests said. <b>With the compiler</b>, the model could also ask Cairn's compiler questions while it wrote (check this, explain that error) through <code>cairn mcp</code>, as a coding agent would. Cost and time are for one task from first try to last, both ways together; time is the middle value, since a few marathons would drag an average.</p>
+    {{table}}
+  </section>
+
+  <section class="card">
+    <h2>What a right answer costs</h2>
+    <p>Everything a model spent, divided by the answers it got right in the end. These are the charges as billed, cached input and busy-hour rates included, with each model pinned to the host named above and not allowed to wander off to a cheaper one.</p>
+    {{bars}}
+  </section>
+
+  <section class="card">
+    <h2>Asked twice</h2>
+    <p>Ask a model the same thing twice and you can get two different answers. Where a model ran through the tasks more than once, here is how far its first-try rate moved. One run is one roll of the dice.</p>
+    {{byrun}}
+  </section>
+
+  <section class="card">
+    <h2>By difficulty</h2>
+    <p>Right first time, by how hard the task was meant to be, all models together.</p>
+    <div class="stats">{{bydifficulty}}</div>
+  </section>
+
+  <section class="card">
+    <h2>Where they tripped</h2>
+    {{trips}}
+  </section>
+
+  <section class="card">
+    <h2>How it works, and what it doesn't show</h2>
+    <ul>
+      <li><b>The primer</b> is <a href="https://github.com/sanjay-bhat/cairn/blob/main/bench/models/primer.md">a short note</a> of the rules people coming from C# get wrong, plus the spec's chapters on syntax and types, the same for every model. Nothing in it is about the tasks.</li>
+      <li><b>The tasks</b> are small single-file programs, each with a reference solution and hidden tests: <a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/models/tasks">all of them are public</a>. That cuts both ways: anyone can check them, and a model trained after today could have read them. New tasks keep later runs honest.</li>
+      <li><b>No cheating the tests.</b> The tests go in after the answer, along with two tests that must fail; an answer that quietly redefines <code>Assert</code> or <code>Math</code> to pass everything is caught and counted as tampering.</li>
+      <li><b>The hosts.</b> Every model ran through OpenRouter, sent to one host with no fallback, so no model got a cheaper, shrunken copy of itself partway through. A host that broke mid-answer had that attempt run again; it isn't counted against the model.</li>
+      <li><b>Who isn't here.</b> Claude will run through Claude Code on a subscription; GPT models are left out for now. Everything here is a model anyone can download.</li>
+      <li><b>What Cairn is today.</b> A version 0.0 compiler that checks and builds single files. Modules arrive in Phase 4, so no task needs more than one file.</li>
+    </ul>
+    <p class="meta">{{runinfo}}The method: <a href="https://github.com/sanjay-bhat/cairn/blob/main/bench/models/README.md">bench/models/README.md</a> · the harness: <a href="https://github.com/sanjay-bhat/cairn/blob/main/scripts/bench-models.mjs">scripts/bench-models.mjs</a> · the raw results: <a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/models/results">bench/models/results/</a></p>
+  </section>
+</main>
+<footer>{{compiler}} · built {{built}}</footer>
+<script>
+document.getElementById("theme").onclick = function () {
+  var root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+  try { localStorage.setItem("cairn-theme", root.dataset.theme); } catch (e) {}
+};
+</script>
+</body>
+</html>

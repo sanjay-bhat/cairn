@@ -51,9 +51,10 @@ node scripts/bench-models.mjs --models fake-perfect,fake-learner   # the harness
 A real run needs, for each model in [models.json](models.json), an exact model id, a price checked on the provider's own page that day, and its API key in the environment variable the file names (only the variable's name goes in the file). Then:
 
 ```bash
-node scripts/bench-models.mjs --models deepseek --max-dollars 2 --out bench/models/results/deepseek.json
+node scripts/bench-models.mjs --models deepseek --max-dollars 2 --out bench/models/results/2026-12/deepseek.json
 ```
 
+- **Results** go in a folder for each run, named so that runs sort by date (`results/2026-12/`), one file for each model. The site's [models page](https://cairnlang.ing/bench/models/) is drawn from the newest folder by `scripts/models_site.py` every time the site is built, so committing the files is publishing them. `--repeats 2` with the same file asks every task a second time and keeps both attempts.
 - **Money:** a model with a price runs only with `--max-dollars`, and the harness stops before any request that could take the total past it. A model with no price isn't run at all. The price in models.json is the highest the provider charges; when the provider reports what a request cost (OpenRouter does, as `usage.cost`, counting cached input and busy-hour rates), that is what goes in the results. Set a spending cap at the provider as well (on OpenRouter, a credit limit on the key).
 - **Which host:** OpenRouter sends a model to whichever of its hosts it picks, and hosts differ in price and in how far they shrink the model (some run 4-bit copies). Each open-weight model's `route` sends it to its maker's own endpoint with no fallback, so every model runs as its maker serves it. If that endpoint is down, the attempt fails rather than quietly moving to another host; run again with the same `--out` later.
 - **The key** can stay in the macOS Keychain rather than in a shell file: `OPENROUTER_API_KEY="$(security find-generic-password -s openrouter-cairn-bench -w)" node scripts/bench-models.mjs ...`.

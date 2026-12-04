@@ -612,3 +612,26 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   found later are added, never removed. The check now wants a Goals section too. The
   template's example row first held guessed numbers; they were blanked so the scorer isn't
   handed an answer.
+
+## 2026-12-03: milestone 9's run, the final numbers
+
+- **What ran.** Five open-weight models through all thirty tasks, on their own and with
+  `cairn mcp`: DeepSeek V4 Pro (on Alibaba Cloud), Qwen3.8 2.4T (Alibaba Cloud), Kimi K3.1
+  Pro (Moonshot AI), GLM-5.4 (Z.AI) and Beam 1.0 (Together). Beam, DeepSeek and Kimi went
+  through a second time, to see how far first-try rates move.
+- **What it found.** 480 answers judged: 471 right the first time (98.1%), all 480 in the
+  end. By run: Kimi 60 and 60 of 60 first time, Qwen 60, DeepSeek 60 then 56, GLM 59, Beam
+  59 then 57. The tasks are too easy to rank these models; that is the headline, and why
+  harder tasks come next. The misses were C# and Rust habits, which became four clearer
+  errors the same day.
+- **What it cost.** $9.00 of OpenRouter credit (plus its fee and tax on the $10), of which
+  the results files record $8.84: the rest is the first connection checks, a ten-task rerun
+  of Beam to read its answers, and one Qwen answer billed after the harness had stopped
+  waiting for it. Prices moved within the run: DeepSeek's second run cost about twice its
+  first per task, Alibaba's busy-hour rate.
+- **Worth knowing about the numbers.** The harness changed during the run, each change in
+  its own commit: real costs from OpenRouter, thinking sent back with every answer, a
+  30-minute wait, a worst case set by the longest answer seen, answers kept. The answers of
+  the first runs weren't kept; the second runs' were. The checks before a push rebuilt the
+  compiler while the last runs went on, so their last twenty or so tasks got the new, clearer
+  error messages as feedback; with a miss rate near 2%, that touched few if any answers.

@@ -1,0 +1,1399 @@
+{
+ "run": {
+  "started": "2026-12-03T22:02:46.027Z",
+  "cairn": "cairn 0.0.0",
+  "commit": "1d2d6ab",
+  "primer": "6751322941c3",
+  "rounds": 4
+ },
+ "attempts": [
+  {
+   "model": "glm",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6719,
+     "tokensOut": 3104,
+     "toolCalls": 0,
+     "dollars": 0.0230642
+    }
+   ],
+   "seconds": 24.9,
+   "tokensIn": 6719,
+   "tokensOut": 3104,
+   "toolCalls": 0,
+   "dollars": 0.0230642
+  },
+  {
+   "model": "glm",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17620,
+     "tokensOut": 2149,
+     "toolCalls": 1,
+     "dollars": 0.0341236
+    }
+   ],
+   "seconds": 21.9,
+   "tokensIn": 17620,
+   "tokensOut": 2149,
+   "toolCalls": 1,
+   "dollars": 0.0341236
+  },
+  {
+   "model": "glm",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6788,
+     "tokensOut": 2609,
+     "toolCalls": 0,
+     "dollars": 0.01346792
+    }
+   ],
+   "seconds": 24.1,
+   "tokensIn": 6788,
+   "tokensOut": 2609,
+   "toolCalls": 0,
+   "dollars": 0.01346792
+  },
+  {
+   "model": "glm",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 117160,
+     "tokensOut": 13789,
+     "toolCalls": 11,
+     "dollars": 0.11562040000000001
+    }
+   ],
+   "seconds": 119.5,
+   "tokensIn": 117160,
+   "tokensOut": 13789,
+   "toolCalls": 11,
+   "dollars": 0.11562040000000001
+  },
+  {
+   "model": "glm",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6692,
+     "tokensOut": 504,
+     "toolCalls": 0,
+     "dollars": 0.00399856
+    }
+   ],
+   "seconds": 5.5,
+   "tokensIn": 6692,
+   "tokensOut": 504,
+   "toolCalls": 0,
+   "dollars": 0.003998560000000012
+  },
+  {
+   "model": "glm",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 16674,
+     "tokensOut": 676,
+     "toolCalls": 1,
+     "dollars": 0.026318
+    }
+   ],
+   "seconds": 9.5,
+   "tokensIn": 16674,
+   "tokensOut": 676,
+   "toolCalls": 1,
+   "dollars": 0.026318000000000008
+  },
+  {
+   "model": "glm",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6728,
+     "tokensOut": 1182,
+     "toolCalls": 0,
+     "dollars": 0.00710512
+    }
+   ],
+   "seconds": 10.5,
+   "tokensIn": 6728,
+   "tokensOut": 1182,
+   "toolCalls": 0,
+   "dollars": 0.00710512
+  },
+  {
+   "model": "glm",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 16543,
+     "tokensOut": 481,
+     "toolCalls": 1,
+     "dollars": 0.01630252
+    }
+   ],
+   "seconds": 7.5,
+   "tokensIn": 16543,
+   "tokensOut": 481,
+   "toolCalls": 1,
+   "dollars": 0.01630252
+  },
+  {
+   "model": "glm",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 6766,
+     "tokensOut": 3991,
+     "toolCalls": 0,
+     "dollars": 0.01951792
+    }
+   ],
+   "seconds": 36.3,
+   "tokensIn": 6766,
+   "tokensOut": 3991,
+   "toolCalls": 0,
+   "dollars": 0.019517920000000022
+  },
+  {
+   "model": "glm",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 19260,
+     "tokensOut": 4032,
+     "toolCalls": 1,
+     "dollars": 0.0447048
+    }
+   ],
+   "seconds": 35.4,
+   "tokensIn": 19260,
+   "tokensOut": 4032,
+   "toolCalls": 1,
+   "dollars": 0.0447048
+  },
+  {
+   "model": "glm",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6755,
+     "tokensOut": 948,
+     "toolCalls": 0,
+     "dollars": 0.00611332
+    }
+   ],
+   "seconds": 9.2,
+   "tokensIn": 6755,
+   "tokensOut": 948,
+   "toolCalls": 0,
+   "dollars": 0.00611332
+  },
+  {
+   "model": "glm",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 17058,
+     "tokensOut": 1040,
+     "toolCalls": 1,
+     "dollars": 0.01948312
+    }
+   ],
+   "seconds": 11.7,
+   "tokensIn": 17058,
+   "tokensOut": 1040,
+   "toolCalls": 1,
+   "dollars": 0.01948312000000002
+  },
+  {
+   "model": "glm",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6685,
+     "tokensOut": 400,
+     "toolCalls": 0,
+     "dollars": 0.00360412
+    }
+   ],
+   "seconds": 4.9,
+   "tokensIn": 6685,
+   "tokensOut": 400,
+   "toolCalls": 0,
+   "dollars": 0.00360412
+  },
+  {
+   "model": "glm",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 16462,
+     "tokensOut": 475,
+     "toolCalls": 1,
+     "dollars": 0.016162720000000002
+    }
+   ],
+   "seconds": 6.7,
+   "tokensIn": 16462,
+   "tokensOut": 475,
+   "toolCalls": 1,
+   "dollars": 0.01616272000000002
+  },
+  {
+   "model": "glm",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6722,
+     "tokensOut": 1164,
+     "toolCalls": 0,
+     "dollars": 0.00701752
+    }
+   ],
+   "seconds": 10.9,
+   "tokensIn": 6722,
+   "tokensOut": 1164,
+   "toolCalls": 0,
+   "dollars": 0.00701752
+  },
+  {
+   "model": "glm",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17260,
+     "tokensOut": 1722,
+     "toolCalls": 1,
+     "dollars": 0.02276672
+    }
+   ],
+   "seconds": 17.4,
+   "tokensIn": 17260,
+   "tokensOut": 1722,
+   "toolCalls": 1,
+   "dollars": 0.022766720000000018
+  },
+  {
+   "model": "glm",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 6722,
+     "tokensOut": 922,
+     "toolCalls": 0,
+     "dollars": 0.00595272
+    }
+   ],
+   "seconds": 8.6,
+   "tokensIn": 6722,
+   "tokensOut": 922,
+   "toolCalls": 0,
+   "dollars": 0.0059527200000000224
+  },
+  {
+   "model": "glm",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 16590,
+     "tokensOut": 658,
+     "toolCalls": 1,
+     "dollars": 0.017147120000000002
+    }
+   ],
+   "seconds": 8.6,
+   "tokensIn": 16590,
+   "tokensOut": 658,
+   "toolCalls": 1,
+   "dollars": 0.017147120000000016
+  },
+  {
+   "model": "glm",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6741,
+     "tokensOut": 777,
+     "toolCalls": 0,
+     "dollars": 0.00534132
+    }
+   ],
+   "seconds": 7.6,
+   "tokensIn": 6741,
+   "tokensOut": 777,
+   "toolCalls": 0,
+   "dollars": 0.00534132
+  },
+  {
+   "model": "glm",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 35277,
+     "tokensOut": 1475,
+     "toolCalls": 4,
+     "dollars": 0.02676676
+    }
+   ],
+   "seconds": 17.3,
+   "tokensIn": 35277,
+   "tokensOut": 1475,
+   "toolCalls": 4,
+   "dollars": 0.02676676
+  },
+  {
+   "model": "glm",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6732,
+     "tokensOut": 258,
+     "toolCalls": 0,
+     "dollars": 0.00304512
+    }
+   ],
+   "seconds": 3.1,
+   "tokensIn": 6732,
+   "tokensOut": 258,
+   "toolCalls": 0,
+   "dollars": 0.0030451200000000123
+  },
+  {
+   "model": "glm",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 16492,
+     "tokensOut": 398,
+     "toolCalls": 1,
+     "dollars": 0.01586592
+    }
+   ],
+   "seconds": 5.3,
+   "tokensIn": 16492,
+   "tokensOut": 398,
+   "toolCalls": 1,
+   "dollars": 0.015865920000000033
+  },
+  {
+   "model": "glm",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6704,
+     "tokensOut": 415,
+     "toolCalls": 0,
+     "dollars": 0.00369672
+    }
+   ],
+   "seconds": 5.2,
+   "tokensIn": 6704,
+   "tokensOut": 415,
+   "toolCalls": 0,
+   "dollars": 0.00369672
+  },
+  {
+   "model": "glm",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 16337,
+     "tokensOut": 355,
+     "toolCalls": 1,
+     "dollars": 0.01545972
+    }
+   ],
+   "seconds": 6.7,
+   "tokensIn": 16337,
+   "tokensOut": 355,
+   "toolCalls": 1,
+   "dollars": 0.01545972000000001
+  },
+  {
+   "model": "glm",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6714,
+     "tokensOut": 889,
+     "toolCalls": 0,
+     "dollars": 0.00579632
+    }
+   ],
+   "seconds": 8.4,
+   "tokensIn": 6714,
+   "tokensOut": 889,
+   "toolCalls": 0,
+   "dollars": 0.0057963200000000215
+  },
+  {
+   "model": "glm",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 16403,
+     "tokensOut": 701,
+     "toolCalls": 1,
+     "dollars": 0.01707452
+    }
+   ],
+   "seconds": 8.4,
+   "tokensIn": 16403,
+   "tokensOut": 701,
+   "toolCalls": 1,
+   "dollars": 0.01707452
+  },
+  {
+   "model": "glm",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6759,
+     "tokensOut": 6022,
+     "toolCalls": 0,
+     "dollars": 0.02844452
+    }
+   ],
+   "seconds": 55.3,
+   "tokensIn": 6759,
+   "tokensOut": 6022,
+   "toolCalls": 0,
+   "dollars": 0.02844452
+  },
+  {
+   "model": "glm",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 43231,
+     "tokensOut": 5341,
+     "toolCalls": 3,
+     "dollars": 0.05017036
+    }
+   ],
+   "seconds": 52,
+   "tokensIn": 43231,
+   "tokensOut": 5341,
+   "toolCalls": 3,
+   "dollars": 0.05017036
+  },
+  {
+   "model": "glm",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6821,
+     "tokensOut": 4159,
+     "toolCalls": 0,
+     "dollars": 0.02033412
+    }
+   ],
+   "seconds": 35.7,
+   "tokensIn": 6821,
+   "tokensOut": 4159,
+   "toolCalls": 0,
+   "dollars": 0.02033412000000001
+  },
+  {
+   "model": "glm",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 21060,
+     "tokensOut": 6149,
+     "toolCalls": 1,
+     "dollars": 0.056539599999999995
+    }
+   ],
+   "seconds": 53,
+   "tokensIn": 21060,
+   "tokensOut": 6149,
+   "toolCalls": 1,
+   "dollars": 0.05653960000000002
+  },
+  {
+   "model": "glm",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6785,
+     "tokensOut": 893,
+     "toolCalls": 0,
+     "dollars": 0.00591332
+    }
+   ],
+   "seconds": 8,
+   "tokensIn": 6785,
+   "tokensOut": 893,
+   "toolCalls": 0,
+   "dollars": 0.00591332
+  },
+  {
+   "model": "glm",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 27356,
+     "tokensOut": 1862,
+     "toolCalls": 2,
+     "dollars": 0.017890879999999998
+    }
+   ],
+   "seconds": 18.7,
+   "tokensIn": 27356,
+   "tokensOut": 1862,
+   "toolCalls": 2,
+   "dollars": 0.017890880000000053
+  },
+  {
+   "model": "glm",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6784,
+     "tokensOut": 1042,
+     "toolCalls": 0,
+     "dollars": 0.00656752
+    }
+   ],
+   "seconds": 9.7,
+   "tokensIn": 6784,
+   "tokensOut": 1042,
+   "toolCalls": 0,
+   "dollars": 0.006567520000000049
+  },
+  {
+   "model": "glm",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 25867,
+     "tokensOut": 828,
+     "toolCalls": 2,
+     "dollars": 0.021106279999999998
+    }
+   ],
+   "seconds": 11,
+   "tokensIn": 25867,
+   "tokensOut": 828,
+   "toolCalls": 2,
+   "dollars": 0.021106279999999998
+  },
+  {
+   "model": "glm",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6733,
+     "tokensOut": 3268,
+     "toolCalls": 0,
+     "dollars": 0.01629052
+    }
+   ],
+   "seconds": 27.5,
+   "tokensIn": 6733,
+   "tokensOut": 3268,
+   "toolCalls": 0,
+   "dollars": 0.01629052
+  },
+  {
+   "model": "glm",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 84702,
+     "tokensOut": 16648,
+     "toolCalls": 9,
+     "dollars": 0.12310568000000001
+    }
+   ],
+   "seconds": 145.1,
+   "tokensIn": 84702,
+   "tokensOut": 16648,
+   "toolCalls": 9,
+   "dollars": 0.12310568000000001
+  },
+  {
+   "model": "glm",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6729,
+     "tokensOut": 1135,
+     "toolCalls": 0,
+     "dollars": 0.00689972
+    }
+   ],
+   "seconds": 10.2,
+   "tokensIn": 6729,
+   "tokensOut": 1135,
+   "toolCalls": 0,
+   "dollars": 0.006899720000000054
+  },
+  {
+   "model": "glm",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 30234,
+     "tokensOut": 3421,
+     "toolCalls": 2,
+     "dollars": 0.03614864
+    }
+   ],
+   "seconds": 33.2,
+   "tokensIn": 30234,
+   "tokensOut": 3421,
+   "toolCalls": 2,
+   "dollars": 0.03614864
+  },
+  {
+   "model": "glm",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6722,
+     "tokensOut": 1723,
+     "toolCalls": 0,
+     "dollars": 0.00947712
+    }
+   ],
+   "seconds": 14.2,
+   "tokensIn": 6722,
+   "tokensOut": 1723,
+   "toolCalls": 0,
+   "dollars": 0.009477120000000006
+  },
+  {
+   "model": "glm",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17004,
+     "tokensOut": 1466,
+     "toolCalls": 1,
+     "dollars": 0.02128192
+    }
+   ],
+   "seconds": 16.2,
+   "tokensIn": 17004,
+   "tokensOut": 1466,
+   "toolCalls": 1,
+   "dollars": 0.02128192
+  },
+  {
+   "model": "glm",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6756,
+     "tokensOut": 396,
+     "toolCalls": 0,
+     "dollars": 0.00368592
+    }
+   ],
+   "seconds": 4.1,
+   "tokensIn": 6756,
+   "tokensOut": 396,
+   "toolCalls": 0,
+   "dollars": 0.003685920000000009
+  },
+  {
+   "model": "glm",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17235,
+     "tokensOut": 1211,
+     "toolCalls": 1,
+     "dollars": 0.02048332
+    }
+   ],
+   "seconds": 13.4,
+   "tokensIn": 17235,
+   "tokensOut": 1211,
+   "toolCalls": 1,
+   "dollars": 0.02048332
+  },
+  {
+   "model": "glm",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6752,
+     "tokensOut": 612,
+     "toolCalls": 0,
+     "dollars": 0.00463072
+    }
+   ],
+   "seconds": 7.2,
+   "tokensIn": 6752,
+   "tokensOut": 612,
+   "toolCalls": 0,
+   "dollars": 0.00463072
+  },
+  {
+   "model": "glm",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 16432,
+     "tokensOut": 327,
+     "toolCalls": 1,
+     "dollars": 0.00649544
+    }
+   ],
+   "seconds": 4.9,
+   "tokensIn": 16432,
+   "tokensOut": 327,
+   "toolCalls": 1,
+   "dollars": 0.006495440000000019
+  },
+  {
+   "model": "glm",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6796,
+     "tokensOut": 2540,
+     "toolCalls": 0,
+     "dollars": 0.01317552
+    }
+   ],
+   "seconds": 24.6,
+   "tokensIn": 6796,
+   "tokensOut": 2540,
+   "toolCalls": 0,
+   "dollars": 0.01317552
+  },
+  {
+   "model": "glm",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 17429,
+     "tokensOut": 1455,
+     "toolCalls": 1,
+     "dollars": 0.02182852
+    }
+   ],
+   "seconds": 16.1,
+   "tokensIn": 17429,
+   "tokensOut": 1455,
+   "toolCalls": 1,
+   "dollars": 0.021828520000000018
+  },
+  {
+   "model": "glm",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6774,
+     "tokensOut": 2036,
+     "toolCalls": 0,
+     "dollars": 0.01092712
+    }
+   ],
+   "seconds": 17,
+   "tokensIn": 6774,
+   "tokensOut": 2036,
+   "toolCalls": 0,
+   "dollars": 0.01092712
+  },
+  {
+   "model": "glm",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 24128,
+     "tokensOut": 8498,
+     "toolCalls": 1,
+     "dollars": 0.06219632
+    }
+   ],
+   "seconds": 76.2,
+   "tokensIn": 24128,
+   "tokensOut": 8498,
+   "toolCalls": 1,
+   "dollars": 0.06219632000000008
+  },
+  {
+   "model": "glm",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6874,
+     "tokensOut": 4086,
+     "toolCalls": 0,
+     "dollars": 0.02008712
+    }
+   ],
+   "seconds": 33.7,
+   "tokensIn": 6874,
+   "tokensOut": 4086,
+   "toolCalls": 0,
+   "dollars": 0.02008712
+  },
+  {
+   "model": "glm",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 18281,
+     "tokensOut": 2598,
+     "toolCalls": 1,
+     "dollars": 0.027685720000000004
+    }
+   ],
+   "seconds": 25.1,
+   "tokensIn": 18281,
+   "tokensOut": 2598,
+   "toolCalls": 1,
+   "dollars": 0.027685720000000025
+  },
+  {
+   "model": "glm",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6815,
+     "tokensOut": 13770,
+     "toolCalls": 0,
+     "dollars": 0.06261412
+    }
+   ],
+   "seconds": 111.9,
+   "tokensIn": 6815,
+   "tokensOut": 13770,
+   "toolCalls": 0,
+   "dollars": 0.06261412
+  },
+  {
+   "model": "glm",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "no-code",
+     "tokensIn": 8147,
+     "tokensOut": 16000,
+     "toolCalls": 0,
+     "dollars": 0.07283172
+    },
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 50874,
+     "tokensOut": 6316,
+     "toolCalls": 1,
+     "dollars": 0.07143512
+    }
+   ],
+   "seconds": 201.6,
+   "tokensIn": 59021,
+   "tokensOut": 22316,
+   "toolCalls": 1,
+   "dollars": 0.14426684
+  },
+  {
+   "model": "glm",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 6802,
+     "tokensOut": 3151,
+     "toolCalls": 0,
+     "dollars": 0.01587232
+    }
+   ],
+   "seconds": 26.6,
+   "tokensIn": 6802,
+   "tokensOut": 3151,
+   "toolCalls": 0,
+   "dollars": 0.01587232
+  },
+  {
+   "model": "glm",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 35398,
+     "tokensOut": 6680,
+     "toolCalls": 4,
+     "dollars": 0.05509128
+    }
+   ],
+   "seconds": 56,
+   "tokensIn": 35398,
+   "tokensOut": 6680,
+   "toolCalls": 4,
+   "dollars": 0.055091280000000076
+  },
+  {
+   "model": "glm",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6728,
+     "tokensOut": 1438,
+     "toolCalls": 0,
+     "dollars": 0.00823152
+    }
+   ],
+   "seconds": 12.3,
+   "tokensIn": 6728,
+   "tokensOut": 1438,
+   "toolCalls": 0,
+   "dollars": 0.008231520000000048
+  },
+  {
+   "model": "glm",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 26322,
+     "tokensOut": 1500,
+     "toolCalls": 2,
+     "dollars": 0.024481199999999998
+    }
+   ],
+   "seconds": 16.5,
+   "tokensIn": 26322,
+   "tokensOut": 1500,
+   "toolCalls": 2,
+   "dollars": 0.024481199999999998
+  },
+  {
+   "model": "glm",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6760,
+     "tokensOut": 1077,
+     "toolCalls": 0,
+     "dollars": 0.00668792
+    }
+   ],
+   "seconds": 10.4,
+   "tokensIn": 6760,
+   "tokensOut": 1077,
+   "toolCalls": 0,
+   "dollars": 0.006687920000000069
+  },
+  {
+   "model": "glm",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 38196,
+     "tokensOut": 2518,
+     "toolCalls": 4,
+     "dollars": 0.03325376
+    }
+   ],
+   "seconds": 25.2,
+   "tokensIn": 38196,
+   "tokensOut": 2518,
+   "toolCalls": 4,
+   "dollars": 0.03325376000000002
+  },
+  {
+   "model": "glm",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6857,
+     "tokensOut": 12128,
+     "toolCalls": 0,
+     "dollars": 0.05544812
+    }
+   ],
+   "seconds": 110.8,
+   "tokensIn": 6857,
+   "tokensOut": 12128,
+   "toolCalls": 0,
+   "dollars": 0.0554481200000001
+  },
+  {
+   "model": "glm",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 21151,
+     "tokensOut": 6963,
+     "toolCalls": 1,
+     "dollars": 0.05127452
+    }
+   ],
+   "seconds": 61.6,
+   "tokensIn": 21151,
+   "tokensOut": 6963,
+   "toolCalls": 1,
+   "dollars": 0.05127452
+  }
+ ],
+ "failed": []
+}

@@ -1,0 +1,1417 @@
+{
+ "run": {
+  "started": "2026-12-03T22:02:46.021Z",
+  "cairn": "cairn 0.0.0",
+  "commit": "1d2d6ab",
+  "primer": "6751322941c3",
+  "rounds": 4
+ },
+ "attempts": [
+  {
+   "model": "qwen",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7134,
+     "tokensOut": 2151,
+     "toolCalls": 0,
+     "dollars": 0.016422
+    }
+   ],
+   "seconds": 60.4,
+   "tokensIn": 7134,
+   "tokensOut": 2151,
+   "toolCalls": 0,
+   "dollars": 0.016422
+  },
+  {
+   "model": "qwen",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 19037,
+     "tokensOut": 2234,
+     "toolCalls": 1,
+     "dollars": 0.036694000000000004
+    }
+   ],
+   "seconds": 53.1,
+   "tokensIn": 19037,
+   "tokensOut": 2234,
+   "toolCalls": 1,
+   "dollars": 0.036694000000000004
+  },
+  {
+   "model": "qwen",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 47696,
+     "tokensOut": 5839,
+     "toolCalls": 5,
+     "dollars": 0.059418000000000006
+    }
+   ],
+   "seconds": 148.2,
+   "tokensIn": 47696,
+   "tokensOut": 5839,
+   "toolCalls": 5,
+   "dollars": 0.059418000000000006
+  },
+  {
+   "model": "qwen",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7106,
+     "tokensOut": 1086,
+     "toolCalls": 0,
+     "dollars": 0.009976
+    }
+   ],
+   "seconds": 32.8,
+   "tokensIn": 7106,
+   "tokensOut": 1086,
+   "toolCalls": 0,
+   "dollars": 0.009976
+  },
+  {
+   "model": "qwen",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17773,
+     "tokensOut": 708,
+     "toolCalls": 1,
+     "dollars": 0.010674
+    }
+   ],
+   "seconds": 22.3,
+   "tokensIn": 17773,
+   "tokensOut": 708,
+   "toolCalls": 1,
+   "dollars": 0.010674
+  },
+  {
+   "model": "qwen",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7143,
+     "tokensOut": 2000,
+     "toolCalls": 0,
+     "dollars": 0.015534
+    }
+   ],
+   "seconds": 57.6,
+   "tokensIn": 7143,
+   "tokensOut": 2000,
+   "toolCalls": 0,
+   "dollars": 0.015534
+  },
+  {
+   "model": "qwen",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 18474,
+     "tokensOut": 1503,
+     "toolCalls": 1,
+     "dollars": 0.016398
+    }
+   ],
+   "seconds": 38.8,
+   "tokensIn": 18474,
+   "tokensOut": 1503,
+   "toolCalls": 1,
+   "dollars": 0.016398
+  },
+  {
+   "model": "qwen",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 7181,
+     "tokensOut": 39043,
+     "toolCalls": 0,
+     "dollars": 0.237868
+    }
+   ],
+   "seconds": 920.6,
+   "tokensIn": 7181,
+   "tokensOut": 39043,
+   "toolCalls": 0,
+   "dollars": 0.23786800000000002
+  },
+  {
+   "model": "qwen",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 59421,
+     "tokensOut": 10571,
+     "toolCalls": 5,
+     "dollars": 0.09759600000000002
+    }
+   ],
+   "seconds": 200.4,
+   "tokensIn": 59421,
+   "tokensOut": 10571,
+   "toolCalls": 5,
+   "dollars": 0.09759600000000002
+  },
+  {
+   "model": "qwen",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 7170,
+     "tokensOut": 1721,
+     "toolCalls": 0,
+     "dollars": 0.013914
+    }
+   ],
+   "seconds": 41.6,
+   "tokensIn": 7170,
+   "tokensOut": 1721,
+   "toolCalls": 0,
+   "dollars": 0.013914
+  },
+  {
+   "model": "qwen",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 18760,
+     "tokensOut": 1737,
+     "toolCalls": 1,
+     "dollars": 0.018374
+    }
+   ],
+   "seconds": 40.4,
+   "tokensIn": 18760,
+   "tokensOut": 1737,
+   "toolCalls": 1,
+   "dollars": 0.018374
+  },
+  {
+   "model": "qwen",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7099,
+     "tokensOut": 655,
+     "toolCalls": 0,
+     "dollars": 0.007376
+    }
+   ],
+   "seconds": 17.1,
+   "tokensIn": 7099,
+   "tokensOut": 655,
+   "toolCalls": 0,
+   "dollars": 0.007376000000000049
+  },
+  {
+   "model": "qwen",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17736,
+     "tokensOut": 637,
+     "toolCalls": 1,
+     "dollars": 0.009726
+    }
+   ],
+   "seconds": 18.6,
+   "tokensIn": 17736,
+   "tokensOut": 637,
+   "toolCalls": 1,
+   "dollars": 0.009726000000000012
+  },
+  {
+   "model": "qwen",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7137,
+     "tokensOut": 2115,
+     "toolCalls": 0,
+     "dollars": 0.016212
+    }
+   ],
+   "seconds": 53,
+   "tokensIn": 7137,
+   "tokensOut": 2115,
+   "toolCalls": 0,
+   "dollars": 0.016212000000000004
+  },
+  {
+   "model": "qwen",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 39078,
+     "tokensOut": 1999,
+     "toolCalls": 5,
+     "dollars": 0.028326
+    }
+   ],
+   "seconds": 56,
+   "tokensIn": 39078,
+   "tokensOut": 1999,
+   "toolCalls": 5,
+   "dollars": 0.028326000000000073
+  },
+  {
+   "model": "qwen",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 7137,
+     "tokensOut": 5320,
+     "toolCalls": 0,
+     "dollars": 0.035442
+    }
+   ],
+   "seconds": 126.4,
+   "tokensIn": 7137,
+   "tokensOut": 5320,
+   "toolCalls": 0,
+   "dollars": 0.035442
+  },
+  {
+   "model": "qwen",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 18399,
+     "tokensOut": 1522,
+     "toolCalls": 1,
+     "dollars": 0.016362
+    }
+   ],
+   "seconds": 51.4,
+   "tokensIn": 18399,
+   "tokensOut": 1522,
+   "toolCalls": 1,
+   "dollars": 0.016362
+  },
+  {
+   "model": "qwen",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 7160,
+     "tokensOut": 616,
+     "toolCalls": 0,
+     "dollars": 0.007264
+    }
+   ],
+   "seconds": 16.9,
+   "tokensIn": 7160,
+   "tokensOut": 616,
+   "toolCalls": 0,
+   "dollars": 0.007264000000000048
+  },
+  {
+   "model": "qwen",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 17627,
+     "tokensOut": 360,
+     "toolCalls": 1,
+     "dollars": 0.007846
+    }
+   ],
+   "seconds": 13.2,
+   "tokensIn": 17627,
+   "tokensOut": 360,
+   "toolCalls": 1,
+   "dollars": 0.00784600000000002
+  },
+  {
+   "model": "qwen",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7147,
+     "tokensOut": 496,
+     "toolCalls": 0,
+     "dollars": 0.006518
+    }
+   ],
+   "seconds": 13.2,
+   "tokensIn": 7147,
+   "tokensOut": 496,
+   "toolCalls": 0,
+   "dollars": 0.006518000000000024
+  },
+  {
+   "model": "qwen",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17843,
+     "tokensOut": 660,
+     "toolCalls": 1,
+     "dollars": 0.010078
+    }
+   ],
+   "seconds": 26.5,
+   "tokensIn": 17843,
+   "tokensOut": 660,
+   "toolCalls": 1,
+   "dollars": 0.010078
+  },
+  {
+   "model": "qwen",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7118,
+     "tokensOut": 687,
+     "toolCalls": 0,
+     "dollars": 0.007606
+    }
+   ],
+   "seconds": 19.3,
+   "tokensIn": 7118,
+   "tokensOut": 687,
+   "toolCalls": 0,
+   "dollars": 0.007606000000000002
+  },
+  {
+   "model": "qwen",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17554,
+     "tokensOut": 341,
+     "toolCalls": 1,
+     "dollars": 0.007586
+    }
+   ],
+   "seconds": 16,
+   "tokensIn": 17554,
+   "tokensOut": 341,
+   "toolCalls": 1,
+   "dollars": 0.007586
+  },
+  {
+   "model": "qwen",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 7129,
+     "tokensOut": 2450,
+     "toolCalls": 0,
+     "dollars": 0.018206
+    }
+   ],
+   "seconds": 66.7,
+   "tokensIn": 7129,
+   "tokensOut": 2450,
+   "toolCalls": 0,
+   "dollars": 0.018206
+  },
+  {
+   "model": "qwen",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 8634,
+     "tokensOut": 879,
+     "toolCalls": 0,
+     "dollars": 0.007758
+    }
+   ],
+   "seconds": 33.8,
+   "tokensIn": 8634,
+   "tokensOut": 879,
+   "toolCalls": 0,
+   "dollars": 0.007758000000000043
+  },
+  {
+   "model": "qwen",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7173,
+     "tokensOut": 10516,
+     "toolCalls": 0,
+     "dollars": 0.06669
+    }
+   ],
+   "seconds": 278.6,
+   "tokensIn": 7173,
+   "tokensOut": 10516,
+   "toolCalls": 0,
+   "dollars": 0.06669000000000003
+  },
+  {
+   "model": "qwen",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 42641,
+     "tokensOut": 3363,
+     "toolCalls": 3,
+     "dollars": 0.040052
+    }
+   ],
+   "seconds": 93.9,
+   "tokensIn": 42641,
+   "tokensOut": 3363,
+   "toolCalls": 3,
+   "dollars": 0.040052
+  },
+  {
+   "model": "qwen",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7236,
+     "tokensOut": 27009,
+     "toolCalls": 0,
+     "dollars": 0.165774
+    }
+   ],
+   "seconds": 595.7,
+   "tokensIn": 7236,
+   "tokensOut": 27009,
+   "toolCalls": 0,
+   "dollars": 0.165774
+  },
+  {
+   "model": "qwen",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 19552,
+     "tokensOut": 2962,
+     "toolCalls": 1,
+     "dollars": 0.027756
+    }
+   ],
+   "seconds": 63.9,
+   "tokensIn": 19552,
+   "tokensOut": 2962,
+   "toolCalls": 1,
+   "dollars": 0.027756000000000003
+  },
+  {
+   "model": "qwen",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7200,
+     "tokensOut": 1895,
+     "toolCalls": 0,
+     "dollars": 0.015018
+    }
+   ],
+   "seconds": 42.2,
+   "tokensIn": 7200,
+   "tokensOut": 1895,
+   "toolCalls": 0,
+   "dollars": 0.015018
+  },
+  {
+   "model": "qwen",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 18023,
+     "tokensOut": 1001,
+     "toolCalls": 1,
+     "dollars": 0.012484
+    }
+   ],
+   "seconds": 24.6,
+   "tokensIn": 18023,
+   "tokensOut": 1001,
+   "toolCalls": 1,
+   "dollars": 0.012484
+  },
+  {
+   "model": "qwen",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 7204,
+     "tokensOut": 2908,
+     "toolCalls": 0,
+     "dollars": 0.021104
+    }
+   ],
+   "seconds": 73.6,
+   "tokensIn": 7204,
+   "tokensOut": 2908,
+   "toolCalls": 0,
+   "dollars": 0.02110400000000001
+  },
+  {
+   "model": "qwen",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 38800,
+     "tokensOut": 1739,
+     "toolCalls": 3,
+     "dollars": 0.02621
+    }
+   ],
+   "seconds": 64,
+   "tokensIn": 38800,
+   "tokensOut": 1739,
+   "toolCalls": 3,
+   "dollars": 0.026210000000000067
+  },
+  {
+   "model": "qwen",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7147,
+     "tokensOut": 10031,
+     "toolCalls": 0,
+     "dollars": 0.063728
+    }
+   ],
+   "seconds": 254.1,
+   "tokensIn": 7147,
+   "tokensOut": 10031,
+   "toolCalls": 0,
+   "dollars": 0.063728
+  },
+  {
+   "model": "qwen",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 19167,
+     "tokensOut": 2477,
+     "toolCalls": 1,
+     "dollars": 0.023628
+    }
+   ],
+   "seconds": 56.6,
+   "tokensIn": 19167,
+   "tokensOut": 2477,
+   "toolCalls": 1,
+   "dollars": 0.023628
+  },
+  {
+   "model": "qwen",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 7144,
+     "tokensOut": 11409,
+     "toolCalls": 0,
+     "dollars": 0.07199
+    }
+   ],
+   "seconds": 277.8,
+   "tokensIn": 7144,
+   "tokensOut": 11409,
+   "toolCalls": 0,
+   "dollars": 0.07199
+  },
+  {
+   "model": "qwen",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 18393,
+     "tokensOut": 1284,
+     "toolCalls": 1,
+     "dollars": 0.015370000000000002
+    }
+   ],
+   "seconds": 36.9,
+   "tokensIn": 18393,
+   "tokensOut": 1284,
+   "toolCalls": 1,
+   "dollars": 0.015370000000000106
+  },
+  {
+   "model": "qwen",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7137,
+     "tokensOut": 3034,
+     "toolCalls": 0,
+     "dollars": 0.021726
+    }
+   ],
+   "seconds": 77,
+   "tokensIn": 7137,
+   "tokensOut": 3034,
+   "toolCalls": 0,
+   "dollars": 0.021726
+  },
+  {
+   "model": "qwen",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 18500,
+     "tokensOut": 1624,
+     "toolCalls": 1,
+     "dollars": 0.017176
+    }
+   ],
+   "seconds": 37.7,
+   "tokensIn": 18500,
+   "tokensOut": 1624,
+   "toolCalls": 1,
+   "dollars": 0.01717600000000008
+  },
+  {
+   "model": "qwen",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7171,
+     "tokensOut": 1638,
+     "toolCalls": 0,
+     "dollars": 0.013418
+    }
+   ],
+   "seconds": 42.7,
+   "tokensIn": 7171,
+   "tokensOut": 1638,
+   "toolCalls": 0,
+   "dollars": 0.013418
+  },
+  {
+   "model": "qwen",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 18182,
+     "tokensOut": 1220,
+     "toolCalls": 1,
+     "dollars": 0.014116
+    }
+   ],
+   "seconds": 29.2,
+   "tokensIn": 18182,
+   "tokensOut": 1220,
+   "toolCalls": 1,
+   "dollars": 0.014116000000000017
+  },
+  {
+   "model": "qwen",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7167,
+     "tokensOut": 1242,
+     "toolCalls": 0,
+     "dollars": 0.011034
+    }
+   ],
+   "seconds": 34.6,
+   "tokensIn": 7167,
+   "tokensOut": 1242,
+   "toolCalls": 0,
+   "dollars": 0.011034
+  },
+  {
+   "model": "qwen",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 18187,
+     "tokensOut": 1052,
+     "toolCalls": 1,
+     "dollars": 0.013118000000000001
+    }
+   ],
+   "seconds": 26.5,
+   "tokensIn": 18187,
+   "tokensOut": 1052,
+   "toolCalls": 1,
+   "dollars": 0.013118000000000001
+  },
+  {
+   "model": "qwen",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 7211,
+     "tokensOut": 18334,
+     "toolCalls": 0,
+     "dollars": 0.113674
+    }
+   ],
+   "seconds": 432.9,
+   "tokensIn": 7211,
+   "tokensOut": 18334,
+   "toolCalls": 0,
+   "dollars": 0.11367400000000005
+  },
+  {
+   "model": "qwen",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 29567,
+     "tokensOut": 2084,
+     "toolCalls": 2,
+     "dollars": 0.024598000000000002
+    }
+   ],
+   "seconds": 49.8,
+   "tokensIn": 29567,
+   "tokensOut": 2084,
+   "toolCalls": 2,
+   "dollars": 0.02459800000000012
+  },
+  {
+   "model": "qwen",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 7190,
+     "tokensOut": 22889,
+     "toolCalls": 0,
+     "dollars": 0.140962
+    }
+   ],
+   "seconds": 538.5,
+   "tokensIn": 7190,
+   "tokensOut": 22889,
+   "toolCalls": 0,
+   "dollars": 0.14096200000000003
+  },
+  {
+   "model": "qwen",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 50082,
+     "tokensOut": 7171,
+     "toolCalls": 4,
+     "dollars": 0.071062
+    }
+   ],
+   "seconds": 153.9,
+   "tokensIn": 50082,
+   "tokensOut": 7171,
+   "toolCalls": 4,
+   "dollars": 0.07106200000000018
+  },
+  {
+   "model": "qwen",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7302,
+     "tokensOut": 11479,
+     "toolCalls": 0,
+     "dollars": 0.072726
+    }
+   ],
+   "seconds": 302.5,
+   "tokensIn": 7302,
+   "tokensOut": 11479,
+   "toolCalls": 0,
+   "dollars": 0.07272600000000007
+  },
+  {
+   "model": "qwen",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 22250,
+     "tokensOut": 5260,
+     "toolCalls": 1,
+     "dollars": 0.046939999999999996
+    }
+   ],
+   "seconds": 117,
+   "tokensIn": 22250,
+   "tokensOut": 5260,
+   "toolCalls": 1,
+   "dollars": 0.046940000000000204
+  },
+  {
+   "model": "qwen",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7231,
+     "tokensOut": 56663,
+     "toolCalls": 0,
+     "dollars": 0.343688
+    }
+   ],
+   "seconds": 1216.2,
+   "tokensIn": 7231,
+   "tokensOut": 56663,
+   "toolCalls": 0,
+   "dollars": 0.3436880000000002
+  },
+  {
+   "model": "qwen",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 84800,
+     "tokensOut": 20120,
+     "toolCalls": 3,
+     "dollars": 0.177872
+    }
+   ],
+   "seconds": 399.4,
+   "tokensIn": 84800,
+   "tokensOut": 20120,
+   "toolCalls": 3,
+   "dollars": 0.177872
+  },
+  {
+   "model": "qwen",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7202,
+     "tokensOut": 75831,
+     "toolCalls": 0,
+     "dollars": 0.458638
+    }
+   ],
+   "seconds": 1724.7,
+   "tokensIn": 7202,
+   "tokensOut": 75831,
+   "toolCalls": 0,
+   "dollars": 0.4586380000000001
+  },
+  {
+   "model": "qwen",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "public class LruCache {\n    int capacity;\n    Map<string, int> values = [:];\n\n    public LruCache(int capacity) {\n        this.capacity = capacity;\n    }\n\n    public int? Get(string key) {\n        if (!values.ContainsKey(key)) {\n            return None;\n        }\n\n        let value = values[key];\n        values.Remove(key);\n        values[key] = value;\n\n        return Some(value);\n    }\n\n    public void Put(string key, int value) {\n        if (values.ContainsKey(key)) {\n            values.Remove(key);\n            values[key] = value;\n        } else {\n            if (values.Count == capacity) {\n                var found = false;\n                var oldest = \"\";\n\n                foreach ((k, _) in values) {\n                    oldest = k;\n                    found = true;\n                    break;\n                }\n\n                if (found) {\n                    values.Remove(oldest);\n                }\n            }\n\n            values[key] = value;\n        }\n    }\n\n    public int Count => values.Count;\n}\n",
+     "tokensIn": 7215,
+     "tokensOut": 14490,
+     "toolCalls": 0,
+     "dollars": 0.090618
+    }
+   ],
+   "seconds": 350.3,
+   "tokensIn": 7215,
+   "tokensOut": 14490,
+   "toolCalls": 0,
+   "dollars": 0.09061800000000009
+  },
+  {
+   "model": "qwen",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "/// A least-recently-used cache from strings to ints.\npublic class LruCache {\n    int capacity;\n    Map<string, int> values = [:];\n    List<string> order = [];\n\n    public LruCache(int capacity) {\n        this.capacity = capacity;\n    }\n\n    /// The value for the key, or None. Marks the key as most recently used.\n    public int? Get(string key) {\n        if (values.Get(key) is Some(value)) {\n            Touch(key);\n            return Some(value);\n        }\n        return None;\n    }\n\n    /// Adds the key with the value, or replaces its value, and marks it most recently used.\n    /// Evicts the least recently used key when adding over capacity.\n    public void Put(string key, int value) {\n        if (values.ContainsKey(key)) {\n            values[key] = value;\n            Touch(key);\n            return;\n        }\n        if (order.Count == capacity) {\n            let oldest = order[0];\n            order.RemoveAt(0);\n            values.Remove(oldest);\n        }\n        values[key] = value;\n        order.Add(key);\n    }\n\n    /// How many keys the cache holds.\n    public int Count => values.Count;\n\n    void Touch(string key) {\n        let index = order.IndexOf(key);\n        if (index is Some(i)) {\n            order.RemoveAt(i);\n        }\n        order.Add(key);\n    }\n}\n",
+     "tokensIn": 19776,
+     "tokensOut": 3064,
+     "toolCalls": 1,
+     "dollars": 0.043151999999999996
+    }
+   ],
+   "seconds": 72.5,
+   "tokensIn": 19776,
+   "tokensOut": 3064,
+   "toolCalls": 1,
+   "dollars": 0.04315200000000008
+  },
+  {
+   "model": "qwen",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "int? IndexOfSorted<T>(List<T> items, T target) where T : Comparable<T> {\n    var low = 0;\n    var high = items.Count - 1;\n\n    while (low <= high) {\n        let mid = low + (high - low) / 2;\n        let cmp = items[mid].CompareTo(target);\n\n        if (cmp == 0) {\n            return Some(mid);\n        } else if (cmp < 0) {\n            low = mid + 1;\n        } else {\n            high = mid - 1;\n        }\n    }\n\n    return None;\n}\n",
+     "tokensIn": 7142,
+     "tokensOut": 1567,
+     "toolCalls": 0,
+     "dollars": 0.012934
+    }
+   ],
+   "seconds": 44.4,
+   "tokensIn": 7142,
+   "tokensOut": 1567,
+   "toolCalls": 0,
+   "dollars": 0.012934000000000001
+  },
+  {
+   "model": "qwen",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "/// Returns the position of `target` in a list sorted from smallest to largest\n/// with no duplicates, or `None` if it isn't there.\nint? IndexOfSorted<T>(List<T> items, T target) where T : Comparable<T> {\n    var lo = 0;\n    var hi = items.Count;\n    while (lo < hi) {\n        let mid = lo + (hi - lo) / 2;\n        let cmp = items[mid].CompareTo(target);\n        if (cmp == 0) {\n            return Some(mid);\n        } else if (cmp < 0) {\n            lo = mid + 1;\n        } else {\n            hi = mid;\n        }\n    }\n    return None;\n}\n",
+     "tokensIn": 29057,
+     "tokensOut": 2134,
+     "toolCalls": 2,
+     "dollars": 0.025222
+    }
+   ],
+   "seconds": 50.2,
+   "tokensIn": 29057,
+   "tokensOut": 2134,
+   "toolCalls": 2,
+   "dollars": 0.025222
+  },
+  {
+   "model": "qwen",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "record Interval(int Start, int End);\n\nList<Interval> Merge(List<Interval> intervals) {\n    let sorted: List<Interval> = [];\n    foreach (interval in intervals) {\n        sorted.Add(interval);\n    }\n    sorted.SortBy(i => i.Start);\n\n    let merged: List<Interval> = [];\n    var hasCurrent = false;\n    var currentStart = 0;\n    var currentEnd = 0;\n\n    foreach (interval in sorted) {\n        if (!hasCurrent) {\n            currentStart = interval.Start;\n            currentEnd = interval.End;\n            hasCurrent = true;\n        } else if (interval.Start <= currentEnd) {\n            if (interval.End > currentEnd) {\n                currentEnd = interval.End;\n            }\n        } else {\n            merged.Add(Interval(currentStart, currentEnd));\n            currentStart = interval.Start;\n            currentEnd = interval.End;\n        }\n    }\n\n    if (hasCurrent) {\n        merged.Add(Interval(currentStart, currentEnd));\n    }\n\n    return merged;\n}\n",
+     "tokensIn": 7175,
+     "tokensOut": 4834,
+     "toolCalls": 0,
+     "dollars": 0.032602
+    }
+   ],
+   "seconds": 120.7,
+   "tokensIn": 7175,
+   "tokensOut": 4834,
+   "toolCalls": 0,
+   "dollars": 0.032602
+  },
+  {
+   "model": "qwen",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "record Interval(int Start, int End);\n\nList<Interval> Merge(List<Interval> intervals) {\n    let sorted = intervals.Select(i => i);\n    sorted.SortBy(i => i.Start);\n    let merged: List<Interval> = [];\n    foreach (interval in sorted) {\n        if (merged.IsEmpty) {\n            merged.Add(interval);\n        } else if (interval.Start <= merged[merged.Count - 1].End) {\n            let last = merged[merged.Count - 1];\n            merged[merged.Count - 1] = Interval(last.Start, Math.Max(last.End, interval.End));\n        } else {\n            merged.Add(interval);\n        }\n    }\n    return merged;\n}\n",
+     "tokensIn": 18851,
+     "tokensOut": 2015,
+     "toolCalls": 1,
+     "dollars": 0.020224
+    }
+   ],
+   "seconds": 49.7,
+   "tokensIn": 18851,
+   "tokensOut": 2015,
+   "toolCalls": 1,
+   "dollars": 0.020224
+  },
+  {
+   "model": "qwen",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "Result<int, string> FromRoman(string text) {\n    let len = text.Length;\n    if (len == 0) {\n        return Err(\"invalid Roman numeral\");\n    }\n\n    var i = 0;\n    var total = 0;\n\n    var thousands = 0;\n    while (i < len && thousands < 3 && text.Slice(i..i + 1) == \"M\") {\n        total += 1000;\n        i += 1;\n        thousands += 1;\n    }\n\n    if (len - i >= 2 && text.Slice(i..i + 2) == \"CM\") {\n        total += 900;\n        i += 2;\n    } else if (len - i >= 2 && text.Slice(i..i + 2) == \"CD\") {\n        total += 400;\n        i += 2;\n    } else {\n        if (i < len && text.Slice(i..i + 1) == \"D\") {\n            total += 500;\n            i += 1;\n        }\n\n        var hundreds = 0;\n        while (i < len && hundreds < 3 && text.Slice(i..i + 1) == \"C\") {\n            total += 100;\n            i += 1;\n            hundreds += 1;\n        }\n    }\n\n    if (len - i >= 2 && text.Slice(i..i + 2) == \"XC\") {\n        total += 90;\n        i += 2;\n    } else if (len - i >= 2 && text.Slice(i..i + 2) == \"XL\") {\n        total += 40;\n        i += 2;\n    } else {\n        if (i < len && text.Slice(i..i + 1) == \"L\") {\n            total += 50;\n            i += 1;\n        }\n\n        var tens = 0;\n        while (i < len && tens < 3 && text.Slice(i..i + 1) == \"X\") {\n            total += 10;\n            i += 1;\n            tens += 1;\n        }\n    }\n\n    if (len - i >= 2 && text.Slice(i..i + 2) == \"IX\") {\n        total += 9;\n        i += 2;\n    } else if (len - i >= 2 && text.Slice(i..i + 2) == \"IV\") {\n        total += 4;\n        i += 2;\n    } else {\n        if (i < len && text.Slice(i..i + 1) == \"V\") {\n            total += 5;\n            i += 1;\n        }\n\n        var ones = 0;\n        while (i < len && ones < 3 && text.Slice(i..i + 1) == \"I\") {\n            total += 1;\n            i += 1;\n            ones += 1;\n        }\n    }\n\n    if (i == len && total > 0 && total <= 3999) {\n        return Ok(total);\n    }\n\n    return Err(\"invalid Roman numeral\");\n}\n",
+     "tokensIn": 7291,
+     "tokensOut": 22310,
+     "toolCalls": 0,
+     "dollars": 0.13769,
+     "overLimit": 22310
+    }
+   ],
+   "seconds": 548.6,
+   "tokensIn": 7291,
+   "tokensOut": 22310,
+   "toolCalls": 0,
+   "dollars": 0.1376900000000001
+  },
+  {
+   "model": "qwen",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "/// Matches the longest option symbol at the start of `rest`, returning the\n/// remaining text and the value the matched symbol contributes.\n(string, int) MatchGroup(string rest, List<(string, int)> options) {\n    foreach ((sym, value) in options) {\n        if (rest.StartsWith(sym)) {\n            return (rest.Slice(sym.Length..rest.Length), value);\n        }\n    }\n    return (rest, 0);\n}\n\n/// Parses a Roman numeral in strict standard form (1 to 3999).\nResult<int, string> FromRoman(string text) {\n    if (text.IsEmpty) {\n        return Err(\"empty input\");\n    }\n\n    var rest = text;\n    var total = 0;\n\n    var thousands = 0;\n    while (thousands < 3 && rest.StartsWith(\"M\")) {\n        rest = rest.Slice(1..rest.Length);\n        thousands += 1;\n    }\n    total += thousands * 1000;\n\n    let (afterHundreds, hundreds) = MatchGroup(rest, [\n        (\"CM\", 900), (\"CD\", 400),\n        (\"DCCC\", 800), (\"DCC\", 700), (\"DC\", 600), (\"D\", 500),\n        (\"CCC\", 300), (\"CC\", 200), (\"C\", 100),\n    ]);\n    rest = afterHundreds;\n    total += hundreds;\n\n    let (afterTens, tens) = MatchGroup(rest, [\n        (\"XC\", 90), (\"XL\", 40),\n        (\"LXXX\", 80), (\"LXX\", 70), (\"LX\", 60), (\"L\", 50),\n        (\"XXX\", 30), (\"XX\", 20), (\"X\", 10),\n    ]);\n    rest = afterTens;\n    total += tens;\n\n    let (afterOnes, ones) = MatchGroup(rest, [\n        (\"IX\", 9), (\"IV\", 4),\n        (\"VIII\", 8), (\"VII\", 7), (\"VI\", 6), (\"V\", 5),\n        (\"III\", 3), (\"II\", 2), (\"I\", 1),\n    ]);\n    rest = afterOnes;\n    total += ones;\n\n    if (!rest.IsEmpty) {\n        return Err($\"unexpected characters at end: {rest}\");\n    }\n    return Ok(total);\n}\n",
+     "tokensIn": 23596,
+     "tokensOut": 7215,
+     "toolCalls": 1,
+     "dollars": 0.061362
+    }
+   ],
+   "seconds": 176.7,
+   "tokensIn": 23596,
+   "tokensOut": 7215,
+   "toolCalls": 1,
+   "dollars": 0.061362
+  }
+ ],
+ "failed": [
+  {
+   "model": "qwen",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": null,
+   "rounds": [],
+   "error": "The operation was aborted due to timeout",
+   "seconds": 600,
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "toolCalls": 0,
+   "dollars": 0
+  }
+ ]
+}

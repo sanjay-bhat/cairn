@@ -485,6 +485,16 @@ fn followed(asked: &Asked, diags: &[Diagnostic]) -> Vec<(usize, Seen)> {
         .collect()
 }
 
+/// The lines (from 1) of the messages that aren't followed, warnings among them: an edit to
+/// one of those lines is aimed at it, not at an error nearby.
+fn other_lines(asked: &Asked, diags: &[Diagnostic]) -> Vec<usize> {
+    diags
+        .iter()
+        .filter(|d| !d.is_error() || d.code == "C0120")
+        .map(|d| asked.source.line_col(d.span.start).0)
+        .collect()
+}
+
 /// A syntax error that stops the parser reading part of the file hides the errors the
 /// checker would find there, so they aren't forgotten while there is one.
 fn broken(diags: &[Diagnostic]) -> bool {
@@ -590,9 +600,10 @@ impl Server {
         let errors: Vec<Seen> = seen.iter().map(|(_, s)| *s).collect();
         let key = tally_key(&asked.path);
         let text = &asked.source.text;
+        let others = other_lines(asked, diags);
         let next = match self.tallies.get(&key) {
-            Some(t) => t.next(text, &errors, broken(diags)),
-            None => Tally::first(text, &errors),
+            Some(t) => t.next(text, &errors, &others, broken(diags)),
+            None => Tally::first(text, &errors, &others),
         };
         let mut counts = vec![0; diags.len()];
         match next {

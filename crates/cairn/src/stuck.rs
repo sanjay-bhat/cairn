@@ -9,13 +9,18 @@
 //!
 //! What counts as an attempt at an error:
 //! - a hunk that changed the error's own line is an attempt at it, and at no other error;
-//! - a hunk that changed no error's line (a comment above it, a declaration nearby) is an
-//!   attempt at every error within `NEAR` lines of it.
+//! - a hunk that changed the line of something else the compiler pointed at (another error,
+//!   a warning such as a `todo()` being filled in) is aimed at that, and at nothing near it;
+//! - a hunk that changed lines nothing was pointed at (a comment above the error, a
+//!   declaration nearby) is an attempt at every error within `NEAR` lines of it;
+//! - lines only added (new code being written) are an attempt at an error only when they
+//!   land right next to it.
 //!
 //! So an agent working through a file's errors one by one hasn't tried the ones it hasn't
-//! reached, even on the next line, and edits in several places before one check count only
-//! where they were made. An error a syntax error hides is kept, not forgotten, until the file
-//! parses again.
+//! reached, even on the next line, edits in several places before one check count only
+//! where they were made, and filling in holes or writing on below an error isn't trying to
+//! fix it. Lines are compared without their indentation, so re-indenting is no attempt. An
+//! error a syntax error hides is kept, not forgotten, until the file parses again.
 
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -71,6 +76,9 @@ pub struct Tally {
     text: u64,
     lines: Vec<u64>,
     errors: Vec<Followed>,
+    /// The lines (from 0) of the compiler's other messages, warnings included: a hunk that
+    /// changes one of them is aimed at it.
+    marked: Vec<usize>,
 }
 
 fn hash<T: Hash + ?Sized>(t: &T) -> u64 {
@@ -79,16 +87,21 @@ fn hash<T: Hash + ?Sized>(t: &T) -> u64 {
     h.finish()
 }
 
-/// A hash of each line, or `None` for a file too long to follow.
+/// A hash of each line without its indentation, or `None` for a file too long to follow.
 fn line_hashes(text: &str) -> Option<Vec<u64>> {
     let mut out = Vec::new();
     for line in text.lines() {
         if out.len() == LINES_MOST {
             return None;
         }
-        out.push(hash(line));
+        out.push(hash(line.trim()));
     }
     Some(out)
+}
+
+/// Lines from 1, as `check` gives them, to lines from 0.
+fn from_zero(lines: &[usize]) -> Vec<usize> {
+    lines.iter().map(|l| l.saturating_sub(1)).collect()
 }
 
 /// What changed between two versions of a file, by whole lines.
@@ -216,8 +229,9 @@ enum Place {
 }
 
 impl Tally {
-    /// The first check of a file: every error new. `None` if the file is too long to follow.
-    pub fn first(text: &str, errors: &[Seen]) -> Option<(Tally, Vec<u32>)> {
+    /// The first check of a file: every error new. `others` are the lines (from 1) of the
+    /// compiler's other messages. `None` if the file is too long to follow.
+    pub fn first(text: &str, errors: &[Seen], others: &[usize]) -> Option<(Tally, Vec<u32>)> {
         let lines = line_hashes(text)?;
         let followed = errors
             .iter()
@@ -233,6 +247,7 @@ impl Tally {
             text: hash(text),
             lines,
             errors: followed,
+            marked: from_zero(others),
         };
         Some((tally, vec![0; errors.len()]))
     }
@@ -259,11 +274,18 @@ impl Tally {
 
     /// The next check of the file. Checking the same text again changes nothing. Otherwise
     /// each error is matched with the one it was (the same code, on the same line moved
-    /// through the diff, or in the same hunk at most `NEAR` lines from where it was), and
-    /// counts one more attempt if a hunk was an attempt at it (see the module's notes).
-    /// `broken` (the file has an error that hides others) keeps the errors that have gone.
-    /// `None` if the file is now too long to follow.
-    pub fn next(&self, text: &str, errors: &[Seen], broken: bool) -> Option<(Tally, Vec<u32>)> {
+    /// through the diff, or in the same hunk: at most `NEAR` lines from where it was, or the
+    /// only one of its code there before and after), and counts one more attempt if a hunk
+    /// was an attempt at it (see the module's notes). `others` are the lines (from 1) of the
+    /// compiler's other messages. `broken` (the file has an error that hides others) keeps
+    /// the errors that have gone. `None` if the file is now too long to follow.
+    pub fn next(
+        &self,
+        text: &str,
+        errors: &[Seen],
+        others: &[usize],
+        broken: bool,
+    ) -> Option<(Tally, Vec<u32>)> {
         if hash(text) == self.text {
             return Some((self.clone(), self.peek(text, errors)));
         }
@@ -286,35 +308,68 @@ impl Tally {
                 }
             })
             .collect();
-        // A hunk that changed an error's line is an attempt at that error alone.
+        // A hunk that changed an error's line is an attempt at that error alone, and one that
+        // changed a warning's line is aimed at the warning.
         let mut aimed = vec![false; d.hunks.len()];
         for p in &was {
             if let Some(Place::Hunk(h, _)) = p {
                 aimed[*h] = true;
             }
         }
+        for &l in &self.marked {
+            if let Some(h) = hunk_of_old(l) {
+                aimed[h] = true;
+            }
+        }
         let near_unaimed = |line: usize| {
-            d.hunks.iter().zip(&aimed).any(|((_, n), &aimed)| {
-                !aimed && line + NEAR >= n.start && line < n.end.max(n.start + 1) + NEAR
+            d.hunks.iter().zip(&aimed).any(|((o, n), &aimed)| {
+                if aimed {
+                    false
+                } else if o.is_empty() {
+                    // Lines only added: next to the error, above or below it.
+                    line + 1 == n.start || line == n.end
+                } else {
+                    line + NEAR >= n.start && line < n.end.max(n.start + 1) + NEAR
+                }
             })
         };
-
-        let mut used = vec![false; self.errors.len()];
-        let mut counts = Vec::with_capacity(errors.len());
-        let mut followed = Vec::new();
-        for e in errors {
-            let line = e.line.saturating_sub(1);
-            let now = if d.new_kept.get(line).copied().unwrap_or(false) {
+        // Where each new error is, and how many of each code each hunk holds, before and
+        // after: the only one of its code in a hunk on both sides is the same error, however
+        // far the hunk moved it.
+        let now_of = |line: usize| {
+            if d.new_kept.get(line).copied().unwrap_or(false) {
                 Place::Line(line)
             } else {
                 match d.hunks.iter().position(|(_, n)| n.contains(&line)) {
                     Some(h) => Place::Hunk(h, line - d.hunks[h].1.start),
                     None => Place::Line(line),
                 }
-            };
+            }
+        };
+        let mut in_hunk: HashMap<(usize, &str), (u32, u32)> = HashMap::new();
+        for (f, p) in self.errors.iter().zip(&was) {
+            if let Some(Place::Hunk(h, _)) = p {
+                in_hunk.entry((*h, f.code)).or_default().0 += 1;
+            }
+        }
+        for e in errors {
+            if let Place::Hunk(h, _) = now_of(e.line.saturating_sub(1)) {
+                in_hunk.entry((h, e.code)).or_default().1 += 1;
+            }
+        }
+
+        let mut used = vec![false; self.errors.len()];
+        let mut counts = Vec::with_capacity(errors.len());
+        let mut followed = Vec::new();
+        for e in errors {
+            let line = e.line.saturating_sub(1);
+            let now = now_of(line);
+            let alone = |h: usize| in_hunk.get(&(h, e.code)) == Some(&(1, 1));
             let distance = |p: Place| match (now, p) {
                 (Place::Line(a), Place::Line(b)) if a == b => Some(0),
-                (Place::Hunk(h, a), Place::Hunk(k, b)) if h == k && a.abs_diff(b) <= NEAR => {
+                (Place::Hunk(h, a), Place::Hunk(k, b))
+                    if h == k && (a.abs_diff(b) <= NEAR || alone(h)) =>
+                {
                     Some(a.abs_diff(b))
                 }
                 _ => None,
@@ -367,6 +422,7 @@ impl Tally {
             text: hash(text),
             lines,
             errors: followed,
+            marked: from_zero(others),
         };
         Some((tally, counts))
     }
@@ -385,10 +441,20 @@ mod tests {
 
     /// Checks each (text, errors) in turn, as `check` would, and returns the last counts.
     fn run(steps: &[(&str, &[(&'static str, usize)])]) -> Vec<u32> {
-        let (mut tally, mut counts) = Tally::first(steps[0].0, &seen(steps[0].1)).unwrap();
-        for (text, errors) in &steps[1..] {
+        let marked: Vec<_> = steps.iter().map(|(t, e)| (*t, *e, &[][..])).collect();
+        run_marked(&marked)
+    }
+
+    /// One check: the text, its errors (code, line), and its other messages' lines.
+    type Step<'a> = (&'a str, &'a [(&'static str, usize)], &'a [usize]);
+
+    /// The same, with the lines of the compiler's other messages (warnings) for each step.
+    fn run_marked(steps: &[Step]) -> Vec<u32> {
+        let (text, errors, others) = steps[0];
+        let (mut tally, mut counts) = Tally::first(text, &seen(errors), others).unwrap();
+        for (text, errors, others) in &steps[1..] {
             let broken = errors.iter().any(|(c, _)| hides_others(c));
-            (tally, counts) = tally.next(text, &seen(errors), broken).unwrap();
+            (tally, counts) = tally.next(text, &seen(errors), others, broken).unwrap();
         }
         counts
     }
@@ -611,15 +677,91 @@ mod tests {
     #[test]
     fn a_file_too_long_is_not_followed() {
         let long = "x\n".repeat(LINES_MOST + 1);
-        assert!(Tally::first(&long, &[]).is_none());
-        let (t, _) = Tally::first("x\n", &[]).unwrap();
-        assert!(t.next(&long, &[], false).is_none());
+        assert!(Tally::first(&long, &[], &[]).is_none());
+        let (t, _) = Tally::first("x\n", &[], &[]).unwrap();
+        assert!(t.next(&long, &[], &[], false).is_none());
+    }
+
+    #[test]
+    fn filling_holes_near_an_error_is_no_attempt_at_it() {
+        // The third pass's case: holes (warnings) around an untouched error, filled one a
+        // check. Each fill changes a warning's line, so it's aimed at that hole.
+        let file = |filled: usize| {
+            let line = |k: usize, name: &str| {
+                if k < filled {
+                    format!("  let {name} = 1")
+                } else {
+                    format!("  let {name} = todo()")
+                }
+            };
+            format!(
+                "fn F\n{}\n{}\n  let c = bad\n{}\n{}\nend\n",
+                line(0, "a"),
+                line(1, "b"),
+                line(2, "d"),
+                line(3, "e")
+            )
+        };
+        let holes = |filled: usize| -> Vec<usize> { [2, 3, 5, 6][filled..].to_vec() };
+        let texts: Vec<String> = (0..5).map(file).collect();
+        let others: Vec<Vec<usize>> = (0..5).map(holes).collect();
+        let e: &[(&str, usize)] = &[("C0204", 4)];
+        let steps: Vec<_> = (0..5)
+            .map(|i| (texts[i].as_str(), e, others[i].as_slice()))
+            .collect();
+        assert_eq!(run_marked(&steps), [0]);
+    }
+
+    #[test]
+    fn writing_on_below_an_error_is_no_attempt_at_it() {
+        // New lines written one a check under an untouched error: only the first, right
+        // next to it, counts.
+        let file = |n: usize| {
+            let mut s = "fn F\n  let s = bad\n".to_string();
+            for i in 0..n {
+                s.push_str(&format!("  let y{i} = 1\n"));
+            }
+            s + "end\n"
+        };
+        let steps: Vec<_> = (0..5).map(|n| (file(n), vec![("C0204", 2)])).collect();
+        assert_eq!(owned(&steps), [1]);
+    }
+
+    #[test]
+    fn a_line_rewritten_as_a_block_is_the_same_error() {
+        // The third pass's case: fixes that alternate between one line and a block, so the
+        // error moves within its hunk. The only error of its code there is the same one.
+        let one = |g: &str| format!("fn F\n  let n = p.{g}\nend\n");
+        let block = |g: &str| {
+            format!(
+                "fn F\n  let t = 1\n  let u = 2\n  let v = 3\n  let w = 4\n  let n = p.{g}\nend\n"
+            )
+        };
+        let steps = vec![
+            (one("Length"), vec![("C0203", 2)]),
+            (one("Size"), vec![("C0203", 2)]),
+            (block("Count"), vec![("C0203", 6)]),
+            (block("Len"), vec![("C0203", 6)]),
+            (one("Length"), vec![("C0203", 2)]),
+        ];
+        assert_eq!(owned(&steps), [4]);
+    }
+
+    #[test]
+    fn reindenting_is_no_attempt() {
+        let e: &[(&str, usize)] = &[("C0204", 2), ("C0204", 3)];
+        let a = "fn F\n  bad\n  bad\nend\n";
+        let b = "fn F\n      bad\n      bad\nend\n";
+        let c = "fn F\n\tbad\n\tbad\nend\n";
+        assert_eq!(run(&[(a, e), (b, e), (c, e), (a, e)]), [0, 0]);
     }
 
     #[test]
     fn peek_reads_without_counting() {
-        let (t, _) = Tally::first("a\nbad\n", &seen(&[("C0113", 2)])).unwrap();
-        let (t, _) = t.next("a2\nbad\n", &seen(&[("C0113", 2)]), false).unwrap();
+        let (t, _) = Tally::first("a\nbad\n", &seen(&[("C0113", 2)]), &[]).unwrap();
+        let (t, _) = t
+            .next("a2\nbad\n", &seen(&[("C0113", 2)]), &[], false)
+            .unwrap();
         assert_eq!(t.peek("a2\nbad\n", &seen(&[("C0113", 2)])), [1]);
         assert_eq!(t.peek("other\n", &seen(&[("C0113", 2)])), [0]);
     }

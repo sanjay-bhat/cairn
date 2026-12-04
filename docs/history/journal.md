@@ -842,9 +842,29 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   changed an error's own line counts for that error only; a hunk that touched no error's
   line counts for errors within three lines. Only syntax errors that stop the parser keep
   vanished errors. Replayed against the real server, none of the re-check's cases marks
-  anything stuck.
+  anything stuck, except, by the three-line rule, an error three lines under the edited
+  header comment (corrected after the third pass pointed it out).
 - **Also.** Compiler messages, labels and notes are cut at 500 characters in `manager`, as
   one 200 KB name had made a 2 MB answer. Counts survive the server forgetting one spelling
   of a path while another is held. Line endings alone are no attempt.
 - **Left open.** The compiler reports C0209 at the `match` and C0213 at the closing brace,
   away from where they're fixed, so attempts there aren't counted.
+
+## 2026-12-04: the third pass, and holes aren't attempts
+
+- **What happened.** The third pass checked the patience diff directly: 20,000 random
+  cases (small alphabets, so many duplicate lines) never put a line both kept and in a
+  hunk, never panicked, and the worst 50,000-line case took 0.22 s in a release build.
+  Every reproduction from the re-check passed. It found one more false alarm worth fixing
+  before merging: filling `todo()` holes around an untouched error, or writing new lines
+  under it, counted as attempts at it, because a warning's line counted as a line nothing
+  was pointed at. `todo()` is the workflow the server itself recommends.
+- **Decided.** A hunk that changes a warning's line is aimed at the warning. Lines only
+  added count as an attempt only when they land right next to an error. Two smaller
+  findings fixed too: lines are compared without their indentation, so re-indenting is no
+  attempt; and the only error of its code in a hunk, before and after, is the same error
+  however far the hunk moved it, so a line rewritten as a block keeps its count. Moving a
+  function still starts its counts again (recorded as open). Replayed against the real
+  server, filling holes and writing on below an error leave it unmarked.
+- **Also.** The previous entry overstated one result; it now says which case the
+  three-line rule still marks.

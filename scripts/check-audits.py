@@ -3,7 +3,7 @@
 (docs/audits/README.md). Fails when README.md's roadmap marks such a phase as done (✅) and:
 
 - docs/audits/phase-N-security.md or docs/audits/phase-N-readiness.md is missing;
-- the readiness report has no `**Score: NN / 100**` line;
+- the readiness report has no `**Score: NN / 100**` line, or no `## Goals` section;
 - the security audit lists a Critical or High finding that is still Open.
 
 Usage: scripts/check-audits.py [--root <repository>]   (in scripts/check.sh and CI)
@@ -30,8 +30,11 @@ def problems(root):
                 found.append(f"Phase {n} is marked done, but its {what} isn't there: {os.path.relpath(path, root)}")
         if os.path.exists(readiness):
             with open(readiness, encoding="utf-8") as f:
-                if not re.search(r"^\*\*Score: \d+(?:\.\d+)? / 100\*\*", f.read(), flags=re.M):
-                    found.append(f"{os.path.relpath(readiness, root)} has no `**Score: NN / 100**` line")
+                text = f.read()
+            if not re.search(r"^\*\*Score: \d+(?:\.\d+)? / 100\*\*", text, flags=re.M):
+                found.append(f"{os.path.relpath(readiness, root)} has no `**Score: NN / 100**` line")
+            if not re.search(r"^## Goals", text, flags=re.M):
+                found.append(f"{os.path.relpath(readiness, root)} has no `## Goals` section")
         if os.path.exists(security):
             with open(security, encoding="utf-8") as f:
                 for line in f:

@@ -98,3 +98,31 @@ The five things that would move the score most, each with the part it moves, by 
 ```
 
 The scorer reads the code, the tests, the releases and the website, runs what it can, and cites a file, a test or a release for every level above 0. A level it can't show evidence for is 0.
+
+## Goals
+
+Beside the score, the readiness report says how close Cairn is to eight concrete goals. The score asks whether Cairn is ready for enterprise AI applications; each goal asks whether it can do one particular thing yet. Each has a ladder from 0 to 5 that stays the same from phase to phase, and the same rule as the score: only what runs in a released version counts, with evidence for every step.
+
+| Goal | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| **Solving LeetCode's hard problems** (the [fixed sample](goals/leetcode-hard-sample.md) of 50) | Under 10% of the sample can be solved | 10–29% | 30–49% | 50–74% | 75–94% | 95% or more, each within LeetCode-like time limits; the next step is the showcase of every hard problem |
+| **Creating packages** | One file is a whole program | Programs of several files (modules) | `cairn add` from git, a lockfile pinning each dependency by hash | The lockfile records each dependency's permissions, and an upgrade asking for more is refused until approved | `cairn publish --npm`, with TypeScript types | A package published by someone outside the project, installed by someone else |
+| **Clients for existing services**, Stripe first, then GitHub, Supabase and Resend | No HTTP | `fetch` and JSON from types | A typed client for a few Stripe endpoints by hand: its key a `Secret`, its network permission one host | A generator that writes a whole client from an OpenAPI description | The Stripe client passes its tests against Stripe's test mode, and replays them offline | Published and used by an application, with the other three services done the same way |
+| **A working AI agent, end to end** | No model can be called | Designed (spec chapter 5) | A model called from a Cairn program | Typed output (`Llm.Ask<T>`) and tools that run under their function's permissions | Budgets that stop a runaway loop, and the run replayed offline from its recording | Phase 6's test: a tool-using agent with typed output in 50 lines, written by someone outside the project |
+| **Running code a model wrote, safely** ("code mode") | Nothing is checked | `uses` checked at compile time | Grants enforced by the host at run time | Budgets, and a host API that runs an untrusted script with the grants it's given | Approvals (`Manager`), and every capability call recorded | Has survived a red team from outside the project |
+| **Models write it, on hard tasks** (the model benchmark) | No benchmark | A benchmark, but not of hard tasks | A hard task set; the best model's first-try rate under 50% | 50–69% | 70–79% | 80% or more, for both the best open-weight model and Claude |
+| **A real application in Cairn** (the maintainer's film recommendation engine, grown into a tool-using agent, as the roadmap names it) | Not started | What it needs from Cairn written down | Its core logic, without I/O, runs | Its I/O and storage run (Phases 4 and 5) | Its model calls and tools run (Phase 6) | Its owner uses it every day |
+| **Speed against TypeScript** (the speed benchmarks: Cairn's time divided by TypeScript's, the geometric mean over every benchmark with both) | More than 4× slower | 2–4× | 1.5–2× | 1.2–1.5× | 1.0–1.2× | As fast or faster on every benchmark |
+
+**How the LeetCode goal is measured.** The sample is fixed: 50 hard problems, five from each of ten kinds, by number. For each, the scorer decides whether a released Cairn can solve it in ordinary Cairn, with no workaround that a person wouldn't write in another language. It writes and tests a real solution for at least ten of them (one from each kind), and judges the rest by trying, in small programs, every feature their solutions need. The report gives the count, the share, and for each kind what blocks it. Only problem numbers and the project's own tests are kept in the repository, never LeetCode's text.
+
+### Goals in `phase-N-readiness.md`
+
+```markdown
+## Goals
+| Goal | Level (0–5) | Measure | Evidence | What comes next |
+|---|---|---|---|---|
+| Solving LeetCode's hard problems | n | n of 50 (n%) | ... | ... |
+```
+
+**The list grows.** A goal found or brainstormed later is added here with its ladder, and is scored from the next report on. A goal is never removed and its ladder is never moved, so every report can be set beside the ones before it; a goal that is met stays in the table at 5.

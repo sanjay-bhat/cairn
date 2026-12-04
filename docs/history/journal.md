@@ -602,3 +602,13 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   a Critical or High finding still open. Tested against a copy of the README with Phase 4
   marked done: it failed for the missing reports, then for an open High, and passed once
   it was fixed.
+- **Then eight goals.** The maintainer asked the report to say how close Cairn is to
+  solving LeetCode's hard problems, creating packages and building clients for services
+  such as Stripe, and took all five further goals proposed: a working AI agent end to end,
+  running code a model wrote safely, models writing it on hard tasks, a real application
+  (the film recommender the roadmap names), and speed against TypeScript. Each has a 0–5
+  ladder in `docs/audits/README.md` that doesn't move; the LeetCode goal is measured on a
+  fixed sample of fifty hard problems, five of each of ten kinds, kept by number only. Goals
+  found later are added, never removed. The check now wants a Goals section too. The
+  template's example row first held guessed numbers; they were blanked so the scorer isn't
+  handed an answer.

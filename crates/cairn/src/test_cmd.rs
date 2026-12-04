@@ -300,7 +300,12 @@ fn run_node(node: &str, dir: &Path, limit: Option<Duration>) -> Result<Ran, Stri
     })
 }
 
-fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<FileResult>, String> {
+fn run_file(
+    path: &str,
+    node: &str,
+    limit: Option<Duration>,
+    doc_tests: bool,
+) -> Result<Option<FileResult>, String> {
     let original = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {
@@ -309,7 +314,13 @@ fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<Fi
             ))))
         }
     };
-    let (text, origin) = with_doc_tests(&original);
+    // `--no-doc-tests`: only the file's own `test` blocks. A judge running hidden tests
+    // against someone else's code uses it, so a doc comment can't add code of its own.
+    let (text, origin) = if doc_tests {
+        with_doc_tests(&original)
+    } else {
+        (original.clone(), Vec::new())
+    };
     let own_lines = original.lines().count();
     let source = SourceFile::new(path.to_string(), text.clone());
     // A place in the text that was compiled, as a place in the file: a line of a doc
@@ -356,13 +367,7 @@ fn run_file(path: &str, node: &str, limit: Option<Duration>) -> Result<Option<Fi
             // (`async`, the AI library). Its tests can't run, which isn't the same as
             // failing. A gap in what this phase should compile is a failure: it would
             // otherwise hide the file's other tests.
-            let later = errors.iter().all(|d| {
-                d.code == "C0301"
-                    && !d
-                        .notes
-                        .iter()
-                        .any(|n| n.starts_with("Phase 2 ") || n.starts_with("Phase 3 "))
-            });
+            let later = errors.iter().all(|d| codegen::later_phase_gap(d));
             if later {
                 if !db.outline(path).contains("test \"") {
                     return Ok(None);
@@ -644,6 +649,7 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
 pub fn test_command(args: &[String]) -> Outcome {
     let mut json = false;
     let mut limit = None;
+    let mut doc_tests = true;
     let mut paths = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -675,9 +681,10 @@ pub fn test_command(args: &[String]) -> Outcome {
                     }
                 }
             }
+            "--no-doc-tests" => doc_tests = false,
             flag if flag.starts_with('-') => {
                 return Outcome::fail(format!(
-                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]..."
+                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [file.crn or folder]..."
                 ))
             }
             path => paths.push(path.to_string()),
@@ -697,7 +704,7 @@ pub fn test_command(args: &[String]) -> Outcome {
     }
     let mut results = Vec::new();
     for f in &files {
-        match run_file(f, &node, limit) {
+        match run_file(f, &node, limit, doc_tests) {
             Ok(Some(r)) => results.push((f.clone(), r)),
             Ok(None) => {}
             Err(e) => return Outcome::fail(e),

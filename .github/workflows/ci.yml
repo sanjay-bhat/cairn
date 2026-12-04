@@ -186,7 +186,9 @@ jobs:
       - name: Work on the compiler, the spec or the decisions has a journal entry
         run: python3 scripts/check-journal.py
       - name: Every finished phase from 4 on has its security audit and readiness score
-        run: python3 scripts/check-audits.py
+        run: python3 scripts/check-audits.py && python3 scripts/check-audits.py --self-test
+      - name: The model benchmark's results page handles odd results
+        run: python3 scripts/test-models-site.py
 
   spec:
     runs-on: ubuntu-latest

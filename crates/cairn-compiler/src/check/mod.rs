@@ -801,7 +801,7 @@ impl Checker<'_> {
             "Near" => {
                 for a in args {
                     let t = self.value(&a.value, Some(&Ty::Double));
-                    self.expect_ty(a.value.span, &t, &Ty::Double);
+                    self.expect_expr(&a.value, &t, &Ty::Double);
                 }
             }
             "Fail" => {
@@ -875,7 +875,7 @@ impl Checker<'_> {
         if !same_type {
             for a in args {
                 let t = self.value(&a.value, Some(&Ty::Double));
-                self.expect_ty(a.value.span, &t, &Ty::Double);
+                self.expect_expr(&a.value, &t, &Ty::Double);
             }
             return Ty::Double;
         }
@@ -1174,7 +1174,7 @@ impl Checker<'_> {
     }
 
     /// Reports `found` where `expected` was wanted, with a fix when an obvious one exists.
-    fn mismatch(&mut self, span: Span, found: &Ty, expected: &Ty) {
+    fn mismatch(&mut self, expr: Option<&Expr>, span: Span, found: &Ty, expected: &Ty) {
         // `_` means nothing to the reader: the unknown parts (from the standard library,
         // which has no signatures yet) take the expected type's parts, which they match.
         let shown = found.fill_unknown(expected).describe();
@@ -1211,7 +1211,9 @@ impl Checker<'_> {
                     ],
                 );
             }
-            _ if self.uncalled(found, expected) => {
+            _ if self.uncalled(found, expected)
+                && expr.is_some_and(|e| calls_with_parens(e, found)) =>
+            {
                 // `shape.Label` where `shape.Label()` was meant: a method named without its
                 // call is the method itself, a value of type `Func<...>`.
                 d = d
@@ -1243,9 +1245,16 @@ impl Checker<'_> {
         }
     }
 
+    /// `expect_ty` for an expression, so a fix can depend on what the expression is.
+    fn expect_expr(&mut self, e: &Expr, found: &Ty, expected: &Ty) {
+        if !self.assignable(found, expected) {
+            self.mismatch(Some(e), e.span, found, expected);
+        }
+    }
+
     fn expect_ty(&mut self, span: Span, found: &Ty, expected: &Ty) {
         if !self.assignable(found, expected) {
-            self.mismatch(span, found, expected);
+            self.mismatch(None, span, found, expected);
         }
     }
 
@@ -1259,7 +1268,7 @@ impl Checker<'_> {
             return expected.clone();
         }
         if !self.assignable(&t, expected) {
-            self.mismatch(e.span, &t, expected);
+            self.mismatch(Some(e), e.span, &t, expected);
             return expected.clone();
         }
         t
@@ -1802,7 +1811,7 @@ impl Checker<'_> {
             }
             if let Some(d) = &ast_p.default {
                 let found = self.value(d, Some(&p.ty));
-                self.expect_ty(d.span, &found, &p.ty);
+                self.expect_expr(d, &found, &p.ty);
             }
         }
         let returns_value = sig.ret != Ty::Void && !sig.ret.is_vague();
@@ -1810,7 +1819,7 @@ impl Checker<'_> {
             FnBody::Expr(e) => {
                 let found = self.value(e, Some(&sig.ret));
                 if sig.ret != Ty::Void {
-                    self.expect_ty(e.span, &found, &sig.ret);
+                    self.expect_expr(e, &found, &sig.ret);
                 }
             }
             FnBody::Block(b) => {
@@ -1833,7 +1842,7 @@ impl Checker<'_> {
                     }
                     Some(tail) => {
                         if let Some(exp) = expected {
-                            self.expect_ty(tail.span, &found, exp);
+                            self.expect_expr(tail, &found, exp);
                         }
                     }
                     None if returns_value && found != Ty::Never => self.missing_return(f, sig, b),
@@ -1954,7 +1963,7 @@ impl Checker<'_> {
                     Some(e) => {
                         let found = self.value(e, declared.as_ref());
                         if let Some(d) = &declared {
-                            self.expect_ty(e.span, &found, d);
+                            self.expect_expr(e, &found, d);
                         }
                         found
                     }
@@ -2269,7 +2278,7 @@ impl Checker<'_> {
                     Ty::Buffer(t) => {
                         if !is_range {
                             let it = self.value(index, Some(&Ty::Int));
-                            self.expect_ty(index.span, &it, &Ty::Int);
+                            self.expect_expr(index, &it, &Ty::Int);
                             *t
                         } else {
                             let it = self.value(index, Some(&stdlib::range()));
@@ -2280,7 +2289,7 @@ impl Checker<'_> {
                     Ty::List(t) => {
                         if !is_range {
                             let it = self.value(index, Some(&Ty::Int));
-                            self.expect_ty(index.span, &it, &Ty::Int);
+                            self.expect_expr(index, &it, &Ty::Int);
                             *t
                         } else {
                             let it = self.value(index, Some(&stdlib::range()));
@@ -2290,7 +2299,7 @@ impl Checker<'_> {
                     }
                     Ty::Map(k, v) => {
                         let it = self.value(index, Some(&k));
-                        self.expect_ty(index.span, &it, &k);
+                        self.expect_expr(index, &it, &k);
                         *v
                     }
                     Ty::Set(_) | Ty::Deque(_) => {
@@ -2355,7 +2364,7 @@ impl Checker<'_> {
                     let mark = self.is_bindings.len();
                     let t = self.value(expr, Some(&Ty::Bool));
                     self.is_bindings.truncate(mark);
-                    self.expect_ty(expr.span, &t, &Ty::Bool);
+                    self.expect_expr(expr, &t, &Ty::Bool);
                     Ty::Bool
                 }
             },
@@ -2369,7 +2378,7 @@ impl Checker<'_> {
                 let vt = self.value(value, Some(&tt));
                 self.assigning = before;
                 match op {
-                    AssignOp::Set => self.expect_ty(value.span, &vt, &tt),
+                    AssignOp::Set => self.expect_expr(value, &vt, &tt),
                     // `s += x` joins anything that can be printed, once its type is whole.
                     AssignOp::Add if tt == Ty::Str => self.whole_value(value, &vt),
                     _ if !tt.is_vague() && !tt.is_numeric() => {
@@ -2386,7 +2395,7 @@ impl Checker<'_> {
                             target.span,
                         ));
                     }
-                    _ => self.expect_ty(value.span, &vt, &tt),
+                    _ => self.expect_expr(value, &vt, &tt),
                 }
                 Ty::Void
             }
@@ -2583,7 +2592,7 @@ impl Checker<'_> {
                                 ));
                             }
                         } else {
-                            self.expect_ty(v.span, &t, &r);
+                            self.expect_expr(v, &t, &r);
                         }
                     }
                     (Some(v), None) => {
@@ -2679,7 +2688,7 @@ impl Checker<'_> {
                     }
                     match &elem {
                         Some(et) => {
-                            self.expect_ty(item.span, &t, et);
+                            self.expect_expr(item, &t, et);
                             // `[None, Some(1)]`: a later item fills in what the first left open.
                             if et.has_unknown() && self.assignable(&t, et) {
                                 elem = Some(et.fill_unknown(&t));
@@ -2714,11 +2723,11 @@ impl Checker<'_> {
                         }
                     }
                     match &kt {
-                        Some(t) => self.expect_ty(k.span, &a, t),
+                        Some(t) => self.expect_expr(k, &a, t),
                         None => kt = Some(a),
                     }
                     match &vt {
-                        Some(t) => self.expect_ty(v.span, &b, t),
+                        Some(t) => self.expect_expr(v, &b, t),
                         None => vt = Some(b),
                     }
                 }
@@ -2821,7 +2830,7 @@ impl Checker<'_> {
                 for (name, value) in fields {
                     let ft = self.member(&bt, name);
                     let vt = self.value(value, Some(&ft));
-                    self.expect_ty(value.span, &vt, &ft);
+                    self.expect_expr(value, &vt, &ft);
                 }
                 bt
             }
@@ -3521,7 +3530,7 @@ impl Checker<'_> {
             BinOp::And | BinOp::Or => {
                 let mark = self.is_bindings.len();
                 let l = self.value(lhs, Some(&Ty::Bool));
-                self.expect_ty(lhs.span, &l, &Ty::Bool);
+                self.expect_expr(lhs, &l, &Ty::Bool);
                 // `a is Some(x) && x > 0`: names bound on the left are visible on the right.
                 self.push();
                 if op == BinOp::And {
@@ -3532,7 +3541,7 @@ impl Checker<'_> {
                 }
                 let r = self.value(rhs, Some(&Ty::Bool));
                 self.pop();
-                self.expect_ty(rhs.span, &r, &Ty::Bool);
+                self.expect_expr(rhs, &r, &Ty::Bool);
                 if op == BinOp::Or {
                     self.is_bindings.truncate(mark);
                 }
@@ -3548,7 +3557,7 @@ impl Checker<'_> {
                         if inner.has_unknown() && r.has_unknown() {
                             self.open_type(lhs, &Ty::Option(inner.clone()));
                         }
-                        self.expect_ty(rhs.span, &r, &inner);
+                        self.expect_expr(rhs, &r, &inner);
                         // The right says what a bare `None` on the left couldn't.
                         if inner.has_unknown() {
                             r
@@ -4198,7 +4207,7 @@ impl Checker<'_> {
     fn condition(&mut self, cond: &Expr) -> Vec<(String, Local)> {
         let mark = self.is_bindings.len();
         let t = self.value(cond, Some(&Ty::Bool));
-        self.expect_ty(cond.span, &t, &Ty::Bool);
+        self.expect_expr(cond, &t, &Ty::Bool);
         self.is_bindings.split_off(mark)
     }
 
@@ -4736,7 +4745,7 @@ impl Checker<'_> {
         match args {
             [arg] if arg.name.is_none() => {
                 let t = self.value(&arg.value, Some(&Ty::Str));
-                self.expect_ty(arg.value.span, &t, &Ty::Str);
+                self.expect_expr(&arg.value, &t, &Ty::Str);
             }
             _ => {
                 self.args_unknown(args);
@@ -4769,7 +4778,7 @@ impl Checker<'_> {
             [] => {}
             [arg] if arg.name.is_none() => {
                 let t = self.value(&arg.value, Some(&Ty::Str));
-                self.expect_ty(arg.value.span, &t, &Ty::Str);
+                self.expect_expr(&arg.value, &t, &Ty::Str);
                 if let ExprKind::Lit(Lit::Str(parts)) = &arg.value.kind {
                     if let [StrSegment::Text(text)] = parts.as_slice() {
                         why = Some(text.trim().to_string()).filter(|w| !w.is_empty());
@@ -5059,14 +5068,18 @@ impl Checker<'_> {
         let hint = (literal_rank(&arg.value) > 0).then_some(&target);
         let t = self.value(&arg.value, hint);
         if !t.is_numeric() && !t.is_vague() && t != Ty::Never {
-            self.err(
-                Diagnostic::error(
-                    "C0204",
-                    format!("`{name}(...)` converts numbers, but this is `{t}`"),
-                    arg.value.span,
-                )
-                .with_label(format!("this is `{t}`")),
-            );
+            let mut d = Diagnostic::error(
+                "C0204",
+                format!("`{name}(...)` converts numbers, but this is `{t}`"),
+                arg.value.span,
+            )
+            .with_label(format!("this is `{t}`"));
+            if t == Ty::Str && matches!(name, "int" | "long" | "double") {
+                d = d.with_note(format!(
+                    "to read a number from text, use `{name}.Parse(text)`, which is `None` when the text isn't one"
+                ));
+            }
+            self.err(d);
         }
         Some(target)
     }
@@ -5348,7 +5361,7 @@ impl Checker<'_> {
                                 // Checked before `U` was known, so once more now it is:
                                 // `let d: double? = xs.Fold(None, (acc, x) => Some(x));`.
                                 let found = self.types.at(a.value.span);
-                                self.expect_ty(a.value.span, &found, &wanted);
+                                self.expect_expr(&a.value, &found, &wanted);
                                 if !wanted.has_unknown() {
                                     self.wants
                                         .insert((a.value.span.start, a.value.span.end), wanted);
@@ -5840,7 +5853,7 @@ impl Checker<'_> {
                 }
             }
             let pty = erase_unknown(&params[i].ty, &subst);
-            self.expect_ty(a.value.span, &at, &pty);
+            self.expect_expr(&a.value, &at, &pty);
         }
         // What each argument is wanted as, now every type parameter that can be is
         // settled: an argument checked before that may have been left part open
@@ -6663,6 +6676,16 @@ fn decides(t: &Ty) -> bool {
         t,
         Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Tuple(_)
     ) && !t.has_unknown()
+}
+
+/// Whether adding `()` after `e` calls what it names: a name or a member (`s.Label`, and
+/// `x?.Label`, which `x?.Label()` calls). Not a lambda written out, and not a name holding an
+/// optional function, which `()` can't call.
+fn calls_with_parens(e: &Expr, found: &Ty) -> bool {
+    matches!(
+        (&e.kind, found),
+        (ExprKind::OptField { .. }, _) | (ExprKind::Name(_) | ExprKind::Field { .. }, Ty::Func(..))
+    )
 }
 
 /// Two different number types side by side (`i < n` with a `long` and an `int`): says that

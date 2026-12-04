@@ -147,7 +147,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; f
 
   <section class="card">
     <h2>What a right answer costs</h2>
-    <p>Everything a model spent, divided by the answers it got right in the end. These are the charges as billed, cached input and busy-hour rates included, with each model pinned to the host named above and not allowed to wander off to a cheaper one.</p>
+    <p>Everything a model spent, failed attempts included, divided by the answers it got right in the end. The harness counts what the provider says each request cost (cached input and busy-hour rates included), at the listed price when it doesn't say, and at the most it could have cost when an answer never arrived.</p>
     {{bars}}
   </section>
 
@@ -173,9 +173,8 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; f
     <ul>
       <li><b>The primer</b> is <a href="https://github.com/sanjay-bhat/cairn/blob/main/bench/models/primer.md">a short note</a> of the rules people coming from C# get wrong, plus the spec's chapters on syntax and types, the same for every model. Nothing in it is about the tasks.</li>
       <li><b>The tasks</b> are small single-file programs, each with a reference solution and hidden tests: <a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/models/tasks">all of them are public</a>. That cuts both ways: anyone can check them, and a model trained after today could have read them. New tasks keep later runs honest.</li>
-      <li><b>No cheating the tests.</b> The tests go in after the answer, along with two tests that must fail; an answer that quietly redefines <code>Assert</code> or <code>Math</code> to pass everything is caught and counted as tampering.</li>
-      <li><b>The hosts.</b> Every model ran through OpenRouter, sent to one host with no fallback, so no model got a cheaper, shrunken copy of itself partway through. A host that broke mid-answer had that attempt run again; it isn't counted against the model.</li>
-      <li><b>Who isn't here.</b> Claude will run through Claude Code on a subscription; GPT models are left out for now. Everything here is a model anyone can download.</li>
+      <li><b>No cheating the tests.</b> The hidden tests go in after the answer and run without its doc comments' examples. An answer that declares, or binds in a pattern, a name the tests use (<code>Assert</code>, <code>Some</code>, <code>Ok</code>, the task's own types) is counted as tampering, and two tests that must fail back that up. An independent review tried to fool this judge and found three ways; they are closed, each with a test.</li>
+      {{how}}
       <li><b>What Cairn is today.</b> A version 0.0 compiler that checks and builds single files. Modules arrive in Phase 4, so no task needs more than one file.</li>
     </ul>
     <p class="meta">{{runinfo}}The method: <a href="https://github.com/sanjay-bhat/cairn/blob/main/bench/models/README.md">bench/models/README.md</a> · the harness: <a href="https://github.com/sanjay-bhat/cairn/blob/main/scripts/bench-models.mjs">scripts/bench-models.mjs</a> · the raw results: <a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/models/results">bench/models/results/</a></p>

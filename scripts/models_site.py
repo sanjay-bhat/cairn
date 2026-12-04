@@ -3,8 +3,10 @@
 `scripts/bench-models.mjs` writes one results file per model into a folder for each run,
 `bench/models/results/<run>/`. This reads the newest run's files, `bench/models/models.json`
 for the models' names and `docs/errors.md` for what each error code means, and fills the
-placeholders of `site/bench/models/index.html`. Nothing on the page is typed in by hand:
-the results change, the page follows. `scripts/build-site.py` calls `write_models`.
+placeholders of `site/bench/models/index.html`. Every number, name and claim about the
+models comes from those files: the results change, the page follows. The template holds only
+what doesn't depend on a run (how the harness works). `scripts/build-site.py` calls
+`write_models`.
 """
 
 import glob
@@ -14,6 +16,7 @@ import os
 import re
 import statistics
 import sys
+from urllib.parse import urlparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULTS = "bench/models/results"
@@ -85,6 +88,11 @@ def meanings(limit=110):
     return found
 
 
+def spent(m):
+    """Everything a model spent, failed attempts included: what they spent was spent."""
+    return sum(a.get("dollars") or 0 for a in m["attempts"] + m["failed"])
+
+
 def summarise(attempts):
     """What a set of attempts comes to. Attempts that ended in an error say nothing about
     the model (the harness tries them again), so they aren't counted."""
@@ -96,7 +104,7 @@ def summarise(attempts):
         "first": sum(1 for a in done if a["passedRound"] == 1),
         "end": len(passed),
         "rounds": statistics.mean(a["passedRound"] for a in passed) if passed else 0,
-        "dollars": sum(a["dollars"] for a in done),
+        "dollars": sum(a.get("dollars") or 0 for a in done),
         "seconds": statistics.median(a["seconds"] for a in done) if done else 0,
         "tokens": sum(a["tokensIn"] + a["tokensOut"] for a in done) / n if n else 0,
         "tools": sum(a["toolCalls"] for a in done) / n if n else 0,
@@ -129,6 +137,13 @@ def load(run):
     return models
 
 
+def judged(models):
+    """The models with at least one attempt judged, and the names of those without."""
+    have = [m for m in models if summarise(m["attempts"])["n"]]
+    none = [m["info"].get("name", m["id"]) for m in models if not summarise(m["attempts"])["n"]]
+    return have, none
+
+
 def write_models(data, out):
     """Writes /bench/models/index.html. With no results yet the page says so."""
     folder = os.path.join(out, "bench", "models")
@@ -153,21 +168,32 @@ def write_models(data, out):
 
 def empty_parts():
     nothing = '<section class="card"><p>No run has been recorded yet.</p></section>'
-    return {key: "" for key in ("summary", "verdict", "bars", "byrun", "bydifficulty", "trips", "runinfo")} | {"table": nothing}
+    keys = ("summary", "verdict", "bars", "byrun", "bydifficulty", "trips", "runinfo", "how")
+    return {key: "" for key in keys} | {"table": nothing}
+
+
+def catalog_others(run_infos):
+    """Models listed in models.json that didn't run here, leaving out the offline stand-ins."""
+    ran = {i["id"] for i in run_infos}
+    listed = json.loads(read("bench/models/models.json"))["models"]
+    return [m for m in listed if m["id"] not in ran and m.get("provider") != "fake"]
 
 
 def page_parts(models, run):
+    models, unjudged = judged(models)
+    if not models:
+        return empty_parts()
     everything = [a for m in models for a in m["attempts"]]
     total = summarise(everything)
-    spent = sum(a["dollars"] for m in models for a in m["attempts"] + m["failed"])
+    total_spent = sum(spent(m) for m in models)
     tasks = sorted({a["task"] for a in everything})
 
     summary = (
         f'<div class="stat"><b>{len(models)}</b><span>models</span></div>'
         f'<div class="stat"><b>{len(tasks)}</b><span>tasks</span></div>'
-        f'<div class="stat"><b>{total["n"]}</b><span>answers judged</span></div>'
+        f'<div class="stat"><b>{total["n"]}</b><span>attempts, each a task with up to {esc(models[0]["run"]["rounds"])} tries</span></div>'
         f'<div class="stat"><b>{pct(total["first"], total["n"])}</b><span>right first time</span></div>'
-        f'<div class="stat"><b>{money(spent)}</b><span>billed for these answers</span></div>'
+        f'<div class="stat"><b>{money(total_spent)}</b><span>spent, as the harness recorded it</span></div>'
     )
 
     # The verdict follows the numbers: when nearly everything passes, the tasks are what
@@ -224,7 +250,7 @@ def page_parts(models, run):
     for m in models:
         s = summarise(m["attempts"])
         if s["end"]:
-            per.append((m, s["dollars"] / s["end"]))
+            per.append((m, spent(m) / s["end"]))
     per.sort(key=lambda x: x[1])
     longest = max((d for _, d in per), default=1) or 1
     bars = "".join(
@@ -238,13 +264,13 @@ def page_parts(models, run):
     # Run to run: the same model, the same tasks, asked again.
     byrun = ""
     for m in models:
-        repeats = sorted({a["repeat"] for a in m["attempts"]})
+        repeats = sorted({a["repeat"] for a in m["attempts"]}, key=str)
         if len(repeats) < 2:
             continue
         parts = []
         for r in repeats:
             s = summarise([a for a in m["attempts"] if a["repeat"] == r])
-            parts.append(f"run {r}: {pct(s['first'], s['n'])} right first time ({s['first']} of {s['n']})")
+            parts.append(f"run {esc(r)}: {pct(s['first'], s['n'])} right first time ({s['first']} of {s['n']})")
         byrun += f'<li><b>{esc(m["info"].get("name", m["id"]))}</b>: {"; ".join(parts)}.</li>'
     one = [esc(m["info"].get("name", m["id"])) for m in models if len({a["repeat"] for a in m["attempts"]}) < 2]
     if byrun:
@@ -258,7 +284,7 @@ def page_parts(models, run):
         if s["n"]:
             count = len({a["task"] for a in everything if a.get("difficulty") == d})
             bydifficulty += (f'<div class="stat"><b>{pct(s["first"], s["n"])}</b>'
-                             f'<span>{d}: {count} tasks, {s["n"]} answers</span></div>')
+                             f'<span>{d}: {count} tasks, {s["n"]} attempts</span></div>')
 
     # Where models tripped: every round that didn't pass, by outcome, and the error codes.
     outcomes, codes = {}, {}
@@ -272,7 +298,7 @@ def page_parts(models, run):
     rounds = sum(len(a["rounds"]) for a in everything)
     if outcomes:
         said = meanings()
-        trips = (f"<p>Of {rounds} answers written (first tries and second tries alike), "
+        trips = (f"<p>Of {rounds} answers written (first tries and later tries alike), "
                  f"{sum(outcomes.values())} didn't pass:</p><ul>")
         for outcome, n in sorted(outcomes.items(), key=lambda x: -x[1]):
             trips += f"<li><b>{n}</b> {esc(OUTCOMES.get(outcome, outcome))}</li>"
@@ -280,12 +306,30 @@ def page_parts(models, run):
         if codes:
             trips += '<div class="tablewrap"><table class="codes"><thead><tr><th scope="col">Error</th><th scope="col">What it means</th><th scope="col">Answers</th></tr></thead><tbody>'
             for code, n in sorted(codes.items(), key=lambda x: (-x[1], x[0])):
-                trips += (f'<tr><td><a href="{REPO}/blob/main/docs/errors.md"><code>{code}</code></a></td>'
+                trips += (f'<tr><td><a href="{REPO}/blob/main/docs/errors.md"><code>{esc(code)}</code></a></td>'
                           f"<td>{ticks(said.get(code, 'not in docs/errors.md'))}</td><td>{n}</td></tr>")
             trips += "</tbody></table></div>"
     else:
         trips = "<p>Nothing to show: every answer passed.</p>"
 
+    infos = [m["info"] for m in models]
+    bases = sorted({urlparse(i.get("base", "")).hostname or i.get("provider", "") for i in infos})
+    hosts = ", ".join(sorted({f'{esc(i.get("name", ""))} on {esc(i.get("host", "?"))}' for i in infos}))
+    routed = all(i.get("route", {}).get("allow_fallbacks") is False for i in infos if i.get("provider") == "openai")
+    how = (
+        f"<li><b>The hosts.</b> Through {esc(', '.join(bases))}: {hosts}."
+        + (" Each was sent to that one host with no fallback, so no model got a cheaper, shrunken copy of itself partway through." if routed else "")
+        + " A host that broke mid-answer had that attempt run again; it isn't counted against the model.</li>"
+    )
+    open_weights = all(i.get("weights") == "open" for i in infos)
+    others = [esc(i.get("name", i["id"])) for i in catalog_others(infos)]
+    how += (
+        "<li><b>Who isn't here.</b> "
+        + ("Every model here is one anyone can download. " if open_weights else "")
+        + (f"Listed but not run yet: {', '.join(others)}. " if others else "")
+        + (f"No attempt was judged for {', '.join(esc(n) for n in unjudged)}. " if unjudged else "")
+        + "</li>"
+    )
     starts = sorted(m["run"]["started"][:10] for m in models)
     commits = sorted({m["run"].get("commit") for m in models if m["run"].get("commit")})
     primers = sorted({m["run"]["primer"] for m in models})
@@ -293,7 +337,7 @@ def page_parts(models, run):
     runinfo = (
         f"Run <code>{esc(run)}</code>, started {esc(starts[0])}"
         + (f" to {esc(starts[-1])}" if starts[-1] != starts[0] else "")
-        + f"; up to {models[0]['run']['rounds']} tries an answer; primer <code>{esc(', '.join(primers))}</code>"
+        + f"; up to {esc(models[0]['run']['rounds'])} tries an answer; primer <code>{esc(', '.join(primers))}</code>"
         + (f"; results files begun at {links}" if commits else "")
         + ". "
     )
@@ -306,4 +350,5 @@ def page_parts(models, run):
         "bydifficulty": bydifficulty,
         "trips": trips,
         "runinfo": runinfo,
+        "how": how,
     }

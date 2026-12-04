@@ -517,6 +517,8 @@ Record: [0037](../decisions/0037-an-ignored-result-is-a-warning.md). Notes: [jou
 
 **What running it taught the harness.** OpenRouter reports what a request cost only when asked. One host wrote 56,663 tokens where 16,000 were allowed, so the budget's worst case is now the longest answer a model has given. An answer the harness stopped waiting for was still billed, so it is no longer sent twice and counts at its worst. One host refuses a conversation whose earlier answers lack their thinking. Each became a fix with a test. The run cost $9.00 of a $10 budget.
 
+**The milestone's review** found the judge still foolable three ways: a fake `Assert` hidden in a doc comment's example (the test runner added those after the canaries), `Assert` bound by a pattern (`let (Assert, x) = ...`), and names the tests use that weren't protected (`let Some = ...`). None of the 193 kept answers did any of it, and all 193 are judged the same after the fix: hidden tests now run with `cairn test --no-doc-tests`, every name a task's tests lean on is protected, bindings are read out of patterns, and a canary that merely didn't run is no longer called tampering. It also found the new C0301 note had silently changed what `cairn test` skips (the runner and the fuzzer read the note's words), the budget passable by a host that ignores the length limit or a connection dropped after sending, and the page crashing on a model with nothing judged. All fixed, each with a test.
+
 **Published** at `/bench/models/`, drawn from [bench/models/results/](../../bench/models/results/2026-12/kimi.json) by `scripts/models_site.py` at every build of the site.
 
 Record: [0033](../decisions/0033-roadmap-after-phase-3.md). Notes: [phase-3.md](../phase-3.md#what-m9-adds), [journal.md](journal.md).

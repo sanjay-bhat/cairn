@@ -686,3 +686,34 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   list, it names one only when one does. The roadmap still said M9 was left.
 - **Before the pull request:** an independent review of the whole milestone, on a frozen
   copy of the pushed commit.
+
+## 2026-12-03: the milestone review, and what it broke
+
+- **What happened.** A fresh agent reviewed all of milestone 9 on a frozen copy and found
+  fourteen things. The worst: the judge could still be fooled three ways. A fake `Assert`
+  hidden in a doc comment's example (the test runner added doc examples after the canaries,
+  and the outline check never saw them); `Assert` bound by a pattern, `let (Assert, x) =
+  ...`, which the name check's pattern missed; and `let Some = ...` or `let Ok = ...`, names
+  the hidden tests use that weren't protected at all. The canaries don't help once `Assert`
+  is replaced: a fake can fail exactly the canaries' inputs.
+- **Checked first.** None of the 193 answers kept from the run does any of this.
+- **Fixed.** `cairn test --no-doc-tests`, which the judge now uses; the protected names are
+  every name a task's hidden tests use that its reference solution doesn't declare, plus a
+  fixed set; `let` and `var` bindings are read out of patterns, and enum cases no longer
+  count. A canary that didn't run (a timeout, a panic at the top of the file) is no longer
+  tampering. Every reference solution still passes, and all 193 kept answers are judged
+  exactly as before.
+- **Also found and fixed.** The new C0301 note had changed what `cairn test` skips and what
+  the fuzzer counts: both matched the note's words. They now ask one function beside the
+  code that writes the note, a gap promises a phase only from the current one on (once
+  Phase 4 is current, its own gaps say so), and a process test covers `cairn test`. The
+  budget: a dropped connection is counted at its worst and not resent; a host that ignores
+  the length limit can take one request past `--max-dollars`, and the run says so and fails;
+  a malformed price is refused. A reply cut off before any code is told so; the harness's
+  own failures are retried, not counted against the model; API keys stay out of child
+  processes. The page: no crash on a model with nothing judged, every field escaped, spend
+  counting failed attempts, and the hosts and open-weights sentences written from the data.
+  Fences inside doc comments no longer cut an answer short. The `()` fix is offered only
+  on a name or member, the cast fix not on text, and `(string)` and `(bool)` get the right
+  advice. The pre-push hook's note is removed when a check starts, and `check-audits.py`
+  reads `**High**` and `open` as what they are, with a self-test.

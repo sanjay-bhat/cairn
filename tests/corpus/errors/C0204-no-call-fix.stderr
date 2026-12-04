@@ -1,0 +1,12 @@
+error[C0204]: expected `int`, found `Func<int>`
+  --> errors/C0204-no-call-fix.crn:4:12
+   |
+ 4 |     return () => 3;
+   |            ^^^^^^^ this is `Func<int>`
+
+error[C0204]: expected `int`, found `Func<int>?`
+  --> errors/C0204-no-call-fix.crn:9:12
+   |
+ 9 |     return f;
+   |            ^ this is `Func<int>?`
+

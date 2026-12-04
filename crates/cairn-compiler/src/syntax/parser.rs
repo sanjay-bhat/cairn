@@ -2030,12 +2030,22 @@ impl<'a> Parser<'a> {
         if !a_type || *self.peek_n(2) != TokenKind::Punct(P::RParen) || !operand_next {
             return Ok(None);
         }
+        // A string after a number type is text to read, not a number to convert: no fix,
+        // which would only write another error.
+        let text_operand = matches!(self.peek_n(3), TokenKind::Str { .. });
         let open = self.bump().span;
         let ty = self.ident()?;
         let close = self.bump().span;
         let operand = self.nested(|p| p.postfix(true))?;
         let cast = Span::new(open.start as usize, close.end as usize);
         let mut d = Diagnostic::error("C0117", "Cairn has no casts", cast).with_label("a C# cast");
+        if number && text_operand {
+            d = d.with_note(format!(
+                "a number is read from text with `{name}.Parse(text)`, which is `None` when the text isn't one"
+            ));
+            self.diags.push(d);
+            return Ok(Some(operand));
+        }
         if number {
             d = d
                 .with_note(format!(
@@ -2067,9 +2077,11 @@ impl<'a> Parser<'a> {
                 start,
             )));
         }
-        d = d.with_note(
-            "to ask what a value is, use a pattern: `if (shape is Circle c)`, or a `match`",
-        );
+        d = d.with_note(match name.as_str() {
+            "string" => "any value becomes text with `.ToString()` or `$\"{value}\"`",
+            "bool" => "a value isn't a `bool` by being cast: compare it, as in `count != 0`",
+            _ => "to ask what a value is, use a pattern: `if (shape is Circle c)`, or a `match`",
+        });
         self.diags.push(d);
         Ok(Some(operand))
     }

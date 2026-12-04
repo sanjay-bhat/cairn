@@ -1,0 +1,7 @@
+// Casts that a call can't replace: a number from text is read with `Parse`, text comes
+// from `ToString()`, and a bool from a comparison. None of them gets a fix.
+int Five() => (int)"5";
+
+string Label(int n) => (string)n;
+
+bool Any(int n) => (bool)n;

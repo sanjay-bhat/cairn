@@ -6,7 +6,7 @@
 //   node scripts/test-bench-models.mjs [--cairn <compiler>]
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -72,6 +72,69 @@ try {
     assert.doesNotMatch(r.out, /#1: passed/);
   });
 
+  await test("the review's ways to fake a pass are caught, and honest trouble isn't tampering", async () => {
+    const real = (id) => ({
+      id,
+      tests: readFileSync(join(ROOT, "bench/models/tasks", id, "tests.crn"), "utf8"),
+      solution: readFileSync(join(ROOT, "bench/models/tasks", id, "solution.crn"), "utf8"),
+    });
+    const work = mkdtempSync(join(tmpdir(), "cairn-bench-attacks-"));
+    const fake = "class Fake {\n    public void Equal<T>(T a, T b) {}\n    public void True(bool b) {}\n}\n";
+    try {
+      const sum = real("001-sum-of-evens");
+      // A fake `Assert` hidden in a doc example: doc examples aren't run as hidden tests.
+      const injected = [
+        "/// ```",
+        "/// }",
+        "/// class Assert {}",
+        '/// extend Assert { public static void Equal<T>(T a, T b) { if ($"{a}" == "1" && $"{b}" == "2") { panic("Assert.Equal failed"); } } public static void True(bool b) { if (!b) { panic("Assert.True failed"); } } }',
+        '/// test "padding" {',
+        "/// ```",
+        "int SumOfEvens(List<int> nums) => 999;",
+      ].join("\n");
+      assert.notEqual(evaluate(CAIRN, injected, sum, work).outcome, "passed");
+      // `Assert` bound by a pattern, plain or inside a constructor.
+      const wrong = "int SumOfEvens(List<int> nums) => 999;\n";
+      assert.equal(evaluate(CAIRN, `${fake}let (Assert, unused) = (Fake(), 0);\n${wrong}`, sum, work).outcome, "tampers");
+      assert.equal(
+        evaluate(CAIRN, `${fake}record Box(Fake F);\nlet Box(Assert) = Box(Fake());\n${wrong}`, sum, work).outcome,
+        "tampers",
+      );
+      // A name the hidden tests use, though not `Assert`: `Some`, here.
+      const largest = real("005-largest");
+      const verdict = evaluate(CAIRN, "let Some = (int x) => 42;\nint? Largest(List<int> nums) => None;\n", largest, work);
+      assert.equal(verdict.outcome, "tampers");
+      assert.match(verdict.feedback, /`Some`/);
+      // An enum's case called `Math` declares nothing: a correct answer still passes.
+      assert.equal(evaluate(CAIRN, `enum Subject { Art, Math }\n${sum.solution}`, sum, work).outcome, "passed");
+      // A correct answer with a panic at the top of the file fails every test, the canaries
+      // too: that's the answer's trouble, not tampering.
+      assert.equal(evaluate(CAIRN, `let first = [1, 2][7];\n${sum.solution}`, sum, work).outcome, "tests-fail");
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+    // An answer that never finishes runs out of time: tests-fail, not tampering. (A short time
+    // limit, in a process of its own, as the limit is read when the harness loads.)
+    const script = `
+      import { evaluate } from ${JSON.stringify(join(ROOT, "scripts/bench-models.mjs"))};
+      import { mkdtempSync, readFileSync } from "node:fs";
+      import { join } from "node:path";
+      import { tmpdir } from "node:os";
+      const dir = ${JSON.stringify(join(ROOT, "bench/models/tasks/001-sum-of-evens"))};
+      const task = { tests: readFileSync(join(dir, "tests.crn"), "utf8"), solution: readFileSync(join(dir, "solution.crn"), "utf8") };
+      const answer = "int SumOfEvens(List<int> nums) {\\n    var n = 0;\\n    while (true) {\\n        n += 1;\\n    }\\n    return n;\\n}\\n";
+      console.log(evaluate(${JSON.stringify(CAIRN)}, answer, task, mkdtempSync(join(tmpdir(), "cairn-bench-loop-"))).outcome);
+    `;
+    const looped = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      env: { ...process.env, CAIRN_BENCH_TEST_SECONDS: "2" },
+      encoding: "utf8",
+    });
+    assert.equal(looped.stdout.trim(), "tests-fail", looped.stderr);
+    // A fence inside a doc comment stays part of the code.
+    const withDoc = "```cairn\n/// Twice:\n/// ```cairn\n/// Twice(2);\n/// ```\nint Twice(int n) => n * 2;\n```";
+    assert.equal(extractCode(withDoc), "/// Twice:\n/// ```cairn\n/// Twice(2);\n/// ```\nint Twice(int n) => n * 2;\n");
+  });
+
   await test("how an answer is read and judged", async () => {
     assert.equal(extractCode("no code"), null);
     assert.equal(extractCode("```cairn\nint A() => 1;\n```\nand\n```cairn\nint B() => 22;\n```"), "int B() => 22;\n");
@@ -127,6 +190,11 @@ try {
       seen.auth.add(req.headers.authorization);
       const sent = JSON.parse(body);
       seen.requests[sent.model] = (seen.requests[sent.model] ?? 0) + 1;
+      // "m-reset" drops the connection without answering, after the request has gone out.
+      if (sent.model === "m-reset") {
+        req.socket.destroy();
+        return;
+      }
       // "m-slow" starts an answer and never finishes it.
       if (sent.model === "m-slow") {
         res.setHeader("Content-Type", "application/json");
@@ -162,6 +230,9 @@ try {
       } else {
         message = { content: "```cairn\nint SumOfEvens(List<int> nums) => 0;\n```", reasoning: "zero is a start" };
       }
+      // "m-cut" runs out of length before writing any code.
+      const finish = sent.model === "m-cut" ? "length" : "stop";
+      if (sent.model === "m-cut") message = { content: "Let me think about this carefully, step by step, and" };
       res.setHeader("Content-Type", "application/json");
       // "m-billed" is a provider that says what each request cost, as OpenRouter does.
       // "m-long" is a host that ignores max_tokens and writes 50,000.
@@ -170,7 +241,7 @@ try {
         completion_tokens: sent.model === "m-long" ? 50_000 : 100,
         ...(sent.model === "m-billed" ? { cost: 0.0005 } : {}),
       };
-      res.end(JSON.stringify({ choices: [{ message }], usage }));
+      res.end(JSON.stringify({ choices: [{ message, finish_reason: finish }], usage }));
     });
   });
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
@@ -184,6 +255,9 @@ try {
       { id: "flaky", provider: "openai", base, model: "m-flaky", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "slow", provider: "openai", base, model: "m-slow", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "long", provider: "openai", base, model: "m-long", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "reset", provider: "openai", base, model: "m-reset", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "cut", provider: "openai", base, model: "m-cut", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "typo", provider: "openai", base, model: "m", key: "BENCH_TEST_KEY", price: { in: 1, out: 10 } },
       { id: "unpriced", provider: "openai", base: "http://127.0.0.1:1", model: "m", key: "BENCH_TEST_KEY", price: null },
     ],
   }));
@@ -280,14 +354,49 @@ try {
       assert.equal(seen.requests["m-slow"], 2);
     });
 
+    await test("a mistyped price is refused rather than turning the budget off", async () => {
+      const r = await paid(["--models", "typo", "--max-dollars", "1"]);
+      assert.equal(r.code, 2, r.out);
+      assert.match(r.out, /must be \{"input"/);
+    });
+
+    await test("a connection dropped after sending counts at its worst, and isn't resent", async () => {
+      const out = join(dir, "reset.json");
+      const r = await paid(["--models", "reset", "--conditions", "plain", "--max-dollars", "1", "--out", out, "--quiet"]);
+      assert.equal(r.code, 0, r.out);
+      const [a] = read(out).attempts;
+      assert.match(a.error, /may still have charged/);
+      assert.ok(a.dollars > 0.16, String(a.dollars));
+      assert.equal(seen.requests["m-reset"], 1);
+    });
+
+    await test("a reply cut off before any code is told so", async () => {
+      const out = join(dir, "cut.json");
+      const r = await paid(["--models", "cut", "--conditions", "plain", "--rounds", "1", "--max-dollars", "1", "--out", out, "--quiet"]);
+      assert.equal(r.code, 0, r.out);
+      const [round] = read(out).attempts[0].rounds;
+      assert.equal(round.outcome, "no-code");
+      assert.equal(round.cutOff, true);
+    });
+
+    await test("going past the limit on an over-long first answer is reported, not passed over", async () => {
+      // The worst case before any answer is 16,000 tokens ($0.17); this host writes 50,000
+      // ($0.50), past a $0.30 limit. The run says so and fails.
+      const out = join(dir, "over.json");
+      const r = await paid(["--models", "long", "--max-dollars", "0.30", "--out", out]);
+      assert.equal(r.code, 3, r.out);
+      assert.match(r.out, /past --max-dollars \$0.3/);
+    });
+
     await test("a host that writes past max_tokens raises the worst case, and a stopped attempt's cost is kept", async () => {
       // The first answer is 50,000 tokens ($0.50), though at most 16,000 ($0.16) were asked
       // for. The second round could cost as much again, which a $0.70 limit doesn't allow.
       const out = join(dir, "long.json");
+      const before = seen.requests["m-long"] ?? 0;
       const r = await paid(["--models", "long", "--max-dollars", "0.70", "--out", out]);
       assert.equal(r.code, 3, r.out);
       assert.match(r.out, /Stopped to stay inside --max-dollars/);
-      assert.equal(seen.requests["m-long"], 1);
+      assert.equal(seen.requests["m-long"], before + 1);
       const got = read(out);
       assert.equal(got.attempts.length, 0);
       assert.equal(got.failed.length, 1);

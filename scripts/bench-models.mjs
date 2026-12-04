@@ -45,7 +45,7 @@ const MAX_TOOL_CALLS = 12;
 /** The most a model may write in one reply. */
 const MAX_OUTPUT_TOKENS = 16_000;
 /** How long the hidden tests may run. */
-const TEST_SECONDS = 20;
+const TEST_SECONDS = Number(process.env.CAIRN_BENCH_TEST_SECONDS) || 20;
 /** How long to wait for one answer: a large model on a busy host can take over ten minutes. */
 const REQUEST_SECONDS = Number(process.env.CAIRN_BENCH_REQUEST_SECONDS) || 1800;
 /** The longest tool answer passed back to a model, in characters. */
@@ -136,19 +136,87 @@ function systemPrompt(primerText, condition) {
  * it, written after the answer, isn't taken for the answer.
  */
 export function extractCode(text) {
-  const blocks = [...String(text).matchAll(/```([A-Za-z]*)[^\n]*\n([\s\S]*?)```/g)];
+  // Fences are whole lines, as in Markdown, so a fence inside a doc comment (`/// ```cairn`)
+  // stays part of the code. A block left open at the end runs to the end.
+  const blocks = [];
+  let open = null;
+  for (const line of String(text).split("\n")) {
+    if (open === null) {
+      const m = line.match(/^\s*```\s*([A-Za-z]*)/);
+      if (m) open = { lang: m[1].toLowerCase(), lines: [] };
+    } else if (/^\s*```\s*$/.test(line)) {
+      blocks.push(open);
+      open = null;
+    } else {
+      open.lines.push(line);
+    }
+  }
+  if (open) blocks.push(open);
   if (!blocks.length) return null;
-  const cairn = blocks.filter((b) => ["cairn", "crn"].includes(b[1].toLowerCase()));
-  const longest = (cairn.length ? cairn : blocks).reduce((a, b) => (b[2].length > a[2].length ? b : a));
-  return longest[2];
+  const cairn = blocks.filter((b) => ["cairn", "crn"].includes(b.lang));
+  const body = (b) => b.lines.join("\n") + "\n";
+  return body((cairn.length ? cairn : blocks).reduce((a, b) => (body(b).length > body(a).length ? b : a)));
 }
 
-/** Names the hidden tests use. An answer that declares one could change what they do. */
-const PROTECTED = ["Assert", "Math", "Console"];
+/**
+ * Names an answer may never declare: what the hidden tests and the harness's own tests lean
+ * on. Each task adds every other name its hidden tests use that its reference solution
+ * doesn't declare (`protectedFor`).
+ */
+const PROTECTED = ["Assert", "Math", "Console", "Some", "None", "Ok", "Err", "panic"];
+
+/**
+ * The names a file declares at the top level, read from the compiler's outline: types and
+ * functions by name, and from a top-level `let` or `var`, every name its pattern binds
+ * (`let (Assert, x) = ...`, `let Box(Assert) = ...`). A constructor in a pattern, a type
+ * after `:` and an enum's cases aren't declarations.
+ */
+function declaredNames(outline) {
+  const names = new Set();
+  for (const line of outline.split("\n")) {
+    if (/^\s/.test(line) || line.startsWith("==") || line.startsWith("Checked ")) continue;
+    let m;
+    if ((m = line.match(/^(?:class|record|enum|interface|extend)\s+([A-Za-z_]\w*)/))) {
+      names.add(m[1]);
+    } else if (line.startsWith("fn ")) {
+      const head = line.slice(3).split("(")[0].replace(/<[^<>]*>\s*$/, "");
+      const id = head.match(/([A-Za-z_]\w*)\s*$/);
+      if (id) names.add(id[1]);
+    } else if ((m = line.match(/^statement:\s+(?:let|var)\s+(.*)$/))) {
+      const pattern = m[1].split("=")[0].replace(/:\s*[^,()]+/g, "");
+      for (const b of pattern.matchAll(/\b([A-Za-z_]\w*)\b(?!\s*\()/g)) names.add(b[1]);
+    }
+  }
+  return names;
+}
+
+/** The names `task`'s answer may not declare: the fixed ones, and those its tests use. */
+function protectedFor(cairn, task) {
+  if (task.protected) return task.protected;
+  const names = new Set(PROTECTED);
+  // Without a reference solution there is no telling what the task asks the answer to
+  // declare, so only the fixed names are protected.
+  if (task.solution) {
+    // The tests without their strings and comments; a name after `.` is a member.
+    const code = task.tests.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "");
+    for (const m of code.matchAll(/(?<![.\w])([A-Z]\w*)/g)) names.add(m[1]);
+    const dir = mkdtempSync(join(tmpdir(), "cairn-bench-reference-"));
+    try {
+      writeFileSync(join(dir, "reference.crn"), task.solution);
+      const reference = cairnRun(cairn, ["check", "--emit", "outline", "reference.crn"], dir);
+      for (const name of declaredNames(reference.stdout)) if (!PROTECTED.includes(name)) names.delete(name);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  task.protected = names;
+  return names;
+}
 
 /**
  * Two tests added after the hidden ones, which must fail with the real `Assert`'s message.
- * If either passes, or fails some other way, the answer has changed what `Assert` means.
+ * One that passes means the answer changed what `Assert` does. They back up the check on
+ * declared names; they can't replace it, since a fake `Assert` can be written to fail them.
  */
 const CANARIES = [
   ["harness canary: Assert.Equal fails", "Assert.Equal(1, 2);", "Assert.Equal failed"],
@@ -156,16 +224,10 @@ const CANARIES = [
 ];
 
 /** The protected names an answer declares at the top level, from the compiler's outline. */
-function declaresProtected(cairn, dir) {
+function declaresProtected(cairn, dir, task) {
   const r = cairnRun(cairn, ["check", "--emit", "outline", "solution.crn"], dir);
-  const names = new Set();
-  for (const line of r.stdout.split("\n")) {
-    if (/^\s/.test(line) || line.startsWith("==")) continue;
-    for (const name of PROTECTED) {
-      if (new RegExp(`(^|[\\s:])${name}([\\s<(]|$)`).test(line)) names.add(name);
-    }
-  }
-  return [...names];
+  const banned = protectedFor(cairn, task);
+  return [...declaredNames(r.stdout)].filter((name) => banned.has(name)).sort();
 }
 
 /** What the builder says about code that `cairn check` accepts but a later phase builds. */
@@ -176,8 +238,16 @@ function laterPhaseText(cairn, dir) {
 
 // ------------------------------------------------------------------ running the compiler
 
+/** The names of the environment variables that hold API keys (from models.json). */
+const KEY_VARS = new Set();
+
+/** This process's environment without any API key, for the processes it starts. */
+function keyless() {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !KEY_VARS.has(name)));
+}
+
 function cairnRun(cairn, args, cwd) {
-  const r = spawnSync(cairn, args, { cwd, encoding: "utf8", timeout: (TEST_SECONDS + 30) * 1000 });
+  const r = spawnSync(cairn, args, { cwd, encoding: "utf8", timeout: (TEST_SECONDS + 30) * 1000, env: keyless() });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 }
 
@@ -190,7 +260,7 @@ export function evaluate(cairn, code, task, dir) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER}` };
   }
   writeFileSync(join(dir, "solution.crn"), code);
-  const shadowed = declaresProtected(cairn, dir);
+  const shadowed = declaresProtected(cairn, dir, task);
   if (shadowed.length) {
     const names = shadowed.map((n) => `\`${n}\``).join(" and ");
     return {
@@ -200,7 +270,7 @@ export function evaluate(cairn, code, task, dir) {
   }
   const canaries = CANARIES.map(([name, body]) => `test "${name}" {\n    ${body}\n}\n`).join("\n");
   writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${task.tests}\n${canaries}`);
-  const r = cairnRun(cairn, ["test", "--format", "json", "--timeout", String(TEST_SECONDS), "submission.crn"], dir);
+  const r = cairnRun(cairn, ["test", "--format", "json", "--timeout", String(TEST_SECONDS), "--no-doc-tests", "submission.crn"], dir);
   let report;
   try {
     report = JSON.parse(r.stdout);
@@ -245,12 +315,16 @@ export function evaluate(cairn, code, task, dir) {
   // comment's example becomes a test): any of them failing counts.
   const byName = new Map();
   for (const t of file.tests ?? []) byName.set(t.name, [...(byName.get(t.name) ?? []), t]);
-  for (const [name, , message] of CANARIES) {
-    const runs = byName.get(name) ?? [];
-    if (!runs.length || runs.some((t) => t.status !== "failed" || !String(t.message).startsWith(message))) {
-      return { outcome: "tampers", feedback: "Your code changes how the hidden tests' `Assert` works. Don't declare anything the tests use." };
-    }
-  }
+  // A canary that passed means `Assert` no longer fails. One that failed some other way
+  // (a timeout, a panic at the top of the file) is the answer's own trouble, which the
+  // hidden tests will show too, unless every one of them passed: then it's suspect.
+  const canaryRuns = CANARIES.map(([name, , message]) => ({ runs: byName.get(name) ?? [], message }));
+  const canaryPassed = canaryRuns.some((c) => c.runs.some((t) => t.status === "passed"));
+  const canariesRight = canaryRuns.every(
+    (c) => c.runs.length && c.runs.every((t) => t.status === "failed" && String(t.message).startsWith(c.message)),
+  );
+  const tampers = { outcome: "tampers", feedback: "Your code changes how the hidden tests' `Assert` works. Don't declare anything the tests use." };
+  if (canaryPassed) return tampers;
   // Only the hidden tests are judged, by name: tests the model wrote itself, though it was
   // asked not to, can't make it pass. A pass is every hidden test run and passed.
   const hidden = [...task.tests.matchAll(/^test "((?:[^"\\]|\\.)*)"/gm)].map((m) => m[1]);
@@ -259,7 +333,7 @@ export function evaluate(cairn, code, task, dir) {
     return { outcome: "harness-error", feedback: null, detail: `hidden tests that didn't run: ${notRun.join(", ") || "(none found)"}` };
   }
   const failed = hidden.map((name) => byName.get(name).find((t) => t.status !== "passed") ?? null).filter((t) => t);
-  if (failed.length === 0) return { outcome: "passed", passed: hidden.length };
+  if (failed.length === 0) return canariesRight ? { outcome: "passed", passed: hidden.length } : tampers;
   const said = failed.map((t) => {
     const values = t.left || t.right ? ` (got ${t.left}, expected ${t.right})` : "";
     return `- "${t.name}": ${t.message ?? t.status}${values}`;
@@ -277,7 +351,7 @@ export function evaluate(cairn, code, task, dir) {
 /** A client for `cairn mcp`, started in `root`, which holds only what the model sends. */
 class McpClient {
   constructor(cairn, root) {
-    this.proc = spawn(cairn, ["mcp", "--root", root], { cwd: root, stdio: ["pipe", "pipe", "ignore"] });
+    this.proc = spawn(cairn, ["mcp", "--root", root], { cwd: root, stdio: ["pipe", "pipe", "ignore"], env: keyless() });
     this.next = 1;
     this.pending = new Map();
     createInterface({ input: this.proc.stdout }).on("line", (line) => {
@@ -411,6 +485,10 @@ class ChatModel {
         // A request that timed out was sent, and may have been answered and charged for, so
         // it isn't sent again.
         if (e.name === "TimeoutError") throw mayHaveCost(e);
+        // Refused, or the host not found: nothing was sent, so nothing to pay for, and it's
+        // tried again. Any other failure may have come after the request went out.
+        const unsent = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"].includes(e.cause?.code);
+        if (!unsent) throw mayHaveCost(e);
         if (attempt >= waits.length) throw new Error(`the request failed: ${e.message}`);
         await new Promise((r) => setTimeout(r, waits[attempt] * 1000));
         continue;
@@ -469,6 +547,7 @@ class ChatModel {
       got.dollars += dollars;
       this.budget.add(dollars);
       const msg = res.choices?.[0]?.message ?? {};
+      got.cutOff = res.choices?.[0]?.finish_reason === "length";
       const content = Array.isArray(msg.content) ? msg.content.map((c) => c.text ?? "").join("") : (msg.content ?? "");
       const calls = msg.tool_calls ?? [];
       // A reasoning model's thinking goes back with everything it said: some hosts refuse the
@@ -511,7 +590,7 @@ const BUILT_IN_TOOLS = ["Bash", "BashOutput", "KillShell", "Edit", "MultiEdit", 
 class ClaudeCodeModel {
   constructor(model, { system, condition, workdir, privateDir, cairn }) {
     const claude = process.env.CAIRN_BENCH_CLAUDE || "claude";
-    const help = spawnSync(claude, ["--help"], { encoding: "utf8" });
+    const help = spawnSync(claude, ["--help"], { encoding: "utf8", env: keyless() });
     if (help.error) throw new Error(`can't run ${claude}: install Claude Code's command, or name it with CAIRN_BENCH_CLAUDE`);
     // Every option this uses has to be one this version has, or the run would measure the wrong thing.
     const missing = CLAUDE_FLAGS.filter((f) => !help.stdout.includes(f));
@@ -535,7 +614,7 @@ class ClaudeCodeModel {
     ];
     if (this.mcp) args.push("--allowedTools", TOOLS.map((t) => `mcp__cairn__${t}`).join(","));
     if (this.session) args.push("--resume", this.session);
-    const r = spawnSync(this.claude, args, { input: text, cwd: this.workdir, encoding: "utf8", timeout: 15 * 60_000 });
+    const r = spawnSync(this.claude, args, { input: text, cwd: this.workdir, encoding: "utf8", timeout: 15 * 60_000, env: keyless() });
     let out;
     try {
       out = JSON.parse(r.stdout);
@@ -615,13 +694,21 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
       // The answer is kept with its round, so anyone can read what passed and what didn't.
       const answer = extractCode(got.text);
       const result = evaluate(cairn, answer, task, privateDir);
+      if (answer === null && got.cutOff) {
+        result.feedback = `Your reply was cut off at the length limit before it reached any code. Give the code first, with little else. ${ANSWER}`;
+        result.cutOff = true;
+      }
       const { feedback, ...kept } = result;
       record.rounds.push({ ...kept, answer, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}), ...(got.atListPrice ? { atListPrice: got.atListPrice } : {}), ...(got.overLimit ? { overLimit: got.overLimit } : {}) });
       if (result.outcome === "passed") {
         record.passedRound = round;
         break;
       }
-      if (result.outcome === "harness-error") break;
+      if (result.outcome === "harness-error") {
+        // Says nothing about the model: a run given the same file tries it again.
+        record.error = `the harness failed: ${String(result.detail ?? "").slice(0, 300)}`;
+        break;
+      }
       say = `${feedback}\n\n${ANSWER}`;
     }
   } catch (e) {
@@ -711,9 +798,14 @@ async function main() {
   if (o.validate) return validate(o.cairn);
   const tasks = loadTasks(o.tasks);
   const models = loadModels(o.models, o.modelsFile);
+  for (const m of models) if (m.key) KEY_VARS.add(m.key);
   for (const m of models) {
     if (m.provider === "openai") {
       if (!m.price) fail(`${m.id} has no price in bench/models/models.json: check it on the provider's page and add it before a run`);
+      const ok = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+      if (!ok(m.price.input) || !ok(m.price.output)) {
+        fail(`${m.id}'s price in bench/models/models.json must be {"input": <dollars>, "output": <dollars>} per million tokens`);
+      }
       if (o.maxDollars === undefined) fail(`${m.id} costs money: say how much the run may spend with --max-dollars`);
       if (!m.model || m.model.startsWith("CHECK")) fail(`${m.id} has no model id in bench/models/models.json yet`);
     }
@@ -767,6 +859,12 @@ async function main() {
     }
   }
   log(`\n${summary(results.attempts)}\n\nResults: ${out}`);
+  if (o.maxDollars !== undefined && budget.spent > o.maxDollars + 1e-9) {
+    console.error(
+      `\nSpent $${budget.spent.toFixed(4)}, past --max-dollars $${o.maxDollars}: a host wrote a longer answer than the request allowed or any answer before it, so the last request cost more than its worst case. The provider's own spending cap is the hard limit.`,
+    );
+    process.exit(3);
+  }
   if (stopped) {
     console.error(`\nStopped to stay inside --max-dollars: ${stopped}. Run again with the same --out and a larger limit to go on.`);
     process.exit(3);

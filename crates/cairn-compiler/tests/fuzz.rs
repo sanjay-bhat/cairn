@@ -541,10 +541,9 @@ fn inspect(text: &str, strict: bool, rng_seed: u64) -> Option<Broken> {
             }
             Err(errors) => {
                 for d in errors.iter().filter(|d| d.is_error()) {
-                    let now = d
-                        .notes
-                        .iter()
-                        .any(|n| n.starts_with("Phase 2 ") || n.starts_with("Phase 3 "));
+                    // A gap no later phase brings: what this phase, or an earlier one,
+                    // should compile.
+                    let now = d.code == "C0301" && !cairn_compiler::codegen::later_phase_gap(d);
                     if d.code == "C0399" {
                         return broken("no internal errors", d.message.clone());
                     }

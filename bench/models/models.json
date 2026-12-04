@@ -1,5 +1,5 @@
 {
-  "_about": "The models the benchmark can call. `name`, `maker` and `host` are what the results page shows. `price` is US dollars per million tokens, input and output: the highest the provider charges (some charge more at busy hours), checked on the provider's own page before a paid run, and the harness refuses a paid model with no price. When the provider reports what a request cost, the harness counts that instead. `route` is OpenRouter's `provider` field, sent with every request: each open-weight model goes to its maker's own endpoint, with no fallback to another host, so it runs as its maker serves it at the price written here. `key` is the NAME of the environment variable that holds the API key, never the key. Model ids and prices at a provider change: check them before a run.",
+  "_about": "The models the benchmark can call. `name`, `maker`, `host` and `weights` (`open` when anyone can download the model) are what the results page shows. `price` is US dollars per million tokens, input and output: the highest the provider charges (some charge more at busy hours), checked on the provider's own page before a paid run, and the harness refuses a paid model with no price. When the provider reports what a request cost, the harness counts that instead. `route` is OpenRouter's `provider` field, sent with every request: each open-weight model goes to its maker's own endpoint, with no fallback to another host, so it runs as its maker serves it at the price written here. `key` is the NAME of the environment variable that holds the API key, never the key. Model ids and prices at a provider change: check them before a run.",
   "models": [
     {
       "id": "fake-perfect",
@@ -16,6 +16,7 @@
       "name": "Claude Sonnet 5.5, through Claude Code",
       "maker": "Anthropic",
       "host": "Claude Code",
+      "weights": "closed",
       "provider": "claude-code",
       "model": "claude-sonnet-5-5",
       "about": "Claude through Claude Code on the maintainer's subscription. Measures Claude Code's agent, not the bare model."
@@ -25,6 +26,7 @@
       "name": "DeepSeek V4 Pro (0813)",
       "maker": "DeepSeek",
       "host": "Alibaba Cloud",
+      "weights": "open",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "deepseek/deepseek-v4-pro-0813",
@@ -46,6 +48,7 @@
       "name": "Qwen3.8 2.4T-A95B",
       "maker": "Alibaba (Qwen)",
       "host": "Alibaba Cloud",
+      "weights": "open",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "qwen/qwen3.8-2.4t-a95b",
@@ -67,6 +70,7 @@
       "name": "Kimi K3.1 Pro",
       "maker": "Moonshot AI",
       "host": "Moonshot AI",
+      "weights": "open",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "moonshotai/kimi-k3.1-pro",
@@ -88,6 +92,7 @@
       "name": "GLM-5.4",
       "maker": "Z.AI",
       "host": "Z.AI",
+      "weights": "open",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "z-ai/glm-5.4",
@@ -109,6 +114,7 @@
       "name": "Beam 1.0 (501B-A23B)",
       "maker": "Reflection AI",
       "host": "Together",
+      "weights": "open",
       "provider": "openai",
       "base": "https://openrouter.ai/api/v1",
       "model": "reflection/beam-1.0-501b-a23b",

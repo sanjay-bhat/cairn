@@ -19,7 +19,7 @@ Every diagnostic has a stable code. A code never changes meaning; retired codes 
 | C0114 | `var`/`let` in a `foreach` binding | Remove it |
 | C0115 | Interpolated string used as a pattern | |
 | C0116 | Nested too deeply (the parser allows 1024 levels, and a bracket or block can take more than one, so about 500 brackets inside each other is the most), or a chain of more than 10,000 operators or `.member`s, or a type ending in more than 8 `?`, or a piece of text in a string longer than 64 KB, or a file built to make the parser read the same text over and over | |
-| C0117 | A C# cast, `(long)x`: Cairn has none. A number is converted by calling its type, `long(x)`; for any other type, a pattern (`is`, `match`) asks what a value is | `(long)x` → `long(x)` |
+| C0117 | A C# cast, `(long)x`: Cairn has none. A number is converted by calling its type, `long(x)`, and read from text with `int.Parse(s)`; text comes from `ToString()`, a `bool` from a comparison, and for any other type a pattern (`is`, `match`) asks what a value is | `(long)x` → `long(x)`, unless what follows is text |
 | C0118 | An expression too deeply nested to type-check, or one whose type has more than 1,000 parts (`(a, a)` doubles a type; give the repeated part a name), or a file whose large types come to more than 1,000,000 parts between them, or a `match` with too many combinations of cases to check | |
 | C0119 | A source file of more than 2 MB | |
 | C0120 | More than 200 errors and warnings in one file: the rest are counted, not listed | |

@@ -343,11 +343,13 @@ class Budget {
   constructor(limit) {
     this.limit = limit;
     this.spent = 0;
+    /** The longest answer each model has given, in tokens. */
+    this.longest = new Map();
   }
   /** Stops before a request that could take the total past the limit. */
-  before(price, messages) {
-    if (!price || this.limit === undefined) return;
-    const worst = Budget.worst(price, messages);
+  before(model, messages) {
+    if (!model.price || this.limit === undefined) return;
+    const worst = this.worst(model, messages);
     if (this.spent + worst > this.limit) {
       throw new BudgetReached(
         `the next request could cost $${worst.toFixed(4)}, and $${this.spent.toFixed(4)} of $${this.limit} is spent`,
@@ -357,10 +359,18 @@ class Budget {
   add(dollars) {
     this.spent += dollars;
   }
-  /** The most one request could cost: every input token, and the longest answer allowed. */
-  static worst(price, messages) {
+  saw(model, tokensOut) {
+    if (tokensOut > (this.longest.get(model) ?? 0)) this.longest.set(model, tokensOut);
+  }
+  /**
+   * The most one request could cost: every input token, and the longest answer allowed, or
+   * the longest this model has given if that is longer. Not every host keeps to the limit a
+   * request sets: asked for at most 16,000 tokens, Qwen on Alibaba wrote 56,663.
+   */
+  worst(model, messages) {
     const inputTokens = JSON.stringify(messages).length / 3;
-    return (inputTokens * price.input + MAX_OUTPUT_TOKENS * price.output) / 1e6;
+    const outputTokens = Math.max(MAX_OUTPUT_TOKENS, this.longest.get(model.id) ?? 0);
+    return (inputTokens * model.price.input + outputTokens * model.price.output) / 1e6;
   }
 }
 
@@ -426,7 +436,7 @@ class ChatModel {
     const got = { text: "", tokensIn: 0, tokensOut: 0, toolCalls: 0, dollars: 0 };
     let stopTools = false;
     for (;;) {
-      this.budget.before(this.model.price, this.messages);
+      this.budget.before(this.model, this.messages);
       const body = { model: this.model.model, messages: this.messages, max_tokens: MAX_OUTPUT_TOKENS };
       if (this.tools && !stopTools) body.tools = this.tools;
       // Which of a model's hosts may answer (OpenRouter's `provider` field): the maker's own,
@@ -439,12 +449,15 @@ class ChatModel {
         res = await this.post(body);
       } catch (e) {
         // An answer that never arrived may still be on the bill: count the most it could cost.
-        if (e.mayHaveCost && this.model.price) this.budget.add(Budget.worst(this.model.price, this.messages));
+        if (e.mayHaveCost && this.model.price) this.budget.add(this.budget.worst(this.model, this.messages));
         throw e;
       }
       const u = res.usage ?? {};
       got.tokensIn += u.prompt_tokens ?? 0;
       got.tokensOut += u.completion_tokens ?? 0;
+      this.budget.saw(this.model.id, u.completion_tokens ?? 0);
+      // The host wrote more than the request allowed: the round says so.
+      if ((u.completion_tokens ?? 0) > MAX_OUTPUT_TOKENS) got.overLimit = Math.max(got.overLimit ?? 0, u.completion_tokens);
       // What the provider says it charged, when it says (it knows about cached input and busy
       // hours); otherwise the tokens at the price in models.json, and the round says so.
       const listed = this.model.price
@@ -603,7 +616,7 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
       const answer = extractCode(got.text);
       const result = evaluate(cairn, answer, task, privateDir);
       const { feedback, ...kept } = result;
-      record.rounds.push({ ...kept, answer, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}), ...(got.atListPrice ? { atListPrice: got.atListPrice } : {}) });
+      record.rounds.push({ ...kept, answer, tokensIn: got.tokensIn, tokensOut: got.tokensOut, toolCalls: got.toolCalls, dollars: got.dollars, ...(got.listPrice ? { listPrice: got.listPrice } : {}), ...(got.atListPrice ? { atListPrice: got.atListPrice } : {}), ...(got.overLimit ? { overLimit: got.overLimit } : {}) });
       if (result.outcome === "passed") {
         record.passedRound = round;
         break;
@@ -612,7 +625,8 @@ async function attempt({ model, task, condition, repeat, rounds, cairn, primerTe
       say = `${feedback}\n\n${ANSWER}`;
     }
   } catch (e) {
-    if (e instanceof BudgetReached) throw e;
+    // Stopped by --max-dollars partway: the run ends, but what this attempt spent is kept.
+    if (e instanceof BudgetReached) record.stopped = e.message;
     record.error = e.message;
   } finally {
     mcp?.close();
@@ -724,6 +738,9 @@ async function main() {
   const done = new Set(results.attempts.map((a) => `${a.model}/${a.task}/${a.condition}/${a.repeat}`));
   const budget = new Budget(o.maxDollars);
   budget.spent = [...results.attempts, ...results.failed].reduce((s, a) => s + a.dollars, 0);
+  // The longest answers already given count toward the worst case (a round's total is at
+  // least its longest answer, so this errs on the high side).
+  for (const a of [...results.attempts, ...results.failed]) for (const r of a.rounds) budget.saw(a.model, r.tokensOut ?? 0);
   const log = o.quiet ? () => {} : (s) => console.log(s);
   let stopped = null;
   outer: for (const model of models) {
@@ -731,12 +748,14 @@ async function main() {
       for (const condition of o.conditions) {
         for (let repeat = 1; repeat <= o.repeats; repeat++) {
           if (done.has(`${model.id}/${task.id}/${condition}/${repeat}`)) continue;
-          let record;
-          try {
-            record = await attempt({ model, task, condition, repeat, rounds: o.rounds, cairn: o.cairn, primerText, budget });
-          } catch (e) {
-            if (!(e instanceof BudgetReached)) throw e;
-            stopped = e.message;
+          const record = await attempt({ model, task, condition, repeat, rounds: o.rounds, cairn: o.cairn, primerText, budget });
+          if (record.stopped) {
+            // Kept aside, like an error, so it is tried again and what it spent still counts.
+            if (record.rounds.length || record.dollars > 0) {
+              results.failed.push(record);
+              writeFileSync(out, JSON.stringify(results, null, 1) + "\n");
+            }
+            stopped = record.stopped;
             break outer;
           }
           results.attempts.push(record);

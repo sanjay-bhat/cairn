@@ -164,7 +164,12 @@ try {
       }
       res.setHeader("Content-Type", "application/json");
       // "m-billed" is a provider that says what each request cost, as OpenRouter does.
-      const usage = { prompt_tokens: 1000, completion_tokens: 100, ...(sent.model === "m-billed" ? { cost: 0.0005 } : {}) };
+      // "m-long" is a host that ignores max_tokens and writes 50,000.
+      const usage = {
+        prompt_tokens: 1000,
+        completion_tokens: sent.model === "m-long" ? 50_000 : 100,
+        ...(sent.model === "m-billed" ? { cost: 0.0005 } : {}),
+      };
       res.end(JSON.stringify({ choices: [{ message }], usage }));
     });
   });
@@ -178,6 +183,7 @@ try {
       { id: "billed", provider: "openai", base, model: "m-billed", route, key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "flaky", provider: "openai", base, model: "m-flaky", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "slow", provider: "openai", base, model: "m-slow", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
+      { id: "long", provider: "openai", base, model: "m-long", key: "BENCH_TEST_KEY", price: { input: 1, output: 10 } },
       { id: "unpriced", provider: "openai", base: "http://127.0.0.1:1", model: "m", key: "BENCH_TEST_KEY", price: null },
     ],
   }));
@@ -272,6 +278,21 @@ try {
       }
       // One request for each attempt: none was sent twice.
       assert.equal(seen.requests["m-slow"], 2);
+    });
+
+    await test("a host that writes past max_tokens raises the worst case, and a stopped attempt's cost is kept", async () => {
+      // The first answer is 50,000 tokens ($0.50), though at most 16,000 ($0.16) were asked
+      // for. The second round could cost as much again, which a $0.70 limit doesn't allow.
+      const out = join(dir, "long.json");
+      const r = await paid(["--models", "long", "--max-dollars", "0.70", "--out", out]);
+      assert.equal(r.code, 3, r.out);
+      assert.match(r.out, /Stopped to stay inside --max-dollars/);
+      assert.equal(seen.requests["m-long"], 1);
+      const got = read(out);
+      assert.equal(got.attempts.length, 0);
+      assert.equal(got.failed.length, 1);
+      assert.equal(got.failed[0].dollars.toFixed(3), "0.501");
+      assert.equal(got.failed[0].rounds[0].overLimit, 50_000);
     });
 
     await test("the run stops before a request that could pass the limit", async () => {

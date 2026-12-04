@@ -16,24 +16,28 @@ pub fn outline(file: &File) -> String {
     out
 }
 
-/// The names a file declares at its top level (`cairn check --emit names`): each function,
-/// type and `extend` target by name, and every name a top-level `let` or `var` binds, through
+/// The names a file declares at its top level, each with what it is (`cairn check --emit
+/// names`, one `kind name` a line): `fn`, `record`, `class`, `enum`, `interface`, `extend`
+/// for a type it extends, and `let` for every name a top-level `let` or `var` binds, through
 /// any pattern. An enum's cases and a constructor in a pattern aren't declarations. Read from
 /// the syntax tree, so modifiers, attributes and the shape of a return type can't hide one:
-/// a judge of someone else's code asks this before trusting what its tests' names mean.
-pub fn top_level_names(file: &File) -> Vec<String> {
+/// a judge of someone else's code asks this before trusting what its tests' names mean, and
+/// that a type the task defines is still that kind of type.
+pub fn top_level_names(file: &File) -> Vec<(&'static str, String)> {
     let mut names = Vec::new();
     for decl in &file.decls {
         match decl {
             TopDecl::Item(item) => match &item.kind {
-                ItemKind::Function(f) | ItemKind::Extern(f) => names.push(f.name.name.clone()),
-                ItemKind::Record(r) => names.push(r.name.name.clone()),
-                ItemKind::Class(c) => names.push(c.name.name.clone()),
-                ItemKind::Enum(e) => names.push(e.name.name.clone()),
-                ItemKind::Interface(i) => names.push(i.name.name.clone()),
+                ItemKind::Function(f) | ItemKind::Extern(f) => {
+                    names.push(("fn", f.name.name.clone()))
+                }
+                ItemKind::Record(r) => names.push(("record", r.name.name.clone())),
+                ItemKind::Class(c) => names.push(("class", c.name.name.clone())),
+                ItemKind::Enum(e) => names.push(("enum", e.name.name.clone())),
+                ItemKind::Interface(i) => names.push(("interface", i.name.name.clone())),
                 ItemKind::Extend(x) => {
                     if let TypeKind::Named { path, .. } = &x.target.kind {
-                        names.push(path.to_string());
+                        names.push(("extend", path.to_string()));
                     }
                 }
                 _ => {}
@@ -50,9 +54,9 @@ pub fn top_level_names(file: &File) -> Vec<String> {
 }
 
 /// The names a pattern binds.
-fn bound(pat: &Pattern, names: &mut Vec<String>) {
+fn bound(pat: &Pattern, names: &mut Vec<(&'static str, String)>) {
     match &pat.kind {
-        PatternKind::Name(id) => names.push(id.name.clone()),
+        PatternKind::Name(id) => names.push(("let", id.name.clone())),
         PatternKind::Case {
             args: Some(args), ..
         }

@@ -727,3 +727,12 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   times isn't tried again; `?.` on a field holding an optional function gets no `()` fix;
   `check-audits.py` takes a severity's first word and wants "Fixed in" and a commit. All
   193 kept answers are still judged as before.
+- **A third pass, a fifth way.** Tasks 003 and 021 have the answer declare a record the
+  hidden tests then build their expected values with (`Ok(Version(1, 12, 3))`). An answer
+  could declare `Version` as a function that ignores its arguments and returns 0: every
+  expected value is then the same, and a wrong answer matches. `cairn check --emit names`
+  now says what each name is (`record Version`, `fn ParseVersion`), and every name the
+  tests use that the reference declares must be declared the same kind. Also: budget stops
+  no longer count toward the three tries an erring attempt gets, and the page names any
+  attempt left out after three errors; the audit check's heading rule no longer catches
+  "High-level summary"; a `//` comment ending in a fence is a comment.

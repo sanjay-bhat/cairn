@@ -263,11 +263,10 @@ impl Watcher {
                     .push_str(&format!("== {path}\n{}", self.db.outline(path)));
             }
             if o.names && !o.json {
-                // One name a line, after the file's: what the file declares at its top level.
+                // One `kind name` a line, after the file's: what the file declares at its top level.
                 out.stdout.push_str(&format!("== {path}\n"));
-                for name in self.db.top_level_names(path) {
-                    out.stdout.push_str(&name);
-                    out.stdout.push('\n');
+                for (kind, name) in self.db.top_level_names(path) {
+                    out.stdout.push_str(&format!("{kind} {name}\n"));
                 }
             }
         }

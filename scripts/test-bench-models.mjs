@@ -64,6 +64,25 @@ try {
     assert.equal(got["fake-learner mcp"].toolCalls, 1);
   });
 
+  await test("an attempt stopped by the budget is tried again, however often; three errors end it", async () => {
+    const first = join(dir, "probe.json");
+    const r = await harness(["--models", "fake-perfect", "--tasks", "001-sum-of-evens", "--conditions", "plain", "--out", first, "--quiet"]);
+    assert.equal(r.code, 0, r.out);
+    const { run } = read(first);
+    const record = (extra) => ({ model: "fake-perfect", task: "001-sum-of-evens", difficulty: "easy", condition: "plain", repeat: 1, passedRound: null, rounds: [], dollars: 0, error: "x", ...extra });
+    // Three stops by --max-dollars: still tried.
+    const stops = join(dir, "stops.json");
+    writeFileSync(stops, JSON.stringify({ run, attempts: [], failed: [1, 2, 3].map(() => record({ stopped: "the limit" })) }));
+    await harness(["--models", "fake-perfect", "--tasks", "001-sum-of-evens", "--conditions", "plain", "--out", stops, "--quiet"]);
+    assert.equal(read(stops).attempts.length, 1);
+    // Three errors: not tried again.
+    const errs = join(dir, "errors.json");
+    writeFileSync(errs, JSON.stringify({ run, attempts: [], failed: [1, 2, 3].map(() => record({})) }));
+    const again = await harness(["--models", "fake-perfect", "--tasks", "001-sum-of-evens", "--conditions", "plain", "--out", errs]);
+    assert.equal(read(errs).attempts.length, 0);
+    assert.match(again.out, /ended in an error three times/);
+  });
+
   await test("a run given the same file again skips what is done", async () => {
     const out = join(dir, "fake.json");
     const r = await harness(["--models", "fake-perfect,fake-learner", "--tasks", "001-sum-of-evens", "--out", out]);
@@ -117,6 +136,25 @@ try {
         "tampers",
       );
       assert.equal(evaluate(CAIRN, pairs.solution, pairs, work).outcome, "passed");
+      // A type the task defines, declared as something else (the third pass's way in): a
+      // record turned into a function that ignores its arguments makes every expected value
+      // the same, so a wrong answer would match.
+      const version = real("003-parse-version");
+      const reshaped = evaluate(
+        CAIRN,
+        'int Version(int major, int minor, int patch) => 0;\nResult<int, string> ParseVersion(string text) => Ok(0);\n',
+        version,
+        work,
+      );
+      assert.equal(reshaped.outcome, "tampers");
+      assert.match(reshaped.feedback, /`Version` must be a record/);
+      const restock = real("021-restock");
+      assert.equal(
+        evaluate(CAIRN, "int Item(string name, int quantity) => 0;\nList<int> Restock(List<int> stock, Map<string, int> deliveries) => stock;\n", restock, work).outcome,
+        "tampers",
+      );
+      assert.equal(evaluate(CAIRN, version.solution, version, work).outcome, "passed");
+      assert.equal(evaluate(CAIRN, restock.solution, restock, work).outcome, "passed");
       // An enum's case called `Math` declares nothing: a correct answer still passes.
       assert.equal(evaluate(CAIRN, `enum Subject { Art, Math }\n${sum.solution}`, sum, work).outcome, "passed");
       // A correct answer with a panic at the top of the file fails every test, the canaries

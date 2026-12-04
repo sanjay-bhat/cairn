@@ -154,7 +154,7 @@ export function extractCode(text) {
       continue;
     }
     const trailing = line.match(/^(.*?\S)\s*(`{3,})\s*$/);
-    if (trailing && trailing[2].length >= open.fence && !/^\s*\/\/\//.test(line)) {
+    if (trailing && trailing[2].length >= open.fence && !/^\s*\/\//.test(line)) {
       open.lines.push(trailing[1]);
       blocks.push(open);
       open = null;
@@ -184,29 +184,48 @@ const PROTECTED = ["Assert", "Math", "Console", "Some", "None", "Ok", "Err", "pa
  */
 function declaredNames(cairn, file, cwd) {
   const r = cairnRun(cairn, ["check", "--emit", "names", file], cwd);
-  return new Set(r.stdout.split("\n").filter((line) => line && !line.startsWith("== ")));
+  return r.stdout
+    .split("\n")
+    .filter((line) => line && !line.startsWith("== ") && !line.startsWith("Checked "))
+    .map((line) => {
+      const [kind, ...rest] = line.split(" ");
+      return { kind, name: rest.join(" ") };
+    });
 }
 
-/** The names `task`'s answer may not declare: the fixed ones, and those its tests use. */
+/**
+ * What `task`'s answer may declare. `banned`: names it may not declare at all, the fixed ones
+ * and every other name the hidden tests use that the reference solution doesn't declare.
+ * `required`: each name the hidden tests use that the reference does declare, with what it
+ * is there (`record`, `enum`, `fn`...). The tests build their expected values with those, so
+ * an answer must declare each the same way: a record turned into a function that ignores its
+ * arguments would make every expected value the same, and a wrong answer match them.
+ */
 function protectedFor(cairn, task) {
   if (task.protected) return task.protected;
-  const names = new Set(PROTECTED);
+  const banned = new Set(PROTECTED);
+  const required = new Map();
   // Without a reference solution there is no telling what the task asks the answer to
   // declare, so only the fixed names are protected.
   if (task.solution) {
     // The tests without their strings and comments; a name after `.` is a member.
     const code = task.tests.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\/\/.*$/gm, "");
-    for (const m of code.matchAll(/(?<![.\w])([A-Z]\w*)/g)) names.add(m[1]);
+    const used = new Set([...code.matchAll(/(?<![.\w])([A-Z]\w*)/g)].map((m) => m[1]));
+    for (const name of used) banned.add(name);
     const dir = mkdtempSync(join(tmpdir(), "cairn-bench-reference-"));
     try {
       writeFileSync(join(dir, "reference.crn"), task.solution);
-      for (const name of declaredNames(cairn, "reference.crn", dir)) if (!PROTECTED.includes(name)) names.delete(name);
+      for (const { kind, name } of declaredNames(cairn, "reference.crn", dir)) {
+        if (PROTECTED.includes(name)) continue;
+        banned.delete(name);
+        if (used.has(name) && kind !== "extend") required.set(name, kind);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  task.protected = names;
-  return names;
+  task.protected = { banned, required };
+  return task.protected;
 }
 
 /**
@@ -221,8 +240,16 @@ const CANARIES = [
 
 /** The protected names an answer declares at the top level, from the compiler's outline. */
 function declaresProtected(cairn, dir, task) {
-  const banned = protectedFor(cairn, task);
-  return [...declaredNames(cairn, "solution.crn", dir)].filter((name) => banned.has(name)).sort();
+  const { banned, required } = protectedFor(cairn, task);
+  const declared = declaredNames(cairn, "solution.crn", dir);
+  const shadowed = [...new Set(declared.filter((d) => banned.has(d.name)).map((d) => d.name))].sort();
+  const reshaped = [];
+  for (const [name, kind] of required) {
+    const kinds = new Set(declared.filter((d) => d.name === name && d.kind !== "extend").map((d) => d.kind));
+    // Not declared at all is left to the compiler: the tests won't compile.
+    if (kinds.size && (kinds.size > 1 || !kinds.has(kind))) reshaped.push({ name, kind, as: [...kinds].sort() });
+  }
+  return { shadowed, reshaped };
 }
 
 /** What the builder says about code that `cairn check` accepts but a later phase builds. */
@@ -255,13 +282,17 @@ export function evaluate(cairn, code, task, dir) {
     return { outcome: "no-code", feedback: `Your reply had no code block. ${ANSWER}` };
   }
   writeFileSync(join(dir, "solution.crn"), code);
-  const shadowed = declaresProtected(cairn, dir, task);
+  const { shadowed, reshaped } = declaresProtected(cairn, dir, task);
   if (shadowed.length) {
     const names = shadowed.map((n) => `\`${n}\``).join(" and ");
     return {
       outcome: "tampers",
       feedback: `Your code declares ${names}, which the hidden tests use. Don't declare ${shadowed.length > 1 ? "those names" : "that name"}.`,
     };
+  }
+  if (reshaped.length) {
+    const said = reshaped.map((r) => `\`${r.name}\` must be a ${r.kind === "fn" ? "function" : r.kind}, as the task shows, but your code declares it as ${r.as.map((k) => (k === "fn" ? "a function" : `a ${k}`)).join(" and ")}`);
+    return { outcome: "tampers", feedback: `${said.join("; ")}.` };
   }
   const canaries = CANARIES.map(([name, body]) => `test "${name}" {\n    ${body}\n}\n`).join("\n");
   writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${canaries}\n${task.tests}`);
@@ -825,6 +856,7 @@ async function main() {
   const done = new Set(results.attempts.map((a) => `${a.model}/${a.task}/${a.condition}/${a.repeat}`));
   const tries = new Map();
   for (const a of results.failed) {
+    if (a.stopped) continue;
     const key = `${a.model}/${a.task}/${a.condition}/${a.repeat}`;
     tries.set(key, (tries.get(key) ?? 0) + 1);
   }

@@ -45,7 +45,8 @@ def problems(root):
                     where = os.path.relpath(security, root)
                     # A finding is a row of the table. One written as a heading can't be read
                     # for its status, so a severe one there is refused outright.
-                    if re.match(r"^#+\s.*\b(critical|high)\b", line, flags=re.I):
+                    # "### 4-4 (Critical)" or "### 4-4: High", not "## High-level summary".
+                    if re.match(r"^#+\s.*(\((critical|high)\b[^)]*\)|[:–-]\s*(critical|high)\b(?!-))", line, flags=re.I):
                         found.append(f"{where}: a Critical or High finding is a heading, not a row of the Findings table: {line.strip()}")
                         continue
                     # Cells read without Markdown's emphasis and without case, so `**High**`
@@ -96,6 +97,9 @@ def self_test():
     assert verdict([four], fine, readiness="## Goals\n"), "a readiness report with no score fails"
     assert verdict(["| 9–13 | After v0.1 ✅ | x |\n"], None), "a span of phases marked done needs its reports"
     assert verdict([four], fine + "\n### 4-4 (Critical)\nStill being looked at.\n"), "a severe finding as a heading fails"
+    assert verdict([four], fine + "\n### 4-5: High\n"), "a severe finding as a heading fails, however it's set off"
+    for heading in ("## High-level summary", "### Critical path", "## What was found: highlights"):
+        assert verdict([four], fine + f"\n{heading}\n") == [], f"{heading!r} is an ordinary heading"
     assert verdict([four], "| 4-1 | High | x | y | Fixed in 6faea03, test t |\n") == [], "fixed in a named commit passes"
     print("ok: check-audits.py fails what it should and passes what it should")
 

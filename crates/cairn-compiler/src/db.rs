@@ -145,7 +145,7 @@ impl Database {
     }
 
     /// The names the file declares at its top level (`cairn check --emit names`).
-    pub fn top_level_names(&self, path: &str) -> Vec<String> {
+    pub fn top_level_names(&self, path: &str) -> Vec<(&'static str, String)> {
         let (text, r) = self.text_and_results(path);
         top_level_names(&self.parse_of(&text, &r).file)
     }

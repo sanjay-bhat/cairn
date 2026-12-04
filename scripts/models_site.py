@@ -314,6 +314,20 @@ def page_parts(models, run):
         trips = "<p>Nothing to show: every answer passed.</p>"
 
     infos = [m["info"] for m in models]
+    # Attempts that ended in an error three times and were never judged.
+    lost = []
+    for m in models:
+        judged_keys = {(a["task"], a["condition"], a["repeat"]) for a in m["attempts"]}
+        counts = {}
+        for a in m["failed"]:
+            if a.get("stopped"):
+                continue
+            key = (a["task"], a["condition"], a["repeat"])
+            counts[key] = counts.get(key, 0) + 1
+        for key, n in counts.items():
+            if n >= 3 and key not in judged_keys:
+                lost.append(f"{m['info'].get('name', m['id'])}, {key[0]} ({key[1]})")
+    gave_up = esc("; ".join(sorted(lost)))
     bases = sorted({urlparse(i.get("base", "")).hostname or i.get("provider", "") for i in infos})
     hosts = ", ".join(sorted({f'{esc(i.get("name", ""))} on {esc(i.get("host", "?"))}' for i in infos}))
     paid = [i for i in infos if i.get("provider") == "openai"]
@@ -321,7 +335,9 @@ def page_parts(models, run):
     how = (
         f"<li><b>The hosts.</b> Through {esc(', '.join(bases))}: {hosts}."
         + (" Each was sent to that one host with no fallback, so no model got a cheaper, shrunken copy of itself partway through." if routed else "")
-        + " A host that broke mid-answer had that attempt run again; it isn't counted against the model.</li>"
+        + " A host that broke mid-answer had that attempt run again, up to three times; it isn't counted against the model."
+        + (f" Left out after ending in an error three times: {gave_up}." if gave_up else "")
+        + "</li>"
     )
     open_weights = all(i.get("weights") == "open" for i in infos)
     others = [esc(i.get("name", i["id"])) for i in catalog_others(ran)]

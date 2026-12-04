@@ -1,0 +1,16 @@
+test "the most frequent first" {
+    Assert.Equal(TopWords("the cat the dog The cat a", 2), ["the", "cat"]);
+}
+
+test "ties are alphabetical" {
+    Assert.Equal(TopWords("the cat the dog The cat a", 4), ["the", "cat", "a", "dog"]);
+}
+
+test "fewer words than asked for" {
+    Assert.Equal(TopWords("b a  b", 10), ["b", "a"]);
+}
+
+test "none asked for" {
+    Assert.Equal(TopWords("a b c", 0), []);
+    Assert.Equal(TopWords("", 3), []);
+}

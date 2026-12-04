@@ -1,0 +1,26 @@
+interface Shape {
+    double Area();
+    string Label();
+}
+
+record Circle(double Radius) : Shape {
+    public double Area() => Math.PI * Radius * Radius;
+    public string Label() => "circle";
+}
+
+record Square(double Side) : Shape {
+    public double Area() => Side * Side;
+    public string Label() => "square";
+}
+
+string? LargestLabel(List<Shape> shapes) {
+    var best: string? = None;
+    var bestArea = 0.0;
+    foreach (s in shapes) {
+        if (best is None || s.Area() > bestArea) {
+            best = Some(s.Label());
+            bestArea = s.Area();
+        }
+    }
+    return best;
+}

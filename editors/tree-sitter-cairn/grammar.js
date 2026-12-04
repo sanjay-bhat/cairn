@@ -76,6 +76,7 @@ export default grammar({
     [$._pattern, $.case_pattern],
     [$.parameter, $.named_type, $._expression],
     [$._block_like, $._expression],
+    [$._expression, $.lambda_expression],
   ],
 
   rules: {
@@ -345,8 +346,14 @@ export default grammar({
     with_expression: ($) => prec.left(PREC.with, seq($._expression, "with", "{", commaSep($.with_field), "}")),
     with_field: ($) => seq(field("name", $.identifier), "=", field("value", $._expression)),
 
+    // `x => ...` is a lambda everywhere but in a guard, where `when ready => value` ends the
+    // guard (parser.rs's `in_guard`). The grammar can't know which it is in, so a name before
+    // `=>` is read both ways and the reading that fails is dropped.
     lambda_expression: ($) =>
-      prec.right(PREC.lambda, seq(field("parameters", choice($.identifier, $.lambda_parameters)), "=>", field("body", $._expression))),
+      choice(
+        prec.right(PREC.lambda, seq(field("parameters", $.lambda_parameters), "=>", field("body", $._expression))),
+        prec.right(seq(field("parameters", $.identifier), "=>", field("body", $._expression))),
+      ),
     lambda_parameters: ($) => seq("(", commaSep($.parameter), ")"),
 
     return_expression: ($) => prec.right(seq("return", optional($._expression))),

@@ -1,0 +1,18 @@
+record TestPoint(int X, int Y);
+
+test "strings" {
+    Assert.Equal(MostCommon(["a", "b", "b"]), Some("b"));
+}
+
+test "ties go to the first seen" {
+    Assert.Equal(MostCommon([2, 1, 1, 2, 3]), Some(2));
+}
+
+test "tuples and records" {
+    Assert.Equal(MostCommon([(1, 2), (3, 4), (1, 2)]), Some((1, 2)));
+    Assert.Equal(MostCommon([TestPoint(0, 0), TestPoint(1, 1), TestPoint(1, 1)]), Some(TestPoint(1, 1)));
+}
+
+test "an empty list" {
+    Assert.Equal(MostCommon<int>([]), None);
+}

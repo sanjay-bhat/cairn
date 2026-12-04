@@ -1,0 +1,31 @@
+test "precedence" {
+    Assert.Equal(Calculate("1 + 2 * 3"), Ok(7));
+    Assert.Equal(Calculate("2*3+4"), Ok(10));
+}
+
+test "left to right" {
+    Assert.Equal(Calculate("10 - 4 - 3"), Ok(3));
+    Assert.Equal(Calculate("2 * 3 * 4"), Ok(24));
+}
+
+test "parentheses" {
+    Assert.Equal(Calculate("(1 + 2) * 3"), Ok(9));
+    Assert.Equal(Calculate("2*(3+4)*5"), Ok(70));
+    Assert.Equal(Calculate("((7))"), Ok(7));
+    Assert.Equal(Calculate("10 - (4 - 3)"), Ok(9));
+}
+
+test "spaces" {
+    Assert.Equal(Calculate("  42 "), Ok(42));
+}
+
+test "errors" {
+    Assert.True(Calculate("") is Err(_));
+    Assert.True(Calculate("1 +") is Err(_));
+    Assert.True(Calculate("(1") is Err(_));
+    Assert.True(Calculate("1)") is Err(_));
+    Assert.True(Calculate("2 $ 3") is Err(_));
+    Assert.True(Calculate("-3") is Err(_));
+    Assert.True(Calculate("1 2") is Err(_));
+    Assert.True(Calculate("()") is Err(_));
+}

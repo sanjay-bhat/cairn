@@ -1,0 +1,21 @@
+test "deliveries are added" {
+    let stock = [Item("pen", 3), Item("ink", 0), Item("pad", 5)];
+    Assert.Equal(
+        Restock(stock, ["ink": 10, "pen": 2]),
+        [Item("pen", 5), Item("ink", 10), Item("pad", 5)],
+    );
+}
+
+test "unknown names are ignored" {
+    Assert.Equal(Restock([Item("pen", 1)], ["cup": 4]), [Item("pen", 1)]);
+}
+
+test "nothing to restock" {
+    Assert.Equal(Restock([], ["pen": 1]), []);
+}
+
+test "the stock given is left alone" {
+    let stock = [Item("pen", 1)];
+    Restock(stock, ["pen": 1]);
+    Assert.Equal(stock, [Item("pen", 1)]);
+}

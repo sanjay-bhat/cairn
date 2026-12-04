@@ -1,0 +1,19 @@
+test "a wide grid" {
+    Assert.Equal(Transpose([[1, 2, 3], [4, 5, 6]]), [[1, 4], [2, 5], [3, 6]]);
+}
+
+test "a column becomes a row" {
+    Assert.Equal(Transpose([[1], [2]]), [[1, 2]]);
+    Assert.Equal(Transpose([[7]]), [[7]]);
+}
+
+test "empty" {
+    Assert.Equal(Transpose([]), []);
+    Assert.Equal(Transpose([[], []]), []);
+}
+
+test "the grid given is left alone" {
+    let grid = [[1, 2], [3, 4]];
+    Transpose(grid);
+    Assert.Equal(grid, [[1, 2], [3, 4]]);
+}

@@ -1,0 +1,16 @@
+error[C0204]: expected `string`, found `Func<string>`
+  --> errors/C0204-method-not-called.crn:8:25
+   |
+ 8 | string Name(Shape s) => s.Label;
+   |                         ^^^^^^^ this is `Func<string>`
+   = note: a method named without `()` is the method itself, not what it returns
+help: call it: add `()`
+
+error[C0204]: expected `string?`, found `Func<string>?`
+  --> errors/C0204-method-not-called.crn:10:40
+   |
+10 | string? Biggest(List<Shape> shapes) => shapes.MaxBy(s => s.Area())?.Label;
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is `Func<string>?`
+   = note: a method named without `()` is the method itself, not what it returns
+help: call it: add `()`
+

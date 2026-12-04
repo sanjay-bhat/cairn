@@ -1,0 +1,15 @@
+test "the largest of several" {
+    Assert.Equal(Largest([3, 9, 2]), Some(9));
+}
+
+test "an empty list has none" {
+    Assert.Equal(Largest([]), None);
+}
+
+test "all negative" {
+    Assert.Equal(Largest([-5, -2, -9]), Some(-2));
+}
+
+test "a single number" {
+    Assert.Equal(Largest([4]), Some(4));
+}

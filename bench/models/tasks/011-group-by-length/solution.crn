@@ -1,0 +1,11 @@
+Map<int, List<string>> GroupByLength(List<string> words) {
+    var groups: Map<int, List<string>> = [:];
+    foreach (w in words) {
+        if (groups.Get(w.Length) is Some(list)) {
+            list.Add(w);
+        } else {
+            groups[w.Length] = [w];
+        }
+    }
+    return groups;
+}

@@ -1,0 +1,62 @@
+test "holds what fits" {
+    let cache = LruCache(2);
+    cache.Put("a", 1);
+    cache.Put("b", 2);
+    Assert.Equal(cache.Get("a"), Some(1));
+    Assert.Equal(cache.Get("b"), Some(2));
+    Assert.Equal(cache.Get("c"), None);
+    Assert.Equal(cache.Count, 2);
+}
+
+test "the least recently used goes" {
+    let cache = LruCache(2);
+    cache.Put("a", 1);
+    cache.Put("b", 2);
+    cache.Get("a");
+    cache.Put("c", 3);
+    Assert.Equal(cache.Get("b"), None);
+    Assert.Equal(cache.Get("a"), Some(1));
+    Assert.Equal(cache.Get("c"), Some(3));
+    Assert.Equal(cache.Count, 2);
+}
+
+test "replacing a value" {
+    let cache = LruCache(2);
+    cache.Put("a", 1);
+    cache.Put("b", 2);
+    cache.Put("a", 10);
+    Assert.Equal(cache.Count, 2);
+    Assert.Equal(cache.Get("b"), Some(2));
+    Assert.Equal(cache.Get("a"), Some(10));
+    cache.Put("c", 3);
+    Assert.Equal(cache.Get("b"), None);
+}
+
+test "a cache of one" {
+    let cache = LruCache(1);
+    cache.Put("a", 1);
+    cache.Put("b", 2);
+    Assert.Equal(cache.Get("a"), None);
+    Assert.Equal(cache.Get("b"), Some(2));
+    Assert.Equal(cache.Count, 1);
+}
+
+test "replacing a value makes it the most recent" {
+    let cache = LruCache(2);
+    cache.Put("a", 1);
+    cache.Put("b", 2);
+    cache.Put("a", 10);
+    cache.Put("c", 3);
+    Assert.Equal(cache.Get("b"), None);
+    Assert.Equal(cache.Get("a"), Some(10));
+}
+
+test "replacing a value when full removes nothing" {
+    let cache = LruCache(2);
+    cache.Put("a", 1);
+    cache.Put("b", 2);
+    cache.Put("b", 3);
+    Assert.Equal(cache.Get("a"), Some(1));
+    Assert.Equal(cache.Get("b"), Some(3));
+    Assert.Equal(cache.Count, 2);
+}

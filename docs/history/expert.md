@@ -10,7 +10,7 @@ Other forms of the same history: [for new developers](newbie.md), and [as a stor
 
 - **What Cairn is.** A language for building AI software: C#-style syntax, Rust-style types, a `uses` clause on every function that reaches outside the program, compiled to WebAssembly GC. The compiler is written in Rust. The positioning line, since [decision 0032](../decisions/0032-positioning.md): *the language your model writes and your product can safely run*.
 - **How it was built.** Spec and decisions first (Phase 0), then a compiler in milestones, each ending with a review by an agent that had no context from the work. Three phases were built in five days. [Decision 0033](../decisions/0033-roadmap-after-phase-3.md) says plainly that this speed outran validation, and adds a fuzzer and a benchmark of models writing Cairn as the counterweight.
-- **Where it stands.** Phase 3 (tooling), eight of nine milestones done. What runs: numbers, strings, functions, records, classes, enums, generics, interfaces, closures, lists, maps, sets, deques and byte buffers shared with JavaScript; `cairn check`, `build`, `run`, `test`, `fmt`, `lsp` and `mcp`; a playground; benchmarks. What doesn't yet: `async`, modules across files, permissions enforced at run time (Phase 5) and the AI library (Phase 6). The compiler checks those and says which phase compiles them (C0301).
+- **Where it stands.** Phase 3 (tooling), all nine milestones done: the last, a benchmark of models writing Cairn, ran on 3 December. What runs: numbers, strings, functions, records, classes, enums, generics, interfaces, closures, lists, maps, sets, deques and byte buffers shared with JavaScript; `cairn check`, `build`, `run`, `test`, `fmt`, `lsp` and `mcp`; a playground; benchmarks. What doesn't yet: `async`, modules across files, permissions enforced at run time (Phase 5) and the AI library (Phase 6). The compiler checks those and says which phase compiles them (C0301).
 - **The recurring fault.** A program that passes `cairn check` and then fails to build. Reviews found it by hand in every phase; the fuzzer ([0034](../decisions/0034-fuzzer-and-panic-lines.md)) found about eighty-five more shapes of it (about thirty-five while it was built, twenty on other seeds, thirty at full size), and is still not clean at full size.
 
 ## Timeline
@@ -29,6 +29,8 @@ Dates are the records' and the commits' own. Releases are `0.0.x` pre-releases: 
 | 1 Dec | Phase 3 M1 to M7: `cairn test`, `cairn fmt`, the playground, benchmarks, `cairn lsp`, editor packages, typed holes and `cairn mcp`: decisions 0024 to 0031, pull requests 18 to 25 | [Phase 3](#phase-3-tooling) |
 | 1 Dec | The line, and the roadmap changed to prove it sooner: decisions 0032 and 0033, pull requests 26 and 27 | [The line](#the-line-and-the-roadmap-after-phase-3) |
 | 2 Dec | M8: the fuzzer and panic lines ([0034](../decisions/0034-fuzzer-and-panic-lines.md)), pull request 28, release 0.0.32. Four rounds of full-size fuzzing, pull request 29, release 0.0.33 | [The fuzzer](#0034-a-fuzzer-and-lines-in-panics) |
+| 3 Dec | One answer on what never finishes (0035, pull request 30); the History section (31); a security review's fixes and cryptography from the platform (0036, pull request 33, release 0.0.36); an ignored `Result` is a warning (0037, pull request 35, release 0.0.37) | [0035](#0035-one-answer-on-what-never-finishes-and-on-open-types) |
+| 3 Dec | M9: five open-weight models through thirty tasks, 480 answers, 98.1% right the first time; four errors made clearer from what they got wrong; an audit and a readiness score at the end of every phase from Phase 4, and a Phase 3 baseline of 28 / 100 | [M9](#m9-a-benchmark-of-models-writing-cairn) |
 
 ## Phase 0: the spec and twelve decisions
 
@@ -322,7 +324,7 @@ Record: [0023](../decisions/0023-scoped-buffers.md). Notes: [phase-2.md](../phas
 
 ## Phase 3: tooling
 
-Planned as seven milestones on 1 December (`758820d`); [0033](#0033-the-roadmap-after-phase-3) added two. Pull requests 18 to 25, 28 and 29. Plan and gaps: [phase-3.md](../phase-3.md).
+Planned as seven milestones on 1 December (`758820d`); [0033](#0033-the-roadmap-after-phase-3) added two. Pull requests 18 to 25, 28, 29 and 37. Plan and gaps: [phase-3.md](../phase-3.md).
 
 | Milestone | Delivered | Decision | Pull request |
 |---|---|---|---|
@@ -334,7 +336,7 @@ Planned as seven milestones on 1 December (`758820d`); [0033](#0033-the-roadmap-
 | M5 | Two grammars and editor packages; the code font | 0029, 0030 | 24 |
 | M6 | Typed holes and `cairn mcp` | 0031 | 25 |
 | M8 | The fuzzer; lines in panics | 0034 | 28, 29 |
-| M9 | A benchmark of models writing Cairn | 0033 | not started |
+| M9 | A benchmark of models writing Cairn | 0033 | 37 |
 
 ### 0024: cairn test
 
@@ -503,14 +505,32 @@ Record: [0036](../decisions/0036-cryptography-from-the-platform.md). Notes: [jou
 
 Record: [0037](../decisions/0037-an-ignored-result-is-a-warning.md). Notes: [journal.md](journal.md).
 
+### M9: a benchmark of models writing Cairn
+
+**What was built.** A harness ([scripts/bench-models.mjs](../../scripts/bench-models.mjs)) that gives a model a primer (a short note of rules, then the spec's chapters on syntax and types) and a task, judges the answer with hidden tests it never sees, and feeds back what the compiler or the tests said, up to four tries. Each task is run twice: the model on its own, and with `cairn mcp` to ask while it writes. Thirty tasks, ten easy, fourteen medium and six hard, each with a reference solution. A pass is every hidden test run and passed; an answer that declares `Assert`, `Math` or `Console` is counted as tampering, and two tests that must fail are added to catch any other way of faking a pass. Method and rules: [bench/models/README.md](../../bench/models/README.md).
+
+**The review before any money was spent** broke the judge: an answer could declare its own `Assert` and pass every task, a doc comment's example could stand in for a hidden test, and the feedback had no errors in it (the compiler writes them to standard error). All fixed, each with a test.
+
+**Who ran.** Five open-weight models through OpenRouter, each held to one host with no fallback: DeepSeek V4 Pro (on Alibaba Cloud: DeepSeek's own endpoint may train on what it's sent, which the account's setting refuses), Qwen3.8 2.4T, Kimi K3.1 Pro, GLM-5.4, and Reflection AI's Beam 1.0. Beam, DeepSeek and Kimi went through twice.
+
+**What it found.** 480 answers: 471 right the first time (98.1%), all 480 in the end. The tasks are too easy to rank these models; that is the finding, and harder tasks come next. The models differ most in cost, from $0.0037 to $0.054 a right answer. What they got wrong was habits from C# and Rust: a cast, `pair.0`, a method named without `()`, a `long` beside an `int`. Four errors now say what to write instead ([errors.md](../errors.md)): C0117 and C0121 are new, and C0204 offers `()` and the conversion.
+
+**What running it taught the harness.** OpenRouter reports what a request cost only when asked. One host wrote 56,663 tokens where 16,000 were allowed, so the budget's worst case is now the longest answer a model has given. An answer the harness stopped waiting for was still billed, so it is no longer sent twice and counts at its worst. One host refuses a conversation whose earlier answers lack their thinking. Each became a fix with a test. The run cost $9.00 of a $10 budget.
+
+**The milestone's review** found the judge still foolable three ways, its re-check a fourth (`public class Assert`: the check read the compiler's text outline, where a modifier comes first), and a third pass a fifth (a record the task defines, declared as a function that ignores its arguments, so every expected value the tests build is the same): a fake `Assert` hidden in a doc comment's example (the test runner added those after the canaries), `Assert` bound by a pattern (`let (Assert, x) = ...`), and names the tests use that weren't protected (`let Some = ...`). None of the 193 kept answers did any of it, and all 193 are judged the same after the fix: hidden tests now run with `cairn test --no-doc-tests`, the compiler says what an answer declares and as what (`cairn check --emit names`, from the syntax tree), a name the task defines must stay the kind it is, every name a task's tests lean on is protected, bindings in patterns count, and a canary that merely didn't run is no longer called tampering. It also found the new C0301 note had silently changed what `cairn test` skips (the runner and the fuzzer read the note's words), the budget passable by a host that ignores the length limit or a connection dropped after sending, and the page crashing on a model with nothing judged. All fixed, each with a test.
+
+**Published** at `/bench/models/`, drawn from [bench/models/results/](../../bench/models/results/2026-12/kimi.json) by `scripts/models_site.py` at every build of the site.
+
+Record: [0033](../decisions/0033-roadmap-after-phase-3.md). Notes: [phase-3.md](../phase-3.md#what-m9-adds), [journal.md](journal.md).
+
 ## Where it stands
 
-As of 2 December 2026, release 0.0.33:
+As of 3 December 2026, release 0.0.37:
 
-- **Done.** Phases 0, 1 and 2. Phase 3 M1 to M8.
-- **Next.** M9, the benchmark of models writing Cairn; then Phase 4, starting with modules across files.
-- **Just done.** The design work the fuzzer called for (0035). Running notes for work in progress are in [journal.md](journal.md).
-- **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301.
+- **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
+- **Next.** Phase 4, starting with modules across files, once its plan is written.
+- **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
+- **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 
 ## Patterns across the decisions
 

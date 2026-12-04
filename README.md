@@ -138,7 +138,7 @@ That bold one matters. Today `uses` is written down and read, and that's all: no
 | `cairn lsp` | The language server: errors with quick fixes, hover, rename, completion ([editors](editors/README.md)) |
 | `cairn mcp` | The same answers for coding agents, over the Model Context Protocol ([connect one](docs/agents.md)) |
 
-A panic names the file, line and column of every frame. Code that needs a later phase gets an error that says which one.
+A panic names the file, line and column of every frame. Code the compiler can't build yet gets an error that says so, and names the phase that brings it when one does.
 
 ## Roadmap
 
@@ -163,6 +163,7 @@ Mostly by an AI agent, with one human making the calls. That sounds reckless, so
 
 - **Every decision is written down** with the options it turned down, and never rewritten. There are [37 of them](docs/decisions/README.md).
 - **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
+- **Every phase from Phase 4 on ends with two more**: a security audit of the whole project, and a score out of 100 for how far Cairn is from building enterprise AI applications, on [a scale that doesn't move](docs/audits/README.md). A phase with an open critical or high finding isn't done, and CI says so.
 - **A fuzzer throws 60,000 mangled programs at the compiler every day** and holds it to one promise above all: if it says "no errors", the program builds.
 - **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.
 

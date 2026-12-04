@@ -1,0 +1,29 @@
+test "simple values" {
+    Assert.Equal(Render(Json.Null), "null");
+    Assert.Equal(Render(Json.Bool(true)), "true");
+    Assert.Equal(Render(Json.Bool(false)), "false");
+    Assert.Equal(Render(Json.Number(-12)), "-12");
+    Assert.Equal(Render(Json.Text("hi")), "\"hi\"");
+}
+
+test "escapes" {
+    Assert.Equal(Render(Json.Text("say \"hi\"")), "\"say \\\"hi\\\"\"");
+    Assert.Equal(Render(Json.Text("a\\b")), "\"a\\\\b\"");
+}
+
+test "arrays" {
+    Assert.Equal(Render(Json.Array([])), "[]");
+    Assert.Equal(Render(Json.Array([Json.Number(1), Json.Null])), "[1,null]");
+    Assert.Equal(Render(Json.Array([Json.Array([]), Json.Array([Json.Bool(true)])])), "[[],[true]]");
+}
+
+test "objects keep their order" {
+    let o = Json.Object([("b", Json.Number(1)), ("a", Json.Array([Json.Text("x")]))]);
+    Assert.Equal(Render(o), "{\"b\":1,\"a\":[\"x\"]}");
+    Assert.Equal(Render(Json.Object([])), "{}");
+    Assert.Equal(Render(Json.Object([("q\"", Json.Null)])), "{\"q\\\"\":null}");
+}
+
+test "nothing else is escaped" {
+    Assert.Equal(Render(Json.Text("a\nb/c")), "\"a\nb/c\"");
+}

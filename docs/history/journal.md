@@ -314,6 +314,125 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Left open.** `cairn test` on a file within a few bytes of 2 MB wasn't looked at
   again. No per-request watchdog in the servers yet: the limits are the defence.
 
+## 2026-12-03: the harness for milestone 9
+
+- **Asked by the maintainer:** start M9, on a budget of $20, open-weight models first and
+  Claude through their Claude Max plan after; no GPT for now.
+- **Built.** `scripts/bench-models.mjs`: a model gets a primer (the spec's chapters on
+  syntax and types) and a task, answers with a file, and the harness adds hidden tests and
+  runs `cairn test`. Four answers in all, with the compiler's errors or the failing tests
+  told back after each. Two conditions, `plain` and `mcp`; in `mcp` the harness is itself
+  an MCP client of `cairn mcp --root` on an empty folder. Adapters for any OpenAI-style
+  chat API (OpenRouter, and the open-weight models' own providers), for Claude Code, and
+  two offline stand-ins.
+- **Decided: money can't run away.** A model with a price runs only with `--max-dollars`,
+  and the harness stops before a request whose worst case (its input plus 16,000 tokens
+  out) could pass it. A model with no checked price isn't run. Keys stay in environment
+  variables; a test checks the key reaches the server and appears nowhere else.
+- **Decided: `test` is not one of the tools.** It runs files on disk and the model writes
+  none; the other seven `cairn mcp` tools are offered.
+- **Dead end, and a good sign for the benchmark.** Writing the three sample tasks, three
+  mistakes in Cairn got past the author (an agent with this whole repository open):
+  `UnwrapOr` (Cairn has `??`), a guard written `if` (it is `when`), and `IsErr` (Cairn
+  has `is Err(_)`). The compiler caught all three. This is exactly what M9 measures.
+- **What happened: the first test run found a real bug.** `cairn check` writes its errors
+  to standard error, and the harness read standard output only, so a model in `plain`
+  would have been told "your code doesn't compile" with no errors. The offline stand-in
+  now refuses feedback that doesn't show the error itself.
+- **Not done yet.** The real task set (three samples so far); the Claude Code adapter
+  has not run, because the `claude` command isn't installed here; prices and model ids
+  are left blank until they are checked on the providers' pages.
+
+## 2026-12-03: thirty tasks for milestone 9, and a review that broke the judge
+
+- **Built.** 30 tasks (10 easy, 14 medium, 6 hard) covering lists, strings, maps, sets,
+  deques, tuples, records and `with`, classes, enums, interfaces, generics with and
+  without bounds, closures, `Option`, `Result`, recursion and parsing. Each has a
+  statement, a reference solution, hidden tests and `meta.json`. Every feature used was
+  probed first; every reference passes (`--validate`, now in CI).
+- **What happened: two harness bugs, found by its own tests before any money was spent.**
+  `cairn test` skips a file that uses something only a later phase builds and reports no
+  failures, and the harness read that as a pass. And a model writing its own tests
+  would have thrown the count off. **Fixed:** a pass is every hidden test, by name, run
+  and passed; a skipped file is its own outcome, `needs-later-phase`.
+- **An independent review broke the judge.** A model that declared its own `Assert`
+  (`class Assert` with do-nothing `Equal` and `True`) passed every task. **Fixed twice
+  over:** the harness refuses an answer that declares `Assert`, `Math` or `Console`
+  (read from the compiler's outline, which also catches `let Assert = ...`), and two
+  canary tests, added after the hidden ones, must fail with the real `Assert`'s
+  message. A doc comment's example, which `cairn test` runs as a test, could also have
+  replaced a hidden test of the same name; now every test of a hidden name must pass.
+- **The review also found tests too weak to fail plausible wrong answers** (026 sorted
+  depth first, 027 not refreshing a replaced key or evicting before checking, 030
+  accepting `VV`, 007 stripping punctuation, 014 refusing to withdraw everything), each
+  shown with a solution that passed. Each now has a test that fails it. Two statements
+  were tightened (003: digits only; 016: an untestable tie rule removed), and three
+  difficulty labels moved as measured (011 easy, 012 hard, 027 medium).
+- **The primer was wrong in one place:** chapter 1 still said "Nothing here compiles
+  yet". Corrected, and chapter 2 now says strings have `Length` and `IsEmpty` and that a
+  character is `s.Slice(i..i + 1)`, which the compiler already accepted.
+- **Found, not fixed: a gap models will fall into.** `cairn check` accepts
+  `foreach (c in text)`, `text[i]` and `grid[r][c]` on strings, and `cairn build`
+  refuses them (C0301, with a note naming Phase 2, which is over). Models reach for
+  these first. The benchmark reports such attempts in their own column; whether the
+  language should build them or the checker refuse them is a decision for the
+  maintainer, and the benchmark's numbers will say how much it matters.
+- **What happened: the editors' grammar couldn't read a match guard that is a single
+  name.** `Some(n) when digits => ...` was read as a lambda, `digits => ...`, because the
+  grammar always preferred that reading; the compiler has a flag for it (`in_guard`) and
+  tree-sitter can't. Found because the editor tests parse every program in the
+  repository, and a task's reference solution used one. **Fixed:** a name before `=>` is
+  now read both ways and the reading that fails is dropped; lambdas still parse as before.
+- **Dead end.** My own expected answer for one maze was wrong (it was walled off), and so
+  was one new palindrome test; Python and the compiler agreed against me both times.
+
+## 2026-12-03: after Phase 3, a living leaderboard
+
+- **Asked by the maintainer:** what from OpenRouter could adopt into Cairn, and which of it
+  would be a multiplier?
+- **Offered:** fallback models, routing by what a call needs (which the compiler knows),
+  a data-retention policy checked against `Secret<T>`, and cost on every answer, all for
+  Phase 6; and an OpenAI-compatible adapter as the answer to the open question of v0.1's
+  providers. Not adopted yet: they wait for a decision record.
+- **Decided: the multiplier is one key for every model.** After Phase 3 the M9 benchmark
+  becomes a living leaderboard, rerun on each notable model release through OpenRouter:
+  a few dollars for an open-weight model, a smaller sample for the most expensive unless
+  a run is sponsored. Added to the roadmap after Phase 3.
+
+## 2026-12-03: four ideas from Zig go on the roadmap
+
+- **Asked by the maintainer:** what can Cairn adopt from Zig? All four ideas offered were
+  accepted.
+- **Added.** Error return traces in Phase 5: in tests and debug builds an `Err` carries
+  the `?` sites it passed through, so an agent reads where an error began instead of
+  guessing. Dependencies pinned by a hash of their contents in Phase 8, beside the
+  permissions the lockfile already records. Compile-time evaluation of pure functions
+  (no `uses`) with constant arguments, after v0.1, with no new syntax. And a `cairn test`
+  check for `Bytes` and `Buffer` memory a test leaves allocated, in Phase 4 or sooner.
+- **Turned down, with reasons.** Allocators passed by hand (Cairn is garbage-collected);
+  `comptime` as the way to write generics (powerful, and hard for models to get right);
+  build scripts written in the language (code that runs on every machine that builds the
+  project, a supply-chain risk); release modes without safety checks.
+- **Already in Cairn from Zig's book:** tests beside the code, one formatter, and Zig's
+  cross-compiler in the release workflow. Each new idea still needs a decision record
+  before it is built.
+
+## 2026-12-03: six ideas from Rust go on the roadmap
+
+- **Asked by the maintainer:** what can Cairn adopt from Rust? All six ideas offered were
+  accepted, and the first was to be done at once.
+- **What happened: a hole found while answering.** `F();`, where `F` returns a `Result`,
+  compiled without a word: in a language with no exceptions, the easiest way to lose a
+  failure. Rust warns (`#[must_use]`). The warning is being added now, on its own branch.
+- **Added.** `cairn fix` applying only the fixes marked certain (Phase 4); enums that may
+  gain cases, for the AI library's error types (Phase 6); editions and a check that a
+  release doesn't break its API without a new major version (Phase 8); every published
+  package built with each new compiler before it ships (after v0.1).
+- **Turned down, with reasons.** Ownership, borrowing and lifetimes (Cairn chose a
+  garbage collector so that models and newcomers don't fight a borrow checker); macros
+  (hard for models to read and write); Cargo's feature flags (a build for every
+  combination); two string types.
+
 ## 2026-12-03: an unused Result is a warning (decision 0037)
 
 - **Found** while listing what Cairn could take from Rust: `Save(note);`, where `Save`
@@ -328,3 +447,301 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   gets no second message. Built on its own branch from `main`, apart from milestone 9.
 - **Left.** A `Result` returned by a lambda whose value is dropped
   (`items.ForEach(x => Save(x))`).
+
+## 2026-12-03: Cairn can ask to speak to the manager
+
+- **Asked by the maintainer:** a "manager" Cairn can call when it can't get its way, after
+  the customer who demands one, with ideas from the stories people tell about them.
+- **Decided, onto the roadmap:** `uses Manager` (Phase 5). Code escalates what it may not
+  decide itself to a chain the host names in `cairn.toml` (a stronger model, then a
+  person): `Manager.Approve` for something outside its grants, answered `Approved`,
+  `Denied(reason)` or `Countered(offer)`; `Manager.Extend` for more budget. Sending a
+  failed answer back to a stronger model (Phase 6). Every call kept as a ticket that can
+  become an eval case (Phase 7). A `manager` tool in `cairn mcp` for a coding agent stuck
+  on the same error (Phase 4 or sooner).
+- **The serious part.** Most of those stories end with the manager backing the staff. So
+  here: a denial is final for the run, a program can't approve itself, a model can't act
+  as the manager, and text in a prompt claiming approval counts for nothing. That is the
+  defence against prompt injection.
+- **Not designed yet.** It needs a decision record (names, the `cairn.toml` shape, how a
+  person is reached, what a ticket holds) before Phase 5.
+
+## 2026-12-03: two checkouts shared one compiled grammar
+
+- **What happened.** A push was stopped by the editors' test: the grammar couldn't parse a
+  match guard, the bug fixed earlier the same day. The fix was there; the parser wasn't.
+  The tree-sitter tool caches the compiled grammar by its name alone, and a worktree of
+  `main` (made to build decision 0037 apart from milestone 9) had compiled `main`'s older
+  grammar into the shared cache, which this checkout then used.
+- **Fixed** in the test: it now gives the tool a cache of its own for each run, so two
+  checkouts can't run each other's parser. A push over SSH also kept failing while the
+  four-minute pre-push check ran (the connection was dropped while it waited); pushing
+  over HTTPS, which connects again after the check, works.
+
+## 2026-12-03: picking the open-weight models, and paying for them
+
+- **Attempt.** Fill in the four open-weight models for milestone 9 (DeepSeek, Qwen, Kimi,
+  GLM) from OpenRouter's own catalog, rather than from memory: its list of models, and
+  for each model the list of hosts that serve it.
+- **What happened.** One model id is many hosts at different prices: DeepSeek V4 Pro
+  from $0.12 to $1.98 per million tokens in, depending on who serves it, and the
+  cheapest hosts say they run 4-bit copies, which can write worse code. DeepSeek's own
+  endpoint charges double at busy hours. The benchmark sites disagree on which open
+  model codes best (one ranks GLM first, another Reflection AI's Beam 1.0, an American
+  open-weight model the original four didn't include). Some reasoning models want their
+  thinking sent back with a tool call, or refuse the next request.
+- **Decided.** The strongest of each family, each sent to its maker's own endpoint with
+  no fallback (`route` in models.json, OpenRouter's `provider` field): DeepSeek V4 Pro
+  0813, Qwen3.8 2.4T, Kimi K3.1 Pro, GLM-5.4. Beam 1.0 added as a fifth, cheap and not
+  Chinese, on Together (its maker doesn't serve it). The price written down is the
+  highest the host charges, so the budget never under-counts; the results record what
+  OpenRouter says each request cost. Thinking goes back with tool calls. The key stays
+  in the macOS Keychain, read by the run command, never in a file.
+- **The money doesn't fit yet.** A rough guess for all five on 30 tasks in both
+  conditions is $24 to $42, against a $10 key. A pilot of two tasks (about $2, and its
+  attempts count toward the full run) measures the real cost; then the full run is cut
+  to fit, by models or by tasks.
+
+## 2026-12-03: the first paid trial of milestone 9
+
+- **Attempt.** One request to each of the five models on the easiest task, then a trial
+  of two tasks (balanced brackets, medium; build order, hard), with and without the
+  compiler's tools, each model capped, $2 in all.
+- **What happened.** Four of the five answered the first request; DeepSeek's own endpoint
+  was refused by the account's setting against hosts that may train on what they're
+  sent. The setting stayed on and DeepSeek went to Alibaba Cloud, which charges the same
+  or less. In the trial, 18 of 20 attempts passed on the first answer. The other two were
+  the harness's fault: Beam's host refused a second round because an earlier answer came
+  back without its thinking (the harness sent thinking back only with tool calls), and
+  one Qwen answer took longer than the ten minutes the harness waited.
+- **What the bill showed.** The harness first counted every request at the listed price,
+  three times what OpenRouter charged: OpenRouter says what a request cost only when
+  asked. Asked, it does. Its meter still came out about $0.12 above the harness's count:
+  the Qwen answer the harness gave up on was finished, and charged for, after it left.
+- **Fixed.** Thinking goes back with every answer. A request may take 30 minutes. An
+  answer that never arrives isn't sent again, and counts against the budget at the most
+  it could have cost. An attempt that ended in an error is tried again on a rerun, and
+  what it spent still counts. Results record the commit they started from.
+- **Measured cost.** About $0.005 an attempt for Beam, $0.01 for DeepSeek, $0.02 for
+  Kimi, $0.04 to $0.06 for Qwen and GLM (one GLM attempt made 11 tool calls and cost
+  $0.12). All five on the other 28 tasks should come to $6 to $8.
+
+## 2026-12-03: the full run, a lying max_tokens, and the results page
+
+- **What happened.** All five models through all thirty tasks, both ways: 375 answers
+  judged by the time the page was first drawn, 99% right the first time. On the hard
+  tasks Qwen thought for up to 56,663 tokens in one answer, though the request allowed
+  16,000: Alibaba didn't hold it to the limit, so the budget's worst case was wrong. A
+  rerun of ten tasks on Beam with its answers kept passed only six first time, against
+  ten of ten in the run before; reading the answers, the passes were real Cairn, and the
+  misses were C# habits (`long` mixed with `int`, an untyped `[]`, `pair.0`).
+- **Decided.** The worst case for a request is now the longest answer a model has given,
+  when that is longer than the limit; an attempt the budget stops partway is kept with
+  what it spent. Every round now keeps its answer, so a pass can be read later. Beam and
+  DeepSeek were asked a second time to see how far first-try rates move.
+- **The page.** `/bench/models/`, drawn by `scripts/models_site.py` from the newest run in
+  `bench/models/results/`: the rates both ways, the cost of a right answer, run against
+  run, by difficulty, and every error code a failed answer hit. Its verdict is written
+  from the numbers: with nearly everything passing, it says the tasks were what got
+  measured, and that harder ones come next. The page's two scripts are the speed page's,
+  character for character, so the Content-Security-Policy gained no hashes.
+
+## 2026-12-03: four errors that now say what to write
+
+- **Why.** The benchmark's failed answers were C# and Rust habits, met with errors that
+  named the symptom: `(long)nums[i]` got "expected `)`, found `nums`", `pair.0` got
+  "expected a name, found `0`", `shape?.Label` (a method without its call) got "expected
+  `string?`, found `Func<string>?`", and `big < limit` got "can't order `long` and `int`"
+  with nothing to do about it.
+- **Done.** C0117, a C# cast, with a fix to `long(x)` for a number type and a pointer to
+  patterns for any other; C0121, a tuple part by number, saying to take the tuple apart;
+  C0204 now offers `()` when a method was named where its result was wanted (through `?.`
+  too) and converts the narrower of two number types. Casts are only seen where a type's
+  name alone in brackets meets a name or a literal, which valid Cairn never has: `if`,
+  `while` and `match` read their own brackets, and were checked.
+- **And a stale note.** Every gap the code generator still has said "Phase 2 of the roadmap
+  adds this", though Phase 2 is done and none of them is on its list. A gap from the
+  current phase or an earlier one now promises no phase; a test ties the current phase to
+  README.md's roadmap. `docs/errors.md` no longer says maps and lambdas can't be built.
+
+## 2026-12-03: twelve ideas from Ruby, Go and C++
+
+- **Asked by the maintainer:** read the documentation of Ruby, Go and C++ (Ruby 4.0, Go
+  1.26, C++26 were the newest) for what Cairn could adopt.
+- **Checked before proposing.** Each idea was held against the spec, the decisions and
+  the compiler. Already here: freeing at the end of a block (`using let`), a deterministic
+  `Clock` in tests, streams with `yield` (Phase 4), and tested doc examples, which `cairn
+  test` already runs (the brainstorm first said decision 0016 had set them aside; the
+  compiler said otherwise). Confirmed missing by running the compiler: `GroupBy`, `Map` on
+  an `Option`, sorting a list of pairs, and a missing `}` reported at the end of the file.
+- **Decided, onto the roadmap.** Phase 4: the list and `Option`/`Result` vocabulary models
+  expect, tuples and records that sort, the lost brace found by indentation, a sandboxed
+  `run` tool in `cairn mcp`, `[Deprecated]` with fixes. Phase 6: `embed` for prompt files.
+  Phase 7: contracts and `fuzz` blocks together. Phase 8: `cairn audit` that names the
+  permissions on the way to a flaw, minimal version selection with a pinned compiler, a
+  public log of package hashes, a grant for each dependency.
+- **Turned down.** Monkey-patching, `method_missing` and string `eval`; goroutines with
+  shared memory, zero values and nil interfaces, `go generate`; template metaprogramming,
+  the preprocessor, `std::execution`. Static reflection isn't needed: the compiler already
+  writes JSON schemas from types for model calls.
+
+## 2026-12-03: every phase from 4 on ends with an audit and a score
+
+- **Asked by the maintainer:** at the end of every phase from Phase 4, an independent agent
+  audits security and scores how far Cairn is from enterprise-grade AI application
+  development.
+- **Decided.** Two fresh agents a phase, read-only, at the highest effort: a security audit
+  of the whole attack surface (the compiler on hostile input, the sandbox and bindings,
+  `cairn mcp` and `cairn lsp`, secrets, the website, the supply chain), and a score out of
+  100 on ten fixed parts with a level table, so phases compare. Only what runs in a release
+  counts; a design alone scores at most 1. Critical and High findings are fixed, each with a
+  test, before the phase's last merge. `docs/audits/README.md` holds the process, the
+  scale and the report shapes.
+- **Made to stick.** `scripts/check-audits.py`, in `scripts/check.sh` and CI, fails when
+  README.md marks a phase from 4 on as done without both reports, without a score, or with
+  a Critical or High finding still open. Tested against a copy of the README with Phase 4
+  marked done: it failed for the missing reports, then for an open High, and passed once
+  it was fixed.
+- **Then eight goals.** The maintainer asked the report to say how close Cairn is to
+  solving LeetCode's hard problems, creating packages and building clients for services
+  such as Stripe, and took all five further goals proposed: a working AI agent end to end,
+  running code a model wrote safely, models writing it on hard tasks, a real application
+  (the film recommender the roadmap names), and speed against TypeScript. Each has a 0–5
+  ladder in `docs/audits/README.md` that doesn't move; the LeetCode goal is measured on a
+  fixed sample of fifty hard problems, five of each of ten kinds, kept by number only. Goals
+  found later are added, never removed. The check now wants a Goals section too. The
+  template's example row first held guessed numbers; they were blanked so the scorer isn't
+  handed an answer.
+
+## 2026-12-03: milestone 9's run, the final numbers
+
+- **What ran.** Five open-weight models through all thirty tasks, on their own and with
+  `cairn mcp`: DeepSeek V4 Pro (on Alibaba Cloud), Qwen3.8 2.4T (Alibaba Cloud), Kimi K3.1
+  Pro (Moonshot AI), GLM-5.4 (Z.AI) and Beam 1.0 (Together). Beam, DeepSeek and Kimi went
+  through a second time, to see how far first-try rates move.
+- **What it found.** 480 answers judged: 471 right the first time (98.1%), all 480 in the
+  end. By run: Kimi 60 and 60 of 60 first time, Qwen 60, DeepSeek 60 then 56, GLM 59, Beam
+  59 then 57. The tasks are too easy to rank these models; that is the headline, and why
+  harder tasks come next. The misses were C# and Rust habits, which became four clearer
+  errors the same day.
+- **What it cost.** $9.00 of OpenRouter credit (plus its fee and tax on the $10), of which
+  the results files record $8.84: the rest is the first connection checks, a ten-task rerun
+  of Beam to read its answers, and one Qwen answer billed after the harness had stopped
+  waiting for it. Prices moved within the run: DeepSeek's second run cost about twice its
+  first per task, Alibaba's busy-hour rate.
+- **Worth knowing about the numbers.** The harness changed during the run, each change in
+  its own commit: real costs from OpenRouter, thinking sent back with every answer, a
+  30-minute wait, a worst case set by the longest answer seen, answers kept. The answers of
+  the first runs weren't kept; the second runs' were. The checks before a push rebuilt the
+  compiler while the last runs went on, so their last twenty or so tasks got the new, clearer
+  error messages as feedback; with a miss rate near 2%, that touched few if any answers.
+
+## 2026-12-03: the Phase 3 baseline, 28 out of 100
+
+- **What happened.** A fresh agent, given only the scale and the repository, scored release
+  v0.0.37: **28 / 100**, "for early adopters and side projects". Strongest: tooling and
+  agents, and documentation (3 each). Weakest, at 1 for designs alone: permissions, AI
+  capability, secrets, testing beyond unit tests, observability. The five steps it names
+  to reach 50 are Phase 5's permission layer, a typed model call with tools, `Secret<T>`
+  with crypto, replay and evals, and traces with budgets.
+- **The goals.** LeetCode's hard sample: 44 of 50 (88%, level 4); it wrote and tested
+  eleven solutions, timed eight against JavaScript at 0.7× to 5.2×. The six blocked are five
+  bit problems (no bitwise operators) and one that needs `Random`. Speed against TypeScript:
+  1.31× (level 3). Packages, clients, safe model-written code, models on hard tasks and the
+  real application: 0. A working agent: 1 (designed).
+- **Findings outside the score.** Private vulnerability reporting is off although
+  SECURITY.md sends reports there (confirmed); a recursive DFS overflows at about 4,000 to
+  6,000 frames, sooner than JavaScript; the checker accepts any member of `Llm`; `"".Split("")`
+  gives `[""]`. The daily fuzz workflow's 0 runs are expected: its schedule reached `main`
+  eighteen minutes after the day's slot. The cancelled Mac smoke test it reported was real:
+  GitHub had no macOS runner free (a first check looked in the wrong workflow and missed it). Its report is `docs/audits/phase-3-readiness.md`, with these checks after it.
+
+## 2026-12-03: one check a commit, and pushes over SSH again
+
+- **What happened.** Pushes over HTTPS go through the GitHub CLI's login, which may not
+  change files in `.github/workflows/` without the `workflow` permission, and this branch
+  now changes `ci.yml`. Giving that login more wasn't wanted. Over SSH no such limit
+  applies, but the connection had dropped while the pre-push hook ran the four-minute
+  check, which is why pushes had moved to HTTPS in the first place. Skipping the hook was
+  refused as weakening the check, rightly.
+- **Decided.** `scripts/check.sh` leaves a note naming the commit when every step passed
+  and the tree was clean, at that commit, from start to end. The hook accepts the note only
+  when exactly that commit is what's pushed and nothing has changed since; anything else
+  runs the full check. Tested five ways: no note, a matching note, a changed file, another
+  commit pushed, an older note. So each commit is checked once, and an SSH push takes
+  seconds.
+- **Also.** Private vulnerability reporting and Dependabot security updates were turned on,
+  as the Phase 3 score had found them off. The Mac smoke test, cancelled three times in
+  eleven days for want of a free Apple Silicon machine, ran again at a quiet hour and passed.
+
+## 2026-12-03: milestone 9 done, and Phase 3 with it
+
+- **Done.** The milestone is in all three histories (the expert history's own section and
+  timeline rows, a new chapter for the newbie history, a storybook chapter of two panels:
+  the price of a right answer, and the first report card), marked done in `docs/phase-3.md`
+  with what it adds and what it leaves open, and on the roadmap. The site builds with all 68
+  panels and every link and heading checked.
+- **Two claims corrected on the way.** The README said code needing a later phase gets an
+  error naming the phase; since C0301 stopped promising Phase 2 for gaps no phase has on its
+  list, it names one only when one does. The roadmap still said M9 was left.
+- **Before the pull request:** an independent review of the whole milestone, on a frozen
+  copy of the pushed commit.
+
+## 2026-12-03: the milestone review, and what it broke
+
+- **What happened.** A fresh agent reviewed all of milestone 9 on a frozen copy and found
+  fourteen things. The worst: the judge could still be fooled three ways. A fake `Assert`
+  hidden in a doc comment's example (the test runner added doc examples after the canaries,
+  and the outline check never saw them); `Assert` bound by a pattern, `let (Assert, x) =
+  ...`, which the name check's pattern missed; and `let Some = ...` or `let Ok = ...`, names
+  the hidden tests use that weren't protected at all. The canaries don't help once `Assert`
+  is replaced: a fake can fail exactly the canaries' inputs.
+- **Checked first.** None of the 193 answers kept from the run does any of this.
+- **Fixed.** `cairn test --no-doc-tests`, which the judge now uses; the protected names are
+  every name a task's hidden tests use that its reference solution doesn't declare, plus a
+  fixed set; `let` and `var` bindings are read out of patterns, and enum cases no longer
+  count. A canary that didn't run (a timeout, a panic at the top of the file) is no longer
+  tampering. Every reference solution still passes, and all 193 kept answers are judged
+  exactly as before.
+- **Also found and fixed.** The new C0301 note had changed what `cairn test` skips and what
+  the fuzzer counts: both matched the note's words. They now ask one function beside the
+  code that writes the note, a gap promises a phase only from the current one on (once
+  Phase 4 is current, its own gaps say so), and a process test covers `cairn test`. The
+  budget: a dropped connection is counted at its worst and not resent; a host that ignores
+  the length limit can take one request past `--max-dollars`, and the run says so and fails;
+  a malformed price is refused. A reply cut off before any code is told so; the harness's
+  own failures are retried, not counted against the model; API keys stay out of child
+  processes. The page: no crash on a model with nothing judged, every field escaped, spend
+  counting failed attempts, and the hosts and open-weights sentences written from the data.
+  Fences inside doc comments no longer cut an answer short. The `()` fix is offered only
+  on a name or member, the cast fix not on text, and `(string)` and `(bool)` get the right
+  advice. The pre-push hook's note is removed when a check starts, and `check-audits.py`
+  reads `**High**` and `open` as what they are, with a self-test.
+- **The re-check found a fourth way.** `public class Assert` (or `static`, or an attribute
+  first) passed: the name check read the compiler's text outline line by line, and the
+  outline prints modifiers before `class`. Parsing text was the weakness, so the compiler now
+  says what a file declares, from its syntax tree: `cairn check --emit names`. That also
+  fixed a function returning a tuple being missed, which made task 018 call a correct
+  answer tampering. The canaries now run before the hidden tests, so a slow answer runs out
+  of time on those; fences follow Markdown's rules; an attempt that ends in an error three
+  times isn't tried again; `?.` on a field holding an optional function gets no `()` fix;
+  `check-audits.py` takes a severity's first word and wants "Fixed in" and a commit. All
+  193 kept answers are still judged as before.
+- **A third pass, a fifth way.** Tasks 003 and 021 have the answer declare a record the
+  hidden tests then build their expected values with (`Ok(Version(1, 12, 3))`). An answer
+  could declare `Version` as a function that ignores its arguments and returns 0: every
+  expected value is then the same, and a wrong answer matches. `cairn check --emit names`
+  now says what each name is (`record Version`, `fn ParseVersion`), and every name the
+  tests use that the reference declares must be declared the same kind. Also: budget stops
+  no longer count toward the three tries an erring attempt gets, and the page names any
+  attempt left out after three errors; the audit check's heading rule no longer catches
+  "High-level summary"; a `//` comment ending in a fence is a comment.
+- **A fourth pass found no way to a false pass.** It tried, on all thirty tasks, records
+  that keep their kind but collapse values (a constructor that drops its arguments is
+  refused at build, default parameters and generics still compare every field, nothing
+  converts implicitly), and found nothing. Its last findings were small and are fixed: a
+  correct answer written as a named lambda was called tampering (a function may be one); the
+  page missed an attempt whose third error was still among the attempts; the audit check
+  now knows a finding written as a heading by its ID (`4-1`), not by guessing at words; a
+  fence inside a `"""` string is text. Still not counted: a request a provider refuses with
+  429 or 5xx, retried, which the README says.

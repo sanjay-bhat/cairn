@@ -1,0 +1,3 @@
+// A tuple's parts have no numbers, as `pair.0` would give them in Rust: the tuple is
+// taken apart instead.
+int Sum((int, int) pair) => pair.0 + pair.1;

@@ -1,0 +1,22 @@
+record Version(int Major, int Minor, int Patch);
+
+Result<Version, string> ParseVersion(string text) {
+    let parts = text.Split(".");
+    if (parts.Count != 3) {
+        return Err($"expected three numbers separated by dots, found {parts.Count} parts");
+    }
+    var numbers: List<int> = [];
+    foreach (part in parts) {
+        var digits = !part.IsEmpty;
+        foreach (i in 0..part.Length) {
+            if (!"0123456789".Contains(part.Slice(i..i + 1))) {
+                digits = false;
+            }
+        }
+        match int.Parse(part) {
+            Some(n) when digits => numbers.Add(n),
+            _ => return Err($"`{part}` is not a whole number written with digits"),
+        }
+    }
+    return Ok(Version(numbers[0], numbers[1], numbers[2]));
+}

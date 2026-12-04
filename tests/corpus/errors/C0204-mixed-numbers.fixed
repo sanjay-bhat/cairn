@@ -1,0 +1,7 @@
+// Two different number types side by side: Cairn never converts them by itself. The fix
+// converts the narrower side to the wider one.
+bool Below(long big, int limit) => big < long(limit);
+
+long Total(long sum, int add) => sum + long(add);
+
+bool Same(double x, int n) => x == double(n);

@@ -1,0 +1,28 @@
+class LruCache {
+    int capacity;
+    Map<string, int> items = [:];
+
+    public LruCache(int capacity) {
+        this.capacity = capacity;
+    }
+
+    public int Count => items.Count;
+
+    public int? Get(string key) {
+        let value = items.Get(key)?;
+        items.Remove(key);
+        items[key] = value;
+        return Some(value);
+    }
+
+    public void Put(string key, int value) {
+        if (items.ContainsKey(key)) {
+            items.Remove(key);
+        } else if (items.Count >= capacity) {
+            if (items.Keys.First() is Some(oldest)) {
+                items.Remove(oldest);
+            }
+        }
+        items[key] = value;
+    }
+}

@@ -1,0 +1,28 @@
+test "a plain version" {
+    Assert.Equal(ParseVersion("1.12.3"), Ok(Version(1, 12, 3)));
+}
+
+test "zeros are fine" {
+    Assert.Equal(ParseVersion("0.0.0"), Ok(Version(0, 0, 0)));
+}
+
+test "too few or too many parts" {
+    Assert.True(ParseVersion("1.2") is Err(_));
+    Assert.True(ParseVersion("1.2.3.4") is Err(_));
+}
+
+test "parts that aren't numbers" {
+    Assert.True(ParseVersion("1.x.3") is Err(_));
+    Assert.True(ParseVersion("1..3") is Err(_));
+    Assert.True(ParseVersion("") is Err(_));
+}
+
+test "negative numbers" {
+    Assert.True(ParseVersion("1.-2.3") is Err(_));
+}
+
+test "signs and spaces aren't allowed" {
+    Assert.True(ParseVersion("+1.2.3") is Err(_));
+    Assert.True(ParseVersion("1.-0.3") is Err(_));
+    Assert.True(ParseVersion("1.2.3 ") is Err(_));
+}

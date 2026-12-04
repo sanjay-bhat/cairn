@@ -1,0 +1,8 @@
+// A C# cast to a type that isn't a number has nothing to convert to; the message points
+// to a pattern instead.
+enum Shape {
+    Circle(double Radius),
+    Square(double Side),
+}
+
+double Radius(Shape shape) => (Circle)shape;

@@ -2,6 +2,12 @@
 # Runs the same checks as CI (.github/workflows/ci.yml). Used by the pre-push hook; run it by hand any time.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# The commit and the tree as they were at the start, for the note left at the end.
+start_head=$(git rev-parse HEAD)
+start_tree=$(git status --porcelain)
+# Forget any note an earlier check left: if this one fails, none may stand for this commit.
+stamp="$(git rev-parse --git-dir)/cairn-check-passed"
+rm -f "$stamp"
 
 step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
@@ -34,9 +40,23 @@ python3 scripts/history_site.py --check
 step "The journal has an entry for work on the compiler, the spec or the decisions (scripts/check-journal.py)"
 python3 scripts/check-journal.py
 
+step "Every finished phase from 4 on has its security audit and readiness score (scripts/check-audits.py)"
+python3 scripts/check-audits.py
+python3 scripts/check-audits.py --self-test
+
 step "The History pages' search (scripts/test-history.mjs)"
 if command -v node >/dev/null; then
   node scripts/test-history.mjs target/site
+else
+  echo "skipped: Node isn't installed"
+fi
+
+step "The model benchmark's results page (scripts/test-models-site.py)"
+python3 scripts/test-models-site.py
+
+step "The model benchmark's tasks and harness (scripts/test-bench-models.mjs)"
+if command -v node >/dev/null; then
+  node scripts/test-bench-models.mjs --cairn target/debug/cairn | tail -1
 else
   echo "skipped: Node isn't installed"
 fi
@@ -64,4 +84,12 @@ for f in examples/*.crn; do
   grep -q "$(basename "$f")" spec/README.md || { echo "not in spec/README.md: $f"; missing=1; }
 done
 [ "$missing" -eq 0 ] && echo "ok"
+
+# Everything passed. If the tree was clean, at the same commit, from start to end, the
+# checks ran on exactly that commit: note it, so the pre-push hook needn't run them all
+# again for the same commit (.githooks/pre-push). Any other state leaves no note.
+if [ "$missing" -eq 0 ] && [ -z "$start_tree" ] && [ -z "$(git status --porcelain)" ] \
+   && [ "$(git rev-parse HEAD)" = "$start_head" ]; then
+  echo "$start_head" > "$stamp"
+fi
 exit "$missing"

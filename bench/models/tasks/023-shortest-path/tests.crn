@@ -1,0 +1,31 @@
+test "a straight line" {
+    Assert.Equal(ShortestPath(["S.E"]), Some(2));
+    Assert.Equal(ShortestPath(["S", "E"]), Some(1));
+}
+
+test "around a wall" {
+    Assert.Equal(ShortestPath(["S.#", "#.#", "..E"]), Some(4));
+}
+
+test "a longer maze" {
+    let maze = [
+        "S.#....",
+        ".##.##.",
+        "...#...",
+        "##.#.#.",
+        "...#.#E",
+    ];
+    Assert.Equal(ShortestPath(maze), None);
+    let open = [
+        "S.#....",
+        ".##.##.",
+        ".......",
+        "##.#.#.",
+        "....#.E",
+    ];
+    Assert.Equal(ShortestPath(open), Some(10));
+}
+
+test "walled off" {
+    Assert.Equal(ShortestPath(["S#E"]), None);
+}

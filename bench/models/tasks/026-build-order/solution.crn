@@ -1,0 +1,28 @@
+Result<List<string>, string> BuildOrder(Map<string, List<string>> needs) {
+    var names: List<string> = [];
+    let known = Set<string>();
+    foreach ((name, list) in needs) {
+        if (known.Add(name)) {
+            names.Add(name);
+        }
+        foreach (n in list) {
+            if (known.Add(n)) {
+                names.Add(n);
+            }
+        }
+    }
+    names.Sort();
+    let placed = Set<string>();
+    var order: List<string> = [];
+    while (order.Count < names.Count) {
+        let next = names.Find(n => !placed.Contains(n) && (needs.Get(n) ?? []).All(d => placed.Contains(d)));
+        match next {
+            Some(n) => {
+                placed.Add(n);
+                order.Add(n);
+            },
+            None => return Err("the needs go round in a circle"),
+        }
+    }
+    return Ok(order);
+}

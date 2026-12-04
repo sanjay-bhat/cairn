@@ -1,0 +1,36 @@
+test "a new account" {
+    let a = Account("ada");
+    Assert.Equal(a.Owner, "ada");
+    Assert.Equal(a.Balance, 0);
+}
+
+test "deposits" {
+    let a = Account("ada");
+    Assert.True(a.Deposit(100));
+    Assert.True(!a.Deposit(0));
+    Assert.True(!a.Deposit(-5));
+    Assert.Equal(a.Balance, 100);
+}
+
+test "withdrawals" {
+    let a = Account("ada");
+    a.Deposit(100);
+    Assert.Equal(a.Withdraw(30), Ok(70));
+    Assert.True(a.Withdraw(100) is Err(_));
+    Assert.True(a.Withdraw(0) is Err(_));
+    Assert.Equal(a.Balance, 70);
+}
+
+test "two accounts are separate" {
+    let a = Account("ada");
+    let b = Account("alan");
+    a.Deposit(10);
+    Assert.Equal(b.Balance, 0);
+}
+
+test "the whole balance can be withdrawn" {
+    let a = Account("ada");
+    a.Deposit(70);
+    Assert.Equal(a.Withdraw(70), Ok(0));
+    Assert.Equal(a.Balance, 0);
+}

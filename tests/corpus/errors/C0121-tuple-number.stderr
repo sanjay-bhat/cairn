@@ -1,0 +1,14 @@
+error[C0121]: Cairn has no `.0`: a tuple's parts aren't numbered
+  --> errors/C0121-tuple-number.crn:3:34
+   |
+ 3 | int Sum((int, int) pair) => pair.0 + pair.1;
+   |                                  ^ not a name
+   = note: take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach`
+
+error[C0121]: Cairn has no `.0`: a tuple's parts aren't numbered
+  --> errors/C0121-tuple-number.crn:3:43
+   |
+ 3 | int Sum((int, int) pair) => pair.0 + pair.1;
+   |                                           ^ not a name
+   = note: take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach`
+

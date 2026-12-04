@@ -34,7 +34,7 @@ M1 comes first because every later milestone is tested with it, and because the 
 | M6. Typed holes and the MCP server | Done |
 | M7. Benchmarks | Done |
 | M8. A fuzzer, and line numbers in panics | Done |
-| M9. A benchmark of models writing Cairn | Not started |
+| M9. A benchmark of models writing Cairn | Done: five open-weight models through thirty tasks, 480 answers judged, on the website at `/bench/models/` |
 
 ## What M1 adds
 
@@ -92,6 +92,25 @@ Everything is in `editors/` ([decision 0029](decisions/0029-editor-packages.md))
 - **Only highlighting uses the tree-sitter grammar** so far: no indentation, folding or text objects from it.
 - **The grammar accepts a little more than the compiler does** (a trailing comma in a few places, a function with no body outside an interface): harmless for highlighting, and listed here so nobody takes it for the language's definition.
 - **The spec's operator table disagrees with the parser** about where `is` and ranges sit (`spec/01-syntax.md`). The grammar follows the parser; the spec or the parser needs correcting.
+
+## What M9 adds
+
+- **A benchmark of models writing Cairn** (`bench/models/`, `scripts/bench-models.mjs`; method in `bench/models/README.md`). A model gets a primer (a short note, then the spec's chapters on syntax and types) and a task, and answers with a file of Cairn. Hidden tests it never sees judge the answer; when they fail, the model is told what the compiler or the tests said, and tries again, up to four times. Every task is run twice: on its own, and with `cairn mcp` to ask the compiler while it writes.
+- **Thirty tasks**, ten easy, fourteen medium and six hard, each with a reference solution that passes its hidden tests (`--validate` checks them all in CI).
+- **A judge that is hard to fool**: an answer declaring, or binding in a pattern, any name the hidden tests lean on (`Assert`, `Some`, `Ok`, a task's own types) is tampering; hidden tests run without the answer's doc examples; two tests that must fail are added to every run; a pass is every hidden test, by name, run and passed; an answer the compiler can't build yet (C0301) is the compiler's gap, not the model's mistake.
+- **Money kept in hand**: a priced model runs only under `--max-dollars`; the harness stops before any request that could pass it, taking the longest answer the model has given as the worst case, and says so and fails if a host that ignores the limit takes one request past it; it counts what the provider says it charged; an answer that never arrives, or a connection dropped after sending, is counted at its worst and isn't sent again. Keys come from environment variables and never reach a file or the console.
+- **Results that can be checked**: written after every attempt, resumable, an attempt that ended in an error tried again, every answer kept with its round. The run of 3 December is in `bench/models/results/2026-12/`: Kimi K3.1 Pro, Qwen3.8 2.4T, DeepSeek V4 Pro, GLM-5.4 and Beam 1.0, the first three of them twice; 480 answers, 98.1% right the first time, all in the end; $9.00.
+- **The page** `/bench/models/`, drawn by `scripts/models_site.py` from the newest run at every build of the site.
+- **Four errors from what models got wrong**: C0117 (a C# cast, with a fix to `long(x)`), C0121 (`pair.0`), and on C0204 a fix that adds `()` to a method named without it and one that converts the narrower of two number types. A C0301 gap from a finished phase no longer promises a phase.
+- Tests: `scripts/test-bench-models.mjs` (stand-in models and a local server in place of a provider: judging, tampering, money, retries, keys), in `scripts/check.sh` and CI; five corpus programs for the new errors.
+
+## Known gaps after M9
+
+- **The tasks are too easy** to rank the models that ran: 98% right the first time. A harder set is the next step, and with it the harness's output limit, which hosts don't all keep to.
+- **Only open-weight models ran.** Claude, through Claude Code on a subscription, has an adapter that has never been run; paid frontier models were left out for cost.
+- **The first runs' answers weren't kept** (keeping them came during the run), and the harness changed during the run, each change in its own commit; the second runs' answers are all kept.
+- **One run per model, or two.** First-try rates moved by up to four tasks in sixty between runs.
+- **The tasks are public**, so a model trained on this repository later could have seen them.
 
 ## What M8 adds
 

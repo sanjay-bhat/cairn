@@ -1,0 +1,24 @@
+error[C0117]: Cairn has no casts
+  --> errors/C0117-cast.crn:4:12
+   |
+ 4 |     return (long)nums[i] + (long)nums[j] == (long)target;
+   |            ^^^^^^ a C# cast
+   = note: a number becomes a `long` by calling `long(...)`
+help: use `long(...)`
+
+error[C0117]: Cairn has no casts
+  --> errors/C0117-cast.crn:4:28
+   |
+ 4 |     return (long)nums[i] + (long)nums[j] == (long)target;
+   |                            ^^^^^^ a C# cast
+   = note: a number becomes a `long` by calling `long(...)`
+help: use `long(...)`
+
+error[C0117]: Cairn has no casts
+  --> errors/C0117-cast.crn:4:45
+   |
+ 4 |     return (long)nums[i] + (long)nums[j] == (long)target;
+   |                                             ^^^^^^ a C# cast
+   = note: a number becomes a `long` by calling `long(...)`
+help: use `long(...)`
+

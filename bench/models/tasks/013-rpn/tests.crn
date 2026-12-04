@@ -1,0 +1,25 @@
+test "simple sums" {
+    Assert.Equal(EvaluateRpn("3 4 +"), Ok(7));
+    Assert.Equal(EvaluateRpn("5 2 -"), Ok(3));
+}
+
+test "a longer expression" {
+    Assert.Equal(EvaluateRpn("5 1 2 + 4 * + 3 -"), Ok(14));
+}
+
+test "division rounds toward zero" {
+    Assert.Equal(EvaluateRpn("7 2 /"), Ok(3));
+    Assert.Equal(EvaluateRpn("-7 2 /"), Ok(-3));
+}
+
+test "negative numbers and extra spaces" {
+    Assert.Equal(EvaluateRpn(" 2  -3 * "), Ok(-6));
+}
+
+test "errors" {
+    Assert.True(EvaluateRpn("1 +") is Err(_));
+    Assert.True(EvaluateRpn("1 0 /") is Err(_));
+    Assert.True(EvaluateRpn("1 2") is Err(_));
+    Assert.True(EvaluateRpn("") is Err(_));
+    Assert.True(EvaluateRpn("1 x +") is Err(_));
+}

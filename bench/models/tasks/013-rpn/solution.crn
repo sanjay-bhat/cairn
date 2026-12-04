@@ -1,0 +1,36 @@
+Result<int, string> EvaluateRpn(string expr) {
+    var stack: List<int> = [];
+    foreach (token in expr.Split(" ")) {
+        if (token.IsEmpty) {
+            continue;
+        }
+        if (token == "+" || token == "-" || token == "*" || token == "/") {
+            let b = stack.RemoveLast();
+            let a = stack.RemoveLast();
+            match (a, b) {
+                (Some(x), Some(y)) => {
+                    if (token == "/" && y == 0) {
+                        return Err("division by zero");
+                    }
+                    let value = match token {
+                        "+" => x + y,
+                        "-" => x - y,
+                        "*" => x * y,
+                        _ => x / y,
+                    };
+                    stack.Add(value);
+                },
+                _ => return Err($"`{token}` needs two numbers"),
+            }
+        } else {
+            match int.Parse(token) {
+                Some(n) => stack.Add(n),
+                None => return Err($"`{token}` is not a number or an operator"),
+            }
+        }
+    }
+    if (stack.Count != 1) {
+        return Err($"{stack.Count} numbers are left, not one");
+    }
+    return Ok(stack[0]);
+}

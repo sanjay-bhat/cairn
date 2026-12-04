@@ -191,6 +191,29 @@ struct UserGlobal {
 /// No place in the source: the language's own helpers, and code that belongs to no line.
 const NO_PLACE: u32 = u32::MAX;
 
+/// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
+/// same). A C0301 gap from an earlier phase names no phase to bring it.
+const CURRENT_PHASE: u8 = 3;
+
+/// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
+const LATER_PHASE: &str = "a later phase of the roadmap adds this";
+const NO_PHASE: &str = "no phase of the roadmap has taken this on yet";
+
+/// Whether `d` is a C0301 gap that a phase after the current one brings. `cairn test` skips
+/// a file whose only errors are such gaps (its tests can't run yet, which isn't failing) and
+/// fails one with any other gap; the fuzzer reports only the other kind. Both ask here, so
+/// they can't drift from the notes `unsupported` writes.
+pub fn later_phase_gap(d: &Diagnostic) -> bool {
+    d.code == "C0301"
+        && d.notes.iter().any(|n| {
+            n.starts_with(LATER_PHASE)
+                || n.strip_prefix("Phase ")
+                    .and_then(|rest| rest.split_once(" of the roadmap adds this"))
+                    .and_then(|(p, _)| p.parse::<u8>().ok())
+                    .is_some_and(|p| p > CURRENT_PHASE)
+        })
+}
+
 struct Body {
     sig: Sig,
     locals: Vec<ValType>,
@@ -340,10 +363,11 @@ impl<'a> Gen<'a> {
             )
             .with_label("not supported by `cairn build` yet")
             // Phase 0 stands for parts of the standard library that arrive with several
-            // later phases (the network, tests, the AI library).
+            // later phases (the network, tests, the AI library). A gap left by a phase that
+            // is finished promises nothing: no phase has it on its list.
             .with_note(match phase {
-                0 => "a later phase of the roadmap adds this; `cairn check` already checks it"
-                    .to_string(),
+                0 => format!("{LATER_PHASE}; `cairn check` already checks it"),
+                p if p < CURRENT_PHASE => format!("{NO_PHASE}; `cairn check` already checks it"),
                 _ => format!(
                     "Phase {phase} of the roadmap adds this; `cairn check` already checks it"
                 ),
@@ -3367,6 +3391,28 @@ fn parse_int(text: &str) -> Option<i128> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// C0301's notes promise phases, so the phase they count from has to be the real one.
+    #[test]
+    fn current_phase_is_the_readmes() {
+        let readme = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"));
+        let row = readme
+            .lines()
+            .find(|l| l.contains("← now"))
+            .expect("README.md marks no phase \"← now\"");
+        let phase: u8 = row
+            .split('|')
+            .nth(1)
+            .unwrap()
+            .trim()
+            .trim_matches('*')
+            .parse()
+            .unwrap();
+        assert_eq!(
+            CURRENT_PHASE, phase,
+            "update CURRENT_PHASE in codegen/mod.rs to the phase README.md marks \"← now\""
+        );
+    }
 
     #[test]
     fn int_literals() {

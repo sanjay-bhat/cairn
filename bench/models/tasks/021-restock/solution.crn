@@ -1,0 +1,4 @@
+record Item(string Name, int Quantity);
+
+List<Item> Restock(List<Item> stock, Map<string, int> deliveries) =>
+    stock.Select(item => item with { Quantity = item.Quantity + (deliveries.Get(item.Name) ?? 0) });

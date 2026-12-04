@@ -67,6 +67,9 @@ jobs:
       # index as HTML or as a pattern, and the pages keep the site's Content-Security-Policy.
       - name: The History pages' search finds things and refuses hostile input
         run: node scripts/test-history.mjs target/site
+      # Milestone 9's tasks and harness, with stand-ins for the models: nothing is paid for.
+      - name: The model benchmark's tasks pass their own tests, and the harness works
+        run: node scripts/test-bench-models.mjs --cairn target/debug/cairn
 
   # Decision 0011: the same programs in Cairn, TypeScript and Rust, and a guard against
   # Cairn getting slower. The new compiler and the newest release's build the benchmarks,
@@ -182,6 +185,10 @@ jobs:
         run: python3 scripts/history_site.py --check
       - name: Work on the compiler, the spec or the decisions has a journal entry
         run: python3 scripts/check-journal.py
+      - name: Every finished phase from 4 on has its security audit and readiness score
+        run: python3 scripts/check-audits.py && python3 scripts/check-audits.py --self-test
+      - name: The model benchmark's results page handles odd results
+        run: python3 scripts/test-models-site.py
 
   spec:
     runs-on: ubuntu-latest

@@ -1,0 +1,16 @@
+// A function where its result was wanted, that `()` alone wouldn't mend: a lambda written
+// out, and a name holding an optional function. No fix is offered for either.
+int Three() {
+    return () => 3;
+}
+
+int Maybe(Func<int>? maybe) {
+    let f = maybe;
+    return f;
+}
+
+class Box {
+    public Func<int>? Maybe = None;
+}
+
+int? Through(Box? box) => box?.Maybe;

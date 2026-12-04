@@ -1,0 +1,15 @@
+test "the first long enough" {
+    Assert.Equal(FirstLongWord(["a", "tree", "forest"], 4), Some("tree"));
+}
+
+test "none long enough" {
+    Assert.Equal(FirstLongWord(["a", "b"], 2), None);
+}
+
+test "an empty list" {
+    Assert.Equal(FirstLongWord([], 1), None);
+}
+
+test "any word is long enough for zero" {
+    Assert.Equal(FirstLongWord(["x", "yy"], 0), Some("x"));
+}

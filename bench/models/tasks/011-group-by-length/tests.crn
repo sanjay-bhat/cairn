@@ -1,0 +1,15 @@
+test "words are grouped" {
+    let groups = GroupByLength(["cat", "horse", "dog", "a", "cat"]);
+    Assert.Equal(groups.Get(3), Some(["cat", "dog", "cat"]));
+    Assert.Equal(groups.Get(5), Some(["horse"]));
+    Assert.Equal(groups.Get(1), Some(["a"]));
+    Assert.Equal(groups.Get(2), None);
+}
+
+test "keys in the order they first appear" {
+    Assert.Equal(GroupByLength(["cat", "horse", "dog", "a"]).Keys, [3, 5, 1]);
+}
+
+test "no words" {
+    Assert.Equal(GroupByLength([]).Count, 0);
+}

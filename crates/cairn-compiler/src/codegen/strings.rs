@@ -189,7 +189,7 @@ impl FnGen<'_, '_> {
                     t = self.ty(b);
                 }
                 let Some(vt) = self.valtype(&t, a.span)? else {
-                    return self.unsupported("comparing `void` values", 3, span);
+                    return self.unsupported("comparing `void` values", 2, span);
                 };
                 let (x, y) = (self.new_local(vt), self.new_local(vt));
                 if self.expr_as(a, &t)? == Ty::Never {
@@ -267,7 +267,7 @@ impl FnGen<'_, '_> {
                 self.assert_fail(5, span);
                 return Ok(Ty::Never);
             }
-            other => return self.unsupported(&format!("`Assert.{other}`"), 3, name.span),
+            other => return self.unsupported(&format!("`Assert.{other}`"), 2, name.span),
         }
         Ok(Ty::Void)
     }

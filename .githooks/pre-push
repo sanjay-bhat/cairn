@@ -4,7 +4,25 @@
 # Skip in an emergency:   git push --no-verify
 set -euo pipefail
 
-if ! bash "$(git rev-parse --show-toplevel)/scripts/check.sh"; then
+root=$(git rev-parse --show-toplevel)
+
+# The commits being pushed, from what git gives the hook on standard input, one line a ref:
+# <local ref> <local sha> <remote ref> <remote sha>. A deleted ref's local sha is all zeros.
+pushed=$(awk '$2 !~ /^0+$/ { print $2 }' | sort -u)
+
+# scripts/check.sh leaves a note naming the commit when every check passed on it with a
+# clean tree. If that is exactly what is being pushed, and nothing has changed since, the
+# checks have already passed on it: running them again would only hold the connection open
+# for minutes, which an SSH push doesn't survive. Anything else runs them in full.
+stamp="$(git rev-parse --git-dir)/cairn-check-passed"
+head=$(git rev-parse HEAD)
+if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$head" ] && [ "$pushed" = "$head" ] \
+   && [ -z "$(git -C "$root" status --porcelain)" ]; then
+  printf 'scripts/check.sh already passed on %s, and nothing has changed since: not running it again.\n' "${head:0:7}"
+  exit 0
+fi
+
+if ! bash "$root/scripts/check.sh"; then
   printf '\n\033[31mPush stopped: fix the failing check above, or push with --no-verify to skip.\033[0m\n' >&2
   exit 1
 fi

@@ -1,0 +1,10 @@
+bool IsPalindrome(string text) {
+    let s = text.Replace(" ", "").ToLower();
+    let n = s.Length;
+    foreach (i in 0..n / 2) {
+        if (s.Slice(i..i + 1) != s.Slice(n - 1 - i..n - i)) {
+            return false;
+        }
+    }
+    return true;
+}

@@ -1,0 +1,17 @@
+int LastStanding(int n, int k) {
+    let circle = Deque<int>();
+    foreach (i in 1..=n) {
+        circle.PushBack(i);
+    }
+    var left = n;
+    while (left > 1) {
+        foreach (_ in 0..k - 1) {
+            if (circle.PopFront() is Some(p)) {
+                circle.PushBack(p);
+            }
+        }
+        circle.PopFront();
+        left--;
+    }
+    return circle.PopFront() ?? 0;
+}

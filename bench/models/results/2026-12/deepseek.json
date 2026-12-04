@@ -1,0 +1,2903 @@
+{
+ "run": {
+  "started": "2026-12-03T22:02:46.021Z",
+  "cairn": "cairn 0.0.0",
+  "commit": "1d2d6ab",
+  "primer": "6751322941c3",
+  "rounds": 4
+ },
+ "attempts": [
+  {
+   "model": "deepseek",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6921,
+     "tokensOut": 4735,
+     "toolCalls": 0,
+     "dollars": 0.00879075648
+    }
+   ],
+   "seconds": 114,
+   "tokensIn": 6921,
+   "tokensOut": 4735,
+   "toolCalls": 0,
+   "dollars": 0.00879075648
+  },
+  {
+   "model": "deepseek",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 18969,
+     "tokensOut": 2575,
+     "toolCalls": 1,
+     "dollars": 0.00774252864
+    }
+   ],
+   "seconds": 61.2,
+   "tokensIn": 18969,
+   "tokensOut": 2575,
+   "toolCalls": 1,
+   "dollars": 0.007742528640000001
+  },
+  {
+   "model": "deepseek",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6985,
+     "tokensOut": 11127,
+     "toolCalls": 0,
+     "dollars": 0.01996534848
+    }
+   ],
+   "seconds": 205.4,
+   "tokensIn": 6985,
+   "tokensOut": 11127,
+   "toolCalls": 0,
+   "dollars": 0.01996534848
+  },
+  {
+   "model": "deepseek",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 18876,
+     "tokensOut": 3122,
+     "toolCalls": 1,
+     "dollars": 0.00783870912
+    }
+   ],
+   "seconds": 56,
+   "tokensIn": 18876,
+   "tokensOut": 3122,
+   "toolCalls": 1,
+   "dollars": 0.007838709120000002
+  },
+  {
+   "model": "deepseek",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6888,
+     "tokensOut": 1773,
+     "toolCalls": 0,
+     "dollars": 0.00361060128
+    }
+   ],
+   "seconds": 31,
+   "tokensIn": 6888,
+   "tokensOut": 1773,
+   "toolCalls": 0,
+   "dollars": 0.0036106012800000004
+  },
+  {
+   "model": "deepseek",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17253,
+     "tokensOut": 586,
+     "toolCalls": 1,
+     "dollars": 0.00247734432
+    }
+   ],
+   "seconds": 11.2,
+   "tokensIn": 17253,
+   "tokensOut": 586,
+   "toolCalls": 1,
+   "dollars": 0.00247734432
+  },
+  {
+   "model": "deepseek",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6927,
+     "tokensOut": 2169,
+     "toolCalls": 0,
+     "dollars": 0.00432324288
+    }
+   ],
+   "seconds": 37,
+   "tokensIn": 6927,
+   "tokensOut": 2169,
+   "toolCalls": 0,
+   "dollars": 0.004323242880000001
+  },
+  {
+   "model": "deepseek",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17537,
+     "tokensOut": 945,
+     "toolCalls": 1,
+     "dollars": 0.00326781312
+    }
+   ],
+   "seconds": 19.8,
+   "tokensIn": 17537,
+   "tokensOut": 945,
+   "toolCalls": 1,
+   "dollars": 0.00326781312
+  },
+  {
+   "model": "deepseek",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 6963,
+     "tokensOut": 9555,
+     "toolCalls": 0,
+     "dollars": 0.01721351808
+    }
+   ],
+   "seconds": 144.6,
+   "tokensIn": 6963,
+   "tokensOut": 9555,
+   "toolCalls": 0,
+   "dollars": 0.017213518080000004
+  },
+  {
+   "model": "deepseek",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 66419,
+     "tokensOut": 10993,
+     "toolCalls": 4,
+     "dollars": 0.028558400640000002
+    }
+   ],
+   "seconds": 203.5,
+   "tokensIn": 66419,
+   "tokensOut": 10993,
+   "toolCalls": 4,
+   "dollars": 0.028558400640000002
+  },
+  {
+   "model": "deepseek",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6959,
+     "tokensOut": 1287,
+     "toolCalls": 0,
+     "dollars": 0.00280503168
+    }
+   ],
+   "seconds": 27,
+   "tokensIn": 6959,
+   "tokensOut": 1287,
+   "toolCalls": 0,
+   "dollars": 0.0028050316800000002
+  },
+  {
+   "model": "deepseek",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 17873,
+     "tokensOut": 1178,
+     "toolCalls": 1,
+     "dollars": 0.0038689411200000003
+    }
+   ],
+   "seconds": 22.5,
+   "tokensIn": 17873,
+   "tokensOut": 1178,
+   "toolCalls": 1,
+   "dollars": 0.0038689411200000003
+  },
+  {
+   "model": "deepseek",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6881,
+     "tokensOut": 864,
+     "toolCalls": 0,
+     "dollars": 0.00202269408
+    }
+   ],
+   "seconds": 15.3,
+   "tokensIn": 6881,
+   "tokensOut": 864,
+   "toolCalls": 0,
+   "dollars": 0.00202269408
+  },
+  {
+   "model": "deepseek",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17863,
+     "tokensOut": 1236,
+     "toolCalls": 1,
+     "dollars": 0.0039641923200000005
+    }
+   ],
+   "seconds": 24.4,
+   "tokensIn": 17863,
+   "tokensOut": 1236,
+   "toolCalls": 1,
+   "dollars": 0.0039641923200000005
+  },
+  {
+   "model": "deepseek",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6921,
+     "tokensOut": 1649,
+     "toolCalls": 0,
+     "dollars": 0.00341371008
+    }
+   ],
+   "seconds": 27.6,
+   "tokensIn": 6921,
+   "tokensOut": 1649,
+   "toolCalls": 0,
+   "dollars": 0.00341371008
+  },
+  {
+   "model": "deepseek",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17798,
+     "tokensOut": 1277,
+     "toolCalls": 1,
+     "dollars": 0.0039978787200000004
+    }
+   ],
+   "seconds": 24.1,
+   "tokensIn": 17798,
+   "tokensOut": 1277,
+   "toolCalls": 1,
+   "dollars": 0.0039978787200000004
+  },
+  {
+   "model": "deepseek",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 6920,
+     "tokensOut": 5184,
+     "toolCalls": 0,
+     "dollars": 0.00957251328
+    }
+   ],
+   "seconds": 78.9,
+   "tokensIn": 6920,
+   "tokensOut": 5184,
+   "toolCalls": 0,
+   "dollars": 0.009572513280000014
+  },
+  {
+   "model": "deepseek",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 18217,
+     "tokensOut": 2007,
+     "toolCalls": 1,
+     "dollars": 0.00551318592
+    }
+   ],
+   "seconds": 34.1,
+   "tokensIn": 18217,
+   "tokensOut": 2007,
+   "toolCalls": 1,
+   "dollars": 0.00551318592
+  },
+  {
+   "model": "deepseek",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6939,
+     "tokensOut": 870,
+     "toolCalls": 0,
+     "dollars": 0.00206683488
+    }
+   ],
+   "seconds": 16.2,
+   "tokensIn": 6939,
+   "tokensOut": 870,
+   "toolCalls": 0,
+   "dollars": 0.002066834880000007
+  },
+  {
+   "model": "deepseek",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 17261,
+     "tokensOut": 520,
+     "toolCalls": 1,
+     "dollars": 0.00236699232
+    }
+   ],
+   "seconds": 10.5,
+   "tokensIn": 17261,
+   "tokensOut": 520,
+   "toolCalls": 1,
+   "dollars": 0.002366992320000011
+  },
+  {
+   "model": "deepseek",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6929,
+     "tokensOut": 1000,
+     "toolCalls": 0,
+     "dollars": 0.00228753888
+    }
+   ],
+   "seconds": 17.1,
+   "tokensIn": 6929,
+   "tokensOut": 1000,
+   "toolCalls": 0,
+   "dollars": 0.00228753888
+  },
+  {
+   "model": "deepseek",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17416,
+     "tokensOut": 686,
+     "toolCalls": 1,
+     "dollars": 0.0027462547199999998
+    }
+   ],
+   "seconds": 13.5,
+   "tokensIn": 17416,
+   "tokensOut": 686,
+   "toolCalls": 1,
+   "dollars": 0.0027462547200000076
+  },
+  {
+   "model": "deepseek",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6901,
+     "tokensOut": 865,
+     "toolCalls": 0,
+     "dollars": 0.00203605248
+    }
+   ],
+   "seconds": 16.5,
+   "tokensIn": 6901,
+   "tokensOut": 865,
+   "toolCalls": 0,
+   "dollars": 0.00203605248
+  },
+  {
+   "model": "deepseek",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 25888,
+     "tokensOut": 545,
+     "toolCalls": 2,
+     "dollars": 0.00300517536
+    }
+   ],
+   "seconds": 12.8,
+   "tokensIn": 25888,
+   "tokensOut": 545,
+   "toolCalls": 2,
+   "dollars": 0.00300517536
+  },
+  {
+   "model": "deepseek",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6911,
+     "tokensOut": 1064,
+     "toolCalls": 0,
+     "dollars": 0.00238859808
+    }
+   ],
+   "seconds": 17.8,
+   "tokensIn": 6911,
+   "tokensOut": 1064,
+   "toolCalls": 0,
+   "dollars": 0.00238859808
+  },
+  {
+   "model": "deepseek",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 17624,
+     "tokensOut": 940,
+     "toolCalls": 1,
+     "dollars": 0.0033096307199999998
+    }
+   ],
+   "seconds": 18.9,
+   "tokensIn": 17624,
+   "tokensOut": 940,
+   "toolCalls": 1,
+   "dollars": 0.003309630720000012
+  },
+  {
+   "model": "deepseek",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6955,
+     "tokensOut": 4348,
+     "toolCalls": 0,
+     "dollars": 0.00813619488
+    }
+   ],
+   "seconds": 72.8,
+   "tokensIn": 6955,
+   "tokensOut": 4348,
+   "toolCalls": 0,
+   "dollars": 0.008136194880000003
+  },
+  {
+   "model": "deepseek",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 18246,
+     "tokensOut": 1781,
+     "toolCalls": 1,
+     "dollars": 0.005136246719999999
+    }
+   ],
+   "seconds": 34.4,
+   "tokensIn": 18246,
+   "tokensOut": 1781,
+   "toolCalls": 1,
+   "dollars": 0.005136246720000015
+  },
+  {
+   "model": "deepseek",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7024,
+     "tokensOut": 6069,
+     "toolCalls": 0,
+     "dollars": 0.01117494048
+    }
+   ],
+   "seconds": 93.9,
+   "tokensIn": 7024,
+   "tokensOut": 6069,
+   "toolCalls": 0,
+   "dollars": 0.011174940480000006
+  },
+  {
+   "model": "deepseek",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 21744,
+     "tokensOut": 10813,
+     "toolCalls": 1,
+     "dollars": 0.0227714256
+    }
+   ],
+   "seconds": 195.7,
+   "tokensIn": 21744,
+   "tokensOut": 10813,
+   "toolCalls": 1,
+   "dollars": 0.022771425600000006
+  },
+  {
+   "model": "deepseek",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6985,
+     "tokensOut": 1254,
+     "toolCalls": 0,
+     "dollars": 0.00276263328
+    }
+   ],
+   "seconds": 24.7,
+   "tokensIn": 6985,
+   "tokensOut": 1254,
+   "toolCalls": 0,
+   "dollars": 0.0027626332800000097
+  },
+  {
+   "model": "deepseek",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 17599,
+     "tokensOut": 808,
+     "toolCalls": 1,
+     "dollars": 0.00306511392
+    }
+   ],
+   "seconds": 16.4,
+   "tokensIn": 17599,
+   "tokensOut": 808,
+   "toolCalls": 1,
+   "dollars": 0.003065113920000001
+  },
+  {
+   "model": "deepseek",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6982,
+     "tokensOut": 2796,
+     "toolCalls": 0,
+     "dollars": 0.00544767168
+    }
+   ],
+   "seconds": 47.2,
+   "tokensIn": 6982,
+   "tokensOut": 2796,
+   "toolCalls": 0,
+   "dollars": 0.00544767168
+  },
+  {
+   "model": "deepseek",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 27901,
+     "tokensOut": 1573,
+     "toolCalls": 2,
+     "dollars": 0.00543024768
+    }
+   ],
+   "seconds": 29.1,
+   "tokensIn": 27901,
+   "tokensOut": 1573,
+   "toolCalls": 2,
+   "dollars": 0.00543024768
+  },
+  {
+   "model": "deepseek",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6930,
+     "tokensOut": 4093,
+     "toolCalls": 0,
+     "dollars": 0.00767736288
+    }
+   ],
+   "seconds": 69,
+   "tokensIn": 6930,
+   "tokensOut": 4093,
+   "toolCalls": 0,
+   "dollars": 0.0076773628800000104
+  },
+  {
+   "model": "deepseek",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 57749,
+     "tokensOut": 6818,
+     "toolCalls": 4,
+     "dollars": 0.01892467104
+    }
+   ],
+   "seconds": 117.4,
+   "tokensIn": 57749,
+   "tokensOut": 6818,
+   "toolCalls": 4,
+   "dollars": 0.018924671040000007
+  },
+  {
+   "model": "deepseek",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6926,
+     "tokensOut": 1413,
+     "toolCalls": 0,
+     "dollars": 0.00300540768
+    }
+   ],
+   "seconds": 25.3,
+   "tokensIn": 6926,
+   "tokensOut": 1413,
+   "toolCalls": 0,
+   "dollars": 0.0030054076800000162
+  },
+  {
+   "model": "deepseek",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 17595,
+     "tokensOut": 933,
+     "toolCalls": 1,
+     "dollars": 0.0032805907199999996
+    }
+   ],
+   "seconds": 18.3,
+   "tokensIn": 17595,
+   "tokensOut": 933,
+   "toolCalls": 1,
+   "dollars": 0.0032805907200000317
+  },
+  {
+   "model": "deepseek",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6920,
+     "tokensOut": 3678,
+     "toolCalls": 0,
+     "dollars": 0.00694845888
+    }
+   ],
+   "seconds": 59.2,
+   "tokensIn": 6920,
+   "tokensOut": 3678,
+   "toolCalls": 0,
+   "dollars": 0.006948458880000008
+  },
+  {
+   "model": "deepseek",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17768,
+     "tokensOut": 1174,
+     "toolCalls": 1,
+     "dollars": 0.00380098752
+    }
+   ],
+   "seconds": 20.3,
+   "tokensIn": 17768,
+   "tokensOut": 1174,
+   "toolCalls": 1,
+   "dollars": 0.00380098752
+  },
+  {
+   "model": "deepseek",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6952,
+     "tokensOut": 2206,
+     "toolCalls": 0,
+     "dollars": 0.00440223168
+    }
+   ],
+   "seconds": 33.9,
+   "tokensIn": 6952,
+   "tokensOut": 2206,
+   "toolCalls": 0,
+   "dollars": 0.00440223168
+  },
+  {
+   "model": "deepseek",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 17843,
+     "tokensOut": 1509,
+     "toolCalls": 1,
+     "dollars": 0.004428251520000001
+    }
+   ],
+   "seconds": 30.6,
+   "tokensIn": 17843,
+   "tokensOut": 1509,
+   "toolCalls": 1,
+   "dollars": 0.004428251520000001
+  },
+  {
+   "model": "deepseek",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6952,
+     "tokensOut": 1325,
+     "toolCalls": 0,
+     "dollars": 0.00286717728
+    }
+   ],
+   "seconds": 24.1,
+   "tokensIn": 6952,
+   "tokensOut": 1325,
+   "toolCalls": 0,
+   "dollars": 0.0028671772800000217
+  },
+  {
+   "model": "deepseek",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 18250,
+     "tokensOut": 1519,
+     "toolCalls": 1,
+     "dollars": 0.00468206112
+    }
+   ],
+   "seconds": 32,
+   "tokensIn": 18250,
+   "tokensOut": 1519,
+   "toolCalls": 1,
+   "dollars": 0.00468206112
+  },
+  {
+   "model": "deepseek",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6992,
+     "tokensOut": 1519,
+     "toolCalls": 0,
+     "dollars": 0.00322843488
+    }
+   ],
+   "seconds": 33.1,
+   "tokensIn": 6992,
+   "tokensOut": 1519,
+   "toolCalls": 0,
+   "dollars": 0.0032284348800000195
+  },
+  {
+   "model": "deepseek",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 18763,
+     "tokensOut": 1985,
+     "toolCalls": 1,
+     "dollars": 0.0056581536
+    }
+   ],
+   "seconds": 39.9,
+   "tokensIn": 18763,
+   "tokensOut": 1985,
+   "toolCalls": 1,
+   "dollars": 0.0056581536
+  },
+  {
+   "model": "deepseek",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 6970,
+     "tokensOut": 7124,
+     "toolCalls": 0,
+     "dollars": 0.01298180928
+    }
+   ],
+   "seconds": 115.7,
+   "tokensIn": 6970,
+   "tokensOut": 7124,
+   "toolCalls": 0,
+   "dollars": 0.01298180928
+  },
+  {
+   "model": "deepseek",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "tokensIn": 31534,
+     "tokensOut": 4472,
+     "toolCalls": 2,
+     "dollars": 0.01178861376
+    }
+   ],
+   "seconds": 72.9,
+   "tokensIn": 31534,
+   "tokensOut": 4472,
+   "toolCalls": 2,
+   "dollars": 0.01178861376000001
+  },
+  {
+   "model": "deepseek",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7085,
+     "tokensOut": 8990,
+     "toolCalls": 0,
+     "dollars": 0.01629991968
+    }
+   ],
+   "seconds": 154.6,
+   "tokensIn": 7085,
+   "tokensOut": 8990,
+   "toolCalls": 0,
+   "dollars": 0.01629991968
+  },
+  {
+   "model": "deepseek",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 33205,
+     "tokensOut": 5752,
+     "toolCalls": 2,
+     "dollars": 0.014587953599999998
+    }
+   ],
+   "seconds": 122.6,
+   "tokensIn": 33205,
+   "tokensOut": 5752,
+   "toolCalls": 2,
+   "dollars": 0.014587953599999998
+  },
+  {
+   "model": "deepseek",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7016,
+     "tokensOut": 12911,
+     "toolCalls": 0,
+     "dollars": 0.02309179488
+    }
+   ],
+   "seconds": 272,
+   "tokensIn": 7016,
+   "tokensOut": 12911,
+   "toolCalls": 0,
+   "dollars": 0.023091794880000016
+  },
+  {
+   "model": "deepseek",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 38597,
+     "tokensOut": 9750,
+     "toolCalls": 2,
+     "dollars": 0.023749028159999998
+    }
+   ],
+   "seconds": 156.4,
+   "tokensIn": 38597,
+   "tokensOut": 9750,
+   "toolCalls": 2,
+   "dollars": 0.023749028159999998
+  },
+  {
+   "model": "deepseek",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 6998,
+     "tokensOut": 5119,
+     "toolCalls": 0,
+     "dollars": 0.00950455968
+    }
+   ],
+   "seconds": 96.1,
+   "tokensIn": 6998,
+   "tokensOut": 5119,
+   "toolCalls": 0,
+   "dollars": 0.009504559680000024
+  },
+  {
+   "model": "deepseek",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "tokensIn": 18771,
+     "tokensOut": 2597,
+     "toolCalls": 1,
+     "dollars": 0.006729148799999999
+    }
+   ],
+   "seconds": 47.2,
+   "tokensIn": 18771,
+   "tokensOut": 2597,
+   "toolCalls": 1,
+   "dollars": 0.006729148800000029
+  },
+  {
+   "model": "deepseek",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 6924,
+     "tokensOut": 1100,
+     "toolCalls": 0,
+     "dollars": 0.00245887488
+    }
+   ],
+   "seconds": 17.9,
+   "tokensIn": 6924,
+   "tokensOut": 1100,
+   "toolCalls": 0,
+   "dollars": 0.002458874880000017
+  },
+  {
+   "model": "deepseek",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "tokensIn": 27449,
+     "tokensOut": 1534,
+     "toolCalls": 2,
+     "dollars": 0.005233588799999999
+    }
+   ],
+   "seconds": 29.5,
+   "tokensIn": 27449,
+   "tokensOut": 1534,
+   "toolCalls": 2,
+   "dollars": 0.005233588800000022
+  },
+  {
+   "model": "deepseek",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 6959,
+     "tokensOut": 5073,
+     "toolCalls": 0,
+     "dollars": 0.00940175808
+    }
+   ],
+   "seconds": 94.7,
+   "tokensIn": 6959,
+   "tokensOut": 5073,
+   "toolCalls": 0,
+   "dollars": 0.00940175808
+  },
+  {
+   "model": "deepseek",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 18418,
+     "tokensOut": 2185,
+     "toolCalls": 1,
+     "dollars": 0.00594007392
+    }
+   ],
+   "seconds": 43.1,
+   "tokensIn": 18418,
+   "tokensOut": 2185,
+   "toolCalls": 1,
+   "dollars": 0.005940073920000011
+  },
+  {
+   "model": "deepseek",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 7058,
+     "tokensOut": 15519,
+     "toolCalls": 0,
+     "dollars": 0.02766036768
+    }
+   ],
+   "seconds": 328.3,
+   "tokensIn": 7058,
+   "tokensOut": 15519,
+   "toolCalls": 0,
+   "dollars": 0.02766036768000002
+  },
+  {
+   "model": "deepseek",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 1,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "tokensIn": 61195,
+     "tokensOut": 13101,
+     "toolCalls": 3,
+     "dollars": 0.03281032128
+    }
+   ],
+   "seconds": 232.2,
+   "tokensIn": 61195,
+   "tokensOut": 13101,
+   "toolCalls": 3,
+   "dollars": 0.03281032128
+  },
+  {
+   "model": "deepseek",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "int SumOfEvens(List<int> nums) {\n    var sum = 0;\n    foreach (n in nums) {\n        if (n % 2 == 0) {\n            sum += n;\n        }\n    }\n    return sum;\n}\n",
+     "tokensIn": 6888,
+     "tokensOut": 1248,
+     "toolCalls": 0,
+     "dollars": 0.011929104
+    }
+   ],
+   "seconds": 36.5,
+   "tokensIn": 6888,
+   "tokensOut": 1248,
+   "toolCalls": 0,
+   "dollars": 0.011929104
+  },
+  {
+   "model": "deepseek",
+   "task": "001-sum-of-evens",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "int SumOfEvens(List<int> nums) {\n    var sum = 0;\n    foreach (n in nums) {\n        if (n % 2 == 0) {\n            sum += n;\n        }\n    }\n    return sum;\n}\n",
+     "tokensIn": 17223,
+     "tokensOut": 557,
+     "toolCalls": 1,
+     "dollars": 0.0062055576
+    }
+   ],
+   "seconds": 16.8,
+   "tokensIn": 17223,
+   "tokensOut": 557,
+   "toolCalls": 1,
+   "dollars": 0.0062055576
+  },
+  {
+   "model": "deepseek",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "Map<string, int> WordCounts(string text) {\n    let counts = Map<string, int>();\n    foreach (word in text.Split(\" \")) {\n        let lower = word.ToLower();\n        if (lower == \"\") { continue; }\n        counts[lower] = (counts.Get(lower) ?? 0) + 1;\n    }\n    return counts;\n}\n",
+     "tokensIn": 6927,
+     "tokensOut": 2820,
+     "toolCalls": 0,
+     "dollars": 0.0105429852
+    }
+   ],
+   "seconds": 69.5,
+   "tokensIn": 6927,
+   "tokensOut": 2820,
+   "toolCalls": 0,
+   "dollars": 0.0105429852
+  },
+  {
+   "model": "deepseek",
+   "task": "002-word-counts",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "Map<string, int> WordCounts(string text) {\n    var counts: Map<string, int> = [:];\n    foreach (word in text.Split(\" \")) {\n        if (word == \"\") continue;\n        let lower = word.ToLower();\n        counts[lower] = (counts.Get(lower) ?? 0) + 1;\n    }\n    return counts;\n}\n",
+     "tokensIn": 17746,
+     "tokensOut": 1342,
+     "toolCalls": 1,
+     "dollars": 0.0078836208
+    }
+   ],
+   "seconds": 32,
+   "tokensIn": 17746,
+   "tokensOut": 1342,
+   "toolCalls": 1,
+   "dollars": 0.007883620800000046
+  },
+  {
+   "model": "deepseek",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "record Version(int Major, int Minor, int Patch);\n\nResult<Version, string> ParseVersion(string text) {\n    let parts = text.Split(\".\");\n\n    if (parts.Count != 3) {\n        return Err(\"invalid version\");\n    }\n\n    foreach (part in parts) {\n        if (part.Length == 0) {\n            return Err(\"invalid version\");\n        }\n\n        for (var i = 0; i < part.Length; i++) {\n            let ch = part.Slice(i..i + 1);\n            if (ch != \"0\" && ch != \"1\" && ch != \"2\" && ch != \"3\" && ch != \"4\" &&\n                ch != \"5\" && ch != \"6\" && ch != \"7\" && ch != \"8\" && ch != \"9\") {\n                return Err(\"invalid version\");\n            }\n        }\n    }\n\n    if (int.Parse(parts[0]) is Some(major)) {\n        if (int.Parse(parts[1]) is Some(minor)) {\n            if (int.Parse(parts[2]) is Some(patch)) {\n                return Ok(Version(major, minor, patch));\n            }\n        }\n    }\n\n    return Err(\"invalid version\");\n}\n",
+     "tokensIn": 6963,
+     "tokensOut": 4881,
+     "toolCalls": 0,
+     "dollars": 0.0175207032
+    }
+   ],
+   "seconds": 101.6,
+   "tokensIn": 6963,
+   "tokensOut": 4881,
+   "toolCalls": 0,
+   "dollars": 0.0175207032
+  },
+  {
+   "model": "deepseek",
+   "task": "003-parse-version",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "record Version(int Major, int Minor, int Patch);\n\nbool IsAllDigits(string text) {\n    if (text.Length == 0) return false;\n    for (var i = 0; i < text.Length; i++) {\n        let c = text.Slice(i..(i + 1));\n        if (c != \"0\" && c != \"1\" && c != \"2\" && c != \"3\" && c != \"4\" &&\n            c != \"5\" && c != \"6\" && c != \"7\" && c != \"8\" && c != \"9\") {\n            return false;\n        }\n    }\n    return true;\n}\n\nResult<int, string> ParsePart(string text, string label) {\n    if (!IsAllDigits(text)) return Err($\"{label} is not a whole number: {text}\");\n    return match int.Parse(text) {\n        Some(n) => Ok(n),\n        None => Err($\"{label} is out of range: {text}\"),\n    };\n}\n\nResult<Version, string> ParseVersion(string text) {\n    let parts = text.Split(\".\");\n    if (parts.Count != 3) {\n        return Err($\"expected exactly three dot-separated numbers, got {parts.Count}\");\n    }\n    let major = ParsePart(parts[0], \"major\")?;\n    let minor = ParsePart(parts[1], \"minor\")?;\n    let patch = ParsePart(parts[2], \"patch\")?;\n    return Ok(Version(major, minor, patch));\n}\n",
+     "tokensIn": 20493,
+     "tokensOut": 4830,
+     "toolCalls": 1,
+     "dollars": 0.022706362799999998
+    }
+   ],
+   "seconds": 92.2,
+   "tokensIn": 20493,
+   "tokensOut": 4830,
+   "toolCalls": 1,
+   "dollars": 0.022706362800000046
+  },
+  {
+   "model": "deepseek",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "public List<string> FizzBuzz(int n) {\n    let result: List<string> = [];\n    for (var i = 1; i <= n; i++) {\n        if (i % 3 == 0 && i % 5 == 0) {\n            result.Add(\"FizzBuzz\");\n        } else if (i % 3 == 0) {\n            result.Add(\"Fizz\");\n        } else if (i % 5 == 0) {\n            result.Add(\"Buzz\");\n        } else {\n            result.Add(i.ToString());\n        }\n    }\n    return result;\n}\n",
+     "tokensIn": 6959,
+     "tokensOut": 1511,
+     "toolCalls": 0,
+     "dollars": 0.0061727952
+    }
+   ],
+   "seconds": 36.7,
+   "tokensIn": 6959,
+   "tokensOut": 1511,
+   "toolCalls": 0,
+   "dollars": 0.006172795200000025
+  },
+  {
+   "model": "deepseek",
+   "task": "004-fizzbuzz",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "List<string> FizzBuzz(int n) {\n    let result: List<string> = [];\n    if (n <= 0) return result;\n    foreach (i in 1..=n) {\n        if (i % 3 == 0 && i % 5 == 0) {\n            result.Add(\"FizzBuzz\");\n        } else if (i % 3 == 0) {\n            result.Add(\"Fizz\");\n        } else if (i % 5 == 0) {\n            result.Add(\"Buzz\");\n        } else {\n            result.Add(i.ToString());\n        }\n    }\n    return result;\n}\n",
+     "tokensIn": 26604,
+     "tokensOut": 897,
+     "toolCalls": 2,
+     "dollars": 0.0075351276
+    }
+   ],
+   "seconds": 28.8,
+   "tokensIn": 26604,
+   "tokensOut": 897,
+   "toolCalls": 2,
+   "dollars": 0.0075351276
+  },
+  {
+   "model": "deepseek",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "int? Largest(List<int> nums) {\n    if (nums.Count == 0) {\n        return None;\n    }\n    var max = nums[0];\n    foreach (n in nums) {\n        if (n > max) {\n            max = n;\n        }\n    }\n    return Some(max);\n}\n",
+     "tokensIn": 6881,
+     "tokensOut": 2155,
+     "toolCalls": 0,
+     "dollars": 0.0082529832
+    }
+   ],
+   "seconds": 49,
+   "tokensIn": 6881,
+   "tokensOut": 2155,
+   "toolCalls": 0,
+   "dollars": 0.008252983200000008
+  },
+  {
+   "model": "deepseek",
+   "task": "005-largest",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "int? Largest(List<int> nums) {\n    if (nums.Count == 0) return None;\n    var largest = nums[0];\n    foreach (n in nums) {\n        if (n > largest) {\n            largest = n;\n        }\n    }\n    return Some(largest);\n}\n",
+     "tokensIn": 17256,
+     "tokensOut": 635,
+     "toolCalls": 1,
+     "dollars": 0.0049540788
+    }
+   ],
+   "seconds": 20.4,
+   "tokensIn": 17256,
+   "tokensOut": 635,
+   "toolCalls": 1,
+   "dollars": 0.0049540788
+  },
+  {
+   "model": "deepseek",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "string Initials(string fullName) {\n    let words = fullName.Split(\" \");\n    let initials: List<string> = [];\n    foreach (word in words) {\n        if (word != \"\") {\n            initials.Add(word.Slice(0..1).ToUpper());\n        }\n    }\n    return initials.Join(\"\");\n}\n",
+     "tokensIn": 6921,
+     "tokensOut": 3429,
+     "toolCalls": 0,
+     "dollars": 0.0125861472
+    }
+   ],
+   "seconds": 67.8,
+   "tokensIn": 6921,
+   "tokensOut": 3429,
+   "toolCalls": 0,
+   "dollars": 0.0125861472
+  },
+  {
+   "model": "deepseek",
+   "task": "006-initials",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "string Initials(string fullName) {\n    let initials: List<string> = [];\n    foreach (word in fullName.Split(\" \")) {\n        if (!word.IsEmpty) {\n            initials.Add(word.Slice(0..1).ToUpper());\n        }\n    }\n    return initials.Join(\"\");\n}\n",
+     "tokensIn": 28319,
+     "tokensOut": 1117,
+     "toolCalls": 2,
+     "dollars": 0.0085533096
+    }
+   ],
+   "seconds": 155.9,
+   "tokensIn": 28319,
+   "tokensOut": 1117,
+   "toolCalls": 2,
+   "dollars": 0.008553309600000003
+  },
+  {
+   "model": "deepseek",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "bool IsPalindrome(string text) {\n    var left = 0;\n    var right = text.Length - 1;\n\n    while (left < right) {\n        while (left < right && text.Slice(left..left + 1) == \" \") {\n            left += 1;\n        }\n\n        while (left < right && text.Slice(right..right + 1) == \" \") {\n            right -= 1;\n        }\n\n        if (left < right) {\n            if (text.Slice(left..left + 1).ToLower() != text.Slice(right..right + 1).ToLower()) {\n                return false;\n            }\n\n            left += 1;\n            right -= 1;\n        }\n    }\n\n    return true;\n}\n",
+     "tokensIn": 6920,
+     "tokensOut": 1951,
+     "toolCalls": 0,
+     "dollars": 0.008648904
+    }
+   ],
+   "seconds": 100.6,
+   "tokensIn": 6920,
+   "tokensOut": 1951,
+   "toolCalls": 0,
+   "dollars": 0.008648904
+  },
+  {
+   "model": "deepseek",
+   "task": "007-palindrome",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "bool IsPalindrome(string text) {\n    let t = text.Replace(\" \", \"\").ToLower();\n    var i = 0;\n    var j = t.Length - 1;\n    while (i < j) {\n        if (t.Slice(i..i + 1) != t.Slice(j..j + 1)) {\n            return false;\n        }\n        i++;\n        j--;\n    }\n    return true;\n}\n",
+     "tokensIn": 17749,
+     "tokensOut": 1265,
+     "toolCalls": 1,
+     "dollars": 0.0073588812
+    }
+   ],
+   "seconds": 142.6,
+   "tokensIn": 17749,
+   "tokensOut": 1265,
+   "toolCalls": 1,
+   "dollars": 0.007358881200000056
+  },
+  {
+   "model": "deepseek",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "enum Shape {\n    Circle(double Radius),\n    Rect(double Width, double Height),\n    Triangle(double Base, double Height),\n}\n\ndouble Area(Shape shape) {\n    return match shape {\n        Circle(r) => Math.PI * r * r,\n        Rect(w, h) => w * h,\n        Triangle(b, h) => 0.5 * b * h,\n    };\n}\n",
+     "tokensIn": 6939,
+     "tokensOut": 1178,
+     "toolCalls": 0,
+     "dollars": 0.0047709684
+    }
+   ],
+   "seconds": 111.4,
+   "tokensIn": 6939,
+   "tokensOut": 1178,
+   "toolCalls": 0,
+   "dollars": 0.00477096840000002
+  },
+  {
+   "model": "deepseek",
+   "task": "008-shape-area",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "enum Shape {\n    Circle(double Radius),\n    Rect(double Width, double Height),\n    Triangle(double Base, double Height),\n}\n\ndouble Area(Shape shape) => match shape {\n    Circle(r) => Math.PI * r * r,\n    Rect(w, h) => w * h,\n    Triangle(b, h) => 0.5 * b * h,\n};\n",
+     "tokensIn": 17503,
+     "tokensOut": 781,
+     "toolCalls": 1,
+     "dollars": 0.0049471224
+    }
+   ],
+   "seconds": 123.3,
+   "tokensIn": 17503,
+   "tokensOut": 781,
+   "toolCalls": 1,
+   "dollars": 0.004947122400000059
+  },
+  {
+   "model": "deepseek",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "List<int> RunningTotals(List<int> nums) {\n    var result = List<int>();\n    var sum = 0;\n    foreach (n in nums) {\n        sum += n;\n        result.Add(sum);\n    }\n    return result;\n}\n",
+     "tokensIn": 6929,
+     "tokensOut": 1048,
+     "toolCalls": 0,
+     "dollars": 0.005389032
+    }
+   ],
+   "seconds": 40.4,
+   "tokensIn": 6929,
+   "tokensOut": 1048,
+   "toolCalls": 0,
+   "dollars": 0.005389032
+  },
+  {
+   "model": "deepseek",
+   "task": "009-running-totals",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "public List<int> RunningTotals(List<int> nums) {\n    let totals = List<int>();\n    var sum = 0;\n    foreach (n in nums) {\n        sum += n;\n        totals.Add(sum);\n    }\n    return totals;\n}\n",
+     "tokensIn": 17422,
+     "tokensOut": 673,
+     "toolCalls": 1,
+     "dollars": 0.0044927124
+    }
+   ],
+   "seconds": 102.5,
+   "tokensIn": 17422,
+   "tokensOut": 673,
+   "toolCalls": 1,
+   "dollars": 0.0044927124
+  },
+  {
+   "model": "deepseek",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "string? FirstLongWord(List<string> words, int minLength) => words.Find(w => w.Length >= minLength);\n",
+     "tokensIn": 6901,
+     "tokensOut": 1407,
+     "toolCalls": 0,
+     "dollars": 0.0057576552
+    }
+   ],
+   "seconds": 47.6,
+   "tokensIn": 6901,
+   "tokensOut": 1407,
+   "toolCalls": 0,
+   "dollars": 0.005757655200000045
+  },
+  {
+   "model": "deepseek",
+   "task": "010-first-long-word",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "string? FirstLongWord(List<string> words, int minLength) {\n    foreach (word in words) {\n        if (word.Length >= minLength) {\n            return Some(word);\n        }\n    }\n    return None;\n}\n",
+     "tokensIn": 17275,
+     "tokensOut": 570,
+     "toolCalls": 1,
+     "dollars": 0.0052589724
+    }
+   ],
+   "seconds": 55.1,
+   "tokensIn": 17275,
+   "tokensOut": 570,
+   "toolCalls": 1,
+   "dollars": 0.0052589724
+  },
+  {
+   "model": "deepseek",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "public Map<int, List<string>> GroupByLength(List<string> words) {\n    let groups: Map<int, List<string>> = [:];\n\n    foreach (word in words) {\n        let length = word.Length;\n        if (groups.Get(length) is Some(list)) {\n            list.Add(word);\n        } else {\n            groups[length] = [word];\n        }\n    }\n\n    return groups;\n}\n",
+     "tokensIn": 6911,
+     "tokensOut": 3296,
+     "toolCalls": 0,
+     "dollars": 0.014267352
+    }
+   ],
+   "seconds": 106.4,
+   "tokensIn": 6911,
+   "tokensOut": 3296,
+   "toolCalls": 0,
+   "dollars": 0.014267352
+  },
+  {
+   "model": "deepseek",
+   "task": "011-group-by-length",
+   "difficulty": "easy",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "Map<int, List<string>> GroupByLength(List<string> words) {\n    let groups = Map<int, List<string>>();\n    foreach (word in words) {\n        if (groups.ContainsKey(word.Length)) {\n            groups[word.Length].Add(word);\n        } else {\n            groups[word.Length] = [word];\n        }\n    }\n    return groups;\n}\n",
+     "tokensIn": 17707,
+     "tokensOut": 1042,
+     "toolCalls": 1,
+     "dollars": 0.0068300628
+    }
+   ],
+   "seconds": 36.6,
+   "tokensIn": 17707,
+   "tokensOut": 1042,
+   "toolCalls": 1,
+   "dollars": 0.006830062800000092
+  },
+  {
+   "model": "deepseek",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "List<string> TopWords(string text, int k) {\n    if (k <= 0) {\n        return [];\n    }\n\n    let counts = Map<string, int>();\n    foreach (raw in text.Split(\" \")) {\n        if (raw == \"\") {\n            continue;\n        }\n        let word = raw.ToLower();\n        counts[word] = (counts.Get(word) ?? 0) + 1;\n    }\n\n    let words = List<string>();\n    foreach ((word, count) in counts) {\n        words.Add(word);\n    }\n\n    words.SortBy(w => w);\n    words.SortBy(w => -counts[w]);\n\n    let limit = Math.Min(k, words.Count);\n    return words.Slice(0..limit);\n}\n",
+     "tokensIn": 6955,
+     "tokensOut": 7375,
+     "toolCalls": 0,
+     "dollars": 0.0259065312
+    }
+   ],
+   "seconds": 194.6,
+   "tokensIn": 6955,
+   "tokensOut": 7375,
+   "toolCalls": 0,
+   "dollars": 0.0259065312
+  },
+  {
+   "model": "deepseek",
+   "task": "012-top-words",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "List<string> TopWords(string text, int k) {\n    if (k <= 0) return [];\n\n    let counts = Map<string, int>();\n\n    foreach (raw in text.Split(\" \")) {\n        if (raw == \"\") continue;\n        let word = raw.ToLower();\n        counts[word] = (counts.Get(word) ?? 0) + 1;\n    }\n\n    let words = counts.Keys;\n\n    // Selection sort by count descending, then alphabetically for ties.\n    for (var i = 0; i < words.Count; i++) {\n        var best = i;\n        for (var j = i + 1; j < words.Count; j++) {\n            var countBest = counts[words[best]];\n            var countJ = counts[words[j]];\n            if (countJ > countBest || (countJ == countBest && words[j] < words[best])) {\n                best = j;\n            }\n        }\n        if (best != i) {\n            let temp = words[i];\n            words[i] = words[best];\n            words[best] = temp;\n        }\n    }\n\n    let limit = if (k < words.Count) k else words.Count;\n    return words.Slice(0..limit);\n}\n",
+     "tokensIn": 32214,
+     "tokensOut": 4851,
+     "toolCalls": 2,
+     "dollars": 0.0242951148
+    }
+   ],
+   "seconds": 131.7,
+   "tokensIn": 32214,
+   "tokensOut": 4851,
+   "toolCalls": 2,
+   "dollars": 0.024295114800000017
+  },
+  {
+   "model": "deepseek",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "public Result<int, string> EvaluateRpn(string expr) {\n    let stack: List<int> = [];\n\n    foreach (token in expr.Split(\" \")) {\n        if (token == \"\") {\n            continue;\n        }\n\n        if (int.Parse(token) is Some(number)) {\n            stack.Add(number);\n        } else if (token == \"+\" || token == \"-\" || token == \"*\" || token == \"/\") {\n            let rightOpt = stack.RemoveLast();\n            let leftOpt = stack.RemoveLast();\n\n            if (leftOpt is Some(left)) {\n                if (rightOpt is Some(right)) {\n                    if (token == \"+\") {\n                        stack.Add(left + right);\n                    } else if (token == \"-\") {\n                        stack.Add(left - right);\n                    } else if (token == \"*\") {\n                        stack.Add(left * right);\n                    } else {\n                        if (right == 0) {\n                            return Err(\"division by zero\");\n                        }\n                        stack.Add(left / right);\n                    }\n                } else {\n                    return Err(\"not enough operands\");\n                }\n            } else {\n                return Err(\"not enough operands\");\n            }\n        } else {\n            return Err($\"unknown token: {token}\");\n        }\n    }\n\n    if (stack.Count == 1) {\n        return Ok(stack[0]);\n    }\n\n    return Err(\"expected exactly one value at the end\");\n}\n",
+     "tokensIn": 7024,
+     "tokensOut": 8192,
+     "toolCalls": 0,
+     "dollars": 0.0287339712
+    }
+   ],
+   "seconds": 223.1,
+   "tokensIn": 7024,
+   "tokensOut": 8192,
+   "toolCalls": 0,
+   "dollars": 0.0287339712
+  },
+  {
+   "model": "deepseek",
+   "task": "013-rpn",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "Result<int, string> EvaluateRpn(string expr) {\n    var stack = List<int>();\n    foreach (token in expr.Split(\" \")) {\n        if (token.IsEmpty) {\n            continue;\n        }\n\n        if (int.Parse(token) is Some(value)) {\n            stack.Add(value);\n        } else if (token == \"+\") {\n            if (stack.Count < 2) {\n                return Err(\"not enough operands\");\n            }\n            let right = stack.RemoveLast() ?? 0;\n            let left = stack.RemoveLast() ?? 0;\n            stack.Add(left + right);\n        } else if (token == \"-\") {\n            if (stack.Count < 2) {\n                return Err(\"not enough operands\");\n            }\n            let right = stack.RemoveLast() ?? 0;\n            let left = stack.RemoveLast() ?? 0;\n            stack.Add(left - right);\n        } else if (token == \"*\") {\n            if (stack.Count < 2) {\n                return Err(\"not enough operands\");\n            }\n            let right = stack.RemoveLast() ?? 0;\n            let left = stack.RemoveLast() ?? 0;\n            stack.Add(left * right);\n        } else if (token == \"/\") {\n            if (stack.Count < 2) {\n                return Err(\"not enough operands\");\n            }\n            let right = stack.RemoveLast() ?? 0;\n            if (right == 0) {\n                return Err(\"division by zero\");\n            }\n            let left = stack.RemoveLast() ?? 0;\n            stack.Add(left / right);\n        } else {\n            return Err(\"invalid token\");\n        }\n    }\n\n    if (stack.Count == 1) {\n        return Ok(stack[0]);\n    }\n    return Err(\"expression must leave exactly one number\");\n}\n",
+     "tokensIn": 21399,
+     "tokensOut": 9108,
+     "toolCalls": 1,
+     "dollars": 0.041715788399999995
+    }
+   ],
+   "seconds": 252.6,
+   "tokensIn": 21399,
+   "tokensOut": 9108,
+   "toolCalls": 1,
+   "dollars": 0.04171578840000001
+  },
+  {
+   "model": "deepseek",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "public class Account {\n    string owner;\n    int balance = 0;\n\n    public Account(string owner) {\n        this.owner = owner;\n    }\n\n    public string Owner => owner;\n    public int Balance => balance;\n\n    public bool Deposit(int amount) {\n        if (amount <= 0) {\n            return false;\n        }\n        balance += amount;\n        return true;\n    }\n\n    public Result<int, string> Withdraw(int amount) {\n        if (amount <= 0 || amount > balance) {\n            return Err(\"Invalid amount\");\n        }\n        balance -= amount;\n        return Ok(balance);\n    }\n}\n",
+     "tokensIn": 6985,
+     "tokensOut": 878,
+     "toolCalls": 0,
+     "dollars": 0.004789752
+    }
+   ],
+   "seconds": 30.5,
+   "tokensIn": 6985,
+   "tokensOut": 878,
+   "toolCalls": 0,
+   "dollars": 0.004789752
+  },
+  {
+   "model": "deepseek",
+   "task": "014-account",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "public class Account {\n    string owner;\n    int balance = 0;\n\n    public Account(string owner) {\n        this.owner = owner;\n    }\n\n    public string Owner => owner;\n    public int Balance => balance;\n\n    public bool Deposit(int amount) {\n        if (amount <= 0) return false;\n        balance += amount;\n        return true;\n    }\n\n    public Result<int, string> Withdraw(int amount) {\n        if (amount <= 0 || amount > balance) return Err(\"invalid amount\");\n        balance -= amount;\n        return Ok(balance);\n    }\n}\n",
+     "tokensIn": 17672,
+     "tokensOut": 898,
+     "toolCalls": 1,
+     "dollars": 0.007418928
+    }
+   ],
+   "seconds": 28.5,
+   "tokensIn": 17672,
+   "tokensOut": 898,
+   "toolCalls": 1,
+   "dollars": 0.007418928
+  },
+  {
+   "model": "deepseek",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "bool Balanced(string text) {\n    let stack: List<string> = [];\n    for (var i = 0; i < text.Length; i++) {\n        let c = text.Slice(i..i + 1);\n        if (c == \"(\" || c == \"[\" || c == \"{\") {\n            stack.Add(c);\n        } else if (c == \")\" || c == \"]\" || c == \"}\") {\n            if (stack.Count == 0) {\n                return false;\n            }\n            let open = stack[stack.Count - 1];\n            let matches = (open == \"(\" && c == \")\") ||\n                          (open == \"[\" && c == \"]\") ||\n                          (open == \"{\" && c == \"}\");\n            if (!matches) {\n                return false;\n            }\n            stack.RemoveAt(stack.Count - 1);\n        }\n    }\n    return stack.Count == 0;\n}\n",
+     "tokensIn": 6921,
+     "tokensOut": 2945,
+     "toolCalls": 0,
+     "dollars": 0.012890592
+    }
+   ],
+   "seconds": 92.2,
+   "tokensIn": 6921,
+   "tokensOut": 2945,
+   "toolCalls": 0,
+   "dollars": 0.012890592
+  },
+  {
+   "model": "deepseek",
+   "task": "015-balanced",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "public bool Balanced(string text) {\n    var stack = List<string>();\n    for (var i = 0; i < text.Length; i++) {\n        let c = text.Slice(i..i + 1);\n        if (c == \"(\") {\n            stack.Add(\")\");\n        } else if (c == \"[\") {\n            stack.Add(\"]\");\n        } else if (c == \"{\") {\n            stack.Add(\"}\");\n        } else if (c == \")\" || c == \"]\" || c == \"}\") {\n            if (stack.Count == 0) return false;\n            let expected = stack.RemoveLast() ?? \"\";\n            if (expected != c) return false;\n        }\n    }\n    return stack.IsEmpty;\n}\n",
+     "tokensIn": 17913,
+     "tokensOut": 1584,
+     "toolCalls": 1,
+     "dollars": 0.010453608
+    }
+   ],
+   "seconds": 50.3,
+   "tokensIn": 17913,
+   "tokensOut": 1584,
+   "toolCalls": 1,
+   "dollars": 0.010453608
+  },
+  {
+   "model": "deepseek",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "doesnt-compile",
+     "errors": [
+      "C0204"
+     ],
+     "answer": "interface Shape {\n    double Area();\n    string Label();\n}\n\nrecord Circle(double Radius) : Shape {\n    public double Area() => Math.PI * Radius * Radius;\n    public string Label() => \"circle\";\n}\n\nrecord Square(double Side) : Shape {\n    public double Area() => Side * Side;\n    public string Label() => \"square\";\n}\n\nstring? LargestLabel(List<Shape> shapes) {\n    return shapes.MaxBy(shape => shape.Area())?.Label;\n}\n",
+     "tokensIn": 6982,
+     "tokensOut": 3565,
+     "toolCalls": 0,
+     "dollars": 0.015426312
+    },
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "interface Shape {\n    double Area();\n    string Label();\n}\n\nrecord Circle(double Radius) : Shape {\n    public double Area() => Math.PI * Radius * Radius;\n    public string Label() => \"circle\";\n}\n\nrecord Square(double Side) : Shape {\n    public double Area() => Side * Side;\n    public string Label() => \"square\";\n}\n\nstring? LargestLabel(List<Shape> shapes) {\n    return shapes.MaxBy(shape => shape.Area())?.Label();\n}\n",
+     "tokensIn": 7217,
+     "tokensOut": 1076,
+     "toolCalls": 0,
+     "dollars": 0.005271816
+    }
+   ],
+   "seconds": 146.3,
+   "tokensIn": 14199,
+   "tokensOut": 4641,
+   "toolCalls": 0,
+   "dollars": 0.020698128000000038
+  },
+  {
+   "model": "deepseek",
+   "task": "016-shapes-interface",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "interface Shape {\n    double Area();\n    string Label();\n}\n\nrecord Circle(double Radius) : Shape {\n    public double Area() => Math.PI * Radius * Radius;\n    public string Label() => \"circle\";\n}\n\nrecord Square(double Side) : Shape {\n    public double Area() => Side * Side;\n    public string Label() => \"square\";\n}\n\nstring? LargestLabel(List<Shape> shapes) {\n    if (shapes.IsEmpty) {\n        return None;\n    }\n\n    var largest = shapes[0];\n    foreach (shape in shapes) {\n        if (shape.Area() > largest.Area()) {\n            largest = shape;\n        }\n    }\n\n    return Some(largest.Label());\n}\n",
+     "tokensIn": 18034,
+     "tokensOut": 1482,
+     "toolCalls": 1,
+     "dollars": 0.010209408
+    }
+   ],
+   "seconds": 32,
+   "tokensIn": 18034,
+   "tokensOut": 1482,
+   "toolCalls": 1,
+   "dollars": 0.010209408
+  },
+  {
+   "model": "deepseek",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "T? MostCommon<T>(List<T> items) where T : Hashable, Equatable<T> {\n    if (items.IsEmpty) return None;\n\n    let counts = Map<T, int>();\n    foreach (item in items) {\n        counts[item] = (counts.Get(item) ?? 0) + 1;\n    }\n\n    var best = items[0];\n    var bestCount = counts[best];\n\n    foreach (item in items) {\n        let count = counts[item];\n        if (count > bestCount) {\n            best = item;\n            bestCount = count;\n        }\n    }\n\n    return Some(best);\n}\n",
+     "tokensIn": 6930,
+     "tokensOut": 4933,
+     "toolCalls": 0,
+     "dollars": 0.020774952
+    }
+   ],
+   "seconds": 97.6,
+   "tokensIn": 6930,
+   "tokensOut": 4933,
+   "toolCalls": 0,
+   "dollars": 0.020774952000000013
+  },
+  {
+   "model": "deepseek",
+   "task": "017-most-common",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "T? MostCommon<T>(List<T> items) where T : Hashable {\n    let counts: Map<T, int> = [:];\n    foreach (item in items) {\n        match counts.Get(item) {\n            Some(count) => counts[item] = count + 1,\n            None => counts[item] = 1,\n        }\n    }\n\n    var best: T? = None;\n    var bestCount = 0;\n    foreach ((item, count) in counts) {\n        if (count > bestCount) {\n            best = Some(item);\n            bestCount = count;\n        }\n    }\n\n    return best;\n}\n",
+     "tokensIn": 27735,
+     "tokensOut": 1996,
+     "toolCalls": 2,
+     "dollars": 0.013797432000000002
+    }
+   ],
+   "seconds": 50.2,
+   "tokensIn": 27735,
+   "tokensOut": 1996,
+   "toolCalls": 2,
+   "dollars": 0.013797432000000002
+  },
+  {
+   "model": "deepseek",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "List<(int, int)> PairsSummingTo(List<int> nums, int target) {\n    let result: List<(int, int)> = [];\n    for (var i = 0; i < nums.Count; i++) {\n        for (var j = i + 1; j < nums.Count; j++) {\n            if (nums[i] + nums[j] == target) {\n                result.Add((i, j));\n            }\n        }\n    }\n    return result;\n}\n",
+     "tokensIn": 6926,
+     "tokensOut": 1139,
+     "toolCalls": 0,
+     "dollars": 0.005745432
+    }
+   ],
+   "seconds": 27.4,
+   "tokensIn": 6926,
+   "tokensOut": 1139,
+   "toolCalls": 0,
+   "dollars": 0.005745432
+  },
+  {
+   "model": "deepseek",
+   "task": "018-pairs",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "List<(int, int)> PairsSummingTo(List<int> nums, int target) {\n    let result: List<(int, int)> = [];\n    for (var i = 0; i < nums.Count; i++) {\n        for (var j = i + 1; j < nums.Count; j++) {\n            if (nums[i] + nums[j] == target) {\n                result.Add((i, j));\n            }\n        }\n    }\n    return result;\n}\n",
+     "tokensIn": 17386,
+     "tokensOut": 702,
+     "toolCalls": 1,
+     "dollars": 0.006265248
+    }
+   ],
+   "seconds": 17.2,
+   "tokensIn": 17386,
+   "tokensOut": 702,
+   "toolCalls": 1,
+   "dollars": 0.0062652480000000565
+  },
+  {
+   "model": "deepseek",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "string Compress(string text) {\n    var result = \"\";\n    var i = 0;\n\n    while (i < text.Length) {\n        let current = text.Slice(i..i + 1);\n        var count = 0;\n\n        while (i < text.Length && text.Slice(i..i + 1) == current) {\n            count += 1;\n            i += 1;\n        }\n\n        result += $\"{current}{count}\";\n    }\n\n    return result;\n}\n",
+     "tokensIn": 6920,
+     "tokensOut": 4691,
+     "toolCalls": 0,
+     "dollars": 0.019803432
+    }
+   ],
+   "seconds": 89,
+   "tokensIn": 6920,
+   "tokensOut": 4691,
+   "toolCalls": 0,
+   "dollars": 0.01980343200000001
+  },
+  {
+   "model": "deepseek",
+   "task": "019-compress",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "string Compress(string text) {\n    var result = \"\";\n    var i = 0;\n    while (i < text.Length) {\n        let ch = text.Slice(i .. i + 1);\n        var count = 1;\n        while (i + count < text.Length && text.Slice(i + count .. i + count + 1) == ch) {\n            count += 1;\n        }\n        result = $\"{result}{ch}{count}\";\n        i += count;\n    }\n    return result;\n}\n",
+     "tokensIn": 18278,
+     "tokensOut": 1763,
+     "toolCalls": 1,
+     "dollars": 0.010976948399999999
+    }
+   ],
+   "seconds": 37,
+   "tokensIn": 18278,
+   "tokensOut": 1763,
+   "toolCalls": 1,
+   "dollars": 0.010976948399999999
+  },
+  {
+   "model": "deepseek",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "public List<List<int>> Transpose(List<List<int>> rows) {\n    if (rows.Count == 0) return [];\n    let width = rows[0].Count;\n    if (width == 0) return [];\n\n    let result: List<List<int>> = [];\n\n    for (var col = 0; col < width; col++) {\n        let transposedRow: List<int> = [];\n        foreach (row in rows) {\n            transposedRow.Add(row[col]);\n        }\n        result.Add(transposedRow);\n    }\n\n    return result;\n}\n",
+     "tokensIn": 6952,
+     "tokensOut": 1413,
+     "toolCalls": 0,
+     "dollars": 0.0058350732
+    }
+   ],
+   "seconds": 29.1,
+   "tokensIn": 6952,
+   "tokensOut": 1413,
+   "toolCalls": 0,
+   "dollars": 0.0058350732
+  },
+  {
+   "model": "deepseek",
+   "task": "020-transpose",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "public List<List<int>> Transpose(List<List<int>> rows) {\n    if (rows.IsEmpty) return [];\n    let columnCount = rows[0].Count;\n    if (columnCount == 0) return [];\n\n    var result: List<List<int>> = [];\n    for (var c = 0; c < columnCount; c++) {\n        var newRow: List<int> = [];\n        foreach (row in rows) {\n            newRow.Add(row[c]);\n        }\n        result.Add(newRow);\n    }\n    return result;\n}\n",
+     "tokensIn": 18079,
+     "tokensOut": 1455,
+     "toolCalls": 1,
+     "dollars": 0.0086376048
+    }
+   ],
+   "seconds": 31,
+   "tokensIn": 18079,
+   "tokensOut": 1455,
+   "toolCalls": 1,
+   "dollars": 0.0086376048
+  },
+  {
+   "model": "deepseek",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "record Item(string Name, int Quantity);\n\nList<Item> Restock(List<Item> stock, Map<string, int> deliveries) =>\n    stock.Select(item => item with { Quantity = item.Quantity + (deliveries.Get(item.Name) ?? 0) });\n",
+     "tokensIn": 6952,
+     "tokensOut": 1931,
+     "toolCalls": 0,
+     "dollars": 0.0075786612
+    }
+   ],
+   "seconds": 39.3,
+   "tokensIn": 6952,
+   "tokensOut": 1931,
+   "toolCalls": 0,
+   "dollars": 0.0075786612
+  },
+  {
+   "model": "deepseek",
+   "task": "021-restock",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "record Item(string Name, int Quantity);\n\nList<Item> Restock(List<Item> stock, Map<string, int> deliveries) {\n    var result = List<Item>();\n    foreach (item in stock) {\n        if (deliveries.Get(item.Name) is Some(amount)) {\n            result.Add(item with { Quantity = item.Quantity + amount });\n        } else {\n            result.Add(item);\n        }\n    }\n    return result;\n}\n",
+     "tokensIn": 17830,
+     "tokensOut": 1080,
+     "toolCalls": 1,
+     "dollars": 0.0070959768
+    }
+   ],
+   "seconds": 22,
+   "tokensIn": 17830,
+   "tokensOut": 1080,
+   "toolCalls": 1,
+   "dollars": 0.0070959768
+  },
+  {
+   "model": "deepseek",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "public int LastStanding(int n, int k) {\n    let step = long(k);\n    var survivor = 0L;\n    for (var i = 2; i <= n; i++) {\n        survivor = (survivor + step) % long(i);\n    }\n    return int(survivor + 1L);\n}\n",
+     "tokensIn": 6992,
+     "tokensOut": 3561,
+     "toolCalls": 0,
+     "dollars": 0.0131101212
+    }
+   ],
+   "seconds": 68.6,
+   "tokensIn": 6992,
+   "tokensOut": 3561,
+   "toolCalls": 0,
+   "dollars": 0.0131101212
+  },
+  {
+   "model": "deepseek",
+   "task": "022-last-standing",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "int LastStanding(int n, int k) {\n    var survivor = 0L;\n    for (var i = 1L; i <= long(n); i++) {\n        survivor = (survivor + long(k)) % i;\n    }\n    return int(survivor + 1L);\n}\n",
+     "tokensIn": 31083,
+     "tokensOut": 5088,
+     "toolCalls": 2,
+     "dollars": 0.0253749276
+    }
+   ],
+   "seconds": 95.1,
+   "tokensIn": 31083,
+   "tokensOut": 5088,
+   "toolCalls": 2,
+   "dollars": 0.0253749276
+  },
+  {
+   "model": "deepseek",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "public int? ShortestPath(List<string> grid) {\n    var start = (-1, -1);\n    var end = (-1, -1);\n\n    for (var r = 0; r < grid.Count; r++) {\n        for (var c = 0; c < grid[r].Length; c++) {\n            let ch = grid[r].Slice(c..(c + 1));\n            if (ch == \"S\") {\n                start = (r, c);\n            }\n            if (ch == \"E\") {\n                end = (r, c);\n            }\n        }\n    }\n\n    let rows = grid.Count;\n    let cols = grid[0].Length;\n\n    let queue = [start];\n    var head = 0;\n    let dist: Map<(int, int), int> = [:];\n    dist[start] = 0;\n\n    let dirs = [(-1, 0), (1, 0), (0, -1), (0, 1)];\n\n    while (head < queue.Count) {\n        let (r, c) = queue[head];\n        head += 1;\n\n        if ((r, c) == end) {\n            return Some(dist[(r, c)]);\n        }\n\n        foreach ((dr, dc) in dirs) {\n            let nr = r + dr;\n            let nc = c + dc;\n\n            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {\n                let ch = grid[nr].Slice(nc..(nc + 1));\n                if (ch != \"#\") {\n                    let next = (nr, nc);\n                    if (!dist.ContainsKey(next)) {\n                        dist[next] = dist[(r, c)] + 1;\n                        queue.Add(next);\n                    }\n                }\n            }\n        }\n    }\n\n    return None;\n}\n",
+     "tokensIn": 6970,
+     "tokensOut": 6916,
+     "toolCalls": 0,
+     "dollars": 0.0243783672
+    }
+   ],
+   "seconds": 124.6,
+   "tokensIn": 6970,
+   "tokensOut": 6916,
+   "toolCalls": 0,
+   "dollars": 0.0243783672
+  },
+  {
+   "model": "deepseek",
+   "task": "023-shortest-path",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 4,
+     "answer": "int? ShortestPath(List<string> grid) {\n    if (grid.Count == 0) return None;\n\n    let rows = grid.Count;\n    let cols = grid[0].Length;\n    let total = rows * cols;\n\n    var start = -1;\n    var end = -1;\n    for (var r = 0; r < rows; r++) {\n        for (var c = 0; c < cols; c++) {\n            let cell = grid[r].Slice(c..c + 1);\n            if (cell == \"S\") { start = r * cols + c; }\n            else if (cell == \"E\") { end = r * cols + c; }\n        }\n    }\n\n    if (start < 0 || end < 0) return None;\n\n    let seen: List<bool> = [];\n    let dist: List<int> = [];\n    let queue: List<int> = [];\n    for (var i = 0; i < total; i++) {\n        seen.Add(false);\n        dist.Add(-1);\n    }\n\n    let dRows = [-1, 1, 0, 0];\n    let dCols = [0, 0, -1, 1];\n\n    dist[start] = 0;\n    seen[start] = true;\n    queue.Add(start);\n\n    var head = 0;\n    while (head < queue.Count) {\n        let id = queue[head];\n        head++;\n\n        let r = id / cols;\n        let c = id % cols;\n\n        for (var d = 0; d < 4; d++) {\n            let nr = r + dRows[d];\n            let nc = c + dCols[d];\n            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;\n\n            let nid = nr * cols + nc;\n            if (seen[nid]) continue;\n\n            let cell = grid[nr].Slice(nc..nc + 1);\n            if (cell == \"#\") continue;\n\n            seen[nid] = true;\n            dist[nid] = dist[id] + 1;\n            queue.Add(nid);\n        }\n    }\n\n    return if (dist[end] < 0) None else Some(dist[end]);\n}\n",
+     "tokensIn": 19492,
+     "tokensOut": 3440,
+     "toolCalls": 1,
+     "dollars": 0.0169045008
+    }
+   ],
+   "seconds": 60.9,
+   "tokensIn": 19492,
+   "tokensOut": 3440,
+   "toolCalls": 1,
+   "dollars": 0.0169045008
+  },
+  {
+   "model": "deepseek",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "doesnt-compile",
+     "errors": [
+      "C0203",
+      "C0203"
+     ],
+     "answer": "enum Json {\n    Null,\n    Bool(bool Value),\n    Number(int Value),\n    Text(string Value),\n    Array(List<Json> Items),\n    Object(List<(string, Json)> Fields),\n}\n\nstring EscapeText(string s) => s.Replace(\"\\\\\", \"\\\\\\\\\").Replace(\"\\\"\", \"\\\\\\\"\");\n\nstring Render(Json value) => match value {\n    Json.Null => \"null\",\n    Json.Bool(b) => if (b) \"true\" else \"false\",\n    Json.Number(n) => $\"{n}\",\n    Json.Text(s) => \"\\\"\" + EscapeText(s) + \"\\\"\",\n    Json.Array(items) => \"[\" + items.Select(item => Render(item)).Join(\",\") + \"]\",\n    Json.Object(fields) => \"{\" + fields.Select(field => \"\\\"\" + EscapeText(field.Item1) + \"\\\":\" + Render(field.Item2)).Join(\",\") + \"}\",\n};\n",
+     "tokensIn": 7085,
+     "tokensOut": 7854,
+     "toolCalls": 0,
+     "dollars": 0.0276647052
+    },
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "enum Json {\n    Null,\n    Bool(bool Value),\n    Number(int Value),\n    Text(string Value),\n    Array(List<Json> Items),\n    Object(List<(string, Json)> Fields),\n}\n\nstring EscapeText(string s) => s.Replace(\"\\\\\", \"\\\\\\\\\").Replace(\"\\\"\", \"\\\\\\\"\");\n\nstring Render(Json value) => match value {\n    Json.Null => \"null\",\n    Json.Bool(b) => if (b) \"true\" else \"false\",\n    Json.Number(n) => $\"{n}\",\n    Json.Text(s) => \"\\\"\" + EscapeText(s) + \"\\\"\",\n    Json.Array(items) => \"[\" + items.Select(item => Render(item)).Join(\",\") + \"]\",\n    Json.Object(fields) => \"{\" + fields.Select(field => {\n        let (name, value) = field;\n        \"\\\"\" + EscapeText(name) + \"\\\":\" + Render(value)\n    }).Join(\",\") + \"}\",\n};\n",
+     "tokensIn": 7553,
+     "tokensOut": 3763,
+     "toolCalls": 0,
+     "dollars": 0.0141609864
+    }
+   ],
+   "seconds": 229.1,
+   "tokensIn": 14638,
+   "tokensOut": 11617,
+   "toolCalls": 0,
+   "dollars": 0.04182569160000016
+  },
+  {
+   "model": "deepseek",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "enum Json {\n    Null,\n    Bool(bool Value),\n    Number(int Value),\n    Text(string Value),\n    Array(List<Json> Items),\n    Object(List<(string, Json)> Fields),\n}\n\nstring Render(Json value) {\n    return match value {\n        Null => \"null\",\n        Bool(b) => if (b) \"true\" else \"false\",\n        Number(n) => n.ToString(),\n        Text(s) => \"\\\"\" + Escape(s) + \"\\\"\",\n        Array(items) => \"[\" + items.Select(item => Render(item)).Join(\",\") + \"]\",\n        Object(fields) => \"{\" + fields.Select(field => RenderField(field)).Join(\",\") + \"}\",\n    };\n}\n\nstring Escape(string s) {\n    return s.Replace(\"\\\\\", \"\\\\\\\\\").Replace(\"\\\"\", \"\\\\\\\"\");\n}\n\nstring RenderField((string, Json) field) {\n    let (name, value) = field;\n    return \"\\\"\" + Escape(name) + \"\\\":\" + Render(value);\n}\n",
+     "tokensIn": 19383,
+     "tokensOut": 2855,
+     "toolCalls": 1,
+     "dollars": 0.014296075200000001
+    }
+   ],
+   "seconds": 55.7,
+   "tokensIn": 19383,
+   "tokensOut": 2855,
+   "toolCalls": 1,
+   "dollars": 0.014296075200000001
+  },
+  {
+   "model": "deepseek",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "no-code",
+     "answer": null,
+     "tokensIn": 7016,
+     "tokensOut": 16000,
+     "toolCalls": 0,
+     "dollars": 0.0550067232
+    },
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "enum Token {\n    Number(int Value),\n    Plus,\n    Minus,\n    Star,\n    LParen,\n    RParen,\n    End,\n}\n\nbool IsDigitChar(string c) => c == \"0\" || c == \"1\" || c == \"2\" || c == \"3\" || c == \"4\" ||\n                              c == \"5\" || c == \"6\" || c == \"7\" || c == \"8\" || c == \"9\";\n\nbool IsWhitespace(string c) => c == \" \" || c == \"\\t\" || c == \"\\n\" || c == \"\\r\";\n\nint DigitValue(string c) => match c {\n    \"0\" => 0,\n    \"1\" => 1,\n    \"2\" => 2,\n    \"3\" => 3,\n    \"4\" => 4,\n    \"5\" => 5,\n    \"6\" => 6,\n    \"7\" => 7,\n    \"8\" => 8,\n    \"9\" => 9,\n    _ => panic(\"Not a digit\"),\n};\n\nResult<List<Token>, string> Tokenize(string expr) {\n    let tokens: List<Token> = [];\n    var i = 0;\n    while (i < expr.Length) {\n        let c = expr.Slice(i..i+1);\n        if (IsWhitespace(c)) {\n            i++;\n            continue;\n        }\n        if (IsDigitChar(c)) {\n            var value = 0L;\n            while (i < expr.Length && IsDigitChar(expr.Slice(i..i+1))) {\n                let digitChar = expr.Slice(i..i+1);\n                let digit = DigitValue(digitChar);\n                value = value * 10 + long(digit);\n                if (value > 2147483647L) {\n                    return Err(\"Number too large\");\n                }\n                i++;\n            }\n            tokens.Add(Token.Number(int(value)));\n            continue;\n        }\n        if (c == \"+\") {\n            tokens.Add(Token.Plus);\n            i++;\n            continue;\n        }\n        if (c == \"-\") {\n            tokens.Add(Token.Minus);\n            i++;\n            continue;\n        }\n        if (c == \"*\") {\n            tokens.Add(Token.Star);\n            i++;\n            continue;\n        }\n        if (c == \"(\") {\n            tokens.Add(Token.LParen);\n            i++;\n            continue;\n        }\n        if (c == \")\") {\n            tokens.Add(Token.RParen);\n            i++;\n            continue;\n        }\n        return Err($\"Unexpected character '{c}'\");\n    }\n    tokens.Add(Token.End);\n    return Ok(tokens);\n}\n\nResult<int, string> AddChecked(int a, int b) {\n    let sum = long(a) + long(b);\n    if (sum > 2147483647L || sum < -2147483648L) {\n        return Err(\"Overflow\");\n    }\n    return Ok(int(sum));\n}\n\nResult<int, string> SubtractChecked(int a, int b) {\n    let diff = long(a) - long(b);\n    if (diff > 2147483647L || diff < -2147483648L) {\n        return Err(\"Overflow\");\n    }\n    return Ok(int(diff));\n}\n\nResult<int, string> MultiplyChecked(int a, int b) {\n    let prod = long(a) * long(b);\n    if (prod > 2147483647L || prod < -2147483648L) {\n        return Err(\"Overflow\");\n    }\n    return Ok(int(prod));\n}\n\nclass Parser {\n    List<Token> tokens;\n    int pos;\n\n    public Parser(List<Token> tokens) {\n        this.tokens = tokens;\n        this.pos = 0;\n    }\n\n    public Token CurrentToken() => tokens[pos];\n\n    public void Advance() {\n        pos++;\n    }\n\n    public Result<int, string> ParseExpression() {\n        var left = ParseTerm()?;\n        while (CurrentToken() == Token.Plus || CurrentToken() == Token.Minus) {\n            let op = CurrentToken();\n            Advance();\n            let right = ParseTerm()?;\n            left = if (op == Token.Plus) {\n                AddChecked(left, right)?\n            } else {\n                SubtractChecked(left, right)?\n            };\n        }\n        return Ok(left);\n    }\n\n    public Result<int, string> ParseTerm() {\n        var left = ParseFactor()?;\n        while (CurrentToken() == Token.Star) {\n            Advance();\n            let right = ParseFactor()?;\n            left = MultiplyChecked(left, right)?;\n        }\n        return Ok(left);\n    }\n\n    public Result<int, string> ParseFactor() {\n        match CurrentToken() {\n            Token.Number(n) => {\n                Advance();\n                return Ok(n);\n            },\n            Token.LParen => {\n                Advance();\n                let expr = ParseExpression()?;\n                if (CurrentToken() == Token.RParen) {\n                    Advance();\n                    return Ok(expr);\n                } else {\n                    return Err(\"Missing closing parenthesis\");\n                }\n            },\n            _ => return Err(\"Expected number or '('\"),\n        }\n    }\n}\n\npublic Result<int, string> Calculate(string expr) {\n    let tokens = Tokenize(expr)?;\n    let parser = Parser(tokens);\n    let result = parser.ParseExpression()?;\n    if (parser.CurrentToken() != Token.End) {\n        return Err(\"Unexpected token after expression\");\n    }\n    return Ok(result);\n}\n",
+     "tokensIn": 7121,
+     "tokensOut": 9602,
+     "toolCalls": 0,
+     "dollars": 0.0333303564
+    }
+   ],
+   "seconds": 531,
+   "tokensIn": 14137,
+   "tokensOut": 25602,
+   "toolCalls": 0,
+   "dollars": 0.08833707960000003
+  },
+  {
+   "model": "deepseek",
+   "task": "025-calculate",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "public Result<int, string> Calculate(string expr) {\n    return Parser(expr).Parse();\n}\n\nclass Parser {\n    string text;\n    int position = 0;\n\n    public Parser(string text) {\n        this.text = text;\n    }\n\n    public Result<int, string> Parse() {\n        SkipSpaces();\n        if (AtEnd()) return Err(\"empty expression\");\n        let result = ParseExpression()?;\n        SkipSpaces();\n        if (!AtEnd()) return Err(\"unexpected trailing characters\");\n        if (result < -2147483648L || result > 2147483647L) return Err(\"number out of range\");\n        return Ok(int(result));\n    }\n\n    Result<long, string> ParseExpression() {\n        var value = ParseTerm()?;\n        while (true) {\n            SkipSpaces();\n            if (AtEnd()) break;\n            let op = Current();\n            if (op == \"+\") {\n                position += 1;\n                let right = ParseTerm()?;\n                value += right;\n            } else if (op == \"-\") {\n                position += 1;\n                let right = ParseTerm()?;\n                value -= right;\n            } else {\n                break;\n            }\n        }\n        return Ok(value);\n    }\n\n    Result<long, string> ParseTerm() {\n        var value = ParseFactor()?;\n        while (true) {\n            SkipSpaces();\n            if (AtEnd()) break;\n            if (Current() == \"*\") {\n                position += 1;\n                let right = ParseFactor()?;\n                value *= right;\n            } else {\n                break;\n            }\n        }\n        return Ok(value);\n    }\n\n    Result<long, string> ParseFactor() {\n        SkipSpaces();\n        if (AtEnd()) return Err(\"expected a number or '('\");\n        let ch = Current();\n        if (ch == \"(\") {\n            position += 1;\n            let value = ParseExpression()?;\n            SkipSpaces();\n            if (AtEnd() || Current() != \")\") return Err(\"expected ')'\");\n            position += 1;\n            return Ok(value);\n        }\n        if (IsDigit(ch)) return ParseNumber();\n        return Err(\"unexpected character\");\n    }\n\n    Result<long, string> ParseNumber() {\n        var value = 0L;\n        while (!AtEnd() && IsDigit(Current())) {\n            let digit = long(DigitValue(Current()));\n            if (value > (9223372036854775807L - digit) / 10L) return Err(\"number too large\");\n            value = value * 10L + digit;\n            position += 1;\n        }\n        return Ok(value);\n    }\n\n    bool AtEnd() => position >= text.Length;\n\n    void SkipSpaces() {\n        while (!AtEnd() && Current() == \" \") {\n            position += 1;\n        }\n    }\n\n    string Current() => if (position < text.Length) text.Slice(position..position + 1) else \"\";\n\n    bool IsDigit(string ch) =>\n        ch == \"0\" || ch == \"1\" || ch == \"2\" || ch == \"3\" || ch == \"4\" ||\n        ch == \"5\" || ch == \"6\" || ch == \"7\" || ch == \"8\" || ch == \"9\";\n\n    int DigitValue(string ch) {\n        if (ch == \"0\") return 0;\n        if (ch == \"1\") return 1;\n        if (ch == \"2\") return 2;\n        if (ch == \"3\") return 3;\n        if (ch == \"4\") return 4;\n        if (ch == \"5\") return 5;\n        if (ch == \"6\") return 6;\n        if (ch == \"7\") return 7;\n        if (ch == \"8\") return 8;\n        return 9;\n    }\n}\n",
+     "tokensIn": 58265,
+     "tokensOut": 14566,
+     "toolCalls": 3,
+     "dollars": 0.0681294108
+    }
+   ],
+   "seconds": 366.7,
+   "tokensIn": 58265,
+   "tokensOut": 14566,
+   "toolCalls": 3,
+   "dollars": 0.06812941080000012
+  },
+  {
+   "model": "deepseek",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "Result<List<string>, string> BuildOrder(Map<string, List<string>> needs) {\n    let all = Set<string>();\n    foreach ((name, deps) in needs) {\n        all.Add(name);\n        foreach (dep in deps) {\n            all.Add(dep);\n        }\n    }\n\n    let placed = Set<string>();\n    let result = List<string>();\n\n    while (placed.Count < all.Count) {\n        let ready = List<string>();\n\n        foreach (name in all) {\n            if (placed.Contains(name)) {\n                continue;\n            }\n\n            let deps = needs.Get(name) ?? [];\n            var depsPlaced = true;\n            foreach (dep in deps) {\n                if (!placed.Contains(dep)) {\n                    depsPlaced = false;\n                    break;\n                }\n            }\n\n            if (depsPlaced) {\n                ready.Add(name);\n            }\n        }\n\n        if (ready.Count == 0) {\n            return Err(\"circular dependency\");\n        }\n\n        ready.Sort();\n        let next = ready[0];\n        result.Add(next);\n        placed.Add(next);\n    }\n\n    return Ok(result);\n}\n",
+     "tokensIn": 6985,
+     "tokensOut": 3877,
+     "toolCalls": 0,
+     "dollars": 0.0139074144
+    }
+   ],
+   "seconds": 86.6,
+   "tokensIn": 6985,
+   "tokensOut": 3877,
+   "toolCalls": 0,
+   "dollars": 0.0139074144
+  },
+  {
+   "model": "deepseek",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "public Result<List<string>, string> BuildOrder(Map<string, List<string>> needs) {\n    let allNames = List<string>();\n    foreach ((name, deps) in needs) {\n        if (!allNames.Contains(name)) {\n            allNames.Add(name);\n        }\n        foreach (dep in deps) {\n            if (!allNames.Contains(dep)) {\n                allNames.Add(dep);\n            }\n        }\n    }\n\n    allNames.Sort();\n\n    let result = List<string>();\n    let placed = List<string>();\n\n    while (result.Count < allNames.Count) {\n        var chosen: string? = None;\n        foreach (name in allNames) {\n            if (!placed.Contains(name)) {\n                let deps = needs.Get(name) ?? [];\n                if (AllPlaced(deps, placed)) {\n                    chosen = Some(name);\n                    break;\n                }\n            }\n        }\n\n        match chosen {\n            Some(name) => {\n                placed.Add(name);\n                result.Add(name);\n            }\n            None => return Err(\"cycle detected: no available task\"),\n        }\n    }\n\n    return Ok(result);\n}\n\nbool AllPlaced(List<string> deps, List<string> placed) {\n    foreach (dep in deps) {\n        if (!placed.Contains(dep)) {\n            return false;\n        }\n    }\n    return true;\n}\n",
+     "tokensIn": 18633,
+     "tokensOut": 2544,
+     "toolCalls": 1,
+     "dollars": 0.012924766800000001
+    }
+   ],
+   "seconds": 57.3,
+   "tokensIn": 18633,
+   "tokensOut": 2544,
+   "toolCalls": 1,
+   "dollars": 0.012924766800000001
+  },
+  {
+   "model": "deepseek",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "public class LruCache {\n    int capacity;\n    Map<string, int> values = [:];\n    List<string> order = [];\n\n    public LruCache(int capacity) {\n        this.capacity = capacity;\n    }\n\n    public int? Get(string key) {\n        if (values.ContainsKey(key)) {\n            let maybeIndex = order.IndexOf(key);\n            if (maybeIndex is Some(index)) {\n                order.RemoveAt(index);\n                order.Add(key);\n            }\n            return values.Get(key);\n        }\n        return None;\n    }\n\n    public void Put(string key, int value) {\n        if (values.ContainsKey(key)) {\n            values[key] = value;\n            let maybeIndex = order.IndexOf(key);\n            if (maybeIndex is Some(index)) {\n                order.RemoveAt(index);\n                order.Add(key);\n            }\n        } else {\n            if (order.Count == capacity) {\n                let oldest = order[0];\n                order.RemoveAt(0);\n                values.Remove(oldest);\n            }\n            values[key] = value;\n            order.Add(key);\n        }\n    }\n\n    public int Count => values.Count;\n}\n",
+     "tokensIn": 6998,
+     "tokensOut": 2570,
+     "toolCalls": 0,
+     "dollars": 0.0097811472
+    }
+   ],
+   "seconds": 59,
+   "tokensIn": 6998,
+   "tokensOut": 2570,
+   "toolCalls": 0,
+   "dollars": 0.009781147200000007
+  },
+  {
+   "model": "deepseek",
+   "task": "027-lru-cache",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 6,
+     "answer": "public class LruCache {\n    Map<string, int> entries = [:];\n    List<string> order = [];\n    int capacity;\n\n    public LruCache(int capacity) {\n        this.capacity = capacity;\n    }\n\n    public int? Get(string key) {\n        if (entries.Get(key) is Some(value)) {\n            MoveToEnd(key);\n            return Some(value);\n        }\n        return None;\n    }\n\n    public void Put(string key, int value) {\n        if (entries.ContainsKey(key)) {\n            entries[key] = value;\n            MoveToEnd(key);\n            return;\n        }\n\n        if (order.Count == capacity) {\n            let oldest = order[0];\n            order.RemoveAt(0);\n            entries.Remove(oldest);\n        }\n\n        entries[key] = value;\n        order.Add(key);\n    }\n\n    public int Count => order.Count;\n\n    void MoveToEnd(string key) {\n        if (order.IndexOf(key) is Some(index)) {\n            order.RemoveAt(index);\n            order.Add(key);\n        }\n    }\n}\n",
+     "tokensIn": 19174,
+     "tokensOut": 2469,
+     "toolCalls": 1,
+     "dollars": 0.013020809999999999
+    }
+   ],
+   "seconds": 56.3,
+   "tokensIn": 19174,
+   "tokensOut": 2469,
+   "toolCalls": 1,
+   "dollars": 0.013020809999999999
+  },
+  {
+   "model": "deepseek",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "int? IndexOfSorted<T>(List<T> items, T target) where T : Comparable<T> {\n    var low = 0;\n    var high = items.Count;\n    while (low < high) {\n        let mid = low + (high - low) / 2;\n        let cmp = items[mid].CompareTo(target);\n        if (cmp == 0) {\n            return Some(mid);\n        } else if (cmp < 0) {\n            low = mid + 1;\n        } else {\n            high = mid;\n        }\n    }\n    return None;\n}\n",
+     "tokensIn": 6924,
+     "tokensOut": 1045,
+     "toolCalls": 0,
+     "dollars": 0.0045649692
+    }
+   ],
+   "seconds": 22,
+   "tokensIn": 6924,
+   "tokensOut": 1045,
+   "toolCalls": 0,
+   "dollars": 0.004564969200000046
+  },
+  {
+   "model": "deepseek",
+   "task": "028-binary-search",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 3,
+     "answer": "int? IndexOfSorted<T>(List<T> items, T target) where T : Comparable<T> {\n    var low = 0;\n    var high = items.Count - 1;\n    while (low <= high) {\n        let mid = low + (high - low) / 2;\n        let cmp = items[mid].CompareTo(target);\n        if (cmp < 0) {\n            low = mid + 1;\n        } else if (cmp > 0) {\n            high = mid - 1;\n        } else {\n            return Some(mid);\n        }\n    }\n    return None;\n}\n",
+     "tokensIn": 17503,
+     "tokensOut": 956,
+     "toolCalls": 1,
+     "dollars": 0.0063116987999999995
+    }
+   ],
+   "seconds": 20.8,
+   "tokensIn": 17503,
+   "tokensOut": 956,
+   "toolCalls": 1,
+   "dollars": 0.006311698800000043
+  },
+  {
+   "model": "deepseek",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "record Interval(int Start, int End);\n\nList<Interval> Merge(List<Interval> intervals) {\n    let sorted = List<Interval>();\n    foreach (interval in intervals) {\n        sorted.Add(interval);\n    }\n\n    if (sorted.Count == 0) {\n        return sorted;\n    }\n\n    sorted.SortBy(interval => interval.Start);\n\n    let merged = List<Interval>();\n    var start = sorted[0].Start;\n    var end = sorted[0].End;\n\n    for (var i = 1; i < sorted.Count; i++) {\n        let next = sorted[i];\n        if (next.Start <= end) {\n            if (next.End > end) {\n                end = next.End;\n            }\n        } else {\n            merged.Add(Interval(start, end));\n            start = next.Start;\n            end = next.End;\n        }\n    }\n\n    merged.Add(Interval(start, end));\n    return merged;\n}\n",
+     "tokensIn": 6959,
+     "tokensOut": 9770,
+     "toolCalls": 0,
+     "dollars": 0.0339725892
+    }
+   ],
+   "seconds": 205.3,
+   "tokensIn": 6959,
+   "tokensOut": 9770,
+   "toolCalls": 0,
+   "dollars": 0.033972589200000014
+  },
+  {
+   "model": "deepseek",
+   "task": "029-merge-intervals",
+   "difficulty": "medium",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "record Interval(int Start, int End);\n\nList<Interval> Merge(List<Interval> intervals) {\n    let sorted: List<Interval> = [];\n    foreach (interval in intervals) {\n        sorted.Add(interval);\n    }\n    sorted.SortBy(i => i.Start);\n\n    let merged: List<Interval> = [];\n    foreach (interval in sorted) {\n        if (merged.Count == 0) {\n            merged.Add(interval);\n        } else {\n            let last = merged[merged.Count - 1];\n            if (interval.Start <= last.End) {\n                let newEnd = if (interval.End > last.End) interval.End else last.End;\n                merged[merged.Count - 1] = Interval(last.Start, newEnd);\n            } else {\n                merged.Add(interval);\n            }\n        }\n    }\n    return merged;\n}\n",
+     "tokensIn": 18653,
+     "tokensOut": 2086,
+     "toolCalls": 1,
+     "dollars": 0.0114055788
+    }
+   ],
+   "seconds": 49.9,
+   "tokensIn": 18653,
+   "tokensOut": 2086,
+   "toolCalls": 1,
+   "dollars": 0.011405578800000038
+  },
+  {
+   "model": "deepseek",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": 2,
+   "rounds": [
+    {
+     "outcome": "no-code",
+     "answer": null,
+     "tokensIn": 7058,
+     "tokensOut": 16000,
+     "toolCalls": 0,
+     "dollars": 0.0550538472
+    },
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "public Result<int, string> FromRoman(string text) {\n    if (text.Length == 0) {\n        return Err(\"Invalid Roman numeral\");\n    }\n\n    // Check allowed characters\n    for (var i = 0; i < text.Length; i++) {\n        let c = text.Slice(i..i+1);\n        if (c != \"I\" && c != \"V\" && c != \"X\" && c != \"L\" && c != \"C\" && c != \"D\" && c != \"M\") {\n            return Err(\"Invalid character\");\n        }\n    }\n\n    // Parse value\n    var total = 0;\n    for (var i = 0; i < text.Length; i++) {\n        let c = text.Slice(i..i+1);\n        let val = if (c == \"I\") 1 else if (c == \"V\") 5 else if (c == \"X\") 10 else if (c == \"L\") 50 else if (c == \"C\") 100 else if (c == \"D\") 500 else 1000; // M\n        var nextVal = 0;\n        if (i + 1 < text.Length) {\n            let nextChar = text.Slice(i+1..i+2);\n            nextVal = if (nextChar == \"I\") 1 else if (nextChar == \"V\") 5 else if (nextChar == \"X\") 10 else if (nextChar == \"L\") 50 else if (nextChar == \"C\") 100 else if (nextChar == \"D\") 500 else 1000;\n        }\n        if (val < nextVal) {\n            total -= val;\n        } else {\n            total += val;\n        }\n    }\n\n    if (total < 1 || total > 3999) {\n        return Err(\"Invalid Roman numeral\");\n    }\n\n    // Generate canonical form\n    var canonical = \"\";\n    var n = total;\n    while (n >= 1000) { canonical += \"M\"; n -= 1000; }\n    if (n >= 900) { canonical += \"CM\"; n -= 900; }\n    if (n >= 500) { canonical += \"D\"; n -= 500; }\n    if (n >= 400) { canonical += \"CD\"; n -= 400; }\n    while (n >= 100) { canonical += \"C\"; n -= 100; }\n    if (n >= 90) { canonical += \"XC\"; n -= 90; }\n    if (n >= 50) { canonical += \"L\"; n -= 50; }\n    if (n >= 40) { canonical += \"XL\"; n -= 40; }\n    while (n >= 10) { canonical += \"X\"; n -= 10; }\n    if (n >= 9) { canonical += \"IX\"; n -= 9; }\n    if (n >= 5) { canonical += \"V\"; n -= 5; }\n    if (n >= 4) { canonical += \"IV\"; n -= 4; }\n    while (n >= 1) { canonical += \"I\"; n -= 1; }\n\n    if (canonical == text) {\n        return Ok(total);\n    } else {\n        return Err(\"Invalid Roman numeral\");\n    }\n}\n",
+     "tokensIn": 7745,
+     "tokensOut": 7424,
+     "toolCalls": 0,
+     "dollars": 0.0266993364
+    }
+   ],
+   "seconds": 466.1,
+   "tokensIn": 14803,
+   "tokensOut": 23424,
+   "toolCalls": 0,
+   "dollars": 0.08175318360000006
+  },
+  {
+   "model": "deepseek",
+   "task": "030-roman",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": 1,
+   "rounds": [
+    {
+     "outcome": "passed",
+     "passed": 5,
+     "answer": "public Result<int, string> FromRoman(string text) {\n    if (text.Length == 0) return Err(\"invalid Roman numeral\");\n\n    var i = 0;\n    var total = 0;\n\n    var mCount = 0;\n    while (i < text.Length && text.Slice(i..(i + 1)) == \"M\") {\n        total += 1000;\n        i += 1;\n        mCount += 1;\n    }\n    if (mCount > 3) return Err(\"invalid Roman numeral\");\n\n    if (i + 2 <= text.Length && text.Slice(i..(i + 2)) == \"CM\") {\n        total += 900;\n        i += 2;\n    } else if (i + 2 <= text.Length && text.Slice(i..(i + 2)) == \"CD\") {\n        total += 400;\n        i += 2;\n    } else {\n        if (i < text.Length && text.Slice(i..(i + 1)) == \"D\") {\n            total += 500;\n            i += 1;\n        }\n        var cCount = 0;\n        while (i < text.Length && text.Slice(i..(i + 1)) == \"C\") {\n            total += 100;\n            i += 1;\n            cCount += 1;\n        }\n        if (cCount > 3) return Err(\"invalid Roman numeral\");\n    }\n\n    if (i + 2 <= text.Length && text.Slice(i..(i + 2)) == \"XC\") {\n        total += 90;\n        i += 2;\n    } else if (i + 2 <= text.Length && text.Slice(i..(i + 2)) == \"XL\") {\n        total += 40;\n        i += 2;\n    } else {\n        if (i < text.Length && text.Slice(i..(i + 1)) == \"L\") {\n            total += 50;\n            i += 1;\n        }\n        var xCount = 0;\n        while (i < text.Length && text.Slice(i..(i + 1)) == \"X\") {\n            total += 10;\n            i += 1;\n            xCount += 1;\n        }\n        if (xCount > 3) return Err(\"invalid Roman numeral\");\n    }\n\n    if (i + 2 <= text.Length && text.Slice(i..(i + 2)) == \"IX\") {\n        total += 9;\n        i += 2;\n    } else if (i + 2 <= text.Length && text.Slice(i..(i + 2)) == \"IV\") {\n        total += 4;\n        i += 2;\n    } else {\n        if (i < text.Length && text.Slice(i..(i + 1)) == \"V\") {\n            total += 5;\n            i += 1;\n        }\n        var oneCount = 0;\n        while (i < text.Length && text.Slice(i..(i + 1)) == \"I\") {\n            total += 1;\n            i += 1;\n            oneCount += 1;\n        }\n        if (oneCount > 3) return Err(\"invalid Roman numeral\");\n    }\n\n    if (i != text.Length) return Err(\"invalid Roman numeral\");\n    return Ok(total);\n}\n",
+     "tokensIn": 23428,
+     "tokensOut": 11267,
+     "toolCalls": 1,
+     "dollars": 0.04740786600000001
+    }
+   ],
+   "seconds": 250,
+   "tokensIn": 23428,
+   "tokensOut": 11267,
+   "toolCalls": 1,
+   "dollars": 0.04740786600000001
+  }
+ ],
+ "failed": [
+  {
+   "model": "deepseek",
+   "task": "024-render-json",
+   "difficulty": "hard",
+   "condition": "mcp",
+   "repeat": 2,
+   "passedRound": null,
+   "rounds": [],
+   "stopped": "the next request could cost $0.0818, and $1.1199 of $1.2 is spent",
+   "error": "the next request could cost $0.0818, and $1.1199 of $1.2 is spent",
+   "seconds": 64.7,
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "toolCalls": 0,
+   "dollars": 0.017880192000000017
+  },
+  {
+   "model": "deepseek",
+   "task": "026-build-order",
+   "difficulty": "hard",
+   "condition": "plain",
+   "repeat": 2,
+   "passedRound": null,
+   "rounds": [],
+   "error": "no full answer (terminated); the host may still have charged for it",
+   "seconds": 1758.7,
+   "tokensIn": 0,
+   "tokensOut": 0,
+   "toolCalls": 0,
+   "dollars": 0.07469440000000005
+  }
+ ]
+}

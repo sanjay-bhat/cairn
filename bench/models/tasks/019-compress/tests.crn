@@ -1,0 +1,16 @@
+test "runs" {
+    Assert.Equal(Compress("aaabcc"), "a3b1c2");
+}
+
+test "single characters" {
+    Assert.Equal(Compress("a"), "a1");
+    Assert.Equal(Compress("aA"), "a1A1");
+}
+
+test "a long run" {
+    Assert.Equal(Compress("zzzzzzzzzzzz"), "z12");
+}
+
+test "empty" {
+    Assert.Equal(Compress(""), "");
+}

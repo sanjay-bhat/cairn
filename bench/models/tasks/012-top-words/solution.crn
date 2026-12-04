@@ -1,0 +1,16 @@
+List<string> TopWords(string text, int k) {
+    if (k <= 0) {
+        return [];
+    }
+    var counts: Map<string, int> = [:];
+    foreach (word in text.Split(" ")) {
+        if (!word.IsEmpty) {
+            let w = word.ToLower();
+            counts[w] = (counts.Get(w) ?? 0) + 1;
+        }
+    }
+    var words = counts.Keys;
+    words.Sort();
+    words.SortBy(w => -counts[w]);
+    return words[..Math.Min(k, words.Count)];
+}

@@ -344,12 +344,69 @@ That last one needed some groundwork. Until now, the list of error codes said wh
 
 Despite the name, this manager isn't a person or another AI. It's the compiler's own documents, handed over in one go. It never changes the agent's file; the agent still decides what to do. A good manager, like a good mentor, shows you the answer and lets you type it.
 
+## Day six, later: past the edge of the file
+
+*4 December. Phase 4 begins, with thinking before typing.*
+
+Phase 3 is done and merged, so the sign on the door now says **Phase 4: runs everywhere**. Its plan has eight milestones. But the first job wasn't code. It was four decisions that everything after them stands on, because pouring a foundation twice is expensive and embarrassing. For each one, two or three options were written out with what each would cost, one was recommended, and the maintainer chose.
+
+### Programs with more than one file (decision 39)
+
+Every Cairn program so far has been a single file. That's fine for a puzzle and hopeless for real work: nobody wants a 40,000-line file, least of all the person scrolling it.
+
+So Cairn gets **projects**. A project is a folder with a small settings file called `cairn.toml` in it. Inside, **a folder is a namespace**, which is a named group of code. Files in the same folder can use each other's code with no ceremony at all. To use code from a different folder, a file says so once at the top:
+
+```cairn
+using Acme.Orders;
+```
+
+Other languages make every file list exactly what it borrows from which other file. That's a lot of lines to keep true, and AI models get those lines wrong all the time. Cairn went the way C# and Go do: fewer lines, fewer ways to trip.
+
+Three smaller rules came with it:
+
+- **`public` means one thing: "other packages may use this".** Without it, the whole project can use the code and outsiders can't.
+- **If two folders both have something called `Parse` and you opened both, the compiler stops and asks which you meant.** It never quietly picks one.
+- **Only one file, the entry file, actually runs code.** The others just define things. So there's never a mystery about which file ran first. Whole careers have been lost to that mystery.
+
+### A type nobody else can forge (decision 40)
+
+Say your program has an `Email` type, and the code that makes one checks there's an `@` in it. Lovely. Now another file, perhaps written by an AI at 3 a.m., writes `Email("definitely not an email")` and skips the check entirely. Your careful type is now a wrapper around nonsense.
+
+Decision 40 adds one word, **`opaque`**. An opaque type is a locked box to every file except the one that declares it. Other files can hold the box, pass it around, compare two boxes and print one. They can't make one or look inside. The only way to get an `Email` is to ask the file that owns it, and that file checks. A value that was checked once stays checked, and to be sure of that you read one file, not the whole project. Trust, but verify; or better, make it impossible not to.
+
+The same decision gives every file an **interface**: a summary of what it offers, with the working parts left out. Nobody writes it; the compiler makes it on request. An AI agent can then read a few hundred words of summary in place of a few thousand lines of file, which is the difference between reading the menu and inspecting the kitchen.
+
+### How a function says "no" (decision 41)
+
+When a function can't do what you asked, it has two honest options. It can hand back an answer that might be empty (an `Option`), which the compiler makes you deal with. Or it can **panic**, which stops the whole program on the spot.
+
+Until now, which functions did which was decided one at a time, and you had to just know. Models don't just know. They guess, and a wrong guess is a crash.
+
+So now there's a rule, and it's in the names:
+
+- **A question never panics.** `First()`, `Find()`, `Get()`, `Parse()`: each hands back an answer that might be empty.
+- **A promise panics if you break it**, and there are only four kinds, all easy to spot: square brackets (`list[5]` promises there *is* a number 5), any name ending in `At`, arithmetic that overflows, and the word `Unwrap`.
+
+Every promise has a question beside it. `list[5]` says "I promise it's there". `list.Get(5)` says "is it there?". Pick the one you mean.
+
+To check the rule was true, every way the library can panic today was listed. Three functions were breaking it, and they'll be brought into line. The rule also says how the full list of the standard library gets decided: by building a real program in Cairn first, the maintainer's film recommender, and writing down what it actually needs. The proof of the pudding is in the eating.
+
+### One letter of a word (decision 42)
+
+Here is a line nearly every programmer and every AI model writes without thinking: `text[0]`, meaning "the first letter". In Cairn it didn't work. An early decision had ruled it out, the compiler half-allowed it anyway, and then refused to build it. In the robots' exam, one answer in 480 fell into exactly that hole, a parser checking for a space with `s[pos] == " "`, and the exam had been written to count such falls as the compiler's fault, not the robot's.
+
+Decision 42 fills the hole: **`text[0]` is the first letter, as a string one character long.** There's no separate "character" type to learn, and `foreach (c in text)` walks through the letters one at a time. It's the way JavaScript does it, which is the language models have written most.
+
+One honest wrinkle: some characters, emoji among them, take up two slots, so `text[0]` on a 🎬 gives you half an emoji. That was the price of an earlier decision that lets Cairn hand text to the browser without copying it. For when it matters, `Runes()` gives whole characters, emoji intact.
+
+None of these four is built yet. They're decided, written into the spec, and first in the queue.
+
 ## Where things stand
 
-As of 3 December 2026, the state of the union:
+As of 4 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Next is Phase 4, which starts with programs spread over several files. One of its small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42), though not yet built. First up: programs spread over several files. One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: programs spread over several files, talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.
@@ -384,14 +441,19 @@ The cheat sheet. No jokes in here: you came for answers.
 | Formatter | A tool that tidies code's spacing so everyone's looks the same |
 | Fuzzer | A program that generates huge numbers of odd inputs to find bugs |
 | Garbage collector | A helper that frees memory a program no longer uses |
+| Interface | A summary of what a file offers to other files, with the working parts left out |
 | Language server | The helper program that gives an editor error squiggles, types and rename |
 | Lexer | The part of a compiler that cuts text into words and symbols |
 | MCP | A standard way for an AI agent to call tools |
 | Milestone | A checkpoint inside a phase, with a clear "done when" |
+| Namespace | A named group of code. In Cairn, each folder of a project is one |
+| Opaque type | A type only its own file can make or look inside |
+| Option | An answer that might be empty: `Some(value)` or `None` |
 | Panic | A program stopping itself because of a bug |
 | Parser | The part of a compiler that works out the structure of the code |
 | Permission | A declared right to touch something outside the program, such as the network |
 | Phase | One big stage of the project's plan |
+| Project | A folder of Cairn files that make one program, marked by a `cairn.toml` file |
 | Pull request | A proposal to merge a branch's changes, which someone else approves |
 | Release | A numbered version people can download |
 | Repository | The project's folder of code and its history |

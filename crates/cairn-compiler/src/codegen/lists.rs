@@ -771,12 +771,13 @@ impl FnGen<'_, '_> {
     pub(super) fn index(&mut self, base: &Expr, index: &Expr, span: Span) -> R<Ty> {
         let bt = self.ty(base);
         if !matches!(bt, Ty::List(_)) {
-            let what = match bt {
-                Ty::Str => "indexing a string".to_string(),
-                Ty::Map(..) => "maps".to_string(),
-                _ => "indexing this".to_string(),
+            // Indexing a string is on Phase 4's list (decision 0042).
+            let (what, phase) = match bt {
+                Ty::Str => ("indexing a string", 4),
+                Ty::Map(..) => ("maps", 2),
+                _ => ("indexing this", 2),
             };
-            return self.unsupported(&what, 2, span);
+            return self.unsupported(what, phase, span);
         }
         if matches!(index.kind, ExprKind::Range { .. }) {
             return self.list_slice(base, &bt, index);

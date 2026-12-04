@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
-  <img alt="status: Phase 3, tooling" src="https://img.shields.io/badge/status-Phase%203%20%C2%B7%20tooling-d8b46a?style=for-the-badge">
+  <img alt="status: Phase 4, runs everywhere" src="https://img.shields.io/badge/status-Phase%204%20%C2%B7%20runs%20everywhere-d8b46a?style=for-the-badge">
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
   <img alt="built with Claude" src="https://img.shields.io/badge/built%20with-Claude-d97757?style=for-the-badge">
 </p>
@@ -147,15 +147,15 @@ A panic names the file, line and column of every frame. Code the compiler can't 
 | 0 | Spec and decisions ✅ | Spec v0 with 10 sample programs, 3 of them AI |
 | 1 | Language core, incremental compiler, `wasm-opt` ✅ | Numeric programs run; a missing `match` case gives a JSON error with a fix |
 | 2 | Heap data on Wasm GC ✅ | Two-sum, BFS on a grid and a linked list run; bytes reach JS without a copy |
-| **3** | **Tooling, editors, playground, benchmarks** ← now | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
-| 4 | Runs everywhere | The same program runs in a browser, Node and an edge worker |
+| 3 | Tooling, editors, playground, benchmarks ✅ | Five editors tested by running them; the playground is live; benchmarks run in CI; models are measured writing Cairn |
+| **4** | **Runs everywhere** ← now | A program of several files runs in a browser, in Node and on an edge worker, and a TypeScript project imports a Cairn file |
 | 5 | Permissions | Code without `uses Net` can't fetch |
 | 6 | AI standard library | A tool-using agent with typed output in 50 lines |
 | 7 | Evals and replay | CI runs evals offline from recordings |
 | 8 | Packages, docs, **v0.1** | A Cairn library installs from npm into a TypeScript project |
 | 9–13 | After v0.1 | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why. [docs/phase-3.md](docs/phase-3.md) has this phase's milestones.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why. [docs/phase-4.md](docs/phase-4.md) has this phase's milestones.
 
 ## How this gets built
 

@@ -31,7 +31,7 @@ The language your model writes and your product can safely run (decision 0032): 
 ## Rules
 
 - Weigh every design choice against the line: does it bring "your model writes" or "your product can safely run" closer, or prove one of them? Never show the line without saying what runs today (decision 0032). What each phase gained to prove it sooner is in decision 0033.
-- Current phase: **Phase 3** (tooling, editors, playground, benchmarks; one milestone left: a benchmark of models writing Cairn), on the `phase-3` branch; milestones and their status are in `docs/phase-3.md` (earlier phases: `docs/phase-1.md`, `docs/phase-2.md`). Error codes are in `docs/errors.md`. Don't start work from a later phase without saying so.
+- Current phase: **Phase 4** (runs everywhere: modules across files first, then hosts, `async`, bindings and npm), on the `phase-4` branch; milestones and their status are in `docs/phase-4.md` (earlier phases: `docs/phase-1.md`, `docs/phase-2.md`, `docs/phase-3.md`). Its first four decisions are 0039 to 0042: modules, what a module shows, how a library function fails, and indexing a string. A second round of design (hosts, `async`, I/O bindings, npm) comes before milestone 5. Error codes are in `docs/errors.md`. Don't start work from a later phase without saying so.
 - Cairn code uses C# conventions: `PascalCase` types and methods, `camelCase` locals, `Assert.Equal` in tests, no `new`, no `null`, no exceptions.
 - Every function that does I/O declares `uses`. Pure functions have no clause.
 - Commit subjects use `spec:`, `feat:`, `fix:`, `docs:`, `chore:` prefixes; they decide the release version (CONTRIBUTING.md).

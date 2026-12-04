@@ -32,6 +32,7 @@ Dates are the records' and the commits' own. Releases are `0.0.x` pre-releases: 
 | 3 Dec | One answer on what never finishes (0035, pull request 30); the History section (31); a security review's fixes and cryptography from the platform (0036, pull request 33, release 0.0.36); an ignored `Result` is a warning (0037, pull request 35, release 0.0.37) | [0035](#0035-one-answer-on-what-never-finishes-and-on-open-types) |
 | 3 Dec | M9: five open-weight models through thirty tasks, 480 answers, 98.1% right the first time; four errors made clearer from what they got wrong; an audit and a readiness score at the end of every phase from Phase 4, and a Phase 3 baseline of 28 / 100 | [M9](#m9-a-benchmark-of-models-writing-cairn) |
 | 4 Dec | Milestone 9 merged (pull request 37, release 0.0.38), closing Phase 3; Dependabot's three alerts fixed by hand (pull request 38, release 0.0.39). A piece of Phase 4 built early: the manager for stuck coding agents (0038) | [0038](#0038-a-manager-for-stuck-coding-agents) |
+| 4 Dec | Phase 4 begins: the manager merged (pull request 39, release 0.0.40); the phase's plan, and its first round of design, decisions 0039 to 0042 | [Phase 4](#phase-4-runs-everywhere) |
 
 ## Phase 0: the spec and twelve decisions
 
@@ -524,9 +525,9 @@ Record: [0037](../decisions/0037-an-ignored-result-is-a-warning.md). Notes: [jou
 
 Record: [0033](../decisions/0033-roadmap-after-phase-3.md). Notes: [phase-3.md](../phase-3.md#what-m9-adds), [journal.md](journal.md).
 
-## Phase 4, ahead of its plan
+## Phase 4: runs everywhere
 
-Phase 4's list on the [roadmap](../roadmap.html) marks some items as small enough to come before the rest of the phase. The first to be built:
+Phase 4's list on the [roadmap](../roadmap.html) marks some items as small enough to come before the rest of the phase. One was built before the phase had a plan:
 
 ### 0038: a manager for stuck coding agents
 
@@ -549,12 +550,81 @@ Following places and counting only nearby edits fixed all three, each now a test
 
 Record: [0038](../decisions/0038-a-manager-for-stuck-agents.md). Guide: [agents.md](../agents.md#when-an-error-wont-go-away). Notes: [journal.md](journal.md).
 
+### The plan, and a first round of design
+
+**The plan** ([phase-4.md](../phase-4.md)) has eight milestones: modules across files; what a module shows, and the tools across files; the standard library written down; small tools for agents; hosts and `async`; bindings with `uses` checked; npm and TypeScript; and the phase's two audits. Design comes in two rounds. The first, on 4 December, settled what everything else rests on: decisions 0039 to 0042, each put to the maintainer as two or three options with a recommendation. The second (hosts, `async`, I/O bindings, npm) waits until modules are built, because building them will show things those designs should know.
+
+**Moving the marker found a rule that was off by one.** `cairn test` skips a file whose only errors are gaps "a later phase brings", and fails one with a gap left behind. On the first day of a phase none of its work is done, so a gap that names the phase being built (every `async` function, from Phase 4's first day) is still a promise, not a failure. `later_phase_gap` now counts the current phase too.
+
+### 0039: modules across files
+
+**Context.** Every program was one file, and every tool stopped at its edge. Chapter 6 had a sketch that left out what a compiler needs, and contradicted itself on what happens when two namespaces have the same name.
+
+**Options.** A folder is a namespace (the sketch; C# namespaces, Go packages). Every file imports names (rejected: more lines to keep true, and wrong import paths are among a model's commonest mistakes). Files declare their namespace (rejected: the folder and the declaration can disagree).
+
+**Chosen.**
+- A project is a folder with a `cairn.toml`; a file with none above it is a whole program, as before.
+- A folder under `src/` is a namespace. Files in one see each other with no import.
+- `using` opens another namespace, for one file, by its full path.
+- A name found in two opened namespaces is an error, never a matter of the order of `using` lines.
+- `public` means exported and nothing else, for members too: a class's field without it is readable across the package.
+- Only the entry file runs code. Other files hold declarations and constants, so nothing initialises in an order.
+- The database stays the project's own and gains an interface query for each file, so an edit inside a function's body checks no other file again.
+
+**Rejected with it.** Salsa, reconsidered as decision 0014 said it would be: the queries are still shallow, and the compiler has to fit in 3 MB. Members private to their type, as in C#: `public` would then mean two things.
+
+**Left.** A short name for a namespace; a declaration private to its file; richer constants.
+
+Record: [0039](../decisions/0039-modules-across-files.md). Spec: [chapter 6](../../spec/06-modules-and-packages.md#projects-and-namespaces).
+
+### 0040: what a module shows
+
+**Context.** Two practices taken from OCaml in decision 0033: a type that hides what it is made of, and an interface for every module that nobody types. And a gap 0039 opens: with everything in a package visible to all of it, nothing stops another file writing `Email("not an email")`.
+
+**Chosen.**
+- `opaque` on a record, an enum or a class. In its own file the type is ordinary. Everywhere else it is its name and its `public` members: it can be passed, stored, compared and printed, and can't be built, read, matched or copied `with` changes.
+- The wall is the file, so an invariant is audited by reading one file.
+- A file's interface is its declarations without bodies. It is printed by `cairn check --emit interface`, handed to agents by an `interface` tool in `cairn mcp`, and is the same thing the database checks other files against.
+- No interface is committed in Phase 4. A package's public one becomes a file at publishing (Phase 8), where its diff is the API change.
+
+**Rejected.** Readable but not buildable (two rules for one, and other files come to depend on the fields). A class with a private constructor (identity, not value, and no wall inside a package). Committed interfaces from the start (a regenerate step that gets skipped).
+
+**Left.** How an opaque type takes part in typed model output, where a parser must not build one behind its file's back (Phase 6).
+
+Record: [0040](../decisions/0040-what-a-module-shows.md). Spec: [chapter 6](../../spec/06-modules-and-packages.md#public-and-opaque).
+
+### 0041: questions and promises
+
+**Context.** Which library functions panic and which return an Option had been decided one at a time (0018, 0020, 0021), each with a reason and no rule. A model had to guess.
+
+**Chosen.** A question returns an Option or a Result and never panics. A promise panics when broken, and there are four kinds, each visible where it's written: a position (`x[i]`, a range, a name ending in `At`, `Slice`), arithmetic, `Unwrap`, and the words whose job it is (`Assert`, `panic`, `todo`). Nothing else in the library panics. `x.Get(k)` is the question beside every `x[k]`. A test over the checker's table holds the library to it.
+
+**What it changed.** Listing every panic the compiled library can raise found three members outside the rule: `Insert` (renamed `InsertAt`), a sort whose key function changes the list (it will sort what the list held when it began), and `CopyFrom` on a buffer (it becomes a question).
+
+**Rejected.** Plain names panic and `OrNone` asks, as in C# and Kotlin (the shortest name becomes the unsafe one, and it reverses 0018 and 0021). No named function panics (ordinary code buried in `?`).
+
+**The list.** The v0.1 standard library is set by the application the project builds in Cairn, the maintainer's film recommender, plus what the benchmark's failed answers reached for, reviewed as one surface and accepted in its own record.
+
+Record: [0041](../decisions/0041-questions-and-promises.md). Spec: [chapter 2](../../spec/02-types.md#how-a-library-function-fails).
+
+### 0042: a character is a string
+
+**Context.** Decision 0006 banned indexing a string. The checker never enforced it: `text[0]` passed `cairn check` with no type behind it and failed at build with C0301. The benchmark's harness counts an answer that uses it apart, as the compiler's gap; in the published run that happened once in 480 attempts (`s[pos] == " "`, in a parser).
+
+**Chosen.** `text[i]` is a `string` of one UTF-16 unit, the unit `Length` and `Slice` count, on every host (which closes 0018's open question). `foreach` over a string visits them. `CodeAt` and `FromCode` turn a character into a number and back, and `Runes()` gives whole characters. Still no `char`, and `'a'` gets a fix to `"a"`. The compiler must compare `text[i] == "("` as two numbers, with no string made.
+
+**Rejected.** A `char` type as in C# (a new primitive through every part of the compiler, for no more correctness: C#'s is a UTF-16 unit too). Keeping the ban (every model pays a round for it). Indexing by whole character (it would give up handing strings to JavaScript without a copy).
+
+**What it supersedes.** One line of 0006; the rest stands.
+
+Record: [0042](../decisions/0042-a-character-is-a-string.md). Spec: [chapter 2](../../spec/02-types.md#lists-and-strings).
+
 ## Where it stands
 
-As of 3 December 2026, release 0.0.37:
+As of 4 December 2026, release 0.0.40:
 
 - **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
-- **Next.** Phase 4, starting with modules across files, once its plan is written. One of its small items came first, on 4 December: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
+- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Nothing of them is built yet. The first milestone is modules across files. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
 - **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 
@@ -621,3 +691,7 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0036](../decisions/0036-cryptography-from-the-platform.md) | 3 Dec | 3 | Cryptography from the platform | [0036](#0036-cryptography-from-the-platform) |
 | [0037](../decisions/0037-an-ignored-result-is-a-warning.md) | 3 Dec | 3 | An ignored `Result` is a warning | [0037](#0037-an-ignored-result-is-a-warning) |
 | [0038](../decisions/0038-a-manager-for-stuck-agents.md) | 4 Dec | 4 | A manager for stuck coding agents | [0038](#0038-a-manager-for-stuck-coding-agents) |
+| [0039](../decisions/0039-modules-across-files.md) | 4 Dec | 4 | Modules across files: a folder is a namespace | [0039](#0039-modules-across-files) |
+| [0040](../decisions/0040-what-a-module-shows.md) | 4 Dec | 4 | Opaque types, and an interface nobody types | [0040](#0040-what-a-module-shows) |
+| [0041](../decisions/0041-questions-and-promises.md) | 4 Dec | 4 | Questions and promises; how the library's list is set | [0041](#0041-questions-and-promises) |
+| [0042](../decisions/0042-a-character-is-a-string.md) | 4 Dec | 4 | `text[i]` is a one-character string | [0042](#0042-a-character-is-a-string) |

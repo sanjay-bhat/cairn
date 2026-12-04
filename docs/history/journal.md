@@ -868,3 +868,37 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   server, filling holes and writing on below an error leave it unmarked.
 - **Also.** The previous entry overstated one result; it now says which case the
   three-line rule still marks.
+
+## 2026-12-04: Phase 4 begins with four decisions and no code
+
+- **Asked by the maintainer:** whether Phase 4 should start with everything that needs the
+  strongest model. Answered: the design everything else rests on, in one batch; the rest of
+  the phase's design (hosts, `async`, I/O bindings, npm) after modules are built, since
+  building them will change what those designs should say. This is the first batch.
+- **Read first.** Chapter 6's sketch of modules, decisions 0004, 0006, 0014, 0018, 0020 and
+  0033, and what the compiler does today. Three things the documents didn't say:
+  - The checker gives `text[0]` no type at all (`let n: bool = text[0];` passes), and
+    `foreach (c in text)` a `string`. Decision 0006's ban on indexing was never enforced.
+  - `public` is enforced nowhere: a class's field is readable from anywhere. So nothing
+    existing breaks whichever way visibility is decided.
+  - The model benchmark's notes say models write `text[i]` naturally. Its published run
+    says it happened once in 480 attempts, with a primer that showed `Slice(i..i + 1)`.
+    The first draft of decision 0042 claimed more than that, and was corrected.
+- **Decided, by the maintainer, from options written out for each** (decisions 0039 to
+  0042): a folder is a namespace; `public` means exported and nothing else; `opaque` types,
+  walled at the file; an interface the compiler makes on demand, committed only at
+  publishing; questions and promises; `text[i]` is a one-character string. The recommended
+  option was taken each time.
+- **A claim checked.** Decision 0041 says nothing in the library panics outside four kinds
+  of promise. Listing every panic the compiled library can raise found three members that
+  do: `Insert`, a sort whose key function changes the list, and a buffer's `CopyFrom`. The
+  record says what each becomes.
+- **What happened moving the marker.** With `CURRENT_PHASE` at 4, `cairn test` would have
+  failed every file with an `async` function: a gap tagged with the phase being built
+  counted as left behind, when on the phase's first day it is still to come.
+  `later_phase_gap` now counts the current phase. Indexing a string and `foreach` over one
+  are retagged to Phase 4, so their message names the phase that has them. A test that used
+  `foreach` over a string as its example of a gap nobody has taken on now uses a range kept
+  in a variable.
+- **Not built.** Nothing of the four decisions. The spec marks each part that isn't built
+  yet, because chapters 1 and 2 are the primer the model benchmark hands to models.

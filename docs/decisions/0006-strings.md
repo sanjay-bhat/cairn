@@ -1,6 +1,6 @@
 # 0006: Strings have UTF-16 semantics and a host-dependent representation
 
-- Status: accepted (v0)
+- Status: accepted (v0); its rule against indexing a string is superseded by [0042](0042-a-character-is-a-string.md)
 - Date: 2026-11-28
 
 ## Decision

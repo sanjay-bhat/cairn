@@ -70,7 +70,7 @@ A hole needs its type written in three places: a top-level `let`, a pattern or a
 
 ## When an error won't go away
 
-The server counts, for each file, the attempts at each error that have failed. An attempt is an edit within three lines of the error, between two `check`s; checking the same text again isn't one, and nor is an edit somewhere else in the file. An error is followed by its code and its place, and the place moves with the lines: it is still the same error when lines above it are added, or when its message changes because the agent tried something else. An error hidden for a while by a syntax error is remembered. After three failed attempts, `check` marks it, and says once what to do:
+The server counts, for each file, the attempts at each error that have failed. Between two `check`s, an edit to the error's own line is an attempt at it (and at no other error), and an edit within three lines of it that changed no error's line is an attempt too. Checking the same text again isn't one, and nor is an edit somewhere else in the file, or to another error's line. An error is followed by its code and its place, and the place moves with the lines: it is still the same error when lines above it are added, or when its message changes because the agent tried something else. An error hidden for a while by a syntax error the parser can't read past is remembered. After three failed attempts, `check` marks it, and says once what to do:
 
 ```json
 {

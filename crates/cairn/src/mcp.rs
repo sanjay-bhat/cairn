@@ -94,6 +94,8 @@ const FIXES_MOST: usize = 2;
 const FIX_LINES_MOST: usize = 10;
 /// The most characters of one line of the agent's file that `manager` quotes.
 const LINE_MOST: usize = 200;
+/// The most characters of a compiler message, label, note or fix's name that `manager` gives.
+const MESSAGE_MOST: usize = 500;
 /// Past this size a fix isn't tried by checking the whole file again: `manager` stays quick.
 const TRY_BYTES_MOST: usize = 256 * 1024;
 
@@ -483,12 +485,23 @@ fn followed(asked: &Asked, diags: &[Diagnostic]) -> Vec<(usize, Seen)> {
         .collect()
 }
 
-/// A syntax error can hide the errors the checker would find, so they aren't forgotten
-/// while there is one.
+/// A syntax error that stops the parser reading part of the file hides the errors the
+/// checker would find there, so they aren't forgotten while there is one.
 fn broken(diags: &[Diagnostic]) -> bool {
     diags
         .iter()
-        .any(|d| d.is_error() && d.code.starts_with("C01"))
+        .any(|d| d.is_error() && crate::stuck::hides_others(d.code))
+}
+
+/// Text from the compiler that can name things in the file (a message, a note): at most
+/// `MESSAGE_MOST` characters, so one long name can't make `manager`'s answer huge.
+fn clip_message(text: &str) -> String {
+    let n = text.chars().count();
+    if n <= MESSAGE_MOST {
+        return text.to_string();
+    }
+    let kept: String = text.chars().take(MESSAGE_MOST).collect();
+    format!("{kept} ... ({} more characters)", n - MESSAGE_MOST)
 }
 
 /// The name a file's counts are kept under: its path made absolute and with `.` and `..`
@@ -560,7 +573,11 @@ impl Server {
         while self.held.len() > HELD_FILES {
             if let Some(old) = self.held.pop_front() {
                 self.db.remove_file(&old);
-                self.tallies.remove(&tally_key(&old));
+                // Counts are shared by every spelling of a path: forgotten with the last.
+                let key = tally_key(&old);
+                if !self.held.iter().any(|p| tally_key(p) == key) {
+                    self.tallies.remove(&key);
+                }
             }
         }
     }
@@ -1054,7 +1071,7 @@ impl Server {
             ("file", Value::from(path.as_str())),
             (
                 "quoted",
-                "`codeLine`, `before` and `after` are quoted from your file as it stands; everything else comes from the compiler and its own documents.".into(),
+                "`codeLine`, `before` and `after` are quoted from your file as it stands, and a `message`, `label` or note can name things in it; everything else comes from the compiler and its own documents.".into(),
             ),
             ("errors", errors.into()),
             (
@@ -1083,7 +1100,7 @@ fn error_in_full(asked: &Asked, diags: &[Diagnostic], i: usize, survived: u32) -
             "severity",
             if d.is_error() { "error" } else { "warning" }.into(),
         ),
-        ("message", d.message.as_str().into()),
+        ("message", clip_message(&d.message).into()),
     ];
     fields.extend(asked.place(d.span));
     let line = asked.source.line_col(d.span.start).0;
@@ -1092,14 +1109,14 @@ fn error_in_full(asked: &Asked, diags: &[Diagnostic], i: usize, survived: u32) -
         clip(asked.source.line_text(line).trim_end()).into(),
     ));
     if let Some(label) = &d.label {
-        fields.push(("label", label.as_str().into()));
+        fields.push(("label", clip_message(label).into()));
     }
     if !d.notes.is_empty() {
         fields.push((
             "notes",
             d.notes
                 .iter()
-                .map(|n| Value::from(n.as_str()))
+                .map(|n| Value::from(clip_message(n)))
                 .collect::<Vec<_>>()
                 .into(),
         ));
@@ -1145,7 +1162,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     if !fits {
         // Never expected from the compiler: say so rather than apply something broken.
         return obj([
-            ("message", fix.message.as_str().into()),
+            ("message", clip_message(&fix.message).into()),
             ("applies", false.into()),
         ]);
     }
@@ -1153,7 +1170,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     let (first, before, after) = changed_lines(text, &fixed);
     if text.len() > TRY_BYTES_MOST {
         return obj([
-            ("message", fix.message.as_str().into()),
+            ("message", clip_message(&fix.message).into()),
             ("applies", true.into()),
             ("line", first.into()),
             ("before", before.into()),
@@ -1172,7 +1189,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     let same = |x: &&Diagnostic| x.code == d.code && x.message == d.message;
     let clears = left.iter().filter(same).count() < diags.iter().filter(same).count();
     obj([
-        ("message", fix.message.as_str().into()),
+        ("message", clip_message(&fix.message).into()),
         ("applies", true.into()),
         ("line", first.into()),
         ("before", before.into()),
@@ -2819,6 +2836,48 @@ mod tests {
             .collect();
         let said = call(&mut s, "manager", &on(&many, r#""line":290"#)).unwrap_err();
         assert!(said.contains("at most 200"), "{said}");
+        // [Re-check 6] A message naming something from the file is cut too.
+        let name = "Unknown".repeat(20_000);
+        let r = call(&mut s, "manager", &on(&format!("let x = {name};\n"), "")).unwrap();
+        let message = r.get("errors").as_array()[0]
+            .get("message")
+            .as_str()
+            .unwrap();
+        assert!(
+            message.len() < MESSAGE_MOST + 60 && message.contains("more characters)"),
+            "{}",
+            message.len()
+        );
+        assert!(r.to_json().len() < 30_000, "{}", r.to_json().len());
+    }
+
+    /// [Re-check 7] Counts are shared by every spelling of a path, and outlive the server
+    /// forgetting one of them.
+    #[test]
+    fn counts_outlive_one_spelling_of_a_path_being_forgotten() {
+        let mut s = Server::new();
+        let at = |file: &str, n: usize| {
+            format!(
+                r#"{{"file":"{file}","text":{}}}"#,
+                Value::from(null_file(0, n)).to_json()
+            )
+        };
+        for n in 0..3 {
+            call(&mut s, "check", &at("x.crn", n)).unwrap();
+        }
+        let r = call(&mut s, "check", &at("./x.crn", 3)).unwrap();
+        assert_eq!(stuck_of(&r), [Some(3)]);
+        // 63 more files: the server forgets `x.crn`, but still holds `./x.crn`.
+        for i in 0..HELD_FILES - 1 {
+            let sent = format!(r#"{{"file":"f{i}.crn","text":"let n = {i};"}}"#);
+            call(&mut s, "check", &sent).unwrap();
+        }
+        assert!(!s.held.iter().any(|p| p == "x.crn"));
+        let r = call(&mut s, "manager", &at("./x.crn", 3)).unwrap();
+        assert_eq!(
+            r.get("errors").as_array()[0].get("editsSurvived").as_u32(),
+            Some(3)
+        );
     }
 
     #[test]

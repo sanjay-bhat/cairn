@@ -824,3 +824,27 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Set aside.** An attempt made far from its error (changing a declaration twenty lines
   up) isn't counted; counting edits anywhere in the error's function would catch it and
   bring back some of the false alarms. Recorded as open in the decision.
+
+## 2026-12-04: the re-check, and a real diff
+
+- **What happened.** The reviewer re-ran every earlier reproduction (all fixed), threw
+  7,092 random `check` and `manager` calls at the server (no failures), and found the new
+  counting still wrong in common cases:
+  - An edit at the top and another at the bottom made one changed stretch, so every error
+    between counted as attempted. Agents often make several edits before one `check`.
+  - Inside that stretch, errors were matched by code alone, so a stuck count could move to
+    an untouched error with the same code.
+  - Four errors on four lines in a row, fixed from the top, left the last one stuck.
+  - Any C01 code kept vanished errors alive, `null` included.
+- **Decided.** A patience diff that finds each changed hunk on its own (lines unique to
+  both versions as fixed points, in order, and the same again between them). Matching
+  inside a hunk goes to the nearest error of the code, within three lines. A hunk that
+  changed an error's own line counts for that error only; a hunk that touched no error's
+  line counts for errors within three lines. Only syntax errors that stop the parser keep
+  vanished errors. Replayed against the real server, none of the re-check's cases marks
+  anything stuck.
+- **Also.** Compiler messages, labels and notes are cut at 500 characters in `manager`, as
+  one 200 KB name had made a 2 MB answer. Counts survive the server forgetting one spelling
+  of a path while another is held. Line endings alone are no attempt.
+- **Left open.** The compiler reports C0209 at the `match` and C0213 at the closing brace,
+  away from where they're fixed, so attempts there aren't counted.

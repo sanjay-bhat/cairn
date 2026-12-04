@@ -541,7 +541,7 @@ Phase 4's list on the [roadmap](../roadmap.html) marks some items as small enoug
 - a new identical error added above a stuck one took over its count;
 - an agent cycling through guesses at a member's name was never caught, since each guess changed the message.
 
-Following places and counting only nearby edits fixed all three, each now a test. The review also found three spec links stopping short of their rule (sections now include their subsections), answers with no bound on a line's length, and C0302's rule missing from the spec, now added.
+Following places and counting only nearby edits fixed all three, each now a test. A re-check then showed that treating everything changed between two checks as one stretch brought the first problem back whenever an agent edited in two places, so the diff now finds each changed hunk on its own, and an edit to an error's own line counts for that error alone. The review also found three spec links stopping short of their rule (sections now include their subsections), answers with no bound on a line's length, and C0302's rule missing from the spec, now added.
 
 **Why.** Three, because the model benchmark allowed four tries; fewer would interrupt an agent that was getting there. Trying the fix on the agent's own file answers what the agent can't cheaply learn itself: does the offered fix clear this error, here? A column rather than a search of the spec, because a search would find the wrong section often enough to mislead.
 

@@ -767,3 +767,104 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   `editors/vscode` folder, `vsce` packages the same 200 files before and after. The deploy
   tool, installed as `site.yml` installs it (`npm ci --ignore-scripts`), reports 4.171.0
   and loads `ws` 8.23.1; the real test is the next deploy.
+
+## 2026-12-04: a manager for coding agents stuck on an error
+
+- **Asked by the maintainer:** build the `manager` tool for coding agents, deferred until
+  after the OpenRouter step. It was on Phase 4's list as small enough to come earlier, so
+  this is Phase 4 work done ahead of the phase's plan, on its own branch.
+- **Decided, with the maintainer (decision 0038).** Of three ways in (the agent calls it
+  when it thinks to; `check` nudges and the agent calls; `check` hands the bundle over
+  itself), the nudge. `check` counts how many edits in a row each error survives,
+  following it by code and message rather than place, and marks it `stuck` at three with
+  advice to call `manager`. The tool tries each of the compiler's fixes on a copy of the
+  agent's file, saying whether it clears the error and how many are left, and hands over
+  what `explain` does plus the spec section.
+- **The groundwork.** No error code pointed at the spec, so `docs/errors.md` gained a Spec
+  column, and `cairn`'s build reads each linked section from the spec itself. Mapping 56
+  codes by hand, each was checked against the section's words with a script. Three didn't
+  match the word looked for; read in full, two were right anyway, and C0234 (a `let` whose
+  value doesn't say its full type) moved from "Type inference" to "Built-in types", which
+  is where the spec says a value's type must be known where it's made. Six codes have no section, and say so: the compiler's limits,
+  code it can't build yet, and its own faults.
+- **A slip, caught.** The branch was first cut from a local `main` that hadn't moved since
+  Phase 1, and AGENTS.md suddenly said "Current phase: Phase 1". Nothing had been edited;
+  the branch was cut again from `origin/main`, and the local `main` moved up to it.
+- **What happened.** Seventeen MCP tests pass, four of them new. Driven over standard input
+  like an agent, three edits that keep a C# cast mark it stuck, and `manager` answers with
+  the fix tried on the file (it clears the error), the meaning, the corpus program, and the
+  "Built-in types" section: about 4.8 KB.
+
+## 2026-12-04: the review breaks the manager's counting
+
+- **What happened.** The independent review of decision 0038's first version found no
+  crash, hang or escape from the server's folder in 394 calls, but broke the counting the
+  feature rests on, three ways, each reproduced against the real server:
+  - An agent fixing four errors from the top saw the fourth, never touched, marked stuck:
+    every edit to the file counted against every error.
+  - A second, identical error added above a stuck one took its count: identical errors
+    were told apart only by their order.
+  - An agent trying `Length`, `Size`, `Count`, `Len` in turn was never caught, since
+    each guess changed the message and the message was part of the error. A syntax slip in
+    the middle reset the count too.
+- **Decided.** An error is its code and its place, and the place moves through each edit's
+  line diff, which is the lines both texts begin and end with. Only an edit within three
+  lines of an error counts as an attempt. While the file has a syntax error, errors that
+  vanished are kept. The logic moved to `crates/cairn/src/stuck.rs`, with a test for each
+  of the review's cases; replayed against the real compiler, the guesses are caught on the
+  third and the slip no longer resets anything.
+- **Also from the review.** A 1.2 MB one-line file made a 36 MB answer: quoted lines are
+  now cut at 200 characters, a fix's before and after at ten lines, two fixes an error,
+  and no second check past 256 KB. The advice is said once in `check`, not on every stuck
+  error, and says to send the same `text`. `x.crn` and `./x.crn` now share their counts.
+  C0120 isn't followed. `manager` says what it quotes from the file. Three spec links
+  stopped short of their rule: a section now includes its subsections, and C0212, C0101,
+  C0114 and C0206 were relinked. C0302's rule wasn't in the spec at all, so the spec now
+  says what `Main` may take and return, as decision 0021 decided.
+- **Set aside.** An attempt made far from its error (changing a declaration twenty lines
+  up) isn't counted; counting edits anywhere in the error's function would catch it and
+  bring back some of the false alarms. Recorded as open in the decision.
+
+## 2026-12-04: the re-check, and a real diff
+
+- **What happened.** The reviewer re-ran every earlier reproduction (all fixed), threw
+  7,092 random `check` and `manager` calls at the server (no failures), and found the new
+  counting still wrong in common cases:
+  - An edit at the top and another at the bottom made one changed stretch, so every error
+    between counted as attempted. Agents often make several edits before one `check`.
+  - Inside that stretch, errors were matched by code alone, so a stuck count could move to
+    an untouched error with the same code.
+  - Four errors on four lines in a row, fixed from the top, left the last one stuck.
+  - Any C01 code kept vanished errors alive, `null` included.
+- **Decided.** A patience diff that finds each changed hunk on its own (lines unique to
+  both versions as fixed points, in order, and the same again between them). Matching
+  inside a hunk goes to the nearest error of the code, within three lines. A hunk that
+  changed an error's own line counts for that error only; a hunk that touched no error's
+  line counts for errors within three lines. Only syntax errors that stop the parser keep
+  vanished errors. Replayed against the real server, none of the re-check's cases marks
+  anything stuck, except, by the three-line rule, an error three lines under the edited
+  header comment (corrected after the third pass pointed it out).
+- **Also.** Compiler messages, labels and notes are cut at 500 characters in `manager`, as
+  one 200 KB name had made a 2 MB answer. Counts survive the server forgetting one spelling
+  of a path while another is held. Line endings alone are no attempt.
+- **Left open.** The compiler reports C0209 at the `match` and C0213 at the closing brace,
+  away from where they're fixed, so attempts there aren't counted.
+
+## 2026-12-04: the third pass, and holes aren't attempts
+
+- **What happened.** The third pass checked the patience diff directly: 20,000 random
+  cases (small alphabets, so many duplicate lines) never put a line both kept and in a
+  hunk, never panicked, and the worst 50,000-line case took 0.22 s in a release build.
+  Every reproduction from the re-check passed. It found one more false alarm worth fixing
+  before merging: filling `todo()` holes around an untouched error, or writing new lines
+  under it, counted as attempts at it, because a warning's line counted as a line nothing
+  was pointed at. `todo()` is the workflow the server itself recommends.
+- **Decided.** A hunk that changes a warning's line is aimed at the warning. Lines only
+  added count as an attempt only when they land right next to an error. Two smaller
+  findings fixed too: lines are compared without their indentation, so re-indenting is no
+  attempt; and the only error of its code in a hunk, before and after, is the same error
+  however far the hunk moved it, so a line rewritten as a block keeps its count. Moving a
+  function still starts its counts again (recorded as open). Replayed against the real
+  server, filling holes and writing on below an error leave it unmarked.
+- **Also.** The previous entry overstated one result; it now says which case the
+  three-line rule still marks.

@@ -17,6 +17,7 @@ mod json;
 mod lsp;
 mod mcp;
 mod sourcemap;
+mod stuck;
 mod test_cmd;
 
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.

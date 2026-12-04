@@ -8,7 +8,7 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 
 - Files use the `.crn` extension (decision 0009) and are UTF-8.
 - One file is one module. A directory is a namespace (see [chapter 6](06-modules-and-packages.md)).
-- The entry file of a program may contain top-level statements, as in C# 9. Other files contain only declarations. A top-level `let` or `var` is a global. If the file also has a `Main` and its statements are all `let`s, they run first and then `Main` does; with other statements, those are the program and `Main` isn't called ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)).
+- The entry file of a program may contain top-level statements, as in C# 9. Other files contain only declarations. A top-level `let` or `var` is a global. If the file also has a `Main` and its statements are all `let`s, they run first and then `Main` does; with other statements, those are the program and `Main` isn't called ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)). A `Main` that runs takes no parameters and returns `void` or `int`, its exit code.
 
 ## Lexical structure
 

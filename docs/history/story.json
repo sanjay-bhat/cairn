@@ -2215,17 +2215,104 @@
       ]
     },
     {
+      "id": "the-manager",
+      "title": "Can I speak to the manager?",
+      "when": "4 December 2026",
+      "intro": "Phase 3 is merged. The first piece of Phase 4 jumps the queue: help for an agent pushing a door marked pull.",
+      "panels": [
+        {
+          "id": "d0038-who-calls-the-manager",
+          "title": "Who calls the manager",
+          "scene": "fork",
+          "caption": "An agent stuck on an error rarely asks for help. So the server counts: after three edits near an error that leave it in place, `check` marks it stuck and points at a ninth tool, `manager`.",
+          "options": [
+            {
+              "label": "The agent calls it, if it thinks to"
+            },
+            {
+              "label": "check nudges, the agent calls",
+              "chosen": true
+            },
+            {
+              "label": "check hands it all over itself"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The manager here is the compiler's own documents, not a model or a person."
+            }
+          ],
+          "sources": [
+            "decision:0038"
+          ]
+        },
+        {
+          "id": "d0038-stuck",
+          "title": "Three tries, same error",
+          "scene": "code",
+          "caption": "What `check` says after the third edit near an error that didn't fix it. `manager` then tries the compiler's fix on the agent's file, and quotes the section of the spec the rule comes from.",
+          "file": "check, after the third try",
+          "lines": [
+            "\"stuck\": 1,",
+            "\"stuckAdvice\": \"... Call `manager`",
+            "  with this `file` ...\",",
+            "\"diagnostics\": [{",
+            "  \"code\": \"C0117\",",
+            "  \"message\": \"Cairn has no casts\",",
+            "  \"stuck\": { \"edits\": 3 }",
+            "}]"
+          ],
+          "stamp": "stuck",
+          "kind": "warn",
+          "says": [
+            {
+              "who": "record",
+              "text": "Every error code in docs/errors.md now names its section of the spec."
+            }
+          ],
+          "sources": [
+            "decision:0038",
+            "doc:docs/agents.md"
+          ]
+        },
+        {
+          "id": "d0038-the-review",
+          "title": "The first count was wrong",
+          "scene": "review",
+          "caption": "The independent review broke the counting before it shipped, three ways, each reproduced. Errors are now followed by their place, and only edits near them count.",
+          "found": [
+            "an untouched error called stuck",
+            "a new error took a stuck one's count",
+            "changing guesses never caught",
+            "spec links stopping short of the rule",
+            "no limit on a quoted line"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Following the place through the diff, and counting only nearby edits, fixes all three; each case is now a test."
+            }
+          ],
+          "sources": [
+            "decision:0038",
+            "doc:docs/history/journal.md"
+          ]
+        }
+      ]
+    },
+    {
       "id": "today",
       "title": "Today",
-      "when": "3 December 2026",
-      "intro": "Five days after the first commit. Nobody has slept.",
+      "when": "4 December 2026",
+      "intro": "Six days after the first commit. Nobody has slept.",
       "panels": [
         {
           "id": "where-it-stands",
           "title": "Where it stands",
           "scene": "ledger",
           "caption": "What is done, and what comes next.",
-          "file": "3 December 2026",
+          "file": "4 December 2026",
           "rows": [
             [
               "Phases 0, 1 and 2",
@@ -2237,7 +2324,7 @@
             ],
             [
               "Newest release",
-              "0.0.37"
+              "0.0.39"
             ],
             [
               "First readiness score",
@@ -2256,7 +2343,7 @@
           ],
           "sources": [
             "doc:docs/phase-3.md#status",
-            "release:v0.0.37",
+            "release:v0.0.39",
             "doc:docs/audits/phase-3-readiness.md"
           ]
         },
@@ -2266,8 +2353,8 @@
           "scene": "stone",
           "caption": "Every decision is still on the record, with the options it turned down. None has been rewritten.",
           "count": 9,
-          "label": "37 decisions",
-          "sub": "the newest: an unused Result is a warning",
+          "label": "38 decisions",
+          "sub": "the newest: a manager for stuck coding agents",
           "says": [
             {
               "who": "record",

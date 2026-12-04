@@ -41,5 +41,6 @@ Each record states one design decision, the options that were considered and why
 | [0035](0035-one-answer-on-what-never-finishes.md) | The checker decides once, after checking, which code never finishes and whether every type is known; the builder reads the answer | Accepted (v0) |
 | [0036](0036-cryptography-from-the-platform.md) | Encryption comes from the platform's Web Crypto, behind `Std.Crypto`: keys that can't be printed, no nonce to supply, decryption that is all or nothing; designed now, shipped in Phases 4 and 5 | Accepted (v0) |
 | [0037](0037-an-ignored-result-is-a-warning.md) | A `Result` left unused is warning C0238, with `?` offered as the fix where it compiles; an ignored `Option` stays quiet | Accepted (v0) |
+| [0038](0038-a-manager-for-stuck-agents.md) | `cairn mcp` marks an error that three edits near it haven't fixed `stuck`, and a `manager` tool hands over everything about it: the fix tried on the agent's file, the meaning, a program that causes it, and the spec section `docs/errors.md` now links each code to | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

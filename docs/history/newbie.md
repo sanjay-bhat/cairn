@@ -323,12 +323,33 @@ The same day, a new rule: from Phase 4 on, every phase ends with two report card
 
 A baseline was taken straight away, for Phase 3: **28 out of 100**, "for early adopters and side projects". Honest, and about right for a language whose permissions and AI library are still designs on paper. The scorer also tried fifty of LeetCode's hard puzzles: 44 can be solved in Cairn today. The other six need things Cairn doesn't have yet: bit-twiddling operators, and random numbers.
 
+## Day six: can I speak to the manager?
+
+*4 December. A small piece of Phase 4, done ahead of time.*
+
+Picture an AI coding agent stuck on an error. It reads the message. It changes something. It checks again. Same message. It changes something else. Same message. It's the programming version of pushing a door marked "pull", over and over, with growing conviction.
+
+Cairn's tool server for agents, `cairn mcp`, now notices. It counts, for each error, how many **edits** near it (within three lines) have failed to fix it. After three, it marks the error **stuck**, and adds a note telling the agent, more or less, "this isn't working: call the manager".
+
+The first version counted every edit to the file, and the independent reviewer caught it out straight away: an agent fixing errors one at a time from the top saw the last one, which it hadn't even looked at yet, called stuck. That's like being told off for a mess in a room you haven't walked into. So now only edits near an error count. Each error is followed by its place, which moves when lines are added above it. The message isn't part of it, because an agent trying `Length`, then `Size`, then `Count` gets a different message each time and is very much stuck on the same thing.
+
+The **manager** is a new tool, the server's ninth (decision 38). Ask it about the stuck error and it hands over everything at once, instead of making the agent dig:
+
+- the compiler's own fix, tried on a copy of the agent's file, with the line before and after, and whether that actually makes the error go away;
+- what the error means, in words;
+- a small program that causes the same error, and the same program fixed;
+- the exact part of the **spec** (the rulebook for the language) that the rule comes from, quoted.
+
+That last one needed some groundwork. Until now, the list of error codes said what each error meant but not where the rule was written. Now every code points to its section of the spec. A test checks that every pointer leads somewhere real. Six codes point nowhere on purpose: they're the compiler's own limits (a file over 2 MB, say) or its own mistakes, and no rule of the language covers those.
+
+Despite the name, this manager isn't a person or another AI. It's the compiler's own documents, handed over in one go. It never changes the agent's file; the agent still decides what to do. A good manager, like a good mentor, shows you the answer and lets you type it.
+
 ## Where things stand
 
 As of 3 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Next is Phase 4, which starts with programs spread over several files.
+- Next is Phase 4, which starts with programs spread over several files. One of its small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: programs spread over several files, talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

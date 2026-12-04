@@ -8,3 +8,9 @@ int Maybe(Func<int>? maybe) {
     let f = maybe;
     return f;
 }
+
+class Box {
+    public Func<int>? Maybe = None;
+}
+
+int? Through(Box? box) => box?.Maybe;

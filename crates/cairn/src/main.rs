@@ -130,6 +130,7 @@ type ReadFile<'a> = &'a dyn Fn(&str) -> std::io::Result<String>;
 struct CheckOptions {
     json: bool,
     outline: bool,
+    names: bool,
     watch: bool,
     files: Vec<String>,
 }
@@ -152,9 +153,10 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
             },
             "--emit" => match it.next().map(String::as_str) {
                 Some("outline") => o.outline = true,
+                Some("names") => o.names = true,
                 other => {
                     return Outcome::fail(format!(
-                        "error: `--emit` takes `outline`, not `{}`",
+                        "error: `--emit` takes `outline` or `names`, not `{}`",
                         other.unwrap_or("")
                     ))
                 }
@@ -259,6 +261,14 @@ impl Watcher {
             if o.outline && !o.json {
                 out.stdout
                     .push_str(&format!("== {path}\n{}", self.db.outline(path)));
+            }
+            if o.names && !o.json {
+                // One name a line, after the file's: what the file declares at its top level.
+                out.stdout.push_str(&format!("== {path}\n"));
+                for name in self.db.top_level_names(path) {
+                    out.stdout.push_str(&name);
+                    out.stdout.push('\n');
+                }
             }
         }
         out.success = errors == 0;

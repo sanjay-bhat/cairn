@@ -54,6 +54,8 @@ def main():
         assert EVIL not in page, "markup from a results file reached the page"
         assert "&lt;img src=x" in page, "the escaped text should still be shown"
         assert "No attempt was judged for GLM-5.4" in page, "a model with nothing judged should be named as such"
+        listed = page.split("Listed but not run yet:", 1)[1].split(".", 1)[0] if "Listed but not run yet:" in page else ""
+        assert "GLM-5.4" not in listed, "a model that ran, though nothing was judged, isn't 'not run yet'"
         print("ok: a model with nothing judged and markup in a results file are both handled")
     finally:
         models_site.ROOT = REAL

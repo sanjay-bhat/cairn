@@ -42,12 +42,23 @@ def problems(root):
         if os.path.exists(security):
             with open(security, encoding="utf-8") as f:
                 for line in f:
+                    where = os.path.relpath(security, root)
+                    # A finding is a row of the table. One written as a heading can't be read
+                    # for its status, so a severe one there is refused outright.
+                    if re.match(r"^#+\s.*\b(critical|high)\b", line, flags=re.I):
+                        found.append(f"{where}: a Critical or High finding is a heading, not a row of the Findings table: {line.strip()}")
+                        continue
                     # Cells read without Markdown's emphasis and without case, so `**High**`
-                    # or `open` can't slip past. A Critical or High finding counts as done
-                    # only when fixed: "Accepted" is for Low and Info, and nothing is deferred.
+                    # or `open` can't slip past; the severity is the cell's first word ("High
+                    # (was Critical)" is High). A Critical or High finding is done only when
+                    # its status names the commit that fixed it: "Accepted" is for Low and
+                    # Info, and nothing is deferred.
                     cells = [re.sub(r"[*_`]", "", c).strip().lower() for c in line.strip().strip("|").split("|")]
-                    if len(cells) >= 5 and cells[1] in ("critical", "high") and not cells[-1].startswith("fixed"):
-                        found.append(f"{os.path.relpath(security, root)}: {cells[0]} is {cells[1]} and not fixed ({cells[-1]})")
+                    if len(cells) < 5 or not cells[1]:
+                        continue
+                    severity = cells[1].split()[0]
+                    if severity in ("critical", "high") and not re.match(r"^fixed in [0-9a-f]{7,40}\b", cells[-1]):
+                        found.append(f"{where}: {cells[0]} is {severity} and not fixed in a named commit ({cells[-1]})")
     return found
 
 
@@ -73,16 +84,19 @@ def self_test():
             shutil.rmtree(root, ignore_errors=True)
 
     four = "| 4 | Runs everywhere ✅ | x |\n"
-    fine = "| 4-1 | High | x | y | Fixed in abc123 |\n| 4-2 | Medium | x | y | Open |\n"
+    fine = "| 4-1 | High | x | y | Fixed in abc1234 |\n| 4-2 | Medium | x | y | Open |\n"
     assert verdict([four], fine) == [], "a fixed High and an open Medium are fine"
     assert verdict(["| 4 | Runs everywhere ← now | x |\n"]) == [], "a phase not done needs nothing yet"
     assert verdict([four]), "a done phase with no security audit fails"
-    for status in ("Open", "**Open**", "open", "Accepted: later", "Deferred to Phase 6"):
-        for severity in ("High", "**Critical**", "critical"):
+    bad = ("Open", "**Open**", "open", "Accepted: later", "Deferred to Phase 6", "Fixed? No, still open", "Fixed in a later phase")
+    for status in bad:
+        for severity in ("High", "**Critical**", "critical", "High (was Critical)"):
             assert verdict([four], f"| 4-1 | {severity} | x | y | {status} |\n"), f"{severity} {status} must fail"
     assert verdict([four], fine, readiness="**Score: 31 / 100**\n"), "a readiness score with no Goals fails"
     assert verdict([four], fine, readiness="## Goals\n"), "a readiness report with no score fails"
     assert verdict(["| 9–13 | After v0.1 ✅ | x |\n"], None), "a span of phases marked done needs its reports"
+    assert verdict([four], fine + "\n### 4-4 (Critical)\nStill being looked at.\n"), "a severe finding as a heading fails"
+    assert verdict([four], "| 4-1 | High | x | y | Fixed in 6faea03, test t |\n") == [], "fixed in a named commit passes"
     print("ok: check-audits.py fails what it should and passes what it should")
 
 

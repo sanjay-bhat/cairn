@@ -48,7 +48,7 @@ What was looked at, what was run (tools, fuzz seeds, attacks tried), and what wa
 Findings from earlier audits that are still open, and anything that got worse.
 ```
 
-The Status cell is `Open`, `Fixed in ...` or `Accepted: <why>` (Low and Info only).
+The Status cell is `Open`, `Fixed in <commit>` (the commit's hash, at least seven characters, then anything) or `Accepted: <why>` (Low and Info only). A Critical or High finding counts as done only as `Fixed in <commit>`, and only as a row of this table.
 
 ## The readiness score
 

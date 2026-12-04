@@ -10,3 +10,9 @@ error[C0204]: expected `int`, found `Func<int>?`
  9 |     return f;
    |            ^ this is `Func<int>?`
 
+error[C0204]: expected `int?`, found `Func<int>?`
+  --> errors/C0204-no-call-fix.crn:16:27
+   |
+16 | int? Through(Box? box) => box?.Maybe;
+   |                           ^^^^^^^^^^ this is `Func<int>?`
+

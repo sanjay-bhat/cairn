@@ -717,3 +717,13 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   on a name or member, the cast fix not on text, and `(string)` and `(bool)` get the right
   advice. The pre-push hook's note is removed when a check starts, and `check-audits.py`
   reads `**High**` and `open` as what they are, with a self-test.
+- **The re-check found a fourth way.** `public class Assert` (or `static`, or an attribute
+  first) passed: the name check read the compiler's text outline line by line, and the
+  outline prints modifiers before `class`. Parsing text was the weakness, so the compiler now
+  says what a file declares, from its syntax tree: `cairn check --emit names`. That also
+  fixed a function returning a tuple being missed, which made task 018 call a correct
+  answer tampering. The canaries now run before the hidden tests, so a slow answer runs out
+  of time on those; fences follow Markdown's rules; an attempt that ends in an error three
+  times isn't tried again; `?.` on a field holding an optional function gets no `()` fix;
+  `check-audits.py` takes a severity's first word and wants "Fixed in" and a commit. All
+  193 kept answers are still judged as before.

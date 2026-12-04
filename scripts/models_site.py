@@ -180,6 +180,7 @@ def catalog_others(run_infos):
 
 
 def page_parts(models, run):
+    ran = [m["info"] for m in models]
     models, unjudged = judged(models)
     if not models:
         return empty_parts()
@@ -315,14 +316,15 @@ def page_parts(models, run):
     infos = [m["info"] for m in models]
     bases = sorted({urlparse(i.get("base", "")).hostname or i.get("provider", "") for i in infos})
     hosts = ", ".join(sorted({f'{esc(i.get("name", ""))} on {esc(i.get("host", "?"))}' for i in infos}))
-    routed = all(i.get("route", {}).get("allow_fallbacks") is False for i in infos if i.get("provider") == "openai")
+    paid = [i for i in infos if i.get("provider") == "openai"]
+    routed = bool(paid) and all(i.get("route", {}).get("allow_fallbacks") is False for i in paid)
     how = (
         f"<li><b>The hosts.</b> Through {esc(', '.join(bases))}: {hosts}."
         + (" Each was sent to that one host with no fallback, so no model got a cheaper, shrunken copy of itself partway through." if routed else "")
         + " A host that broke mid-answer had that attempt run again; it isn't counted against the model.</li>"
     )
     open_weights = all(i.get("weights") == "open" for i in infos)
-    others = [esc(i.get("name", i["id"])) for i in catalog_others(infos)]
+    others = [esc(i.get("name", i["id"])) for i in catalog_others(ran)]
     how += (
         "<li><b>Who isn't here.</b> "
         + ("Every model here is one anyone can download. " if open_weights else "")

@@ -15,7 +15,7 @@
 use crate::check::{analyze, Analysis};
 use crate::codegen;
 use crate::diag::Diagnostic;
-use crate::syntax::{ast::File, outline::outline, parse_file};
+use crate::syntax::{ast::File, outline::outline, outline::top_level_names, parse_file};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -142,6 +142,12 @@ impl Database {
         r.outline
             .get_or_init(|| Arc::from(outline(&self.parse_of(&text, &r).file)))
             .clone()
+    }
+
+    /// The names the file declares at its top level (`cairn check --emit names`).
+    pub fn top_level_names(&self, path: &str) -> Vec<String> {
+        let (text, r) = self.text_and_results(path);
+        top_level_names(&self.parse_of(&text, &r).file)
     }
 
     /// The WebAssembly module, built only when the file has no errors.

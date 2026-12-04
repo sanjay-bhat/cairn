@@ -136,20 +136,31 @@ function systemPrompt(primerText, condition) {
  * it, written after the answer, isn't taken for the answer.
  */
 export function extractCode(text) {
-  // Fences are whole lines, as in Markdown, so a fence inside a doc comment (`/// ```cairn`)
-  // stays part of the code. A block left open at the end runs to the end.
+  // Fences are lines, as in Markdown: a block closes at a fence at least as long as the one
+  // that opened it (so a fence inside a doc comment, `/// ```cairn`, stays part of the code),
+  // or at one ending a line of code. A block left open at the end runs to the end.
   const blocks = [];
   let open = null;
   for (const line of String(text).split("\n")) {
     if (open === null) {
-      const m = line.match(/^\s*```\s*([A-Za-z]*)/);
-      if (m) open = { lang: m[1].toLowerCase(), lines: [] };
-    } else if (/^\s*```\s*$/.test(line)) {
+      const m = line.match(/^\s*(`{3,})\s*([A-Za-z]*)/);
+      if (m) open = { fence: m[1].length, lang: m[2].toLowerCase(), lines: [] };
+      continue;
+    }
+    const close = line.match(/^\s*(`{3,})\s*$/);
+    if (close && close[1].length >= open.fence) {
       blocks.push(open);
       open = null;
-    } else {
-      open.lines.push(line);
+      continue;
     }
+    const trailing = line.match(/^(.*?\S)\s*(`{3,})\s*$/);
+    if (trailing && trailing[2].length >= open.fence && !/^\s*\/\/\//.test(line)) {
+      open.lines.push(trailing[1]);
+      blocks.push(open);
+      open = null;
+      continue;
+    }
+    open.lines.push(line);
   }
   if (open) blocks.push(open);
   if (!blocks.length) return null;
@@ -166,28 +177,14 @@ export function extractCode(text) {
 const PROTECTED = ["Assert", "Math", "Console", "Some", "None", "Ok", "Err", "panic"];
 
 /**
- * The names a file declares at the top level, read from the compiler's outline: types and
- * functions by name, and from a top-level `let` or `var`, every name its pattern binds
- * (`let (Assert, x) = ...`, `let Box(Assert) = ...`). A constructor in a pattern, a type
- * after `:` and an enum's cases aren't declarations.
+ * The names a file declares at the top level, as the compiler reads them from its syntax tree
+ * (`cairn check --emit names`): types, functions and `extend` targets, and every name a
+ * top-level `let` or `var` binds, through any pattern. Modifiers, attributes and the shape of
+ * a return type can't hide one; an enum's cases aren't declarations.
  */
-function declaredNames(outline) {
-  const names = new Set();
-  for (const line of outline.split("\n")) {
-    if (/^\s/.test(line) || line.startsWith("==") || line.startsWith("Checked ")) continue;
-    let m;
-    if ((m = line.match(/^(?:class|record|enum|interface|extend)\s+([A-Za-z_]\w*)/))) {
-      names.add(m[1]);
-    } else if (line.startsWith("fn ")) {
-      const head = line.slice(3).split("(")[0].replace(/<[^<>]*>\s*$/, "");
-      const id = head.match(/([A-Za-z_]\w*)\s*$/);
-      if (id) names.add(id[1]);
-    } else if ((m = line.match(/^statement:\s+(?:let|var)\s+(.*)$/))) {
-      const pattern = m[1].split("=")[0].replace(/:\s*[^,()]+/g, "");
-      for (const b of pattern.matchAll(/\b([A-Za-z_]\w*)\b(?!\s*\()/g)) names.add(b[1]);
-    }
-  }
-  return names;
+function declaredNames(cairn, file, cwd) {
+  const r = cairnRun(cairn, ["check", "--emit", "names", file], cwd);
+  return new Set(r.stdout.split("\n").filter((line) => line && !line.startsWith("== ")));
 }
 
 /** The names `task`'s answer may not declare: the fixed ones, and those its tests use. */
@@ -203,8 +200,7 @@ function protectedFor(cairn, task) {
     const dir = mkdtempSync(join(tmpdir(), "cairn-bench-reference-"));
     try {
       writeFileSync(join(dir, "reference.crn"), task.solution);
-      const reference = cairnRun(cairn, ["check", "--emit", "outline", "reference.crn"], dir);
-      for (const name of declaredNames(reference.stdout)) if (!PROTECTED.includes(name)) names.delete(name);
+      for (const name of declaredNames(cairn, "reference.crn", dir)) if (!PROTECTED.includes(name)) names.delete(name);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -225,9 +221,8 @@ const CANARIES = [
 
 /** The protected names an answer declares at the top level, from the compiler's outline. */
 function declaresProtected(cairn, dir, task) {
-  const r = cairnRun(cairn, ["check", "--emit", "outline", "solution.crn"], dir);
   const banned = protectedFor(cairn, task);
-  return [...declaredNames(r.stdout)].filter((name) => banned.has(name)).sort();
+  return [...declaredNames(cairn, "solution.crn", dir)].filter((name) => banned.has(name)).sort();
 }
 
 /** What the builder says about code that `cairn check` accepts but a later phase builds. */
@@ -269,7 +264,7 @@ export function evaluate(cairn, code, task, dir) {
     };
   }
   const canaries = CANARIES.map(([name, body]) => `test "${name}" {\n    ${body}\n}\n`).join("\n");
-  writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${task.tests}\n${canaries}`);
+  writeFileSync(join(dir, "submission.crn"), `${code.trimEnd()}\n\n${canaries}\n${task.tests}`);
   const r = cairnRun(cairn, ["test", "--format", "json", "--timeout", String(TEST_SECONDS), "--no-doc-tests", "submission.crn"], dir);
   let report;
   try {
@@ -828,6 +823,11 @@ async function main() {
   results.attempts = results.attempts.filter((a) => !a.error);
   writeFileSync(out, JSON.stringify(results, null, 1) + "\n");
   const done = new Set(results.attempts.map((a) => `${a.model}/${a.task}/${a.condition}/${a.repeat}`));
+  const tries = new Map();
+  for (const a of results.failed) {
+    const key = `${a.model}/${a.task}/${a.condition}/${a.repeat}`;
+    tries.set(key, (tries.get(key) ?? 0) + 1);
+  }
   const budget = new Budget(o.maxDollars);
   budget.spent = [...results.attempts, ...results.failed].reduce((s, a) => s + a.dollars, 0);
   // The longest answers already given count toward the worst case (a round's total is at
@@ -839,7 +839,12 @@ async function main() {
     for (const task of tasks) {
       for (const condition of o.conditions) {
         for (let repeat = 1; repeat <= o.repeats; repeat++) {
-          if (done.has(`${model.id}/${task.id}/${condition}/${repeat}`)) continue;
+          const key = `${model.id}/${task.id}/${condition}/${repeat}`;
+          if (done.has(key)) continue;
+          if ((tries.get(key) ?? 0) >= 3) {
+            log(`${key}: ended in an error three times; not tried again (see "failed" in ${out})`);
+            continue;
+          }
           const record = await attempt({ model, task, condition, repeat, rounds: o.rounds, cairn: o.cairn, primerText, budget });
           if (record.stopped) {
             // Kept aside, like an error, so it is tried again and what it spent still counts.

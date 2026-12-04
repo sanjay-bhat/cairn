@@ -182,6 +182,7 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             untyped_holes: Default::default(),
             let_names: HashMap::new(),
             wants: HashMap::new(),
+            optional_members: Default::default(),
         };
         c.file(file);
         let uses = c
@@ -330,6 +331,9 @@ struct Checker<'a> {
     /// What each argument of a call is wanted as, once the call's type parameters are
     /// settled.
     wants: HashMap<(u32, u32), Ty>,
+    /// `x?.m` where `m` itself is optional, by span: its type is `m`'s own, so a `Func<T>?`
+    /// there is an optional function, which `x?.m()` can't call.
+    optional_members: std::collections::HashSet<(u32, u32)>,
 }
 
 impl Checker<'_> {
@@ -1212,7 +1216,10 @@ impl Checker<'_> {
                 );
             }
             _ if self.uncalled(found, expected)
-                && expr.is_some_and(|e| calls_with_parens(e, found)) =>
+                && expr.is_some_and(|e| {
+                    calls_with_parens(e, found)
+                        && !self.optional_members.contains(&(e.span.start, e.span.end))
+                }) =>
             {
                 // `shape.Label` where `shape.Label()` was meant: a method named without its
                 // call is the method itself, a value of type `Func<...>`.
@@ -2243,7 +2250,10 @@ impl Checker<'_> {
                 let bt = self.receiver(base);
                 match bt {
                     Ty::Option(inner) => match self.member(&inner, name) {
-                        t @ Ty::Option(_) => t,
+                        t @ Ty::Option(_) => {
+                            self.optional_members.insert((e.span.start, e.span.end));
+                            t
+                        }
                         t => Ty::Option(Box::new(t)),
                     },
                     t if t.is_vague() => Ty::Unknown,

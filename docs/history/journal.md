@@ -584,3 +584,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   shared memory, zero values and nil interfaces, `go generate`; template metaprogramming,
   the preprocessor, `std::execution`. Static reflection isn't needed: the compiler already
   writes JSON schemas from types for model calls.
+
+## 2026-12-03: every phase from 4 on ends with an audit and a score
+
+- **Asked by the maintainer:** at the end of every phase from Phase 4, an independent agent
+  audits security and scores how far Cairn is from enterprise-grade AI application
+  development.
+- **Decided.** Two fresh agents a phase, read-only, at the highest effort: a security audit
+  of the whole attack surface (the compiler on hostile input, the sandbox and bindings,
+  `cairn mcp` and `cairn lsp`, secrets, the website, the supply chain), and a score out of
+  100 on ten fixed parts with a level table, so phases compare. Only what runs in a release
+  counts; a design alone scores at most 1. Critical and High findings are fixed, each with a
+  test, before the phase's last merge. `docs/audits/README.md` holds the process, the
+  scale and the report shapes.
+- **Made to stick.** `scripts/check-audits.py`, in `scripts/check.sh` and CI, fails when
+  README.md marks a phase from 4 on as done without both reports, without a score, or with
+  a Critical or High finding still open. Tested against a copy of the README with Phase 4
+  marked done: it failed for the missing reports, then for an open High, and passed once
+  it was fixed.

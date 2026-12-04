@@ -34,6 +34,9 @@ python3 scripts/history_site.py --check
 step "The journal has an entry for work on the compiler, the spec or the decisions (scripts/check-journal.py)"
 python3 scripts/check-journal.py
 
+step "Every finished phase from 4 on has its security audit and readiness score (scripts/check-audits.py)"
+python3 scripts/check-audits.py
+
 step "The History pages' search (scripts/test-history.mjs)"
 if command -v node >/dev/null; then
   node scripts/test-history.mjs target/site

@@ -185,6 +185,8 @@ jobs:
         run: python3 scripts/history_site.py --check
       - name: Work on the compiler, the spec or the decisions has a journal entry
         run: python3 scripts/check-journal.py
+      - name: Every finished phase from 4 on has its security audit and readiness score
+        run: python3 scripts/check-audits.py
 
   spec:
     runs-on: ubuntu-latest

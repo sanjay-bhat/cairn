@@ -563,3 +563,24 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   adds this", though Phase 2 is done and none of them is on its list. A gap from the
   current phase or an earlier one now promises no phase; a test ties the current phase to
   README.md's roadmap. `docs/errors.md` no longer says maps and lambdas can't be built.
+
+## 2026-12-03: twelve ideas from Ruby, Go and C++
+
+- **Asked by the maintainer:** read the documentation of Ruby, Go and C++ (Ruby 4.0, Go
+  1.26, C++26 were the newest) for what Cairn could adopt.
+- **Checked before proposing.** Each idea was held against the spec, the decisions and
+  the compiler. Already here: freeing at the end of a block (`using let`), a deterministic
+  `Clock` in tests, streams with `yield` (Phase 4), and tested doc examples, which `cairn
+  test` already runs (the brainstorm first said decision 0016 had set them aside; the
+  compiler said otherwise). Confirmed missing by running the compiler: `GroupBy`, `Map` on
+  an `Option`, sorting a list of pairs, and a missing `}` reported at the end of the file.
+- **Decided, onto the roadmap.** Phase 4: the list and `Option`/`Result` vocabulary models
+  expect, tuples and records that sort, the lost brace found by indentation, a sandboxed
+  `run` tool in `cairn mcp`, `[Deprecated]` with fixes. Phase 6: `embed` for prompt files.
+  Phase 7: contracts and `fuzz` blocks together. Phase 8: `cairn audit` that names the
+  permissions on the way to a flaw, minimal version selection with a pinned compiler, a
+  public log of package hashes, a grant for each dependency.
+- **Turned down.** Monkey-patching, `method_missing` and string `eval`; goroutines with
+  shared memory, zero values and nil interfaces, `go generate`; template metaprogramming,
+  the preprocessor, `std::execution`. Static reflection isn't needed: the compiler already
+  writes JSON schemas from types for model calls.

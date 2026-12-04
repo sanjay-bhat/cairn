@@ -635,3 +635,23 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   the first runs weren't kept; the second runs' were. The checks before a push rebuilt the
   compiler while the last runs went on, so their last twenty or so tasks got the new, clearer
   error messages as feedback; with a miss rate near 2%, that touched few if any answers.
+
+## 2026-12-03: the Phase 3 baseline, 28 out of 100
+
+- **What happened.** A fresh agent, given only the scale and the repository, scored release
+  v0.0.37: **28 / 100**, "for early adopters and side projects". Strongest: tooling and
+  agents, and documentation (3 each). Weakest, at 1 for designs alone: permissions, AI
+  capability, secrets, testing beyond unit tests, observability. The five steps it names
+  to reach 50 are Phase 5's permission layer, a typed model call with tools, `Secret<T>`
+  with crypto, replay and evals, and traces with budgets.
+- **The goals.** LeetCode's hard sample: 44 of 50 (88%, level 4); it wrote and tested
+  eleven solutions, timed eight against JavaScript at 0.7× to 5.2×. The six blocked are five
+  bit problems (no bitwise operators) and one that needs `Random`. Speed against TypeScript:
+  1.31× (level 3). Packages, clients, safe model-written code, models on hard tasks and the
+  real application: 0. A working agent: 1 (designed).
+- **Findings outside the score.** Private vulnerability reporting is off although
+  SECURITY.md sends reports there (confirmed); a recursive DFS overflows at about 4,000 to
+  6,000 frames, sooner than JavaScript; the checker accepts any member of `Llm`; `"".Split("")`
+  gives `[""]`. The daily fuzz workflow's 0 runs are expected: its schedule reached `main`
+  eighteen minutes after the day's slot. The cancelled Mac smoke test it reported couldn't
+  be found. Its report is `docs/audits/phase-3-readiness.md`, with these checks after it.

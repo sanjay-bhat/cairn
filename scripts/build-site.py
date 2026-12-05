@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Programs from the test corpus, so CI already checks they build and print the right thing.
 # The current phase's plan: its Status table is the milestone list on the home page.
-PLAN = "docs/phase-3.md"
+PLAN = "docs/phase-4.md"
 
 DEMOS = [
     ("two-sum", "Two Sum", "LeetCode #1: a `Map`, an Option instead of null, and `is` to look inside it."),

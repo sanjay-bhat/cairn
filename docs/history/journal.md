@@ -868,3 +868,112 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   server, filling holes and writing on below an error leave it unmarked.
 - **Also.** The previous entry overstated one result; it now says which case the
   three-line rule still marks.
+
+## 2026-12-04: Phase 4 begins with four decisions and no code
+
+- **Asked by the maintainer:** whether Phase 4 should start with everything that needs the
+  strongest model. Answered: the design everything else rests on, in one batch; the rest of
+  the phase's design (hosts, `async`, I/O bindings, npm) after modules are built, since
+  building them will change what those designs should say. This is the first batch.
+- **Read first.** Chapter 6's sketch of modules, decisions 0004, 0006, 0014, 0018, 0020 and
+  0033, and what the compiler does today. Three things the documents didn't say:
+  - The checker gives `text[0]` no type at all (`let n: bool = text[0];` passes), and
+    `foreach (c in text)` a `string`. Decision 0006's ban on indexing was never enforced.
+  - `public` is enforced nowhere: a class's field is readable from anywhere. So nothing
+    existing breaks whichever way visibility is decided.
+  - The model benchmark's notes say models write `text[i]` naturally. Its published run
+    says it happened once in 480 attempts, with a primer that showed `Slice(i..i + 1)`.
+    The first draft of decision 0042 claimed more than that, and was corrected.
+- **Decided, by the maintainer, from options written out for each** (decisions 0039 to
+  0042): a folder is a namespace; `public` means exported and nothing else; `opaque` types,
+  walled at the file; an interface the compiler makes on demand, committed only at
+  publishing; questions and promises; `text[i]` is a one-character string. The recommended
+  option was taken each time.
+- **A claim checked.** Decision 0041 says nothing in the library panics outside four kinds
+  of promise. Listing every panic the compiled library can raise found three members that
+  do: `Insert`, a sort whose key function changes the list, and a buffer's `CopyFrom`. The
+  record says what each becomes. (That list was short: the review in the next entry found
+  more.)
+- **What happened moving the marker.** With `CURRENT_PHASE` at 4, `cairn test` would have
+  failed every file with an `async` function: a gap tagged with the phase being built
+  counted as left behind, when on the phase's first day it is still to come.
+  `later_phase_gap` now counts the current phase. Indexing a string and `foreach` over one
+  are retagged to Phase 4, so their message names the phase that has them. A test that used
+  `foreach` over a string as its example of a gap nobody has taken on now uses a range kept
+  in a variable.
+- **Not built.** Nothing of the four decisions. The spec marks each part that isn't built
+  yet, because chapters 1 and 2 are the primer the model benchmark hands to models.
+
+## 2026-12-04: the designs are reviewed before they are accepted
+
+- **Attempt.** An independent agent, running on Opus 5.5, was given the four records, the
+  spec changes, the plan and the compiler change, and told to find where the designs give no
+  answer, two answers or a wrong one. It built the compiler and ran each claim.
+- **What happened.** Twenty findings. None argued for a different option than the
+  maintainer chose. Seven were High:
+  - "Nothing else in the library panics" was false. `"ab".Repeat(-1)` panics today, and the
+    record had used that call as its example of a harmless answer. So do a buffer made with
+    a negative length, `Sum` and `Math.Abs` on overflow, a string too long, and recursion too
+    deep. The record's own list had found two other members (a sort and `CopyFrom`) and
+    missed these, some raised by the loader and some by the generated code.
+  - The test meant to hold the rule read the checker's table, where panics aren't.
+  - A half character was said to print as an escape that the lexer rejects, so decision
+    0015's "prints as the code that makes it" couldn't hold.
+  - A constant outside the entry file could run code (`let Big = 2147483647 + 1;` panics
+    when run), had no defined order across files, and could take its type from another file.
+  - The entry file's globals were visible to its whole namespace: the initialisation order
+    the design said it had removed.
+  - Two `public` functions with one name in two namespaces would be exported to the host
+    under one name, which is an invalid module.
+  - What makes a type usable as a map key depends on its fields, and an opaque type's
+    interface hid them.
+- **Decided.**
+  - The compiler works constants out; a written type unless a single literal; a circle is
+    an error.
+  - The entry file's globals are its own.
+  - Exports are named by namespace below the root, and only the package being built
+    exports.
+  - An interface carries what each type can do (be a key, sort, have a schema) without its
+    fields.
+  - Outside its file an opaque type's fields, cases and constructor don't exist, and its
+    methods keep the ordinary rule, so `public` still means one thing.
+  - The rule of questions and promises names a fifth kind, running out, and arithmetic the
+    library does; its table lists every change, and three tests hold it.
+  - `\u{...}` takes half a pair, so one can be written and printed.
+  - A test file is a guest of its namespace. The search for a project stops at `.git`.
+    `Std`'s namespaces wait for the library's list.
+- **Also found.** The `opaque` example was written with `? :`, which Cairn doesn't have.
+  The plan had lost streams and `yield`, strings as GC arrays for hosts without JavaScript,
+  and buffer release there, each promised to Phase 4 by an earlier record. The first draft
+  said "three members" broke the rule; the histories now give the fuller list.
+- **Set aside.** Sorting records field by field needs its own decision record before the
+  library milestone. How a value arriving from outside (a model's reply, a host, a replay)
+  respects an opaque type is one question for three later designs.
+
+## 2026-12-04: a second pass, and a new word, private
+
+- **What happened.** The reviewer went through its twenty findings again: fifteen
+  settled, four partly, one with a detail left. It found eight new ones, two of them worth
+  settling before the first milestone:
+  - Hiding the entry file's globals wasn't enough. A function in `main.crn` reads them,
+    and another file, or a test, could call that function before they were set: a null, in
+    a language without one.
+  - Working a constant out from another file's constant needs that constant's value, which
+    the interface didn't carry.
+- **Decided.**
+  - Nothing sees the entry file. It is the top of the program, a guest of the root
+    namespace as a test file is of its own.
+  - An interface holds a constant's type and its expression; one step for the project works
+    them all out.
+  - A guest's declaration that hides one of its namespace's is a warning, not silence.
+  - Nothing is named after a root namespace. The search for a project stops at a `.git`
+    file or folder.
+- **Asked of the maintainer.** With an opaque type's methods usable across the package, a
+  helper meant for its own file (`Email.Unchecked`) reopened the wall. Options: a `private`
+  modifier meaning this file only, or leave it for the second milestone. Chosen: `private`.
+  It was a reserved word, and the one models write by habit; it now has a meaning, Swift's
+  `fileprivate` rather than C#'s "this type".
+- **Left for their milestones.** A string literal holding half a pair can't travel as the
+  name of an import, as literals do today (the library milestone). The edge test's wording
+  for arithmetic promises was fixed in the record.
+

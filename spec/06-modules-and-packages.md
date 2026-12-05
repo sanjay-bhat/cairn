@@ -1,19 +1,104 @@
 # 6. Modules and packages
 
-Status: v0 draft. Packaging decisions are in [decision 0008](../docs/decisions/0008-packages.md).
+Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-across-files.md) and [0040](../docs/decisions/0040-what-a-module-shows.md), built in Phase 4; until then a program is one file. Packaging decisions are in [decision 0008](../docs/decisions/0008-packages.md).
 
-## Modules and namespaces
+## Projects and namespaces
 
-- A file is a module. A directory is a namespace, named after the directory in `PascalCase`: `src/orders/lookup.crn` is in namespace `Orders`.
-- Everything in a package can see everything else in the package. `public` exports a declaration from the package.
-- `using` brings a namespace into scope:
+- **A project is a folder with a `cairn.toml`**, with its source under `src/` and its tests under `tests/`. A program's entry file is `src/main.crn`. Every other `.crn` file is a whole program on its own: one with no `cairn.toml` above it, or one in a project's folder but outside `src/` and `tests/`.
+- **The nearest `cairn.toml` above a file is its project's**, looking no higher than a folder that holds a `.git` file or folder. A `cairn.toml` inside another project's folder starts a project of its own.
+- **A folder is a namespace.** The package's root namespace is its name in `PascalCase` (`acme-support` is `AcmeSupport`), or what `namespace` in `cairn.toml` says. A folder under `src/` adds its name in `PascalCase`: with `namespace = "Acme"`, `src/orders/lookup.crn` is in `Acme.Orders`. A file's own name is part of no name. A folder and a type may not end up with the same full name, and nothing is named after a root namespace the package can see (its own, `Std`, a dependency's).
+- **Files in one namespace see each other** with no import, whichever file a declaration is in.
+- **`using` opens another namespace**, for the file it is written in. The path is always written in full, and a namespace doesn't see its parent's names without one:
 
   ```cairn
   using Std.Json;
   using Acme.Orders;
   ```
 
-- Names are resolved in this order: the current namespace, then `using` namespaces in order, then `Std`. An ambiguous name is an error that lists the candidates.
+- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace.
+- **A bare name** is looked for in the file's own scopes, then its namespace, then the namespaces it opens, then the prelude (the built-in types, `Option` and `Result`, `Console`, `Math`, `Assert`). A name in the file's own namespace wins over one from a `using`. A name found in two opened namespaces is an error that lists both: the order of `using` lines never changes what a program means.
+- **Only the entry file runs code.** It is the top of the program: it sees its namespace, and nothing sees it, neither its globals nor its functions. Every other file holds declarations and constants.
+- **A constant** is a top-level `let` outside the entry file, which the compiler works out: a literal, or operators on literals and other constants. Its type is written unless its value is a single literal (a number, a string, `true` or `false`), and always when it is `public`. Constants may refer to each other in any order, and one that depends on itself, or whose arithmetic doesn't fit, is an error when compiled:
+
+  ```cairn
+  let MaxRetries = 3;
+  let Timeout: int = MaxRetries * 500;
+  ```
+
+- **A file under `tests/` is a guest** of the namespace its folder mirrors: a file in `tests/orders/` sees `Acme.Orders` as if it were in it, and nothing sees the guest's own declarations. One of them that shares a name with the namespace's is used, with a warning. It is run by `cairn test` only, and is never part of a build.
+
+```text
+src/main.crn            Acme            the entry file
+src/money.crn           Acme
+src/orders/lookup.crn   Acme.Orders
+src/orders/total.crn    Acme.Orders     sees lookup.crn's declarations, and they see its
+tests/orders/total.crn  Acme.Orders     a guest, for `cairn test` only
+```
+
+The namespaces under `Std` are named by the standard library's list ([decision 0041](../docs/decisions/0041-questions-and-promises.md)); until it is accepted, a `using` of one is not checked.
+
+## `private`, `public` and `opaque`
+
+**Three levels, one rule for every declaration**, top-level or a member:
+
+| Written | Usable from |
+|---|---|
+| `private` | The file it is written in |
+| nothing | Anywhere in the package |
+| `public` | Other packages too |
+
+- `public` means exported, and nothing else.
+- `private` is the file's own: two files may each have a `private` helper of the same name, and a file's own declaration wins over one its namespace offers, with a warning.
+- A record's fields and an enum's cases are as visible as the type: they are the type, and take no modifier.
+- A member is never more visible than its type.
+- A signature names only types at least as visible as the declaration: in parameters and results, fields and cases, `where` bounds and implemented interfaces.
+- To its host, a build exports the `public` functions of the package being built: one in the root namespace under its own name, one deeper under its path below the root (`Orders.Find`). Generic functions aren't exported.
+
+**`opaque` is a wall inside a package.** Outside the file that declares it, what an opaque record, enum or class is made of doesn't exist: its fields, its cases and its constructor. Its methods and properties are members like any others, so a helper for the file alone is `private`.
+
+```cairn
+// src/email.crn
+public opaque record Email(string Value) {
+    public static Email? Parse(string text) {
+        let clean = text.Trim().ToLower();
+        return if (clean.Contains("@")) Some(Email(clean)) else None;
+    }
+
+    public string Text => Value;
+}
+
+// any other file
+void Invite(string input) {
+    let email = Email.Parse(input);    // an Email?: the only way to get one
+    let forged = Email("x");           // error: Email is opaque
+    let raw = email.Unwrap().Value;    // error: use .Text
+}
+```
+
+Another file can name the type, pass it, store it, call its methods, compare it with `==`, print it, and use it as a key when its fields allow. It can't build one, read or write a field, name a case, match on its shape or copy it `with` changes. An `extend` block in another file is another file. So every way to make one is written in the one file, and a value that was checked when it was made stays checked.
+
+An opaque type has no order and no schema from its fields; it sorts if it implements `Comparable` itself.
+
+`opaque` guards how a value is made, not who may see it: it prints like any value. A value that must not be seen is a `Secret<T>`, which Phase 5 brings ([decision 0033](../docs/decisions/0033-roadmap-after-phase-3.md)).
+
+## The interface
+
+**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and for each type, whether it can be a key, has an order, has a schema. No bodies. An opaque type shows as its name, its methods and properties, and those facts, with nothing of what it is made of. Nothing `private` is in an interface. Nobody types an interface: the compiler makes it, and checks every other file against it.
+
+```text
+$ cairn check --emit interface src/orders
+
+namespace Acme.Orders
+
+/// Looks up an order by its id.
+public async Result<Order, NotFound> Find(string id) uses Net;
+
+public record Order(string Id, Money Total);
+
+double Total(Order order);
+```
+
+The printed interface adds the first paragraph of each doc comment. `--public` keeps only what other packages see. `cairn mcp` has it as the `interface` tool, so a coding agent reads what a namespace offers in place of its files. A published package carries its public interface as a file, whose diff is the change to its API (Phase 8).
 
 ## A package
 
@@ -33,6 +118,7 @@ acme-support/
 ```toml
 [package]
 name = "acme-support"
+namespace = "Acme"        # the root namespace; without it, AcmeSupport
 version = "0.3.0"
 uses = ["Net", "Llm"]     # capabilities the public API may use
 

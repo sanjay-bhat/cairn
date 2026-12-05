@@ -40,15 +40,35 @@ fn a_gap_no_phase_has_taken_on_fails_the_file() {
         eprintln!("skipped: no Node.js");
         return;
     }
-    // `foreach` over a string is a gap left from Phase 2: valid Cairn this compiler can't
+    // A range kept in a variable is a gap left from Phase 2: valid Cairn this compiler can't
     // build, with no phase that brings it. Skipping the file would hide its failing test.
     let (code, printed) = test_file(
         "gap",
-        "int Count(string text) {\n    var n = 0;\n    foreach (c in text) {\n        n += 1;\n    }\n    return n;\n}\n\ntest \"fails\" {\n    Assert.Equal(1, 2);\n}\n",
+        "int Count() {\n    let steps = 0..3;\n    var n = 0;\n    foreach (i in steps) {\n        n += 1;\n    }\n    return n;\n}\n\ntest \"fails\" {\n    Assert.Equal(1, 2);\n}\n",
         &[],
     );
     assert_eq!(code, 1, "{printed}");
     assert!(printed.contains("C0301"), "{printed}");
+    assert!(printed.contains("no phase of the roadmap"), "{printed}");
+}
+
+#[test]
+fn a_gap_the_phase_being_built_brings_skips_the_file() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    // `foreach` over a string is on Phase 4's list (decision 0042), and Phase 4 is the phase
+    // being built: until its milestone lands the tests can't run, which isn't failing.
+    let (code, printed) = test_file(
+        "now",
+        "int Count(string text) {\n    var n = 0;\n    foreach (c in text) {\n        n += 1;\n    }\n    return n + text[0].Length;\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
+        &[],
+    );
+    assert_eq!(code, 0, "{printed}");
+    // And it says so: a skipped file is never reported as passed.
+    assert!(printed.contains("skipped"), "{printed}");
+    assert!(!printed.contains("passed"), "{printed}");
 }
 
 #[test]

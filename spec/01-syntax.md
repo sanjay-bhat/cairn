@@ -7,8 +7,8 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 ## Source files
 
 - Files use the `.crn` extension (decision 0009) and are UTF-8.
-- One file is one module. A directory is a namespace (see [chapter 6](06-modules-and-packages.md)).
-- The entry file of a program may contain top-level statements, as in C# 9. Other files contain only declarations. A top-level `let` or `var` is a global. If the file also has a `Main` and its statements are all `let`s, they run first and then `Main` does; with other statements, those are the program and `Main` isn't called ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)). A `Main` that runs takes no parameters and returns `void` or `int`, its exit code.
+- A file on its own is a whole program. A folder with a `cairn.toml` is a project of many files, where each folder is a namespace ([chapter 6](06-modules-and-packages.md); projects arrive in Phase 4).
+- The entry file of a program may contain top-level statements, as in C# 9. A project's other files contain only declarations and constants (a `let` the compiler works out: a literal, or operators on literals and other constants). In the entry file, a top-level `let` or `var` is a global. If the file also has a `Main` and its statements are all `let`s, they run first and then `Main` does; with other statements, those are the program and `Main` isn't called ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)). A `Main` that runs takes no parameters and returns `void` or `int`, its exit code.
 
 ## Lexical structure
 
@@ -24,7 +24,9 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 **Keywords:**
 `async await break class continue else enum eval extend extern false for foreach if in interface is let match public record return static test this true uses using var when where while with`
 
-Reserved for later: `actor const dyn effect impl macro module new null private protected yield`.
+`opaque` and `private` join them with Phase 4's modules ([chapter 6](06-modules-and-packages.md#private-public-and-opaque)). Until then `private` is still a reserved word.
+
+Reserved for later: `actor const dyn effect impl macro module new null protected yield`.
 
 **Literals:**
 
@@ -35,7 +37,7 @@ Reserved for later: `actor const dyn effect impl macro module new null private p
 | Booleans | `true`, `false` |
 | Strings | `"line\n"`, `$"Hello {name}"`, `$"{price:F2}"` (C# format specifiers), `"""raw, multi-line"""` |
 | Unit | `()`, the only value of type `void`, as in `Ok(())` |
-| Characters | none. A one-character string is a `string` |
+| Characters | none. A one-character string is a `string`: write `"a"`, never `'a'` |
 
 ## Declarations
 

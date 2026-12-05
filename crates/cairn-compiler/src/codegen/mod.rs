@@ -193,16 +193,20 @@ const NO_PLACE: u32 = u32::MAX;
 
 /// The phase being built (README.md's roadmap marks it "← now"; a test keeps the two the
 /// same). A C0301 gap from an earlier phase names no phase to bring it.
-const CURRENT_PHASE: u8 = 3;
+const CURRENT_PHASE: u8 = 4;
 
 /// The notes a C0301 gap carries, besides "Phase N of the roadmap adds this".
 const LATER_PHASE: &str = "a later phase of the roadmap adds this";
 const NO_PHASE: &str = "no phase of the roadmap has taken this on yet";
 
-/// Whether `d` is a C0301 gap that a phase after the current one brings. `cairn test` skips
-/// a file whose only errors are such gaps (its tests can't run yet, which isn't failing) and
-/// fails one with any other gap; the fuzzer reports only the other kind. Both ask here, so
-/// they can't drift from the notes `unsupported` writes.
+/// Whether `d` is a C0301 gap that the phase being built, or a later one, brings: something
+/// on a phase's list that isn't here yet. `cairn test` skips a file whose only errors are
+/// such gaps (its tests can't run yet, which isn't failing) and fails one with any other
+/// gap; the fuzzer reports only the other kind. Both ask here, so they can't drift from the
+/// notes `unsupported` writes.
+///
+/// The phase being built counts: on its first day none of its work is done, and a gap that
+/// names it is still a promise, kept when the milestone that builds it removes the gap.
 pub fn later_phase_gap(d: &Diagnostic) -> bool {
     d.code == "C0301"
         && d.notes.iter().any(|n| {
@@ -210,7 +214,7 @@ pub fn later_phase_gap(d: &Diagnostic) -> bool {
                 || n.strip_prefix("Phase ")
                     .and_then(|rest| rest.split_once(" of the roadmap adds this"))
                     .and_then(|(p, _)| p.parse::<u8>().ok())
-                    .is_some_and(|p| p > CURRENT_PHASE)
+                    .is_some_and(|p| p >= CURRENT_PHASE)
         })
 }
 
@@ -2764,11 +2768,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
             inclusive,
         } = &iter.kind
         else {
-            let what = match self.ty(iter) {
-                Ty::Opaque(n, _) if n == "Range" => "a `foreach` over an open-ended range".into(),
-                t => format!("a `foreach` over {}", type_feature(&t).0),
+            // A loop over a string's characters is on Phase 4's list (decision 0042).
+            let (what, phase) = match self.ty(iter) {
+                Ty::Opaque(n, _) if n == "Range" => {
+                    ("a `foreach` over an open-ended range".to_string(), 2)
+                }
+                t => {
+                    let phase = if t == Ty::Str { 4 } else { 2 };
+                    (format!("a `foreach` over {}", type_feature(&t).0), phase)
+                }
             };
-            return self.unsupported(&what, 2, iter.span);
+            return self.unsupported(&what, phase, iter.span);
         };
         let name = match &pat.kind {
             PatternKind::Name(id) => Some(id.name.clone()),

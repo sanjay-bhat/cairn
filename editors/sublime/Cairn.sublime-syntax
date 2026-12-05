@@ -23,13 +23,13 @@ contexts:
         2: entity.name.type.cairn
     - match: '\b(let|var|record|class|enum|interface|extend|test|eval)\b'
       scope: storage.type.cairn
-    - match: '\b(public|static|async|extern)\b'
+    - match: '\b(public|private|static|async|extern)\b'
       scope: storage.modifier.cairn
     - match: '\b(true|false|None)\b'
       scope: constant.language.cairn
     - match: '\bthis\b'
       scope: variable.language.cairn
-    - match: '\b(actor|const|dyn|effect|impl|macro|module|new|null|private|protected|yield)\b'
+    - match: '\b(actor|const|dyn|effect|impl|macro|module|new|null|protected|yield)\b'
       scope: invalid.illegal.reserved.cairn
     - match: '\b(int|long|byte|float|double|bool|string|void)\b'
       scope: support.type.cairn

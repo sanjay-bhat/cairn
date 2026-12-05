@@ -1,0 +1,30 @@
+./src/main.crn
+  ok    main sees its own let
+./src/orders/line.crn
+  ok    beside the code
+  ok    doc example (line 6)
+./tests/billing/alone.crn
+  FAIL  never starts
+        the let of this file panics
+          in Boom (tests/billing/alone.crn:4:5)
+          in main (tests/billing/alone.crn:1:13)
+./tests/orders/failing.crn
+  FAIL  an assert in another file
+        Assert.True failed at ./src/orders/line.crn:17:5
+          in Checked (src/orders/line.crn:17:5)
+          in test "an assert in another file" (tests/orders/failing.crn:5:5)
+        it printed:
+          Fixture(Name: "f")
+  FAIL  a panic in another file
+        index 0 is out of range for a list of 0
+          in test "a panic in another file" (tests/orders/failing.crn:10:19)
+  FAIL  wrong
+        Assert.Equal failed at ./tests/orders/failing.crn:14:5
+          left:  1
+          right: 2
+          in test "wrong" (tests/orders/failing.crn:14:5)
+./tests/orders/total.crn
+  ok    total
+  ok    a var is fresh
+  ok    and fresh again
+10 tests: 6 passed, 4 failed.

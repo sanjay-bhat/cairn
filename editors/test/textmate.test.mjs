@@ -51,6 +51,7 @@ function scopeOf(source, text, nth = 0) {
 const SAMPLE = `/// A place on the grid, with \`Row\` and \`Col\`.
 public record Cell(int Row, int Col) {
     public int Distance() => Row + Col; // from the corner
+    private int Corner() => 0;
 }
 
 enum Shape { Circle(double Radius), Empty }
@@ -88,6 +89,7 @@ test("words are what they are", () => {
   is("record", "storage.type.cairn");
   is("Cell", "entity.name.type.cairn");
   is("public", "storage.modifier.cairn");
+  is("private", "storage.modifier.cairn");
   is("int", "support.type.primitive.cairn");
   is("Distance", "entity.name.function.cairn");
   is("async", "storage.modifier.cairn");
@@ -197,7 +199,7 @@ function programs(dir, out = []) {
 test("nothing in a program that compiles is marked as an error", () => {
   const files = [...programs(join(root, "examples")), ...programs(join(root, "tests", "corpus", "run")), ...programs(join(root, "bench")), ...programs(join(root, "site"))];
   assert.ok(files.length > 70, `only ${files.length} programs`);
-  const keywords = new Set("async await break class continue else enum eval extend extern false for foreach if in interface is let match public record return static test this true uses using var when where while with".split(" "));
+  const keywords = new Set("async await break class continue else enum eval extend extern false for foreach if in interface is let match private public record return static test this true uses using var when where while with".split(" "));
   for (const file of files) {
     for (const [text, scope, scopes] of tokens(readFileSync(file, "utf8"))) {
       assert.ok(!scopes.some((s) => s.startsWith("invalid.")), `${file}: \`${text}\` is marked ${scope}`);

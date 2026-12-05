@@ -1,0 +1,23 @@
+record Line(int Quantity, int Cents);
+
+/// What the lines cost.
+///
+/// ```
+/// Assert.Equal(Total([Line(2, 5)]), 10);
+/// ```
+int Total(List<Line> lines) {
+    var sum = 0;
+    foreach (l in lines) {
+        sum += l.Quantity * l.Cents;
+    }
+    return sum;
+}
+
+int Checked(List<Line> lines) {
+    Assert.True(lines.Count > 0);
+    return Total(lines);
+}
+
+test "beside the code" {
+    Assert.Equal(Total([]), 0);
+}

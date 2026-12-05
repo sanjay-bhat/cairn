@@ -249,7 +249,7 @@
         },
         {
           "name": "storage.modifier.cairn",
-          "match": "\\b(?:public|static|async|extern)\\b"
+          "match": "\\b(?:public|private|static|async|extern)\\b"
         },
         {
           "name": "constant.language.cairn",
@@ -261,7 +261,7 @@
         },
         {
           "name": "invalid.illegal.reserved.cairn",
-          "match": "\\b(?:actor|const|dyn|effect|impl|macro|module|new|null|private|protected|yield)\\b"
+          "match": "\\b(?:actor|const|dyn|effect|impl|macro|module|new|null|protected|yield)\\b"
         },
         {
           "name": "support.type.primitive.cairn",

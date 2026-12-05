@@ -1,0 +1,12 @@
+using Shop.Orders;
+using Shop.Billing;
+
+// Both namespaces have a `Line`, so the short name could be either.
+let first: Shop.Orders.Line = Shop.Orders.Line(2);
+let second: Line = first;
+Console.Print(Count());
+
+// Values too: a function, a constant and a constructor that both namespaces have.
+Console.Print(Total());
+Console.Print(Rate);
+Console.Print(Line(1));

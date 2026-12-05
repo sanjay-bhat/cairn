@@ -1,0 +1,15 @@
+error[C0251]: two `public` functions would be exported as `Total`
+  --> src/main.crn:4:12
+   |
+ 4 | public int Total() => 1;
+   |            ^^^^^ so is the one in src/totals.crn
+   = note: the entry file's `public` functions and the root namespace's are both exported under their own names; rename one, or drop `public` from one
+
+warning[C0250]: this file's own `Total` hides the one in src/totals.crn
+  --> src/main.crn:4:12
+   |
+ 4 | public int Total() => 1;
+   |            ^^^^^ `Total` in this file means this one
+   = note: a file's own declaration wins over its namespace's; give one of them another name if this file means to use both
+
+Checked 4 files: 1 error, 1 warning.

@@ -31,7 +31,8 @@ const PREC = {
 // Words that can't be names (lexer.rs `Kw::ALL`).
 const KEYWORDS = [
   "async", "await", "break", "class", "continue", "else", "enum", "eval", "extend", "extern",
-  "false", "for", "foreach", "if", "in", "interface", "is", "let", "match", "public", "record",
+  "false", "for", "foreach", "if", "in", "interface", "is", "let", "match", "private", "public",
+  "record",
   "return", "static", "test", "this", "true", "uses", "using", "var", "when", "where", "while",
   "with",
 ];
@@ -102,7 +103,7 @@ export default grammar({
     // `[Tool]`, `[Range(1, 5)]`, `[Replay("x"), Allow(Net)]`
     attribute: ($) => seq("[", commaSep1($.attribute_item), "]"),
     attribute_item: ($) => seq(field("name", choice($.identifier, $.qualified_name)), optional($.arguments)),
-    modifiers: ($) => repeat1(choice("public", "static", "async", "extern")),
+    modifiers: ($) => repeat1(choice("public", "private", "static", "async", "extern")),
 
     function_declaration: ($) =>
       seq(
@@ -229,6 +230,8 @@ export default grammar({
       ),
     let_statement: ($) =>
       seq(
+        // `public let Limit: int = 3;`: a constant at the top of a file, and who sees it.
+        optional($.modifiers),
         optional("using"),
         choice("let", "var"),
         field("pattern", $._pattern),

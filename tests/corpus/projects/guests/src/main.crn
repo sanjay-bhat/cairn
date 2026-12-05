@@ -1,0 +1,4 @@
+// The entry file sees its namespace, and nothing sees it.
+int Helper() => 1;
+
+Console.Print(Helper() + Shared());

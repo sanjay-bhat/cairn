@@ -1,0 +1,19 @@
+// Constants may use each other, in any order and across files. A constant that depends
+// on itself, or whose arithmetic doesn't fit, is an error when compiled, not when run.
+
+using Shop;
+
+let BulkQuantity = 10;
+let BulkPercent = 5;
+let MostOff: long = long(BulkPercent) * 1000L;
+
+/// 5% off every line of ten or more, and never more than 50.00 in all.
+Money Discount(Order order) {
+    var off = 0L;
+    foreach (line in order.Lines) {
+        if (line.Quantity >= BulkQuantity) {
+            off += line.Total().Cents * long(BulkPercent) / 100L;
+        }
+    }
+    return Money(if (off > MostOff) MostOff else off);
+}

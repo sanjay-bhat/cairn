@@ -1,0 +1,6 @@
+// The first part of a dotted name is looked for as a bare name first: a declaration
+// called `Acme` would hide `Acme.Orders.Find` from every file that sees it.
+
+record Acme(int Size);
+int Std() => 0;
+let Total = 3;

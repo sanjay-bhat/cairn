@@ -6,7 +6,7 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
 
 - **A project is a folder with a `cairn.toml`**, with its source under `src/` and its tests under `tests/`. A program's entry file is `src/main.crn`. Every other `.crn` file is a whole program on its own: one with no `cairn.toml` above it, or one in a project's folder but outside `src/` and `tests/`.
 - **The nearest `cairn.toml` above a file is its project's**, looking no higher than a folder that holds a `.git` file or folder. A `cairn.toml` inside another project's folder starts a project of its own.
-- **A folder is a namespace.** The package's root namespace is its name in `PascalCase` (`acme-support` is `AcmeSupport`), or what `namespace` in `cairn.toml` says. A folder under `src/` adds its name in `PascalCase`: with `namespace = "Acme"`, `src/orders/lookup.crn` is in `Acme.Orders`. A file's own name is part of no name. A folder and a type may not end up with the same full name, and nothing is named after a root namespace the package can see (its own, `Std`, a dependency's).
+- **A folder is a namespace.** The package's root namespace is its name in `PascalCase` (`acme-support` is `AcmeSupport`), or what `namespace` in `cairn.toml` says. A folder under `src/` adds its name in `PascalCase`: with `namespace = "Acme"`, `src/orders/lookup.crn` is in `Acme.Orders`. A file's own name is part of no name. A folder and a declaration may not end up with the same full name, nor two folders with one namespace, and nothing is named after a root namespace the package can see (its own, `Std`, a dependency's). A constant, a function and a type of one namespace can't share a name.
 - **Files in one namespace see each other** with no import, whichever file a declaration is in.
 - **`using` opens another namespace**, for the file it is written in. The path is always written in full, and a namespace doesn't see its parent's names without one:
 
@@ -15,14 +15,15 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
   using Acme.Orders;
   ```
 
-- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace.
+- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace; so a root namespace can't be named after a standard module or type (`Math`, `Console`, `Std`, `List`). A full name works in a pattern too: `Acme.Shapes.Kind.Round(r)`.
 - **A bare name** is looked for in the file's own scopes, then its namespace, then the namespaces it opens, then the prelude (the built-in types, `Option` and `Result`, `Console`, `Math`, `Assert`). A name in the file's own namespace wins over one from a `using`. A name found in two opened namespaces is an error that lists both: the order of `using` lines never changes what a program means.
 - **Only the entry file runs code.** It is the top of the program: it sees its namespace, and nothing sees it, neither its globals nor its functions. Every other file holds declarations and constants.
-- **A constant** is a top-level `let` outside the entry file, which the compiler works out: a literal, or operators on literals and other constants. Its type is written unless its value is a single literal (a number, a string, `true` or `false`), and always when it is `public`. Constants may refer to each other in any order, and one that depends on itself, or whose arithmetic doesn't fit, is an error when compiled:
+- **A constant** is a top-level `let` of one name outside the entry file, which the compiler works out. It is a number, a string or a `bool`, and its value is literals and other constants with operators, number conversions (`long(Max)`), `Math.PI` and `Math.E`, and strings with constants inside (`$"up to {MaxRetries}"`, with no format, and no `double` or `float` turned into text). Its type is written unless its value is a single literal (a number, a string, `true` or `false`), and always when it is `public`. Constants may refer to each other in any order and across files; one that depends on itself, or whose arithmetic doesn't fit or divides by zero, is an error when compiled. A `var`, a statement, or a `let` whose value has to run is an error in any file but the entry file:
 
   ```cairn
   let MaxRetries = 3;
   let Timeout: int = MaxRetries * 500;
+  let Budget: long = long(Timeout) * 1000L;
   ```
 
 - **A file under `tests/` is a guest** of the namespace its folder mirrors: a file in `tests/orders/` sees `Acme.Orders` as if it were in it, and nothing sees the guest's own declarations. One of them that shares a name with the namespace's is used, with a warning. It is run by `cairn test` only, and is never part of a build.
@@ -51,8 +52,8 @@ The namespaces under `Std` are named by the standard library's list ([decision 0
 - `private` is the file's own: two files may each have a `private` helper of the same name, and a file's own declaration wins over one its namespace offers, with a warning.
 - A record's fields and an enum's cases are as visible as the type: they are the type, and take no modifier.
 - A member is never more visible than its type.
-- A signature names only types at least as visible as the declaration: in parameters and results, fields and cases, `where` bounds and implemented interfaces.
-- To its host, a build exports the `public` functions of the package being built: one in the root namespace under its own name, one deeper under its path below the root (`Orders.Find`). Generic functions aren't exported.
+- A signature names only types at least as visible as the declaration: in parameters and results, fields and cases, `where` bounds and implemented interfaces. What an interface asks for is as visible as the interface.
+- To its host, a build exports the `public` functions of the package being built: one in the root namespace or the entry file under its own name, one deeper under its path below the root (`Orders.Find`). Generic functions and test files' functions aren't exported. Two that would have one name are an error.
 
 **`opaque` is a wall inside a package.** Outside the file that declares it, what an opaque record, enum or class is made of doesn't exist: its fields, its cases and its constructor. Its methods and properties are members like any others, so a helper for the file alone is `private`.
 
@@ -83,7 +84,7 @@ An opaque type has no order and no schema from its fields; it sorts if it implem
 
 ## The interface
 
-**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and for each type, whether it can be a key, has an order, has a schema. No bodies. An opaque type shows as its name, its methods and properties, and those facts, with nothing of what it is made of. Nothing `private` is in an interface. Nobody types an interface: the compiler makes it, and checks every other file against it.
+**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and for each type, whether it can be a key, has an order, has a schema. No bodies. A constant shows as its name and type, without its value. An opaque type shows as its name, its methods and properties, and those facts, with nothing of what it is made of. Nothing `private` is in an interface. Nobody types an interface: the compiler makes it, and checks every other file against it.
 
 ```text
 $ cairn check --emit interface src/orders

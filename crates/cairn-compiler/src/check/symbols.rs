@@ -89,7 +89,14 @@ pub struct TypeDef {
     pub ctor: Option<Vec<ParamSig>>,
     pub implements: Vec<Ty>,
     pub span: Span,
+    /// The members written `private`, each with where its name is written: only the file
+    /// that is in can use it (decision 0039). A constructor's is under `PRIVATE_CTOR`.
+    pub private_members: HashMap<String, Span>,
 }
+
+/// The name a `private` constructor is kept under in `TypeDef::private_members`: no member
+/// can be called this.
+pub const PRIVATE_CTOR: &str = "()";
 
 impl TypeDef {
     pub fn self_ty(&self) -> Ty {
@@ -104,10 +111,24 @@ impl TypeDef {
     }
 }
 
+/// A constant: a top-level `let` of a project's source file, which the compiler works out
+/// (decision 0039). Its value isn't here: `consts::evaluate` works every one out.
+#[derive(Clone, Debug)]
+pub struct ConstSig {
+    /// Its full name.
+    pub name: String,
+    pub ty: Ty,
+    /// Where its name is written.
+    pub span: Span,
+}
+
 #[derive(Default)]
 pub struct Symbols {
     pub types: HashMap<String, TypeDef>,
     pub funcs: HashMap<String, FnSig>,
+    /// The project's constants, by full name. A program of one file has none: its
+    /// top-level `let`s are globals.
+    pub consts: HashMap<String, ConstSig>,
     /// The program has an `extend` block for a standard-library type. Its members aren't
     /// collected yet, so a member the library doesn't list may still exist.
     pub std_extended: bool,
@@ -116,6 +137,8 @@ pub struct Symbols {
 /// Turns type syntax into `Ty`.
 pub struct Resolver<'a> {
     pub type_names: &'a HashMap<String, (DefKind, usize)>,
+    /// What a name written in each file of a project means (decision 0039).
+    pub names: Option<&'a crate::project::Names>,
 }
 
 impl Resolver<'_> {
@@ -134,7 +157,12 @@ impl Resolver<'_> {
                     .iter()
                     .map(|a| self.resolve(a, generics, diags))
                     .collect();
-                let name = path.to_string();
+                // A type is known by its full name; a file may write the short one.
+                let written = path.to_string();
+                let name = match self.names {
+                    Some(names) => names.full(&written, path.span).to_string(),
+                    None => written.clone(),
+                };
                 let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
                 // `List`, `Map<int>`: the language's own types need all their arguments.
                 let wanted = match name.as_str() {
@@ -205,18 +233,40 @@ impl Resolver<'_> {
                         Ty::Named(name, args)
                     }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
+                    _ if self
+                        .names
+                        .is_some_and(|n| n.several(&written, path.span).is_some()) =>
+                    {
+                        let all = self.names.and_then(|n| n.several(&written, path.span));
+                        diags.push(two_namespaces(&written, all.unwrap_or(&[]), path.span));
+                        Ty::Unknown
+                    }
+                    // It exists, and this file can't have it.
+                    _ if self
+                        .names
+                        .is_some_and(|n| n.unseen(&written, path.span).is_some()) =>
+                    {
+                        let unseen = self.names.and_then(|n| n.unseen(&written, path.span));
+                        diags.extend(unseen.map(|u| out_of_reach(&written, u, path.span)));
+                        Ty::Unknown
+                    }
                     _ => {
-                        let mut candidates: Vec<&str> =
-                            self.type_names.keys().map(String::as_str).collect();
+                        let mut candidates: Vec<&str> = match self.names {
+                            Some(names) => names.visible(path.span).collect(),
+                            None => self.type_names.keys().map(String::as_str).collect(),
+                        };
                         candidates.extend(PRIMITIVE_NAMES);
                         candidates
                             .extend(["Option", "Result", "List", "Map", "Set", "Task", "Func"]);
                         candidates.extend(STD_TYPES);
                         candidates.extend(generics.iter().map(String::as_str));
-                        let mut d =
-                            Diagnostic::error("C0201", format!("unknown type `{name}`"), path.span)
-                                .with_label("not declared anywhere");
-                        if let Some(s) = suggest(&name, candidates) {
+                        let mut d = Diagnostic::error(
+                            "C0201",
+                            format!("unknown type `{written}`"),
+                            path.span,
+                        )
+                        .with_label("not declared anywhere");
+                        if let Some(s) = suggest(&written, candidates) {
                             d = d.with_fix(
                                 format!("change it to `{s}`"),
                                 vec![Edit {
@@ -224,6 +274,9 @@ impl Resolver<'_> {
                                     replacement: s,
                                 }],
                             );
+                        }
+                        if let Some(names) = self.names {
+                            d = names.open_hint(d, &written, path.span);
                         }
                         diags.push(d);
                         Ty::Unknown
@@ -275,8 +328,66 @@ fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
     gs.iter().map(|g| g.name.name.clone()).collect()
 }
 
+/// The error for a name that a namespace has and keeps from the file it is written in
+/// (decision 0039): it is `private` to another file, or the entry file's.
+pub fn out_of_reach(name: &str, unseen: &crate::project::Unseen, span: Span) -> Diagnostic {
+    let name = crate::project::short(name);
+    let path = &unseen.path;
+    match unseen.why {
+        crate::project::Why::Private => private_to(name, path, span),
+        crate::project::Why::Entry => Diagnostic::error(
+            "C0245",
+            format!("`{name}` is declared in {path}, the entry file, and no other file sees the entry file"),
+            span,
+        )
+        .with_label("out of reach from here")
+        .with_note("the entry file is the top of the program; what other files need belongs in another file"),
+    }
+}
+
+/// The error for a use of something written `private` in another file: `what` is its
+/// name, or `Type.Member`.
+pub fn private_to(what: &str, path: &str, span: Span) -> Diagnostic {
+    Diagnostic::error("C0246", format!("`{what}` is private to {path}"), span)
+        .with_label("only that file can use it")
+        .with_note("`private` means the file it is written in; without it, the whole package can use the declaration")
+}
+
+/// The error for a name that two namespaces a file opens both have (decision 0039).
+pub fn two_namespaces(name: &str, all: &[String], span: Span) -> Diagnostic {
+    let list = all
+        .iter()
+        .map(|full| format!("`{full}`"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let mut d = Diagnostic::error("C0239", format!("`{name}` could be {list}"), span)
+        .with_label("two namespaces this file opens both have it")
+        .with_note("write the full name of the one you mean");
+    for full in all {
+        d = d.with_fix(
+            format!("write `{full}`"),
+            vec![Edit {
+                span,
+                replacement: full.clone(),
+            }],
+        );
+    }
+    d
+}
+
 /// Collects every declaration in the file.
 pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
+    collect_in(file, None, diags)
+}
+
+/// Collects the declarations of a whole project: `file` holds every file's, each under its
+/// full name (`project::rename`), and `names` says what the short names in their
+/// signatures mean.
+pub fn collect_in(
+    file: &ast::File,
+    names: Option<&crate::project::Names>,
+    diags: &mut Vec<Diagnostic>,
+) -> Symbols {
     // Pass 1: type names, so signatures can refer to types declared later.
     let mut type_names: HashMap<String, (DefKind, usize)> = HashMap::new();
     let mut first_span: HashMap<String, Span> = HashMap::new();
@@ -297,15 +408,10 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
             _ => continue,
         };
         diags.extend(kept(name));
-        if first_span.contains_key(&name.name) {
+        if let Some(&first) = first_span.get(&name.name) {
             diags.push(
-                Diagnostic::error(
-                    "C0211",
-                    format!("`{}` is declared twice", name.name),
-                    name.span,
-                )
-                .with_label("second declaration")
-                .with_note("each type name can be declared once per package"),
+                declared_twice(&name.name, name.span, first, names)
+                    .with_note("each type name can be declared once per package"),
             );
             continue;
         }
@@ -314,6 +420,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
     }
     let resolver = Resolver {
         type_names: &type_names,
+        names,
     };
     let mut symbols = Symbols::default();
 
@@ -323,15 +430,17 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
             ItemKind::Function(f) => {
                 let sig = fn_sig(&resolver, f, item.is_static, &[], diags);
                 diags.extend(kept(&f.name));
-                if symbols.funcs.contains_key(&sig.name) {
-                    diags.push(
-                        Diagnostic::error(
-                            "C0211",
-                            format!("`{}` is declared twice", sig.name),
-                            f.name.span,
-                        )
-                        .with_label("second declaration"),
-                    );
+                // In a project a function and a type of one namespace can't share a name:
+                // `Acme.Find` would mean either.
+                let type_first = names.and(first_span.get(&sig.name).copied());
+                if let Some(first) = symbols.funcs.get(&sig.name).map(|s| s.span).or(type_first) {
+                    let mut d = declared_twice(&sig.name, f.name.span, first, names);
+                    if type_first.is_some() {
+                        d = d.with_note(
+                            "a constant, a function and a type of one namespace can't share a name",
+                        );
+                    }
+                    diags.push(d);
                     continue;
                 }
                 symbols.funcs.insert(sig.name.clone(), sig);
@@ -367,6 +476,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
                         .map(|t| resolver.resolve(t, &generics, diags))
                         .collect(),
                     span: r.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &r.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -393,6 +503,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
                         .map(|t| resolver.resolve(t, &generics, diags))
                         .collect(),
                     span: c.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &c.members, &generics, &mut def, diags);
                 if def.ctor.is_none() {
@@ -444,6 +555,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
                         .map(|t| resolver.resolve(t, &generics, diags))
                         .collect(),
                     span: e.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &e.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -466,6 +578,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
                     ctor: None,
                     implements: Vec::new(),
                     span: i.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &i.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -482,7 +595,10 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
         let AstTypeKind::Named { path, .. } = &x.target.kind else {
             continue;
         };
-        let name = path.to_string();
+        let name = match names {
+            Some(names) => names.full(&path.to_string(), path.span).to_string(),
+            None => path.to_string(),
+        };
         let Some(def) = symbols.types.get(&name) else {
             if type_names.contains_key(&name) {
                 continue;
@@ -500,7 +616,122 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
         members(&resolver, &x.members, &generics, &mut def, diags);
         symbols.types.insert(name, def);
     }
+
+    // Pass 4: constants. Only a project has them, and only the `let`s of its source files
+    // are among its declarations.
+    if names.is_some() {
+        for decl in &file.decls {
+            let TopDecl::Stmt(stmt) = decl else { continue };
+            let Some((id, _)) = crate::project::constant_name(stmt) else {
+                continue;
+            };
+            let ast::StmtKind::Let {
+                public, ty, init, ..
+            } = &stmt.kind
+            else {
+                continue;
+            };
+            let short = crate::project::short(&id.name);
+            if KEPT.contains(&short) || PRIMITIVE_NAMES.contains(&short) {
+                diags.push(
+                    Diagnostic::error(
+                        "C0111",
+                        format!("`{short}` is the language's own name"),
+                        id.span,
+                    )
+                    .with_label("choose another name"),
+                );
+            }
+            let other = first_span
+                .get(&id.name)
+                .copied()
+                .or_else(|| symbols.funcs.get(&id.name).map(|f| f.span))
+                .or_else(|| symbols.consts.get(&id.name).map(|c| c.span));
+            if let Some(other) = other {
+                // Whichever is written later is the second one.
+                let second = if other.start > id.span.start {
+                    other
+                } else {
+                    id.span
+                };
+                let first = if second == id.span { other } else { id.span };
+                diags.push(declared_twice(&id.name, second, first, names).with_note(
+                    "a constant, a function and a type of one namespace can't share a name",
+                ));
+                continue;
+            }
+            let literal = init.as_ref().and_then(crate::project::literal_kind);
+            let written = ty.as_ref().map(|t| resolver.resolve(t, &[], diags));
+            let found = match (&written, literal) {
+                (Some(t), _) => t.clone(),
+                (None, Some(kind)) => match kind {
+                    "long" => Ty::Long,
+                    "int" => Ty::Int,
+                    "float" => Ty::Float,
+                    "double" => Ty::Double,
+                    "bool" => Ty::Bool,
+                    _ => Ty::Str,
+                },
+                (None, None) => Ty::Unknown,
+            };
+            if written.is_none() && (literal.is_none() || *public) && init.is_some() {
+                let at = Span::at(id.span.end);
+                let mut d = Diagnostic::error(
+                    "C0242",
+                    format!("the constant `{short}` needs its type written"),
+                    id.span,
+                );
+                d = if literal.is_some() {
+                    d.with_label("a `public` constant says its type")
+                        .with_note("every public declaration has its types written, so what a file offers is read from that file alone")
+                } else {
+                    d.with_label("its value isn't a single literal")
+                        .with_note("a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`")
+                };
+                if let Some(kind) = literal {
+                    d = d.with_fix(
+                        format!("write `: {kind}`"),
+                        vec![Edit {
+                            span: at,
+                            replacement: format!(": {kind}"),
+                        }],
+                    );
+                }
+                diags.push(d);
+            }
+            symbols.consts.insert(
+                id.name.clone(),
+                ConstSig {
+                    name: id.name.clone(),
+                    ty: found,
+                    span: id.span,
+                },
+            );
+        }
+    }
     symbols
+}
+
+/// C0211 for `name` (its full name), declared again at `at` after `first`. In a project
+/// the two may be in two files: the message says which file the other is in.
+fn declared_twice(
+    name: &str,
+    at: Span,
+    first: Span,
+    names: Option<&crate::project::Names>,
+) -> Diagnostic {
+    let d = Diagnostic::error(
+        "C0211",
+        format!("`{}` is declared twice", crate::project::short(name)),
+        at,
+    )
+    .with_label("second declaration");
+    match names {
+        Some(names) if first.file() != at.file() => {
+            d.with_note(format!("the other is in {}", names.path(first)))
+        }
+        _ => d,
+    }
 }
 
 fn param_sigs(
@@ -600,6 +831,18 @@ fn members(
     diags: &mut Vec<Diagnostic>,
 ) {
     for m in items {
+        if m.private {
+            let at = match &m.kind {
+                ItemKind::Function(f) => Some((f.name.name.as_str(), f.name.span)),
+                ItemKind::Field(fd) => Some((fd.name.name.as_str(), fd.name.span)),
+                ItemKind::Property(p) => Some((p.name.name.as_str(), p.name.span)),
+                ItemKind::Constructor(c) => Some((PRIVATE_CTOR, c.name.span)),
+                _ => None,
+            };
+            if let Some((name, span)) = at {
+                def.private_members.entry(name.to_string()).or_insert(span);
+            }
+        }
         match &m.kind {
             ItemKind::Function(f) => {
                 let sig = fn_sig(r, f, m.is_static, generics, diags);

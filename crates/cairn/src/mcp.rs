@@ -53,7 +53,8 @@ pub enum Spec {
     Broken(&'static str),
 }
 
-/// A program from `tests/corpus/errors` that produces the code.
+/// A program from `tests/corpus/errors` that produces the code, or, for an error only a
+/// project of several files can have, a project from `tests/corpus/projects`.
 pub struct Example {
     pub name: &'static str,
     pub wrong: &'static str,
@@ -1384,10 +1385,7 @@ fn code_json(c: &Code) -> Value {
     }
     if let Some(e) = &c.example {
         let mut ex = vec![
-            (
-                "program",
-                Value::from(format!("tests/corpus/errors/{}", e.name)),
-            ),
+            ("program", Value::from(format!("tests/corpus/{}", e.name))),
             ("wrong", Value::from(e.wrong)),
             ("compilerSays", e.says.into()),
         ];

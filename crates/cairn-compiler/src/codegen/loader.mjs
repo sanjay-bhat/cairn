@@ -374,8 +374,8 @@ const tables = new WeakMap();
 
 /**
  * Which line each instruction came from, read from the module's `cairn.lines` section:
- * the file's name, and the instructions' offsets in the module with their line and
- * column, in order. Development builds have it; release builds don't.
+ * the files' names, and the instructions' offsets in the module with their file, line
+ * and column, in order. Development builds have it; release builds don't.
  */
 function lineTable(module) {
   if (!module) return null;
@@ -404,22 +404,31 @@ function readLines(module) {
       if (byte < 0x80) return value;
     }
   };
-  const length = number();
-  if (at + length > bytes.length) throw new RangeError("cairn.lines is damaged");
-  const file = new TextDecoder().decode(bytes.subarray(at, at + length));
-  at += length;
+  const names = number();
+  // Each name is a byte or more.
+  if (names > bytes.length - at) throw new RangeError("cairn.lines is damaged");
+  const files = [];
+  for (let i = 0; i < names; i++) {
+    const length = number();
+    if (at + length > bytes.length) throw new RangeError("cairn.lines is damaged");
+    files.push(new TextDecoder().decode(bytes.subarray(at, at + length)));
+    at += length;
+  }
   const count = number();
-  // Each entry is three bytes or more.
-  if (count > (bytes.length - at) / 3) throw new RangeError("cairn.lines is damaged");
+  // Each entry is four bytes or more.
+  if (count > (bytes.length - at) / 4) throw new RangeError("cairn.lines is damaged");
   const offsets = new Uint32Array(count);
-  const places = new Uint32Array(count * 2);
+  const places = new Uint32Array(count * 3);
   for (let i = 0, offset = 0; i < count; i++) {
     offset += number();
     offsets[i] = offset;
-    places[i * 2] = number();
-    places[i * 2 + 1] = number();
+    const file = number();
+    if (file >= files.length) throw new RangeError("cairn.lines is damaged");
+    places[i * 3] = file;
+    places[i * 3 + 1] = number();
+    places[i * 3 + 2] = number();
   }
-  return { file, offsets, places };
+  return { files, offsets, places };
 }
 
 /** `file:line:column` for an instruction's offset in the module, or "" if nothing says. */
@@ -435,8 +444,9 @@ function placeOf(offset, module) {
     else high = mid;
   }
   // Line 0 is an instruction that came from no line (code the optimiser made).
-  if (low === 0 || table.places[(low - 1) * 2] === 0) return "";
-  return `${table.file}:${table.places[(low - 1) * 2]}:${table.places[(low - 1) * 2 + 1]}`;
+  const at = (low - 1) * 3;
+  if (low === 0 || table.places[at + 1] === 0) return "";
+  return `${table.files[table.places[at]]}:${table.places[at + 1]}:${table.places[at + 2]}`;
 }
 
 /**

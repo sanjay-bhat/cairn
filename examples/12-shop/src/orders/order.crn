@@ -1,0 +1,22 @@
+// The namespace `Shop.Orders`: the folder's name in PascalCase. Its files see each other
+// with no `using`; the root namespace's `Money` takes one.
+
+using Shop;
+
+public record Line(string Sku, int Quantity, Money Price) {
+    public Money Total() => Price.Times(Quantity);
+}
+
+public record Order(string Id, List<Line> Lines);
+
+/// What the order comes to before any discount.
+public Money Subtotal(Order order) {
+    var sum = Money(0L);
+    foreach (line in order.Lines) {
+        sum = sum.Plus(line.Total());
+    }
+    return sum;
+}
+
+/// What the customer pays.
+public Money Total(Order order) => Subtotal(order).Minus(Discount(order));

@@ -1,0 +1,4 @@
+int Shared() => 2;
+
+// `Helper` is the entry file's own, and `Fixture` a test file's.
+int Uses() => Helper() + Fixture();

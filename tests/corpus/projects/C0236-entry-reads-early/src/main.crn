@@ -1,0 +1,8 @@
+// The entry file's statements run in order: `Show` reads `p` before its `let` has run.
+
+record P(int X);
+
+int Show() => p.X;
+
+Console.Print(Show());
+let p = P(1);

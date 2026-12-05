@@ -1,0 +1,16 @@
+// What the compiler works out has to be what the program would have got by running.
+
+let Seven = 7;
+let Two = 2;
+let Quot: int = -Seven / Two;
+let Rem: int = -Seven % Two;
+let Wide: long = Scale * Scale;
+let Third: double = 1.0 / 3.0;
+let Over: double = -7.5 % 2.0;
+let OverFloat: float = 7.5f % 2.0f;
+let Whole: int = int(-7.9);
+let Thin: float = float(0.1);
+// By UTF-16 code units, as the host orders strings: the emoji comes first.
+let Astral: bool = "～" < "😀";
+let Text: string = "n=" + Seven + true;
+let Never: bool = Two == 0 || Seven / Two > 3;

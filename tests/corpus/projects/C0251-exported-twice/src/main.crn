@@ -1,0 +1,6 @@
+// The entry file's `public` functions are exported to the host under their own names,
+// and so are the root namespace's: two called `Total` would be two exports of one name.
+
+public int Total() => 1;
+
+Console.Print(Total());

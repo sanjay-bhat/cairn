@@ -1,0 +1,1 @@
+let Hard: int = Soft * 2;

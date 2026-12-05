@@ -1,0 +1,4 @@
+record Line(int Quantity);
+
+int Total() => 1;
+let Rate = 3;

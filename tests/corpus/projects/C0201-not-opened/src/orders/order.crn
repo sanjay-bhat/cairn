@@ -1,0 +1,6 @@
+// `Money` is in the root namespace, `Shop`, which this namespace doesn't see without
+// `using Shop;`. The error says so, and offers the line as a fix.
+
+public record Line(string Sku, Money Price);
+
+Money Zero() => Money(0L);

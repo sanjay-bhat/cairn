@@ -1,0 +1,15 @@
+error[C0248]: `Acme` is the name of this project's root namespace
+  --> src/names.crn:4:8
+   |
+ 4 | record Acme(int Size);
+   |        ^^^^ a declaration can't take it
+   = note: a dotted name's first part is looked for as a bare name first, so this would hide every full name under `Acme`, as in `Acme.Name`; give it another name
+
+error[C0248]: `Std` is the name of the standard library's namespace
+  --> src/names.crn:5:5
+   |
+ 5 | int Std() => 0;
+   |     ^^^ a declaration can't take it
+   = note: a dotted name's first part is looked for as a bare name first, so this would hide every full name under `Std`, as in `Std.Name`; give it another name
+
+Checked 2 files: 2 errors.

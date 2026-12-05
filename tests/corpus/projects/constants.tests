@@ -1,0 +1,4 @@
+./tests/limits/retry.crn
+  ok    constants are worked out before anything runs
+  ok    a constant is the value, wherever it is used
+2 tests: all passed.

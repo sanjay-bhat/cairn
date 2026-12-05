@@ -55,14 +55,14 @@
 (defconst cairn--keywords
   '("if" "else" "match" "when" "while" "for" "foreach" "in" "return" "break" "continue"
     "await" "is" "with" "uses" "using" "where" "let" "var" "record" "class" "enum"
-    "interface" "extend" "test" "eval" "public" "static" "async" "extern"))
+    "interface" "extend" "test" "eval" "public" "private" "static" "async" "extern"))
 
 (defconst cairn--primitive-types
   '("int" "long" "byte" "float" "double" "bool" "string" "void"))
 
 (defconst cairn--reserved
-  '("actor" "const" "dyn" "effect" "impl" "macro" "module" "new" "null" "private"
-    "protected" "yield"))
+  '("actor" "const" "dyn" "effect" "impl" "macro" "module" "new" "null" "protected"
+    "yield"))
 
 (defconst cairn-font-lock-keywords
   `(("^[ \t]*\\(///.*\\)$" 1 'font-lock-doc-face t)
@@ -245,7 +245,7 @@ level in from where the statement began."
                @font-lock-keyword-face
                (break_expression) @font-lock-keyword-face
                (continue_expression) @font-lock-keyword-face
-               (modifiers ["public" "static" "async" "extern"] @font-lock-keyword-face))
+               (modifiers ["public" "private" "static" "async" "extern"] @font-lock-keyword-face))
              :language 'cairn
              :feature 'builtin
              '((this) @font-lock-builtin-face

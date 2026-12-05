@@ -1,0 +1,15 @@
+record Fixture(string Name);
+
+test "an assert in another file" {
+    Console.Print(Fixture("f"));
+    Checked([]);
+}
+
+test "a panic in another file" {
+    let none: List<Line> = [];
+    Console.Print(none[0]);
+}
+
+test "wrong" {
+    Assert.Equal(Total([Line(1, 1)]), 2);
+}

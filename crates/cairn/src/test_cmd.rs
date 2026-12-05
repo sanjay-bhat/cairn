@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The runner. `__TESTS__` becomes the exports to call, in order. It writes one line per
+/// The runner. `__TESTS__` becomes the tests to run, in order: for each, the export that
+/// makes its file's top-level `let`s (or `null`) and the export that is the test. It writes one line per
 /// finished test to `results.txt`: fields separated by tabs, each percent-encoded, so
 /// nothing a test prints or panics with can be taken for a separator.
 ///
@@ -40,7 +41,7 @@ const tests = __TESTS__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
-for (const name of tests) {
+for (const [setup, name] of tests) {
   const start = performance.now();
   // What the test prints stays with the test.
   let printed = "";
@@ -53,7 +54,7 @@ for (const name of tests) {
   try {
     // A fresh copy of the program for each test: no test sees another's changes.
     const { exports } = await instantiate({ output });
-    exports.main?.();
+    if (setup !== null) exports[setup]?.();
     exports[name]();
   } catch (error) {
     const panic = asPanic(error);
@@ -122,6 +123,9 @@ struct TestResult {
     message: String,
     /// Where an `Assert` failed.
     at: Option<(usize, usize)>,
+    /// The file that is in, if it isn't the test's own (a project's test can call a
+    /// function of another file that asserts).
+    at_file: Option<String>,
     left: String,
     right: String,
     frames: Vec<String>,
@@ -300,65 +304,256 @@ fn run_node(node: &str, dir: &Path, limit: Option<Duration>) -> Result<Ran, Stri
     })
 }
 
-fn run_file(
-    path: &str,
-    node: &str,
-    limit: Option<Duration>,
-    doc_tests: bool,
-) -> Result<Option<FileResult>, String> {
-    let original = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) => {
-            return Ok(Some(FileResult::Broken(format!(
-                "error: can't read {path}: {e}\n"
-            ))))
-        }
-    };
-    // `--no-doc-tests`: only the file's own `test` blocks. A judge running hidden tests
-    // against someone else's code uses it, so a doc comment can't add code of its own.
-    let (text, origin) = if doc_tests {
-        with_doc_tests(&original)
-    } else {
-        (original.clone(), Vec::new())
-    };
-    let own_lines = original.lines().count();
-    let source = SourceFile::new(path.to_string(), text.clone());
-    // A place in the text that was compiled, as a place in the file: a line of a doc
-    // example maps back to its comment (past the `///` and the space after it).
-    let moved = |line: usize, col: usize| -> (usize, usize) {
-        match line.checked_sub(own_lines + 1).and_then(|i| origin.get(i)) {
+/// A file as it is tested: its own text, and the text that is compiled, which has the
+/// examples in its doc comments added as tests after it.
+struct Tested {
+    path: String,
+    original: String,
+    /// For each line added, the line of the file it came from.
+    origin: Vec<usize>,
+    own_lines: usize,
+    /// The text that is compiled.
+    source: SourceFile,
+}
+
+impl Tested {
+    /// Reads the file. `Err` is what to say if it can't be read.
+    fn read(path: &str, doc_tests: bool) -> Result<Tested, String> {
+        let original = std::fs::read_to_string(path)
+            .map_err(|e| format!("error: can't read {path}: {e}\n"))?;
+        // `--no-doc-tests`: only the file's own `test` blocks. A judge running hidden tests
+        // against someone else's code uses it, so a doc comment can't add code of its own.
+        let (text, origin) = if doc_tests {
+            with_doc_tests(&original)
+        } else {
+            (original.clone(), Vec::new())
+        };
+        Ok(Tested {
+            path: path.to_string(),
+            own_lines: original.lines().count(),
+            original,
+            origin,
+            source: SourceFile::new(path.to_string(), text),
+        })
+    }
+
+    /// A place in the text that was compiled, as a place in the file: a line of a doc
+    /// example maps back to its comment (past the `///` and the space after it).
+    fn moved(&self, line: usize, col: usize) -> (usize, usize) {
+        match line
+            .checked_sub(self.own_lines + 1)
+            .and_then(|i| self.origin.get(i))
+        {
             Some(&from) if from > 0 => {
-                let comment = original.lines().nth(from - 1).unwrap_or_default();
+                let comment = self.original.lines().nth(from - 1).unwrap_or_default();
                 let slashes = comment.find("///").unwrap_or(0) + 3;
                 let space = comment[slashes..].starts_with(' ') as usize;
                 (from, col + slashes + space)
             }
             _ => (line, col),
         }
-    };
-    let place = |offset: u32| -> (usize, usize) {
-        let (line, col) = source.line_col(offset);
-        moved(line, col)
-    };
-    // A frame of a panic, `Name (file:line:col)`, with its place put the same way.
-    let frame = |text: &str| -> String {
-        let placed = text.strip_suffix(')').and_then(|t| t.rsplit_once(" ("));
-        let Some((name, at)) = placed else {
-            return text.to_string();
-        };
-        let mut parts = at.rsplitn(3, ':');
-        let col = parts.next().and_then(|c| c.parse::<usize>().ok());
-        let line = parts.next().and_then(|l| l.parse::<usize>().ok());
-        match (parts.next(), line, col) {
-            (Some(file), Some(line), Some(col)) => {
-                let (line, col) = moved(line, col);
-                format!("{name} ({file}:{line}:{col})")
-            }
-            _ => text.to_string(),
+    }
+
+    fn place(&self, offset: u32) -> (usize, usize) {
+        let (line, col) = self.source.line_col(offset);
+        self.moved(line, col)
+    }
+
+    /// The line a test is on: for a doc example, the line its comment's example starts.
+    fn test_line(&self, name: &str, offset: u32) -> usize {
+        let line = self.source.line_col(offset).0;
+        match name.strip_prefix("doc example (line ") {
+            Some(rest) if line > self.own_lines => rest.trim_end_matches(')').parse().unwrap_or(0),
+            _ => line,
         }
+    }
+
+    /// The file's errors, as the report shows them.
+    fn errors(&self, errors: &[&Diagnostic]) -> String {
+        let mut out = String::new();
+        for d in errors {
+            if (d.span.start as usize) < self.original.len() {
+                out.push_str(&d.render(&self.source));
+                out.push('\n');
+                continue;
+            }
+            // In a doc example: point at the comment, not at the generated test.
+            let (line, col) = self.place(d.span.start);
+            let code = self.source.line_text(self.source.line_col(d.span.start).0);
+            out.push_str(&format!(
+                "error[{}]: {}\n  --> {}:{line}:{col} (in a doc example)\n   | {}\n\n",
+                d.code,
+                d.message,
+                self.path,
+                code.trim_end()
+            ));
+        }
+        out
+    }
+}
+
+/// A frame of a panic, `Name (file:line:col)`, with its place put where the file has it:
+/// `moved` is given the file and the place, and gives the place back.
+fn frame(text: &str, moved: &dyn Fn(&str, usize, usize) -> (usize, usize)) -> String {
+    let placed = text.strip_suffix(')').and_then(|t| t.rsplit_once(" ("));
+    let Some((name, at)) = placed else {
+        return text.to_string();
+    };
+    let mut parts = at.rsplitn(3, ':');
+    let col = parts.next().and_then(|c| c.parse::<usize>().ok());
+    let line = parts.next().and_then(|l| l.parse::<usize>().ok());
+    match (parts.next(), line, col) {
+        (Some(file), Some(line), Some(col)) => {
+            let (line, col) = moved(file, line, col);
+            format!("{name} ({file}:{line}:{col})")
+        }
+        _ => text.to_string(),
+    }
+}
+
+/// What the runner wrote, a row of fields for each test that finished, and how Node ended.
+struct Finished {
+    rows: Vec<Vec<String>>,
+    ran: Ran,
+}
+
+/// Runs `tests` of the module `wasm`, in order, each on a fresh copy of the program.
+fn run_built(
+    node: &str,
+    limit: Option<Duration>,
+    wasm: &[u8],
+    tests: &[TestInfo],
+) -> Result<Finished, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    // The clock alone doesn't tell two runs apart when they start together on two threads
+    // of one process (the MCP server, the tests): they would share a folder, and the
+    // first to finish would remove it from under the other.
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}-{run}", std::process::id()));
+    let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
+    std::fs::create_dir_all(&dir).map_err(fail)?;
+    // For each test: the function that makes its file's `let`s (or nothing), and the test.
+    let exports: Vec<String> = tests
+        .iter()
+        .map(|t| {
+            let setup = t.setup.as_deref().map_or("null".to_string(), json_str);
+            format!("[{setup}, {}]", json_str(&t.export))
+        })
+        .collect();
+    let runner = RUNNER.replace("__TESTS__", &format!("[{}]", exports.join(", ")));
+    let written = std::fs::write(dir.join("p.wasm"), wasm)
+        .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
+        .and_then(|()| std::fs::write(dir.join("run.mjs"), runner));
+    // The runner prints nothing itself; what Node says when it dies is kept for the report.
+    let ran = written
+        .map_err(fail)
+        .and_then(|()| run_node(node, &dir, limit));
+    let results = std::fs::read_to_string(dir.join("results.txt")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    let rows = results
+        .lines()
+        .map(|record| record.split('\t').map(decode).collect())
+        .collect();
+    Ok(Finished { rows, ran: ran? })
+}
+
+impl Finished {
+    /// The result of test `i` of the run, a test named `name` on `line`. `place` turns the
+    /// offset an `Assert` failed at into the file it is in (if not the test's own) and
+    /// its line and column; `moved` is as `frame` takes it.
+    fn result(
+        &self,
+        i: usize,
+        name: &str,
+        line: usize,
+        limit: Option<Duration>,
+        place: &dyn Fn(u32) -> (Option<String>, (usize, usize)),
+        moved: &dyn Fn(&str, usize, usize) -> (usize, usize),
+    ) -> TestResult {
+        let mut result = TestResult {
+            name: name.to_string(),
+            line,
+            ok: false,
+            message: String::new(),
+            at: None,
+            at_file: None,
+            left: String::new(),
+            right: String::new(),
+            frames: Vec::new(),
+            ms: "0".into(),
+            output: String::new(),
+        };
+        let ran = &self.ran;
+        match self.rows.get(i) {
+            Some(f) => {
+                let get = |i: usize| f.get(i).cloned().unwrap_or_default();
+                result.ok = get(0) == "ok";
+                result.message = get(1);
+                if let Ok(offset) = get(2).parse::<u32>() {
+                    let (file, at) = place(offset);
+                    result.at = Some(at);
+                    result.at_file = file;
+                }
+                result.left = get(3);
+                result.right = get(4);
+                result.frames = get(5)
+                    .lines()
+                    .filter(|s| !s.is_empty())
+                    .map(|f| frame(f, moved))
+                    .collect();
+                result.ms = get(6);
+                result.output = get(7);
+            }
+            // The runner died in this test (out of memory, most likely) or before
+            // reaching it.
+            None if i == self.rows.len() && ran.timed_out => {
+                let limit = limit.map_or(0.0, |l| l.as_secs_f64());
+                result.message = format!("this test was stopped: the file's tests ran for {limit} seconds without finishing");
+            }
+            None if ran.timed_out => {
+                result.message = "not run: an earlier test ran out of time".into();
+            }
+            None if i == self.rows.len() => {
+                let why = ran
+                    .stderr
+                    .lines()
+                    .find(|l| l.contains("FATAL ERROR") || l.contains("Error"))
+                    .map_or(String::new(), |l| format!(": {}", l.trim()));
+                result.message = format!("this test stopped the runner ({}){why}", ran.status);
+            }
+            None => result.message = "not run: an earlier test stopped the runner".into(),
+        }
+        result
+    }
+}
+
+/// The gaps a later phase closes, in a few words each.
+fn gaps(errors: &[&Diagnostic]) -> String {
+    let what: Vec<String> = errors
+        .iter()
+        .map(|d| {
+            d.message
+                .replace(" can't be compiled to WebAssembly yet", "")
+        })
+        .collect();
+    what.join("; ")
+}
+
+fn run_file(
+    path: &str,
+    node: &str,
+    limit: Option<Duration>,
+    doc_tests: bool,
+) -> Result<Option<FileResult>, String> {
+    let file = match Tested::read(path, doc_tests) {
+        Ok(f) => f,
+        Err(why) => return Ok(Some(FileResult::Broken(why))),
     };
     let mut db = Database::new();
-    db.set_file(path, &text);
+    db.set_file(path, &file.source.text);
     let (wasm, tests): (Vec<u8>, Vec<TestInfo>) = match db.build_tests(path) {
         Ok(built) => built,
         Err(diags) => {
@@ -372,121 +567,155 @@ fn run_file(
                 if !db.outline(path).contains("test \"") {
                     return Ok(None);
                 }
-                let what: Vec<String> = errors
-                    .iter()
-                    .map(|d| {
-                        d.message
-                            .replace(" can't be compiled to WebAssembly yet", "")
-                    })
-                    .collect();
-                return Ok(Some(FileResult::Skipped(what.join("; "))));
+                return Ok(Some(FileResult::Skipped(gaps(&errors))));
             }
-            let mut out = String::new();
-            for d in errors {
-                if (d.span.start as usize) < original.len() {
-                    out.push_str(&d.render(&source));
-                    out.push('\n');
-                    continue;
-                }
-                // In a doc example: point at the comment, not at the generated test.
-                let (line, col) = place(d.span.start);
-                let code = source.line_text(source.line_col(d.span.start).0);
-                out.push_str(&format!(
-                    "error[{}]: {}\n  --> {path}:{line}:{col} (in a doc example)\n   | {}\n\n",
-                    d.code,
-                    d.message,
-                    code.trim_end()
-                ));
-            }
-            return Ok(Some(FileResult::Broken(out)));
+            return Ok(Some(FileResult::Broken(file.errors(&errors))));
         }
     };
     if tests.is_empty() {
         return Ok(None);
     }
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    // The clock alone doesn't tell two runs apart when they start together on two threads
-    // of one process (the MCP server, the tests): they would share a folder, and the
-    // first to finish would remove it from under the other.
-    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}-{run}", std::process::id()));
-    let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
-    std::fs::create_dir_all(&dir).map_err(fail)?;
-    let exports: Vec<String> = tests.iter().map(|t| json_str(&t.export)).collect();
-    let runner = RUNNER.replace("__TESTS__", &format!("[{}]", exports.join(", ")));
-    let written = std::fs::write(dir.join("p.wasm"), &wasm)
-        .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
-        .and_then(|()| std::fs::write(dir.join("run.mjs"), runner));
-    // The runner prints nothing itself; what Node says when it dies is kept for the report.
-    let ran = written
-        .map_err(fail)
-        .and_then(|()| run_node(node, &dir, limit));
-    let results = std::fs::read_to_string(dir.join("results.txt")).unwrap_or_default();
-    let _ = std::fs::remove_dir_all(&dir);
-    let ran = ran?;
-    let finished: Vec<&str> = results.lines().collect();
-    let mut out = Vec::new();
-    for (i, t) in tests.iter().enumerate() {
-        let line = match t.name.strip_prefix("doc example (line ") {
-            Some(rest) if source.line_col(t.offset).0 > own_lines => {
-                rest.trim_end_matches(')').parse().unwrap_or(0)
-            }
-            _ => source.line_col(t.offset).0,
-        };
-        let mut result = TestResult {
-            name: t.name.clone(),
-            line,
-            ok: false,
-            message: String::new(),
-            at: None,
-            left: String::new(),
-            right: String::new(),
-            frames: Vec::new(),
-            ms: "0".into(),
-            output: String::new(),
-        };
-        match finished.get(i) {
-            Some(record) => {
-                let f: Vec<String> = record.split('\t').map(decode).collect();
-                let get = |i: usize| f.get(i).cloned().unwrap_or_default();
-                result.ok = get(0) == "ok";
-                result.message = get(1);
-                result.at = get(2).parse::<u32>().ok().map(place);
-                result.left = get(3);
-                result.right = get(4);
-                result.frames = get(5)
-                    .lines()
-                    .filter(|s| !s.is_empty())
-                    .map(frame)
-                    .collect();
-                result.ms = get(6);
-                result.output = get(7);
-            }
-            // The runner died in this test (out of memory, most likely) or before
-            // reaching it.
-            None if i == finished.len() && ran.timed_out => {
-                let limit = limit.map_or(0.0, |l| l.as_secs_f64());
-                result.message = format!("this test was stopped: the file's tests ran for {limit} seconds without finishing");
-            }
-            None if ran.timed_out => {
-                result.message = "not run: an earlier test ran out of time".into();
-            }
-            None if i == finished.len() => {
-                let why = ran
-                    .stderr
-                    .lines()
-                    .find(|l| l.contains("FATAL ERROR") || l.contains("Error"))
-                    .map_or(String::new(), |l| format!(": {}", l.trim()));
-                result.message = format!("this test stopped the runner ({}){why}", ran.status);
-            }
-            None => result.message = "not run: an earlier test stopped the runner".into(),
-        }
-        out.push(result);
-    }
+    let finished = run_built(node, limit, &wasm, &tests)?;
+    let place = |offset: u32| (None, file.place(offset));
+    let moved = |_: &str, line: usize, col: usize| file.moved(line, col);
+    let out = tests
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let line = file.test_line(&t.name, t.offset);
+            finished.result(i, &t.name, line, limit, &place, &moved)
+        })
+        .collect();
     Ok(Some(FileResult::Ran(out)))
+}
+
+/// Tests files of one project (decision 0039). The project is built once, as one program
+/// with its test files in it, and the tests of the files in `wanted` (each as it was
+/// named, and as the project knows it) are run. What comes back is a result for each
+/// file that has one, under the name it was given; a file that wasn't named is there
+/// only if it is why nothing could run.
+fn run_project(
+    found: &crate::project::Found,
+    wanted: &[(String, String)],
+    node: &str,
+    limit: Option<Duration>,
+    doc_tests: bool,
+) -> Result<Vec<(String, FileResult)>, String> {
+    let members = &found.layout.members;
+    let named = |member: &str| -> String {
+        wanted
+            .iter()
+            .find(|(_, m)| m == member)
+            .map_or(member.to_string(), |(as_named, _)| as_named.clone())
+    };
+    // Only the files being tested have their doc examples added: an example that doesn't
+    // build in another file is that file's to report, when it is tested.
+    let mut files = Vec::new();
+    let mut out = Vec::new();
+    for m in members {
+        let is_wanted = wanted.iter().any(|(_, member)| *member == m.path);
+        match Tested::read(&m.path, doc_tests && is_wanted) {
+            Ok(f) => files.push(f),
+            Err(why) => out.push((named(&m.path), FileResult::Broken(why))),
+        }
+    }
+    if !out.is_empty() {
+        return Ok(out);
+    }
+    let mut db = Database::new();
+    for f in &files {
+        db.set_file(&f.path, &f.source.text);
+    }
+    db.set_project(found.layout.clone());
+    let is_wanted = |i: usize| wanted.iter().any(|(_, member)| *member == members[i].path);
+    let (wasm, tests) = match db.build_project(true) {
+        Ok(built) => built,
+        Err(broken) => {
+            let all: Vec<&Diagnostic> = broken
+                .iter()
+                .flat_map(|(_, diags)| diags.iter().filter(|d| d.is_error()))
+                .collect();
+            // As for one file: a project that only uses something a later phase compiles
+            // has its tests skipped. All of them, since it is built as one program.
+            if all.iter().all(|d| codegen::later_phase_gap(d)) {
+                // Which file each gap is in: it may not be the one whose tests are skipped.
+                let what: Vec<String> = broken
+                    .iter()
+                    .map(|(path, diags)| {
+                        let errors: Vec<&Diagnostic> =
+                            diags.iter().filter(|d| d.is_error()).collect();
+                        format!("{} (in {path})", gaps(&errors))
+                    })
+                    .collect();
+                let what = what.join("; ");
+                for (i, m) in members.iter().enumerate() {
+                    if is_wanted(i) && db.outline(&m.path).contains("test \"") {
+                        out.push((named(&m.path), FileResult::Skipped(what.clone())));
+                    }
+                }
+                return Ok(out);
+            }
+            for (path, diags) in &broken {
+                let errors: Vec<&Diagnostic> = diags.iter().filter(|d| d.is_error()).collect();
+                let said = match files.iter().find(|f| f.path == *path) {
+                    Some(f) => f.errors(&errors),
+                    // The compiler's own fault, about no file.
+                    None => errors
+                        .iter()
+                        .map(|d| format!("error[{}]: {}\n", d.code, d.message))
+                        .collect(),
+                };
+                let name = if path.is_empty() {
+                    found.name.clone()
+                } else {
+                    named(path)
+                };
+                out.push((name, FileResult::Broken(said)));
+            }
+            return Ok(out);
+        }
+    };
+    // A test's place says which file it is in.
+    let file_of = |offset: u32| cairn_compiler::diag::Span::at(offset).file();
+    let local = |offset: u32| cairn_compiler::diag::Span::at(offset).local().start;
+    let tests: Vec<TestInfo> = tests
+        .into_iter()
+        .filter(|t| is_wanted(file_of(t.offset)))
+        .collect();
+    if tests.is_empty() {
+        return Ok(out);
+    }
+    let finished = run_built(node, limit, &wasm, &tests)?;
+    // A frame names its file as the project knows it, once a project's module says where
+    // its instructions came from; until then a frame has no place to move.
+    let moved = |file: &str, line: usize, col: usize| match files.iter().find(|f| f.path == file) {
+        Some(f) => f.moved(line, col),
+        None => (line, col),
+    };
+    let mut by_file: Vec<(usize, Vec<TestResult>)> = Vec::new();
+    for (i, t) in tests.iter().enumerate() {
+        let n = file_of(t.offset);
+        let file = &files[n];
+        // An `Assert` can fail in a function of another file than the test's.
+        let place = |offset: u32| {
+            let at = file_of(offset);
+            let other = files.get(at).filter(|_| at != n);
+            (
+                other.map(|f| named(&f.path)),
+                other.unwrap_or(file).place(local(offset)),
+            )
+        };
+        let line = file.test_line(&t.name, local(t.offset));
+        let result = finished.result(i, &t.name, line, limit, &place, &moved);
+        match by_file.last_mut() {
+            Some((last, list)) if *last == n => list.push(result),
+            _ => by_file.push((n, vec![result])),
+        }
+    }
+    for (n, results) in by_file {
+        out.push((named(&members[n].path), FileResult::Ran(results)));
+    }
+    Ok(out)
 }
 
 /// For two long values that differ: where they first do, with a little of each side.
@@ -545,7 +774,10 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                     failed += 1;
                     out.push_str(&format!("  FAIL  {name}\n"));
                     let place = match t.at {
-                        Some((line, col)) => format!(" at {path}:{line}:{col}"),
+                        Some((line, col)) => {
+                            let file = t.at_file.as_deref().unwrap_or(path);
+                            format!(" at {file}:{line}:{col}")
+                        }
                         None => String::new(),
                     };
                     let mut message = t.message.lines();
@@ -613,8 +845,12 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
                     if !t.ok {
                         fields.push(format!("\"message\":{}", json_str(&t.message)));
                         if let Some((line, col)) = t.at {
+                            let file = match &t.at_file {
+                                Some(f) => format!("\"file\":{},", json_str(f)),
+                                None => String::new(),
+                            };
                             fields.push(format!(
-                                "\"at\":{{\"line\":{line},\"column\":{col}}},\"left\":{},\"right\":{}",
+                                "\"at\":{{{file}\"line\":{line},\"column\":{col}}},\"left\":{},\"right\":{}",
                                 json_str(&t.left),
                                 json_str(&t.right)
                             ));
@@ -692,7 +928,21 @@ pub fn test_command(args: &[String]) -> Outcome {
         i += 1;
     }
     if paths.is_empty() {
-        paths.push(".".into());
+        // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
+        // this folder.
+        let root = crate::project::root_above(std::path::Path::new("."));
+        let cwd = std::env::current_dir().and_then(std::fs::canonicalize);
+        paths.push(match (root, cwd) {
+            (Some(root), Ok(cwd)) => {
+                let shown = crate::project::relative(&cwd, &root);
+                if shown.is_empty() {
+                    ".".into()
+                } else {
+                    shown
+                }
+            }
+            _ => ".".into(),
+        });
     }
     let files = match collect(&paths) {
         Ok(f) => f,
@@ -702,11 +952,61 @@ pub fn test_command(args: &[String]) -> Outcome {
     if let Some(problem) = node_problem(&node) {
         return Outcome::fail(problem.replace("`cairn run`", "`cairn test`"));
     }
-    let mut results = Vec::new();
+    // A project's files are tested together: it is built once, as one program. Which
+    // project each file belongs to, if any, and the path that project knows it by.
+    let mut projects: Vec<(PathBuf, Result<crate::project::Found, String>)> = Vec::new();
+    let mut member_of: Vec<Option<(usize, String)>> = Vec::new();
     for f in &files {
-        match run_file(f, &node, limit, doc_tests) {
-            Ok(Some(r)) => results.push((f.clone(), r)),
-            Ok(None) => {}
+        let Some((root, member)) = crate::project::root_of(Path::new(f)) else {
+            member_of.push(None);
+            continue;
+        };
+        let n = match projects.iter().position(|(r, _)| *r == root) {
+            Some(n) => n,
+            None => {
+                let found = crate::project::load(&root);
+                projects.push((root, found));
+                projects.len() - 1
+            }
+        };
+        let known = match &projects[n].1 {
+            Ok(found) => found.layout.index(&member).is_some(),
+            Err(_) => true,
+        };
+        member_of.push(known.then_some((n, member)));
+    }
+    let mut results = Vec::new();
+    let mut ran: Vec<bool> = vec![false; projects.len()];
+    for (f, member) in files.iter().zip(&member_of) {
+        let Some((n, _)) = member else {
+            match run_file(f, &node, limit, doc_tests) {
+                Ok(Some(r)) => results.push((f.clone(), r)),
+                Ok(None) => {}
+                Err(e) => return Outcome::fail(e),
+            }
+            continue;
+        };
+        // The whole project's results go where its first file was named.
+        if std::mem::replace(&mut ran[*n], true) {
+            continue;
+        }
+        let found = match &projects[*n].1 {
+            Ok(found) => found,
+            Err(why) => {
+                results.push((f.clone(), FileResult::Broken(format!("error: {why}\n"))));
+                continue;
+            }
+        };
+        let wanted: Vec<(String, String)> = files
+            .iter()
+            .zip(&member_of)
+            .filter_map(|(f, m)| match m {
+                Some((p, member)) if p == n => Some((f.clone(), member.clone())),
+                _ => None,
+            })
+            .collect();
+        match run_project(found, &wanted, &node, limit, doc_tests) {
+            Ok(r) => results.extend(r),
             Err(e) => return Outcome::fail(e),
         }
     }

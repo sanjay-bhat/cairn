@@ -1,0 +1,3 @@
+record Money(int Cents) {
+    public Money Plus(Money other) => Money(Cents + other.Cents);
+}

@@ -1,0 +1,10 @@
+using Acme;
+
+record Order(string Id, Money Total);
+
+Order? Find(string id) {
+    if (id == "") {
+        return None;
+    }
+    return Some(Order(id, Money(500)));
+}

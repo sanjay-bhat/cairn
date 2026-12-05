@@ -2464,6 +2464,106 @@
       ]
     },
     {
+      "id": "many-files",
+      "title": "One program, many files",
+      "when": "5 December 2026",
+      "intro": "Decision 39, built in a day, in seven slices.",
+      "panels": [
+        {
+          "id": "m1-a-project",
+          "title": "A folder is a namespace",
+          "scene": "code",
+          "caption": "`examples/12-shop`: four files in two folders. The entry file runs; the others only declare. A name from a folder not opened comes with the `using` that opens it.",
+          "file": "examples/12-shop/src/main.crn",
+          "lines": [
+            "using Shop.Orders;",
+            "",
+            "let order = Order(\"A-17\", [",
+            "    Line(\"pen\", 12, Money(150L)),",
+            "]);",
+            "Console.Print(",
+            "    Shop.Orders.Total(order).Show());"
+          ],
+          "stamp": "runs",
+          "kind": "ok",
+          "says": [
+            {
+              "who": "record",
+              "text": "Only the entry file runs code, and nothing sees it."
+            }
+          ],
+          "sources": [
+            "decision:0039",
+            "doc:examples/12-shop/src/main.crn",
+            "doc:docs/phase-4.md#status"
+          ]
+        },
+        {
+          "id": "m1-constants",
+          "title": "Sums done before the start",
+          "scene": "ledger",
+          "caption": "A `let` outside the entry file is a constant: the compiler works it out, so an overflow is an error when compiled, not a crash when run.",
+          "file": "src/limits/retry.crn",
+          "rows": [
+            [
+              "MaxRetries = 3",
+              "3"
+            ],
+            [
+              "Timeout: int = MaxRetries * 500",
+              "1500"
+            ],
+            [
+              "Micros: int = Day * 1000000",
+              "C0244: doesn't fit"
+            ],
+            [
+              "Soft = Hard - 1, Hard = Soft * 2",
+              "C0243: a circle"
+            ],
+            [
+              "var counter = 0",
+              "C0241: only main runs"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A constant whose arithmetic overflows or divides by zero is an error when compiled, not a panic when run."
+            }
+          ],
+          "sources": [
+            "decision:0039",
+            "doc:docs/errors.md",
+            "doc:tests/corpus/projects/constants/src/limits/retry.crn"
+          ]
+        },
+        {
+          "id": "m1-the-review",
+          "title": "Someone who didn't build it",
+          "scene": "review",
+          "caption": "A fresh agent tried to break milestone 1 for half an hour. Every High and Medium finding was fixed, each with a test.",
+          "found": [
+            "check passes, build crashes: one export name twice",
+            "a kept check goes stale: interface too thin",
+            "1,000 files: past 29 GB of memory",
+            "a full name fails in a pattern",
+            "a project named Math hides Math"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "An independent reviewer reviews the diff and tests it. Fix what it finds before moving on."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-4.md#status",
+            "doc:AGENTS.md"
+          ]
+        }
+      ]
+    },
+    {
       "id": "today",
       "title": "Today",
       "when": "4 December 2026",
@@ -2474,7 +2574,7 @@
           "title": "Where it stands",
           "scene": "ledger",
           "caption": "What is done, and what comes next.",
-          "file": "4 December 2026",
+          "file": "5 December 2026",
           "rows": [
             [
               "Phases 0, 1, 2 and 3",
@@ -2482,7 +2582,7 @@
             ],
             [
               "Phase 4",
-              "planned: 0 of 8 milestones"
+              "1 of 8 milestones built"
             ],
             [
               "Newest release",
@@ -2494,7 +2594,7 @@
             ],
             [
               "Next",
-              "modules across files"
+              "M1's review, then what a module shows"
             ]
           ],
           "says": [

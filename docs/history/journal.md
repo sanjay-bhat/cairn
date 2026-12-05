@@ -977,3 +977,265 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   name of an import, as literals do today (the library milestone). The edge test's wording
   for arithmetic promises was fixed in the record.
 
+## 2026-12-05: milestone 1 begins: checking a project
+
+- **Attempt.** Decision 0039's modules, starting with what everything else needs:
+  `cairn check` across files.
+- **Decided, on reading the compiler.** The checker and the code generator both find
+  declarations in tables keyed by the name as written, and the checker's types are keyed by
+  span. Three choices followed:
+  - Inside the compiler every declaration of a project gets its full name
+    (`Acme.Orders.Find`), by renaming the declarations in the syntax tree before checking.
+    The tables then need no change. Only the places that look up a name *as written* ask
+    what it means in that file.
+  - Each file gets its own range of offsets, 4 MB wide, so a span says which file it is
+    in. Set aside: giving the code generator a "current file". A default value or a
+    generic body from one file is compiled while another file's code is being generated,
+    and with spans that collide it would read the wrong file's types.
+  - A file is checked with every other file's declarations collected, and only its own
+    code checked. Its check is kept until its text or a digest of all the files'
+    interfaces changes.
+- **What happened.** `cairn check` works on a project: a folder is a namespace, `using`
+  opens one, a full name works in types and expressions, the entry file and test files
+  are guests, and two namespaces can each have a `Line`. The test the milestone asks for
+  passes: after a body edit, one file is checked again, not five. Every test from before
+  still passes, since a program of one file takes none of the new paths.
+- **Found on the way.**
+  - With full names inside, a message said "expected `Acme.Money`". A type now prints as
+    its short name, and types are compared, never their printed form.
+  - Running `cairn build` on a project's file built it alone and reported every name from
+    its other files as unknown. Until building a project is done, `build`, `run` and `test`
+    say so.
+  - The corpus, `explain` and the site's search each assumed an error's example is one
+    file. They now take a project folder too.
+- **Left for the next slices.** Building and running a project, tests as guests under
+  `cairn test`, `private`, constants, the visibility of signatures, and exports.
+
+## 2026-12-05: a project builds into one module and runs
+
+- **Decided.** The whole project is compiled as one program, not file by file and linked.
+  Every file's declarations are already renamed to full names, so they are put into one
+  syntax tree, each file's types (keyed by span, and each file has its own range of
+  offsets) into one table, and the code generator runs once. Set aside: a module for each
+  file, joined by imports. It would need a layout for every type agreed across modules,
+  which WebAssembly GC doesn't give for free, and nothing asks for it until packages.
+- **What happened.** `cairn build` and `cairn run` take no path, a project's folder, or a
+  file of one, and build all of `src/`. The module is written beside `cairn.toml` under
+  the package's name. Only the entry file's statements become the program's `main`. A
+  `public` function is exported under its path below the root namespace (`Orders.Count`).
+  The corpus now runs two projects and compares what they print.
+- **Found on the way.**
+  - The entry file's top-level variables were visible to every file's functions, because
+    the code generator has one table of globals. Decision 0039 says nothing sees the
+    entry file. A global is now found only from the file that declares it.
+  - A record printed as `Shop.Orders.Line(Quantity: 3)`. Values print the short name, as
+    messages do.
+  - An error in another file than the one named was reported under the named file's
+    path, with a line number from the wrong text. Errors are now grouped by the file
+    their span is in.
+  - My sample used an enum case bare outside a `match` (`Square(2.0)`), which Cairn
+    doesn't have. The sample was wrong, not the compiler.
+  - The test that records what the projects print wrote nothing when asked to record,
+    because the recording branch left the loop early. Seen only because the files
+    weren't there afterwards.
+- **Known and left.** A project's module carries no table of lines, since that table
+  holds one file's lines. `cairn test` on a project is the next slice, and needs it less
+  than a stack trace does. `cairn run file | head` ends in Node's "write EPIPE" stack,
+  for one file as for a project: the loader doesn't expect its output to be closed early.
+
+## 2026-12-05: a project's tests run
+
+- **Decided.** A project is built once for its tests, with every test file in it, and the
+  runner calls only the tests of the files that were named. Each file with top-level
+  `let`s gets its own function that makes them (`cairn.setup.N`), and a test is run as:
+  a fresh copy of the program, its own file's setup, the test. Two ways were set aside:
+  - One `main` that makes every file's `let`s. A `let` that panics in one test file
+    would then fail every test in the project, and each test would pay for all of them.
+  - A build for each test file. Fifty test files would compile the project fifty times.
+- **What happened.** `cairn test` works in a project, on its folder or on any of its
+  files, with `test` blocks beside the code and doc examples too. The command's code for
+  one file was split into parts both paths use (the file as tested, the run, a result),
+  so a program of one file goes through the same code as before, and its tests pass
+  unchanged.
+- **Found on the way.**
+  - Globals were found by name alone, so two test files with a `let sample` would have
+    shared one. A global is now found by the file that declares it and its name. That
+    replaces the special case for the entry file from the slice before.
+  - A stack frame said `Shop.Billing.<tests/billing/alone.crn>.Boom`: a guest's full
+    name, which nobody can write. A frame now names a function as it was written
+    (`Boom`), as a message does. Set aside: the full name for functions in `src/`. It
+    says more when two namespaces have a `Find`, and less consistently, since a method's
+    frame already names its type short. The place beside the frame will say the file once
+    a project's module has its table of lines.
+  - An `Assert` that fails in a function of another file was reported under the test's
+    file with the other file's line number. The place now says its file.
+  - `async int Later() => 1;` in a project doesn't stop its tests: an `async` function
+    is refused only where it is called. So a gap in one file skips the project's tests
+    only when something uses it.
+  - C0211 for a name two files of one namespace declare points at the second and doesn't
+    name the first file. Decision 0039 says it names both. To fix with the other rules.
+- **Known and left.** With one file's error nothing in the project is tested, which is
+  what a build of one program means, and is harsher than it was for a folder of
+  separate files.
+
+## 2026-12-05: private is built, and the entry file says why
+
+- **Decided.** A `private` declaration gets the kind of full name a guest's has, with its
+  file's path in the middle (`Acme.Orders.<src/orders/find.crn>.Twice`), so two files of a
+  namespace can each have one and no other file can write either. Nothing else in the
+  compiler had to learn about `private` declarations for that. A `private` member is
+  checked where a member is used: the type remembers where each private member is
+  written, and a use from another file is refused.
+- **Decided, a step from the record.** Decision 0039 says a file's interface leaves its
+  `private` declarations out. It keeps their names and nothing more. The error for using
+  one from another file (which the same record asks for) has to know it is there, and a
+  check that depended on something the interface didn't hold would go stale. Changing a
+  private declaration's signature still checks no other file; adding or renaming one
+  does.
+- **What happened.** `private` is a keyword in the lexer, the parser, both editor
+  grammars and the three hand-written syntax files. Three codes: C0245 for a name the
+  entry file declares, C0246 for something private to another file, and the warning
+  C0250 for a file's own declaration hiding its namespace's.
+- **Found on the way.**
+  - A bug the slice would have introduced. A build took every declaration's signature
+    from the first file's kept check. With private signatures out of the interface, that
+    check can be older than the private function it describes, and the build compiled a
+    two-parameter function as a one-parameter one. A build now collects the declarations
+    afresh. The test for it was run against the old code first, and failed there.
+  - An assignment `t.total = 3` reported the private field twice, since an assignment
+    reads its target twice. One is kept.
+  - With a `Twice` private in two files, the bare name's error named one file and the
+    full name's error the other. Both now name the first.
+  - Nothing tied the spec's list of keywords to the lexer's, so the spec still called
+    `private` reserved after the lexer didn't. A test now compares both lists.
+  - My test for the build bug called `ToInt` on a `long`, which Cairn doesn't have. The
+    test was wrong, not the compiler.
+- **Known and left.** A kept check's own copy of other files' declarations can still be
+  stale in the same way. Nothing reads it but the tools of milestone 2, which will have
+  to take declarations from the project and not from one file's check.
+
+
+## 2026-12-05: constants, and only the entry file runs code
+
+- **Attempt.** Decision 0039 says a top-level `let` outside the entry file is a constant,
+  which the compiler works out, so that no file's code runs before another's. Built as a
+  declaration of its namespace, like a function: renamed to its full name, collected into
+  the symbols, checked in its file, and worked out once for the whole project.
+- **Decided: the values are worked out outside any one file's check.** A file's check is
+  kept until an interface changes, and a constant's value is in no interface. Working the
+  values out inside a check would leave them stale; it would also put other files' types
+  into the file's own table, which the build merges. So the database has one more step,
+  made again after every edit: it reads each value's parts at the types the checker gave
+  them, and says what is wrong with a constant in that constant's file.
+- **Decided, a step from the record.** Decision 0039 says a constant's interface holds
+  "the type and the expression as written". It holds the type only. Another file's check
+  needs the type, and nothing else of it: the values are worked out from the project's
+  declarations, not from the interfaces. So editing a constant's value, like a function's
+  body, checks no other file again, and a test counts it.
+- **Decided, two more steps.** A constant is a number, a string or a `bool`: the values the
+  compiler can write into the program as they are (records, lists and enum cases stay on
+  0039's list for later). And number conversions (`long(Max)`) and `Math.PI` are allowed in
+  a value, since `long(Timeout) * 1000L` is the only way to widen an `int` constant.
+- **What happened.** Four codes. C0241 for anything at the top level of a source file that
+  would have to run (a `var`, a statement, a call, a list, a `let` of a pattern) and for a
+  statement in a test file; C0242 for a constant that needs its type written; C0243 for a
+  circle, whose note names the way round; C0244 for arithmetic that doesn't fit or divides
+  by zero. The circles are found with Tarjan's algorithm on a stack of its own, so a chain
+  of 200,000 constants needs no deep stack.
+- **Found on the way.**
+  - The program's arithmetic had to be matched, not assumed: `-7 / 2` is `-3`, `-7 % 2` is
+    `-1`, a `float`'s `%` is done as `double`s, strings are ordered by UTF-16 code units
+    (so `"～" < "😀"`), and `-x` is `0 - x`, which overflows for the smallest `int`. The
+    `constants` corpus project prints each constant beside the same sum done at run time.
+  - A `double` joined to a string can't be a constant: its digits are written by the host
+    (`String(n)` in JavaScript), and the compiler would have to agree with it to the last
+    digit. It is C0241, with that reason.
+  - The first sample used `2147483647L + Acme.Limits.MaxRetries`, a `long` and an `int`,
+    which Cairn never mixes. That is what led to allowing conversions.
+  - An entry file's global used from another file was an unknown name. It is C0245 now,
+    like the entry file's functions.
+  - A build test compared two modules and found them equal: nothing used the constant, and
+    a build leaves out what nothing reaches. The test now exports a function that uses it.
+
+## 2026-12-05: what a signature may name, and what a declaration may be called
+
+- **Attempt.** The last of decision 0039's rules for names and visibility: a signature
+  names only types at least as visible as itself (C0247), nothing is called after a root
+  namespace (C0248), and nothing has the full name a folder gives (C0249).
+- **Decided.** C0247 walks the signatures as written, not as resolved types, so the error
+  can point at the type's name in the signature. How far each type is seen comes from the
+  project's declarations, and it is already part of a file's interface (`public` and
+  `private` are printed there), so a kept check stays true. A test makes a type less
+  visible and sees the file that uses it checked again.
+- **Decided, three smaller steps.**
+  - What an interface asks for is as visible as the interface. Its members carry no word,
+    and taking them as the package's would have let a `public` interface ask for a type
+    no other package can name.
+  - C0249 covers any declaration, not only a type as the record says: a function called
+    `Orders` beside `src/orders/` hides `Acme.Orders.Find` just the same. For the same
+    reason a function and a type of one namespace can't share a name in a project (C0211),
+    which a program of one file still allows.
+  - C0248 is for declarations, the entry file's and test files' globals included, and not
+    for locals: a local hides a name only inside its own block, as any local does.
+- **What happened.** Only a project has C0247: in a program of one file everything is the
+  program's own, and the examples are unchanged. In the corpus, `shop` broke it: its
+  exported `Count` took a `List<Line>` whose `Line` wasn't `public`. The project was wrong,
+  so its `Line` became `public`.
+- **Also.** C0211 across files now says which file the other declaration is in. Two
+  folders that give one namespace already stopped a project from loading; a corpus project
+  now shows it.
+
+## 2026-12-05: file and line in a project's panics, fmt on a project, and an example
+
+- **Attempt.** The rest of milestone 1: a project's module had no table of lines, `cairn
+  fmt` wanted a path, and `examples/` had no program of several files.
+- **Decided: the table of lines lists its files.** The `cairn.lines` section named one
+  file. It now lists the files the code came from, and each entry says which; a program of
+  one file has a list of one. Three readers change together: the compiler's, the loader's
+  and the source map that carries the table through `wasm-opt`, which now lists the files
+  as its sources. A project's panic reads `at Total (src/orders/total.crn:2:12)`, after
+  optimising too, and a failed test's frames say the same.
+- **Decided: `cairn fmt` with no path inside a project formats the project**, under
+  `src/` and `tests/` only, from whichever folder it is run in.
+- **What happened.** `examples/12-shop` is four files in two namespaces with three tests.
+  Writing it, I left out `using Shop;` in the `Shop.Orders` files and got ten errors of
+  `unknown type Money`: correct, since a namespace doesn't see its parent's declarations,
+  and no help at all. An agent would hit that on every new folder. So an unknown type or
+  name that a namespace the file doesn't open has now says which, and offers the `using`
+  as a fix, placed after the file's last `using`. That is a step outside the record, which
+  asks for nothing of the kind; it is what the AI-first rule would ask.
+- **Found on the way.** Two old doc comments in `symbols.rs` had drifted onto the wrong
+  functions. A test file's frames name the setup function `main`, which is what it is
+  called in a program of one file too; left as it is.
+- **Not done, on purpose.** CI's step that every example is listed in the spec still
+  checks `.crn` files only; `scripts/check.sh` checks the folders too. Changing CI is a
+  workflow change, left for when a workflow next changes.
+
+## 2026-12-05: milestone 1's review, and what it changed
+
+- **Attempt.** An independent agent, with no part in the work, reviewed the milestone and
+  tested it: 152 tool calls over half an hour, with a small crate of its own that drove
+  the database directly.
+- **What happened.** Three High findings, five Medium, ten Low, and nits. Two of the High
+  ones were the recurring fault, a program that passes `cairn check` and fails to build:
+  two `public` functions with one export name, and a kept check gone stale because a
+  file's interface left out type parameters and default bodies.
+- **Decided.**
+  - Test files' functions are never exported; an entry-file and a root-namespace
+    function of one name are a new error, C0251.
+  - The interface was patched, and a test now makes every one-line and one-word deletion
+    to a sample project and compares each kept check with a fresh one. It was run with the
+    fix taken out first, and failed on the default body, as it should.
+  - The third High finding was cost: each file's check collected the whole project and
+    kept its own copy. Collected once after each edit and shared, 300 files went from
+    6.1 s and 2.9 GB (the reviewer's figures) to 1.1 s and 70 MB, and 1,000 files from
+    more than 29 GB to 3.4 s and 343 MB.
+  - Messages: rather than change the forty-odd places that print a declaration's name,
+    one pass over a project's diagnostics shortens every full name that names a
+    declaration. It leaves alone the two codes whose point is a full name (C0239, C0249),
+    namespaces, fixes, and two declarations of one short name in one message.
+  - A root namespace named after a standard module is refused at load, rather than
+    looking the standard names up first: either way one of the two would be unreachable.
+- **Left, and why.** File-own private members in two `extend` blocks of one type go with
+  `opaque` in milestone 2. `--watch` not seeing new files, `./` in the JSON paths, and
+  `public let` in the entry file are listed in the phase notes as known gaps.

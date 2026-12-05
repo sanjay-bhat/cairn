@@ -16,6 +16,7 @@ mod fmt_cmd;
 mod json;
 mod lsp;
 mod mcp;
+mod project;
 mod sourcemap;
 mod stuck;
 mod test_cmd;
@@ -133,7 +134,13 @@ struct CheckOptions {
     outline: bool,
     names: bool,
     watch: bool,
+    /// The files to report on.
     files: Vec<String>,
+    /// The other files of their project: read, since each file is checked with the rest
+    /// in view, and not reported on.
+    also: Vec<String>,
+    /// The project the files belong to, if they are in one.
+    layout: Option<cairn_compiler::project::Layout>,
 }
 
 /// `cairn check`: report each file's syntax and type errors.
@@ -173,14 +180,91 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
             }
         }
     }
+    // A folder, or no path at all, is the project there. A file under a project's `src/`
+    // or `tests/` is checked as part of it (decision 0039).
+    if let Err(why) = o.find_project() {
+        return Outcome::fail(format!("error: {why}"));
+    }
     if o.files.is_empty() {
-        return Outcome::fail("error: name at least one `.crn` file to check".into());
+        return Outcome::fail(
+            "error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)"
+                .into(),
+        );
     }
     let mut w = Watcher::default();
+    if let Some(layout) = o.layout.clone() {
+        w.db.set_project(layout);
+    }
     if o.watch {
         watch(&o, read, &mut w)
     } else {
         w.round(&o, read)
+    }
+}
+
+impl CheckOptions {
+    /// Turns the paths given into the files to report on, and finds the project they
+    /// belong to: all of its files are read, since each is checked with the others in view.
+    fn find_project(&mut self) -> Result<(), String> {
+        let given = std::mem::take(&mut self.files);
+        let mut roots: Vec<std::path::PathBuf> = Vec::new();
+        let add = |o: &mut CheckOptions, path: String| {
+            if !o.files.contains(&path) {
+                o.files.push(path);
+            }
+        };
+        let whole = |o: &mut CheckOptions, dir: &Path, roots: &mut Vec<_>| {
+            let root = project::root_above(dir)
+                .ok_or_else(|| format!("there is no `cairn.toml` in or above {}", dir.display()))?;
+            let found = project::load(&root)?;
+            for m in &found.layout.members {
+                if !o.files.contains(&m.path) {
+                    o.files.push(m.path.clone());
+                }
+            }
+            if !roots.contains(&found.root) {
+                roots.push(found.root.clone());
+            }
+            o.layout = Some(found.layout);
+            Ok::<(), String>(())
+        };
+        if given.is_empty() {
+            if project::root_above(Path::new(".")).is_some() {
+                whole(self, Path::new("."), &mut roots)?;
+            }
+            return Ok(());
+        }
+        for path in given {
+            if Path::new(&path).is_dir() {
+                whole(self, Path::new(&path), &mut roots)?;
+                continue;
+            }
+            match project::of_file(Path::new(&path))? {
+                Some((found, member)) => {
+                    if !roots.contains(&found.root) {
+                        roots.push(found.root.clone());
+                    }
+                    self.layout = Some(found.layout);
+                    add(self, member);
+                }
+                None => add(self, path),
+            }
+        }
+        if roots.len() > 1 {
+            return Err(
+                "these paths are in more than one project: check one project at a time".into(),
+            );
+        }
+        // The project's other files are read too, and not reported on.
+        if let Some(layout) = &self.layout {
+            self.also = layout
+                .members
+                .iter()
+                .map(|m| m.path.clone())
+                .filter(|p| !self.files.contains(p))
+                .collect();
+        }
+        Ok(())
     }
 }
 
@@ -197,7 +281,8 @@ impl Watcher {
     /// Reads every file into the database. Returns whether anything differs from last time.
     fn refresh(&mut self, o: &CheckOptions, read: ReadFile) -> bool {
         let mut changed = self.rounds == 0;
-        for path in &o.files {
+        let member = |path: &String| o.layout.as_ref().is_some_and(|l| l.index(path).is_some());
+        for path in o.files.iter().chain(&o.also) {
             match read(path) {
                 Ok(text) => {
                     changed |= self.unreadable.remove(path).is_some();
@@ -207,7 +292,12 @@ impl Watcher {
                     let e = e.to_string();
                     changed |= self.unreadable.get(path) != Some(&e);
                     self.unreadable.insert(path.clone(), e);
-                    self.db.remove_file(path);
+                    // A project's file that has gone is an empty one to the others.
+                    if member(path) {
+                        self.db.set_file(path, "");
+                    } else {
+                        self.db.remove_file(path);
+                    }
                 }
             }
         }
@@ -386,6 +476,41 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             )));
         }
     }
+    // No path, or a folder: the project there (decision 0039). It is built from its entry
+    // file, or, for a library, from any file of it.
+    let folder = match &file {
+        None => project::root_above(Path::new(".")).map(|_| ".".to_string()),
+        Some(f) if Path::new(f).is_dir() => Some(f.clone()),
+        Some(_) => None,
+    };
+    if let Some(folder) = folder {
+        let found = project::root_above(Path::new(&folder))
+            .ok_or_else(|| format!("there is no `cairn.toml` in or above {folder}"))
+            .and_then(|root| project::load(&root));
+        return match found {
+            Ok(found) => {
+                let members = &found.layout.members;
+                let entry = members
+                    .iter()
+                    .find(|m| m.role == cairn_compiler::project::Role::Entry)
+                    .or_else(|| {
+                        members
+                            .iter()
+                            .find(|m| m.role != cairn_compiler::project::Role::Test)
+                    });
+                match entry {
+                    Some(m) => {
+                        o.file = m.path.clone();
+                        Ok(o)
+                    }
+                    None => Err(Outcome::fail(
+                        "error: this project has no `.crn` files under `src/`".into(),
+                    )),
+                }
+            }
+            Err(why) => Err(Outcome::fail(format!("error: {why}"))),
+        };
+    }
     match file {
         // Only `.crn` files: the outputs are written next to the input, so building
         // `x.wasm` or `x.mjs` would overwrite it.
@@ -415,7 +540,55 @@ fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
 }
 
 /// Parses, checks and compiles a file. Warnings go to `notes`.
+/// Builds the project `found` into one module: every file is read and checked, and what
+/// any of them gets wrong is said under its own name.
+fn compile_project(found: &project::Found, notes: &mut String) -> Result<Vec<u8>, String> {
+    let mut db = Database::new();
+    for m in &found.layout.members {
+        let text = std::fs::read_to_string(&m.path)
+            .map_err(|e| format!("error: can't read {}: {e}\n", m.path))?;
+        db.set_file(&m.path, text);
+    }
+    db.set_project(found.layout.clone());
+    let shown = |notes: &mut String, path: &str, diags: &[Diagnostic]| {
+        let source = SourceFile::new(path.to_string(), db.text(path).to_string());
+        for d in diags {
+            notes.push_str(&d.render(&source));
+            notes.push('\n');
+        }
+    };
+    match db.build_project(false) {
+        Ok((wasm, _)) => {
+            // Warnings don't stop a build, and are still worth reading.
+            for m in &found.layout.members {
+                if m.role != cairn_compiler::project::Role::Test {
+                    shown(notes, &m.path, &db.diagnostics(&m.path));
+                }
+            }
+            Ok(wasm)
+        }
+        Err(files) => {
+            let mut out = String::new();
+            for (path, diags) in &files {
+                if path.is_empty() {
+                    // The compiler's own fault, about no file.
+                    out.push_str(&render(&found.name, "", diags));
+                } else {
+                    out.push_str(&render(path, &db.text(path), diags));
+                }
+            }
+            Err(out)
+        }
+    }
+}
+
 fn compile(path: &str, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
+    // A file of a project is built with the rest of it (decision 0039).
+    match project::of_file(Path::new(path)) {
+        Ok(Some((found, _))) => return compile_project(&found, notes),
+        Ok(None) => {}
+        Err(why) => return Err(format!("error: {why}\n")),
+    }
     let mut db = Database::new();
     db.set_file(path, text);
     match db.build(path) {
@@ -539,7 +712,7 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                 // `wasm-opt` that wrote no map) the module simply has none.
                 let after = lines
                     .zip(moved)
-                    .and_then(|(lines, map)| sourcemap::read(&map, &lines.file))
+                    .and_then(|(lines, map)| sourcemap::read(&map, &lines.files))
                     .filter(|l| !l.entries.is_empty());
                 if let Some(after) = after {
                     bytes = codegen::lines::without(&bytes);
@@ -580,9 +753,27 @@ fn build_command(args: &[String]) -> Outcome {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
-    let wasm_path = match &o.out {
-        Some(p) => PathBuf::from(p),
-        None => Path::new(&o.file).with_extension("wasm"),
+    let wasm_path = match (&o.out, project::of_file(Path::new(&o.file))) {
+        (Some(p), _) => PathBuf::from(p),
+        // A project's module goes in the project's folder, under the package's name.
+        (None, Ok(Some((found, member)))) => {
+            // The member's path is as written from the working folder: take off as many
+            // parts as it has below the project's folder.
+            let below = std::fs::canonicalize(&member)
+                .ok()
+                .and_then(|real| {
+                    real.strip_prefix(&found.root)
+                        .ok()
+                        .map(|p| p.components().count())
+                })
+                .unwrap_or(1);
+            let mut dir = PathBuf::from(&member);
+            for _ in 0..below {
+                dir.pop();
+            }
+            dir.join(format!("{}.wasm", found.name))
+        }
+        (None, _) => Path::new(&o.file).with_extension("wasm"),
     };
     match write_program(&wasm, &wasm_path, &o, &mut notes) {
         Ok(loader) => {
@@ -623,10 +814,28 @@ fn run_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(notes + &e),
     };
     if !codegen::has_entry(&wasm) {
-        return Outcome::fail(format!(
-            "{notes}error: {} has nothing to run: add top-level statements or a `Main` function\n",
-            o.file
-        ));
+        // In a project only the entry file runs, whichever file was named.
+        let what = match project::of_file(Path::new(&o.file)) {
+            Ok(Some((found, _))) => {
+                match found
+                    .layout
+                    .members
+                    .iter()
+                    .find(|m| m.role == cairn_compiler::project::Role::Entry)
+                {
+                    Some(entry) => format!(
+                        "{} has nothing to run: add top-level statements or a `Main` function",
+                        entry.path
+                    ),
+                    None => "this project has no `src/main.crn`, the one file that runs".into(),
+                }
+            }
+            _ => format!(
+                "{} has nothing to run: add top-level statements or a `Main` function",
+                o.file
+            ),
+        };
+        return Outcome::fail(format!("{notes}error: {what}\n"));
     }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     if let Some(problem) = node_problem(&node) {
@@ -1230,7 +1439,7 @@ mod tests {
             .success
         );
         let lines = codegen::lines::read(&std::fs::read(&dev).unwrap()).expect("lines");
-        assert_eq!(lines.file, "lines.crn");
+        assert_eq!(lines.files, ["lines.crn"]);
         assert!(lines.entries.len() > 10, "{lines:?}");
         assert!(
             lines.entries.windows(2).all(|w| w[0].0 < w[1].0),

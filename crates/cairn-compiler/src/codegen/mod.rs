@@ -22,6 +22,7 @@ mod objects;
 mod runtime;
 mod strings;
 
+use crate::check::consts::Value;
 use crate::check::symbols::{DefKind, Symbols};
 use crate::check::ty::{Ty, PRIMITIVE_NAMES};
 use crate::check::{Analysis, Types};
@@ -48,6 +49,9 @@ pub struct TestInfo {
     pub export: String,
     /// Where the block starts in the source.
     pub offset: u32,
+    /// The function to call first, on the fresh copy of the program the test gets: it
+    /// makes the top-level `let`s the test can see. `None` if there are none to make.
+    pub setup: Option<String>,
 }
 
 /// A module built for `cairn test`, and the tests in it.
@@ -80,6 +84,44 @@ pub fn compile_tests(
     compile_with(file, analysis, true, source)
 }
 
+/// A project to build (decision 0039).
+pub struct Whole<'a> {
+    /// Every file's declarations under their full names, and the entry file's statements.
+    pub file: &'a File,
+    /// The types the checker gave every file's expressions, together.
+    pub types: &'a Types,
+    pub syms: &'a Symbols,
+    pub names: &'a crate::project::Names,
+    /// The number of the entry file, if the project has one.
+    pub entry: Option<usize>,
+    /// The project's root namespace.
+    pub root: &'a str,
+    /// The project's constants, worked out (`check::consts`), by full name.
+    pub consts: &'a HashMap<String, Value>,
+    /// Each file's text and name, by its number, for the module's table of lines. Empty
+    /// for a module without one.
+    pub sources: &'a [SourceFile],
+}
+
+/// The module for a whole project: every file's code in one, the entry file's statements
+/// its entry. With `tests`, the module `cairn test` runs.
+///
+pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diagnostic>> {
+    crate::with_big_stack(|| {
+        let mut m = Gen::new(whole.file, whole.types, whole.syms);
+        m.test_mode = tests;
+        m.names = Some(whole.names);
+        m.consts = Some(whole.consts);
+        m.sources = whole.sources;
+        m.root = whole.root.to_string();
+        // With no entry file, no file's spans are the entry's.
+        m.entry_at = Span::at(crate::diag::file_base(
+            whole.entry.unwrap_or(crate::diag::MAX_PROJECT_FILES - 1),
+        ));
+        finish_program(m)
+    })
+}
+
 fn compile_with(
     file: &File,
     analysis: &Analysis,
@@ -89,7 +131,14 @@ fn compile_with(
     crate::with_big_stack(|| {
         let mut m = Gen::new(file, &analysis.types, &analysis.syms);
         m.test_mode = tests;
-        m.source = source;
+        m.sources = source.map(std::slice::from_ref).unwrap_or(&[]);
+        finish_program(m)
+    })
+}
+
+/// Generates the program and checks what came out.
+fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
+    {
         m.program();
         if !m.diags.is_empty() {
             let mut diags = m.diags;
@@ -113,7 +162,7 @@ fn compile_with(
             ))]);
         }
         Ok((bytes, tests))
-    })
+    }
 }
 
 fn internal_error(detail: &str) -> Diagnostic {
@@ -157,6 +206,9 @@ enum FuncKey {
     User(usize),
     /// The top-level statements.
     Main,
+    /// In a project built for its tests: the top-level `let`s of one file, by the file's
+    /// number. A test starts from its own file's, and no other's (decision 0039).
+    Setup(u32),
     /// A method, property, constructor, or generated equality or printing function, by its
     /// position in `Gen::members`.
     Member(u32),
@@ -234,11 +286,20 @@ struct Body {
 struct Gen<'a> {
     file: &'a File,
     /// The program's text, when the module is to say which line its instructions came from.
-    source: Option<&'a SourceFile>,
+    sources: &'a [SourceFile],
     types: &'a Types,
     syms: &'a Symbols,
     /// For resolving written types (`let p: Point = ...`).
     type_names: HashMap<String, (DefKind, usize)>,
+    /// What the names written in each file of a project mean (decision 0039).
+    names: Option<&'a crate::project::Names>,
+    /// A project's constants, worked out: their values are written where they are used.
+    consts: Option<&'a HashMap<String, Value>>,
+    /// A place in the project's entry file: its globals are its own, and its `Main` is
+    /// the program's.
+    entry_at: Span,
+    /// The project's root namespace, which the names of exports leave out.
+    root: String,
     /// The syntax of each record, class and enum, with its `extend` blocks, and the order
     /// they're declared in.
     type_asts: HashMap<String, TypeAst<'a>>,
@@ -262,7 +323,8 @@ struct Gen<'a> {
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
     globals: Vec<UserGlobal>,
-    global_names: HashMap<String, usize>,
+    /// By the file that declares it (0 in a program of one file) and its name.
+    global_names: HashMap<(u32, String), usize>,
     func_keys: Vec<FuncKey>,
     func_ids: HashMap<FuncKey, u32>,
     global_keys: Vec<GlobalKey>,
@@ -287,6 +349,40 @@ struct Gen<'a> {
 }
 
 impl<'a> Gen<'a> {
+    /// The full name of what `name`, written at `at`, means: itself in a program of one
+    /// file (decision 0039).
+    fn full(&self, name: &str, at: Span) -> String {
+        match self.names {
+            Some(names) => names.full(name, at).to_string(),
+            None => name.to_string(),
+        }
+    }
+
+    /// The program's `Main`: the entry file's, in a project.
+    fn main_fn(&self) -> Option<usize> {
+        let i = *self
+            .fn_names
+            .get(self.full("Main", self.entry_at).as_str())?;
+        // Only the entry file runs code: a `Main` its namespace has from another file is
+        // a function like any other.
+        let at = self.fns[i].decl.name.span.start;
+        (self.file_of(at) == self.file_of(self.entry_at.start)).then_some(i)
+    }
+
+    /// The name a `public` function is exported under: its own in a program of one file
+    /// and in a project's root namespace, and its path below the root otherwise, so that
+    /// `Acme.Orders.Find` is `Orders.Find`.
+    fn export_name(&self, full: &str) -> String {
+        if self.names.is_none() {
+            return full.to_string();
+        }
+        match full.strip_prefix(&format!("{}.", self.root)) {
+            // A guest's name has its file in it; only its own name is exported.
+            Some(rest) if !rest.contains('<') => rest.to_string(),
+            _ => crate::project::short(full).to_string(),
+        }
+    }
+
     fn new(file: &'a File, types: &'a Types, syms: &'a Symbols) -> Gen<'a> {
         let type_names = syms
             .types
@@ -295,9 +391,13 @@ impl<'a> Gen<'a> {
             .collect();
         Gen {
             file,
-            source: None,
+            sources: &[],
             types,
             syms,
+            names: None,
+            consts: None,
+            entry_at: Span::at(0),
+            root: String::new(),
             type_names,
             type_asts: HashMap::new(),
             type_order: Vec::new(),
@@ -445,11 +545,44 @@ impl<'a> Gen<'a> {
                     name: t.name.clone(),
                     export,
                     offset: item.span.start,
+                    setup: None,
                 });
             }
-            self.func(FuncKey::Main);
-            self.main_body(&stmts, None);
-            self.entry = Some(FuncKey::Main);
+            if self.names.is_some() {
+                // A project: each file's `let`s are made for that file's tests alone. One
+                // test file's `let` that panics fails its own tests, not everyone's.
+                let mut files: Vec<u32> = Vec::new();
+                for s in &stmts {
+                    let file = self.file_of(s.span.start);
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                }
+                for &file in &files {
+                    let own: Vec<&Stmt> = stmts
+                        .iter()
+                        .copied()
+                        .filter(|s| self.file_of(s.span.start) == file)
+                        .collect();
+                    let key = FuncKey::Setup(file);
+                    self.func(key);
+                    self.main_body(&own, None, key);
+                    self.host_exports.push((format!("cairn.setup.{file}"), key));
+                }
+                for i in 0..self.tests.len() {
+                    let file = self.file_of(self.tests[i].offset);
+                    if files.contains(&file) {
+                        self.tests[i].setup = Some(format!("cairn.setup.{file}"));
+                    }
+                }
+            } else {
+                self.func(FuncKey::Main);
+                self.main_body(&stmts, None, FuncKey::Main);
+                self.entry = Some(FuncKey::Main);
+                for t in &mut self.tests {
+                    t.setup = Some(ENTRY.to_string());
+                }
+            }
         } else if !stmts.is_empty() {
             // Top-level `let`s beside a `Main` are the program's globals: they're set, then
             // `Main` runs. With other statements, those are the program (the checker warns
@@ -465,7 +598,7 @@ impl<'a> Gen<'a> {
                     _ => {}
                 }
             }
-            let main = self.fn_names.get("Main").copied();
+            let main = self.main_fn();
             let then_main = match main {
                 Some(i) if only_lets && !mentioned.contains("Main") => {
                     if let Some(message) = self.main_problem(i) {
@@ -485,9 +618,9 @@ impl<'a> Gen<'a> {
                 _ => None,
             };
             self.func(FuncKey::Main);
-            self.main_body(&stmts, then_main);
+            self.main_body(&stmts, then_main, FuncKey::Main);
             self.entry = Some(FuncKey::Main);
-        } else if let Some(&i) = self.fn_names.get("Main") {
+        } else if let Some(i) = self.main_fn() {
             match self.main_problem(i) {
                 Some(message) => {
                     let span = self.fns[i].span;
@@ -548,8 +681,9 @@ impl<'a> Gen<'a> {
     /// Makes the globals for a top-level `let`: one per name it binds, in order.
     fn declare_global(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) {
         let t = self.let_type(ty, init);
+        let file = self.file_of(pat.span.start);
         for (name, t) in self.top_bindings(pat, &t) {
-            self.add_global(&name, t);
+            self.add_global(file, &name, t);
         }
     }
 
@@ -562,13 +696,21 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn add_global(&mut self, name: &str, ty: Ty) {
+    fn add_global(&mut self, file: u32, name: &str, ty: Ty) {
         let idx = self.globals.len();
         self.globals.push(UserGlobal {
             name: name.to_string(),
             ty,
         });
-        self.global_names.insert(name.to_string(), idx);
+        self.global_names.insert((file, name.to_string()), idx);
+    }
+
+    /// The number of the project's file a place is in; 0 in a program of one file.
+    fn file_of(&self, at: u32) -> u32 {
+        match self.names {
+            Some(_) => Span::at(at).file() as u32,
+            None => 0,
+        }
     }
 
     fn user_body(&mut self, i: usize) {
@@ -576,7 +718,9 @@ impl<'a> Gen<'a> {
         let decl = f.decl;
         let ret = f.ret.clone();
         let params = f.params.clone();
-        let name = decl.name.name.clone();
+        // A stack names a function as it was written, as a message does: the place
+        // beside it says which file.
+        let name = crate::project::short(&decl.name.name).to_string();
         let mut g = FnGen::new(self, ret.clone(), false);
         if let Ok(sig) = g.function(decl, &params, &ret, Vec::new()) {
             let body = g.finish(sig, name);
@@ -609,7 +753,9 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn main_body(&mut self, stmts: &[&Stmt], then_main: Option<usize>) {
+    /// The body of the function `key` that runs top-level statements: the program's
+    /// `main`, or one file's `let`s in a project built for its tests.
+    fn main_body(&mut self, stmts: &[&Stmt], then_main: Option<usize>, key: FuncKey) {
         let mut g = FnGen::new(self, Ty::Void, true);
         for s in stmts {
             match g.stmt(s) {
@@ -634,7 +780,7 @@ impl<'a> Gen<'a> {
         if g.m.diags.is_empty() {
             g.code.push(Instruction::End);
             let body = g.finish((Vec::new(), results), "main".into());
-            self.bodies.insert(FuncKey::Main, body);
+            self.bodies.insert(key, body);
         }
     }
 
@@ -823,11 +969,18 @@ impl<'a> Gen<'a> {
         }
         for (i, f) in self.fns.iter().enumerate() {
             let key = FuncKey::User(i);
-            let name = &f.decl.name.name;
-            if f.public && name != ENTRY {
+            let full = &f.decl.name.name;
+            let name = self.export_name(full);
+            // A test file's functions are no part of what a program offers its host: in a
+            // project, a guest that isn't the entry file is a test file.
+            let test_file = self.names.is_some()
+                && full.contains(".<")
+                && self.file_of(f.decl.name.span.start) != self.file_of(self.entry_at.start);
+            let exported = f.public && name != ENTRY && !test_file;
+            if exported {
                 if let Some(&v) = self.func_ids.get(&key) {
                     if self.bodies.contains_key(&key) {
-                        exports.export(name, ExportKind::Func, final_func[v as usize]);
+                        exports.export(&name, ExportKind::Func, final_func[v as usize]);
                     }
                 }
             }
@@ -906,16 +1059,27 @@ impl<'a> Gen<'a> {
         module.section(&code);
         module.section(&names);
         let mut bytes = module.finish();
-        if let Some(source) = self.source {
-            bytes.extend(lines_section(&bytes, &places, source));
+        if !self.sources.is_empty() {
+            bytes.extend(lines_section(
+                &bytes,
+                &places,
+                self.sources,
+                self.names.is_some(),
+            ));
         }
         bytes
     }
 }
 
 /// The `cairn.lines` section for `module` (see `lines.rs`): each noted place, as the
-/// offset in the module an engine would print for it, with its line and column.
-fn lines_section(module: &[u8], places: &[(u32, u32, u32)], source: &SourceFile) -> Vec<u8> {
+/// offset in the module an engine would print for it, with its file, line and column.
+/// `sources` is the program's one file, or a project's files by their numbers.
+fn lines_section(
+    module: &[u8],
+    places: &[(u32, u32, u32)],
+    sources: &[SourceFile],
+    project: bool,
+) -> Vec<u8> {
     // Where each function's bytes start in the module.
     let starts: Vec<u32> = wasmparser::Parser::new(0)
         .parse_all(module)
@@ -924,18 +1088,46 @@ fn lines_section(module: &[u8], places: &[(u32, u32, u32)], source: &SourceFile)
             _ => None,
         })
         .collect();
-    let entries = places
-        .iter()
-        .filter_map(|&(function, within, offset)| {
-            let start = starts.get(function as usize)?;
-            let (line, column) = source.line_col(offset.min(source.text.len() as u32));
-            Some((start + within, line as u32, column as u32))
-        })
-        .collect();
-    let file = std::path::Path::new(&source.name)
-        .file_name()
-        .map_or(source.name.clone(), |n| n.to_string_lossy().into_owned());
-    lines::section(&lines::Lines { file, entries })
+    let one = !project;
+    // A program of one file is named as the file is; a project's files by their paths,
+    // since two folders may each have a `total.crn`, even when it has only one.
+    let name = |source: &SourceFile| match one {
+        true => std::path::Path::new(&source.name)
+            .file_name()
+            .map_or(source.name.clone(), |n| n.to_string_lossy().into_owned()),
+        false => source.name.clone(),
+    };
+    // The files the code came from, numbered in the order they are first met.
+    let mut files: Vec<String> = Vec::new();
+    let mut numbers: HashMap<usize, u32> = HashMap::new();
+    let mut entries = Vec::new();
+    for &(function, within, offset) in places {
+        let Some(start) = starts.get(function as usize) else {
+            continue;
+        };
+        let (file, local) = match one {
+            true => (0, offset),
+            false => {
+                let file = Span::at(offset).file();
+                (file, offset - crate::diag::file_base(file))
+            }
+        };
+        // Code from no file of the project: no line.
+        let Some(source) = sources.get(file) else {
+            entries.push((start + within, 0, 0, 0));
+            continue;
+        };
+        let number = *numbers.entry(file).or_insert_with(|| {
+            files.push(name(source));
+            files.len() as u32 - 1
+        });
+        let (line, column) = source.line_col(local.min(source.text.len() as u32));
+        entries.push((start + within, number, line as u32, column as u32));
+    }
+    if files.is_empty() {
+        files.push(name(&sources[0]));
+    }
+    lines::section(&lines::Lines { files, entries })
 }
 
 /// The Wasm type of a value, `None` for `void` and `never`, and `Err` for types that need
@@ -1287,7 +1479,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         // Inside a method, the type's own members come before top-level bindings. Fields are
         // variables; properties and methods are handled by the caller.
         if self.not_the_interfaces(name) {
-            return self.m.global_names.get(name).map(|&i| Var::Global(i));
+            return self.global(name);
         }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
             if let Some((field, ty)) = self.m.field_of(owner, name) {
@@ -1303,7 +1495,113 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return None;
             }
         }
-        self.m.global_names.get(name).map(|&i| Var::Global(i))
+        self.global(name)
+    }
+
+    /// The full name of what `name` means where the code being generated was written.
+    fn full(&self, name: &str) -> String {
+        self.m.full(name, Span::at(self.at))
+    }
+
+    /// The program's function `name`, as written here.
+    fn fn_index(&self, name: &str) -> Option<usize> {
+        self.m.fn_names.get(self.full(name).as_str()).copied()
+    }
+
+    /// Does the program have a type `name`, as written here?
+    fn has_type(&self, name: &str) -> bool {
+        self.m.type_names.contains_key(self.full(name).as_str())
+    }
+
+    /// A top-level `let` of the file this code is written in. The entry file's globals and
+    /// a test file's are their own: code in another file of the project doesn't see them,
+    /// whatever it calls its own names.
+    fn global(&self, name: &str) -> Option<Var> {
+        // Code with no place of its own is the program's start.
+        let at = match self.at {
+            NO_PLACE => self.m.entry_at.start,
+            at => at,
+        };
+        let key = (self.m.file_of(at), name.to_string());
+        self.m.global_names.get(&key).map(|&i| Var::Global(i))
+    }
+
+    /// A declaration of the project written in full, `Acme.Orders.Find`: its full name, if
+    /// `e` is such a chain of names and no local has the first of them.
+    fn written_in_full(&self, e: &Expr) -> Option<String> {
+        self.m.names?;
+        let mut parts = Vec::new();
+        let mut at = e;
+        loop {
+            match &at.kind {
+                ExprKind::Field { base, name } => {
+                    parts.push(name.name.as_str());
+                    at = base;
+                }
+                ExprKind::Name(id) => {
+                    if self.lookup(&id.name).is_some() || self.fn_index(&id.name).is_some() {
+                        return None;
+                    }
+                    parts.push(id.name.as_str());
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        parts.reverse();
+        let full = self.full(&parts.join("."));
+        (self.m.fn_names.contains_key(&full)
+            || self.m.syms.types.contains_key(&full)
+            || self.m.syms.consts.contains_key(&full))
+        .then_some(full)
+    }
+
+    /// A constant of the project, by the name this code calls it or in full: its value is
+    /// written here, as if it were the literal.
+    fn constant(&mut self, name: &str, span: Span) -> Option<R<Ty>> {
+        let full = self.full(name);
+        self.constant_full(&full, span)
+    }
+
+    /// The constant whose full name is `full`, written here as its value.
+    fn constant_full(&mut self, full: &str, span: Span) -> Option<R<Ty>> {
+        self.m.syms.consts.get(full)?;
+        // The project's step works every constant out before anything is built, so one
+        // with no value here is the compiler's own mistake: no code, and it says so.
+        let _ = span;
+        let Some(value) = self.m.consts.and_then(|c| c.get(full)) else {
+            return Some(Err(()));
+        };
+        Some(Ok(match value {
+            Value::Int(n) => {
+                self.emit(Instruction::I32Const(*n));
+                Ty::Int
+            }
+            Value::Byte(n) => {
+                self.emit(Instruction::I32Const(i32::from(*n)));
+                Ty::Byte
+            }
+            Value::Long(n) => {
+                self.emit(Instruction::I64Const(*n));
+                Ty::Long
+            }
+            Value::Float(x) => {
+                self.emit(Instruction::F32Const((*x).into()));
+                Ty::Float
+            }
+            Value::Double(x) => {
+                self.emit(Instruction::F64Const((*x).into()));
+                Ty::Double
+            }
+            Value::Bool(b) => {
+                self.emit(Instruction::I32Const(i32::from(*b)));
+                Ty::Bool
+            }
+            Value::Str(s) => {
+                self.string_const(s);
+                Ty::Str
+            }
+        }))
     }
 
     /// A standard-library name such as `Assert`, unless the program has its own.
@@ -1312,7 +1610,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if id.name == name
                 // (A top-level `let` of the same name doesn't hide it, as in the checker.)
                 && matches!(self.lookup(name), None | Some(Var::Global(_)))
-                && !self.m.type_names.contains_key(name))
+                && !self.has_type(name))
     }
 
     /// `Math`, unless the program has something of its own by that name.
@@ -1320,7 +1618,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         matches!(&base.kind, ExprKind::Name(id)
             if id.name == "Math"
                 && matches!(self.lookup("Math"), None | Some(Var::Global(_)))
-                && !self.m.type_names.contains_key("Math"))
+                && !self.has_type("Math"))
     }
 
     fn call(&mut self, key: FuncKey) {
@@ -1348,9 +1646,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// buffer it keeps.
     fn makes_buffer(&self, e: &Expr) -> bool {
         let builtin = |name: &str| {
-            self.lookup(name).is_none()
-                && !self.m.fn_names.contains_key(name)
-                && !self.m.type_names.contains_key(name)
+            self.lookup(name).is_none() && self.fn_index(name).is_none() && !self.has_type(name)
         };
         match &e.kind {
             ExprKind::Call { callee, args } => match &callee.kind {
@@ -1432,6 +1728,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 init,
                 mutable,
                 scoped,
+                ..
             } => {
                 let saved = std::mem::replace(&mut self.let_mutable, *mutable);
                 let r = self.let_stmt(pat, ty.as_ref(), init.as_ref());
@@ -1957,6 +2254,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Call { callee, args } => self.call_expr(callee, args, e.span),
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(e) {
+                    if let Some(&i) = self.m.fn_names.get(&full) {
+                        return self.fn_value(i, e.span);
+                    }
+                    if let Some(written) = self.constant(&full, e.span) {
+                        return written;
+                    }
+                }
                 match self.ty(base) {
                     bt @ Ty::List(_) => return self.list_property(base, &bt, name),
                     bt @ (Ty::Map(..) | Ty::Set(_)) => return self.map_property(base, &bt, name),
@@ -2095,11 +2400,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.call(key);
                 Ok(ty)
             }
-            None if self.m.fn_names.contains_key(&id.name) => {
-                let i = self.m.fn_names[&id.name];
+            None if self.fn_index(&id.name).is_some() => {
+                let i = self.fn_index(&id.name).expect("just looked up");
                 self.fn_value(i, span)
             }
             None => {
+                if let Some(written) = self.constant(&id.name, span) {
+                    return written;
+                }
                 let method = self
                     .owner
                     .clone()
@@ -2305,7 +2613,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if matches!(&callee.kind, ExprKind::Name(id)
                 if ["todo", "panic"].contains(&id.name.as_str())
                     && self.lookup(&id.name).is_none()
-                    && !self.m.fn_names.contains_key(&id.name)));
+                    && self.fn_index(&id.name).is_none()));
         if hole || self.bare_never(value) || self.cut_short(value) {
             let made = self.expr(value)?;
             if self.vt(&made).is_some() {
@@ -2918,14 +3226,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         return self.method_call(&owner, &id.name, args, callee.span, span);
                     }
                 }
-                if let Some(&i) = self.m.fn_names.get(&id.name) {
+                if let Some(i) = self.fn_index(&id.name) {
                     return self.user_call(i, args, span);
                 }
-                if let Some(def) = self.m.syms.types.get(&id.name) {
+                let full = self.full(&id.name);
+                if let Some(def) = self.m.syms.types.get(&full) {
                     if matches!(def.kind, DefKind::Record | DefKind::Class) {
                         let ty = match &here {
-                            Ty::Named(n, _) if *n == id.name => here.clone(),
-                            _ => Ty::Named(id.name.clone(), Vec::new()),
+                            Ty::Named(n, _) if *n == full => here.clone(),
+                            _ => Ty::Named(full, Vec::new()),
                         };
                         return self.construct(&ty, args, callee.span);
                     }
@@ -2979,6 +3288,20 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.unsupported(&what, 2, callee.span)
             }
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(callee) {
+                    if let Some(&i) = self.m.fn_names.get(&full) {
+                        return self.user_call(i, args, span);
+                    }
+                    if let Some(def) = self.m.syms.types.get(&full) {
+                        if matches!(def.kind, DefKind::Record | DefKind::Class) {
+                            let ty = match &here {
+                                Ty::Named(n, _) if *n == full => here.clone(),
+                                _ => Ty::Named(full, Vec::new()),
+                            };
+                            return self.construct(&ty, args, callee.span);
+                        }
+                    }
+                }
                 if let ExprKind::Name(b) = &base.kind {
                     if b.name == "Console"
                         && self.lookup("Console").is_none()
@@ -3299,6 +3622,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 _ => self.unsupported("a default value that isn't a literal", 2, d.span),
             },
+            // One constant, as its file names it: its value is known here, whatever the
+            // caller's own names are.
+            ExprKind::Name(_) | ExprKind::Field { .. } if self.m.names.is_some() => {
+                let full = dotted(d).map(|w| self.m.full(&w, d.span));
+                match full.and_then(|f| self.constant_full(&f, d.span)) {
+                    Some(written) => written.map(|_| ()),
+                    None => self.unsupported("a default value that isn't a literal", 2, d.span),
+                }
+            }
             _ => self.unsupported("a default value that isn't a literal", 2, d.span),
         }
     }
@@ -3355,6 +3687,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 }
 
+/// `e` as a dotted name, if it is a chain of names: `Max`, `Acme.Limits.Max`.
+fn dotted(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(id) => Some(id.name.clone()),
+        ExprKind::Field { base, name } => Some(format!("{}.{}", dotted(base)?, name.name)),
+        _ => None,
+    }
+}
+
 /// The names a pattern binds.
 fn pattern_names(p: &Pattern, out: &mut Vec<String>) {
     match &p.kind {
@@ -3383,7 +3724,7 @@ fn literal_number(e: &Expr) -> bool {
 }
 
 /// The value of an integer literal's text (`_` already removed by the lexer).
-fn parse_int(text: &str) -> Option<i128> {
+pub(crate) fn parse_int(text: &str) -> Option<i128> {
     let (neg, digits) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),

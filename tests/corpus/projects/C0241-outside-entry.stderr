@@ -1,0 +1,57 @@
+error[C0241]: a `var` belongs in the entry file or in a function
+  --> src/billing/rates.crn:5:1
+   |
+ 5 | var charged = 0;
+   | ^^^^^^^^^^^^^^^^ no other file has state of its own
+   = note: only `src/main.crn` runs when the program starts; a top-level `let` in any other file is a constant, which the compiler works out
+
+error[C0241]: a constant is a `let` of one name
+  --> src/billing/rates.crn:6:1
+   |
+ 6 | let (low, high) = (1, 9);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ this one would have to run
+   = note: only `src/main.crn` runs when the program starts; a top-level `let` in any other file is a constant, which the compiler works out
+
+error[C0241]: only the entry file runs code
+  --> src/billing/rates.crn:7:1
+   |
+ 7 | Console.Print("loading rates");
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this would never run
+   = note: only `src/main.crn` runs when the program starts; a top-level `let` in any other file is a constant, which the compiler works out
+
+error[C0241]: the compiler can't work out the constant `Loaded`
+  --> src/billing/rates.crn:8:19
+   |
+ 8 | let Loaded: int = Load();
+   |                   ^^^^^^ a call runs code
+   = note: a constant is a literal, or operators and number conversions on literals and other constants; a value that has to be computed belongs in a function, or in `src/main.crn`
+
+error[C0241]: a constant is a number, a string or a `bool`, not `List<int>`
+  --> src/billing/rates.crn:9:12
+   |
+ 9 | let Tiers: List<int> = [1, 2, 3];
+   |            ^^^^^^^^^ made when the program runs
+   = note: a value like this is made by a function: `Type Name() => ...;`
+
+error[C0241]: the compiler can't work out the constant `Shown`
+  --> src/billing/rates.crn:10:31
+   |
+10 | let Shown: string = "rate " + 0.5;
+   |                               ^^^ a `double` is turned into text when the program runs
+   = note: a constant is a literal, or operators and number conversions on literals and other constants; a value that has to be computed belongs in a function, or in `src/main.crn`
+
+error[C0241]: the constant `Later` has no value
+  --> src/billing/rates.crn:11:1
+   |
+11 | let Later: int;
+   | ^^^^^^^^^^^^^^^ nothing outside the entry file can give it one later
+   = note: only `src/main.crn` runs when the program starts; a top-level `let` in any other file is a constant, which the compiler works out
+
+error[C0241]: only the entry file runs code
+  --> tests/billing/rates.crn:6:1
+   |
+ 6 | Console.Print("setting up");
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this would never run
+   = note: a test file's `let`s and `var`s are made afresh for each of its tests; put any other statement inside a `test`
+
+Checked 3 files: 8 errors.

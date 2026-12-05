@@ -26,6 +26,7 @@ pub enum Kw {
     Is,
     Let,
     Match,
+    Private,
     Public,
     Record,
     Return,
@@ -63,6 +64,7 @@ impl Kw {
         ("is", Kw::Is),
         ("let", Kw::Let),
         ("match", Kw::Match),
+        ("private", Kw::Private),
         ("public", Kw::Public),
         ("record", Kw::Record),
         ("return", Kw::Return),
@@ -103,7 +105,6 @@ pub const RESERVED: &[&str] = &[
     "module",
     "new",
     "null",
-    "private",
     "protected",
     "yield",
 ];
@@ -258,16 +259,19 @@ pub struct Token {
 }
 
 pub fn lex(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
-    lex_range(src, 0, src.len())
+    lex_range(src, 0, src.len(), 0)
 }
 
-/// Lexes `src[start..end]`, with spans relative to the whole of `src`. The parser uses this
-/// for expressions inside interpolated strings.
-pub fn lex_range(src: &str, start: usize, end: usize) -> (Vec<Token>, Vec<Diagnostic>) {
+/// Lexes `src[start..end]`, with spans relative to the whole of `src` and moved up by
+/// `base`, the start of the file's own range of offsets (`diag::file_base`; 0 for a
+/// program of one file). The parser uses the range for expressions inside interpolated
+/// strings.
+pub fn lex_range(src: &str, start: usize, end: usize, base: u32) -> (Vec<Token>, Vec<Diagnostic>) {
     let mut lx = Lexer {
         src,
         pos: start,
         end,
+        base,
         tokens: Vec::new(),
         diags: Vec::new(),
         doc: Vec::new(),
@@ -280,12 +284,22 @@ struct Lexer<'a> {
     src: &'a str,
     pos: usize,
     end: usize,
+    /// Added to every span: where this file's offsets start.
+    base: u32,
     tokens: Vec<Token>,
     diags: Vec<Diagnostic>,
     doc: Vec<String>,
 }
 
 impl<'a> Lexer<'a> {
+    /// The span of `src[start..end]`, in the file's own range of offsets.
+    fn span(&self, start: usize, end: usize) -> Span {
+        Span {
+            start: start as u32 + self.base,
+            end: end as u32 + self.base,
+        }
+    }
+
     fn peek(&self) -> Option<char> {
         self.src[self.pos..self.end].chars().next()
     }
@@ -312,7 +326,7 @@ impl<'a> Lexer<'a> {
         };
         self.tokens.push(Token {
             kind,
-            span: Span::new(start, self.pos),
+            span: self.span(start, self.pos),
             doc,
         });
     }
@@ -354,7 +368,7 @@ impl<'a> Lexer<'a> {
                 self.push(TokenKind::Punct(*p), start);
             } else {
                 self.bump();
-                let span = Span::new(start, self.pos);
+                let span = self.span(start, self.pos);
                 let mut d = Diagnostic::error("C0101", format!("unexpected character `{c}`"), span);
                 d = match c {
                     '&' => d.with_fix(
@@ -427,7 +441,7 @@ impl<'a> Lexer<'a> {
                             self.error(
                                 "C0104",
                                 "this block comment is never closed",
-                                Span::new(start, start + 2),
+                                self.span(start, start + 2),
                             );
                         }
                     }
@@ -464,7 +478,7 @@ impl<'a> Lexer<'a> {
                 self.error(
                     "C0103",
                     "this number has no digits after its prefix",
-                    Span::new(start, self.pos),
+                    self.span(start, self.pos),
                 );
             }
         } else {
@@ -510,7 +524,7 @@ impl<'a> Lexer<'a> {
             self.error(
                 "C0103",
                 format!("`{}` isn't a valid number", &self.src[start..self.pos]),
-                Span::new(start, self.pos),
+                self.span(start, self.pos),
             );
         }
         let kind = if is_float {
@@ -587,13 +601,13 @@ impl<'a> Lexer<'a> {
             let mut d = Diagnostic::error(
                 "C0102",
                 "this string is never closed",
-                Span::new(start, start + open),
+                self.span(start, start + open),
             );
             if !raw {
                 d = d.with_fix(
                     "close the string at the end of the line",
                     vec![Edit {
-                        span: Span::at(self.pos as u32),
+                        span: self.span(self.pos, self.pos),
                         replacement: "\"".into(),
                     }],
                 );
@@ -642,7 +656,7 @@ impl<'a> Lexer<'a> {
                     _ => self.error(
                         "C0105",
                         "a `\\u{...}` escape needs 1 to 6 hex digits naming a Unicode character",
-                        Span::new(start, self.pos),
+                        self.span(start, self.pos),
                     ),
                 }
             }
@@ -651,7 +665,7 @@ impl<'a> Lexer<'a> {
                 self.error(
                     "C0105",
                     format!("`\\{other}` isn't a known escape"),
-                    Span::new(start, self.pos),
+                    self.span(start, self.pos),
                 );
             }
         }
@@ -678,7 +692,7 @@ impl<'a> Lexer<'a> {
                     self.bump();
                     let end = expr_end.unwrap();
                     parts.push(StrPart::Expr {
-                        span: Span::new(expr_start, end),
+                        span: self.span(expr_start, end),
                         format: format.take(),
                     });
                     return;
@@ -704,7 +718,7 @@ impl<'a> Lexer<'a> {
         self.error(
             "C0106",
             "this interpolation `{` is never closed",
-            Span::new(open, open + 1),
+            self.span(open, open + 1),
         );
     }
 

@@ -5,19 +5,20 @@
 //! column there, so the loader can turn a panic's frames into `file:line:column`
 //! (decision 0034). It is a custom section, which an engine skips.
 //!
-//! Layout, all numbers unsigned LEB128: the file's name (length, then UTF-8), how many
-//! entries, then for each entry the offset as a difference from the one before, the line
-//! and the column (both from 1).
+//! Layout, all numbers unsigned LEB128: how many files, each file's name (length, then
+//! UTF-8), how many entries, then for each entry the offset as a difference from the one
+//! before, the file's number in that list, the line and the column (both from 1). A
+//! program of one file has one; a project lists the files its code came from.
 
 /// The section's name.
 pub const NAME: &str = "cairn.lines";
 
-/// A module's lines: the file they are in, and (offset in the module, line, column) in
-/// order of offset.
+/// A module's lines: the files they are in, and (offset in the module, file, line,
+/// column) in order of offset, the file as its number in `files`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lines {
-    pub file: String,
-    pub entries: Vec<(u32, u32, u32)>,
+    pub files: Vec<String>,
+    pub entries: Vec<(u32, u32, u32, u32)>,
 }
 
 fn uleb(mut n: u32, out: &mut Vec<u8>) {
@@ -84,17 +85,30 @@ fn find(module: &[u8]) -> Option<(usize, usize, usize)> {
 pub fn read(module: &[u8]) -> Option<Lines> {
     let (_, mut at, end) = find(module)?;
     let data = &module[..end];
-    let length = read_uleb(data, &mut at)? as usize;
-    let file = String::from_utf8(data.get(at..at + length)?.to_vec()).ok()?;
-    at += length;
+    let names = read_uleb(data, &mut at)?;
+    let mut files = Vec::new();
+    for _ in 0..names {
+        let length = read_uleb(data, &mut at)? as usize;
+        files.push(String::from_utf8(data.get(at..at + length)?.to_vec()).ok()?);
+        at += length;
+    }
     let count = read_uleb(data, &mut at)?;
     let mut entries = Vec::new();
     let mut offset = 0u32;
     for _ in 0..count {
         offset = offset.checked_add(read_uleb(data, &mut at)?)?;
-        entries.push((offset, read_uleb(data, &mut at)?, read_uleb(data, &mut at)?));
+        let file = read_uleb(data, &mut at)?;
+        if file as usize >= files.len() {
+            return None;
+        }
+        entries.push((
+            offset,
+            file,
+            read_uleb(data, &mut at)?,
+            read_uleb(data, &mut at)?,
+        ));
     }
-    Some(Lines { file, entries })
+    Some(Lines { files, entries })
 }
 
 /// `module` without its lines: what a release build ships.
@@ -113,12 +127,16 @@ pub fn section(lines: &Lines) -> Vec<u8> {
     let mut data = Vec::new();
     uleb(NAME.len() as u32, &mut data);
     data.extend(NAME.as_bytes());
-    uleb(lines.file.len() as u32, &mut data);
-    data.extend(lines.file.as_bytes());
+    uleb(lines.files.len() as u32, &mut data);
+    for file in &lines.files {
+        uleb(file.len() as u32, &mut data);
+        data.extend(file.as_bytes());
+    }
     uleb(entries.len() as u32, &mut data);
     let mut last = 0;
-    for (at, line, column) in entries {
+    for (at, file, line, column) in entries {
         uleb(at - last, &mut data);
+        uleb(file, &mut data);
         uleb(line, &mut data);
         uleb(column, &mut data);
         last = at;
@@ -139,8 +157,8 @@ mod tests {
     #[test]
     fn what_is_written_is_what_is_read() {
         let lines = Lines {
-            file: "naïve.crn".to_string(),
-            entries: vec![(10, 1, 1), (300, 2, 17), (70_000, 4_000, 200)],
+            files: vec!["naïve.crn".to_string(), "src/b.crn".to_string()],
+            entries: vec![(10, 0, 1, 1), (300, 1, 2, 17), (70_000, 0, 4_000, 200)],
         };
         let mut module = EMPTY.to_vec();
         // Another custom section first: only ours is ours.
@@ -156,12 +174,22 @@ mod tests {
     #[test]
     fn entries_are_kept_in_order_with_one_per_offset() {
         let lines = Lines {
-            file: "a.crn".to_string(),
-            entries: vec![(30, 3, 1), (10, 1, 1), (30, 9, 9)],
+            files: vec!["a.crn".to_string()],
+            entries: vec![(30, 0, 3, 1), (10, 0, 1, 1), (30, 0, 9, 9)],
         };
         let mut module = EMPTY.to_vec();
         module.extend(section(&lines));
-        assert_eq!(read(&module).unwrap().entries, [(10, 1, 1), (30, 3, 1)]);
+        assert_eq!(
+            read(&module).unwrap().entries,
+            [(10, 0, 1, 1), (30, 0, 3, 1)]
+        );
+        // An entry in a file the list doesn't have is a damaged section.
+        let mut bad = EMPTY.to_vec();
+        bad.extend(section(&Lines {
+            files: vec!["a.crn".to_string()],
+            entries: vec![(1, 1, 1, 1)],
+        }));
+        assert_eq!(read(&bad), None);
     }
 
     #[test]
@@ -177,8 +205,8 @@ mod tests {
         // A section that says it has more entries than it holds.
         let mut cut = EMPTY.to_vec();
         let mut whole = section(&Lines {
-            file: "a.crn".into(),
-            entries: vec![(1, 1, 1), (2, 2, 2)],
+            files: vec!["a.crn".into()],
+            entries: vec![(1, 0, 1, 1), (2, 0, 2, 2)],
         });
         whole.truncate(whole.len() - 2);
         whole[1] -= 2;

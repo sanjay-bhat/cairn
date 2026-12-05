@@ -80,7 +80,7 @@ target/debug/cairn fmt --check examples tests/corpus/run site bench | tail -1
 
 step "Every example is listed in spec/README.md"
 missing=0
-for f in examples/*.crn; do
+for f in examples/*.crn examples/*/; do
   grep -q "$(basename "$f")" spec/README.md || { echo "not in spec/README.md: $f"; missing=1; }
 done
 [ "$missing" -eq 0 ] && echo "ok"

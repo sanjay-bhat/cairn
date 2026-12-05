@@ -338,6 +338,25 @@ def build_index(story, home_of_history="./"):
             chapter = clean_title(re.match(r"^# (.*)$", text, flags=re.M).group(1))
             entries += document_entries("spec", f"spec/{name}", f"Spec: {chapter}", levels=(2, 3))
 
+    # An error only a project of several files can have: its example is a folder under
+    # tests/corpus/projects, shown as its files one after another.
+    def project_example(code):
+        top = os.path.join(ROOT, "tests/corpus/projects")
+        for name in sorted(os.listdir(top)) if os.path.isdir(top) else []:
+            folder = os.path.join(top, name)
+            if not (name.startswith(code + "-") and os.path.isdir(folder)):
+                continue
+            parts = []
+            for at, _, files in sorted(os.walk(folder)):
+                for f in sorted(files):
+                    if f.endswith(".crn"):
+                        rel = os.path.relpath(os.path.join(at, f), folder).replace(os.sep, "/")
+                        parts.append(f"// {rel}\n" + read(f"tests/corpus/projects/{name}/{rel}"))
+            said = f"tests/corpus/projects/{name}.stderr"
+            return {"title": f"tests/corpus/projects/{name}", "code": "\n".join(parts),
+                    "output": read(said) if exists(said) else "", "url": blob(f"tests/corpus/projects/{name}")}
+        return None
+
     # Error codes: each row of docs/errors.md, with the corpus program that produces it.
     corpus = sorted(os.listdir(os.path.join(ROOT, "tests/corpus/errors")))
     used = set()
@@ -352,13 +371,21 @@ def build_index(story, home_of_history="./"):
                 said = read(base + ".stderr") if exists(base + ".stderr") else ""
                 example = {"title": f"tests/corpus/errors/{program}", "code": read(base + ".crn"),
                            "output": said, "url": blob(base + ".crn")}
+            else:
+                example = project_example(code)
             short = clean_title(meaning).split(". ")[0]
             text = meaning + (f" The compiler offers a fix: {fix}." if fix.strip() else "") + f" ({clean_title(heading)}.)"
             entries.append(entry("error", f"{code}: {short}", text, blob("docs/errors.md", anchor), section=heading, example=example))
 
     # The sample programs, with what the spec says each shows.
-    shows = dict(re.findall(r"^\| \[([\w.-]+\.crn)\]\([^)]*\) \| (.*?) \|$", read("spec/README.md"), flags=re.M))
+    shows = dict(re.findall(r"^\| \[([\w.-]+(?:\.crn|/))\]\([^)]*\) \| (.*?) \|$", read("spec/README.md"), flags=re.M))
     for name in sorted(os.listdir(os.path.join(ROOT, "examples"))):
+        # A project: shown by its entry file.
+        if os.path.isfile(os.path.join(ROOT, "examples", name, "cairn.toml")):
+            source = read(f"examples/{name}/src/main.crn")
+            entries.append(entry("example", f"examples/{name}/", f"{shows.get(name + '/', '')}. {lead_comment(source)}",
+                                 blob(f"examples/{name}/src/main.crn"),
+                                 example={"title": f"examples/{name}/src/main.crn", "code": source, "url": blob(f"examples/{name}/src/main.crn")}))
         if name.endswith(".crn"):
             source = read(f"examples/{name}")
             entries.append(entry("example", f"examples/{name}", f"{shows.get(name, '')}. {lead_comment(source)}",

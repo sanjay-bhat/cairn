@@ -1,0 +1,10 @@
+// A test file's `let`s and `var`s are made afresh for each test. Any other statement at
+// its top level would never run.
+
+let doubled = Load();
+var calls = 0;
+Console.Print("setting up");
+
+test "the rate is doubled" {
+    Assert.Equal(doubled, 8);
+}

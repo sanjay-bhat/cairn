@@ -33,6 +33,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools |
 | [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores |
 | [11-numbers.crn](../examples/11-numbers.crn) | Numbers, loops and `match` on tuples: what `cairn run` compiles in Phase 1 |
+| [12-shop/](../examples/12-shop/) | **A project:** several files, a namespace for each folder, `using`, `private`, constants, and tests under `tests/` (decision 0039) |
 
 ## Open questions for v0
 

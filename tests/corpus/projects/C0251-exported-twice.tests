@@ -1,0 +1,10 @@
+./src/main.crn
+  FAIL  (doesn't build)
+        error[C0251]: two `public` functions would be exported as `Total`
+          --> src/main.crn:4:12
+           |
+         4 | public int Total() => 1;
+           |            ^^^^^ so is the one in src/totals.crn
+           = note: the entry file's `public` functions and the root namespace's are both exported under their own names; rename one, or drop `public` from one
+        
+No tests ran in 4 files. 1 file doesn't build.

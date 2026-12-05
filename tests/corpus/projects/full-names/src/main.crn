@@ -1,0 +1,12 @@
+// Any declaration can be named in full with no `using`, patterns included: two
+// namespaces each have a `Kind` and a `Sides`, and the full names keep them apart.
+
+let shape: Acme.Shapes.Kind = Acme.Shapes.Kind.Round(2.0);
+let color: Acme.Colors.Kind = Acme.Colors.Kind.Cold;
+
+Console.Print(match (shape) {
+    Acme.Shapes.Kind.Round(r) => r * 2.0,
+    Acme.Shapes.Kind.Flat => 0.0,
+});
+Console.Print(color is Acme.Colors.Kind.Cold);
+Console.Print(Acme.Shapes.Sides + Acme.Colors.Sides);

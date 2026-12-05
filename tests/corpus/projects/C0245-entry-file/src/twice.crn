@@ -1,0 +1,2 @@
+// `Helper` is the entry file's, and nothing sees the entry file.
+int Twice(int n) => n + Helper();

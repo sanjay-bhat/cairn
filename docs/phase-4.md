@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | Designed (decision 0039); not started |
+| M1. Modules across files | Built, waiting for its review: `cairn check`, `build`, `run`, `test` and `fmt` work on a project, with `private`, constants, decision 0039's rules for names and visibility, file and line on every frame of a panic, and a program of several files in `examples/12-shop/` |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -47,6 +47,95 @@ M8 is last by definition.
 | M6. Bindings, with `uses` checked | Waits for the second round of design |
 | M7. npm and TypeScript | Waits for the second round of design |
 | M8. The audits | At the end |
+
+## What M1 has so far
+
+The first slice: **`cairn check` on a project.**
+
+- **A project is found on disk**: the nearest `cairn.toml` at or above a path, no higher than a folder with a `.git`. `cairn check` with no path, or with a folder, checks the whole project; with a file under its `src/` or `tests/`, that file with the rest in view.
+- **A folder is a namespace**, and a file sees its own namespace, the ones it opens with `using`, and any declaration by its full name (`Acme.Orders.Find`), in types and in expressions. Two namespaces can each have a `Line`, and they are two types.
+- **The entry file and the files under `tests/` are guests**: they see their namespace, and nothing sees them.
+- **Two new errors**: C0239, a name two opened namespaces both have, with each full name offered as a fix; and C0240, a `using` of a namespace the project doesn't have. A name declared in two files of one namespace is C0211.
+- **The database checks a file against the others' interfaces.** Editing a function's body, a comment or a test checks no other file again, which a test counts (`editing_a_body_checks_no_other_file_again` in `db.rs`): milestone 1's own test.
+- **Inside the compiler, every declaration of a project has its full name**, and each file its own range of offsets, so a span says which file it is in (`project.rs`, `diag::file_base`). Messages show the short name.
+- **The corpus has projects** (`tests/corpus/projects/`), and `explain` and the site's search take their examples for C0239 and C0240 from them.
+
+The second slice: **`cairn build` and `cairn run` on a project.**
+
+- **One module for the whole project.** `cairn build` with no path, with the project's folder, or with any file of it builds every file under `src/` into one module, written beside `cairn.toml` and named after the package (`shop.wasm` and `shop.mjs`), or where `-o` says. `cairn run` takes the same paths.
+- **Only the entry file's statements run**, and its top-level variables can't be reached from another file's code.
+- **An error is reported under the file it is in**, whichever file the command was given.
+- **Exports to the host are named by namespace**: a `public` function `Count` in `Shop.Orders` is exported as `Orders.Count`, and one in the root namespace by its own name.
+- **A value prints with its type's short name** (`Line(Quantity: 3)`), as a message does. Two types named `Line` in two namespaces print alike.
+- **The corpus runs its projects**: a project with a `.stdout` file beside it is run and has to print exactly that (`shop`, `acme`).
+
+The third slice: **`cairn test` on a project.**
+
+- **A project is built once for its tests**, as one program with the files under `tests/` in it, however many of its files are named. `cairn test` in the project's folder runs every test; naming files or folders runs theirs. Each file's tests are reported under that file.
+- **A test file is a guest of the namespace its folder mirrors**: `tests/orders/total.crn` calls `Total` from `src/orders/` with no `using`, and two test files can each have a `Fixture`.
+- **A test starts from its own file's top-level `let`s, made afresh for it**, and no other file's. A `let` that panics in one test file fails that file's tests only. A test in `main.crn` starts from `main.crn`'s `let`s; its other statements don't run, as in a program of one file.
+- **`test` blocks beside the code in `src/` run**, and so do the examples in doc comments, for the files that are named.
+- **A failed `Assert` in a function of another file is reported at that file's line** (`"at"` in the JSON output has a `file` then).
+- **If any file of the project has an error, no test runs**, and the files with errors are listed as not building, named or not. If the project uses something a later phase compiles, the tests of every file named are skipped, with the file the gap is in.
+- **The corpus runs a project's tests**: a project with a `.tests` file beside it has to report exactly that, the times aside (`tested`).
+
+The fourth slice: **`private`, and what the entry file keeps.**
+
+- **`private` is a keyword**, written where `public` can be: on a function, a type, a member, or a top-level `let`. Writing both is an error. In a program of one file it changes nothing.
+- **A `private` declaration is its file's own.** Two files of one namespace can each have a `private` `Twice`, and each means its own. Used from another file, by its bare name or in full, it is C0246, which names the file it is private to.
+- **A `private` member** (a field, a method, a property, a constructor) can be used only in the file it is written in. An `extend` block in another file is another file.
+- **A name the entry file declares, used from another file**, is C0245: it says the entry file has it and that nothing sees the entry file. Before, it was an unknown name.
+- **A file's own declaration that hides its namespace's is a warning**, C0250: a `private` one, or one in a test file, with the name of a declaration the namespace offers from another file.
+- **What a file offers leaves its `private` parts out**, names aside: changing a private function's signature checks that file again and no other (a test counts it).
+- **The editors know the word**: the TextMate and tree-sitter grammars and the Vim, Emacs and Sublime files colour `private` as a modifier, where it was marked as reserved.
+
+The fifth slice: **constants, and only the entry file runs code.**
+
+- **A top-level `let` of one name in a file under `src/` other than `main.crn` is a constant.** It belongs to its namespace like a function: other files use it by its name, in full (`Acme.Limits.Timeout`), or through `using`, and `private` keeps it to its file.
+- **The compiler works every constant out**, in whatever order they are written and across files, and writes the value where it is used. Its sums are the program's: an `int` divided rounds towards zero, `%` keeps the left side's sign, a `float`'s `%` is done as `double`s, strings are ordered by UTF-16 code units. The `constants` corpus project prints each constant beside the same sum done when the program runs.
+- **A constant is a number, a string or a `bool`.** Its value is literals and other constants, with operators, number conversions (`long(Max)`), `Math.PI` and `Math.E`, and strings with constants inside. Its type is written unless its value is one literal, and always when it is `public` (C0242).
+- **What would run is an error outside the entry file** (C0241): a `var`, a `let` of a pattern or with no value, a statement, a call, a list. A `double` joined to a string is one too: its digits are the host's to write. In a test file, `let`s and `var`s are still made afresh for each test, and any other statement is C0241.
+- **A constant that needs itself is C0243**, which names the way round; **one whose arithmetic doesn't fit, or divides by zero, is C0244**. Both would have been a panic when run.
+- **What a file offers holds each constant's name and type, not its value.** Changing a value checks that file again and no other (a test counts it); the constants are worked out again after every edit, in one step for the project, and what is wrong with one is said in its own file.
+- **An entry file's global used from another file is C0245**, like its functions and types, where it was an unknown name.
+
+The sixth slice: **what a signature may name, and what a declaration may be called.**
+
+- **A signature names only types at least as visible as itself** (C0247): a `public` function can't take or give back a type that isn't `public`, and nothing outside a file names one of its `private` types, in parameters and results, a record's fields, an enum's cases, `where` bounds and implemented interfaces. A member is as visible as its word says, and never more than its type; what an interface asks for is as visible as the interface. How far a type is seen is part of what its file offers, so making a type less visible checks the files that use it again (a test). Only a project has the rule: in a program of one file everything is the program's own.
+- **Nothing is called after a root namespace** (C0248): the project's own, or `Std`.
+- **Nothing has the full name a folder gives** (C0249): a type `Orders` in `Acme` beside `src/orders/` would make `Acme.Orders.Find` mean a member of the type.
+- **A function and a type of one namespace can't share a name** (C0211), and C0211 says which file the other declaration is in. Two folders that give one namespace stop the project from loading, as before; the `two-folders` corpus project shows it.
+- **The `shop` corpus project broke the rule**: its exported `Count` took a list of a `Line` that wasn't `public`. Its `Line` is `public` now.
+
+The seventh slice: **the rest of the tools, and an example.**
+
+- **A project's panic names each frame's file and line**: `at Total (src/orders/total.crn:2:12)`. The `cairn.lines` section lists the files the code came from, and each entry says which; the source map it travels through `wasm-opt` in lists them as its sources, and the loader reads them. A program of one file has a list of one. A failed test's frames say the same.
+- **`cairn fmt` with no path, anywhere inside a project, formats the project's files** under `src/` and `tests/` and nothing else, printing paths as seen from where it was run.
+- **A name in a namespace the file doesn't open says so** (C0201, C0202): `the namespace Shop has a Money`, with `using Shop;` as the fix, put after the file's last `using`. Two namespaces that have it are both named.
+- **`examples/12-shop/`** is a program of four files in two namespaces, with tests under `tests/`, using `using`, full names, `private`, constants and a `public` record. A test checks, runs and tests every project in `examples/`, and `scripts/check.sh` checks it is listed in the spec.
+
+**The review.** An independent agent reviewed the milestone and tested it for half an hour: three High findings, five Medium, ten Low and some nits, every one reproduced but one. All three High and all five Medium are fixed, each with a test or a corpus project:
+
+- *Two `public` functions with one export name passed `check` and crashed the build* (C0399): one in the entry file and one in the root namespace, or two in test files. A test file's functions are no longer exported, and the first case is a new error, C0251. An internal error is filed under no file.
+- *A file's interface left out a type's type parameters and which interface methods have a default body*, so a kept check went stale (`cairn check --watch` showed it). The interface now holds both, and the entry file's global names. A test makes every one-line and one-word deletion to a sample project of five files, 241 edits, and compares every kept check with a fresh one; it fails if either part is taken out again.
+- *Checking a project cost files × declarations* in time and memory: 300 files took 6 s and 2.9 GB, and 1,000 files ran past 29 GB. A project's declarations are now collected once after each edit and shared by every file's check: 300 files take 1.1 s and 70 MB, 1,000 files 3.4 s and 343 MB, and a test counts one collection an edit.
+- *C0236 never fired in a project's entry file*; it does now.
+- *C0239 was raised for types only*; a function, a constant or a constructor two opened namespaces have is C0239 now too, where it was C0202.
+- *A full name didn't work in a pattern* (`Acme.Shapes.Kind.Round(r)`); it does, and the `full-names` corpus project runs one.
+- *A root namespace named after a standard module* (`name = "math"`) took that module's place; it is refused when the project is loaded.
+- *A typed hole listed functions the file can't write*, by internal names; it lists only those it can, by the names it writes.
+
+Of the Low ones: a file can write its own `private` declaration in full; an unknown name suggests the closest one again; messages show short names (one pass over every message, which keeps full names where they are the point); a `private` and a public declaration of one name in one file are C0211, where they were C0250 about the same file; the entry file's and test files' globals that hide a namespace's declaration are C0250; another file's `Main` never runs, and C0235 looks at the entry file's own; C0247 skips type parameters and checks an `extend`'s interfaces; the project loader doesn't follow links, and neither it nor `fmt` goes into a nested project; `cairn test` with no path inside a project tests the project; a one-file project's frames say `src/main.crn`; C0249 says `./` from inside the folder; `cairn run` on a project with no `src/main.crn` says so; a `using` from `src/` of a namespace only `tests/` gives is C0240; and a default value that is one constant compiles.
+
+**Known gaps after the review**, each left on purpose:
+
+- Two files can't each have a `private` member of one name in an `extend` of a shared type: a type's members are one list. That is milestone 2's, with `opaque` (decision 0040), which needs file-own helpers the same way.
+- `cairn check --watch` reads the project's files once, when it starts: a new file or folder isn't seen until it is started again.
+- `cairn test --format json` names files as `./tests/...`, and the stacks name them `tests/...`.
+- `public` on a top-level `let` in the entry file, and `private` on an `extend`, are accepted and mean nothing.
+- A default value that does arithmetic on constants (`Base * 2`) is still C0301; one constant alone compiles.
+
+**Left for milestone 2**: `cairn lsp` and `cairn mcp` opening a project, and `cairn check --emit interface`.
 
 ## After the phase
 

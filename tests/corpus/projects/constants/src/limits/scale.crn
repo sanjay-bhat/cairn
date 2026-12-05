@@ -1,0 +1,15 @@
+// A constant of the same namespace in another file, and the sums the constants in
+// `sums.crn` are checked against: the same arithmetic, done by the running program.
+
+let Scale = 1000000L;
+
+int Quotient(int a, int b) => a / b;
+int Remainder(int a, int b) => a % b;
+long Product(long a, long b) => a * b;
+double Ratio(double a, double b) => a / b;
+double Left(double a, double b) => a % b;
+float LeftFloat(float a, float b) => a % b;
+int Cut(double x) => int(x);
+float Narrow(double x) => float(x);
+bool Before(string a, string b) => a < b;
+string Joined(string a, int n, bool b) => a + n + b;

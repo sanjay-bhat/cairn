@@ -27,7 +27,7 @@ impl std::fmt::Display for Path {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct File {
     pub decls: Vec<TopDecl>,
 }
@@ -66,7 +66,10 @@ pub struct Attribute {
 pub struct Item {
     pub attrs: Vec<Attribute>,
     pub doc: Option<String>,
+    /// Written `public`: other packages can use it (decision 0039).
     pub public: bool,
+    /// Written `private`: only the file it is in can use it.
+    pub private: bool,
     pub is_static: bool,
     pub kind: ItemKind,
     pub span: Span,
@@ -257,6 +260,10 @@ pub enum StmtKind {
     /// `let` (immutable) or `var` (mutable)
     Let {
         mutable: bool,
+        /// Written `public` or `private`, which only a top-level `let` can be: a
+        /// constant of its namespace (decision 0039).
+        public: bool,
+        private: bool,
         /// `using let`: a buffer that's freed when the block ends.
         scoped: bool,
         pat: Pattern,

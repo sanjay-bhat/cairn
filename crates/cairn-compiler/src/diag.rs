@@ -10,7 +10,36 @@ pub struct Span {
     pub end: u32,
 }
 
+/// The offsets one file of a project may use (decision 0039). Each file has its own range,
+/// so a span says which file it is in and no two files' spans are ever equal: the checker's
+/// types, keyed by span, can then be put together for a whole program. A source file is at
+/// most 2 MB (`syntax::MAX_SOURCE_BYTES`), so a range of 4 MB always holds one.
+pub const FILE_RANGE: u32 = 1 << 22;
+
+/// The most files one project can have: as many ranges as fit in a span's 32 bits.
+pub const MAX_PROJECT_FILES: usize = 1 << 10;
+
+/// Where the offsets of a project's file number `file` start. A program of one file is
+/// file 0, whose offsets are those of its text.
+pub fn file_base(file: usize) -> u32 {
+    file as u32 * FILE_RANGE
+}
+
 impl Span {
+    /// Which file of its project the span is in.
+    pub fn file(self) -> usize {
+        (self.start / FILE_RANGE) as usize
+    }
+
+    /// The span as its own file's text counts it, from 0.
+    pub fn local(self) -> Span {
+        let base = file_base(self.file());
+        Span {
+            start: self.start - base,
+            end: self.end.saturating_sub(base),
+        }
+    }
+
     pub fn new(start: usize, end: usize) -> Span {
         Span {
             start: start as u32,

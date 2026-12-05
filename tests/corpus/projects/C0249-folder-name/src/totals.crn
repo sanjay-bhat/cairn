@@ -1,0 +1,4 @@
+// `src/orders/` gives the namespace `Acme.Orders`, so nothing in `Acme` can be called
+// `Orders`: `Acme.Orders.Find` would mean a member of it.
+
+record Orders(int Count);

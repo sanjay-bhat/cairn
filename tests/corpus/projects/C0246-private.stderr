@@ -1,0 +1,15 @@
+error[C0246]: `Twice` is private to src/orders/find.crn
+  --> src/orders/second.crn:2:24
+   |
+ 2 | int Second(Tally t) => Twice(3) + t.total;
+   |                        ^^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+error[C0246]: `Tally.total` is private to src/orders/find.crn
+  --> src/orders/second.crn:2:37
+   |
+ 2 | int Second(Tally t) => Twice(3) + t.total;
+   |                                     ^^^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+
+Checked 3 files: 2 errors.

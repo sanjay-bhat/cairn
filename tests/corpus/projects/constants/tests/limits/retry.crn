@@ -1,0 +1,16 @@
+// A test file's own `let` is no constant: it is made afresh for each test, from one.
+let waited = Waited(MaxRetries);
+
+test "constants are worked out before anything runs" {
+    Assert.Equal(Timeout, 1500);
+    Assert.Equal(waited, 4500);
+    Assert.Equal(Budget, 1500000000L);
+}
+
+test "a constant is the value, wherever it is used" {
+    var total = 0;
+    for (var i = 0; i < MaxRetries; i++) {
+        total += Timeout;
+    }
+    Assert.Equal(total, waited);
+}

@@ -282,7 +282,8 @@ impl<'a> Gen<'a> {
         let TypeKind::Named { path, .. } = &x.target.kind else {
             return;
         };
-        if let Some(ast) = self.type_asts.get_mut(&path.to_string()) {
+        let target = self.full(&path.to_string(), path.span);
+        if let Some(ast) = self.type_asts.get_mut(&target) {
             ast.members.extend(x.members.iter());
         }
     }
@@ -381,6 +382,7 @@ impl<'a> Gen<'a> {
     pub(super) fn resolve(&self, t: &Type, generics: &[String]) -> Ty {
         Resolver {
             type_names: &self.type_names,
+            names: self.names,
         }
         .resolve(t, generics, &mut Vec::new())
     }
@@ -604,6 +606,7 @@ impl<'a> Gen<'a> {
             ctor: None,
             implements: Vec::new(),
             span: Span::new(0, 0),
+            private_members: Default::default(),
         };
         let made = match t {
             Ty::Option(v) => Some(builtin("Option", vec![("Some", Some(v)), ("None", None)])),
@@ -901,7 +904,11 @@ impl<'a> Gen<'a> {
         let params: Vec<Ty> = f.params.iter().map(|p| p.subst(&subst)).collect();
         let ret = f.ret.subst(&subst);
         let list: Vec<String> = targs.iter().map(|t| t.to_string()).collect();
-        let name = format!("{}<{}>", decl.name.name, list.join(", "));
+        let name = format!(
+            "{}<{}>",
+            crate::project::short(&decl.name.name),
+            list.join(", ")
+        );
         let mut g = FnGen::new(self, ret.clone(), false);
         g.subst = subst;
         let s = g.function(decl, &params, &ret, Vec::new()).ok()?;
@@ -1302,10 +1309,11 @@ impl<'a> Gen<'a> {
                 let def = g.m.def_of(t)?;
                 let n = &def.name;
                 match def.kind {
-                    DefKind::Class | DefKind::Interface => g.string_const(n),
+                    // A type prints under the name it is written with, not its full one.
+                    DefKind::Class | DefKind::Interface => g.string_const(crate::project::short(n)),
                     DefKind::Record => {
                         let s = g.m.struct_index(t);
-                        g.string_const(&format!("{n}("));
+                        g.string_const(&format!("{}(", crate::project::short(n)));
                         let fields: Vec<(Option<&str>, Ty)> = def
                             .fields
                             .iter()

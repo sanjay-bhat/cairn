@@ -1,0 +1,3 @@
+public int Fixture() => 2;
+
+test "two" { Assert.Equal(Fixture(), 2); }

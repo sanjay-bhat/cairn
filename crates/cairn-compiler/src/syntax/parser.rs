@@ -28,15 +28,22 @@ pub fn type_brackets(src: &str) -> Option<Vec<u32>> {
 }
 
 pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
+    parse_file_at(src, 0)
+}
+
+/// Parses a file of a project: every span is moved up by `base`, the start of the file's
+/// own range of offsets (`diag::file_base`), so that no two files' spans are equal.
+pub fn parse_file_at(src: &str, base: u32) -> (File, Vec<Diagnostic>) {
     // Checking takes a few hundred bytes of memory for each byte of source. A file far
     // larger than any program is refused before it costs anything: the editor, the agent
     // server and the playground all take text from whoever is on the other end.
-    if let Some(diag) = too_large(src) {
+    if let Some(mut diag) = too_large(src) {
         let (file, _) = parse_file("");
+        diag.span = Span::at(base);
         return (file, vec![diag]);
     }
     crate::with_big_stack(|| {
-        let (toks, mut diags) = super::lexer::lex(src);
+        let (toks, mut diags) = lex_range(src, 0, src.len(), base);
         // WebAssembly holds a program's text as names, and a name has a largest size.
         for t in &toks {
             let TokenKind::Str { parts, .. } = &t.kind else {
@@ -59,11 +66,12 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
             }
         }
         let mut p = Parser::new(src, toks);
+        p.base = base;
         let file = p.file();
         if p.spent {
             // The report may have been made inside a look-ahead, which forgets its errors.
             p.diags.retain(|d| d.message != SPENT);
-            let end = src.len() as u32;
+            let end = src.len() as u32 + base;
             p.diags.push(
                 Diagnostic::error("C0116", SPENT, Span { start: end, end })
                     .with_label("the parser stopped here")
@@ -139,6 +147,8 @@ const MAX_CHAIN: usize = 500;
 struct Parser<'a> {
     src: &'a str,
     toks: Vec<Token>,
+    /// Where this file's offsets start: every token's span is `base` past its place in `src`.
+    base: u32,
     pos: usize,
     diags: Vec<Diagnostic>,
     depth: usize,
@@ -179,6 +189,7 @@ impl<'a> Parser<'a> {
         Parser {
             src,
             toks,
+            base: 0,
             pos: 0,
             diags: Vec::new(),
             depth: 0,
@@ -465,6 +476,7 @@ impl<'a> Parser<'a> {
                     | Kw::Test
                     | Kw::Eval
                     | Kw::Public
+                    | Kw::Private
                     | Kw::Using,
                 ) if self.pos > start => return,
                 _ => {
@@ -561,10 +573,65 @@ impl<'a> Parser<'a> {
             self.semi();
             return Ok(TopDecl::Uses(caps, self.since(start)));
         }
+        if self.at_modified_let() {
+            // `public let Limit: int = 3;`: a constant, and who can use it.
+            let (mut public, mut private) = (false, false);
+            while self.at_kw(Kw::Public) || self.at_kw(Kw::Private) {
+                (public, private) = self.visibility(public, private);
+            }
+            let mut stmt = self.let_stmt(true)?;
+            stmt.span = self.since(start);
+            if let StmtKind::Let {
+                public: p,
+                private: q,
+                ..
+            } = &mut stmt.kind
+            {
+                (*p, *q) = (public, private);
+            }
+            return Ok(TopDecl::Stmt(stmt));
+        }
         if self.at_item() {
             return Ok(TopDecl::Item(self.item(Ctx::Free)?));
         }
         Ok(TopDecl::Stmt(self.stmt()?))
+    }
+
+    /// Is this `public` or `private` (or both, which is an error said elsewhere) before
+    /// a `let` or a `var`?
+    fn at_modified_let(&self) -> bool {
+        let mut i = self.pos;
+        while matches!(
+            self.toks.get(i).map(|t| &t.kind),
+            Some(TokenKind::Kw(Kw::Public | Kw::Private))
+        ) {
+            i += 1;
+        }
+        i > self.pos
+            && matches!(
+                self.toks.get(i).map(|t| &t.kind),
+                Some(TokenKind::Kw(Kw::Let | Kw::Var))
+            )
+    }
+
+    /// Takes a `public` or a `private`, and gives back what is now written. The two say
+    /// opposite things, so the second is an error and changes nothing.
+    fn visibility(&mut self, public: bool, private: bool) -> (bool, bool) {
+        let span = self.span();
+        let now_public = self.bump().kind == TokenKind::Kw(Kw::Public);
+        if (public && !now_public) || (private && now_public) {
+            self.diags.push(
+                Diagnostic::error(
+                    "C0110",
+                    "`public` and `private` can't both be written",
+                    span,
+                )
+                .with_label("one or the other")
+                .with_note("`private` is for the file it is written in, `public` for other packages too, and neither for the package"),
+            );
+            return (public, private);
+        }
+        (public || now_public, private || !now_public)
     }
 
     fn ident_list(&mut self) -> PResult<Vec<Ident>> {
@@ -580,6 +647,7 @@ impl<'a> Parser<'a> {
         match self.peek() {
             TokenKind::Kw(
                 Kw::Public
+                | Kw::Private
                 | Kw::Static
                 | Kw::Async
                 | Kw::Record
@@ -651,11 +719,12 @@ impl<'a> Parser<'a> {
         let doc = self.tok().doc.clone();
         let attrs = self.attributes()?;
         let mut public = false;
+        let mut private = false;
         let mut is_static = false;
         let mut is_async = false;
         loop {
-            if self.eat_kw(Kw::Public) {
-                public = true;
+            if self.at_kw(Kw::Public) || self.at_kw(Kw::Private) {
+                (public, private) = self.visibility(public, private);
             } else if self.eat_kw(Kw::Static) {
                 is_static = true;
             } else if self.eat_kw(Kw::Async) {
@@ -744,6 +813,7 @@ impl<'a> Parser<'a> {
             attrs,
             doc,
             public,
+            private,
             is_static,
             kind,
             span: self.since(start),
@@ -1303,6 +1373,8 @@ impl<'a> Parser<'a> {
         Ok(Stmt {
             kind: StmtKind::Let {
                 mutable,
+                public: false,
+                private: false,
                 scoped: false,
                 pat,
                 ty,
@@ -1912,9 +1984,14 @@ impl<'a> Parser<'a> {
             .map(|part| match part {
                 StrPart::Text(t) => StrSegment::Text(t),
                 StrPart::Expr { span, format } => {
-                    let (toks, mut diags) =
-                        lex_range(self.src, span.start as usize, span.end as usize);
+                    let (toks, mut diags) = lex_range(
+                        self.src,
+                        (span.start - self.base) as usize,
+                        (span.end - self.base) as usize,
+                        self.base,
+                    );
                     let mut sub = Parser::new(self.src, toks);
+                    sub.base = self.base;
                     sub.depth = self.depth;
                     let expr = match sub.expr() {
                         Ok(e) if *sub.peek() == TokenKind::Eof => e,

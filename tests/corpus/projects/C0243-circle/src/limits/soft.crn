@@ -1,0 +1,6 @@
+// `Soft` needs `Hard`, in another file, which needs `Soft`.
+
+let Soft: int = Hard - Margin;
+let Margin = 10;
+let Alone: int = Alone + 1;
+let Fine: int = Margin * 2;

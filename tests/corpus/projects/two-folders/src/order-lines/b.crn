@@ -1,0 +1,2 @@
+// `order_lines` and `order-lines` both give the namespace `Acme.OrderLines`.
+int B() => 2;

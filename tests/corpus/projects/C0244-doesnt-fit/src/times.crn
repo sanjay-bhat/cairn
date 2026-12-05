@@ -1,0 +1,12 @@
+// A constant whose arithmetic doesn't fit its type, or divides by zero, would stop the
+// program when run. The compiler works constants out, so it is an error when compiled.
+
+let Day = 86400;
+let Micros: int = Day * 1000000;
+let None0 = 0;
+let PerNone: int = Day / None0;
+let Small: byte = byte(Day);
+let Flipped: int = -Least;
+let Least = -2147483648;
+let Huge: long = long(1e30);
+let Fits: long = long(Day) * 1000000L;

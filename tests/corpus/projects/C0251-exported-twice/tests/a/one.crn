@@ -1,0 +1,4 @@
+// A test file's functions are never exported, so two of them may share a name.
+public int Fixture() => 1;
+
+test "one" { Assert.Equal(Fixture(), 1); }

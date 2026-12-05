@@ -16,6 +16,182 @@ pub fn outline(file: &File) -> String {
     out
 }
 
+/// What other files of a project can use of this one (decisions 0039 and 0040): its `using`
+/// lines, which say what its signatures' names mean, and every declaration's signature,
+/// with no bodies, tests or statements. Two versions of a file with the same interface
+/// check every other file the same way, so the database compares these.
+///
+/// What the file is to its project says what its top-level `let`s are. A source file's are
+/// constants: each is listed with its type, written or its one literal's. Its value isn't:
+/// no other file's check depends on it, and the project's constants are worked out after
+/// every edit. The entry file's are globals, which no other file can use; their names are
+/// listed, so that reaching for one is answered with why not. A test file's are its own.
+///
+/// Anything another file's check reads has to be here, or that file's kept check goes
+/// stale: the database's tests make every one-line and one-word edit to a sample project
+/// and compare the kept checks with fresh ones.
+pub fn interface(file: &File, role: crate::project::Role) -> String {
+    use crate::project::Role;
+    let constants = role == Role::Source;
+    let mut out = String::new();
+    for decl in &file.decls {
+        match decl {
+            TopDecl::Using(path, _) => line(&mut out, 0, &format!("using {path}")),
+            TopDecl::Item(item) => {
+                if matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_)) {
+                    continue;
+                }
+                // Of something `private`, another file is told only that it is there
+                // (so that reaching for it can be answered with why not). Its signature
+                // can change without any other file being checked again.
+                let name = match &item.kind {
+                    ItemKind::Function(f) | ItemKind::Extern(f) => Some(&f.name),
+                    ItemKind::Record(r) => Some(&r.name),
+                    ItemKind::Class(c) => Some(&c.name),
+                    ItemKind::Enum(e) => Some(&e.name),
+                    ItemKind::Interface(i) => Some(&i.name),
+                    _ => None,
+                };
+                if let (true, Some(name)) = (item.private, name) {
+                    line(&mut out, 0, &format!("private {}", name.name));
+                    continue;
+                }
+                let (offered, kept) = without_private(item);
+                item_outline(&mut out, 0, &offered);
+                for name in kept {
+                    line(&mut out, 1, &format!("private {name}"));
+                }
+                defaults(&mut out, &offered);
+                shape(&mut out, &offered);
+            }
+            TopDecl::Stmt(Stmt {
+                kind: StmtKind::Let { pat, .. },
+                ..
+            }) if role == Role::Entry => {
+                let mut bound_names = Vec::new();
+                bound(pat, &mut bound_names);
+                for (_, name) in bound_names {
+                    line(&mut out, 0, &format!("global {name}"));
+                }
+            }
+            TopDecl::Stmt(stmt) if constants => {
+                let Some((name, private)) = crate::project::constant_name(stmt) else {
+                    continue;
+                };
+                let StmtKind::Let {
+                    public, ty, init, ..
+                } = &stmt.kind
+                else {
+                    continue;
+                };
+                if private {
+                    line(&mut out, 0, &format!("private {}", name.name));
+                    continue;
+                }
+                let of = match (ty, init.as_ref().and_then(crate::project::literal_kind)) {
+                    (Some(t), _) => type_str(t),
+                    (None, Some(kind)) => kind.to_string(),
+                    (None, None) => "?".to_string(),
+                };
+                let public = if *public { "public " } else { "" };
+                line(&mut out, 0, &format!("{public}let {}: {of}", name.name));
+            }
+            TopDecl::Uses(..) | TopDecl::Stmt(_) => {}
+        }
+    }
+    out
+}
+
+/// A type or an `extend` block without its `private` members, and their names.
+fn without_private(item: &Item) -> (Item, Vec<String>) {
+    let mut item = item.clone();
+    let mut kept = Vec::new();
+    let members = match &mut item.kind {
+        ItemKind::Record(r) => &mut r.members,
+        ItemKind::Class(c) => &mut c.members,
+        ItemKind::Enum(e) => &mut e.members,
+        ItemKind::Interface(i) => &mut i.members,
+        ItemKind::Extend(x) => &mut x.members,
+        _ => return (item, kept),
+    };
+    members.retain(|m| {
+        if !m.private {
+            return true;
+        }
+        kept.push(match &m.kind {
+            ItemKind::Function(f) => f.name.name.clone(),
+            ItemKind::Field(f) => f.name.name.clone(),
+            ItemKind::Property(p) => p.name.name.clone(),
+            ItemKind::Constructor(_) => "()".to_string(),
+            _ => String::new(),
+        });
+        false
+    });
+    (item, kept)
+}
+
+/// What the outline's lines leave out of a type that another file's check reads: its type
+/// parameters, in order, and which of an interface's methods have a default body (a type
+/// that implements the interface needn't write those).
+fn shape(out: &mut String, item: &Item) {
+    let (name, generics) = match &item.kind {
+        ItemKind::Record(r) => (&r.name, &r.generics),
+        ItemKind::Class(c) => (&c.name, &c.generics),
+        ItemKind::Enum(e) => (&e.name, &e.generics),
+        ItemKind::Interface(i) => (&i.name, &i.generics),
+        _ => return,
+    };
+    if !generics.is_empty() {
+        let g: Vec<&str> = generics.iter().map(|g| g.name.name.as_str()).collect();
+        line(out, 1, &format!("generics {}<{}>", name.name, g.join(", ")));
+    }
+    if let ItemKind::Interface(i) = &item.kind {
+        for m in &i.members {
+            if let ItemKind::Function(f) = &m.kind {
+                if f.body.is_some() {
+                    line(out, 1, &format!("default {}", f.name.name));
+                }
+            }
+        }
+    }
+}
+
+/// Which parameters have a default value, which a caller may leave out: the outline's
+/// signatures don't say.
+fn defaults(out: &mut String, item: &Item) {
+    let mut mark = |name: &str, params: &[Param]| {
+        if params.iter().any(|p| p.default.is_some()) {
+            let flags: String = params
+                .iter()
+                .map(|p| if p.default.is_some() { '1' } else { '0' })
+                .collect();
+            line(out, 1, &format!("defaults {name} {flags}"));
+        }
+    };
+    let members: &[Item] = match &item.kind {
+        ItemKind::Function(f) | ItemKind::Extern(f) => {
+            mark(&f.name.name, &f.params);
+            &[]
+        }
+        ItemKind::Constructor(c) => {
+            mark(&c.name.name, &c.params);
+            &[]
+        }
+        ItemKind::Record(r) => {
+            mark(&r.name.name, &r.params);
+            &r.members
+        }
+        ItemKind::Class(c) => &c.members,
+        ItemKind::Enum(e) => &e.members,
+        ItemKind::Interface(i) => &i.members,
+        ItemKind::Extend(x) => &x.members,
+        _ => &[],
+    };
+    for m in members {
+        defaults(out, m);
+    }
+}
+
 /// The names a file declares at its top level, each with what it is (`cairn check --emit
 /// names`, one `kind name` a line): `fn`, `record`, `class`, `enum`, `interface`, `extend`
 /// for a type it extends, and `let` for every name a top-level `let` or `var` binds, through
@@ -122,6 +298,9 @@ fn prefix(item: &Item) -> String {
     }
     if item.public {
         s.push_str("public ");
+    }
+    if item.private {
+        s.push_str("private ");
     }
     if item.is_static {
         s.push_str("static ");

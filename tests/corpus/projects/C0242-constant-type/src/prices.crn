@@ -1,0 +1,8 @@
+// A constant's type is written unless its value is a single literal, and always when it
+// is `public`.
+
+let Each = 250;
+let Count = -4;
+let Total = Each * Count;
+public let Currency = "EUR";
+public let Limit: int = 10;

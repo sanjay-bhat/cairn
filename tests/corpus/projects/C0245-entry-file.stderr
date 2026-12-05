@@ -1,0 +1,8 @@
+error[C0245]: `Helper` is declared in src/main.crn, the entry file, and no other file sees the entry file
+  --> src/twice.crn:2:25
+   |
+ 2 | int Twice(int n) => n + Helper();
+   |                         ^^^^^^ out of reach from here
+   = note: the entry file is the top of the program; what other files need belongs in another file
+
+Checked 2 files: 1 error.

@@ -1,0 +1,25 @@
+using Acme.Limits;
+
+Console.Print(MaxRetries);
+Console.Print(Timeout);
+Console.Print(Greeting);
+Console.Print(Budget);
+Console.Print(Tau > 6.28 && Tau < 6.29);
+Console.Print(Patient);
+Console.Print(Lowest);
+Console.Print(Share);
+Console.Print(Waited(2));
+Console.Print(Acme.Limits.Timeout + 1);
+
+// Each constant against the same sum done now.
+Console.Print(Quot == Quotient(-Seven, Two));
+Console.Print(Rem == Remainder(-Seven, Two));
+Console.Print(Wide == Product(Scale, Scale));
+Console.Print(Third == Ratio(1.0, 3.0));
+Console.Print(Over == Left(-7.5, 2.0));
+Console.Print(OverFloat == LeftFloat(7.5f, 2.0f));
+Console.Print(Whole == Cut(-7.9));
+Console.Print(Thin == Narrow(0.1));
+Console.Print(Astral == Before("～", "😀"));
+Console.Print(Text == Joined("n=", Seven, true));
+Console.Print(Never);

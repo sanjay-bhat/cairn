@@ -1,0 +1,8 @@
+warning[C0236]: `Show` reads `p` before its `let` has run
+  --> src/main.crn:7:1
+   |
+ 7 | Console.Print(Show());
+   | ^^^^^^^^^^^^^^^^^^^^^ `p` isn't set yet here
+   = note: top-level statements run in order: move the `let p` above this line
+
+Checked 2 files: no errors, 1 warning.

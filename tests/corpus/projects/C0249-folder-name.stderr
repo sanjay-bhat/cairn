@@ -1,0 +1,8 @@
+error[C0249]: `Orders` would have the full name `Acme.Orders`, the namespace of `src/orders/`
+  --> src/totals.crn:4:8
+   |
+ 4 | record Orders(int Count);
+   |        ^^^^^^ a folder gives this name
+   = note: `Acme.Orders.Name` would mean a member of this declaration, not the namespace's `Name`; rename the declaration or the folder
+
+Checked 3 files: 1 error.

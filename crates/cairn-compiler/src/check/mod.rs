@@ -4,6 +4,7 @@
 //! library, which has no signatures yet: anything from it has type `Unknown`, which is
 //! compatible with everything. See `ty.rs`.
 
+pub mod consts;
 pub mod early;
 pub mod exhaust;
 pub mod fields;
@@ -12,12 +13,15 @@ pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
+pub mod visibility;
 
 use crate::diag::{Diagnostic, Edit, Span};
+use crate::project::{Names, Role};
 use crate::syntax::ast::*;
 use exhaust::{Ctor, Ctors, Pat};
 use std::collections::HashMap;
-use symbols::{suggest, CaseSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
+use std::sync::Arc;
+use symbols::{suggest, CaseSig, ConstSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 
 /// Checks a parsed file and returns its diagnostics.
@@ -29,7 +33,9 @@ pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
 /// every expression it checked. Code generation reads the types.
 pub struct Analysis {
     pub diags: Vec<Diagnostic>,
-    pub syms: Symbols,
+    /// The declarations the file was checked against. In a project, the whole project's,
+    /// shared by every file checked after the same edit.
+    pub syms: Arc<Symbols>,
     pub types: Types,
     /// The locals of the file and every use of them, for editors (`ide.rs`).
     pub locals: Locals,
@@ -82,6 +88,14 @@ pub struct Types(
 );
 
 impl Types {
+    /// Adds the types of another file of the same project. Each file has its own range of
+    /// offsets (`diag::file_base`), so nothing here is replaced.
+    pub fn absorb(&mut self, other: &Types) {
+        self.0.extend(other.0.iter().map(|(k, v)| (*k, v.clone())));
+        self.1.extend(other.1.iter().map(|(k, v)| (*k, v.clone())));
+        self.2.extend(other.2.iter().copied());
+    }
+
     /// Does working out the expression at `span` never finish? Its type is `never` or
     /// holds one, a part of it that always runs never finishes, or every way through it
     /// ends so. This is the one place that is decided: the builder reads it.
@@ -147,16 +161,130 @@ pub enum Resolved {
 
 /// Checks a parsed file and returns everything code generation needs.
 pub fn analyze(file: &File, src: &str) -> Analysis {
+    analyze_in(file, src, 0, None)
+}
+
+/// A project's declarations, collected once after each edit and shared by every file's
+/// check: collecting them for each file would cost files × declarations, in time and in
+/// memory, since each file's check keeps what it was checked against.
+pub struct Collected {
+    pub syms: Arc<Symbols>,
+    type_names: Arc<HashMap<String, (DefKind, usize)>>,
+    /// How far each type is seen (C0247).
+    levels: HashMap<String, visibility::Vis>,
+    /// What collecting them said, about every file.
+    diags: Vec<Diagnostic>,
+}
+
+impl Collected {
+    /// `decls` is every file's declarations, renamed.
+    pub fn new(decls: &File, names: &Names) -> Collected {
+        let mut diags = Vec::new();
+        let syms = symbols::collect_in(decls, Some(names), &mut diags);
+        Collected {
+            type_names: Arc::new(type_names(&syms)),
+            syms: Arc::new(syms),
+            levels: visibility::levels(decls),
+            diags,
+        }
+    }
+}
+
+fn type_names(syms: &Symbols) -> HashMap<String, (DefKind, usize)> {
+    syms.types
+        .iter()
+        .map(|(name, def)| (name.clone(), (def.kind, def.generics.len())))
+        .collect()
+}
+
+/// A file's place in its project, for checking it (decision 0039).
+pub struct Within<'a> {
+    /// Every file's declarations, under their full names (`project::rename`).
+    pub decls: &'a File,
+    /// What those declarations are, collected once for the project.
+    pub collected: &'a Collected,
+    pub names: &'a Names,
+    /// What the file is to the project: only the entry file runs code, a source file's
+    /// top-level `let`s are constants, and a test file's are made afresh for each test.
+    pub role: Role,
+}
+
+/// Checks one file. `base` is where its spans start. In a project, `file` is the file with
+/// its declarations renamed, and `within` holds the rest of the project: the declarations
+/// are collected from all of it, and only this file's code is checked. Only what is said
+/// about this file is returned.
+pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) -> Analysis {
     crate::with_big_stack(|| {
         exhaust::start_file();
         let mut diags = Vec::new();
-        let syms = symbols::collect(file, &mut diags);
-        let mut type_names = HashMap::new();
-        for (name, def) in &syms.types {
-            type_names.insert(name.clone(), (def.kind, def.generics.len()));
+        let names = within.map(|w| w.names);
+        let here = crate::diag::Span::at(base).file();
+        let (syms, type_names) = match within {
+            // What the declarations of other files get wrong is said when they are checked.
+            Some(w) => {
+                diags.extend(
+                    w.collected
+                        .diags
+                        .iter()
+                        .filter(|d| d.span.file() == here)
+                        .cloned(),
+                );
+                (w.collected.syms.clone(), w.collected.type_names.clone())
+            }
+            None => {
+                let syms = symbols::collect(file, &mut diags);
+                let type_names = Arc::new(type_names(&syms));
+                (Arc::new(syms), type_names)
+            }
+        };
+        if let Some(names) = names {
+            for (span, name) in names.unknown_usings(here) {
+                diags.push(
+                    Diagnostic::error(
+                        "C0240",
+                        format!("this project has no namespace `{name}`"),
+                        *span,
+                    )
+                    .with_label("no folder under `src/` gives this name")
+                    .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace"),
+                );
+            }
+            if let Some(w) = within {
+                diags.extend(visibility::check(file, names, &w.collected.levels));
+            }
+            for clash in names.clashes(here) {
+                diags.push(clash.diagnostic());
+            }
+            for (at, name) in names.declared_twice(here) {
+                diags.push(
+                    Diagnostic::error("C0211", format!("`{name}` is declared twice"), *at)
+                        .with_label("this file declares it again without `private`")
+                        .with_note("in one file, a `private` declaration and one without the word share every use of the name; give one of them another name"),
+                );
+            }
+            if let Some(w) = within.filter(|w| w.role == Role::Entry) {
+                diags.extend(exported_twice(file, w.decls, names));
+            }
+            for h in names.hides(here) {
+                diags.push(
+                    Diagnostic::warning(
+                        "C0250",
+                        format!(
+                            "this file's own `{}` hides the one in {}",
+                            h.name, h.other
+                        ),
+                        h.at,
+                    )
+                    .with_label(format!("`{}` in this file means this one", h.name))
+                    .with_note("a file's own declaration wins over its namespace's; give one of them another name if this file means to use both"),
+                );
+            }
         }
         let mut c = Checker {
             src,
+            base,
+            names,
+            role: within.map_or(Role::Entry, |w| w.role),
             syms,
             type_names,
             diags,
@@ -211,6 +339,11 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
         }
         c.main_beside_statements(file);
         c.diags.extend(early::early_reads(file));
+        if let Some(names) = names {
+            for d in &mut c.diags {
+                shorten(d, &c.syms, names.root());
+            }
+        }
         let mut diags = c.diags;
         diags.sort_by_key(|d| d.span.start);
         Analysis {
@@ -220,6 +353,152 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
             locals: c.locals,
         }
     })
+}
+
+/// A message about a project says each declaration's short name, as the code calls it:
+/// `Stack`, not `Acme.Shapes.Stack`, and never the internal `Acme.<src/a.crn>.Helper`.
+/// A name stays full where being full is the point (C0239, C0249), where it names a
+/// namespace, and where two declarations of one short name would read alike. Fixes keep
+/// what they write.
+fn shorten(d: &mut Diagnostic, syms: &Symbols, root: &str) {
+    if matches!(d.code, "C0239" | "C0249") {
+        return;
+    }
+    let declared = |name: &str| {
+        name.contains(".<")
+            || syms.types.contains_key(name)
+            || syms.funcs.contains_key(name)
+            || syms.consts.contains_key(name)
+    };
+    // Every full name in the message, label and notes: (whole run, declaration's part).
+    let mut texts: Vec<&mut String> = vec![&mut d.message];
+    if let Some(l) = &mut d.label {
+        texts.push(l);
+    }
+    texts.extend(d.notes.iter_mut());
+    let mut found: Vec<(String, String)> = Vec::new();
+    for text in &texts {
+        for run in full_name_runs(text, root) {
+            // The longest part of it that is a declaration: `Acme.Shapes.Twice.n` is the
+            // parameter `n` of `Acme.Shapes.Twice`.
+            let parts: Vec<&str> = split_full(&run);
+            if let Some(k) = (1..=parts.len())
+                .rev()
+                .find(|&k| declared(&parts[..k].join(".")))
+            {
+                found.push((parts[..k].join("."), run));
+            }
+        }
+    }
+    // Two declarations of one short name keep their full names.
+    let short_of = |full: &str| split_full(full).last().copied().unwrap_or(full).to_string();
+    for (full, run) in &found {
+        let clash = found
+            .iter()
+            .any(|(other, _)| other != full && short_of(other) == short_of(full));
+        if clash {
+            continue;
+        }
+        let shown = run.replacen(full.as_str(), &short_of(full), 1);
+        for text in texts.iter_mut() {
+            if text.contains(run.as_str()) {
+                **text = text.replace(run.as_str(), &shown);
+            }
+        }
+    }
+}
+
+/// A full name's parts: `Acme.<src/a.crn>.Helper` is `Acme`, `<src/a.crn>`, `Helper`.
+fn split_full(name: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut in_path = false;
+    for (i, c) in name.char_indices() {
+        match c {
+            '<' => in_path = true,
+            '>' => in_path = false,
+            '.' if !in_path => {
+                parts.push(&name[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&name[start..]);
+    parts
+}
+
+/// Each run of a dotted name in `text` that starts with the root namespace: `Acme`, then
+/// names or `<path>` parts joined by dots.
+fn full_name_runs(text: &str, root: &str) -> Vec<String> {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(root).map(|i| i + from) {
+        from = at + root.len();
+        let before = text[..at].chars().next_back();
+        if before.is_some_and(|c| ident(c) || c == '.') {
+            continue;
+        }
+        let mut end = at + root.len();
+        loop {
+            let rest = &text[end..];
+            if let Some(path) = rest.strip_prefix(".<") {
+                match path.find('>') {
+                    Some(close) => end += 2 + close + 1,
+                    None => break,
+                }
+            } else if rest.starts_with('.') && rest[1..].starts_with(ident) {
+                end += 1 + rest[1..]
+                    .find(|c: char| !ident(c))
+                    .unwrap_or(rest.len() - 1);
+            } else {
+                break;
+            }
+        }
+        if end > at + root.len() {
+            out.push(text[at..end].to_string());
+        }
+        from = end;
+    }
+    out
+}
+
+/// C0251 for each `public` function of the entry file `file` that a `public` function of
+/// the root namespace shares a name with: the host would get two exports of one name
+/// (decision 0039). Generic functions aren't exported, so they can't clash.
+fn exported_twice(file: &File, decls: &File, names: &Names) -> Vec<Diagnostic> {
+    fn exported(item: &Item) -> Option<&Ident> {
+        match &item.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) if item.public && f.generics.is_empty() => {
+                Some(&f.name)
+            }
+            _ => None,
+        }
+    }
+    let mut out = Vec::new();
+    for decl in &file.decls {
+        let TopDecl::Item(item) = decl else { continue };
+        let Some(name) = exported(item) else { continue };
+        let short = crate::project::short(&name.name);
+        let offered = format!("{}.{short}", names.root());
+        let other = decls.decls.iter().find_map(|d| match d {
+            TopDecl::Item(i) => exported(i).filter(|n| n.name == offered),
+            _ => None,
+        });
+        if let Some(other) = other {
+            out.push(
+                Diagnostic::error(
+                    "C0251",
+                    format!("two `public` functions would be exported as `{short}`"),
+                    name.span,
+                )
+                .with_label(format!("so is the one in {}", names.path(other.span)))
+                .with_note("the entry file's `public` functions and the root namespace's are both exported under their own names; rename one, or drop `public` from one"),
+            );
+        }
+    }
+    out
 }
 
 /// Expressions nested deeper than this are reported instead of checked.
@@ -291,8 +570,15 @@ struct FnCtx {
 
 struct Checker<'a> {
     src: &'a str,
-    syms: Symbols,
-    type_names: HashMap<String, (DefKind, usize)>,
+    /// Where this file's spans start (`diag::file_base`): a span is `base` past its place
+    /// in `src`.
+    base: u32,
+    /// What the names written in this file mean, in a project (decision 0039).
+    names: Option<&'a Names>,
+    /// What this file is to its project. A program of one file is its own entry file.
+    role: Role,
+    syms: Arc<Symbols>,
+    type_names: Arc<HashMap<String, (DefKind, usize)>>,
     diags: Vec<Diagnostic>,
     scopes: Vec<HashMap<String, Local>>,
     /// Top-level `let` bindings of an entry file, visible to functions and tests.
@@ -346,6 +632,7 @@ impl Checker<'_> {
     fn resolve(&mut self, t: &Type) -> Ty {
         let r = Resolver {
             type_names: &self.type_names,
+            names: self.names,
         };
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
@@ -414,7 +701,7 @@ impl Checker<'_> {
             if id.name == name
                 && self.lookup_local(name).is_none()
                 && self.self_member(name).is_none()
-                && !self.syms.types.contains_key(name))
+                && !self.def(name).is_some())
     }
 
     /// The standard module `base` names (`Console`, `Http`, `Llm`), if it names one and
@@ -527,8 +814,8 @@ impl Checker<'_> {
             || ["List", "Map", "Set", "Option", "Result"].contains(&name))
             && self.lookup_local(name).is_none()
             && self.self_member(name).is_none()
-            && !self.syms.types.contains_key(name)
-            && !self.syms.funcs.contains_key(name)
+            && !self.def(name).is_some()
+            && !self.func(name).is_some()
     }
 
     /// A value used where its whole type has to be known (printed, or asked for a member)
@@ -826,7 +1113,7 @@ impl Checker<'_> {
             if id.name == "Math"
                 && self.lookup_local("Math").is_none()
                 && self.self_member("Math").is_none()
-                && !self.syms.types.contains_key("Math"))
+                && !self.def("Math").is_some())
     }
 
     fn math_unknown(&mut self, name: &Ident) -> Ty {
@@ -927,7 +1214,12 @@ impl Checker<'_> {
                 }
             }
         }
-        let main = self.syms.funcs.get("Main").map(|f| f.span);
+        // Only this file's own `Main`: one its namespace has from another file never runs.
+        let here = Span::at(self.base).file();
+        let main = self
+            .func("Main")
+            .map(|f| f.span)
+            .filter(|s| s.file() == here);
         if let (Some(_), Some(main), false) = (statement, main, mentioned.contains("Main")) {
             self.diags.push(
                 Diagnostic::warning(
@@ -1011,8 +1303,277 @@ impl Checker<'_> {
         }
     }
 
+    /// The full name of what `name`, written in this file, means: itself in a program of
+    /// one file, and for a name that is already full (decision 0039).
+    fn full(&self, name: &str) -> String {
+        match self.names {
+            Some(names) => names.full(name, Span::at(self.base)).to_string(),
+            None => name.to_string(),
+        }
+    }
+
+    /// A type, by its full name or by the name this file calls it.
     fn def(&self, name: &str) -> Option<&TypeDef> {
-        self.syms.types.get(name)
+        self.syms.types.get(name).or_else(|| {
+            let names = self.names?;
+            self.syms.types.get(names.full(name, Span::at(self.base)))
+        })
+    }
+
+    /// A constant of the project, by its full name or by the name this file calls it.
+    fn constant(&self, name: &str) -> Option<&ConstSig> {
+        self.syms.consts.get(name).or_else(|| {
+            let names = self.names?;
+            self.syms.consts.get(names.full(name, Span::at(self.base)))
+        })
+    }
+
+    /// A top-level statement of a file that isn't the entry file and isn't a test file
+    /// (decision 0039). Nothing here runs: a `let` of one name is a constant, which the
+    /// compiler works out, and anything else is an error.
+    fn outside_entry(&mut self, s: &Stmt) {
+        let note = "only `src/main.crn` runs when the program starts; a top-level `let` in any other file is a constant, which the compiler works out";
+        let Some((id, _)) = crate::project::constant_name(s) else {
+            let d = match &s.kind {
+                StmtKind::Let { mutable: true, .. } => Diagnostic::error(
+                    "C0241",
+                    "a `var` belongs in the entry file or in a function",
+                    s.span,
+                )
+                .with_label("no other file has state of its own"),
+                StmtKind::Let { .. } => {
+                    Diagnostic::error("C0241", "a constant is a `let` of one name", s.span)
+                        .with_label("this one would have to run")
+                }
+                _ => Diagnostic::error("C0241", "only the entry file runs code", s.span)
+                    .with_label("this would never run"),
+            };
+            self.err(d.with_note(note));
+            // Checked all the same, so what it declares isn't an unknown name below.
+            self.stmt(s);
+            return;
+        };
+        let StmtKind::Let { ty, init, .. } = &s.kind else {
+            return;
+        };
+        let short = crate::project::short(&id.name).to_string();
+        // Declared twice: the first one is the constant, and it was said of the second.
+        let Some(sig) = self
+            .syms
+            .consts
+            .get(&id.name)
+            .filter(|c| c.span == id.span)
+            .cloned()
+        else {
+            if let Some(e) = init {
+                self.value(e, None);
+            }
+            return;
+        };
+        let before = self.diags.len();
+        // What a constant can be: the values the compiler can write into the program.
+        let simple = matches!(
+            sig.ty,
+            Ty::Int | Ty::Long | Ty::Byte | Ty::Float | Ty::Double | Ty::Bool | Ty::Str
+        );
+        if let (false, false, Some(written)) = (simple, sig.ty.is_vague(), ty) {
+            self.err(
+                Diagnostic::error(
+                    "C0241",
+                    format!(
+                        "a constant is a number, a string or a `bool`, not `{}`",
+                        sig.ty
+                    ),
+                    written.span,
+                )
+                .with_label("made when the program runs")
+                .with_note("a value like this is made by a function: `Type Name() => ...;`"),
+            );
+        }
+        let Some(e) = init else {
+            self.err(
+                Diagnostic::error(
+                    "C0241",
+                    format!("the constant `{short}` has no value"),
+                    s.span,
+                )
+                .with_label("nothing outside the entry file can give it one later")
+                .with_note(note),
+            );
+            return;
+        };
+        let expected = (!sig.ty.is_vague()).then_some(&sig.ty);
+        let found = self.value(e, expected);
+        if let Some(want) = expected {
+            self.expect_expr(e, &found, want);
+        }
+        // With an error in it already, what is wrong with it has been said.
+        if self.diags.len() > before {
+            return;
+        }
+        if let Some((at, why)) = self.not_constant(e) {
+            self.err(
+                Diagnostic::error(
+                    "C0241",
+                    format!("the compiler can't work out the constant `{short}`"),
+                    at,
+                )
+                .with_label(why)
+                .with_note("a constant is a literal, or operators and number conversions on literals and other constants; a value that has to be computed belongs in a function, or in `src/main.crn`"),
+            );
+        }
+    }
+
+    /// The first part of a constant's value that the compiler can't work out, and why.
+    /// Read after the value is checked, so each part's type is known.
+    fn not_constant(&self, e: &Expr) -> Option<(Span, String)> {
+        // `long(Max)`: a conversion between number types is worked out like an operator.
+        if let Some((_, converted)) = consts::conversion(e) {
+            return self.not_constant(converted);
+        }
+        // Turned into text when the program runs: the digits of a `double` are the host's.
+        let text = |c: &Self, part: &Expr| match c.types.of(part) {
+            t @ (Ty::Float | Ty::Double) => Some((
+                part.span,
+                format!("a `{t}` is turned into text when the program runs"),
+            )),
+            _ => None,
+        };
+        match &e.kind {
+            ExprKind::Lit(Lit::Str(segments)) => segments.iter().find_map(|s| match s {
+                StrSegment::Expr {
+                    format: Some(_),
+                    expr,
+                } => Some((
+                    expr.span,
+                    "a format is applied when the program runs".to_string(),
+                )),
+                StrSegment::Expr { expr, .. } => {
+                    self.not_constant(expr).or_else(|| text(self, expr))
+                }
+                StrSegment::Text(_) => None,
+            }),
+            ExprKind::Lit(Lit::Unit) => Some((e.span, "not a number, a string or a `bool`".into())),
+            ExprKind::Lit(_) => None,
+            ExprKind::Name(id) => {
+                let constant =
+                    self.lookup_local(&id.name).is_none() && self.constant(&id.name).is_some();
+                (!constant).then(|| (e.span, format!("`{}` isn't a constant", id.name)))
+            }
+            ExprKind::Field { base, name } => {
+                let known = (self.is_math(base) && matches!(name.name.as_str(), "PI" | "E"))
+                    || self
+                        .written_in_full(e)
+                        .is_some_and(|full| self.syms.consts.contains_key(&full));
+                (!known).then(|| (e.span, "not a constant".to_string()))
+            }
+            ExprKind::Unary { expr, .. } => self.not_constant(expr),
+            ExprKind::Binary { op, lhs, rhs } if *op != BinOp::Coalesce => {
+                let joined = *op == BinOp::Add && self.types.of(e) == Ty::Str;
+                self.not_constant(lhs)
+                    .or_else(|| self.not_constant(rhs))
+                    .or_else(|| joined.then(|| text(self, lhs).or_else(|| text(self, rhs)))?)
+            }
+            ExprKind::Call { .. } => Some((e.span, "a call runs code".to_string())),
+            _ => Some((
+                e.span,
+                "not a literal, an operator or another constant".to_string(),
+            )),
+        }
+    }
+
+    /// A declaration of the project written in full, `Acme.Orders.Find`: its full name, if
+    /// `e` is such a chain of names and nothing this file can see has the first of them.
+    fn written_in_full(&self, e: &Expr) -> Option<String> {
+        let full = self.chain(e)?;
+        (self.syms.funcs.contains_key(&full)
+            || self.syms.types.contains_key(&full)
+            || self.syms.consts.contains_key(&full))
+        .then_some(full)
+    }
+
+    /// Reports a declaration written in full that exists and is kept from this file: a
+    /// `private` one, or the entry file's. True if it was one.
+    fn kept_in_full(&mut self, e: &Expr) -> bool {
+        let Some(full) = self.chain(e) else {
+            return false;
+        };
+        let Some(unseen) = self.names.and_then(|n| n.unseen(&full, e.span)) else {
+            return false;
+        };
+        self.err(symbols::out_of_reach(&full, unseen, e.span));
+        true
+    }
+
+    /// `e` as a dotted name, `Acme.Orders.Find`, if it is a chain of names and nothing
+    /// this file can see has the first of them.
+    fn chain(&self, e: &Expr) -> Option<String> {
+        self.names?;
+        let mut parts = Vec::new();
+        let mut at = e;
+        loop {
+            match &at.kind {
+                ExprKind::Field { base, name } => {
+                    parts.push(name.name.as_str());
+                    at = base;
+                }
+                ExprKind::Name(id) => {
+                    let taken = self.lookup_local(&id.name).is_some()
+                        || self.self_member(&id.name).is_some()
+                        || self.def(&id.name).is_some()
+                        || self.func(&id.name).is_some()
+                        || self.constant(&id.name).is_some();
+                    if taken {
+                        return None;
+                    }
+                    parts.push(id.name.as_str());
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        parts.reverse();
+        let written = parts.join(".");
+        // A file's own `private` declaration written in full means that one.
+        Some(match self.names {
+            Some(names) => names.full(&written, e.span).to_string(),
+            None => written,
+        })
+    }
+
+    /// A member written `private` belongs to the file it is declared in (decision 0039):
+    /// reports a use of type `tn`'s member `name` from another file.
+    fn reach(&mut self, tn: &str, name: &str, span: Span) {
+        let Some(names) = self.names else { return };
+        let Some(def) = self.def(tn) else { return };
+        let Some(&at) = def.private_members.get(name) else {
+            return;
+        };
+        if at.file() == Span::at(self.base).file() {
+            return;
+        }
+        let owner = crate::project::short(&def.name);
+        let what = match name {
+            symbols::PRIVATE_CTOR => format!("{owner}'s constructor"),
+            name => format!("{owner}.{name}"),
+        };
+        let d = symbols::private_to(&what, names.path(at), span);
+        // An assignment reads its target twice.
+        if !self
+            .diags
+            .iter()
+            .any(|e| e.code == d.code && e.span == span)
+        {
+            self.err(d);
+        }
+    }
+
+    /// A top-level function, by its full name or by the name this file calls it.
+    fn func(&self, name: &str) -> Option<&FnSig> {
+        self.syms.funcs.get(name).or_else(|| {
+            let names = self.names?;
+            self.syms.funcs.get(names.full(name, Span::at(self.base)))
+        })
     }
 
     fn push(&mut self) {
@@ -1321,7 +1882,24 @@ impl Checker<'_> {
         self.scopes.push(HashMap::new());
         for decl in &file.decls {
             if let TopDecl::Stmt(s) = decl {
-                self.stmt(s);
+                match self.role {
+                    Role::Entry => {
+                        self.stmt(s);
+                    }
+                    // A test file's `let`s and `var`s are made afresh for each of its
+                    // tests; nothing else of it runs.
+                    Role::Test => {
+                        if !matches!(s.kind, StmtKind::Let { .. }) {
+                            self.err(
+                                Diagnostic::error("C0241", "only the entry file runs code", s.span)
+                                    .with_label("this would never run")
+                                    .with_note("a test file's `let`s and `var`s are made afresh for each of its tests; put any other statement inside a `test`"),
+                            );
+                        }
+                        self.stmt(s);
+                    }
+                    Role::Source => self.outside_entry(s),
+                }
             }
         }
         self.globals = self.scopes.pop().unwrap_or_default();
@@ -1381,7 +1959,7 @@ impl Checker<'_> {
                     Some(o) => self
                         .def(o)
                         .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name).cloned()),
-                    None => self.syms.funcs.get(&f.name.name).cloned(),
+                    None => self.func(&f.name.name).cloned(),
                 };
                 if let Some(sig) = sig {
                     self.function(f, &sig, owner, item.is_static);
@@ -1427,7 +2005,7 @@ impl Checker<'_> {
             }
             ItemKind::Extend(x) => {
                 let target = match &x.target.kind {
-                    TypeKind::Named { path, .. } => path.to_string(),
+                    TypeKind::Named { path, .. } => self.full(&path.to_string()),
                     _ => String::new(),
                 };
                 if self.def(&target).is_some() {
@@ -1442,6 +2020,7 @@ impl Checker<'_> {
                 let self_ty = {
                     let r = Resolver {
                         type_names: &self.type_names,
+                        names: self.names,
                     };
                     r.resolve(&x.target, &[], &mut Vec::new())
                 };
@@ -1451,6 +2030,7 @@ impl Checker<'_> {
                         let sig = {
                             let r = Resolver {
                                 type_names: &self.type_names,
+                                names: self.names,
                             };
                             symbols::fn_sig(&r, f, m.is_static, &[], &mut d)
                         };
@@ -1952,6 +2532,7 @@ impl Checker<'_> {
                 pat,
                 ty,
                 init,
+                ..
             } => {
                 let declared = ty.as_ref().map(|t| self.resolve(t));
                 if let (Some(d), Some(written)) = (&declared, ty) {
@@ -2037,6 +2618,7 @@ impl Checker<'_> {
                     let sig = {
                         let r = Resolver {
                             type_names: &self.type_names,
+                            names: self.names,
                         };
                         symbols::fn_sig(&r, f, false, &self.ctx.generics, &mut d)
                     };
@@ -2210,6 +2792,18 @@ impl Checker<'_> {
                 }
             },
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(e) {
+                    if let Some(c) = self.syms.consts.get(&full) {
+                        return c.ty.clone();
+                    }
+                    return match self.syms.funcs.get(&full) {
+                        Some(f) => f.func_ty(),
+                        None => Ty::TypeName(full),
+                    };
+                }
+                if self.kept_in_full(e) {
+                    return Ty::Unknown;
+                }
                 if self.is_math(base) {
                     return match name.name.as_str() {
                         "PI" | "E" => Ty::Double,
@@ -3021,11 +3615,14 @@ impl Checker<'_> {
             }
             return t;
         }
-        if let Some(f) = self.syms.funcs.get(&id.name) {
+        if let Some(f) = self.func(&id.name) {
             return f.func_ty();
         }
-        if self.syms.types.contains_key(&id.name) {
-            return Ty::TypeName(id.name.clone());
+        if self.def(&id.name).is_some() {
+            return Ty::TypeName(self.full(&id.name));
+        }
+        if let Some(c) = self.constant(&id.name) {
+            return c.ty.clone();
         }
         match id.name.as_str() {
             "None" => {
@@ -3087,13 +3684,32 @@ impl Checker<'_> {
         {
             return Ty::Unknown;
         }
+        // Two namespaces this file opens both have it: neither is chosen.
+        if let Some(all) = self.names.and_then(|n| n.several(&id.name, id.span)) {
+            self.err(symbols::two_namespaces(&id.name, all, id.span));
+            return Ty::Unknown;
+        }
+        // It exists, and this file can't have it.
+        if let Some(unseen) = self.names.and_then(|n| n.unseen(&id.name, id.span)) {
+            self.err(symbols::out_of_reach(&id.name, unseen, id.span));
+            return Ty::Unknown;
+        }
         let mut candidates: Vec<String> = Vec::new();
         for s in &self.scopes {
             candidates.extend(s.keys().cloned());
         }
         candidates.extend(self.globals.keys().cloned());
-        candidates.extend(self.syms.funcs.keys().cloned());
-        candidates.extend(self.syms.types.keys().cloned());
+        // In a project, the names this file can write; in a program of one file, all of
+        // its declarations.
+        match self.names {
+            Some(names) => {
+                candidates.extend(names.visible(Span::at(self.base)).map(str::to_string))
+            }
+            None => {
+                candidates.extend(self.syms.funcs.keys().cloned());
+                candidates.extend(self.syms.types.keys().cloned());
+            }
+        }
         if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
             candidates.extend(def.fields.iter().map(|f| f.name.clone()));
             candidates.extend(def.methods.iter().map(|f| f.name.clone()));
@@ -3109,6 +3725,9 @@ impl Checker<'_> {
                     replacement: s,
                 }],
             );
+        }
+        if let Some(names) = self.names {
+            d = names.open_hint(d, &id.name, id.span);
         }
         self.err(d);
         Ty::Unknown
@@ -3126,14 +3745,18 @@ impl Checker<'_> {
             return;
         }
         let named = if self.self_member(&id.name).is_some() {
+            // In an `extend` block of another file than the member's, say.
+            if let Some(owner) = self.ctx.self_def.clone() {
+                self.reach(&owner, &id.name, id.span);
+            }
             self.ctx
                 .self_def
                 .clone()
                 .map(|owner| Named::Member(owner, id.name.clone()))
-        } else if self.syms.funcs.contains_key(&id.name) {
-            Some(Named::Func(id.name.clone()))
-        } else if self.syms.types.contains_key(&id.name) {
-            Some(Named::Type(id.name.clone()))
+        } else if self.func(&id.name).is_some() {
+            Some(Named::Func(self.full(&id.name)))
+        } else if self.def(&id.name).is_some() {
+            Some(Named::Type(self.full(&id.name)))
         } else {
             None
         };
@@ -3228,6 +3851,9 @@ impl Checker<'_> {
 
     /// The type of `base.name` (not called).
     fn member(&mut self, base: &Ty, name: &Ident) -> Ty {
+        if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
+            self.reach(tn, &name.name, name.span);
+        }
         match base {
             // `panic("x").Weight`: never reached.
             Ty::Never => Ty::Never,
@@ -3372,7 +3998,8 @@ impl Checker<'_> {
                 .with_label(how);
                 // `x.Name` → `x?.Name`, when the dot is right before the name.
                 let dot = name.span.start as usize;
-                if is_option && dot > 0 && self.src.as_bytes().get(dot - 1) == Some(&b'.') {
+                let at = dot - self.base as usize;
+                if is_option && at > 0 && self.src.as_bytes().get(at - 1) == Some(&b'.') {
                     d = d.with_fix(
                         "use `?.`",
                         vec![Edit {
@@ -3800,7 +4427,7 @@ impl Checker<'_> {
                     .self_def
                     .as_ref()
                     .is_some_and(|n| self.method_of(n, &id.name).is_some());
-                if method || self.syms.funcs.contains_key(&id.name) {
+                if method || self.func(&id.name).is_some() {
                     self.err(
                         Diagnostic::error(
                             "C0219",
@@ -3808,6 +4435,17 @@ impl Checker<'_> {
                             id.span,
                         )
                         .with_label("not a variable"),
+                    );
+                    return Ty::Unknown;
+                }
+                if self.constant(&id.name).is_some() {
+                    self.err(
+                        Diagnostic::error(
+                            "C0219",
+                            format!("can't assign to `{}`: it's a constant", id.name),
+                            id.span,
+                        )
+                        .with_label("worked out by the compiler, and never changed"),
                     );
                     return Ty::Unknown;
                 }
@@ -3830,6 +4468,7 @@ impl Checker<'_> {
             ExprKind::Field { base, name } => {
                 let bt = self.value(base, None);
                 if let Ty::Named(n, _) = &bt {
+                    self.reach(n, &name.name, name.span);
                     if let Some(def) = self.def(n).cloned() {
                         if let Some(f) = def.fields.iter().find(|f| f.name == name.name) {
                             self.field_assign(&def, f.mutable, &name.name, name.span);
@@ -4028,7 +4667,7 @@ impl Checker<'_> {
         };
         matches!(&callee.kind, ExprKind::Name(id) if id.name == "todo")
             && self.lookup_local("todo").is_none()
-            && !self.syms.funcs.contains_key("todo")
+            && !self.func("todo").is_some()
             && self.ctx.self_def.as_ref().is_none_or(|o| {
                 self.method_of(o, "todo").is_none() && self.self_member("todo").is_none()
             })
@@ -4376,11 +5015,12 @@ impl Checker<'_> {
                             return self.call_value(t, args, &id.name, span);
                         }
                     }
-                    if let Some(sig) = self.syms.funcs.get(&id.name).cloned() {
+                    if let Some(sig) = self.func(&id.name).cloned() {
                         return self.call_sig(&sig, &[], None, args, &id.name, span);
                     }
-                    if self.syms.types.contains_key(&id.name) {
-                        return self.construct(&id.name, None, args, expected, span, id.span);
+                    if self.def(&id.name).is_some() {
+                        let full = self.full(&id.name);
+                        return self.construct(&full, None, args, expected, span, id.span);
                     }
                     if id.name == "panic" {
                         self.panic_args(args, span);
@@ -4390,7 +5030,7 @@ impl Checker<'_> {
                         return self.hole(args, expected, span);
                     }
                     // `Bytes(1024)`: that many zero bytes.
-                    if id.name == "Bytes" && !self.syms.types.contains_key("Bytes") {
+                    if id.name == "Bytes" && !self.def("Bytes").is_some() {
                         self.buffer_length(args, "Bytes", span);
                         return Ty::Buffer(Box::new(Ty::Byte));
                     }
@@ -4510,17 +5150,11 @@ impl Checker<'_> {
                 if let ExprKind::Name(id) = &base.kind {
                     self.note_name(id);
                     if self.lookup_local(&id.name).is_none() {
-                        if self.syms.types.contains_key(&id.name) {
-                            return self.construct(
-                                &id.name,
-                                Some(tys),
-                                args,
-                                expected,
-                                span,
-                                id.span,
-                            );
+                        if self.def(&id.name).is_some() {
+                            let full = self.full(&id.name);
+                            return self.construct(&full, Some(tys), args, expected, span, id.span);
                         }
-                        if let Some(sig) = self.syms.funcs.get(&id.name).cloned() {
+                        if let Some(sig) = self.func(&id.name).cloned() {
                             return self.call_sig(&sig, &[], Some(&tys), args, &id.name, span);
                         }
                         let wanted = match id.name.as_str() {
@@ -4671,6 +5305,20 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(callee) {
+                    if let Some(c) = self.syms.consts.get(&full) {
+                        let t = c.ty.clone();
+                        return self.call_value(t, args, &name.name, span);
+                    }
+                    return match self.syms.funcs.get(&full).cloned() {
+                        Some(sig) => self.call_sig(&sig, &[], None, args, &name.name, span),
+                        None => self.construct(&full, None, args, expected, span, name.span),
+                    };
+                }
+                if self.kept_in_full(callee) {
+                    self.args_unknown(args);
+                    return Ty::Unknown;
+                }
                 if self.is_std(base, "Console") {
                     return self.console_call(name, args, span);
                 }
@@ -5029,12 +5677,28 @@ impl Checker<'_> {
                 }
             }
         }
+        // In a project, only the functions this file can write, by the names it writes.
+        let writable: Option<HashMap<&str, &str>> = self.names.map(|n| {
+            let here = Span::at(self.base);
+            n.visible(here)
+                .map(|short| (n.full(short, here), short))
+                .collect()
+        });
         let mut funcs: Vec<&FnSig> = self.syms.funcs.values().collect();
         funcs.sort_by_key(|f| f.span.start);
         for f in funcs {
+            let written = match &writable {
+                Some(map) => match map.get(f.name.as_str()) {
+                    Some(short) => *short,
+                    None => continue,
+                },
+                None => f.name.as_str(),
+            };
             let own = self.ctx.self_def.is_none() && self.ctx.fn_name.as_deref() == Some(&f.name);
-            if f.name != "Main" && !own && !seen.contains(&f.name) && fits(f) {
-                out.push(show(f));
+            if written != "Main" && !own && !seen.iter().any(|s| s == written) && fits(f) {
+                let mut shown = f.clone();
+                shown.name = written.to_string();
+                out.push(show(&shown));
             }
         }
         out
@@ -5125,6 +5789,9 @@ impl Checker<'_> {
         if bt == Ty::Never {
             self.args_unknown(args);
             return Ty::Never;
+        }
+        if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
+            self.reach(tn, &name.name, name.span);
         }
         let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
         if scalar && name.name == "ToString" && args.is_empty() {
@@ -5477,6 +6144,7 @@ impl Checker<'_> {
         let Some(def) = self.def(tn).cloned() else {
             return Ty::Unknown;
         };
+        self.reach(tn, symbols::PRIVATE_CTOR, name_span);
         match def.kind {
             DefKind::Enum => {
                 let first = def
@@ -6035,7 +6703,7 @@ impl Checker<'_> {
                             if path.segments.len() == 2
                                 && self.def(first).is_some_and(|d| d.kind == DefKind::Enum)
                             {
-                                return Some(Ty::Named(first.clone(), Vec::new()));
+                                return Some(Ty::Named(self.full(first), Vec::new()));
                             }
                         }
                     }
@@ -6120,8 +6788,10 @@ impl Checker<'_> {
         arms: &[MatchArm],
         cases: &[String],
     ) -> Option<Vec<Edit>> {
+        // Places in `src` count from 0; spans count from the file's base.
         let src = self.src;
-        let close = span.end as usize - 1;
+        let base = self.base as usize;
+        let close = span.end as usize - 1 - base;
         if src.as_bytes().get(close) != Some(&b'}') {
             return None;
         }
@@ -6130,11 +6800,11 @@ impl Checker<'_> {
         let own_line = src[line_start..close].trim().is_empty();
         let mut edits = Vec::new();
         if let Some(last) = arms.last() {
-            let end = last.span.end as usize;
+            let end = last.span.end as usize - base;
             let between = strip_comments(&src[end..close]);
             if !between.contains(',') && !last.body.kind.is_block_like() {
                 edits.push(Edit {
-                    span: Span::at(end as u32),
+                    span: Span::at((end + base) as u32),
                     replacement: ",".into(),
                 });
             }
@@ -6146,7 +6816,7 @@ impl Checker<'_> {
                 .iter()
                 .rev()
                 .find_map(|a| {
-                    let s = a.span.start as usize;
+                    let s = a.span.start as usize - base;
                     let ls = src[..s].rfind('\n').map(|i| i + 1).unwrap_or(0);
                     let prefix = &src[ls..s];
                     prefix.trim().is_empty().then(|| prefix.to_string())
@@ -6157,7 +6827,7 @@ impl Checker<'_> {
                 .map(|c| format!("{indent}{c} => panic(\"not handled yet\"),{nl}"))
                 .collect();
             edits.push(Edit {
-                span: Span::at(line_start as u32),
+                span: Span::at((line_start + base) as u32),
                 replacement: text,
             });
         } else {
@@ -6167,7 +6837,7 @@ impl Checker<'_> {
                 .collect();
             let lead = if src[..close].ends_with(' ') { "" } else { " " };
             edits.push(Edit {
-                span: Span::at(close as u32),
+                span: Span::at((close + base) as u32),
                 replacement: format!("{lead}{text}"),
             });
         }
@@ -6379,70 +7049,96 @@ impl Checker<'_> {
                     },
                 }
             }
-            ([enum_name, case], _) => match self.def(enum_name).cloned() {
-                Some(def) if def.kind == DefKind::Enum => {
-                    if let Ty::Named(n, _) = ty {
-                        if n != enum_name {
+            // `Kind.One`, or in full, `Acme.Shapes.Kind.One` (decision 0039).
+            ([.., case], _) if segs.len() >= 2 => {
+                let enum_name = segs[..segs.len() - 1].join(".");
+                let enum_name = enum_name.as_str();
+                let (type_at, case_at) = (
+                    path.segments[segs.len() - 2].span,
+                    path.segments[segs.len() - 1].span,
+                );
+                match self.def(enum_name).cloned() {
+                    Some(def) if def.kind == DefKind::Enum => {
+                        if let Ty::Named(n, _) = ty {
+                            if *n != def.name {
+                                return self.pattern_mismatch(p, ty, args);
+                            }
+                        } else if !ty.is_vague() {
                             return self.pattern_mismatch(p, ty, args);
                         }
-                    } else if !ty.is_vague() {
-                        return self.pattern_mismatch(p, ty, args);
-                    }
-                    match def.case(case) {
-                        Some(c) => {
-                            self.locals
-                                .names
-                                .push((path.segments[0].span, Named::Type(def.name.clone())));
-                            self.locals.names.push((
-                                path.segments[1].span,
-                                Named::Case(def.name.clone(), c.name.clone()),
-                            ));
-                            let subst = match ty {
-                                Ty::Named(n, targs) => self.type_subst(n, targs),
-                                _ => Vec::new(),
-                            };
-                            let fields = c.fields.clone().unwrap_or_default();
-                            if c.fields.is_none() && args.is_some() {
-                                self.err(Diagnostic::error(
-                                    "C0205",
-                                    format!("`{enum_name}.{case}` has no data"),
-                                    p.span,
-                                ));
+                        match def.case(case) {
+                            Some(c) => {
+                                self.locals
+                                    .names
+                                    .push((type_at, Named::Type(def.name.clone())));
+                                self.locals
+                                    .names
+                                    .push((case_at, Named::Case(def.name.clone(), c.name.clone())));
+                                let subst = match ty {
+                                    Ty::Named(n, targs) => self.type_subst(n, targs),
+                                    _ => Vec::new(),
+                                };
+                                let fields = c.fields.clone().unwrap_or_default();
+                                if c.fields.is_none() && args.is_some() {
+                                    self.err(Diagnostic::error(
+                                        "C0205",
+                                        format!("`{enum_name}.{case}` has no data"),
+                                        p.span,
+                                    ));
+                                }
+                                (
+                                    case_ctor(&def.name, c),
+                                    fields.iter().map(|f| f.ty.subst(&subst)).collect(),
+                                )
                             }
-                            (
-                                case_ctor(&def.name, c),
-                                fields.iter().map(|f| f.ty.subst(&subst)).collect(),
-                            )
+                            None => return self.unknown_case(&def, case, case_at, args),
                         }
-                        None => return self.unknown_case(&def, case, path.segments[1].span, args),
                     }
-                }
-                Some(_) => return self.pattern_mismatch(p, ty, args),
-                None => {
-                    // A standard-library enum such as `ModelError.Refused(...)`: check what we can.
-                    if !STD_TYPES.contains(enum_name) {
-                        let r = Resolver {
-                            type_names: &self.type_names,
-                        };
-                        let fake = Type {
-                            kind: TypeKind::Named {
-                                path: Path {
-                                    segments: vec![path.segments[0].clone()],
-                                    span: path.segments[0].span,
+                    Some(_) => return self.pattern_mismatch(p, ty, args),
+                    // A type of the project written in full that this file can't have.
+                    None if segs.len() > 2
+                        && self
+                            .names
+                            .and_then(|n| n.unseen(enum_name, type_at))
+                            .is_some() =>
+                    {
+                        let unseen = self
+                            .names
+                            .and_then(|n| n.unseen(enum_name, type_at))
+                            .expect("just looked");
+                        self.err(symbols::out_of_reach(enum_name, unseen, path.span));
+                        for a in args.unwrap_or_default() {
+                            self.pattern(a, &Ty::Unknown);
+                        }
+                        return Pat::Lenient;
+                    }
+                    None => {
+                        // A standard-library enum such as `ModelError.Refused(...)`: check what we can.
+                        if !STD_TYPES.contains(&enum_name) {
+                            let r = Resolver {
+                                type_names: &self.type_names,
+                                names: self.names,
+                            };
+                            let fake = Type {
+                                kind: TypeKind::Named {
+                                    path: Path {
+                                        segments: vec![path.segments[0].clone()],
+                                        span: path.segments[0].span,
+                                    },
+                                    args: vec![],
+                                    uses: vec![],
                                 },
-                                args: vec![],
-                                uses: vec![],
-                            },
-                            span: path.segments[0].span,
-                        };
-                        r.resolve(&fake, &[], &mut self.diags);
+                                span: path.segments[0].span,
+                            };
+                            r.resolve(&fake, &[], &mut self.diags);
+                        }
+                        for a in args.unwrap_or_default() {
+                            self.pattern(a, &Ty::Unknown);
+                        }
+                        return Pat::Lenient;
                     }
-                    for a in args.unwrap_or_default() {
-                        self.pattern(a, &Ty::Unknown);
-                    }
-                    return Pat::Lenient;
                 }
-            },
+            }
             ([single], t) if t.is_vague() => {
                 // Unknown scrutinee and a bare case name: find a unique enum with that case.
                 let owners: Vec<TypeDef> = self

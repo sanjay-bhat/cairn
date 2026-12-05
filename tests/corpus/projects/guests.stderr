@@ -1,0 +1,21 @@
+error[C0211]: `Shared` is declared twice
+  --> src/shared.crn:1:5
+   |
+ 1 | int Shared() => 2;
+   |     ^^^^^^ second declaration
+   = note: the other is in src/again.crn
+
+error[C0245]: `Helper` is declared in src/main.crn, the entry file, and no other file sees the entry file
+  --> src/shared.crn:4:15
+   |
+ 4 | int Uses() => Helper() + Fixture();
+   |               ^^^^^^ out of reach from here
+   = note: the entry file is the top of the program; what other files need belongs in another file
+
+error[C0202]: unknown name `Fixture`
+  --> src/shared.crn:4:26
+   |
+ 4 | int Uses() => Helper() + Fixture();
+   |                          ^^^^^^^ not declared in this scope
+
+Checked 4 files: 3 errors.

@@ -1,0 +1,7 @@
+using Acme.Orders;
+
+int Helper() => 1;
+
+let t = Tally();
+t.Add(2);
+Console.Print(t.Get() + Find() + Second() + Helper());

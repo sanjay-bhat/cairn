@@ -1266,3 +1266,35 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Not settled.** An unchecked form for SQL built at run time; how `Db.Read` is written
   (with Phase 5's scoped capabilities); whether PGlite and sqlite-vec are ready when
   their phases come; the framework's name.
+
+## 2026-12-05: the review of decisions 0043 and 0044
+
+- **Attempt.** An independent agent read both records against the decisions they rest on
+  and the compiler's own lexer.
+- **What happened.** Fifteen findings, four High, none against a chosen option.
+  - The example in the record and the spec didn't lex: an interpolated string stops at a
+    newline. Queries on several lines are raw strings now.
+  - Where a `{...}` may stand wasn't said. Inside SQL quotes, as a name or in `order by`
+    it would bind the wrong thing or nothing. It may now stand only where a typed value
+    may; "injection can't be written" became "a value can't change a query's text", and
+    `like` patterns are named as what that leaves.
+  - The program held the connection string. The host opens the database now and the
+    program is handed a `Db`, which is what decision 0033 already asked for, and a
+    read-only grant is a read-only connection, enforced by the engine.
+  - A statement's kind was read from its first word. It is worked out over the whole
+    statement, with a list of each dialect's functions.
+- **Decided while settling them.**
+  - `Db.Schema` is dropped: a program can't write a statement that changes tables, and if
+    it could, the schema the compiler checked against would be wrong. Only the tool
+    migrates.
+  - `Query<T>` replaces `All<T>`: `List.All` already means something else, and
+    C#-trained models reach for `Query`.
+  - Refusals happen at load, as chapter 3 says: the compiler writes the tables a program
+    touches into the module for the grant to be compared with.
+  - SQLite tables must be `STRICT`, and the database keeps a table of applied migrations
+    so that drift is found when a `Db` is opened.
+  - Decision 0044 claimed a server binding in Phase 4 that no phase has, and grants for
+    each route that chapter 3 doesn't offer. The first is now owed by Phase 4's design of
+    hosts; the second is an open question.
+- **Left open, in the records.** Transactions and row caps on Durable Objects; changing
+  a column on SQLite; the vector syntax (to Phase 6); a package's own migrations.

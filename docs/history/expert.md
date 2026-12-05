@@ -652,12 +652,14 @@ The example is [examples/12-shop](../../examples/12-shop/src/main.crn): four fil
 
 ### 0043: databases
 
-**Context.** The maintainer asked which database features agents rely on, and whether Cairn should support databases natively. Research for the record found two failures: wrong table and column names, behind over 80% of failed generated queries in one study of two text-to-SQL benchmarks, and agents destroying data, which decision 0033 had already made the AI preview's first demonstration.
+**Context.** The maintainer asked which database features agents rely on, and whether Cairn should support databases natively. Research for the record found two failures: wrong table and column names, behind over 80% of the generated queries that failed to run, in one study of two text-to-SQL benchmarks, and agents destroying data, which decision 0033 had already made the AI preview's first demonstration.
 
 **Chosen** (each from three options, by the maintainer):
 - `Std.Db` reaches **SQLite and Postgres** through one `Db`; other databases are packages. Drivers are the host's.
 - **Queries are SQL, checked when compiling** against the project's migrations in `db/`: a parameter of type `Sql` takes only a string literal, each `{...}` in it is a bound parameter, and a table or column the schema doesn't have is a compile error with the closest name as its fix. Rows come back as typed records.
-- A statement's kind is checked against `uses` (`Db.Read`, `Db.Write`, `Db.Schema`); an `update` or `delete` with no `where` doesn't compile; a grant names tables and caps rows; writes can be previewed; a migration that destroys data must say so.
+- A statement's kind is checked against `uses` (`Db.Read`, `Db.Write`); an `update` or `delete` with no `where` doesn't compile; the host opens the database, so the program never holds its key; a grant names tables and caps rows; writes can be previewed; only `cairn db migrate` changes a schema, and a migration that destroys data must say so.
+
+**The review** (an independent agent, before the record was relied on) found fifteen problems, four of them High, none against a chosen option. The record's own example didn't lex (a query on several lines needs a raw string). Where a `{...}` may stand wasn't said, so "injection can't be written" claimed too much. The program held the connection string, against 0033's "a credential is bound to its grant". And a statement's kind was read from its first word, which a `with` that deletes defeats. All were settled in the record; a capability to change tables was dropped, since nothing a program could write would use it soundly.
 - For agents: a `schema` tool, a fresh database for each test, recorded query results, and forking a SQLite database.
 
 **Rejected.** SQLite only, or Postgres only. A query builder with no SQL (lambdas turned into SQL, and an API models would have to guess). SQL checked only when run (the most common failure left to users).

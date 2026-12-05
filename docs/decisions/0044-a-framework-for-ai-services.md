@@ -40,16 +40,16 @@ Cairn's own plan points the same way. Decision 0041 sets the v0.1 standard libra
 
 ### What it does
 
-- **Conventions an agent can rely on**: one place each for routes, tools, agents, evals, background work and the database's migrations. Under decision 0039 a folder is a namespace, so the conventions are folders, and `cairn mcp` can tell an agent where a new route goes.
+- **Conventions an agent can rely on**: one place each for routes, tools, agents, evals and background work. Under decision 0039 a folder is a namespace, so the conventions are folders, and the scaffolding writes them into the project's `AGENTS.md`, where an agent reads them. (Migrations already have their place, `db/`, from the language: decision 0043.)
 - **A tool is served twice**: a `[Tool]` function is an HTTP endpoint and an MCP tool, from one declaration, with its schema from its types (chapter 5).
-- **Permissions per route**: what a route may touch is what its function declares in `uses`, checked by the compiler and granted by the host (Phase 5), so a route that only reads can be deployed with a grant that only reads.
+- **Permissions per route, to read**: what a route may touch is what its function declares in `uses`, checked by the compiler, so a route's reach is in its signature and in the interface the compiler prints (decision 0040). The host's grant is still for the whole program (chapter 3): a service gets what its routes need together. A grant for each route would need grants for each export, which nothing plans yet (see Open).
 - **Evals and recorded runs by convention**: an eval beside the agent it measures, and a recorded run as a test, without setting either up.
 - **Scaffolding**: a command makes a new service with all of the above, an `AGENTS.md` that states the conventions, and one passing test.
 - **Deployment to the hosts Cairn runs on**: Node and edge workers first.
 
 ### Where the line is
 
-- **The language's repository keeps the standard library**: HTTP requests and responses and the server binding (Phase 4), `Db` (decision 0043), models, tools and agents (Phase 6), evals and recordings (Phase 7).
+- **The language's repository keeps the standard library**: HTTP requests and responses and a binding to serve them, `Db` (decision 0043), models, tools and agents (Phase 6), evals and recordings (Phase 7).
 - **The framework holds conventions**: routing, what runs around a request, scaffolding, deployment adapters.
 - **The rule for what goes where**: if two frameworks would each need it, it belongs in the standard library. So the standard library's handlers are plain functions with no hidden global state, which any framework can route to.
 
@@ -71,6 +71,7 @@ Cairn's own plan points the same way. Decision 0041 sets the v0.1 standard libra
 ## Consequences
 
 - Nothing is built now, and the roadmap gains the framework after v0.1.
+- **The language owes it an HTTP server binding, which no phase has yet.** Phase 4's bindings are `fetch`, the DOM and canvas. Phase 4's second round of design, on hosts, has to place serving HTTP (Phase 6's `cairn serve --mcp` needs the same thing), and the roadmap now says so.
 - The standard library's designs (HTTP in Phase 4's second round, decision 0043's `Db`, the AI library in Phase 6) are reviewed against one more question: can a framework route to this without a global?
 - Until the framework exists, examples and the first applications show services written on the standard library alone. That is the material the framework is extracted from.
 - A new public repository will be created later, with the maintainer's agreement; nothing is published by this record.
@@ -78,6 +79,8 @@ Cairn's own plan points the same way. Decision 0041 sets the v0.1 standard libra
 ## Open
 
 - The framework's name.
+- Grants for each route or export, so that a read-only route could run under a read-only grant inside one service.
+- How a package's own migrations join a project's (decision 0043 leaves it open too).
 - Whether `cairn new` takes a template from a package, so the framework's scaffolding is the language's command, or the framework brings its own.
 - Which deployment targets come first beyond Node and edge workers.
 - Whether background work (queues, scheduled jobs) is the standard library's or the framework's.

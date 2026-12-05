@@ -27,7 +27,7 @@ A function without a `uses` clause can compute, allocate, and call other functio
 | `Dom` | The browser page |
 | `Spawn` | Starting workers |
 | `Ffi` | Calling untyped JavaScript through `JsValue` |
-| `Db` | Databases through `Std.Db`: reading (`Db.Read`), changing rows (`Db.Write`) and changing tables (`Db.Schema`); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |
+| `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.
 
@@ -46,7 +46,7 @@ A function without a `uses` clause can compute, allocate, and call other functio
    ```
 
    A `Main` function declares them in its own clause instead.
-6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, and `Net`, `Fs` and `Ffi` refused unless a test opts in with an attribute such as `[Allow(Net)]`.
+6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and `Net`, `Fs` and `Ffi` refused unless a test opts in with an attribute such as `[Allow(Net)]`.
 
 ## Error messages
 

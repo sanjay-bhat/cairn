@@ -1315,3 +1315,23 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   work: `panic("x")[w]` lost its `never`, so a sort key made of it passed the check and
   no code was made for it. An index of what never arrives is `never` now.
 - **After.** Seeds 2, 5, 7 and 31 are clean at 60,000 programs each.
+
+## 2026-12-05: milestone 2 begins: opaque types
+
+- **Attempt.** Decision 0040's `opaque`: a record, an enum or a class whose fields, cases
+  and constructor exist only in the file that declares it.
+- **Decided: `opaque` is a word only before `record`, `enum` and `class`.** Making it a
+  keyword everywhere would have broken any program with a variable of that name, for no
+  gain: the parser looks one token ahead. The tree-sitter grammar does the same through
+  its keyword extraction, and the regex grammars with a lookahead.
+- **Decided: one place refuses.** The check for a member private to another file
+  (`Checker::reach`) is already called wherever a member is read, written, called or
+  constructed, so an opaque type's fields, cases and constructor are refused there, and
+  patterns in one more place. Eleven ways in were tried from another file; all are C0252.
+- **What a file offers.** The word is printed in the interface, so toggling it checks the
+  users again. The fields stay in what the database compares, so a change to a hidden
+  field still checks other files again: more than decision 0040 asks, and safe. Narrowing
+  it to "can be a key" is left for when it costs something.
+- **Found on the way.** A typed hole offered `e.Value`, a hidden field, as one step away,
+  and would have offered another file's private members the same way. Both are left out.
+- **Not built.** The schema rule (Phase 6).

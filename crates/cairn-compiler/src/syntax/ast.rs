@@ -70,6 +70,9 @@ pub struct Item {
     pub public: bool,
     /// Written `private`: only the file it is in can use it.
     pub private: bool,
+    /// Written `opaque` (a record, an enum or a class): outside its file, what it is made
+    /// of doesn't exist (decision 0040).
+    pub opaque: bool,
     pub is_static: bool,
     pub kind: ItemKind,
     pub span: Span,

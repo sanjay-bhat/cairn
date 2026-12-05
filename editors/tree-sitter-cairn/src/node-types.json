@@ -2562,6 +2562,10 @@
     "named": true
   },
   {
+    "type": "opaque",
+    "named": false
+  },
+  {
     "type": "private",
     "named": false
   },

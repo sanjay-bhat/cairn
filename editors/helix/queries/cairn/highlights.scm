@@ -82,7 +82,7 @@
   "where" "with" "is"
 ] @keyword
 
-(modifiers ["public" "private" "static" "async" "extern"] @keyword.storage.modifier)
+(modifiers ["public" "private" "static" "async" "extern" "opaque"] @keyword.storage.modifier)
 
 ; -------------------------------------------------------------------------- operators
 [

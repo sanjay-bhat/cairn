@@ -103,7 +103,8 @@ export default grammar({
     // `[Tool]`, `[Range(1, 5)]`, `[Replay("x"), Allow(Net)]`
     attribute: ($) => seq("[", commaSep1($.attribute_item), "]"),
     attribute_item: ($) => seq(field("name", choice($.identifier, $.qualified_name)), optional($.arguments)),
-    modifiers: ($) => repeat1(choice("public", "private", "static", "async", "extern")),
+    // `opaque` is a word only here, before `record`, `enum` or `class` (decision 0040).
+    modifiers: ($) => repeat1(choice("public", "private", "static", "async", "extern", "opaque")),
 
     function_declaration: ($) =>
       seq(

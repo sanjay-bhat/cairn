@@ -92,6 +92,9 @@ pub struct TypeDef {
     /// The members written `private`, each with where its name is written: only the file
     /// that is in can use it (decision 0039). A constructor's is under `PRIVATE_CTOR`.
     pub private_members: HashMap<String, Span>,
+    /// Written `opaque`: outside the file it is declared in, its fields, its cases and
+    /// its constructor don't exist (decision 0040).
+    pub opaque: bool,
 }
 
 /// The name a `private` constructor is kept under in `TypeDef::private_members`: no member
@@ -477,6 +480,7 @@ pub fn collect_in(
                         .collect(),
                     span: r.name.span,
                     private_members: HashMap::new(),
+                    opaque: item.opaque,
                 };
                 members(&resolver, &r.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -504,6 +508,7 @@ pub fn collect_in(
                         .collect(),
                     span: c.name.span,
                     private_members: HashMap::new(),
+                    opaque: item.opaque,
                 };
                 members(&resolver, &c.members, &generics, &mut def, diags);
                 if def.ctor.is_none() {
@@ -556,6 +561,7 @@ pub fn collect_in(
                         .collect(),
                     span: e.name.span,
                     private_members: HashMap::new(),
+                    opaque: item.opaque,
                 };
                 members(&resolver, &e.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -579,6 +585,7 @@ pub fn collect_in(
                     implements: Vec::new(),
                     span: i.name.span,
                     private_members: HashMap::new(),
+                    opaque: false,
                 };
                 members(&resolver, &i.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);

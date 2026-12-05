@@ -40,7 +40,7 @@ M8 is last by definition.
 | Milestone | Status |
 |---|---|
 | M1. Modules across files | Built, waiting for its review: `cairn check`, `build`, `run`, `test` and `fmt` work on a project, with `private`, constants, decision 0039's rules for names and visibility, file and line on every frame of a panic, and a program of several files in `examples/12-shop/` |
-| M2. What a module shows, and tools across files | Designed (decision 0040); not started |
+| M2. What a module shows, and tools across files | In progress: `opaque` types are built. Still to build: `cairn check --emit interface`, and `cairn lsp` and `cairn mcp` opening a project |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
 | M5. Hosts and `async` | Waits for the second round of design |
@@ -136,6 +136,17 @@ Of the Low ones: a file can write its own `private` declaration in full; an unkn
 - A default value that does arithmetic on constants (`Base * 2`) is still C0301; one constant alone compiles.
 
 **Left for milestone 2**: `cairn lsp` and `cairn mcp` opening a project, and `cairn check --emit interface`.
+
+## What M2 has so far
+
+The first slice: **`opaque` types** ([decision 0040](decisions/0040-what-a-module-shows.md)).
+
+- **`opaque` goes before `record`, `enum` or `class`**, after `public` when both are written. It is a word only there, so a variable may still be called `opaque`, and no program that compiled before stops compiling.
+- **In its own file the type is ordinary. In every other file what it is made of doesn't exist** (C0252): building one, naming an opaque enum's case, reading or writing a field, `with`, a pattern, and a field used in an `extend` block written in another file. It can still be passed, stored, compared, printed, used as a key, and have its methods and properties called. A test file is another file.
+- **A typed hole never offers a hidden field**, nor a member private to another file, as something one step away.
+- **Whether a type is opaque is part of what its file offers**, so adding or removing the word checks the files that use the type again; the sample project of the kept-check test has one.
+- **The editors know the word** where it is one: both grammars and the Vim, Emacs and Sublime files.
+- **Not built, with its phase:** the error for asking a model for a type with an opaque type inside it belongs to Phase 6, where schemas are made.
 
 ## After the phase
 

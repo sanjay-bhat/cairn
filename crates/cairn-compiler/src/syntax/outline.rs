@@ -305,6 +305,9 @@ fn prefix(item: &Item) -> String {
     if item.is_static {
         s.push_str("static ");
     }
+    if item.opaque {
+        s.push_str("opaque ");
+    }
     s
 }
 

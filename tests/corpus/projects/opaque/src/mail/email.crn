@@ -1,0 +1,24 @@
+// An opaque type (decision 0040): in this file it is an ordinary record. In every other
+// file what it is made of doesn't exist, so `Parse` is the only way to get one, and
+// every `Email` in the program has an `@` in it.
+
+public opaque record Email(string Value) {
+    public static Email? Parse(string text) {
+        let clean = text.Trim().ToLower();
+        return if (clean.Contains("@")) Some(Email(clean)) else None;
+    }
+
+    public string Text => Value;
+}
+
+public opaque enum Delivery { Sent, Bounced(string Why) }
+
+public Delivery Send(Email to) => if (to.Text.EndsWith(".invalid")) Delivery.Bounced("no such host") else Delivery.Sent;
+
+public bool Arrived(Delivery d) => d is Delivery.Sent;
+
+test "inside its file the type is ordinary" {
+    let e = Email("a@b");
+    Assert.Equal(e.Value, "a@b");
+    Assert.True(Send(e) is Delivery.Sent);
+}

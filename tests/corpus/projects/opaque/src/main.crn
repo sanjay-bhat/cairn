@@ -1,0 +1,19 @@
+using Acme.Mail;
+
+// Another file can pass one, store it, compare it, print it and call its methods.
+let email = Email.Parse("  Ada@Example.com ").Unwrap();
+Console.Print(email.Text);
+Console.Print(email);
+Console.Print(email == Email.Parse("ada@example.com").Unwrap());
+Console.Print(Email.Parse("no at sign") is None);
+
+var seen: Set<Email> = Set();
+seen.Add(email);
+Console.Print(seen.Contains(email));
+
+Console.Print(Arrived(Send(email)));
+Console.Print(Send(Email.Parse("x@y.invalid").Unwrap()));
+
+// `opaque` is a word only before `record`, `enum` and `class`.
+let opaque = 1;
+Console.Print(opaque);

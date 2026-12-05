@@ -1,0 +1,6 @@
+// A test file is another file: it gets an `Email` the way everyone does.
+test "only Parse makes one" {
+    Assert.True(Email.Parse("a@b") is Some(_));
+    Assert.True(Email.Parse("ab") is None);
+    Assert.Equal(Email.Parse("A@B").Unwrap().Text, "a@b");
+}

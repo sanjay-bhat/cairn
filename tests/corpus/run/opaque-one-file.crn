@@ -1,0 +1,21 @@
+// `opaque` (decision 0040) walls a type off from other files. In a program of one file
+// there are none, so it changes nothing; and it is a word only before `record`, `enum`
+// and `class`, so a variable can still be called `opaque`.
+public opaque record Email(string Value) {
+    public string Text => Value;
+}
+
+opaque enum Door { Open, Shut }
+
+opaque class Counter {
+    int n = 0;
+    int Next() {
+        n += 1;
+        return n;
+    }
+}
+
+let opaque = Email("a@b");
+Console.Print(opaque.Value);
+Console.Print(Door.Shut);
+Console.Print(Counter().Next());

@@ -464,6 +464,15 @@ fn full_name_runs(text: &str, root: &str) -> Vec<String> {
     out
 }
 
+/// C0252: something an opaque type is made of, used outside the file that declares it.
+fn opaque_error(owner: &str, message: String, label: &str, span: Span) -> Diagnostic {
+    Diagnostic::error("C0252", message, span)
+        .with_label(label)
+        .with_note(format!(
+            "outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; get a `{owner}` from one of those"
+        ))
+}
+
 /// C0251 for each `public` function of the entry file `file` that a `public` function of
 /// the root namespace shares a name with: the host would get two exports of one name
 /// (decision 0039). Generic functions aren't exported, so they can't clash.
@@ -1546,6 +1555,43 @@ impl Checker<'_> {
     fn reach(&mut self, tn: &str, name: &str, span: Span) {
         let Some(names) = self.names else { return };
         let Some(def) = self.def(tn) else { return };
+        // An opaque type's fields, cases and constructor, from another file.
+        if let Some(path) = self.walled(tn) {
+            let inside = name == symbols::PRIVATE_CTOR
+                || def.fields.iter().any(|f| f.name == name)
+                || def.case(name).is_some();
+            if inside {
+                let owner = crate::project::short(&def.name).to_string();
+                let d = match name {
+                    symbols::PRIVATE_CTOR => opaque_error(
+                        &owner,
+                        format!("`{owner}` is opaque: only {path} can make one"),
+                        "its constructor doesn't exist here",
+                        span,
+                    ),
+                    _ if def.case(name).is_some() => opaque_error(
+                        &owner,
+                        format!("`{owner}` is opaque: its cases can be named only in {path}"),
+                        "not a name outside its file",
+                        span,
+                    ),
+                    _ => opaque_error(
+                        &owner,
+                        format!("`{owner}` is opaque: `{name}` can be used only in {path}"),
+                        "its fields don't exist here",
+                        span,
+                    ),
+                };
+                if !self
+                    .diags
+                    .iter()
+                    .any(|e| e.code == d.code && e.span == span)
+                {
+                    self.err(d);
+                }
+                return;
+            }
+        }
         let Some(&at) = def.private_members.get(name) else {
             return;
         };
@@ -1566,6 +1612,15 @@ impl Checker<'_> {
         {
             self.err(d);
         }
+    }
+
+    /// If `tn` is an opaque type declared in another file of the project: that file's
+    /// path. There, what the type is made of doesn't exist (decision 0040).
+    fn walled(&self, tn: &str) -> Option<String> {
+        let names = self.names?;
+        let def = self.def(tn)?;
+        (def.opaque && def.span.file() != Span::at(self.base).file())
+            .then(|| names.path(def.span).to_string())
     }
 
     /// A top-level function, by its full name or by the name this file calls it.
@@ -5630,13 +5685,23 @@ impl Checker<'_> {
                 continue;
             }
             let subst = self.type_subst(n, args);
+            // Never what this file can't use: an opaque type's fields seen from another
+            // file (decision 0040), or a member private to another file.
+            let walled = self.walled(n).is_some();
+            let here = Span::at(self.base).file();
             let members = def
                 .fields
                 .iter()
+                .filter(|_| !walled)
                 .map(|f| (&f.name, &f.ty))
                 .chain(def.properties.iter().map(|(n, t)| (n, t)));
             for (member, mt) in members {
-                if self.fits(&mt.subst(&subst), wanted) {
+                let kept = self.names.is_some()
+                    && def
+                        .private_members
+                        .get(member.as_str())
+                        .is_some_and(|at| at.file() != here);
+                if !kept && self.fits(&mt.subst(&subst), wanted) {
                     out.push(format!("{name}.{member}"));
                 }
             }
@@ -7017,6 +7082,22 @@ impl Checker<'_> {
     }
 
     fn case_pattern(&mut self, p: &Pattern, path: &Path, args: Option<&[Pattern]>, ty: &Ty) -> Pat {
+        // An opaque type can't be taken apart outside its file.
+        if let Ty::Named(n, _) = ty {
+            if let Some(file) = self.walled(n) {
+                let owner = crate::project::short(n).to_string();
+                self.err(opaque_error(
+                    &owner,
+                    format!("`{owner}` is opaque: only {file} can take one apart"),
+                    "a pattern would look inside it",
+                    p.span,
+                ));
+                for a in args.unwrap_or_default() {
+                    self.pattern(a, &Ty::Unknown);
+                }
+                return Pat::Lenient;
+            }
+        }
         let segs: Vec<&str> = path.segments.iter().map(|s| s.name.as_str()).collect();
         // Which constructor, and the types of its fields.
         let (ctor, field_tys): (Ctor, Vec<Ty>) = match (segs.as_slice(), ty) {

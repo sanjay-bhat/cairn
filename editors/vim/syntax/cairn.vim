@@ -20,6 +20,8 @@ syntax keyword cairnKeyword is with uses using where
 syntax keyword cairnStorage let var
 syntax keyword cairnStructure record class enum interface extend
 syntax keyword cairnModifier public private static async extern
+" `opaque` is a word only before `record`, `enum` or `class`.
+syntax match cairnModifier "\<opaque\>\ze\s\+\(record\|enum\|class\)\>"
 syntax keyword cairnTest test eval
 syntax keyword cairnBoolean true false
 syntax keyword cairnConstant None

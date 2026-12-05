@@ -236,6 +236,60 @@ pub fn load(root: &Path) -> Result<Found, String> {
     })
 }
 
+/// What the project's namespaces offer, as declarations without bodies (decision 0040):
+/// `cairn check --emit interface` and the `interface` tool of `cairn mcp`. `under` is
+/// the files and folders asked about, or none for the whole project; `read` gives a
+/// member's text. The entry file and the files under `tests/` offer nothing. A file
+/// that can't be read or parsed is left out, and named.
+pub fn interface_text(
+    found: &Found,
+    under: &[PathBuf],
+    public_only: bool,
+    read: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, String> {
+    let wanted: Vec<PathBuf> = under
+        .iter()
+        .map(|p| std::fs::canonicalize(p).map_err(|e| format!("can't read {}: {e}", p.display())))
+        .collect::<Result<_, _>>()?;
+    let mut spaces: std::collections::BTreeMap<&str, String> = Default::default();
+    let mut any = false;
+    for m in &found.layout.members {
+        if m.role != Role::Source {
+            continue;
+        }
+        let real = std::fs::canonicalize(&m.path).unwrap_or_else(|_| PathBuf::from(&m.path));
+        if !wanted.is_empty() && !wanted.iter().any(|w| real.starts_with(w)) {
+            continue;
+        }
+        any = true;
+        let text = read(&m.path).ok_or_else(|| format!("can't read {}", m.path))?;
+        let (file, diags) = cairn_compiler::syntax::parse_file(&text);
+        if diags.iter().any(|d| d.is_error()) {
+            return Err(format!("{} has syntax errors: fix them first", m.path));
+        }
+        let offered = cairn_compiler::syntax::outline::declarations(&file, public_only);
+        let space = spaces.entry(m.namespace.as_str()).or_default();
+        if !offered.is_empty() {
+            if !space.is_empty() {
+                space.push('\n');
+            }
+            space.push_str(&offered);
+        }
+    }
+    if !any {
+        return Err("no file under `src/` matches: an interface is what a namespace's source files offer".into());
+    }
+    let mut out = String::new();
+    for (namespace, text) in spaces {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!("namespace {namespace}\n\n"));
+        out.push_str(if text.is_empty() { "// nothing other files can use\n" } else { &text });
+    }
+    Ok(out)
+}
+
 /// The project a file would belong to: the root of the nearest one above it, if the file
 /// is under that project's `src/` or `tests/`, and the path the project knows the file
 /// by. The project isn't read: `load` does that.

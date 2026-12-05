@@ -114,6 +114,7 @@ acme-support/
   tests/
   evals/
   cassettes/
+  db/               # migrations, for a project with a database (chapter 8)
 ```
 
 ```toml

@@ -29,7 +29,7 @@ M3 needs M1 for the application. Its parts that don't need modules (the new list
 
 M4's tools need nothing from the rest and are small. They fit between larger milestones, as the manager for stuck agents ([decision 0038](decisions/0038-a-manager-for-stuck-agents.md)) did before this plan was written.
 
-**A second round of design comes before M5.** Hosts, `async`, the first I/O bindings with the compile-time `uses` rule, JavaScript interop and the npm package each need a decision record. They are designed after modules are built and not before, because building modules will show things those designs should know: three review passes reshaped the manager's design in a day.
+**A second round of design comes before M5.** Hosts, `async`, the first I/O bindings with the compile-time `uses` rule, JavaScript interop and the npm package each need a decision record. They are designed after modules are built and not before, because building modules will show things those designs should know: three review passes reshaped the manager's design in a day. The bindings' record also settles which host provides SQLite and Postgres for `Std.Db` ([decision 0043](decisions/0043-databases.md)), which is built in Phase 5, and the hosts' record places a binding to serve HTTP, which no phase has and both `cairn serve --mcp` (Phase 6) and the framework ([decision 0044](decisions/0044-a-framework-for-ai-services.md)) need.
 
 M5, M6 and M7 then go in order: nothing binds to a host before the program can wait for one, and nothing is packaged for TypeScript before it runs where TypeScript does.
 

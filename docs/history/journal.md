@@ -1239,3 +1239,62 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Left, and why.** File-own private members in two `extend` blocks of one type go with
   `opaque` in milestone 2. `--watch` not seeing new files, `./` in the JSON paths, and
   `public let` in the entry file are listed in the phase notes as known gaps.
+
+## 2026-12-05: databases and a framework, designed
+
+- **Attempt.** The maintainer asked which database features agents rely on, whether
+  Cairn should support databases natively, and whether it should have a framework as
+  .NET and Rails are. A round of research came first, then four questions with three
+  options each, then two records.
+- **What the research found.** Wrong table and column names cause most failed generated
+  queries (over 80% of execution failures in one study of the Spider and BIRD
+  benchmarks), and prompting reduces them without ending them. Agents destroying data is
+  already decision 0033's first demonstration. The advice on that is the same
+  everywhere: limits enforced outside the prompt (roles, previews, row caps, restore).
+  Agents working in parallel get a database of their own. Rails argues its conventions
+  are a map for agents, but no controlled benchmark was found.
+- **Decided, by the maintainer.** SQLite and Postgres behind one `Db`; SQL checked at
+  compile time against the project's migrations; an official framework for AI services,
+  in its own repository, after packages exist. Each was the recommended option.
+- **Decided while writing.** A query is an ordinary interpolated string passed to a
+  parameter of type `Sql`, with each `{...}` a bound parameter, as Entity Framework
+  Core's `FromSql` does: C#-trained models know the form, and injection can't be written.
+  The schema comes from the migrations, not from a live database as Rust's sqlx does, so
+  a build needs nothing running.
+- **Refines decision 0033.** Postgres's database part is native, not a generated client;
+  0033's status line says so.
+- **Not settled.** An unchecked form for SQL built at run time; how `Db.Read` is written
+  (with Phase 5's scoped capabilities); whether PGlite and sqlite-vec are ready when
+  their phases come; the framework's name.
+
+## 2026-12-05: the review of decisions 0043 and 0044
+
+- **Attempt.** An independent agent read both records against the decisions they rest on
+  and the compiler's own lexer.
+- **What happened.** Fifteen findings, four High, none against a chosen option.
+  - The example in the record and the spec didn't lex: an interpolated string stops at a
+    newline. Queries on several lines are raw strings now.
+  - Where a `{...}` may stand wasn't said. Inside SQL quotes, as a name or in `order by`
+    it would bind the wrong thing or nothing. It may now stand only where a typed value
+    may; "injection can't be written" became "a value can't change a query's text", and
+    `like` patterns are named as what that leaves.
+  - The program held the connection string. The host opens the database now and the
+    program is handed a `Db`, which is what decision 0033 already asked for, and a
+    read-only grant is a read-only connection, enforced by the engine.
+  - A statement's kind was read from its first word. It is worked out over the whole
+    statement, with a list of each dialect's functions.
+- **Decided while settling them.**
+  - `Db.Schema` is dropped: a program can't write a statement that changes tables, and if
+    it could, the schema the compiler checked against would be wrong. Only the tool
+    migrates.
+  - `Query<T>` replaces `All<T>`: `List.All` already means something else, and
+    C#-trained models reach for `Query`.
+  - Refusals happen at load, as chapter 3 says: the compiler writes the tables a program
+    touches into the module for the grant to be compared with.
+  - SQLite tables must be `STRICT`, and the database keeps a table of applied migrations
+    so that drift is found when a `Db` is opened.
+  - Decision 0044 claimed a server binding in Phase 4 that no phase has, and grants for
+    each route that chapter 3 doesn't offer. The first is now owed by Phase 4's design of
+    hosts; the second is an open question.
+- **Left open, in the records.** Transactions and row caps on Durable Objects; changing
+  a column on SQLite; the vector syntax (to Phase 6); a package's own migrations.

@@ -1,6 +1,6 @@
 # 0033: What proves the line comes sooner: roadmap changes after Phase 3
 
-- Status: accepted
+- Status: accepted; Postgres's database part, listed here among the generated clients, is native instead, by [0043](0043-databases.md)
 - Date: 2026-12-01
 
 ## Context

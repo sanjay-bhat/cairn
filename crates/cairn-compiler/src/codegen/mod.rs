@@ -48,6 +48,9 @@ pub struct TestInfo {
     pub export: String,
     /// Where the block starts in the source.
     pub offset: u32,
+    /// The function to call first, on the fresh copy of the program the test gets: it
+    /// makes the top-level `let`s the test can see. `None` if there are none to make.
+    pub setup: Option<String>,
 }
 
 /// A module built for `cairn test`, and the tests in it.
@@ -196,6 +199,9 @@ enum FuncKey {
     User(usize),
     /// The top-level statements.
     Main,
+    /// In a project built for its tests: the top-level `let`s of one file, by the file's
+    /// number. A test starts from its own file's, and no other's (decision 0039).
+    Setup(u32),
     /// A method, property, constructor, or generated equality or printing function, by its
     /// position in `Gen::members`.
     Member(u32),
@@ -308,7 +314,8 @@ struct Gen<'a> {
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
     globals: Vec<UserGlobal>,
-    global_names: HashMap<String, usize>,
+    /// By the file that declares it (0 in a program of one file) and its name.
+    global_names: HashMap<(u32, String), usize>,
     func_keys: Vec<FuncKey>,
     func_ids: HashMap<FuncKey, u32>,
     global_keys: Vec<GlobalKey>,
@@ -524,11 +531,44 @@ impl<'a> Gen<'a> {
                     name: t.name.clone(),
                     export,
                     offset: item.span.start,
+                    setup: None,
                 });
             }
-            self.func(FuncKey::Main);
-            self.main_body(&stmts, None);
-            self.entry = Some(FuncKey::Main);
+            if self.names.is_some() {
+                // A project: each file's `let`s are made for that file's tests alone. One
+                // test file's `let` that panics fails its own tests, not everyone's.
+                let mut files: Vec<u32> = Vec::new();
+                for s in &stmts {
+                    let file = self.file_of(s.span.start);
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                }
+                for &file in &files {
+                    let own: Vec<&Stmt> = stmts
+                        .iter()
+                        .copied()
+                        .filter(|s| self.file_of(s.span.start) == file)
+                        .collect();
+                    let key = FuncKey::Setup(file);
+                    self.func(key);
+                    self.main_body(&own, None, key);
+                    self.host_exports.push((format!("cairn.setup.{file}"), key));
+                }
+                for i in 0..self.tests.len() {
+                    let file = self.file_of(self.tests[i].offset);
+                    if files.contains(&file) {
+                        self.tests[i].setup = Some(format!("cairn.setup.{file}"));
+                    }
+                }
+            } else {
+                self.func(FuncKey::Main);
+                self.main_body(&stmts, None, FuncKey::Main);
+                self.entry = Some(FuncKey::Main);
+                for t in &mut self.tests {
+                    t.setup = Some(ENTRY.to_string());
+                }
+            }
         } else if !stmts.is_empty() {
             // Top-level `let`s beside a `Main` are the program's globals: they're set, then
             // `Main` runs. With other statements, those are the program (the checker warns
@@ -564,7 +604,7 @@ impl<'a> Gen<'a> {
                 _ => None,
             };
             self.func(FuncKey::Main);
-            self.main_body(&stmts, then_main);
+            self.main_body(&stmts, then_main, FuncKey::Main);
             self.entry = Some(FuncKey::Main);
         } else if let Some(i) = self.main_fn() {
             match self.main_problem(i) {
@@ -627,8 +667,9 @@ impl<'a> Gen<'a> {
     /// Makes the globals for a top-level `let`: one per name it binds, in order.
     fn declare_global(&mut self, pat: &Pattern, ty: Option<&Type>, init: Option<&Expr>) {
         let t = self.let_type(ty, init);
+        let file = self.file_of(pat.span.start);
         for (name, t) in self.top_bindings(pat, &t) {
-            self.add_global(&name, t);
+            self.add_global(file, &name, t);
         }
     }
 
@@ -641,13 +682,21 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn add_global(&mut self, name: &str, ty: Ty) {
+    fn add_global(&mut self, file: u32, name: &str, ty: Ty) {
         let idx = self.globals.len();
         self.globals.push(UserGlobal {
             name: name.to_string(),
             ty,
         });
-        self.global_names.insert(name.to_string(), idx);
+        self.global_names.insert((file, name.to_string()), idx);
+    }
+
+    /// The number of the project's file a place is in; 0 in a program of one file.
+    fn file_of(&self, at: u32) -> u32 {
+        match self.names {
+            Some(_) => Span::at(at).file() as u32,
+            None => 0,
+        }
     }
 
     fn user_body(&mut self, i: usize) {
@@ -655,7 +704,9 @@ impl<'a> Gen<'a> {
         let decl = f.decl;
         let ret = f.ret.clone();
         let params = f.params.clone();
-        let name = decl.name.name.clone();
+        // A stack names a function as it was written, as a message does: the place
+        // beside it says which file.
+        let name = crate::project::short(&decl.name.name).to_string();
         let mut g = FnGen::new(self, ret.clone(), false);
         if let Ok(sig) = g.function(decl, &params, &ret, Vec::new()) {
             let body = g.finish(sig, name);
@@ -688,7 +739,9 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn main_body(&mut self, stmts: &[&Stmt], then_main: Option<usize>) {
+    /// The body of the function `key` that runs top-level statements: the program's
+    /// `main`, or one file's `let`s in a project built for its tests.
+    fn main_body(&mut self, stmts: &[&Stmt], then_main: Option<usize>, key: FuncKey) {
         let mut g = FnGen::new(self, Ty::Void, true);
         for s in stmts {
             match g.stmt(s) {
@@ -713,7 +766,7 @@ impl<'a> Gen<'a> {
         if g.m.diags.is_empty() {
             g.code.push(Instruction::End);
             let body = g.finish((Vec::new(), results), "main".into());
-            self.bodies.insert(FuncKey::Main, body);
+            self.bodies.insert(key, body);
         }
     }
 
@@ -1402,15 +1455,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.m.type_names.contains_key(self.full(name).as_str())
     }
 
-    /// The entry file's globals are its own: code written in another file of a project
-    /// doesn't see them, whatever it calls its own names.
+    /// A top-level `let` of the file this code is written in. The entry file's globals and
+    /// a test file's are their own: code in another file of the project doesn't see them,
+    /// whatever it calls its own names.
     fn global(&self, name: &str) -> Option<Var> {
-        let elsewhere =
-            self.m.names.is_some() && Span::at(self.at).file() != self.m.entry_at.file();
-        if elsewhere && self.at != NO_PLACE {
-            return None;
-        }
-        self.m.global_names.get(name).map(|&i| Var::Global(i))
+        // Code with no place of its own is the program's start.
+        let at = match self.at {
+            NO_PLACE => self.m.entry_at.start,
+            at => at,
+        };
+        let key = (self.m.file_of(at), name.to_string());
+        self.m.global_names.get(&key).map(|&i| Var::Global(i))
     }
 
     /// A declaration of the project written in full, `Acme.Orders.Find`: its full name, if

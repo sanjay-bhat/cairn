@@ -290,17 +290,18 @@ impl Database {
             return Err(errors);
         }
         self.counters.builds.fetch_add(1, Ordering::Relaxed);
-        // Declarations from every file; statements only from the entry file.
+        // Declarations from every file; statements only from the entry file and, for the
+        // tests, from the test files (their top-level `let`s).
         let mut decls = Vec::new();
         let mut types = crate::check::Types::default();
         for (&i, analysis) in built.iter().zip(&analyses) {
             let seen = st.seen[i].as_ref().expect("refreshed");
-            let entry = layout.members[i].role == Role::Entry;
+            let runs = layout.members[i].role != Role::Source;
             decls.extend(
                 seen.renamed
                     .decls
                     .iter()
-                    .filter(|d| entry || matches!(d, TopDecl::Item(_)))
+                    .filter(|d| runs || matches!(d, TopDecl::Item(_)))
                     .cloned(),
             );
             types.absorb(&analysis.types);

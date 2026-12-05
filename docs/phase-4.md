@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | In progress: `cairn check`, `build` and `run` work on a project. Still to build: testing one, `private`, constants, and the rest of decision 0039's rules |
+| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project. Still to build: `private`, constants, and the rest of decision 0039's rules |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -69,9 +69,18 @@ The second slice: **`cairn build` and `cairn run` on a project.**
 - **A value prints with its type's short name** (`Line(Quantity: 3)`), as a message does. Two types named `Line` in two namespaces print alike.
 - **The corpus runs its projects**: a project with a `.stdout` file beside it is run and has to print exactly that (`shop`, `acme`).
 
+The third slice: **`cairn test` on a project.**
+
+- **A project is built once for its tests**, as one program with the files under `tests/` in it, however many of its files are named. `cairn test` in the project's folder runs every test; naming files or folders runs theirs. Each file's tests are reported under that file.
+- **A test file is a guest of the namespace its folder mirrors**: `tests/orders/total.crn` calls `Total` from `src/orders/` with no `using`, and two test files can each have a `Fixture`.
+- **A test starts from its own file's top-level `let`s, made afresh for it**, and no other file's. A `let` that panics in one test file fails that file's tests only. A test in `main.crn` starts from `main.crn`'s `let`s; its other statements don't run, as in a program of one file.
+- **`test` blocks beside the code in `src/` run**, and so do the examples in doc comments, for the files that are named.
+- **A failed `Assert` in a function of another file is reported at that file's line** (`"at"` in the JSON output has a `file` then).
+- **If any file of the project has an error, no test runs**, and the files with errors are listed as not building, named or not. If the project uses something a later phase compiles, the tests of every file named are skipped, with the file the gap is in.
+- **The corpus runs a project's tests**: a project with a `.tests` file beside it has to report exactly that, the times aside (`tested`).
+
 **Not built yet**, each to come in this milestone:
 
-- `cairn test` on a project. Until then it says so, where a file tested on its own would report errors that aren't the program's.
 - A project's module has no table of lines, so a panic's stack names functions without their file and line.
 - `private`, and the warning when a file's own declaration hides its namespace's.
 - Constants in files other than the entry file, and the errors for a statement there.

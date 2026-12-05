@@ -1,0 +1,19 @@
+let sample = [Line(1, 2), Line(3, 4)];
+var calls = 0;
+
+record Fixture(int N);
+
+test "total" {
+    Assert.Equal(Total(sample), 14);
+}
+
+test "a var is fresh" {
+    calls += 1;
+    Assert.Equal(calls, 1);
+}
+
+test "and fresh again" {
+    calls += 1;
+    Assert.Equal(calls, 1);
+    Console.Print(Fixture(calls));
+}

@@ -1,0 +1,8 @@
+using Shop.Orders;
+
+let greeting = "hi";
+Console.Print(Total([Line(2, 5)]));
+
+test "main sees its own let" {
+    Assert.Equal(greeting, "hi");
+}

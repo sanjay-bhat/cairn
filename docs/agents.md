@@ -118,5 +118,5 @@ When a tool can't answer (no such file, nothing at that position), it says why i
 ## What it doesn't do
 
 - **It doesn't change files.** `check` gives each fix as exact edits; the agent applies them with its own tools.
-- **One file at a time**, as the language is until it has modules.
+- **One file at a time**, except `test`: given a file of a project (a folder with a `cairn.toml`), or the project's folder, it builds the whole project and runs the tests of what was named. A failed `Assert` in another file's function has that `file` in its `at`. The other tools follow in Phase 4's second milestone.
 - **`test` needs Node.js 22 or later**, as `cairn test` does.

@@ -1,0 +1,9 @@
+let start = Boom();
+
+int Boom() {
+    panic("the let of this file panics");
+}
+
+test "never starts" {
+    Assert.Equal(start, 1);
+}

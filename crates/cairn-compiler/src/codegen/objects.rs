@@ -903,7 +903,11 @@ impl<'a> Gen<'a> {
         let params: Vec<Ty> = f.params.iter().map(|p| p.subst(&subst)).collect();
         let ret = f.ret.subst(&subst);
         let list: Vec<String> = targs.iter().map(|t| t.to_string()).collect();
-        let name = format!("{}<{}>", decl.name.name, list.join(", "));
+        let name = format!(
+            "{}<{}>",
+            crate::project::short(&decl.name.name),
+            list.join(", ")
+        );
         let mut g = FnGen::new(self, ret.clone(), false);
         g.subst = subst;
         let s = g.function(decl, &params, &ret, Vec::new()).ok()?;

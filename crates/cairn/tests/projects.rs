@@ -1,5 +1,6 @@
 //! Runs `cairn check` on every project under `tests/corpus/projects/` and compares what it
-//! says with the `.stderr` file beside the project's folder (decision 0039).
+//! says with the `.stderr` file beside the project's folder (decision 0039). A project
+//! with a `.stdout` beside it is run, and one with a `.tests` has its tests run.
 //! `CAIRN_BLESS=1 cargo test -p cairn --test projects` accepts new output; read the diff.
 
 use std::path::{Path, PathBuf};
@@ -24,6 +25,19 @@ fn node_ok() -> bool {
         .is_some_and(|major| major >= 22)
 }
 
+/// A report of `cairn test` without how long each test took: ` (0.52 ms)` at a line's end.
+fn without_times(report: &str) -> String {
+    report
+        .replace("\r\n", "\n")
+        .lines()
+        .map(|line| match line.rfind(" (") {
+            Some(at) if line.ends_with(" ms)") => &line[..at],
+            _ => line,
+        })
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
 fn projects_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/projects")
 }
@@ -38,7 +52,7 @@ fn every_corpus_project_says_what_is_expected() {
         .filter(|p| p.is_dir())
         .collect();
     dirs.sort();
-    assert!(dirs.len() >= 5, "found only {} projects", dirs.len());
+    assert!(dirs.len() >= 6, "found only {} projects", dirs.len());
     let mut failures = Vec::new();
     for dir in &dirs {
         let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
@@ -83,6 +97,30 @@ fn every_corpus_project_says_what_is_expected() {
                 if printed != expected || !run.status.success() {
                     failures.push(format!(
                         "== {name} (run)\n--- expected\n{expected}--- printed\n{printed}{}",
+                        String::from_utf8_lossy(&run.stderr)
+                    ));
+                }
+            }
+        }
+        // A project with a `.tests` beside it has its tests run, and `cairn test` says
+        // exactly that, the times aside.
+        let tests_path = dir.with_extension("tests");
+        if (tests_path.exists() || bless && dir.join("tests").is_dir()) && node_ok() {
+            let run = Command::new(env!("CARGO_BIN_EXE_cairn"))
+                .arg("test")
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            let reported = without_times(&String::from_utf8_lossy(&run.stdout));
+            if bless {
+                std::fs::write(&tests_path, &reported).unwrap();
+            } else {
+                let expected = std::fs::read_to_string(&tests_path)
+                    .unwrap_or_default()
+                    .replace("\r\n", "\n");
+                if reported != expected {
+                    failures.push(format!(
+                        "== {name} (test)\n--- expected\n{expected}--- reported\n{reported}{}",
                         String::from_utf8_lossy(&run.stderr)
                     ));
                 }

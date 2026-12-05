@@ -1043,3 +1043,38 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   than a stack trace does. `cairn run file | head` ends in Node's "write EPIPE" stack,
   for one file as for a project: the loader doesn't expect its output to be closed early.
 
+## 2026-12-05: a project's tests run
+
+- **Decided.** A project is built once for its tests, with every test file in it, and the
+  runner calls only the tests of the files that were named. Each file with top-level
+  `let`s gets its own function that makes them (`cairn.setup.N`), and a test is run as:
+  a fresh copy of the program, its own file's setup, the test. Two ways were set aside:
+  - One `main` that makes every file's `let`s. A `let` that panics in one test file
+    would then fail every test in the project, and each test would pay for all of them.
+  - A build for each test file. Fifty test files would compile the project fifty times.
+- **What happened.** `cairn test` works in a project, on its folder or on any of its
+  files, with `test` blocks beside the code and doc examples too. The command's code for
+  one file was split into parts both paths use (the file as tested, the run, a result),
+  so a program of one file goes through the same code as before, and its tests pass
+  unchanged.
+- **Found on the way.**
+  - Globals were found by name alone, so two test files with a `let sample` would have
+    shared one. A global is now found by the file that declares it and its name. That
+    replaces the special case for the entry file from the slice before.
+  - A stack frame said `Shop.Billing.<tests/billing/alone.crn>.Boom`: a guest's full
+    name, which nobody can write. A frame now names a function as it was written
+    (`Boom`), as a message does. Set aside: the full name for functions in `src/`. It
+    says more when two namespaces have a `Find`, and less consistently, since a method's
+    frame already names its type short. The place beside the frame will say the file once
+    a project's module has its table of lines.
+  - An `Assert` that fails in a function of another file was reported under the test's
+    file with the other file's line number. The place now says its file.
+  - `async int Later() => 1;` in a project doesn't stop its tests: an `async` function
+    is refused only where it is called. So a gap in one file skips the project's tests
+    only when something uses it.
+  - C0211 for a name two files of one namespace declare points at the second and doesn't
+    name the first file. Decision 0039 says it names both. To fix with the other rules.
+- **Known and left.** With one file's error nothing in the project is tested, which is
+  what a build of one program means, and is harsher than it was for a folder of
+  separate files.
+

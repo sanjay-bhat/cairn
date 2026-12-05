@@ -222,40 +222,32 @@ pub fn load(root: &Path) -> Result<Found, String> {
     })
 }
 
-/// The project a file belongs to: the nearest one above it, if the file is under that
-/// project's `src/` or `tests/`. Any other file is a program of one file.
-pub fn of_file(file: &Path) -> Result<Option<(Found, String)>, String> {
-    let Some(root) = root_above(file) else {
-        return Ok(None);
-    };
-    let Ok(real) = std::fs::canonicalize(file) else {
-        return Ok(None);
-    };
+/// The project a file would belong to: the root of the nearest one above it, if the file
+/// is under that project's `src/` or `tests/`, and the path the project knows the file
+/// by. The project isn't read: `load` does that.
+pub fn root_of(file: &Path) -> Option<(PathBuf, String)> {
+    let root = root_above(file)?;
+    let real = std::fs::canonicalize(file).ok()?;
     let inside = ["src", "tests"]
         .iter()
         .any(|top| real.starts_with(root.join(top)));
     if !inside {
-        return Ok(None);
+        return None;
     }
-    let found = load(&root)?;
     let cwd = std::env::current_dir()
         .and_then(std::fs::canonicalize)
         .unwrap_or_else(|_| root.clone());
-    let path = relative(&cwd, &real);
-    Ok(found.layout.index(&path).is_some().then_some((found, path)))
+    Some((root, relative(&cwd, &real)))
 }
 
-/// For the commands that don't work on a project yet (`build`, `run`, `test`): what to
-/// say about a file that belongs to one. Built on its own it would be missing everything
-/// its other files declare, and the errors would be about that, not about the program.
-/// Milestone 1 of Phase 4 is in progress: `cairn check` works on a project, and these
-/// follow (`docs/phase-4.md`).
-pub fn not_built_yet(path: &str) -> Option<String> {
-    of_file(Path::new(path)).ok().flatten().map(|(_, member)| {
-        format!(
-            "error: {member} is part of a project, and only `cairn check` works on a project so far: building, running and testing one are being built (docs/phase-4.md, milestone 1)\n"
-        )
-    })
+/// The project a file belongs to: the nearest one above it, if the file is under that
+/// project's `src/` or `tests/`. Any other file is a program of one file.
+pub fn of_file(file: &Path) -> Result<Option<(Found, String)>, String> {
+    let Some((root, path)) = root_of(file) else {
+        return Ok(None);
+    };
+    let found = load(&root)?;
+    Ok(found.layout.index(&path).is_some().then_some((found, path)))
 }
 
 #[cfg(test)]

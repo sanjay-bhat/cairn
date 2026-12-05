@@ -1,0 +1,29 @@
+error[C0247]: `Find` names `Order`, which fewer can see
+  --> src/orders/order.crn:7:8
+   |
+ 7 | public Order Find(string id) => Order(id, 0);
+   |        ^^^^^ `Order` is the package's own (it isn't `public`); `Find` is `public`
+   = note: whoever can use a declaration has to be able to name the types in its signature: declare `Order` `public`, or `Find` no further than `Order`
+
+error[C0247]: `Receipt` names `Order`, which fewer can see
+  --> src/orders/order.crn:8:23
+   |
+ 8 | public record Receipt(Order Paid);
+   |                       ^^^^^ `Order` is the package's own (it isn't `public`); `Receipt` is `public`
+   = note: whoever can use a declaration has to be able to name the types in its signature: declare `Order` `public`, or `Receipt` no further than `Order`
+
+error[C0247]: `Start` names `Draft`, which fewer can see
+  --> src/orders/order.crn:9:1
+   |
+ 9 | Draft Start() => Draft(0);
+   | ^^^^^ `Draft` is `private` to its file; `Start` is the package's own (it isn't `public`)
+   = note: whoever can use a declaration has to be able to name the types in its signature: declare `Draft` without `private`, or `Start` no further than `Draft`
+
+error[C0247]: `Peek` names `Draft`, which fewer can see
+  --> src/orders/order.crn:14:12
+   |
+14 |     public Draft Peek() => draft;
+   |            ^^^^^ `Draft` is `private` to its file; `Peek` is `public`
+   = note: whoever can use a declaration has to be able to name the types in its signature: declare `Draft` `public`, or `Peek` no further than `Draft`
+
+Checked 2 files: 4 errors.

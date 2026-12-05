@@ -1,0 +1,19 @@
+// A signature names only types at least as visible as the declaration: whoever can use
+// `Find` has to be able to name what it gives back.
+
+record Order(string Id, int Cents);
+private record Draft(int Cents);
+
+public Order Find(string id) => Order(id, 0);
+public record Receipt(Order Paid);
+Draft Start() => Draft(0);
+
+public class Basket {
+    private Draft draft = Draft(0);
+    public int Cents() => draft.Cents;
+    public Draft Peek() => draft;
+}
+
+// Fine: as visible as what they name, or less.
+Order Again(string id) => Find(id);
+private Draft Mine() => Draft(1);

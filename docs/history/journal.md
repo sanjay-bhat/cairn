@@ -1156,3 +1156,31 @@ Each entry: the date, what was being attempted, what happened, and what was deci
     like the entry file's functions.
   - A build test compared two modules and found them equal: nothing used the constant, and
     a build leaves out what nothing reaches. The test now exports a function that uses it.
+
+## 2026-12-05: what a signature may name, and what a declaration may be called
+
+- **Attempt.** The last of decision 0039's rules for names and visibility: a signature
+  names only types at least as visible as itself (C0247), nothing is called after a root
+  namespace (C0248), and nothing has the full name a folder gives (C0249).
+- **Decided.** C0247 walks the signatures as written, not as resolved types, so the error
+  can point at the type's name in the signature. How far each type is seen comes from the
+  project's declarations, and it is already part of a file's interface (`public` and
+  `private` are printed there), so a kept check stays true. A test makes a type less
+  visible and sees the file that uses it checked again.
+- **Decided, three smaller steps.**
+  - What an interface asks for is as visible as the interface. Its members carry no word,
+    and taking them as the package's would have let a `public` interface ask for a type
+    no other package can name.
+  - C0249 covers any declaration, not only a type as the record says: a function called
+    `Orders` beside `src/orders/` hides `Acme.Orders.Find` just the same. For the same
+    reason a function and a type of one namespace can't share a name in a project (C0211),
+    which a program of one file still allows.
+  - C0248 is for declarations, the entry file's and test files' globals included, and not
+    for locals: a local hides a name only inside its own block, as any local does.
+- **What happened.** Only a project has C0247: in a program of one file everything is the
+  program's own, and the examples are unchanged. In the corpus, `shop` broke it: its
+  exported `Count` took a `List<Line>` whose `Line` wasn't `public`. The project was wrong,
+  so its `Line` became `public`.
+- **Also.** C0211 across files now says which file the other declaration is in. Two
+  folders that give one namespace already stopped a project from loading; a corpus project
+  now shows it.

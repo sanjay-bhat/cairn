@@ -1,0 +1,1 @@
+error: cairn.toml: the folders `src/order-lines` and `src/order_lines` both give the namespace `Acme.OrderLines`: rename one

@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project, and `private` and constants are built. Still to build: the rest of decision 0039's rules, `cairn fmt` on a project, and a project's table of lines |
+| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project, with `private`, constants and decision 0039's rules for names and visibility. Still to build: `cairn fmt` on a project, a project's table of lines, and a program of several files in `examples/` |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -99,11 +99,17 @@ The fifth slice: **constants, and only the entry file runs code.**
 - **What a file offers holds each constant's name and type, not its value.** Changing a value checks that file again and no other (a test counts it); the constants are worked out again after every edit, in one step for the project, and what is wrong with one is said in its own file.
 - **An entry file's global used from another file is C0245**, like its functions and types, where it was an unknown name.
 
+The sixth slice: **what a signature may name, and what a declaration may be called.**
+
+- **A signature names only types at least as visible as itself** (C0247): a `public` function can't take or give back a type that isn't `public`, and nothing outside a file names one of its `private` types, in parameters and results, a record's fields, an enum's cases, `where` bounds and implemented interfaces. A member is as visible as its word says, and never more than its type; what an interface asks for is as visible as the interface. How far a type is seen is part of what its file offers, so making a type less visible checks the files that use it again (a test). Only a project has the rule: in a program of one file everything is the program's own.
+- **Nothing is called after a root namespace** (C0248): the project's own, or `Std`.
+- **Nothing has the full name a folder gives** (C0249): a type `Orders` in `Acme` beside `src/orders/` would make `Acme.Orders.Find` mean a member of the type.
+- **A function and a type of one namespace can't share a name** (C0211), and C0211 says which file the other declaration is in. Two folders that give one namespace stop the project from loading, as before; the `two-folders` corpus project shows it.
+- **The `shop` corpus project broke the rule**: its exported `Count` took a list of a `Line` that wasn't `public`. Its `Line` is `public` now.
+
 **Not built yet**, each to come in this milestone:
 
 - A project's module has no table of lines, so a panic's stack names functions without their file and line.
-- The rule that a signature names only types as visible as itself.
-- A folder and a type with one full name; a declaration named after a root namespace.
 - `cairn fmt` on a project's folder, and `cairn lsp` and `cairn mcp` opening a project (the tools are M2).
 
 ## After the phase

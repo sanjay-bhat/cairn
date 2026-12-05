@@ -405,15 +405,10 @@ pub fn collect_in(
             _ => continue,
         };
         diags.extend(kept(name));
-        if first_span.contains_key(&name.name) {
+        if let Some(&first) = first_span.get(&name.name) {
             diags.push(
-                Diagnostic::error(
-                    "C0211",
-                    format!("`{}` is declared twice", crate::project::short(&name.name)),
-                    name.span,
-                )
-                .with_label("second declaration")
-                .with_note("each type name can be declared once per package"),
+                declared_twice(&name.name, name.span, first, names)
+                    .with_note("each type name can be declared once per package"),
             );
             continue;
         }
@@ -432,15 +427,17 @@ pub fn collect_in(
             ItemKind::Function(f) => {
                 let sig = fn_sig(&resolver, f, item.is_static, &[], diags);
                 diags.extend(kept(&f.name));
-                if symbols.funcs.contains_key(&sig.name) {
-                    diags.push(
-                        Diagnostic::error(
-                            "C0211",
-                            format!("`{}` is declared twice", crate::project::short(&sig.name)),
-                            f.name.span,
-                        )
-                        .with_label("second declaration"),
-                    );
+                // In a project a function and a type of one namespace can't share a name:
+                // `Acme.Find` would mean either.
+                let type_first = names.and(first_span.get(&sig.name).copied());
+                if let Some(first) = symbols.funcs.get(&sig.name).map(|s| s.span).or(type_first) {
+                    let mut d = declared_twice(&sig.name, f.name.span, first, names);
+                    if type_first.is_some() {
+                        d = d.with_note(
+                            "a constant, a function and a type of one namespace can't share a name",
+                        );
+                    }
+                    diags.push(d);
                     continue;
                 }
                 symbols.funcs.insert(sig.name.clone(), sig);
@@ -654,13 +651,10 @@ pub fn collect_in(
                 } else {
                     id.span
                 };
-                diags.push(
-                    Diagnostic::error("C0211", format!("`{short}` is declared twice"), second)
-                        .with_label("second declaration")
-                        .with_note(
-                            "a constant, a function and a type of one namespace can't share a name",
-                        ),
-                );
+                let first = if second == id.span { other } else { id.span };
+                diags.push(declared_twice(&id.name, second, first, names).with_note(
+                    "a constant, a function and a type of one namespace can't share a name",
+                ));
                 continue;
             }
             let literal = init.as_ref().and_then(crate::project::literal_kind);
@@ -713,6 +707,28 @@ pub fn collect_in(
         }
     }
     symbols
+}
+
+/// C0211 for `name` (its full name), declared again at `at` after `first`. In a project
+/// the two may be in two files: the message says which file the other is in.
+fn declared_twice(
+    name: &str,
+    at: Span,
+    first: Span,
+    names: Option<&crate::project::Names>,
+) -> Diagnostic {
+    let d = Diagnostic::error(
+        "C0211",
+        format!("`{}` is declared twice", crate::project::short(name)),
+        at,
+    )
+    .with_label("second declaration");
+    match names {
+        Some(names) if first.file() != at.file() => {
+            d.with_note(format!("the other is in {}", names.path(first)))
+        }
+        _ => d,
+    }
 }
 
 fn param_sigs(

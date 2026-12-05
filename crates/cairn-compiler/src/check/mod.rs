@@ -13,6 +13,7 @@ pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
+pub mod visibility;
 
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::project::{Names, Role};
@@ -197,6 +198,12 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
                     .with_label("no folder under `src/` gives this name")
                     .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace"),
                 );
+            }
+            if let Some(w) = within {
+                diags.extend(visibility::check(file, names, &visibility::levels(w.decls)));
+            }
+            for clash in names.clashes(here) {
+                diags.push(clash.diagnostic());
             }
             for h in names.hides(here) {
                 diags.push(

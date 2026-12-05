@@ -15,7 +15,7 @@
 //! declarations get a full name no other file can write. So does a declaration written
 //! `private`, which is its file's own.
 
-use crate::diag::Span;
+use crate::diag::{Diagnostic, Span};
 use crate::syntax::ast::{
     Expr, ExprKind, File, Ident, ItemKind, Lit, PatternKind, Stmt, StmtKind, StrSegment, TopDecl,
     UnOp,
@@ -251,6 +251,58 @@ struct FileNames {
     unseen: HashMap<String, Unseen>,
     /// This file's own declarations that hide one its namespace offers.
     hides: Vec<Hides>,
+    /// This file's declarations named so that they would hide a namespace.
+    clashes: Vec<Clash>,
+}
+
+/// A declaration with a name that would hide a namespace (decision 0039). The first part of
+/// a dotted name is looked for as a bare name first, so a declaration called `Acme` would
+/// cut every file that sees it off from `Acme.Orders.Find`, and one whose full name is a
+/// folder's namespace would make that namespace's full names mean its members.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clash {
+    /// Where the declaration's name is written.
+    pub at: Span,
+    pub name: String,
+    pub with: Hidden,
+}
+
+/// What a clashing declaration would hide.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hidden {
+    /// A root namespace the package sees: its own, or `Std`.
+    Root(String),
+    /// The namespace a folder gives: its full name, and the folder.
+    Folder { namespace: String, folder: String },
+}
+
+impl Clash {
+    pub fn diagnostic(&self) -> Diagnostic {
+        let name = &self.name;
+        match &self.with {
+            Hidden::Root(root) => {
+                let whose = if root == "Std" {
+                    "the standard library's namespace"
+                } else {
+                    "this project's root namespace"
+                };
+                Diagnostic::error("C0248", format!("`{name}` is the name of {whose}"), self.at)
+                    .with_label("a declaration can't take it")
+                    .with_note(format!(
+                        "a dotted name's first part is looked for as a bare name first, so this would hide every full name under `{root}`, as in `{root}.Name`; give it another name"
+                    ))
+            }
+            Hidden::Folder { namespace, folder } => Diagnostic::error(
+                "C0249",
+                format!("`{name}` would have the full name `{namespace}`, the namespace of `{folder}`"),
+                self.at,
+            )
+            .with_label("a folder gives this name")
+            .with_note(format!(
+                "`{namespace}.Name` would mean a member of this declaration, not the namespace's `Name`; rename the declaration or the folder"
+            )),
+        }
+    }
 }
 
 /// Why a declaration can't be used from another file, and the file it is in.
@@ -361,6 +413,34 @@ impl Names {
                 .any(|(_, offered, _)| offered == full)
         });
         let root = layout.root.as_str();
+        // Every namespace a folder under `src/` gives, with the folder, by full name: a
+        // folder's own and those of the folders it is in. A guest's folder gives none.
+        let mut folders: HashMap<String, String> = HashMap::new();
+        for member in &layout.members {
+            if member.role == Role::Test {
+                continue;
+            }
+            let below: Vec<&str> = match member.namespace.strip_prefix(&format!("{root}.")) {
+                Some(rest) => rest.split('.').collect(),
+                None => continue,
+            };
+            let dirs: Vec<&str> = member.path.split('/').collect();
+            // The file's own folder is the last of `dirs` before its name.
+            let Some(file_at) = dirs.len().checked_sub(1) else {
+                continue;
+            };
+            for depth in 1..=below.len() {
+                let up = below.len() - depth;
+                let Some(end) = file_at.checked_sub(up) else {
+                    continue;
+                };
+                let namespace = format!("{root}.{}", below[..depth].join("."));
+                folders
+                    .entry(namespace)
+                    .or_insert_with(|| format!("{}/", dirs[..end].join("/")));
+            }
+        }
+        let first_root = root.split('.').next().unwrap_or(root);
         let files = layout
             .members
             .iter()
@@ -389,6 +469,25 @@ impl Names {
                         });
                     }
                     names.one.insert(d.name.to_string(), full);
+                }
+                for d in declared(file) {
+                    let with = if d.name == first_root || d.name == "Std" {
+                        Hidden::Root(if d.name == "Std" { "Std" } else { root }.to_string())
+                    } else {
+                        let namespace = member.offered(d.name);
+                        match folders.get(&namespace) {
+                            Some(folder) => Hidden::Folder {
+                                namespace,
+                                folder: folder.clone(),
+                            },
+                            None => continue,
+                        }
+                    };
+                    names.clashes.push(Clash {
+                        at: d.span,
+                        name: d.name.to_string(),
+                        with,
+                    });
                 }
                 for (name, full, _) in own.into_iter().flatten() {
                     names
@@ -506,6 +605,11 @@ impl Names {
         self.file(at)?.unseen.get(name)
     }
 
+    /// The declarations of file number `file` named so that they would hide a namespace.
+    pub fn clashes(&self, file: usize) -> &[Clash] {
+        self.files.get(file).map_or(&[], |f| f.clashes.as_slice())
+    }
+
     /// The declarations of file number `file` that hide one its namespace offers.
     pub fn hides(&self, file: usize) -> &[Hides] {
         self.files.get(file).map_or(&[], |f| f.hides.as_slice())
@@ -612,6 +716,58 @@ mod tests {
         );
         // A full name is already what it means.
         assert_eq!(names.full("Acme.Orders.Find", at(1)), "Acme.Orders.Find");
+    }
+
+    #[test]
+    fn nothing_is_named_after_a_namespace() {
+        let layout = Layout {
+            root: "Acme".into(),
+            members: vec![
+                member("src/main.crn", "Acme", Role::Entry),
+                member("src/a.crn", "Acme", Role::Source),
+                member("src/orders/lines/b.crn", "Acme.Orders.Lines", Role::Source),
+                member("tests/billing/c.crn", "Acme.Billing", Role::Test),
+            ],
+        };
+        let texts = [
+            "let Acme = 1;\n",
+            "record Orders(int X);\nint Std() => 0;\nint Billing() => 0;\nint Fine() => 0;\n",
+            "int Lines() => 0;\n",
+            "int Orders() => 0;\n",
+        ];
+        let parsed: Vec<File> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| parse_file_at(t, file_base(i)).0)
+            .collect();
+        let files: Vec<&File> = parsed.iter().collect();
+        let names = Names::new(&layout, &files);
+        let said = |i: usize| -> Vec<(String, Hidden)> {
+            names
+                .clashes(i)
+                .iter()
+                .map(|c| (c.name.clone(), c.with.clone()))
+                .collect()
+        };
+        assert_eq!(said(0), [("Acme".into(), Hidden::Root("Acme".into()))]);
+        // A folder that holds only folders still gives its namespace; a test folder
+        // gives none.
+        assert_eq!(
+            said(1),
+            [
+                (
+                    "Orders".into(),
+                    Hidden::Folder {
+                        namespace: "Acme.Orders".into(),
+                        folder: "src/orders/".into()
+                    }
+                ),
+                ("Std".into(), Hidden::Root("Std".into())),
+            ]
+        );
+        assert_eq!(said(2), []);
+        // A guest of `Acme.Billing` declaring `Orders` would be `Acme.Billing.Orders`.
+        assert_eq!(said(3), []);
     }
 
     #[test]

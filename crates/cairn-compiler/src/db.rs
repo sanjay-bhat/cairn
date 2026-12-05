@@ -1054,6 +1054,54 @@ mod tests {
     }
 
     #[test]
+    fn a_signature_names_only_types_as_visible_as_itself() {
+        let files = [
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "public record Order(int Cents);\n",
+            ),
+            (
+                "src/b.crn",
+                "Acme",
+                Role::Source,
+                "public Order Find() => Order(1);\nOrder Again() => Find();\n",
+            ),
+        ];
+        let mut db = project(&files);
+        assert_eq!(said(&db, "src/b.crn"), Vec::<String>::new());
+        // How far a type is seen is part of what its file offers: the file that uses it
+        // is checked again, and told.
+        db.set_file("src/a.crn", "record Order(int Cents);\n");
+        assert_eq!(
+            said(&db, "src/b.crn"),
+            ["C0247 1:8 `Find` names `Order`, which fewer can see"]
+        );
+        db.set_file("src/a.crn", "private record Order(int Cents);\n");
+        assert_eq!(
+            said(&db, "src/b.crn")[..2],
+            [
+                "C0246 1:8 `Order` is private to src/a.crn",
+                "C0246 1:24 `Order` is private to src/a.crn",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_function_and_a_type_of_one_namespace_cannot_share_a_name() {
+        let db = project(&[
+            ("src/a.crn", "Acme", Role::Source, "record Find(int X);\n"),
+            ("src/b.crn", "Acme", Role::Source, "int Find() => 1;\n"),
+        ]);
+        assert_eq!(said(&db, "src/a.crn"), Vec::<String>::new());
+        assert_eq!(
+            said(&db, "src/b.crn"),
+            ["C0211 1:5 `Find` is declared twice"]
+        );
+    }
+
+    #[test]
     fn a_build_uses_private_declarations_as_they_now_are() {
         // `b.crn` is checked first and kept. `a.crn` then changes what it keeps private,
         // which checks `b.crn` again for nothing: the build must not use what `b.crn`'s

@@ -6,7 +6,7 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
 
 - **A project is a folder with a `cairn.toml`**, with its source under `src/` and its tests under `tests/`. A program's entry file is `src/main.crn`. Every other `.crn` file is a whole program on its own: one with no `cairn.toml` above it, or one in a project's folder but outside `src/` and `tests/`.
 - **The nearest `cairn.toml` above a file is its project's**, looking no higher than a folder that holds a `.git` file or folder. A `cairn.toml` inside another project's folder starts a project of its own.
-- **A folder is a namespace.** The package's root namespace is its name in `PascalCase` (`acme-support` is `AcmeSupport`), or what `namespace` in `cairn.toml` says. A folder under `src/` adds its name in `PascalCase`: with `namespace = "Acme"`, `src/orders/lookup.crn` is in `Acme.Orders`. A file's own name is part of no name. A folder and a type may not end up with the same full name, and nothing is named after a root namespace the package can see (its own, `Std`, a dependency's).
+- **A folder is a namespace.** The package's root namespace is its name in `PascalCase` (`acme-support` is `AcmeSupport`), or what `namespace` in `cairn.toml` says. A folder under `src/` adds its name in `PascalCase`: with `namespace = "Acme"`, `src/orders/lookup.crn` is in `Acme.Orders`. A file's own name is part of no name. A folder and a declaration may not end up with the same full name, nor two folders with one namespace, and nothing is named after a root namespace the package can see (its own, `Std`, a dependency's). A constant, a function and a type of one namespace can't share a name.
 - **Files in one namespace see each other** with no import, whichever file a declaration is in.
 - **`using` opens another namespace**, for the file it is written in. The path is always written in full, and a namespace doesn't see its parent's names without one:
 
@@ -52,7 +52,7 @@ The namespaces under `Std` are named by the standard library's list ([decision 0
 - `private` is the file's own: two files may each have a `private` helper of the same name, and a file's own declaration wins over one its namespace offers, with a warning.
 - A record's fields and an enum's cases are as visible as the type: they are the type, and take no modifier.
 - A member is never more visible than its type.
-- A signature names only types at least as visible as the declaration: in parameters and results, fields and cases, `where` bounds and implemented interfaces.
+- A signature names only types at least as visible as the declaration: in parameters and results, fields and cases, `where` bounds and implemented interfaces. What an interface asks for is as visible as the interface.
 - To its host, a build exports the `public` functions of the package being built: one in the root namespace under its own name, one deeper under its path below the root (`Orders.Find`). Generic functions aren't exported.
 
 **`opaque` is a wall inside a package.** Outside the file that declares it, what an opaque record, enum or class is made of doesn't exist: its fields, its cases and its constructor. Its methods and properties are members like any others, so a helper for the file alone is `private`.

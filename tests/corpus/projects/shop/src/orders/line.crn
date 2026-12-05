@@ -1,4 +1,4 @@
-record Line(int Quantity);
+public record Line(int Quantity);
 
 int Find(int n) => n + 1;
 

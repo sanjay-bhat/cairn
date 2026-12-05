@@ -5,6 +5,7 @@
            |
          1 | int Shared() => 2;
            |     ^^^^^^ second declaration
+           = note: the other is in src/again.crn
         
         error[C0245]: `Helper` is declared in src/main.crn, the entry file, and no other file sees the entry file
           --> src/shared.crn:4:15

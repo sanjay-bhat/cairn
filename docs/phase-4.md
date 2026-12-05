@@ -114,6 +114,27 @@ The seventh slice: **the rest of the tools, and an example.**
 - **A name in a namespace the file doesn't open says so** (C0201, C0202): `the namespace Shop has a Money`, with `using Shop;` as the fix, put after the file's last `using`. Two namespaces that have it are both named.
 - **`examples/12-shop/`** is a program of four files in two namespaces, with tests under `tests/`, using `using`, full names, `private`, constants and a `public` record. A test checks, runs and tests every project in `examples/`, and `scripts/check.sh` checks it is listed in the spec.
 
+**The review.** An independent agent reviewed the milestone and tested it for half an hour: three High findings, five Medium, ten Low and some nits, every one reproduced but one. All three High and all five Medium are fixed, each with a test or a corpus project:
+
+- *Two `public` functions with one export name passed `check` and crashed the build* (C0399): one in the entry file and one in the root namespace, or two in test files. A test file's functions are no longer exported, and the first case is a new error, C0251. An internal error is filed under no file.
+- *A file's interface left out a type's type parameters and which interface methods have a default body*, so a kept check went stale (`cairn check --watch` showed it). The interface now holds both, and the entry file's global names. A test makes every one-line and one-word deletion to a sample project of five files, 241 edits, and compares every kept check with a fresh one; it fails if either part is taken out again.
+- *Checking a project cost files × declarations* in time and memory: 300 files took 6 s and 2.9 GB, and 1,000 files ran past 29 GB. A project's declarations are now collected once after each edit and shared by every file's check: 300 files take 1.1 s and 70 MB, 1,000 files 3.4 s and 343 MB, and a test counts one collection an edit.
+- *C0236 never fired in a project's entry file*; it does now.
+- *C0239 was raised for types only*; a function, a constant or a constructor two opened namespaces have is C0239 now too, where it was C0202.
+- *A full name didn't work in a pattern* (`Acme.Shapes.Kind.Round(r)`); it does, and the `full-names` corpus project runs one.
+- *A root namespace named after a standard module* (`name = "math"`) took that module's place; it is refused when the project is loaded.
+- *A typed hole listed functions the file can't write*, by internal names; it lists only those it can, by the names it writes.
+
+Of the Low ones: a file can write its own `private` declaration in full; an unknown name suggests the closest one again; messages show short names (one pass over every message, which keeps full names where they are the point); a `private` and a public declaration of one name in one file are C0211, where they were C0250 about the same file; the entry file's and test files' globals that hide a namespace's declaration are C0250; another file's `Main` never runs, and C0235 looks at the entry file's own; C0247 skips type parameters and checks an `extend`'s interfaces; the project loader doesn't follow links, and neither it nor `fmt` goes into a nested project; `cairn test` with no path inside a project tests the project; a one-file project's frames say `src/main.crn`; C0249 says `./` from inside the folder; `cairn run` on a project with no `src/main.crn` says so; a `using` from `src/` of a namespace only `tests/` gives is C0240; and a default value that is one constant compiles.
+
+**Known gaps after the review**, each left on purpose:
+
+- Two files can't each have a `private` member of one name in an `extend` of a shared type: a type's members are one list. That is milestone 2's, with `opaque` (decision 0040), which needs file-own helpers the same way.
+- `cairn check --watch` reads the project's files once, when it starts: a new file or folder isn't seen until it is started again.
+- `cairn test --format json` names files as `./tests/...`, and the stacks name them `tests/...`.
+- `public` on a top-level `let` in the entry file, and `private` on an `extend`, are accepted and mean nothing.
+- A default value that does arithmetic on constants (`Base * 2`) is still C0301; one constant alone compiles.
+
 **Left for milestone 2**: `cairn lsp` and `cairn mcp` opening a project, and `cairn check --emit interface`.
 
 ## After the phase

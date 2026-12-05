@@ -426,7 +426,7 @@ Some of what that took:
 - **Crashes point at the right file.** When a program in several files panics, every line of the report says which file and line: `at Total (src/orders/total.crn:2:12)`.
 - **Forgot a `using`? It says so.** Use `Money` from a folder you haven't opened and the error says which folder has it, and offers the `using` line as a fix that an editor or an AI can apply in one go.
 
-The milestone isn't finished until someone who didn't build it has read it and tried to break it. That's next.
+The milestone wasn't finished until someone who didn't build it had read it and tried to break it. A fresh AI spent half an hour doing exactly that and came back with eighteen problems. Two of them were the old favourite: a program the checker said was fine that then fell over when built. Another was about size: a project of a thousand files would have eaten more than 29 gigabytes of memory, which is more than most laptops have, and more than any laptop should be asked for. After the fix, the same thousand files take three and a half seconds. Every serious problem was fixed, each with a test that fails if it comes back, and the few small ones left over are written down where the next person will see them.
 
 ## Where things stand
 

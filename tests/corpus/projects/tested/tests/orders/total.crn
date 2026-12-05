@@ -17,3 +17,6 @@ test "and fresh again" {
     Assert.Equal(calls, 1);
     Console.Print(Fixture(calls));
 }
+
+// Test files are never exported to the host, so two may each have a public `Helper`.
+public int Helper() => 1;

@@ -928,7 +928,21 @@ pub fn test_command(args: &[String]) -> Outcome {
         i += 1;
     }
     if paths.is_empty() {
-        paths.push(".".into());
+        // Inside a project, the whole project, as `check` and `fmt` take it; elsewhere,
+        // this folder.
+        let root = crate::project::root_above(std::path::Path::new("."));
+        let cwd = std::env::current_dir().and_then(std::fs::canonicalize);
+        paths.push(match (root, cwd) {
+            (Some(root), Ok(cwd)) => {
+                let shown = crate::project::relative(&cwd, &root);
+                if shown.is_empty() {
+                    ".".into()
+                } else {
+                    shown
+                }
+            }
+            _ => ".".into(),
+        });
     }
     let files = match collect(&paths) {
         Ok(f) => f,

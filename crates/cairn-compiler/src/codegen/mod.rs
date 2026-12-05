@@ -360,9 +360,13 @@ impl<'a> Gen<'a> {
 
     /// The program's `Main`: the entry file's, in a project.
     fn main_fn(&self) -> Option<usize> {
-        self.fn_names
-            .get(self.full("Main", self.entry_at).as_str())
-            .copied()
+        let i = *self
+            .fn_names
+            .get(self.full("Main", self.entry_at).as_str())?;
+        // Only the entry file runs code: a `Main` its namespace has from another file is
+        // a function like any other.
+        let at = self.fns[i].decl.name.span.start;
+        (self.file_of(at) == self.file_of(self.entry_at.start)).then_some(i)
     }
 
     /// The name a `public` function is exported under: its own in a program of one file
@@ -965,9 +969,14 @@ impl<'a> Gen<'a> {
         }
         for (i, f) in self.fns.iter().enumerate() {
             let key = FuncKey::User(i);
-            let name = self.export_name(&f.decl.name.name);
-            // A test file's functions are no part of what a program offers its host.
-            let exported = f.public && name != ENTRY;
+            let full = &f.decl.name.name;
+            let name = self.export_name(full);
+            // A test file's functions are no part of what a program offers its host: in a
+            // project, a guest that isn't the entry file is a test file.
+            let test_file = self.names.is_some()
+                && full.contains(".<")
+                && self.file_of(f.decl.name.span.start) != self.file_of(self.entry_at.start);
+            let exported = f.public && name != ENTRY && !test_file;
             if exported {
                 if let Some(&v) = self.func_ids.get(&key) {
                     if self.bodies.contains_key(&key) {
@@ -1051,7 +1060,12 @@ impl<'a> Gen<'a> {
         module.section(&names);
         let mut bytes = module.finish();
         if !self.sources.is_empty() {
-            bytes.extend(lines_section(&bytes, &places, self.sources));
+            bytes.extend(lines_section(
+                &bytes,
+                &places,
+                self.sources,
+                self.names.is_some(),
+            ));
         }
         bytes
     }
@@ -1060,7 +1074,12 @@ impl<'a> Gen<'a> {
 /// The `cairn.lines` section for `module` (see `lines.rs`): each noted place, as the
 /// offset in the module an engine would print for it, with its file, line and column.
 /// `sources` is the program's one file, or a project's files by their numbers.
-fn lines_section(module: &[u8], places: &[(u32, u32, u32)], sources: &[SourceFile]) -> Vec<u8> {
+fn lines_section(
+    module: &[u8],
+    places: &[(u32, u32, u32)],
+    sources: &[SourceFile],
+    project: bool,
+) -> Vec<u8> {
     // Where each function's bytes start in the module.
     let starts: Vec<u32> = wasmparser::Parser::new(0)
         .parse_all(module)
@@ -1069,9 +1088,9 @@ fn lines_section(module: &[u8], places: &[(u32, u32, u32)], sources: &[SourceFil
             _ => None,
         })
         .collect();
-    let one = sources.len() == 1;
+    let one = !project;
     // A program of one file is named as the file is; a project's files by their paths,
-    // since two folders may each have a `total.crn`.
+    // since two folders may each have a `total.crn`, even when it has only one.
     let name = |source: &SourceFile| match one {
         true => std::path::Path::new(&source.name)
             .file_name()
@@ -1530,7 +1549,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         parts.reverse();
-        let full = parts.join(".");
+        let full = self.full(&parts.join("."));
         (self.m.fn_names.contains_key(&full)
             || self.m.syms.types.contains_key(&full)
             || self.m.syms.consts.contains_key(&full))
@@ -1541,11 +1560,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// written here, as if it were the literal.
     fn constant(&mut self, name: &str, span: Span) -> Option<R<Ty>> {
         let full = self.full(name);
-        self.m.syms.consts.get(full.as_str())?;
+        self.constant_full(&full, span)
+    }
+
+    /// The constant whose full name is `full`, written here as its value.
+    fn constant_full(&mut self, full: &str, span: Span) -> Option<R<Ty>> {
+        self.m.syms.consts.get(full)?;
         // The project's step works every constant out before anything is built, so one
         // with no value here is the compiler's own mistake: no code, and it says so.
         let _ = span;
-        let Some(value) = self.m.consts.and_then(|c| c.get(full.as_str())) else {
+        let Some(value) = self.m.consts.and_then(|c| c.get(full)) else {
             return Some(Err(()));
         };
         Some(Ok(match value {
@@ -3598,6 +3622,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 _ => self.unsupported("a default value that isn't a literal", 2, d.span),
             },
+            // One constant, as its file names it: its value is known here, whatever the
+            // caller's own names are.
+            ExprKind::Name(_) | ExprKind::Field { .. } if self.m.names.is_some() => {
+                let full = dotted(d).map(|w| self.m.full(&w, d.span));
+                match full.and_then(|f| self.constant_full(&f, d.span)) {
+                    Some(written) => written.map(|_| ()),
+                    None => self.unsupported("a default value that isn't a literal", 2, d.span),
+                }
+            }
             _ => self.unsupported("a default value that isn't a literal", 2, d.span),
         }
     }
@@ -3651,6 +3684,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
             _ => return self.unsupported(&format!("converting `{from}` to `{target}`"), 2, span),
         }
         Ok(target)
+    }
+}
+
+/// `e` as a dotted name, if it is a chain of names: `Max`, `Acme.Limits.Max`.
+fn dotted(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(id) => Some(id.name.clone()),
+        ExprKind::Field { base, name } => Some(format!("{}.{}", dotted(base)?, name.name)),
+        _ => None,
     }
 }
 

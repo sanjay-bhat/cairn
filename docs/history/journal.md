@@ -1210,3 +1210,32 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Not done, on purpose.** CI's step that every example is listed in the spec still
   checks `.crn` files only; `scripts/check.sh` checks the folders too. Changing CI is a
   workflow change, left for when a workflow next changes.
+
+## 2026-12-05: milestone 1's review, and what it changed
+
+- **Attempt.** An independent agent, with no part in the work, reviewed the milestone and
+  tested it: 152 tool calls over half an hour, with a small crate of its own that drove
+  the database directly.
+- **What happened.** Three High findings, five Medium, ten Low, and nits. Two of the High
+  ones were the recurring fault, a program that passes `cairn check` and fails to build:
+  two `public` functions with one export name, and a kept check gone stale because a
+  file's interface left out type parameters and default bodies.
+- **Decided.**
+  - Test files' functions are never exported; an entry-file and a root-namespace
+    function of one name are a new error, C0251.
+  - The interface was patched, and a test now makes every one-line and one-word deletion
+    to a sample project and compares each kept check with a fresh one. It was run with the
+    fix taken out first, and failed on the default body, as it should.
+  - The third High finding was cost: each file's check collected the whole project and
+    kept its own copy. Collected once after each edit and shared, 300 files went from
+    6.1 s and 2.9 GB (the reviewer's figures) to 1.1 s and 70 MB, and 1,000 files from
+    more than 29 GB to 3.4 s and 343 MB.
+  - Messages: rather than change the forty-odd places that print a declaration's name,
+    one pass over a project's diagnostics shortens every full name that names a
+    declaration. It leaves alone the two codes whose point is a full name (C0239, C0249),
+    namespaces, fixes, and two declarations of one short name in one message.
+  - A root namespace named after a standard module is refused at load, rather than
+    looking the standard names up first: either way one of the two would be unreachable.
+- **Left, and why.** File-own private members in two `extend` blocks of one type go with
+  `opaque` in milestone 2. `--watch` not seeing new files, `./` in the JSON paths, and
+  `public let` in the entry file are listed in the phase notes as known gaps.

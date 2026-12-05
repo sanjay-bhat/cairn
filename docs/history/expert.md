@@ -647,6 +647,8 @@ Built on 5 December in seven slices, each pushed to the phase's branch with the 
 
 The example is [examples/12-shop](../../examples/12-shop/src/main.crn): four files in two namespaces, with tests under `tests/`.
 
+**The review** found three High, five Medium and ten Low problems ([phase-4.md](../phase-4.md#status) lists them and what was done). Two High ones were the recurring fault: two `public` functions with one export name passed the check and crashed the build (now C0251, and test files' functions aren't exported), and a file's interface left out type parameters and default bodies, so a kept check went stale (now a test compares kept and fresh checks after 241 small edits). The third was cost: every file's check collected the whole project, so 1,000 files ran past 29 GB; collected once per edit, they take 3.4 s and 343 MB.
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.40 and the phase's branch:

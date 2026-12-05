@@ -70,6 +70,12 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             ),
         });
     }
+    let first = root.split('.').next().unwrap_or_default();
+    if cairn_compiler::project::prelude_name(first) {
+        return Err(format!(
+            "the root namespace `{first}` is the name of the standard `{first}`, which every file already has: add `namespace = \"...\"` under `[package]` with another name"
+        ));
+    }
     Ok(m)
 }
 
@@ -131,7 +137,15 @@ fn walk(dir: &Path, folders: &mut Vec<String>, out: &mut Vec<(Vec<String>, PathB
         if name.starts_with('.') {
             continue;
         }
-        if path.is_dir() {
+        // A link isn't followed, as `cairn fmt` doesn't follow one: it could lead out of
+        // the project, or round in a circle that names namespaces without end.
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
             // A folder with a manifest of its own is another project.
             if path.join("cairn.toml").is_file() {
                 continue;
@@ -275,6 +289,17 @@ mod tests {
         assert!(manifest("[package]\nname = \"9lives\"\n")
             .unwrap_err()
             .contains("gives no namespace"));
+        // A root namespace named after a standard module would take its place.
+        for name in ["math", "console", "std", "option"] {
+            assert!(manifest(&format!("[package]\nname = \"{name}\"\n"))
+                .unwrap_err()
+                .contains("the name of the standard"));
+        }
+        assert!(
+            manifest("[package]\nname = \"x\"\nnamespace = \"Assert.Tools\"\n")
+                .unwrap_err()
+                .contains("`Assert`")
+        );
         assert!(
             manifest("[package]\nname = \"a\"\nnamespace = \"Acme.9\"\n")
                 .unwrap_err()

@@ -814,10 +814,28 @@ fn run_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(notes + &e),
     };
     if !codegen::has_entry(&wasm) {
-        return Outcome::fail(format!(
-            "{notes}error: {} has nothing to run: add top-level statements or a `Main` function\n",
-            o.file
-        ));
+        // In a project only the entry file runs, whichever file was named.
+        let what = match project::of_file(Path::new(&o.file)) {
+            Ok(Some((found, _))) => {
+                match found
+                    .layout
+                    .members
+                    .iter()
+                    .find(|m| m.role == cairn_compiler::project::Role::Entry)
+                {
+                    Some(entry) => format!(
+                        "{} has nothing to run: add top-level statements or a `Main` function",
+                        entry.path
+                    ),
+                    None => "this project has no `src/main.crn`, the one file that runs".into(),
+                }
+            }
+            _ => format!(
+                "{} has nothing to run: add top-level statements or a `Main` function",
+                o.file
+            ),
+        };
+        return Outcome::fail(format!("{notes}error: {what}\n"));
     }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     if let Some(problem) = node_problem(&node) {

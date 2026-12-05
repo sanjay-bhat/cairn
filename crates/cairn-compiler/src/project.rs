@@ -77,6 +77,20 @@ impl Member {
     }
 }
 
+/// Is `name` one the language already gives every file: a standard module or type
+/// (`Math`, `Console`, `Std`, `List`, `Option`...)? A project's root namespace can't be
+/// called that: a dotted name's first part is looked for as a bare name first, so the
+/// project's `Math.Max` would be the standard `Math`'s, or take its place (decision 0039).
+pub fn prelude_name(name: &str) -> bool {
+    use crate::check::ty::{STD_TYPES, STD_VALUES};
+    STD_VALUES.contains(&name)
+        || STD_TYPES.contains(&name)
+        || [
+            "Option", "Result", "List", "Map", "Set", "Some", "None", "Ok", "Err",
+        ]
+        .contains(&name)
+}
+
 /// A full name as a person wrote it: its last part.
 pub fn short(full: &str) -> &str {
     full.rsplit('.').next().unwrap_or(full)
@@ -253,6 +267,9 @@ struct FileNames {
     hides: Vec<Hides>,
     /// This file's declarations named so that they would hide a namespace.
     clashes: Vec<Clash>,
+    /// A `private` declaration of this file with the name of another of its declarations
+    /// that isn't: where, and the name.
+    twice: Vec<(Span, String)>,
     /// Where a new `using` line goes: after the file's last one, or at its start.
     using_at: (Span, bool),
 }
@@ -345,6 +362,8 @@ pub struct Names {
     unseen: HashMap<String, Unseen>,
     /// Each name the namespaces offer, with the namespaces that offer it, in order.
     offers: HashMap<String, Vec<String>>,
+    /// The project's root namespace.
+    root: String,
 }
 
 impl Names {
@@ -439,12 +458,24 @@ impl Names {
                     continue;
                 };
                 let namespace = format!("{root}.{}", below[..depth].join("."));
+                // From inside the folder itself, it is `./`.
+                let folder = match end {
+                    0 => ".".to_string(),
+                    _ => dirs[..end].join("/"),
+                };
                 folders
                     .entry(namespace)
-                    .or_insert_with(|| format!("{}/", dirs[..end].join("/")));
+                    .or_insert_with(|| format!("{folder}/"));
             }
         }
         let first_root = root.split('.').next().unwrap_or(root);
+        // The namespaces a file under `src/` is in.
+        let from_src: std::collections::HashSet<&str> = layout
+            .members
+            .iter()
+            .filter(|m| m.role != Role::Test)
+            .map(|m| m.namespace.as_str())
+            .collect();
         let files = layout
             .members
             .iter()
@@ -455,9 +486,9 @@ impl Names {
                 let own = spaces.get(member.namespace.as_str());
                 // The file's own declarations come first, then its namespace's.
                 for d in declared(file) {
-                    if d.constant && member.role != Role::Source {
-                        continue;
-                    }
+                    // The entry file's and a test file's top-level `let`s: globals, which
+                    // the checker finds in the file's own scope.
+                    let global = d.constant && member.role != Role::Source;
                     let full = member.full(d.name, d.private);
                     // One of its own that only it can see, with the name of one its
                     // namespace offers from another file: its own is what it means.
@@ -465,12 +496,24 @@ impl Names {
                         .into_iter()
                         .flatten()
                         .find(|(name, offered, _)| *name == d.name && *offered != full);
-                    if let Some((_, _, other)) = hidden {
-                        names.hides.push(Hides {
+                    match hidden {
+                        // From this file too: one name declared twice in one file.
+                        Some((_, _, other)) if *other == i => {
+                            names.twice.push((d.span, d.name.to_string()));
+                        }
+                        Some((_, _, other)) => names.hides.push(Hides {
                             at: d.span,
                             name: d.name.to_string(),
                             other: layout.members[*other].path.clone(),
-                        });
+                        }),
+                        None => {}
+                    }
+                    if global {
+                        continue;
+                    }
+                    // Its own `private` one may be written in full, as any declaration may.
+                    if d.private && member.role == Role::Source {
+                        names.one.insert(member.offered(d.name), full.clone());
                     }
                     names.one.insert(d.name.to_string(), full);
                 }
@@ -507,7 +550,12 @@ impl Names {
                         continue;
                     };
                     let wanted = path.to_string();
-                    match spaces.get(wanted.as_str()) {
+                    // A namespace that only a folder under `tests/` gives has nothing a
+                    // source file could use: for one, it isn't there.
+                    let found = spaces.get(wanted.as_str()).filter(|_| {
+                        member.role == Role::Test || from_src.contains(wanted.as_str())
+                    });
+                    match found {
                         Some(space) if wanted != member.namespace => {
                             for (name, full, _) in space {
                                 let all = opened.entry(name.to_string()).or_default();
@@ -591,6 +639,7 @@ impl Names {
             paths: layout.members.iter().map(|m| m.path.clone()).collect(),
             unseen,
             offers,
+            root: layout.root.clone(),
         }
     }
 
@@ -670,9 +719,20 @@ impl Names {
         self.file(at)?.unseen.get(name)
     }
 
+    /// The project's root namespace.
+    pub fn root(&self) -> &str {
+        &self.root
+    }
+
     /// The declarations of file number `file` named so that they would hide a namespace.
     pub fn clashes(&self, file: usize) -> &[Clash] {
         self.files.get(file).map_or(&[], |f| f.clashes.as_slice())
+    }
+
+    /// The `private` declarations of file number `file` that share a name with another
+    /// declaration of the same file.
+    pub fn declared_twice(&self, file: usize) -> &[(Span, String)] {
+        self.files.get(file).map_or(&[], |f| f.twice.as_slice())
     }
 
     /// The declarations of file number `file` that hide one its namespace offers.

@@ -21,10 +21,18 @@ pub fn outline(file: &File) -> String {
 /// with no bodies, tests or statements. Two versions of a file with the same interface
 /// check every other file the same way, so the database compares these.
 ///
-/// With `constants`, the file is a source file, whose top-level `let`s are constants: each
-/// is listed with its type, written or its one literal's. Its value isn't: no other file's
-/// check depends on it, and the project's constants are worked out after every edit.
-pub fn interface(file: &File, constants: bool) -> String {
+/// What the file is to its project says what its top-level `let`s are. A source file's are
+/// constants: each is listed with its type, written or its one literal's. Its value isn't:
+/// no other file's check depends on it, and the project's constants are worked out after
+/// every edit. The entry file's are globals, which no other file can use; their names are
+/// listed, so that reaching for one is answered with why not. A test file's are its own.
+///
+/// Anything another file's check reads has to be here, or that file's kept check goes
+/// stale: the database's tests make every one-line and one-word edit to a sample project
+/// and compare the kept checks with fresh ones.
+pub fn interface(file: &File, role: crate::project::Role) -> String {
+    use crate::project::Role;
+    let constants = role == Role::Source;
     let mut out = String::new();
     for decl in &file.decls {
         match decl {
@@ -54,6 +62,17 @@ pub fn interface(file: &File, constants: bool) -> String {
                     line(&mut out, 1, &format!("private {name}"));
                 }
                 defaults(&mut out, &offered);
+                shape(&mut out, &offered);
+            }
+            TopDecl::Stmt(Stmt {
+                kind: StmtKind::Let { pat, .. },
+                ..
+            }) if role == Role::Entry => {
+                let mut bound_names = Vec::new();
+                bound(pat, &mut bound_names);
+                for (_, name) in bound_names {
+                    line(&mut out, 0, &format!("global {name}"));
+                }
             }
             TopDecl::Stmt(stmt) if constants => {
                 let Some((name, private)) = crate::project::constant_name(stmt) else {
@@ -109,6 +128,32 @@ fn without_private(item: &Item) -> (Item, Vec<String>) {
         false
     });
     (item, kept)
+}
+
+/// What the outline's lines leave out of a type that another file's check reads: its type
+/// parameters, in order, and which of an interface's methods have a default body (a type
+/// that implements the interface needn't write those).
+fn shape(out: &mut String, item: &Item) {
+    let (name, generics) = match &item.kind {
+        ItemKind::Record(r) => (&r.name, &r.generics),
+        ItemKind::Class(c) => (&c.name, &c.generics),
+        ItemKind::Enum(e) => (&e.name, &e.generics),
+        ItemKind::Interface(i) => (&i.name, &i.generics),
+        _ => return,
+    };
+    if !generics.is_empty() {
+        let g: Vec<&str> = generics.iter().map(|g| g.name.name.as_str()).collect();
+        line(out, 1, &format!("generics {}<{}>", name.name, g.join(", ")));
+    }
+    if let ItemKind::Interface(i) = &item.kind {
+        for m in &i.members {
+            if let ItemKind::Function(f) = &m.kind {
+                if f.body.is_some() {
+                    line(out, 1, &format!("default {}", f.name.name));
+                }
+            }
+        }
+    }
 }
 
 /// Which parameters have a default value, which a caller may leave out: the outline's

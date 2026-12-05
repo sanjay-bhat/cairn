@@ -7,4 +7,31 @@ error[C0239]: `Line` could be `Shop.Billing.Line` or `Shop.Orders.Line`
 help: write `Shop.Billing.Line`
 help: write `Shop.Orders.Line`
 
-Checked 3 files: 1 error.
+error[C0239]: `Total` could be `Shop.Billing.Total` or `Shop.Orders.Total`
+  --> src/main.crn:10:15
+   |
+10 | Console.Print(Total());
+   |               ^^^^^ two namespaces this file opens both have it
+   = note: write the full name of the one you mean
+help: write `Shop.Billing.Total`
+help: write `Shop.Orders.Total`
+
+error[C0239]: `Rate` could be `Shop.Billing.Rate` or `Shop.Orders.Rate`
+  --> src/main.crn:11:15
+   |
+11 | Console.Print(Rate);
+   |               ^^^^ two namespaces this file opens both have it
+   = note: write the full name of the one you mean
+help: write `Shop.Billing.Rate`
+help: write `Shop.Orders.Rate`
+
+error[C0239]: `Line` could be `Shop.Billing.Line` or `Shop.Orders.Line`
+  --> src/main.crn:12:15
+   |
+12 | Console.Print(Line(1));
+   |               ^^^^ two namespaces this file opens both have it
+   = note: write the full name of the one you mean
+help: write `Shop.Billing.Line`
+help: write `Shop.Orders.Line`
+
+Checked 3 files: 4 errors.

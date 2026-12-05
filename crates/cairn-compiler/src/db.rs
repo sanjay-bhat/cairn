@@ -7,10 +7,15 @@
 //!
 //! Results are stored by the file's **content**, not its path: two files with the same text
 //! share them, and a file edited and then changed back (an editor's undo) gets its old
-//! results back without recomputing. A Phase 1 file depends on nothing but its own text, so
-//! its text is the whole key. When files start importing each other (Phase 2's modules),
-//! a query's key becomes the inputs it read, and a file's interface becomes a query of its
-//! own so an edit inside a function body doesn't re-check the files that import it.
+//! results back without recomputing. A program of one file depends on nothing but its own
+//! text, so its text is the whole key.
+//!
+//! A project of several files (decision 0039, `set_project`) is kept in `ProjectState`:
+//! each file's parse and its interface (`outline::interface`), the project's names, its
+//! declarations collected once after each edit (`check::Collected`), and its constants
+//! worked out once after each edit. A file's check is kept until its own text or the digest
+//! of every file's interface changes, so an edit inside a function body checks no other
+//! file again.
 
 use crate::check::{analyze, analyze_in, Analysis, Within};
 use crate::codegen;
@@ -55,6 +60,9 @@ pub struct Stats {
     pub parses: usize,
     pub checks: usize,
     pub builds: usize,
+    /// How often a project's declarations were collected: once after an edit, however
+    /// many files are checked.
+    pub collections: usize,
 }
 
 #[derive(Default)]
@@ -62,6 +70,7 @@ struct Counters {
     parses: AtomicUsize,
     checks: AtomicUsize,
     builds: AtomicUsize,
+    collections: AtomicUsize,
 }
 
 /// One file of the project, as the database last read it.
@@ -92,6 +101,8 @@ struct ProjectState {
     generation: u64,
     /// The project's constants worked out, and the edit count they were worked out at.
     consts: Option<(u64, Arc<crate::check::consts::Consts>)>,
+    /// The project's declarations collected, and the edit count they were collected at.
+    collected: Option<(u64, Arc<crate::check::Collected>)>,
 }
 
 /// What stops a project being built: each file's messages, by its path.
@@ -191,7 +202,7 @@ impl Database {
             let (file, diags) = parse_file_at(&text, file_base(i));
             let mut renamed = file.clone();
             rename(&mut renamed, member);
-            let offers = interface(&file, member.role == Role::Source);
+            let offers = interface(&file, member.role);
             if st.seen[i].as_ref().map(|s| s.interface.as_str()) != Some(offers.as_str()) {
                 interfaces_changed = true;
             }
@@ -273,9 +284,8 @@ impl Database {
                 .map(|i| (i, self.member_analysis(st, i)))
                 .collect();
             // The declarations as they now stand (see `build_project`).
-            let syms =
-                crate::check::symbols::collect_in(&st.decls, Some(&st.names), &mut Vec::new());
-            crate::check::consts::evaluate(&st.decls, &st.names, &syms, &|span| {
+            let collected = self.collected(st);
+            crate::check::consts::evaluate(&st.decls, &st.names, &collected.syms, &|span| {
                 analyses
                     .get(&span.file())
                     .map_or(crate::check::ty::Ty::Unknown, |a| a.types.at(span))
@@ -284,6 +294,20 @@ impl Database {
         let worked = Arc::new(worked);
         st.consts = Some((st.generation, worked.clone()));
         worked
+    }
+
+    /// The project's declarations as they now stand, collected once after each edit.
+    fn collected(&self, st: &mut ProjectState) -> Arc<crate::check::Collected> {
+        self.refresh(st);
+        if let Some((at, kept)) = &st.collected {
+            if *at == st.generation {
+                return kept.clone();
+            }
+        }
+        self.counters.collections.fetch_add(1, Ordering::Relaxed);
+        let collected = Arc::new(crate::check::Collected::new(&st.decls, &st.names));
+        st.collected = Some((st.generation, collected.clone()));
+        collected
     }
 
     /// The check of the project's file number `i`.
@@ -297,8 +321,11 @@ impl Database {
             }
         }
         self.counters.checks.fetch_add(1, Ordering::Relaxed);
+        let collected = self.collected(st);
+        let seen = st.seen[i].as_ref().expect("refreshed");
         let within = Within {
             decls: &st.decls,
+            collected: &collected,
             names: &st.names,
             role: self.layout.as_ref().expect("a project").members[i].role,
         };
@@ -375,7 +402,8 @@ impl Database {
         // The declarations as they now stand. A file's kept check has them as they were
         // when it was made, and what another file keeps `private` may have changed since
         // without that file being checked again.
-        let syms = crate::check::symbols::collect_in(&st.decls, Some(&st.names), &mut Vec::new());
+        let collected = self.collected(&mut st);
+        let syms = &collected.syms;
         let file = File { decls };
         // Each file's text, for the module's table of lines.
         let sources: Vec<crate::diag::SourceFile> = layout
@@ -390,7 +418,7 @@ impl Database {
         let whole = codegen::Whole {
             file: &file,
             types: &types,
-            syms: &syms,
+            syms,
             names: &st.names,
             entry: layout.members.iter().position(|m| m.role == Role::Entry),
             root: &layout.root,
@@ -401,10 +429,14 @@ impl Database {
             // What the code generator says, sorted to the files it is about.
             let mut by_file: Vec<(String, Vec<Diagnostic>)> = Vec::new();
             for d in diags {
-                let path = layout
-                    .members
-                    .get(d.span.file())
-                    .map_or_else(String::new, |m| m.path.clone());
+                // The compiler's own fault is about no file.
+                let path = match d.code {
+                    "C0399" => String::new(),
+                    _ => layout
+                        .members
+                        .get(d.span.file())
+                        .map_or_else(String::new, |m| m.path.clone()),
+                };
                 let d = Self::local(d);
                 match by_file.iter_mut().find(|(p, _)| *p == path) {
                     Some((_, list)) => list.push(d),
@@ -516,6 +548,7 @@ impl Database {
             parses: self.counters.parses.load(Ordering::Relaxed),
             checks: self.counters.checks.load(Ordering::Relaxed),
             builds: self.counters.builds.load(Ordering::Relaxed),
+            collections: self.counters.collections.load(Ordering::Relaxed),
         }
     }
 
@@ -627,7 +660,8 @@ mod tests {
             Stats {
                 parses: 1,
                 checks: 1,
-                builds: 1
+                builds: 1,
+                collections: 0
             }
         );
     }
@@ -1175,6 +1209,149 @@ mod tests {
             assert_eq!(fix.edits[0].span.start, 19);
             assert_eq!(fix.edits[0].replacement, "\nusing Acme;");
         }
+    }
+
+    /// A project that uses most of what one file can offer another.
+    const SAMPLE: [(&str, &str, Role, &str); 5] = [
+        (
+            "src/main.crn",
+            "Acme",
+            Role::Entry,
+            "using Acme.Shapes;\n\nlet unit = Sq(1.0);\nvar seen = 0;\n\nint Count() => seen;\n\nConsole.Print(Describe(unit));\nConsole.Print(Box<int>(Limit).Get());\nConsole.Print(Pair<int, string>(1, \"a\").First);\n",
+        ),
+        (
+            "src/limits.crn",
+            "Acme",
+            Role::Source,
+            "public let Limit: int = Base * 2;\nlet Base = 21;\nprivate let Hidden = 3;\n\npublic record Box<T>(T Value) {\n    public T Get() => Value;\n}\n\nrecord Pair<A, B>(A First, B Second);\n\nprivate int Twice(int n) => n * Hidden;\n",
+        ),
+        (
+            "src/shapes/shape.crn",
+            "Acme.Shapes",
+            Role::Source,
+            "using Acme;\n\npublic interface Shape {\n    double Area();\n    string Name() => \"shape\";\n}\n\npublic enum Kind { Round(double R), Flat }\n\npublic class Counter {\n    private int n = 0;\n    public int Next() {\n        n += 1;\n        return n;\n    }\n}\n",
+        ),
+        (
+            "src/shapes/sq.crn",
+            "Acme.Shapes",
+            Role::Source,
+            "using Acme;\n\npublic record Sq(double Side) : Shape {\n    public double Area() => Side * Side;\n}\n\nextend Sq {\n    public double Twice() => Area() * 2.0;\n}\n\npublic string Describe(Shape s, int times = 1) => $\"{s.Name()} {s.Area()} {times}\";\n\nint Size(Kind k) => match (k) {\n    Kind.Round(r) => int(r),\n    Kind.Flat => 0,\n};\n\nint Boxed() => Box<int>(Limit).Get() + Pair<int, int>(1, 2).Second;\n",
+        ),
+        (
+            "tests/shapes/sq.crn",
+            "Acme.Shapes",
+            Role::Test,
+            "using Acme;\n\nlet c = Counter();\n\ntest \"area\" {\n    Assert.Equal(Sq(2.0).Area(), 4.0);\n    Assert.Equal(c.Next(), 1);\n}\n",
+        ),
+    ];
+
+    /// Every edit that deletes one line, or one word, of one file of `SAMPLE`: what a kept
+    /// check says of every file has to be what a fresh check says. A part of a declaration
+    /// that another file's check reads and the interface leaves out fails here.
+    #[test]
+    fn a_kept_check_says_what_a_fresh_one_would_after_any_small_edit() {
+        let mut kept = project(&SAMPLE);
+        for (path, ..) in &SAMPLE {
+            assert_eq!(said(&kept, path), Vec::<String>::new(), "{path}");
+        }
+        let mut tried = 0;
+        for (i, (path, _, _, text)) in SAMPLE.iter().enumerate() {
+            let lines: Vec<&str> = text.lines().collect();
+            let mut edits: Vec<String> = Vec::new();
+            for n in 0..lines.len() {
+                let mut l = lines.clone();
+                l.remove(n);
+                edits.push(l.join("\n") + "\n");
+                let words: Vec<&str> = lines[n].split(' ').collect();
+                for w in 0..words.len() {
+                    if words[w].trim().is_empty() {
+                        continue;
+                    }
+                    let mut ws = words.clone();
+                    ws.remove(w);
+                    let mut all: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+                    all[n] = ws.join(" ");
+                    edits.push(all.join("\n") + "\n");
+                }
+            }
+            for edited in edits {
+                kept.set_file(path, edited.as_str());
+                let mut files = SAMPLE;
+                files[i].3 = edited.as_str();
+                let fresh = project(&files);
+                for (other, ..) in &SAMPLE {
+                    assert_eq!(
+                        said(&kept, other),
+                        said(&fresh, other),
+                        "{other}, after this edit to {path}:\n{edited}"
+                    );
+                }
+                tried += 1;
+                kept.set_file(path, *text);
+                // The kept checks of the original are checked again, or kept, now.
+                for (other, ..) in &SAMPLE {
+                    assert_eq!(said(&kept, other), Vec::<String>::new(), "{other}");
+                }
+            }
+        }
+        assert!(tried > 200, "{tried}");
+    }
+
+    #[test]
+    fn a_global_added_to_the_entry_file_is_out_of_reach_at_once() {
+        let mut db = project(&[
+            ("src/main.crn", "Acme", Role::Entry, "Console.Print(1);\n"),
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "int Peek() => started;\n",
+            ),
+        ]);
+        assert_eq!(
+            said(&db, "src/a.crn"),
+            ["C0202 1:15 unknown name `started`"]
+        );
+        db.set_file(
+            "src/main.crn",
+            "let started = 1;\nConsole.Print(started);\n",
+        );
+        assert_eq!(
+            said(&db, "src/a.crn"),
+            ["C0245 1:15 `started` is declared in src/main.crn, the entry file, and no other file sees the entry file"]
+        );
+    }
+
+    #[test]
+    fn a_projects_declarations_are_collected_once_an_edit() {
+        let mut files: Vec<(String, String)> = (0..40)
+            .map(|i| (format!("src/f{i}.crn"), format!("int F{i}() => {i};\n")))
+            .collect();
+        files.push(("src/main.crn".into(), "Console.Print(F0());\n".into()));
+        let layout: Vec<(&str, &str, Role, &str)> = files
+            .iter()
+            .map(|(p, t)| {
+                let role = if p == "src/main.crn" {
+                    Role::Entry
+                } else {
+                    Role::Source
+                };
+                (p.as_str(), "Acme", role, t.as_str())
+            })
+            .collect();
+        let mut db = project(&layout);
+        for (path, _) in &files {
+            assert_eq!(said(&db, path), Vec::<String>::new(), "{path}");
+        }
+        assert!(db.build_project(false).is_ok());
+        assert_eq!(db.stats().collections, 1);
+        // A signature changes: every file is checked again, from one collection.
+        db.set_file("src/f3.crn", "long F3() => 3L;\n");
+        for (path, _) in &files {
+            said(&db, path);
+        }
+        assert_eq!(db.stats().collections, 2);
+        assert_eq!(db.stats().checks, 2 * files.len());
     }
 
     #[test]

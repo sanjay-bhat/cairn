@@ -1,3 +1,6 @@
 record Line(string Text);
 
 int Count() => 2;
+
+int Total() => 2;
+let Rate = 4;

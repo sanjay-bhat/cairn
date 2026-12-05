@@ -7,3 +7,5 @@ int Boom() {
 test "never starts" {
     Assert.Equal(start, 1);
 }
+
+public int Helper() => 2;

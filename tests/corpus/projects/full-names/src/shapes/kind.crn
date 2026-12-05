@@ -1,0 +1,3 @@
+public enum Kind { Round(double R), Flat }
+
+let Sides = 0;

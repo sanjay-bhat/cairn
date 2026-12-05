@@ -83,6 +83,7 @@ pub fn check(file: &File, names: &Names, levels: &HashMap<String, Vis>) -> Vec<D
     let mut c = Check {
         names,
         levels,
+        generics: Vec::new(),
         out: Vec::new(),
     };
     for decl in &file.decls {
@@ -96,7 +97,13 @@ pub fn check(file: &File, names: &Names, levels: &HashMap<String, Vis>) -> Vec<D
 struct Check<'a> {
     names: &'a Names,
     levels: &'a HashMap<String, Vis>,
+    /// The type parameters in scope: a name among them is no type of the project's.
+    generics: Vec<String>,
     out: Vec<Diagnostic>,
+}
+
+fn generic_names(gs: &[GenericParam]) -> Vec<String> {
+    gs.iter().map(|g| g.name.name.clone()).collect()
 }
 
 impl Check<'_> {
@@ -106,8 +113,23 @@ impl Check<'_> {
         self.item_as(item, owner.map_or(own, |o| own.min(o)));
     }
 
-    /// An item seen as far as `vis`.
+    /// An item seen as far as `vis`, with its own type parameters in scope.
     fn item_as(&mut self, item: &Item, vis: Vis) {
+        let own = match &item.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) => generic_names(&f.generics),
+            ItemKind::Record(r) => generic_names(&r.generics),
+            ItemKind::Class(c) => generic_names(&c.generics),
+            ItemKind::Enum(e) => generic_names(&e.generics),
+            ItemKind::Interface(i) => generic_names(&i.generics),
+            _ => Vec::new(),
+        };
+        let mark = self.generics.len();
+        self.generics.extend(own);
+        self.item_inner(item, vis);
+        self.generics.truncate(mark);
+    }
+
+    fn item_inner(&mut self, item: &Item, vis: Vis) {
         match &item.kind {
             ItemKind::Function(f) | ItemKind::Extern(f) => {
                 let name = short(&f.name.name).to_string();
@@ -145,6 +167,10 @@ impl Check<'_> {
             ItemKind::Extend(x) => {
                 // Its members are no more visible than the type they extend.
                 let target = self.level_of(&x.target).unwrap_or(Vis::Public);
+                if let TypeKind::Named { path, .. } = &x.target.kind {
+                    let name = path.to_string();
+                    self.types(&x.implements, short(&name), target);
+                }
                 self.members(&x.members, target);
             }
             ItemKind::Field(f) => self.ty(&f.ty, &f.name.name, vis),
@@ -192,6 +218,9 @@ impl Check<'_> {
             return None;
         };
         let written = path.to_string();
+        if self.generics.contains(&written) {
+            return None;
+        }
         self.levels
             .get(self.names.full(&written, path.span))
             .copied()

@@ -2537,6 +2537,29 @@
             "doc:docs/errors.md",
             "doc:tests/corpus/projects/constants/src/limits/retry.crn"
           ]
+        },
+        {
+          "id": "m1-the-review",
+          "title": "Someone who didn't build it",
+          "scene": "review",
+          "caption": "A fresh agent tried to break milestone 1 for half an hour. Every High and Medium finding was fixed, each with a test.",
+          "found": [
+            "check passes, build crashes: one export name twice",
+            "a kept check goes stale: interface too thin",
+            "1,000 files: past 29 GB of memory",
+            "a full name fails in a pattern",
+            "a project named Math hides Math"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "An independent reviewer reviews the diff and tests it. Fix what it finds before moving on."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-4.md#status",
+            "doc:AGENTS.md"
+          ]
         }
       ]
     },

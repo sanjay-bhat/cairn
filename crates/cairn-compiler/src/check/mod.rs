@@ -20,6 +20,7 @@ use crate::project::{Names, Role};
 use crate::syntax::ast::*;
 use exhaust::{Ctor, Ctors, Pat};
 use std::collections::HashMap;
+use std::sync::Arc;
 use symbols::{suggest, CaseSig, ConstSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 
@@ -32,7 +33,9 @@ pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
 /// every expression it checked. Code generation reads the types.
 pub struct Analysis {
     pub diags: Vec<Diagnostic>,
-    pub syms: Symbols,
+    /// The declarations the file was checked against. In a project, the whole project's,
+    /// shared by every file checked after the same edit.
+    pub syms: Arc<Symbols>,
     pub types: Types,
     /// The locals of the file and every use of them, for editors (`ide.rs`).
     pub locals: Locals,
@@ -161,10 +164,45 @@ pub fn analyze(file: &File, src: &str) -> Analysis {
     analyze_in(file, src, 0, None)
 }
 
+/// A project's declarations, collected once after each edit and shared by every file's
+/// check: collecting them for each file would cost files × declarations, in time and in
+/// memory, since each file's check keeps what it was checked against.
+pub struct Collected {
+    pub syms: Arc<Symbols>,
+    type_names: Arc<HashMap<String, (DefKind, usize)>>,
+    /// How far each type is seen (C0247).
+    levels: HashMap<String, visibility::Vis>,
+    /// What collecting them said, about every file.
+    diags: Vec<Diagnostic>,
+}
+
+impl Collected {
+    /// `decls` is every file's declarations, renamed.
+    pub fn new(decls: &File, names: &Names) -> Collected {
+        let mut diags = Vec::new();
+        let syms = symbols::collect_in(decls, Some(names), &mut diags);
+        Collected {
+            type_names: Arc::new(type_names(&syms)),
+            syms: Arc::new(syms),
+            levels: visibility::levels(decls),
+            diags,
+        }
+    }
+}
+
+fn type_names(syms: &Symbols) -> HashMap<String, (DefKind, usize)> {
+    syms.types
+        .iter()
+        .map(|(name, def)| (name.clone(), (def.kind, def.generics.len())))
+        .collect()
+}
+
 /// A file's place in its project, for checking it (decision 0039).
 pub struct Within<'a> {
     /// Every file's declarations, under their full names (`project::rename`).
     pub decls: &'a File,
+    /// What those declarations are, collected once for the project.
+    pub collected: &'a Collected,
     pub names: &'a Names,
     /// What the file is to the project: only the entry file runs code, a source file's
     /// top-level `let`s are constants, and a test file's are made afresh for each test.
@@ -180,13 +218,25 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         exhaust::start_file();
         let mut diags = Vec::new();
         let names = within.map(|w| w.names);
-        let syms = match within {
-            Some(w) => symbols::collect_in(w.decls, Some(w.names), &mut diags),
-            None => symbols::collect(file, &mut diags),
-        };
-        // What the declarations of other files get wrong is said when they are checked.
         let here = crate::diag::Span::at(base).file();
-        diags.retain(|d| d.span.file() == here);
+        let (syms, type_names) = match within {
+            // What the declarations of other files get wrong is said when they are checked.
+            Some(w) => {
+                diags.extend(
+                    w.collected
+                        .diags
+                        .iter()
+                        .filter(|d| d.span.file() == here)
+                        .cloned(),
+                );
+                (w.collected.syms.clone(), w.collected.type_names.clone())
+            }
+            None => {
+                let syms = symbols::collect(file, &mut diags);
+                let type_names = Arc::new(type_names(&syms));
+                (Arc::new(syms), type_names)
+            }
+        };
         if let Some(names) = names {
             for (span, name) in names.unknown_usings(here) {
                 diags.push(
@@ -200,10 +250,20 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
                 );
             }
             if let Some(w) = within {
-                diags.extend(visibility::check(file, names, &visibility::levels(w.decls)));
+                diags.extend(visibility::check(file, names, &w.collected.levels));
             }
             for clash in names.clashes(here) {
                 diags.push(clash.diagnostic());
+            }
+            for (at, name) in names.declared_twice(here) {
+                diags.push(
+                    Diagnostic::error("C0211", format!("`{name}` is declared twice"), *at)
+                        .with_label("this file declares it again without `private`")
+                        .with_note("in one file, a `private` declaration and one without the word share every use of the name; give one of them another name"),
+                );
+            }
+            if let Some(w) = within.filter(|w| w.role == Role::Entry) {
+                diags.extend(exported_twice(file, w.decls, names));
             }
             for h in names.hides(here) {
                 diags.push(
@@ -219,10 +279,6 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
                     .with_note("a file's own declaration wins over its namespace's; give one of them another name if this file means to use both"),
                 );
             }
-        }
-        let mut type_names = HashMap::new();
-        for (name, def) in &syms.types {
-            type_names.insert(name.clone(), (def.kind, def.generics.len()));
         }
         let mut c = Checker {
             src,
@@ -283,6 +339,11 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         }
         c.main_beside_statements(file);
         c.diags.extend(early::early_reads(file));
+        if let Some(names) = names {
+            for d in &mut c.diags {
+                shorten(d, &c.syms, names.root());
+            }
+        }
         let mut diags = c.diags;
         diags.sort_by_key(|d| d.span.start);
         Analysis {
@@ -292,6 +353,152 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             locals: c.locals,
         }
     })
+}
+
+/// A message about a project says each declaration's short name, as the code calls it:
+/// `Stack`, not `Acme.Shapes.Stack`, and never the internal `Acme.<src/a.crn>.Helper`.
+/// A name stays full where being full is the point (C0239, C0249), where it names a
+/// namespace, and where two declarations of one short name would read alike. Fixes keep
+/// what they write.
+fn shorten(d: &mut Diagnostic, syms: &Symbols, root: &str) {
+    if matches!(d.code, "C0239" | "C0249") {
+        return;
+    }
+    let declared = |name: &str| {
+        name.contains(".<")
+            || syms.types.contains_key(name)
+            || syms.funcs.contains_key(name)
+            || syms.consts.contains_key(name)
+    };
+    // Every full name in the message, label and notes: (whole run, declaration's part).
+    let mut texts: Vec<&mut String> = vec![&mut d.message];
+    if let Some(l) = &mut d.label {
+        texts.push(l);
+    }
+    texts.extend(d.notes.iter_mut());
+    let mut found: Vec<(String, String)> = Vec::new();
+    for text in &texts {
+        for run in full_name_runs(text, root) {
+            // The longest part of it that is a declaration: `Acme.Shapes.Twice.n` is the
+            // parameter `n` of `Acme.Shapes.Twice`.
+            let parts: Vec<&str> = split_full(&run);
+            if let Some(k) = (1..=parts.len())
+                .rev()
+                .find(|&k| declared(&parts[..k].join(".")))
+            {
+                found.push((parts[..k].join("."), run));
+            }
+        }
+    }
+    // Two declarations of one short name keep their full names.
+    let short_of = |full: &str| split_full(full).last().copied().unwrap_or(full).to_string();
+    for (full, run) in &found {
+        let clash = found
+            .iter()
+            .any(|(other, _)| other != full && short_of(other) == short_of(full));
+        if clash {
+            continue;
+        }
+        let shown = run.replacen(full.as_str(), &short_of(full), 1);
+        for text in texts.iter_mut() {
+            if text.contains(run.as_str()) {
+                **text = text.replace(run.as_str(), &shown);
+            }
+        }
+    }
+}
+
+/// A full name's parts: `Acme.<src/a.crn>.Helper` is `Acme`, `<src/a.crn>`, `Helper`.
+fn split_full(name: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut in_path = false;
+    for (i, c) in name.char_indices() {
+        match c {
+            '<' => in_path = true,
+            '>' => in_path = false,
+            '.' if !in_path => {
+                parts.push(&name[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&name[start..]);
+    parts
+}
+
+/// Each run of a dotted name in `text` that starts with the root namespace: `Acme`, then
+/// names or `<path>` parts joined by dots.
+fn full_name_runs(text: &str, root: &str) -> Vec<String> {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(root).map(|i| i + from) {
+        from = at + root.len();
+        let before = text[..at].chars().next_back();
+        if before.is_some_and(|c| ident(c) || c == '.') {
+            continue;
+        }
+        let mut end = at + root.len();
+        loop {
+            let rest = &text[end..];
+            if let Some(path) = rest.strip_prefix(".<") {
+                match path.find('>') {
+                    Some(close) => end += 2 + close + 1,
+                    None => break,
+                }
+            } else if rest.starts_with('.') && rest[1..].starts_with(ident) {
+                end += 1 + rest[1..]
+                    .find(|c: char| !ident(c))
+                    .unwrap_or(rest.len() - 1);
+            } else {
+                break;
+            }
+        }
+        if end > at + root.len() {
+            out.push(text[at..end].to_string());
+        }
+        from = end;
+    }
+    out
+}
+
+/// C0251 for each `public` function of the entry file `file` that a `public` function of
+/// the root namespace shares a name with: the host would get two exports of one name
+/// (decision 0039). Generic functions aren't exported, so they can't clash.
+fn exported_twice(file: &File, decls: &File, names: &Names) -> Vec<Diagnostic> {
+    fn exported(item: &Item) -> Option<&Ident> {
+        match &item.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) if item.public && f.generics.is_empty() => {
+                Some(&f.name)
+            }
+            _ => None,
+        }
+    }
+    let mut out = Vec::new();
+    for decl in &file.decls {
+        let TopDecl::Item(item) = decl else { continue };
+        let Some(name) = exported(item) else { continue };
+        let short = crate::project::short(&name.name);
+        let offered = format!("{}.{short}", names.root());
+        let other = decls.decls.iter().find_map(|d| match d {
+            TopDecl::Item(i) => exported(i).filter(|n| n.name == offered),
+            _ => None,
+        });
+        if let Some(other) = other {
+            out.push(
+                Diagnostic::error(
+                    "C0251",
+                    format!("two `public` functions would be exported as `{short}`"),
+                    name.span,
+                )
+                .with_label(format!("so is the one in {}", names.path(other.span)))
+                .with_note("the entry file's `public` functions and the root namespace's are both exported under their own names; rename one, or drop `public` from one"),
+            );
+        }
+    }
+    out
 }
 
 /// Expressions nested deeper than this are reported instead of checked.
@@ -370,8 +577,8 @@ struct Checker<'a> {
     names: Option<&'a Names>,
     /// What this file is to its project. A program of one file is its own entry file.
     role: Role,
-    syms: Symbols,
-    type_names: HashMap<String, (DefKind, usize)>,
+    syms: Arc<Symbols>,
+    type_names: Arc<HashMap<String, (DefKind, usize)>>,
     diags: Vec<Diagnostic>,
     scopes: Vec<HashMap<String, Local>>,
     /// Top-level `let` bindings of an entry file, visible to functions and tests.
@@ -1007,7 +1214,12 @@ impl Checker<'_> {
                 }
             }
         }
-        let main = self.func("Main").map(|f| f.span);
+        // Only this file's own `Main`: one its namespace has from another file never runs.
+        let here = Span::at(self.base).file();
+        let main = self
+            .func("Main")
+            .map(|f| f.span)
+            .filter(|s| s.file() == here);
         if let (Some(_), Some(main), false) = (statement, main, mentioned.contains("Main")) {
             self.diags.push(
                 Diagnostic::warning(
@@ -1321,7 +1533,12 @@ impl Checker<'_> {
             }
         }
         parts.reverse();
-        Some(parts.join("."))
+        let written = parts.join(".");
+        // A file's own `private` declaration written in full means that one.
+        Some(match self.names {
+            Some(names) => names.full(&written, e.span).to_string(),
+            None => written,
+        })
     }
 
     /// A member written `private` belongs to the file it is declared in (decision 0039):
@@ -3467,6 +3684,11 @@ impl Checker<'_> {
         {
             return Ty::Unknown;
         }
+        // Two namespaces this file opens both have it: neither is chosen.
+        if let Some(all) = self.names.and_then(|n| n.several(&id.name, id.span)) {
+            self.err(symbols::two_namespaces(&id.name, all, id.span));
+            return Ty::Unknown;
+        }
         // It exists, and this file can't have it.
         if let Some(unseen) = self.names.and_then(|n| n.unseen(&id.name, id.span)) {
             self.err(symbols::out_of_reach(&id.name, unseen, id.span));
@@ -3477,8 +3699,17 @@ impl Checker<'_> {
             candidates.extend(s.keys().cloned());
         }
         candidates.extend(self.globals.keys().cloned());
-        candidates.extend(self.syms.funcs.keys().cloned());
-        candidates.extend(self.syms.types.keys().cloned());
+        // In a project, the names this file can write; in a program of one file, all of
+        // its declarations.
+        match self.names {
+            Some(names) => {
+                candidates.extend(names.visible(Span::at(self.base)).map(str::to_string))
+            }
+            None => {
+                candidates.extend(self.syms.funcs.keys().cloned());
+                candidates.extend(self.syms.types.keys().cloned());
+            }
+        }
         if let Some(def) = self.ctx.self_def.as_ref().and_then(|n| self.def(n)) {
             candidates.extend(def.fields.iter().map(|f| f.name.clone()));
             candidates.extend(def.methods.iter().map(|f| f.name.clone()));
@@ -5446,12 +5677,28 @@ impl Checker<'_> {
                 }
             }
         }
+        // In a project, only the functions this file can write, by the names it writes.
+        let writable: Option<HashMap<&str, &str>> = self.names.map(|n| {
+            let here = Span::at(self.base);
+            n.visible(here)
+                .map(|short| (n.full(short, here), short))
+                .collect()
+        });
         let mut funcs: Vec<&FnSig> = self.syms.funcs.values().collect();
         funcs.sort_by_key(|f| f.span.start);
         for f in funcs {
+            let written = match &writable {
+                Some(map) => match map.get(f.name.as_str()) {
+                    Some(short) => *short,
+                    None => continue,
+                },
+                None => f.name.as_str(),
+            };
             let own = self.ctx.self_def.is_none() && self.ctx.fn_name.as_deref() == Some(&f.name);
-            if f.name != "Main" && !own && !seen.contains(&f.name) && fits(f) {
-                out.push(show(f));
+            if written != "Main" && !own && !seen.iter().any(|s| s == written) && fits(f) {
+                let mut shown = f.clone();
+                shown.name = written.to_string();
+                out.push(show(&shown));
             }
         }
         out
@@ -6802,71 +7049,96 @@ impl Checker<'_> {
                     },
                 }
             }
-            ([enum_name, case], _) => match self.def(enum_name).cloned() {
-                Some(def) if def.kind == DefKind::Enum => {
-                    if let Ty::Named(n, _) = ty {
-                        if *n != def.name {
+            // `Kind.One`, or in full, `Acme.Shapes.Kind.One` (decision 0039).
+            ([.., case], _) if segs.len() >= 2 => {
+                let enum_name = segs[..segs.len() - 1].join(".");
+                let enum_name = enum_name.as_str();
+                let (type_at, case_at) = (
+                    path.segments[segs.len() - 2].span,
+                    path.segments[segs.len() - 1].span,
+                );
+                match self.def(enum_name).cloned() {
+                    Some(def) if def.kind == DefKind::Enum => {
+                        if let Ty::Named(n, _) = ty {
+                            if *n != def.name {
+                                return self.pattern_mismatch(p, ty, args);
+                            }
+                        } else if !ty.is_vague() {
                             return self.pattern_mismatch(p, ty, args);
                         }
-                    } else if !ty.is_vague() {
-                        return self.pattern_mismatch(p, ty, args);
-                    }
-                    match def.case(case) {
-                        Some(c) => {
-                            self.locals
-                                .names
-                                .push((path.segments[0].span, Named::Type(def.name.clone())));
-                            self.locals.names.push((
-                                path.segments[1].span,
-                                Named::Case(def.name.clone(), c.name.clone()),
-                            ));
-                            let subst = match ty {
-                                Ty::Named(n, targs) => self.type_subst(n, targs),
-                                _ => Vec::new(),
-                            };
-                            let fields = c.fields.clone().unwrap_or_default();
-                            if c.fields.is_none() && args.is_some() {
-                                self.err(Diagnostic::error(
-                                    "C0205",
-                                    format!("`{enum_name}.{case}` has no data"),
-                                    p.span,
-                                ));
+                        match def.case(case) {
+                            Some(c) => {
+                                self.locals
+                                    .names
+                                    .push((type_at, Named::Type(def.name.clone())));
+                                self.locals
+                                    .names
+                                    .push((case_at, Named::Case(def.name.clone(), c.name.clone())));
+                                let subst = match ty {
+                                    Ty::Named(n, targs) => self.type_subst(n, targs),
+                                    _ => Vec::new(),
+                                };
+                                let fields = c.fields.clone().unwrap_or_default();
+                                if c.fields.is_none() && args.is_some() {
+                                    self.err(Diagnostic::error(
+                                        "C0205",
+                                        format!("`{enum_name}.{case}` has no data"),
+                                        p.span,
+                                    ));
+                                }
+                                (
+                                    case_ctor(&def.name, c),
+                                    fields.iter().map(|f| f.ty.subst(&subst)).collect(),
+                                )
                             }
-                            (
-                                case_ctor(&def.name, c),
-                                fields.iter().map(|f| f.ty.subst(&subst)).collect(),
-                            )
+                            None => return self.unknown_case(&def, case, case_at, args),
                         }
-                        None => return self.unknown_case(&def, case, path.segments[1].span, args),
                     }
-                }
-                Some(_) => return self.pattern_mismatch(p, ty, args),
-                None => {
-                    // A standard-library enum such as `ModelError.Refused(...)`: check what we can.
-                    if !STD_TYPES.contains(enum_name) {
-                        let r = Resolver {
-                            type_names: &self.type_names,
-                            names: self.names,
-                        };
-                        let fake = Type {
-                            kind: TypeKind::Named {
-                                path: Path {
-                                    segments: vec![path.segments[0].clone()],
-                                    span: path.segments[0].span,
+                    Some(_) => return self.pattern_mismatch(p, ty, args),
+                    // A type of the project written in full that this file can't have.
+                    None if segs.len() > 2
+                        && self
+                            .names
+                            .and_then(|n| n.unseen(enum_name, type_at))
+                            .is_some() =>
+                    {
+                        let unseen = self
+                            .names
+                            .and_then(|n| n.unseen(enum_name, type_at))
+                            .expect("just looked");
+                        self.err(symbols::out_of_reach(enum_name, unseen, path.span));
+                        for a in args.unwrap_or_default() {
+                            self.pattern(a, &Ty::Unknown);
+                        }
+                        return Pat::Lenient;
+                    }
+                    None => {
+                        // A standard-library enum such as `ModelError.Refused(...)`: check what we can.
+                        if !STD_TYPES.contains(&enum_name) {
+                            let r = Resolver {
+                                type_names: &self.type_names,
+                                names: self.names,
+                            };
+                            let fake = Type {
+                                kind: TypeKind::Named {
+                                    path: Path {
+                                        segments: vec![path.segments[0].clone()],
+                                        span: path.segments[0].span,
+                                    },
+                                    args: vec![],
+                                    uses: vec![],
                                 },
-                                args: vec![],
-                                uses: vec![],
-                            },
-                            span: path.segments[0].span,
-                        };
-                        r.resolve(&fake, &[], &mut self.diags);
+                                span: path.segments[0].span,
+                            };
+                            r.resolve(&fake, &[], &mut self.diags);
+                        }
+                        for a in args.unwrap_or_default() {
+                            self.pattern(a, &Ty::Unknown);
+                        }
+                        return Pat::Lenient;
                     }
-                    for a in args.unwrap_or_default() {
-                        self.pattern(a, &Ty::Unknown);
-                    }
-                    return Pat::Lenient;
                 }
-            },
+            }
             ([single], t) if t.is_vague() => {
                 // Unknown scrutinee and a bare case name: find a unique enum with that case.
                 let owners: Vec<TypeDef> = self

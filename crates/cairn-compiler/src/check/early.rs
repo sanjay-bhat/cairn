@@ -123,14 +123,16 @@ impl Unit {
 }
 
 pub fn early_reads(file: &File) -> Vec<Diagnostic> {
-    // Each function and each type, and what its code mentions.
+    // Each function and each type, and what its code mentions, by the name the file's
+    // statements call it: in a project's entry file, declarations have their full names.
+    let key = |name: &Ident| crate::project::short(&name.name).to_string();
     let mut units: HashMap<String, Unit> = HashMap::new();
     for d in &file.decls {
         let TopDecl::Item(item) = d else { continue };
         match &item.kind {
-            ItemKind::Function(f) => units.entry(f.name.name.clone()).or_default().add_fn(f),
+            ItemKind::Function(f) => units.entry(key(&f.name)).or_default().add_fn(f),
             ItemKind::Record(r) => {
-                let u = units.entry(r.name.name.clone()).or_default();
+                let u = units.entry(key(&r.name)).or_default();
                 u.add_members(&r.members, &r.params);
                 u.implements(&r.implements);
                 for p in &r.params {
@@ -140,17 +142,17 @@ pub fn early_reads(file: &File) -> Vec<Diagnostic> {
                 }
             }
             ItemKind::Class(c) => {
-                let u = units.entry(c.name.name.clone()).or_default();
+                let u = units.entry(key(&c.name)).or_default();
                 u.add_members(&c.members, &[]);
                 u.implements(&c.implements);
             }
             ItemKind::Enum(e) => {
-                let u = units.entry(e.name.name.clone()).or_default();
+                let u = units.entry(key(&e.name)).or_default();
                 u.add_members(&e.members, &[]);
                 u.implements(&e.implements);
             }
             ItemKind::Interface(i) => {
-                let u = units.entry(i.name.name.clone()).or_default();
+                let u = units.entry(key(&i.name)).or_default();
                 u.add_members(&i.members, &[]);
             }
             ItemKind::Extend(x) => {

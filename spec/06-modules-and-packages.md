@@ -15,7 +15,7 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
   using Acme.Orders;
   ```
 
-- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace.
+- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace; so a root namespace can't be named after a standard module or type (`Math`, `Console`, `Std`, `List`). A full name works in a pattern too: `Acme.Shapes.Kind.Round(r)`.
 - **A bare name** is looked for in the file's own scopes, then its namespace, then the namespaces it opens, then the prelude (the built-in types, `Option` and `Result`, `Console`, `Math`, `Assert`). A name in the file's own namespace wins over one from a `using`. A name found in two opened namespaces is an error that lists both: the order of `using` lines never changes what a program means.
 - **Only the entry file runs code.** It is the top of the program: it sees its namespace, and nothing sees it, neither its globals nor its functions. Every other file holds declarations and constants.
 - **A constant** is a top-level `let` of one name outside the entry file, which the compiler works out. It is a number, a string or a `bool`, and its value is literals and other constants with operators, number conversions (`long(Max)`), `Math.PI` and `Math.E`, and strings with constants inside (`$"up to {MaxRetries}"`, with no format, and no `double` or `float` turned into text). Its type is written unless its value is a single literal (a number, a string, `true` or `false`), and always when it is `public`. Constants may refer to each other in any order and across files; one that depends on itself, or whose arithmetic doesn't fit or divides by zero, is an error when compiled. A `var`, a statement, or a `let` whose value has to run is an error in any file but the entry file:
@@ -53,7 +53,7 @@ The namespaces under `Std` are named by the standard library's list ([decision 0
 - A record's fields and an enum's cases are as visible as the type: they are the type, and take no modifier.
 - A member is never more visible than its type.
 - A signature names only types at least as visible as the declaration: in parameters and results, fields and cases, `where` bounds and implemented interfaces. What an interface asks for is as visible as the interface.
-- To its host, a build exports the `public` functions of the package being built: one in the root namespace under its own name, one deeper under its path below the root (`Orders.Find`). Generic functions aren't exported.
+- To its host, a build exports the `public` functions of the package being built: one in the root namespace or the entry file under its own name, one deeper under its path below the root (`Orders.Find`). Generic functions and test files' functions aren't exported. Two that would have one name are an error.
 
 **`opaque` is a wall inside a package.** Outside the file that declares it, what an opaque record, enum or class is made of doesn't exist: its fields, its cases and its constructor. Its methods and properties are members like any others, so a helper for the file alone is `private`.
 

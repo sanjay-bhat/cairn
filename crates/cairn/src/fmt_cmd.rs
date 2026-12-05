@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 /// Every `.crn` file named, or under a folder named, in a stable order; and what
 /// couldn't be read or isn't Cairn, as messages.
-fn collect(paths: &[String]) -> (Vec<String>, Vec<String>) {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
+fn collect(paths: &[String], in_project: bool) -> (Vec<String>, Vec<String>) {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>, errors: &mut Vec<String>, in_project: bool) {
         let mut entries: Vec<PathBuf> = match std::fs::read_dir(dir) {
             Ok(es) => es.filter_map(|e| e.ok().map(|e| e.path())).collect(),
             Err(e) => {
@@ -34,7 +34,12 @@ fn collect(paths: &[String]) -> (Vec<String>, Vec<String>) {
                 continue;
             }
             if meta.is_dir() {
-                walk(&p, out, errors);
+                // A folder with a manifest of its own is another project, formatted when
+                // that one is.
+                if in_project && p.join("cairn.toml").is_file() {
+                    continue;
+                }
+                walk(&p, out, errors, in_project);
             } else if p.extension().is_some_and(|e| e == "crn") {
                 out.push(p);
             }
@@ -46,7 +51,7 @@ fn collect(paths: &[String]) -> (Vec<String>, Vec<String>) {
         let path = Path::new(p);
         if path.is_dir() {
             let mut found = Vec::new();
-            walk(path, &mut found, &mut errors);
+            walk(path, &mut found, &mut errors, in_project);
             files.extend(found.iter().map(|f| f.to_string_lossy().into_owned()));
         } else if path.extension().is_some_and(|e| e == "crn") {
             files.push(p.clone());
@@ -90,6 +95,7 @@ pub fn fmt_command(args: &[String]) -> Outcome {
         }
     }
     // With no path, inside a project: the project's files, under `src/` and `tests/`.
+    let in_project = paths.is_empty();
     if paths.is_empty() {
         if let Some(root) = crate::project::root_above(Path::new(".")) {
             let cwd = std::env::current_dir()
@@ -109,7 +115,7 @@ pub fn fmt_command(args: &[String]) -> Outcome {
             "error: `cairn fmt` rewrites files, so say which. Usage: cairn fmt [--check] <file.crn or folder>... (`cairn fmt .` for this folder; with no path in a project, the project's files)".into(),
         );
     }
-    let (files, unreadable) = collect(&paths);
+    let (files, unreadable) = collect(&paths, in_project);
     let mut out = String::new();
     let mut errors = String::new();
     let (mut changed, mut broken) = (0, unreadable.len());

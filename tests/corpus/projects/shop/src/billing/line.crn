@@ -1,0 +1,13 @@
+record Line(string Text, int Cents = 5);
+
+int Find(int n) => n * 10;
+
+class Tally {
+    int total = 0;
+
+    public void Add(int n) {
+        total += n;
+    }
+
+    public int Total => total;
+}

@@ -83,6 +83,14 @@ pub struct Types(
 );
 
 impl Types {
+    /// Adds the types of another file of the same project. Each file has its own range of
+    /// offsets (`diag::file_base`), so nothing here is replaced.
+    pub fn absorb(&mut self, other: &Types) {
+        self.0.extend(other.0.iter().map(|(k, v)| (*k, v.clone())));
+        self.1.extend(other.1.iter().map(|(k, v)| (*k, v.clone())));
+        self.2.extend(other.2.iter().copied());
+    }
+
     /// Does working out the expression at `span` never finish? Its type is `never` or
     /// holds one, a part of it that always runs never finishes, or every way through it
     /// ends so. This is the one place that is decided: the builder reads it.

@@ -9,6 +9,8 @@ use std::path::{Component, Path, PathBuf};
 pub struct Found {
     /// The folder that holds `cairn.toml`.
     pub root: PathBuf,
+    /// The package's name, from its manifest.
+    pub name: String,
     /// Its files, each by the path the commands report it under.
     pub layout: Layout,
 }
@@ -155,7 +157,7 @@ pub fn load(root: &Path) -> Result<Found, String> {
     let shown = relative(&cwd, &toml);
     let text = std::fs::read_to_string(&toml).map_err(|e| format!("can't read {shown}: {e}"))?;
     let m = manifest(&text).map_err(|why| format!("{shown}: {why}"))?;
-    let root_space = m.namespace.unwrap_or_else(|| pascal(&m.name));
+    let root_space = m.namespace.clone().unwrap_or_else(|| pascal(&m.name));
 
     let mut members = Vec::new();
     // Which folder gave each namespace, to catch two that give the same one.
@@ -212,7 +214,11 @@ pub fn load(root: &Path) -> Result<Found, String> {
     }
     Ok(Found {
         root,
-        layout: Layout { members },
+        name: m.name,
+        layout: Layout {
+            root: root_space,
+            members,
+        },
     })
 }
 

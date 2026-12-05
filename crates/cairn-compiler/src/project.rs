@@ -43,6 +43,8 @@ pub struct Member {
 /// offsets, `diag::file_base`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Layout {
+    /// The project's root namespace: `Acme`.
+    pub root: String,
     pub members: Vec<Member>,
 }
 
@@ -161,12 +163,7 @@ impl Names {
                 }
             }
         }
-        let root = layout
-            .members
-            .iter()
-            .map(|m| m.namespace.split('.').next().unwrap_or(""))
-            .next()
-            .unwrap_or("");
+        let root = layout.root.as_str();
         let files = layout
             .members
             .iter()
@@ -283,6 +280,7 @@ mod tests {
     #[test]
     fn a_name_means_what_its_file_can_see() {
         let layout = Layout {
+            root: "Acme".into(),
             members: vec![
                 member("src/main.crn", "Acme", Role::Entry),
                 member("src/money.crn", "Acme", Role::Source),

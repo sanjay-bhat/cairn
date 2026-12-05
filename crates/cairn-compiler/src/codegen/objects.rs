@@ -282,7 +282,8 @@ impl<'a> Gen<'a> {
         let TypeKind::Named { path, .. } = &x.target.kind else {
             return;
         };
-        if let Some(ast) = self.type_asts.get_mut(&path.to_string()) {
+        let target = self.full(&path.to_string(), path.span);
+        if let Some(ast) = self.type_asts.get_mut(&target) {
             ast.members.extend(x.members.iter());
         }
     }
@@ -1303,10 +1304,11 @@ impl<'a> Gen<'a> {
                 let def = g.m.def_of(t)?;
                 let n = &def.name;
                 match def.kind {
-                    DefKind::Class | DefKind::Interface => g.string_const(n),
+                    // A type prints under the name it is written with, not its full one.
+                    DefKind::Class | DefKind::Interface => g.string_const(crate::project::short(n)),
                     DefKind::Record => {
                         let s = g.m.struct_index(t);
-                        g.string_const(&format!("{n}("));
+                        g.string_const(&format!("{}(", crate::project::short(n)));
                         let fields: Vec<(Option<&str>, Ty)> = def
                             .fields
                             .iter()

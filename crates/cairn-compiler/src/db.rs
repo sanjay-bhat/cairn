@@ -15,7 +15,7 @@
 use crate::check::{analyze, analyze_in, Analysis, Within};
 use crate::codegen;
 use crate::diag::{file_base, Diagnostic};
-use crate::project::{rename, Layout, Names};
+use crate::project::{rename, Layout, Names, Role};
 use crate::syntax::{
     ast::File, ast::TopDecl, outline::interface, outline::outline, outline::top_level_names,
     parse_file, parse_file_at,
@@ -89,6 +89,9 @@ struct ProjectState {
     /// Every file's declarations, renamed, in one list: what the checker collects from.
     decls: Arc<File>,
 }
+
+/// What stops a project being built: each file's messages, by its path.
+pub type ProjectErrors = Vec<(String, Vec<Diagnostic>)>;
 
 /// The compiler's memory of a set of files.
 #[derive(Default)]
@@ -248,6 +251,90 @@ impl Database {
         analysis
     }
 
+    /// A diagnostic as it is handed out: its places are places in its file's own text.
+    fn local(mut d: Diagnostic) -> Diagnostic {
+        d.span = d.span.local();
+        for fix in &mut d.fixes {
+            for edit in &mut fix.edits {
+                edit.span = edit.span.local();
+            }
+        }
+        d
+    }
+
+    /// The whole project as one module: every source file's code, with the entry file's
+    /// statements its entry. With `tests`, the module `cairn test` runs, which has the
+    /// files under `tests/` too. If any file has an error, or the code generator refuses
+    /// something, what comes back is each file's messages by its path.
+    pub fn build_project(&self, tests: bool) -> Result<codegen::TestBuild, ProjectErrors> {
+        let layout = self.layout.as_ref().expect("a project");
+        let mut st = self.project.lock().unwrap();
+        self.refresh(&mut st);
+        let built: Vec<usize> = (0..layout.members.len())
+            .filter(|&i| tests || layout.members[i].role != Role::Test)
+            .collect();
+        let mut errors: ProjectErrors = Vec::new();
+        let mut analyses = Vec::new();
+        for &i in &built {
+            let analysis = self.member_analysis(&mut st, i);
+            let seen = st.seen[i].as_ref().expect("refreshed");
+            let mut diags = seen.parsed.diags.clone();
+            diags.extend(analysis.diags.iter().cloned());
+            if diags.iter().any(Diagnostic::is_error) {
+                let local = diags.into_iter().map(Self::local).collect();
+                errors.push((layout.members[i].path.clone(), listed(local).to_vec()));
+            }
+            analyses.push(analysis);
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        self.counters.builds.fetch_add(1, Ordering::Relaxed);
+        // Declarations from every file; statements only from the entry file.
+        let mut decls = Vec::new();
+        let mut types = crate::check::Types::default();
+        for (&i, analysis) in built.iter().zip(&analyses) {
+            let seen = st.seen[i].as_ref().expect("refreshed");
+            let entry = layout.members[i].role == Role::Entry;
+            decls.extend(
+                seen.renamed
+                    .decls
+                    .iter()
+                    .filter(|d| entry || matches!(d, TopDecl::Item(_)))
+                    .cloned(),
+            );
+            types.absorb(&analysis.types);
+        }
+        let Some(first) = analyses.first() else {
+            return Err(Vec::new());
+        };
+        let file = File { decls };
+        let whole = codegen::Whole {
+            file: &file,
+            types: &types,
+            syms: &first.syms,
+            names: &st.names,
+            entry: layout.members.iter().position(|m| m.role == Role::Entry),
+            root: &layout.root,
+        };
+        codegen::compile_project(&whole, tests).map_err(|diags| {
+            // What the code generator says, sorted to the files it is about.
+            let mut by_file: Vec<(String, Vec<Diagnostic>)> = Vec::new();
+            for d in diags {
+                let path = layout
+                    .members
+                    .get(d.span.file())
+                    .map_or_else(String::new, |m| m.path.clone());
+                let d = Self::local(d);
+                match by_file.iter_mut().find(|(p, _)| *p == path) {
+                    Some((_, list)) => list.push(d),
+                    None => by_file.push((path, vec![d])),
+                }
+            }
+            by_file
+        })
+    }
+
     /// The files the database knows, in no particular order.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.files.keys().map(String::as_str)
@@ -288,15 +375,7 @@ impl Database {
             let mut diags = st.seen[i].as_ref().expect("refreshed").parsed.diags.clone();
             diags.extend(analysis.diags.iter().cloned());
             // Outside the compiler a place is a place in the file's own text.
-            for d in &mut diags {
-                d.span = d.span.local();
-                for fix in &mut d.fixes {
-                    for edit in &mut fix.edits {
-                        edit.span = edit.span.local();
-                    }
-                }
-            }
-            return listed(diags);
+            return listed(diags.into_iter().map(Self::local).collect());
         }
         let (text, r) = self.text_and_results(path);
         self.diagnostics_of(&text, &r)
@@ -563,6 +642,7 @@ mod tests {
     fn project(files: &[(&str, &str, Role, &str)]) -> Database {
         let mut db = Database::new();
         db.set_project(Layout {
+            root: files[0].1.split('.').next().unwrap_or("").to_string(),
             members: files
                 .iter()
                 .map(|(path, namespace, role, _)| Member {

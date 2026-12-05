@@ -5,6 +5,25 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Is there a Node.js that can run what `cairn build` makes (22 or later)?
+fn node_ok() -> bool {
+    Command::new("node")
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .trim_start_matches('v')
+                .split('.')
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .is_some_and(|major| major >= 22)
+}
+
 fn projects_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/projects")
 }
@@ -19,7 +38,7 @@ fn every_corpus_project_says_what_is_expected() {
         .filter(|p| p.is_dir())
         .collect();
     dirs.sort();
-    assert!(dirs.len() >= 4, "found only {} projects", dirs.len());
+    assert!(dirs.len() >= 5, "found only {} projects", dirs.len());
     let mut failures = Vec::new();
     for dir in &dirs {
         let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
@@ -34,15 +53,40 @@ fn every_corpus_project_says_what_is_expected() {
         let expected_path = dir.with_extension("stderr");
         if bless {
             std::fs::write(&expected_path, &said).unwrap();
-            continue;
+        } else {
+            let expected = std::fs::read_to_string(&expected_path)
+                .unwrap_or_default()
+                .replace("\r\n", "\n");
+            if said != expected {
+                failures.push(format!(
+                    "== {name}\n--- expected\n{expected}--- said\n{said}"
+                ));
+            }
         }
-        let expected = std::fs::read_to_string(&expected_path)
-            .unwrap_or_default()
-            .replace("\r\n", "\n");
-        if said != expected {
-            failures.push(format!(
-                "== {name}\n--- expected\n{expected}--- said\n{said}"
-            ));
+        // A project with a `.stdout` beside it runs, and prints exactly that.
+        let stdout_path = dir.with_extension("stdout");
+        if (stdout_path.exists() || bless && out.status.success()) && node_ok() {
+            let run = Command::new(env!("CARGO_BIN_EXE_cairn"))
+                .arg("run")
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            let printed = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
+            if bless {
+                if run.status.success() && !printed.is_empty() {
+                    std::fs::write(&stdout_path, &printed).unwrap();
+                }
+            } else {
+                let expected = std::fs::read_to_string(&stdout_path)
+                    .unwrap_or_default()
+                    .replace("\r\n", "\n");
+                if printed != expected || !run.status.success() {
+                    failures.push(format!(
+                        "== {name} (run)\n--- expected\n{expected}--- printed\n{printed}{}",
+                        String::from_utf8_lossy(&run.stderr)
+                    ));
+                }
+            }
         }
         // A project named after a code produces it; one that isn't has no errors or says
         // which it has in its expected output.

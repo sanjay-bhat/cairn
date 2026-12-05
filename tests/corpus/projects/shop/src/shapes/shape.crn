@@ -1,0 +1,15 @@
+enum Shape {
+    Circle(double R),
+    Square(double Side),
+    Empty,
+}
+
+interface HasArea {
+    double Area();
+}
+
+record Box<T>(T Value) {
+    public T Get() => Value;
+}
+
+T First<T>(List<T> items, T fallback) => items.First() ?? fallback;

@@ -1,0 +1,13 @@
+2
+10
+Line(Quantity: 3)
+Line(Text: "tea", Cents: 5)
+2
+14
+Circle(R: 1)
+7
+4
+42
+Box(Value: "b")
+10
+42

@@ -476,6 +476,41 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             )));
         }
     }
+    // No path, or a folder: the project there (decision 0039). It is built from its entry
+    // file, or, for a library, from any file of it.
+    let folder = match &file {
+        None => project::root_above(Path::new(".")).map(|_| ".".to_string()),
+        Some(f) if Path::new(f).is_dir() => Some(f.clone()),
+        Some(_) => None,
+    };
+    if let Some(folder) = folder {
+        let found = project::root_above(Path::new(&folder))
+            .ok_or_else(|| format!("there is no `cairn.toml` in or above {folder}"))
+            .and_then(|root| project::load(&root));
+        return match found {
+            Ok(found) => {
+                let members = &found.layout.members;
+                let entry = members
+                    .iter()
+                    .find(|m| m.role == cairn_compiler::project::Role::Entry)
+                    .or_else(|| {
+                        members
+                            .iter()
+                            .find(|m| m.role != cairn_compiler::project::Role::Test)
+                    });
+                match entry {
+                    Some(m) => {
+                        o.file = m.path.clone();
+                        Ok(o)
+                    }
+                    None => Err(Outcome::fail(
+                        "error: this project has no `.crn` files under `src/`".into(),
+                    )),
+                }
+            }
+            Err(why) => Err(Outcome::fail(format!("error: {why}"))),
+        };
+    }
     match file {
         // Only `.crn` files: the outputs are written next to the input, so building
         // `x.wasm` or `x.mjs` would overwrite it.
@@ -505,9 +540,54 @@ fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
 }
 
 /// Parses, checks and compiles a file. Warnings go to `notes`.
+/// Builds the project `found` into one module: every file is read and checked, and what
+/// any of them gets wrong is said under its own name.
+fn compile_project(found: &project::Found, notes: &mut String) -> Result<Vec<u8>, String> {
+    let mut db = Database::new();
+    for m in &found.layout.members {
+        let text = std::fs::read_to_string(&m.path)
+            .map_err(|e| format!("error: can't read {}: {e}\n", m.path))?;
+        db.set_file(&m.path, text);
+    }
+    db.set_project(found.layout.clone());
+    let shown = |notes: &mut String, path: &str, diags: &[Diagnostic]| {
+        let source = SourceFile::new(path.to_string(), db.text(path).to_string());
+        for d in diags {
+            notes.push_str(&d.render(&source));
+            notes.push('\n');
+        }
+    };
+    match db.build_project(false) {
+        Ok((wasm, _)) => {
+            // Warnings don't stop a build, and are still worth reading.
+            for m in &found.layout.members {
+                if m.role != cairn_compiler::project::Role::Test {
+                    shown(notes, &m.path, &db.diagnostics(&m.path));
+                }
+            }
+            Ok(wasm)
+        }
+        Err(files) => {
+            let mut out = String::new();
+            for (path, diags) in &files {
+                if path.is_empty() {
+                    // The compiler's own fault, about no file.
+                    out.push_str(&render(&found.name, "", diags));
+                } else {
+                    out.push_str(&render(path, &db.text(path), diags));
+                }
+            }
+            Err(out)
+        }
+    }
+}
+
 fn compile(path: &str, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
-    if let Some(why) = project::not_built_yet(path) {
-        return Err(why);
+    // A file of a project is built with the rest of it (decision 0039).
+    match project::of_file(Path::new(path)) {
+        Ok(Some((found, _))) => return compile_project(&found, notes),
+        Ok(None) => {}
+        Err(why) => return Err(format!("error: {why}\n")),
     }
     let mut db = Database::new();
     db.set_file(path, text);
@@ -673,9 +753,27 @@ fn build_command(args: &[String]) -> Outcome {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
-    let wasm_path = match &o.out {
-        Some(p) => PathBuf::from(p),
-        None => Path::new(&o.file).with_extension("wasm"),
+    let wasm_path = match (&o.out, project::of_file(Path::new(&o.file))) {
+        (Some(p), _) => PathBuf::from(p),
+        // A project's module goes in the project's folder, under the package's name.
+        (None, Ok(Some((found, member)))) => {
+            // The member's path is as written from the working folder: take off as many
+            // parts as it has below the project's folder.
+            let below = std::fs::canonicalize(&member)
+                .ok()
+                .and_then(|real| {
+                    real.strip_prefix(&found.root)
+                        .ok()
+                        .map(|p| p.components().count())
+                })
+                .unwrap_or(1);
+            let mut dir = PathBuf::from(&member);
+            for _ in 0..below {
+                dir.pop();
+            }
+            dir.join(format!("{}.wasm", found.name))
+        }
+        (None, _) => Path::new(&o.file).with_extension("wasm"),
     };
     match write_program(&wasm, &wasm_path, &o, &mut notes) {
         Ok(loader) => {

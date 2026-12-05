@@ -1011,3 +1011,35 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Left for the next slices.** Building and running a project, tests as guests under
   `cairn test`, `private`, constants, the visibility of signatures, and exports.
 
+## 2026-12-05: a project builds into one module and runs
+
+- **Decided.** The whole project is compiled as one program, not file by file and linked.
+  Every file's declarations are already renamed to full names, so they are put into one
+  syntax tree, each file's types (keyed by span, and each file has its own range of
+  offsets) into one table, and the code generator runs once. Set aside: a module for each
+  file, joined by imports. It would need a layout for every type agreed across modules,
+  which WebAssembly GC doesn't give for free, and nothing asks for it until packages.
+- **What happened.** `cairn build` and `cairn run` take no path, a project's folder, or a
+  file of one, and build all of `src/`. The module is written beside `cairn.toml` under
+  the package's name. Only the entry file's statements become the program's `main`. A
+  `public` function is exported under its path below the root namespace (`Orders.Count`).
+  The corpus now runs two projects and compares what they print.
+- **Found on the way.**
+  - The entry file's top-level variables were visible to every file's functions, because
+    the code generator has one table of globals. Decision 0039 says nothing sees the
+    entry file. A global is now found only from the file that declares it.
+  - A record printed as `Shop.Orders.Line(Quantity: 3)`. Values print the short name, as
+    messages do.
+  - An error in another file than the one named was reported under the named file's
+    path, with a line number from the wrong text. Errors are now grouped by the file
+    their span is in.
+  - My sample used an enum case bare outside a `match` (`Square(2.0)`), which Cairn
+    doesn't have. The sample was wrong, not the compiler.
+  - The test that records what the projects print wrote nothing when asked to record,
+    because the recording branch left the loop early. Seen only because the files
+    weren't there afterwards.
+- **Known and left.** A project's module carries no table of lines, since that table
+  holds one file's lines. `cairn test` on a project is the next slice, and needs it less
+  than a stack trace does. `cairn run file | head` ends in Node's "write EPIPE" stack,
+  for one file as for a project: the loader doesn't expect its output to be closed early.
+

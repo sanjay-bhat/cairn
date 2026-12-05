@@ -80,6 +80,38 @@ pub fn compile_tests(
     compile_with(file, analysis, true, source)
 }
 
+/// A project to build (decision 0039).
+pub struct Whole<'a> {
+    /// Every file's declarations under their full names, and the entry file's statements.
+    pub file: &'a File,
+    /// The types the checker gave every file's expressions, together.
+    pub types: &'a Types,
+    pub syms: &'a Symbols,
+    pub names: &'a crate::project::Names,
+    /// The number of the entry file, if the project has one.
+    pub entry: Option<usize>,
+    /// The project's root namespace.
+    pub root: &'a str,
+}
+
+/// The module for a whole project: every file's code in one, the entry file's statements
+/// its entry. With `tests`, the module `cairn test` runs.
+///
+/// It has no `cairn.lines` section yet: that names one file, and a project has several.
+pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diagnostic>> {
+    crate::with_big_stack(|| {
+        let mut m = Gen::new(whole.file, whole.types, whole.syms);
+        m.test_mode = tests;
+        m.names = Some(whole.names);
+        m.root = whole.root.to_string();
+        // With no entry file, no file's spans are the entry's.
+        m.entry_at = Span::at(crate::diag::file_base(
+            whole.entry.unwrap_or(crate::diag::MAX_PROJECT_FILES - 1),
+        ));
+        finish_program(m)
+    })
+}
+
 fn compile_with(
     file: &File,
     analysis: &Analysis,
@@ -90,6 +122,13 @@ fn compile_with(
         let mut m = Gen::new(file, &analysis.types, &analysis.syms);
         m.test_mode = tests;
         m.source = source;
+        finish_program(m)
+    })
+}
+
+/// Generates the program and checks what came out.
+fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
+    {
         m.program();
         if !m.diags.is_empty() {
             let mut diags = m.diags;
@@ -113,7 +152,7 @@ fn compile_with(
             ))]);
         }
         Ok((bytes, tests))
-    })
+    }
 }
 
 fn internal_error(detail: &str) -> Diagnostic {
@@ -241,6 +280,11 @@ struct Gen<'a> {
     type_names: HashMap<String, (DefKind, usize)>,
     /// What the names written in each file of a project mean (decision 0039).
     names: Option<&'a crate::project::Names>,
+    /// A place in the project's entry file: its globals are its own, and its `Main` is
+    /// the program's.
+    entry_at: Span,
+    /// The project's root namespace, which the names of exports leave out.
+    root: String,
     /// The syntax of each record, class and enum, with its `extend` blocks, and the order
     /// they're declared in.
     type_asts: HashMap<String, TypeAst<'a>>,
@@ -289,6 +333,36 @@ struct Gen<'a> {
 }
 
 impl<'a> Gen<'a> {
+    /// The full name of what `name`, written at `at`, means: itself in a program of one
+    /// file (decision 0039).
+    fn full(&self, name: &str, at: Span) -> String {
+        match self.names {
+            Some(names) => names.full(name, at).to_string(),
+            None => name.to_string(),
+        }
+    }
+
+    /// The program's `Main`: the entry file's, in a project.
+    fn main_fn(&self) -> Option<usize> {
+        self.fn_names
+            .get(self.full("Main", self.entry_at).as_str())
+            .copied()
+    }
+
+    /// The name a `public` function is exported under: its own in a program of one file
+    /// and in a project's root namespace, and its path below the root otherwise, so that
+    /// `Acme.Orders.Find` is `Orders.Find`.
+    fn export_name(&self, full: &str) -> String {
+        if self.names.is_none() {
+            return full.to_string();
+        }
+        match full.strip_prefix(&format!("{}.", self.root)) {
+            // A guest's name has its file in it; only its own name is exported.
+            Some(rest) if !rest.contains('<') => rest.to_string(),
+            _ => crate::project::short(full).to_string(),
+        }
+    }
+
     fn new(file: &'a File, types: &'a Types, syms: &'a Symbols) -> Gen<'a> {
         let type_names = syms
             .types
@@ -301,6 +375,8 @@ impl<'a> Gen<'a> {
             types,
             syms,
             names: None,
+            entry_at: Span::at(0),
+            root: String::new(),
             type_names,
             type_asts: HashMap::new(),
             type_order: Vec::new(),
@@ -468,7 +544,7 @@ impl<'a> Gen<'a> {
                     _ => {}
                 }
             }
-            let main = self.fn_names.get("Main").copied();
+            let main = self.main_fn();
             let then_main = match main {
                 Some(i) if only_lets && !mentioned.contains("Main") => {
                     if let Some(message) = self.main_problem(i) {
@@ -490,7 +566,7 @@ impl<'a> Gen<'a> {
             self.func(FuncKey::Main);
             self.main_body(&stmts, then_main);
             self.entry = Some(FuncKey::Main);
-        } else if let Some(&i) = self.fn_names.get("Main") {
+        } else if let Some(i) = self.main_fn() {
             match self.main_problem(i) {
                 Some(message) => {
                     let span = self.fns[i].span;
@@ -826,11 +902,13 @@ impl<'a> Gen<'a> {
         }
         for (i, f) in self.fns.iter().enumerate() {
             let key = FuncKey::User(i);
-            let name = &f.decl.name.name;
-            if f.public && name != ENTRY {
+            let name = self.export_name(&f.decl.name.name);
+            // A test file's functions are no part of what a program offers its host.
+            let exported = f.public && name != ENTRY;
+            if exported {
                 if let Some(&v) = self.func_ids.get(&key) {
                     if self.bodies.contains_key(&key) {
-                        exports.export(name, ExportKind::Func, final_func[v as usize]);
+                        exports.export(&name, ExportKind::Func, final_func[v as usize]);
                     }
                 }
             }
@@ -1290,7 +1368,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         // Inside a method, the type's own members come before top-level bindings. Fields are
         // variables; properties and methods are handled by the caller.
         if self.not_the_interfaces(name) {
-            return self.m.global_names.get(name).map(|&i| Var::Global(i));
+            return self.global(name);
         }
         if let (Some(obj), Some(owner)) = (self.this, &self.owner) {
             if let Some((field, ty)) = self.m.field_of(owner, name) {
@@ -1306,7 +1384,61 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return None;
             }
         }
+        self.global(name)
+    }
+
+    /// The full name of what `name` means where the code being generated was written.
+    fn full(&self, name: &str) -> String {
+        self.m.full(name, Span::at(self.at))
+    }
+
+    /// The program's function `name`, as written here.
+    fn fn_index(&self, name: &str) -> Option<usize> {
+        self.m.fn_names.get(self.full(name).as_str()).copied()
+    }
+
+    /// Does the program have a type `name`, as written here?
+    fn has_type(&self, name: &str) -> bool {
+        self.m.type_names.contains_key(self.full(name).as_str())
+    }
+
+    /// The entry file's globals are its own: code written in another file of a project
+    /// doesn't see them, whatever it calls its own names.
+    fn global(&self, name: &str) -> Option<Var> {
+        let elsewhere =
+            self.m.names.is_some() && Span::at(self.at).file() != self.m.entry_at.file();
+        if elsewhere && self.at != NO_PLACE {
+            return None;
+        }
         self.m.global_names.get(name).map(|&i| Var::Global(i))
+    }
+
+    /// A declaration of the project written in full, `Acme.Orders.Find`: its full name, if
+    /// `e` is such a chain of names and no local has the first of them.
+    fn written_in_full(&self, e: &Expr) -> Option<String> {
+        self.m.names?;
+        let mut parts = Vec::new();
+        let mut at = e;
+        loop {
+            match &at.kind {
+                ExprKind::Field { base, name } => {
+                    parts.push(name.name.as_str());
+                    at = base;
+                }
+                ExprKind::Name(id) => {
+                    if self.lookup(&id.name).is_some() || self.fn_index(&id.name).is_some() {
+                        return None;
+                    }
+                    parts.push(id.name.as_str());
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        parts.reverse();
+        let full = parts.join(".");
+        (self.m.fn_names.contains_key(&full) || self.m.syms.types.contains_key(&full))
+            .then_some(full)
     }
 
     /// A standard-library name such as `Assert`, unless the program has its own.
@@ -1315,7 +1447,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if id.name == name
                 // (A top-level `let` of the same name doesn't hide it, as in the checker.)
                 && matches!(self.lookup(name), None | Some(Var::Global(_)))
-                && !self.m.type_names.contains_key(name))
+                && !self.has_type(name))
     }
 
     /// `Math`, unless the program has something of its own by that name.
@@ -1323,7 +1455,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         matches!(&base.kind, ExprKind::Name(id)
             if id.name == "Math"
                 && matches!(self.lookup("Math"), None | Some(Var::Global(_)))
-                && !self.m.type_names.contains_key("Math"))
+                && !self.has_type("Math"))
     }
 
     fn call(&mut self, key: FuncKey) {
@@ -1351,9 +1483,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// buffer it keeps.
     fn makes_buffer(&self, e: &Expr) -> bool {
         let builtin = |name: &str| {
-            self.lookup(name).is_none()
-                && !self.m.fn_names.contains_key(name)
-                && !self.m.type_names.contains_key(name)
+            self.lookup(name).is_none() && self.fn_index(name).is_none() && !self.has_type(name)
         };
         match &e.kind {
             ExprKind::Call { callee, args } => match &callee.kind {
@@ -1960,6 +2090,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Call { callee, args } => self.call_expr(callee, args, e.span),
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(e) {
+                    if let Some(&i) = self.m.fn_names.get(&full) {
+                        return self.fn_value(i, e.span);
+                    }
+                }
                 match self.ty(base) {
                     bt @ Ty::List(_) => return self.list_property(base, &bt, name),
                     bt @ (Ty::Map(..) | Ty::Set(_)) => return self.map_property(base, &bt, name),
@@ -2098,8 +2233,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.call(key);
                 Ok(ty)
             }
-            None if self.m.fn_names.contains_key(&id.name) => {
-                let i = self.m.fn_names[&id.name];
+            None if self.fn_index(&id.name).is_some() => {
+                let i = self.fn_index(&id.name).expect("just looked up");
                 self.fn_value(i, span)
             }
             None => {
@@ -2308,7 +2443,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if matches!(&callee.kind, ExprKind::Name(id)
                 if ["todo", "panic"].contains(&id.name.as_str())
                     && self.lookup(&id.name).is_none()
-                    && !self.m.fn_names.contains_key(&id.name)));
+                    && self.fn_index(&id.name).is_none()));
         if hole || self.bare_never(value) || self.cut_short(value) {
             let made = self.expr(value)?;
             if self.vt(&made).is_some() {
@@ -2921,14 +3056,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         return self.method_call(&owner, &id.name, args, callee.span, span);
                     }
                 }
-                if let Some(&i) = self.m.fn_names.get(&id.name) {
+                if let Some(i) = self.fn_index(&id.name) {
                     return self.user_call(i, args, span);
                 }
-                if let Some(def) = self.m.syms.types.get(&id.name) {
+                let full = self.full(&id.name);
+                if let Some(def) = self.m.syms.types.get(&full) {
                     if matches!(def.kind, DefKind::Record | DefKind::Class) {
                         let ty = match &here {
-                            Ty::Named(n, _) if *n == id.name => here.clone(),
-                            _ => Ty::Named(id.name.clone(), Vec::new()),
+                            Ty::Named(n, _) if *n == full => here.clone(),
+                            _ => Ty::Named(full, Vec::new()),
                         };
                         return self.construct(&ty, args, callee.span);
                     }
@@ -2982,6 +3118,20 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.unsupported(&what, 2, callee.span)
             }
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(callee) {
+                    if let Some(&i) = self.m.fn_names.get(&full) {
+                        return self.user_call(i, args, span);
+                    }
+                    if let Some(def) = self.m.syms.types.get(&full) {
+                        if matches!(def.kind, DefKind::Record | DefKind::Class) {
+                            let ty = match &here {
+                                Ty::Named(n, _) if *n == full => here.clone(),
+                                _ => Ty::Named(full, Vec::new()),
+                            };
+                            return self.construct(&ty, args, callee.span);
+                        }
+                    }
+                }
                 if let ExprKind::Name(b) = &base.kind {
                     if b.name == "Console"
                         && self.lookup("Console").is_none()

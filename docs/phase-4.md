@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | In progress: `cairn check` works on a project. Still to build: building, running and testing one, `private`, constants, and the rest of decision 0039's rules |
+| M1. Modules across files | In progress: `cairn check`, `build` and `run` work on a project. Still to build: testing one, `private`, constants, and the rest of decision 0039's rules |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -60,12 +60,22 @@ The first slice: **`cairn check` on a project.**
 - **Inside the compiler, every declaration of a project has its full name**, and each file its own range of offsets, so a span says which file it is in (`project.rs`, `diag::file_base`). Messages show the short name.
 - **The corpus has projects** (`tests/corpus/projects/`), and `explain` and the site's search take their examples for C0239 and C0240 from them.
 
+The second slice: **`cairn build` and `cairn run` on a project.**
+
+- **One module for the whole project.** `cairn build` with no path, with the project's folder, or with any file of it builds every file under `src/` into one module, written beside `cairn.toml` and named after the package (`shop.wasm` and `shop.mjs`), or where `-o` says. `cairn run` takes the same paths.
+- **Only the entry file's statements run**, and its top-level variables can't be reached from another file's code.
+- **An error is reported under the file it is in**, whichever file the command was given.
+- **Exports to the host are named by namespace**: a `public` function `Count` in `Shop.Orders` is exported as `Orders.Count`, and one in the root namespace by its own name.
+- **A value prints with its type's short name** (`Line(Quantity: 3)`), as a message does. Two types named `Line` in two namespaces print alike.
+- **The corpus runs its projects**: a project with a `.stdout` file beside it is run and has to print exactly that (`shop`, `acme`).
+
 **Not built yet**, each to come in this milestone:
 
-- `cairn build`, `run` and `test` on a project. Until then they say so, where a file built on its own would report errors that aren't the program's.
+- `cairn test` on a project. Until then it says so, where a file tested on its own would report errors that aren't the program's.
+- A project's module has no table of lines, so a panic's stack names functions without their file and line.
 - `private`, and the warning when a file's own declaration hides its namespace's.
 - Constants in files other than the entry file, and the errors for a statement there.
-- The rule that a signature names only types as visible as itself, and exports named by namespace.
+- The rule that a signature names only types as visible as itself.
 - A folder and a type with one full name; a declaration named after a root namespace.
 - `cairn fmt` on a project's folder, and `cairn lsp` and `cairn mcp` opening a project (the tools are M2).
 

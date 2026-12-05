@@ -1,0 +1,27 @@
+using Shop.Shapes;
+
+let total = 7;
+
+int Twice(int n) => n * 2;
+
+public int Answer() => total * 6;
+
+Console.Print(Shop.Orders.Find(1));
+Console.Print(Shop.Billing.Find(1));
+Console.Print(Shop.Orders.Line(3));
+Console.Print(Shop.Billing.Line("tea"));
+Console.Print(Shop.Orders.Count([Shop.Orders.Line(1), Shop.Orders.Line(2)]));
+
+let tally = Shop.Billing.Tally();
+tally.Add(Twice(total));
+Console.Print(tally.Total);
+
+let shapes: List<Shape> = [Shape.Circle(1.0), Shape.Square(2.0), Shape.Empty];
+Console.Print(shapes[0]);
+Console.Print(shapes[0].Area() + shapes[1].Area());
+Console.Print(Total([Shape.Circle(1.0), Shape.Square(1.0)]));
+Console.Print(Box(41).Get() + First([1, 2], 0));
+Console.Print(Shop.Shapes.Box("b"));
+let f = Shop.Orders.Find;
+Console.Print(f(9));
+Console.Print(Answer());

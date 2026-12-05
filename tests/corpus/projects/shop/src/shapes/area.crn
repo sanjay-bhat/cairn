@@ -1,0 +1,15 @@
+extend Shape : HasArea {
+    public double Area() => match this {
+        Circle(r) => 3.0 * r * r,
+        Square(s) => s * s,
+        Empty => 0.0,
+    };
+}
+
+double Total(List<HasArea> all) {
+    var sum = 0.0;
+    foreach (a in all) {
+        sum += a.Area();
+    }
+    return sum;
+}

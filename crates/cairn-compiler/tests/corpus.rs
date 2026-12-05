@@ -59,7 +59,11 @@ fn programs(dir: &Path, rel: &str, out: &mut Vec<String>) {
             format!("{rel}/{name}")
         };
         if path.is_dir() {
-            programs(&path, &rel, out);
+            // A project's files are checked together, by `crates/cairn/tests/projects.rs`:
+            // one on its own would be missing what the others declare.
+            if rel != "projects" {
+                programs(&path, &rel, out);
+            }
         } else if name.ends_with(".crn") {
             out.push(rel);
         }

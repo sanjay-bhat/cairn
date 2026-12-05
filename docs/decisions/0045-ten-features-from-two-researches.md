@@ -90,7 +90,7 @@ The runtime derives a key from the run and the call's place in it, hands it to t
 
 ### What was not adopted now
 
-The other proposals are kept, with their sources, in the journal's entry for this decision and in the roadmap's notes, as candidates. Several are small and likely to be taken as their milestone comes: power asserts, `dbg`, a strict lint profile, list patterns, `is not` binding, `decimal`, stale recordings, pinned models, a lint for tool descriptions.
+Both reports are kept in full in [docs/research](../research/README.md), with a row for every proposal and what became of it. The maintainer's instruction is that each is validated before Phase 4 ends: its sources read, weighed, and given a verdict. That includes the ten adopted here, which were chosen on the reports' own evidence; if a source doesn't hold, a later record amends this one. `scripts/check-audits.py` holds the phase to it. Several are small and likely to be taken as their milestone comes: power asserts, `dbg`, a strict lint profile, list patterns, `is not` binding, `decimal`, stale recordings, pinned models, a lint for tool descriptions.
 
 Both researches named what Cairn should refuse, and those stand as rules:
 

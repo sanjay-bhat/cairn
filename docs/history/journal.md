@@ -1429,3 +1429,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
     local models; a translated, test-checked corpus; records as JavaScript objects.
   - Large: code mode in Phase 6; WebAssembly components and WASI 0.3; grants for each
     request and customer; an agent's bill of materials.
+
+## 2026-12-05: both researches kept whole, and every proposal owed a verdict
+
+- **Asked by the maintainer**, while decision 0045 was being written: record the whole
+  of both agents' results, and validate each proposal before Phase 4 ends.
+- **What happened.** The two reports are in `docs/research/` as they were handed back,
+  unedited, each headed with what it is: a model's output whose sources nobody else has
+  read yet. `docs/research/README.md` has a row for each of the 83 things they proposed
+  or warned against, 56 of them still to validate.
+- **Decided.** Validating means the sources are opened and read, the proposal is weighed
+  against the line and the decisions it touches, and a verdict is written in a record:
+  adopted, declined or deferred to a named design round. It is part of milestone 8, and
+  `scripts/check-audits.py` fails a Phase 4 marked done while any row still says "To
+  validate".
+- **The ten already adopted are owed the same.** Decision 0045 chose them on the
+  reports' own evidence. If a source doesn't hold, a later record amends it.
+- **Noted while copying.** Report A cites an "E22" that its own list of sources doesn't
+  have.

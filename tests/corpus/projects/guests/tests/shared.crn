@@ -1,0 +1,5 @@
+int Fixture() => Shared();
+
+test "a test file sees the namespace it mirrors" {
+    Assert.Equal(2, Fixture());
+}

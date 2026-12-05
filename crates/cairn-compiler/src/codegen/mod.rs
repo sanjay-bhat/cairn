@@ -239,6 +239,8 @@ struct Gen<'a> {
     syms: &'a Symbols,
     /// For resolving written types (`let p: Point = ...`).
     type_names: HashMap<String, (DefKind, usize)>,
+    /// What the names written in each file of a project mean (decision 0039).
+    names: Option<&'a crate::project::Names>,
     /// The syntax of each record, class and enum, with its `extend` blocks, and the order
     /// they're declared in.
     type_asts: HashMap<String, TypeAst<'a>>,
@@ -298,6 +300,7 @@ impl<'a> Gen<'a> {
             source: None,
             types,
             syms,
+            names: None,
             type_names,
             type_asts: HashMap::new(),
             type_order: Vec::new(),

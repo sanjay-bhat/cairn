@@ -1,0 +1,10 @@
+error[C0239]: `Line` could be `Shop.Billing.Line` or `Shop.Orders.Line`
+  --> src/main.crn:6:13
+   |
+ 6 | let second: Line = first;
+   |             ^^^^ two namespaces this file opens both have it
+   = note: write the full name of the one you mean
+help: write `Shop.Billing.Line`
+help: write `Shop.Orders.Line`
+
+Checked 3 files: 1 error.

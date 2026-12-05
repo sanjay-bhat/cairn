@@ -66,6 +66,8 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0236 | **Warning:** a top-level statement calls a function that reads a top-level `let` further down, which hasn't run yet (decision 0021) | | [Source files](../spec/01-syntax.md#source-files) |
 | C0237 | `using` on something that isn't a `Bytes` or `Buffer`, on a pattern, or on a top-level `let` (decision 0023) | | [Bytes and buffers](../spec/02-types.md#bytes-and-buffers) |
 | C0238 | **Warning:** a `Result` used as a statement, so the error in it is lost: `Save(note);`. Pass it on with `?` (offered as the fix in a function that returns a `Result` with the same error type), deal with it with `match` or `is Err(e)`, or drop it on purpose with `let _ = ...;`. An unused `Option` gets no warning (decision 0037) | `?`, where it compiles | [Errors: Result](../spec/02-types.md#errors-result) |
+| C0239 | A name that two namespaces a file opens with `using` both have: the short name could mean either, so neither is chosen (decision 0039). Write the full name, as in `Shop.Orders.Line` | Write either full name | [Projects and namespaces](../spec/06-modules-and-packages.md#projects-and-namespaces) |
+| C0240 | A `using` of a namespace the project doesn't have. A namespace is its folder's path under `src/`, each part in `PascalCase`, after the project's root namespace (decision 0039). Namespaces under `Std` aren't checked yet | | [Projects and namespaces](../spec/06-modules-and-packages.md#projects-and-namespaces) |
 
 ## Code generation (C03xx)
 

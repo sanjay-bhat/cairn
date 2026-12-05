@@ -1,0 +1,14 @@
+error[C0240]: this project has no namespace `Shop.Ordrs`
+  --> src/main.crn:1:1
+   |
+ 1 | using Shop.Ordrs;
+   | ^^^^^^^^^^^^^^^^^ no folder under `src/` gives this name
+   = note: a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace
+
+error[C0202]: unknown name `One`
+  --> src/main.crn:4:15
+   |
+ 4 | Console.Print(One());
+   |               ^^^ not declared in this scope
+
+Checked 2 files: 2 errors.

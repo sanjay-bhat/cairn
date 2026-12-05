@@ -27,7 +27,7 @@ impl std::fmt::Display for Path {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct File {
     pub decls: Vec<TopDecl>,
 }

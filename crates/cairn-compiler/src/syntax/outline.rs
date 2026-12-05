@@ -16,6 +16,64 @@ pub fn outline(file: &File) -> String {
     out
 }
 
+/// What other files of a project can use of this one (decisions 0039 and 0040): its `using`
+/// lines, which say what its signatures' names mean, and every declaration's signature,
+/// with no bodies, tests or statements. Two versions of a file with the same interface
+/// check every other file the same way, so the database compares these.
+pub fn interface(file: &File) -> String {
+    let mut out = String::new();
+    for decl in &file.decls {
+        match decl {
+            TopDecl::Using(path, _) => line(&mut out, 0, &format!("using {path}")),
+            TopDecl::Item(item) => {
+                if matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_)) {
+                    continue;
+                }
+                item_outline(&mut out, 0, item);
+                defaults(&mut out, item);
+            }
+            TopDecl::Uses(..) | TopDecl::Stmt(_) => {}
+        }
+    }
+    out
+}
+
+/// Which parameters have a default value, which a caller may leave out: the outline's
+/// signatures don't say.
+fn defaults(out: &mut String, item: &Item) {
+    let mut mark = |name: &str, params: &[Param]| {
+        if params.iter().any(|p| p.default.is_some()) {
+            let flags: String = params
+                .iter()
+                .map(|p| if p.default.is_some() { '1' } else { '0' })
+                .collect();
+            line(out, 1, &format!("defaults {name} {flags}"));
+        }
+    };
+    let members: &[Item] = match &item.kind {
+        ItemKind::Function(f) | ItemKind::Extern(f) => {
+            mark(&f.name.name, &f.params);
+            &[]
+        }
+        ItemKind::Constructor(c) => {
+            mark(&c.name.name, &c.params);
+            &[]
+        }
+        ItemKind::Record(r) => {
+            mark(&r.name.name, &r.params);
+            &r.members
+        }
+        ItemKind::Class(c) => &c.members,
+        ItemKind::Enum(e) => &e.members,
+        ItemKind::Interface(i) => &i.members,
+        ItemKind::Extend(x) => &x.members,
+        _ => &[],
+    };
+    for m in members {
+        defaults(out, m);
+    }
+}
+
 /// The names a file declares at its top level, each with what it is (`cairn check --emit
 /// names`, one `kind name` a line): `fn`, `record`, `class`, `enum`, `interface`, `extend`
 /// for a type it extends, and `let` for every name a top-level `let` or `var` binds, through

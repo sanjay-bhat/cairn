@@ -381,6 +381,7 @@ impl<'a> Gen<'a> {
     pub(super) fn resolve(&self, t: &Type, generics: &[String]) -> Ty {
         Resolver {
             type_names: &self.type_names,
+            names: self.names,
         }
         .resolve(t, generics, &mut Vec::new())
     }

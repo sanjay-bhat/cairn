@@ -1,0 +1,3 @@
+record Line(string Text);
+
+int Count() => 2;

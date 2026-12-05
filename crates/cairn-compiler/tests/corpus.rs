@@ -308,7 +308,11 @@ fn find_stray(dir: &Path, out: &mut Vec<String>) {
             continue;
         }
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if matches!(ext, "stderr" | "stdout" | "fixed") && !path.with_extension("crn").exists() {
+        // A project's expected output is beside its folder, `projects/name.stderr`.
+        if matches!(ext, "stderr" | "stdout" | "fixed")
+            && !path.with_extension("crn").exists()
+            && !path.with_extension("").is_dir()
+        {
             out.push(path.display().to_string());
         }
     }

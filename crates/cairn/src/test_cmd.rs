@@ -306,6 +306,9 @@ fn run_file(
     limit: Option<Duration>,
     doc_tests: bool,
 ) -> Result<Option<FileResult>, String> {
+    if let Some(why) = crate::project::not_built_yet(path) {
+        return Ok(Some(FileResult::Broken(why)));
+    }
     let original = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => {

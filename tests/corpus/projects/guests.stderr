@@ -1,0 +1,19 @@
+error[C0211]: `Shared` is declared twice
+  --> src/shared.crn:1:5
+   |
+ 1 | int Shared() => 2;
+   |     ^^^^^^ second declaration
+
+error[C0202]: unknown name `Helper`
+  --> src/shared.crn:4:15
+   |
+ 4 | int Uses() => Helper() + Fixture();
+   |               ^^^^^^ not declared in this scope
+
+error[C0202]: unknown name `Fixture`
+  --> src/shared.crn:4:26
+   |
+ 4 | int Uses() => Helper() + Fixture();
+   |                          ^^^^^^^ not declared in this scope
+
+Checked 4 files: 3 errors.

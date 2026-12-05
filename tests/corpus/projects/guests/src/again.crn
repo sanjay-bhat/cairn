@@ -1,0 +1,2 @@
+// One namespace, two files, one name.
+int Shared() => 3;

@@ -1,0 +1,9 @@
+using Acme;
+
+Money Sum(List<Order> orders) {
+    var sum = Money(0);
+    foreach (o in orders) {
+        sum = sum.Plus(o.Total);
+    }
+    return sum;
+}

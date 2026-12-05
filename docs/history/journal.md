@@ -977,3 +977,37 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   name of an import, as literals do today (the library milestone). The edge test's wording
   for arithmetic promises was fixed in the record.
 
+## 2026-12-05: milestone 1 begins: checking a project
+
+- **Attempt.** Decision 0039's modules, starting with what everything else needs:
+  `cairn check` across files.
+- **Decided, on reading the compiler.** The checker and the code generator both find
+  declarations in tables keyed by the name as written, and the checker's types are keyed by
+  span. Three choices followed:
+  - Inside the compiler every declaration of a project gets its full name
+    (`Acme.Orders.Find`), by renaming the declarations in the syntax tree before checking.
+    The tables then need no change. Only the places that look up a name *as written* ask
+    what it means in that file.
+  - Each file gets its own range of offsets, 4 MB wide, so a span says which file it is
+    in. Set aside: giving the code generator a "current file". A default value or a
+    generic body from one file is compiled while another file's code is being generated,
+    and with spans that collide it would read the wrong file's types.
+  - A file is checked with every other file's declarations collected, and only its own
+    code checked. Its check is kept until its text or a digest of all the files'
+    interfaces changes.
+- **What happened.** `cairn check` works on a project: a folder is a namespace, `using`
+  opens one, a full name works in types and expressions, the entry file and test files
+  are guests, and two namespaces can each have a `Line`. The test the milestone asks for
+  passes: after a body edit, one file is checked again, not five. Every test from before
+  still passes, since a program of one file takes none of the new paths.
+- **Found on the way.**
+  - With full names inside, a message said "expected `Acme.Money`". A type now prints as
+    its short name, and types are compared, never their printed form.
+  - Running `cairn build` on a project's file built it alone and reported every name from
+    its other files as unknown. Until building a project is done, `build`, `run` and `test`
+    say so.
+  - The corpus, `explain` and the site's search each assumed an error's example is one
+    file. They now take a project folder too.
+- **Left for the next slices.** Building and running a project, tests as guests under
+  `cairn test`, `private`, constants, the visibility of signatures, and exports.
+

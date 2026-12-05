@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | Designed (decision 0039); not started |
+| M1. Modules across files | In progress: `cairn check` works on a project. Still to build: building, running and testing one, `private`, constants, and the rest of decision 0039's rules |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -47,6 +47,27 @@ M8 is last by definition.
 | M6. Bindings, with `uses` checked | Waits for the second round of design |
 | M7. npm and TypeScript | Waits for the second round of design |
 | M8. The audits | At the end |
+
+## What M1 has so far
+
+The first slice: **`cairn check` on a project.**
+
+- **A project is found on disk**: the nearest `cairn.toml` at or above a path, no higher than a folder with a `.git`. `cairn check` with no path, or with a folder, checks the whole project; with a file under its `src/` or `tests/`, that file with the rest in view.
+- **A folder is a namespace**, and a file sees its own namespace, the ones it opens with `using`, and any declaration by its full name (`Acme.Orders.Find`), in types and in expressions. Two namespaces can each have a `Line`, and they are two types.
+- **The entry file and the files under `tests/` are guests**: they see their namespace, and nothing sees them.
+- **Two new errors**: C0239, a name two opened namespaces both have, with each full name offered as a fix; and C0240, a `using` of a namespace the project doesn't have. A name declared in two files of one namespace is C0211.
+- **The database checks a file against the others' interfaces.** Editing a function's body, a comment or a test checks no other file again, which a test counts (`editing_a_body_checks_no_other_file_again` in `db.rs`): milestone 1's own test.
+- **Inside the compiler, every declaration of a project has its full name**, and each file its own range of offsets, so a span says which file it is in (`project.rs`, `diag::file_base`). Messages show the short name.
+- **The corpus has projects** (`tests/corpus/projects/`), and `explain` and the site's search take their examples for C0239 and C0240 from them.
+
+**Not built yet**, each to come in this milestone:
+
+- `cairn build`, `run` and `test` on a project. Until then they say so, where a file built on its own would report errors that aren't the program's.
+- `private`, and the warning when a file's own declaration hides its namespace's.
+- Constants in files other than the entry file, and the errors for a statement there.
+- The rule that a signature names only types as visible as itself, and exports named by namespace.
+- A folder and a type with one full name; a declaration named after a root namespace.
+- `cairn fmt` on a project's folder, and `cairn lsp` and `cairn mcp` opening a project (the tools are M2).
 
 ## After the phase
 

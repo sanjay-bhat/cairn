@@ -116,6 +116,8 @@ pub struct Symbols {
 /// Turns type syntax into `Ty`.
 pub struct Resolver<'a> {
     pub type_names: &'a HashMap<String, (DefKind, usize)>,
+    /// What a name written in each file of a project means (decision 0039).
+    pub names: Option<&'a crate::project::Names>,
 }
 
 impl Resolver<'_> {
@@ -134,7 +136,12 @@ impl Resolver<'_> {
                     .iter()
                     .map(|a| self.resolve(a, generics, diags))
                     .collect();
-                let name = path.to_string();
+                // A type is known by its full name; a file may write the short one.
+                let written = path.to_string();
+                let name = match self.names {
+                    Some(names) => names.full(&written, path.span).to_string(),
+                    None => written.clone(),
+                };
                 let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
                 // `List`, `Map<int>`: the language's own types need all their arguments.
                 let wanted = match name.as_str() {
@@ -205,18 +212,31 @@ impl Resolver<'_> {
                         Ty::Named(name, args)
                     }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
+                    _ if self
+                        .names
+                        .is_some_and(|n| n.several(&written, path.span).is_some()) =>
+                    {
+                        let all = self.names.and_then(|n| n.several(&written, path.span));
+                        diags.push(two_namespaces(&written, all.unwrap_or(&[]), path.span));
+                        Ty::Unknown
+                    }
                     _ => {
-                        let mut candidates: Vec<&str> =
-                            self.type_names.keys().map(String::as_str).collect();
+                        let mut candidates: Vec<&str> = match self.names {
+                            Some(names) => names.visible(path.span).collect(),
+                            None => self.type_names.keys().map(String::as_str).collect(),
+                        };
                         candidates.extend(PRIMITIVE_NAMES);
                         candidates
                             .extend(["Option", "Result", "List", "Map", "Set", "Task", "Func"]);
                         candidates.extend(STD_TYPES);
                         candidates.extend(generics.iter().map(String::as_str));
-                        let mut d =
-                            Diagnostic::error("C0201", format!("unknown type `{name}`"), path.span)
-                                .with_label("not declared anywhere");
-                        if let Some(s) = suggest(&name, candidates) {
+                        let mut d = Diagnostic::error(
+                            "C0201",
+                            format!("unknown type `{written}`"),
+                            path.span,
+                        )
+                        .with_label("not declared anywhere");
+                        if let Some(s) = suggest(&written, candidates) {
                             d = d.with_fix(
                                 format!("change it to `{s}`"),
                                 vec![Edit {
@@ -276,7 +296,40 @@ fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
 }
 
 /// Collects every declaration in the file.
+/// The error for a name that two namespaces a file opens both have (decision 0039).
+pub fn two_namespaces(name: &str, all: &[String], span: Span) -> Diagnostic {
+    let list = all
+        .iter()
+        .map(|full| format!("`{full}`"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let mut d = Diagnostic::error("C0239", format!("`{name}` could be {list}"), span)
+        .with_label("two namespaces this file opens both have it")
+        .with_note("write the full name of the one you mean");
+    for full in all {
+        d = d.with_fix(
+            format!("write `{full}`"),
+            vec![Edit {
+                span,
+                replacement: full.clone(),
+            }],
+        );
+    }
+    d
+}
+
 pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
+    collect_in(file, None, diags)
+}
+
+/// Collects the declarations of a whole project: `file` holds every file's, each under its
+/// full name (`project::rename`), and `names` says what the short names in their
+/// signatures mean.
+pub fn collect_in(
+    file: &ast::File,
+    names: Option<&crate::project::Names>,
+    diags: &mut Vec<Diagnostic>,
+) -> Symbols {
     // Pass 1: type names, so signatures can refer to types declared later.
     let mut type_names: HashMap<String, (DefKind, usize)> = HashMap::new();
     let mut first_span: HashMap<String, Span> = HashMap::new();
@@ -301,7 +354,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
             diags.push(
                 Diagnostic::error(
                     "C0211",
-                    format!("`{}` is declared twice", name.name),
+                    format!("`{}` is declared twice", crate::project::short(&name.name)),
                     name.span,
                 )
                 .with_label("second declaration")
@@ -314,6 +367,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
     }
     let resolver = Resolver {
         type_names: &type_names,
+        names,
     };
     let mut symbols = Symbols::default();
 
@@ -327,7 +381,7 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
                     diags.push(
                         Diagnostic::error(
                             "C0211",
-                            format!("`{}` is declared twice", sig.name),
+                            format!("`{}` is declared twice", crate::project::short(&sig.name)),
                             f.name.span,
                         )
                         .with_label("second declaration"),
@@ -482,7 +536,10 @@ pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
         let AstTypeKind::Named { path, .. } = &x.target.kind else {
             continue;
         };
-        let name = path.to_string();
+        let name = match names {
+            Some(names) => names.full(&path.to_string(), path.span).to_string(),
+            None => path.to_string(),
+        };
         let Some(def) = symbols.types.get(&name) else {
             if type_names.contains_key(&name) {
                 continue;

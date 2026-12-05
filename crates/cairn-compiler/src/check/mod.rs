@@ -14,6 +14,7 @@ pub mod symbols;
 pub mod ty;
 
 use crate::diag::{Diagnostic, Edit, Span};
+use crate::project::Names;
 use crate::syntax::ast::*;
 use exhaust::{Ctor, Ctors, Pat};
 use std::collections::HashMap;
@@ -147,16 +148,53 @@ pub enum Resolved {
 
 /// Checks a parsed file and returns everything code generation needs.
 pub fn analyze(file: &File, src: &str) -> Analysis {
+    analyze_in(file, src, 0, None)
+}
+
+/// A file's place in its project, for checking it (decision 0039).
+pub struct Within<'a> {
+    /// Every file's declarations, under their full names (`project::rename`).
+    pub decls: &'a File,
+    pub names: &'a Names,
+}
+
+/// Checks one file. `base` is where its spans start. In a project, `file` is the file with
+/// its declarations renamed, and `within` holds the rest of the project: the declarations
+/// are collected from all of it, and only this file's code is checked. Only what is said
+/// about this file is returned.
+pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) -> Analysis {
     crate::with_big_stack(|| {
         exhaust::start_file();
         let mut diags = Vec::new();
-        let syms = symbols::collect(file, &mut diags);
+        let names = within.map(|w| w.names);
+        let syms = match within {
+            Some(w) => symbols::collect_in(w.decls, Some(w.names), &mut diags),
+            None => symbols::collect(file, &mut diags),
+        };
+        // What the declarations of other files get wrong is said when they are checked.
+        let here = crate::diag::Span::at(base).file();
+        diags.retain(|d| d.span.file() == here);
+        if let Some(names) = names {
+            for (span, name) in names.unknown_usings(here) {
+                diags.push(
+                    Diagnostic::error(
+                        "C0240",
+                        format!("this project has no namespace `{name}`"),
+                        *span,
+                    )
+                    .with_label("no folder under `src/` gives this name")
+                    .with_note("a namespace is its folder's path from `src/`, each part in PascalCase, after the project's root namespace"),
+                );
+            }
+        }
         let mut type_names = HashMap::new();
         for (name, def) in &syms.types {
             type_names.insert(name.clone(), (def.kind, def.generics.len()));
         }
         let mut c = Checker {
             src,
+            base,
+            names,
             syms,
             type_names,
             diags,
@@ -291,6 +329,11 @@ struct FnCtx {
 
 struct Checker<'a> {
     src: &'a str,
+    /// Where this file's spans start (`diag::file_base`): a span is `base` past its place
+    /// in `src`.
+    base: u32,
+    /// What the names written in this file mean, in a project (decision 0039).
+    names: Option<&'a Names>,
     syms: Symbols,
     type_names: HashMap<String, (DefKind, usize)>,
     diags: Vec<Diagnostic>,
@@ -346,6 +389,7 @@ impl Checker<'_> {
     fn resolve(&mut self, t: &Type) -> Ty {
         let r = Resolver {
             type_names: &self.type_names,
+            names: self.names,
         };
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
@@ -414,7 +458,7 @@ impl Checker<'_> {
             if id.name == name
                 && self.lookup_local(name).is_none()
                 && self.self_member(name).is_none()
-                && !self.syms.types.contains_key(name))
+                && !self.def(name).is_some())
     }
 
     /// The standard module `base` names (`Console`, `Http`, `Llm`), if it names one and
@@ -527,8 +571,8 @@ impl Checker<'_> {
             || ["List", "Map", "Set", "Option", "Result"].contains(&name))
             && self.lookup_local(name).is_none()
             && self.self_member(name).is_none()
-            && !self.syms.types.contains_key(name)
-            && !self.syms.funcs.contains_key(name)
+            && !self.def(name).is_some()
+            && !self.func(name).is_some()
     }
 
     /// A value used where its whole type has to be known (printed, or asked for a member)
@@ -826,7 +870,7 @@ impl Checker<'_> {
             if id.name == "Math"
                 && self.lookup_local("Math").is_none()
                 && self.self_member("Math").is_none()
-                && !self.syms.types.contains_key("Math"))
+                && !self.def("Math").is_some())
     }
 
     fn math_unknown(&mut self, name: &Ident) -> Ty {
@@ -927,7 +971,7 @@ impl Checker<'_> {
                 }
             }
         }
-        let main = self.syms.funcs.get("Main").map(|f| f.span);
+        let main = self.func("Main").map(|f| f.span);
         if let (Some(_), Some(main), false) = (statement, main, mentioned.contains("Main")) {
             self.diags.push(
                 Diagnostic::warning(
@@ -1011,8 +1055,60 @@ impl Checker<'_> {
         }
     }
 
+    /// The full name of what `name`, written in this file, means: itself in a program of
+    /// one file, and for a name that is already full (decision 0039).
+    fn full(&self, name: &str) -> String {
+        match self.names {
+            Some(names) => names.full(name, Span::at(self.base)).to_string(),
+            None => name.to_string(),
+        }
+    }
+
+    /// A type, by its full name or by the name this file calls it.
     fn def(&self, name: &str) -> Option<&TypeDef> {
-        self.syms.types.get(name)
+        self.syms.types.get(name).or_else(|| {
+            let names = self.names?;
+            self.syms.types.get(names.full(name, Span::at(self.base)))
+        })
+    }
+
+    /// A declaration of the project written in full, `Acme.Orders.Find`: its full name, if
+    /// `e` is such a chain of names and nothing this file can see has the first of them.
+    fn written_in_full(&self, e: &Expr) -> Option<String> {
+        self.names?;
+        let mut parts = Vec::new();
+        let mut at = e;
+        loop {
+            match &at.kind {
+                ExprKind::Field { base, name } => {
+                    parts.push(name.name.as_str());
+                    at = base;
+                }
+                ExprKind::Name(id) => {
+                    let taken = self.lookup_local(&id.name).is_some()
+                        || self.self_member(&id.name).is_some()
+                        || self.def(&id.name).is_some()
+                        || self.func(&id.name).is_some();
+                    if taken {
+                        return None;
+                    }
+                    parts.push(id.name.as_str());
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        parts.reverse();
+        let full = parts.join(".");
+        (self.syms.funcs.contains_key(&full) || self.syms.types.contains_key(&full)).then_some(full)
+    }
+
+    /// A top-level function, by its full name or by the name this file calls it.
+    fn func(&self, name: &str) -> Option<&FnSig> {
+        self.syms.funcs.get(name).or_else(|| {
+            let names = self.names?;
+            self.syms.funcs.get(names.full(name, Span::at(self.base)))
+        })
     }
 
     fn push(&mut self) {
@@ -1381,7 +1477,7 @@ impl Checker<'_> {
                     Some(o) => self
                         .def(o)
                         .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name).cloned()),
-                    None => self.syms.funcs.get(&f.name.name).cloned(),
+                    None => self.func(&f.name.name).cloned(),
                 };
                 if let Some(sig) = sig {
                     self.function(f, &sig, owner, item.is_static);
@@ -1427,7 +1523,7 @@ impl Checker<'_> {
             }
             ItemKind::Extend(x) => {
                 let target = match &x.target.kind {
-                    TypeKind::Named { path, .. } => path.to_string(),
+                    TypeKind::Named { path, .. } => self.full(&path.to_string()),
                     _ => String::new(),
                 };
                 if self.def(&target).is_some() {
@@ -1442,6 +1538,7 @@ impl Checker<'_> {
                 let self_ty = {
                     let r = Resolver {
                         type_names: &self.type_names,
+                        names: self.names,
                     };
                     r.resolve(&x.target, &[], &mut Vec::new())
                 };
@@ -1451,6 +1548,7 @@ impl Checker<'_> {
                         let sig = {
                             let r = Resolver {
                                 type_names: &self.type_names,
+                                names: self.names,
                             };
                             symbols::fn_sig(&r, f, m.is_static, &[], &mut d)
                         };
@@ -2037,6 +2135,7 @@ impl Checker<'_> {
                     let sig = {
                         let r = Resolver {
                             type_names: &self.type_names,
+                            names: self.names,
                         };
                         symbols::fn_sig(&r, f, false, &self.ctx.generics, &mut d)
                     };
@@ -2210,6 +2309,12 @@ impl Checker<'_> {
                 }
             },
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(e) {
+                    return match self.syms.funcs.get(&full) {
+                        Some(f) => f.func_ty(),
+                        None => Ty::TypeName(full),
+                    };
+                }
                 if self.is_math(base) {
                     return match name.name.as_str() {
                         "PI" | "E" => Ty::Double,
@@ -3021,11 +3126,11 @@ impl Checker<'_> {
             }
             return t;
         }
-        if let Some(f) = self.syms.funcs.get(&id.name) {
+        if let Some(f) = self.func(&id.name) {
             return f.func_ty();
         }
-        if self.syms.types.contains_key(&id.name) {
-            return Ty::TypeName(id.name.clone());
+        if self.def(&id.name).is_some() {
+            return Ty::TypeName(self.full(&id.name));
         }
         match id.name.as_str() {
             "None" => {
@@ -3130,10 +3235,10 @@ impl Checker<'_> {
                 .self_def
                 .clone()
                 .map(|owner| Named::Member(owner, id.name.clone()))
-        } else if self.syms.funcs.contains_key(&id.name) {
-            Some(Named::Func(id.name.clone()))
-        } else if self.syms.types.contains_key(&id.name) {
-            Some(Named::Type(id.name.clone()))
+        } else if self.func(&id.name).is_some() {
+            Some(Named::Func(self.full(&id.name)))
+        } else if self.def(&id.name).is_some() {
+            Some(Named::Type(self.full(&id.name)))
         } else {
             None
         };
@@ -3372,7 +3477,8 @@ impl Checker<'_> {
                 .with_label(how);
                 // `x.Name` → `x?.Name`, when the dot is right before the name.
                 let dot = name.span.start as usize;
-                if is_option && dot > 0 && self.src.as_bytes().get(dot - 1) == Some(&b'.') {
+                let at = dot - self.base as usize;
+                if is_option && at > 0 && self.src.as_bytes().get(at - 1) == Some(&b'.') {
                     d = d.with_fix(
                         "use `?.`",
                         vec![Edit {
@@ -3800,7 +3906,7 @@ impl Checker<'_> {
                     .self_def
                     .as_ref()
                     .is_some_and(|n| self.method_of(n, &id.name).is_some());
-                if method || self.syms.funcs.contains_key(&id.name) {
+                if method || self.func(&id.name).is_some() {
                     self.err(
                         Diagnostic::error(
                             "C0219",
@@ -4028,7 +4134,7 @@ impl Checker<'_> {
         };
         matches!(&callee.kind, ExprKind::Name(id) if id.name == "todo")
             && self.lookup_local("todo").is_none()
-            && !self.syms.funcs.contains_key("todo")
+            && !self.func("todo").is_some()
             && self.ctx.self_def.as_ref().is_none_or(|o| {
                 self.method_of(o, "todo").is_none() && self.self_member("todo").is_none()
             })
@@ -4376,11 +4482,12 @@ impl Checker<'_> {
                             return self.call_value(t, args, &id.name, span);
                         }
                     }
-                    if let Some(sig) = self.syms.funcs.get(&id.name).cloned() {
+                    if let Some(sig) = self.func(&id.name).cloned() {
                         return self.call_sig(&sig, &[], None, args, &id.name, span);
                     }
-                    if self.syms.types.contains_key(&id.name) {
-                        return self.construct(&id.name, None, args, expected, span, id.span);
+                    if self.def(&id.name).is_some() {
+                        let full = self.full(&id.name);
+                        return self.construct(&full, None, args, expected, span, id.span);
                     }
                     if id.name == "panic" {
                         self.panic_args(args, span);
@@ -4390,7 +4497,7 @@ impl Checker<'_> {
                         return self.hole(args, expected, span);
                     }
                     // `Bytes(1024)`: that many zero bytes.
-                    if id.name == "Bytes" && !self.syms.types.contains_key("Bytes") {
+                    if id.name == "Bytes" && !self.def("Bytes").is_some() {
                         self.buffer_length(args, "Bytes", span);
                         return Ty::Buffer(Box::new(Ty::Byte));
                     }
@@ -4510,17 +4617,11 @@ impl Checker<'_> {
                 if let ExprKind::Name(id) = &base.kind {
                     self.note_name(id);
                     if self.lookup_local(&id.name).is_none() {
-                        if self.syms.types.contains_key(&id.name) {
-                            return self.construct(
-                                &id.name,
-                                Some(tys),
-                                args,
-                                expected,
-                                span,
-                                id.span,
-                            );
+                        if self.def(&id.name).is_some() {
+                            let full = self.full(&id.name);
+                            return self.construct(&full, Some(tys), args, expected, span, id.span);
                         }
-                        if let Some(sig) = self.syms.funcs.get(&id.name).cloned() {
+                        if let Some(sig) = self.func(&id.name).cloned() {
                             return self.call_sig(&sig, &[], Some(&tys), args, &id.name, span);
                         }
                         let wanted = match id.name.as_str() {
@@ -4671,6 +4772,12 @@ impl Checker<'_> {
                 Ty::Unknown
             }
             ExprKind::Field { base, name } => {
+                if let Some(full) = self.written_in_full(callee) {
+                    return match self.syms.funcs.get(&full).cloned() {
+                        Some(sig) => self.call_sig(&sig, &[], None, args, &name.name, span),
+                        None => self.construct(&full, None, args, expected, span, name.span),
+                    };
+                }
                 if self.is_std(base, "Console") {
                     return self.console_call(name, args, span);
                 }
@@ -6035,7 +6142,7 @@ impl Checker<'_> {
                             if path.segments.len() == 2
                                 && self.def(first).is_some_and(|d| d.kind == DefKind::Enum)
                             {
-                                return Some(Ty::Named(first.clone(), Vec::new()));
+                                return Some(Ty::Named(self.full(first), Vec::new()));
                             }
                         }
                     }
@@ -6120,8 +6227,10 @@ impl Checker<'_> {
         arms: &[MatchArm],
         cases: &[String],
     ) -> Option<Vec<Edit>> {
+        // Places in `src` count from 0; spans count from the file's base.
         let src = self.src;
-        let close = span.end as usize - 1;
+        let base = self.base as usize;
+        let close = span.end as usize - 1 - base;
         if src.as_bytes().get(close) != Some(&b'}') {
             return None;
         }
@@ -6130,11 +6239,11 @@ impl Checker<'_> {
         let own_line = src[line_start..close].trim().is_empty();
         let mut edits = Vec::new();
         if let Some(last) = arms.last() {
-            let end = last.span.end as usize;
+            let end = last.span.end as usize - base;
             let between = strip_comments(&src[end..close]);
             if !between.contains(',') && !last.body.kind.is_block_like() {
                 edits.push(Edit {
-                    span: Span::at(end as u32),
+                    span: Span::at((end + base) as u32),
                     replacement: ",".into(),
                 });
             }
@@ -6146,7 +6255,7 @@ impl Checker<'_> {
                 .iter()
                 .rev()
                 .find_map(|a| {
-                    let s = a.span.start as usize;
+                    let s = a.span.start as usize - base;
                     let ls = src[..s].rfind('\n').map(|i| i + 1).unwrap_or(0);
                     let prefix = &src[ls..s];
                     prefix.trim().is_empty().then(|| prefix.to_string())
@@ -6157,7 +6266,7 @@ impl Checker<'_> {
                 .map(|c| format!("{indent}{c} => panic(\"not handled yet\"),{nl}"))
                 .collect();
             edits.push(Edit {
-                span: Span::at(line_start as u32),
+                span: Span::at((line_start + base) as u32),
                 replacement: text,
             });
         } else {
@@ -6167,7 +6276,7 @@ impl Checker<'_> {
                 .collect();
             let lead = if src[..close].ends_with(' ') { "" } else { " " };
             edits.push(Edit {
-                span: Span::at(close as u32),
+                span: Span::at((close + base) as u32),
                 replacement: format!("{lead}{text}"),
             });
         }
@@ -6382,7 +6491,7 @@ impl Checker<'_> {
             ([enum_name, case], _) => match self.def(enum_name).cloned() {
                 Some(def) if def.kind == DefKind::Enum => {
                     if let Ty::Named(n, _) = ty {
-                        if n != enum_name {
+                        if *n != def.name {
                             return self.pattern_mismatch(p, ty, args);
                         }
                     } else if !ty.is_vague() {
@@ -6423,6 +6532,7 @@ impl Checker<'_> {
                     if !STD_TYPES.contains(enum_name) {
                         let r = Resolver {
                             type_names: &self.type_names,
+                            names: self.names,
                         };
                         let fake = Type {
                             kind: TypeKind::Named {

@@ -1,0 +1,4 @@
+using Acme.Orders;
+
+let order = Find("A-17") ?? Order("none", Money(0));
+Console.Print(Sum([order]).Cents);

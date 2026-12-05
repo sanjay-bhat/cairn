@@ -28,15 +28,22 @@ pub fn type_brackets(src: &str) -> Option<Vec<u32>> {
 }
 
 pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
+    parse_file_at(src, 0)
+}
+
+/// Parses a file of a project: every span is moved up by `base`, the start of the file's
+/// own range of offsets (`diag::file_base`), so that no two files' spans are equal.
+pub fn parse_file_at(src: &str, base: u32) -> (File, Vec<Diagnostic>) {
     // Checking takes a few hundred bytes of memory for each byte of source. A file far
     // larger than any program is refused before it costs anything: the editor, the agent
     // server and the playground all take text from whoever is on the other end.
-    if let Some(diag) = too_large(src) {
+    if let Some(mut diag) = too_large(src) {
         let (file, _) = parse_file("");
+        diag.span = Span::at(base);
         return (file, vec![diag]);
     }
     crate::with_big_stack(|| {
-        let (toks, mut diags) = super::lexer::lex(src);
+        let (toks, mut diags) = lex_range(src, 0, src.len(), base);
         // WebAssembly holds a program's text as names, and a name has a largest size.
         for t in &toks {
             let TokenKind::Str { parts, .. } = &t.kind else {
@@ -59,11 +66,12 @@ pub fn parse_file(src: &str) -> (File, Vec<Diagnostic>) {
             }
         }
         let mut p = Parser::new(src, toks);
+        p.base = base;
         let file = p.file();
         if p.spent {
             // The report may have been made inside a look-ahead, which forgets its errors.
             p.diags.retain(|d| d.message != SPENT);
-            let end = src.len() as u32;
+            let end = src.len() as u32 + base;
             p.diags.push(
                 Diagnostic::error("C0116", SPENT, Span { start: end, end })
                     .with_label("the parser stopped here")
@@ -139,6 +147,8 @@ const MAX_CHAIN: usize = 500;
 struct Parser<'a> {
     src: &'a str,
     toks: Vec<Token>,
+    /// Where this file's offsets start: every token's span is `base` past its place in `src`.
+    base: u32,
     pos: usize,
     diags: Vec<Diagnostic>,
     depth: usize,
@@ -179,6 +189,7 @@ impl<'a> Parser<'a> {
         Parser {
             src,
             toks,
+            base: 0,
             pos: 0,
             diags: Vec::new(),
             depth: 0,
@@ -1912,9 +1923,14 @@ impl<'a> Parser<'a> {
             .map(|part| match part {
                 StrPart::Text(t) => StrSegment::Text(t),
                 StrPart::Expr { span, format } => {
-                    let (toks, mut diags) =
-                        lex_range(self.src, span.start as usize, span.end as usize);
+                    let (toks, mut diags) = lex_range(
+                        self.src,
+                        (span.start - self.base) as usize,
+                        (span.end - self.base) as usize,
+                        self.base,
+                    );
                     let mut sub = Parser::new(self.src, toks);
+                    sub.base = self.base;
                     sub.depth = self.depth;
                     let expr = match sub.expr() {
                         Ok(e) if *sub.peek() == TokenKind::Eof => e,

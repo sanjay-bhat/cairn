@@ -244,7 +244,11 @@ impl fmt::Display for Ty {
                 list(ps),
                 if ps.is_empty() { "" } else { ", " }
             ),
+            // A type of a project is known by its full name, `Acme.Orders.Order`, and is
+            // shown as it is written, `Order`. Two types are the same when their full
+            // names are: compare the types, never what they print as.
             Ty::Named(n, args) | Ty::Opaque(n, args) => {
+                let n = crate::project::short(n);
                 if args.is_empty() {
                     f.write_str(n)
                 } else {
@@ -252,7 +256,7 @@ impl fmt::Display for Ty {
                 }
             }
             Ty::Param(n) => f.write_str(n),
-            Ty::TypeName(n) => write!(f, "the type `{n}`"),
+            Ty::TypeName(n) => write!(f, "the type `{}`", crate::project::short(n)),
             Ty::Unknown => f.write_str("_"),
         }
     }

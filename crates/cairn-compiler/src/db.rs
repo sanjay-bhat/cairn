@@ -12,13 +12,17 @@
 //! a query's key becomes the inputs it read, and a file's interface becomes a query of its
 //! own so an edit inside a function body doesn't re-check the files that import it.
 
-use crate::check::{analyze, Analysis};
+use crate::check::{analyze, analyze_in, Analysis, Within};
 use crate::codegen;
-use crate::diag::Diagnostic;
-use crate::syntax::{ast::File, outline::outline, outline::top_level_names, parse_file};
+use crate::diag::{file_base, Diagnostic};
+use crate::project::{rename, Layout, Names};
+use crate::syntax::{
+    ast::File, ast::TopDecl, outline::interface, outline::outline, outline::top_level_names,
+    parse_file, parse_file_at,
+};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// How many texts that no file currently has are kept, newest first, so undoing an edit is
 /// free. Older ones are dropped.
@@ -60,9 +64,38 @@ struct Counters {
     builds: AtomicUsize,
 }
 
+/// One file of the project, as the database last read it.
+struct Seen {
+    text: Arc<str>,
+    /// Parsed with the file's own range of offsets (`diag::file_base`).
+    parsed: Arc<Parsed>,
+    /// The same, its declarations under their full names (`project::rename`).
+    renamed: Arc<File>,
+    /// What other files can use of it (`outline::interface`).
+    interface: String,
+    /// The check of this text, with the project digest it was made under.
+    analysis: Option<(u64, Arc<Analysis>)>,
+}
+
+/// What the database remembers of a project (decision 0039). A file is checked against
+/// the *interfaces* of the others: `digest` is all of them, hashed, and a file's check is
+/// kept until its own text or the digest changes. So editing a function's body, which
+/// changes no interface, checks no other file again.
+#[derive(Default)]
+struct ProjectState {
+    seen: Vec<Option<Seen>>,
+    digest: u64,
+    names: Arc<Names>,
+    /// Every file's declarations, renamed, in one list: what the checker collects from.
+    decls: Arc<File>,
+}
+
 /// The compiler's memory of a set of files.
 #[derive(Default)]
 pub struct Database {
+    /// The project the files belong to, if they are one (`set_project`).
+    layout: Option<Layout>,
+    project: Mutex<ProjectState>,
     /// Each file's current text, by path.
     files: HashMap<String, Arc<str>>,
     /// Results by text. Holds every current text, plus up to `RECENT` others.
@@ -108,6 +141,113 @@ impl Database {
         }
     }
 
+    /// Says the files at the layout's paths are one project: from now on each is checked
+    /// with the others in view. Their texts are set with `set_file`, before or after.
+    pub fn set_project(&mut self, layout: Layout) {
+        assert!(
+            layout.members.len() <= crate::diag::MAX_PROJECT_FILES,
+            "a project can have at most {} files",
+            crate::diag::MAX_PROJECT_FILES
+        );
+        if self.layout.as_ref() != Some(&layout) {
+            self.layout = Some(layout);
+            *self.project.lock().unwrap() = ProjectState::default();
+        }
+    }
+
+    /// The project the files belong to, if `set_project` named one.
+    pub fn layout(&self) -> Option<&Layout> {
+        self.layout.as_ref()
+    }
+
+    /// The number of the project's file at `path`, if it is one.
+    fn member(&self, path: &str) -> Option<usize> {
+        self.layout.as_ref()?.index(path)
+    }
+
+    /// Brings what is remembered of the project up to date with the files' texts.
+    fn refresh(&self, st: &mut ProjectState) {
+        let layout = self.layout.as_ref().expect("a project");
+        st.seen.resize_with(layout.members.len(), || None);
+        let mut changed = false;
+        let mut interfaces_changed = false;
+        for (i, member) in layout.members.iter().enumerate() {
+            let text = self.text(&member.path);
+            if st.seen[i]
+                .as_ref()
+                .is_some_and(|s| Arc::ptr_eq(&s.text, &text))
+            {
+                continue;
+            }
+            changed = true;
+            self.counters.parses.fetch_add(1, Ordering::Relaxed);
+            let (file, diags) = parse_file_at(&text, file_base(i));
+            let mut renamed = file.clone();
+            rename(&mut renamed, member);
+            let offers = interface(&file);
+            if st.seen[i].as_ref().map(|s| s.interface.as_str()) != Some(offers.as_str()) {
+                interfaces_changed = true;
+            }
+            st.seen[i] = Some(Seen {
+                text,
+                parsed: Arc::new(Parsed { file, diags }),
+                renamed: Arc::new(renamed),
+                interface: offers,
+                analysis: None,
+            });
+        }
+        if !changed {
+            return;
+        }
+        let seen: Vec<&Seen> = st.seen.iter().flatten().collect();
+        // The declarations are put together again after any edit, so that the file being
+        // checked is collected from as it now stands. The digest moves only when an
+        // interface does.
+        let files: Vec<&File> = seen.iter().map(|s| &s.parsed.file).collect();
+        st.names = Arc::new(Names::new(layout, &files));
+        let decls = seen
+            .iter()
+            .flat_map(|s| s.renamed.decls.iter())
+            .filter(|d| matches!(d, TopDecl::Item(_)))
+            .cloned()
+            .collect();
+        st.decls = Arc::new(File { decls });
+        if interfaces_changed {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            layout.hash(&mut h);
+            for s in &seen {
+                s.interface.hash(&mut h);
+            }
+            st.digest = h.finish();
+        }
+    }
+
+    /// The check of the project's file number `i`.
+    fn member_analysis(&self, st: &mut ProjectState, i: usize) -> Arc<Analysis> {
+        self.refresh(st);
+        let digest = st.digest;
+        let seen = st.seen[i].as_ref().expect("refreshed");
+        if let Some((under, analysis)) = &seen.analysis {
+            if *under == digest {
+                return analysis.clone();
+            }
+        }
+        self.counters.checks.fetch_add(1, Ordering::Relaxed);
+        let within = Within {
+            decls: &st.decls,
+            names: &st.names,
+        };
+        let analysis = Arc::new(analyze_in(
+            &seen.renamed,
+            &seen.text,
+            file_base(i),
+            Some(&within),
+        ));
+        st.seen[i].as_mut().expect("refreshed").analysis = Some((digest, analysis.clone()));
+        analysis
+    }
+
     /// The files the database knows, in no particular order.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.files.keys().map(String::as_str)
@@ -118,20 +258,46 @@ impl Database {
         self.text_and_results(path).0
     }
 
-    /// The syntax tree and syntax errors.
+    /// The syntax tree and syntax errors. A project's file is parsed with its own range of
+    /// offsets, so its spans aren't those of its text: `Span::local` gives those.
     pub fn parse(&self, path: &str) -> Arc<Parsed> {
+        if let Some(i) = self.member(path) {
+            let mut st = self.project.lock().unwrap();
+            self.refresh(&mut st);
+            return st.seen[i].as_ref().expect("refreshed").parsed.clone();
+        }
         let (text, r) = self.text_and_results(path);
         self.parse_of(&text, &r)
     }
 
     /// What the checker learned: type errors, declarations and every expression's type.
     pub fn analysis(&self, path: &str) -> Arc<Analysis> {
+        if let Some(i) = self.member(path) {
+            let mut st = self.project.lock().unwrap();
+            return self.member_analysis(&mut st, i);
+        }
         let (text, r) = self.text_and_results(path);
         self.analysis_of(&text, &r)
     }
 
     /// Syntax and type diagnostics together, in source order: what `cairn check` reports.
     pub fn diagnostics(&self, path: &str) -> Arc<[Diagnostic]> {
+        if let Some(i) = self.member(path) {
+            let mut st = self.project.lock().unwrap();
+            let analysis = self.member_analysis(&mut st, i);
+            let mut diags = st.seen[i].as_ref().expect("refreshed").parsed.diags.clone();
+            diags.extend(analysis.diags.iter().cloned());
+            // Outside the compiler a place is a place in the file's own text.
+            for d in &mut diags {
+                d.span = d.span.local();
+                for fix in &mut d.fixes {
+                    for edit in &mut fix.edits {
+                        edit.span = edit.span.local();
+                    }
+                }
+            }
+            return listed(diags);
+        }
         let (text, r) = self.text_and_results(path);
         self.diagnostics_of(&text, &r)
     }
@@ -225,34 +391,7 @@ impl Database {
             .get_or_init(|| {
                 let mut diags = self.parse_of(text, r).diags.clone();
                 diags.extend(self.analysis_of(text, r).diags.iter().cloned());
-                // Stable, so a syntax error stays before a type error at the same place.
-                diags.sort_by_key(|d| d.span.start);
-                // Past this many, the rest say nothing new, and each one costs the reader
-                // (and whatever prints it) as much as the first.
-                if diags.len() > MAX_DIAGNOSTICS {
-                    let rest = diags.split_off(MAX_DIAGNOSTICS);
-                    let errors = rest.iter().filter(|d| d.is_error()).count();
-                    let warnings = rest.len() - errors;
-                    let count = |n: usize, what: &str| match n {
-                        1 => format!("1 more {what}"),
-                        n => format!("{n} more {what}s"),
-                    };
-                    let message = match (errors, warnings) {
-                        (e, 0) => count(e, "error"),
-                        (0, w) => count(w, "warning"),
-                        (e, w) => format!("{} and {}", count(e, "error"), count(w, "warning")),
-                    };
-                    let message = format!("{message} in this file not shown");
-                    let last = if errors > 0 {
-                        Diagnostic::error("C0120", message, rest[0].span)
-                    } else {
-                        Diagnostic::warning("C0120", message, rest[0].span)
-                    };
-                    diags.push(last.with_label("the next one is here").with_note(format!(
-                        "only the first {MAX_DIAGNOSTICS} are listed; fix some and check again"
-                    )));
-                }
-                Arc::from(diags)
+                listed(diags)
             })
             .clone()
     }
@@ -271,6 +410,39 @@ impl Database {
             }
         }
     }
+}
+
+/// A file's messages as they are reported: in source order, and no more than
+/// `MAX_DIAGNOSTICS` of them.
+fn listed(mut diags: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
+    // Stable, so a syntax error stays before a type error at the same place.
+    diags.sort_by_key(|d| d.span.start);
+    // Past this many, the rest say nothing new, and each one costs the reader
+    // (and whatever prints it) as much as the first.
+    if diags.len() > MAX_DIAGNOSTICS {
+        let rest = diags.split_off(MAX_DIAGNOSTICS);
+        let errors = rest.iter().filter(|d| d.is_error()).count();
+        let warnings = rest.len() - errors;
+        let count = |n: usize, what: &str| match n {
+            1 => format!("1 more {what}"),
+            n => format!("{n} more {what}s"),
+        };
+        let message = match (errors, warnings) {
+            (e, 0) => count(e, "error"),
+            (0, w) => count(w, "warning"),
+            (e, w) => format!("{} and {}", count(e, "error"), count(w, "warning")),
+        };
+        let message = format!("{message} in this file not shown");
+        let last = if errors > 0 {
+            Diagnostic::error("C0120", message, rest[0].span)
+        } else {
+            Diagnostic::warning("C0120", message, rest[0].span)
+        };
+        diags.push(last.with_label("the next one is here").with_note(format!(
+            "only the first {MAX_DIAGNOSTICS} are listed; fix some and check again"
+        )));
+    }
+    Arc::from(diags)
 }
 
 #[cfg(test)]
@@ -383,6 +555,262 @@ mod tests {
         assert_eq!(errs[0].code, "C0301");
         db.build("a.crn").unwrap_err();
         assert_eq!(db.stats().builds, 1);
+    }
+
+    use crate::project::{Member, Role};
+
+    /// A project of the files given as (path, namespace, role, text).
+    fn project(files: &[(&str, &str, Role, &str)]) -> Database {
+        let mut db = Database::new();
+        db.set_project(Layout {
+            members: files
+                .iter()
+                .map(|(path, namespace, role, _)| Member {
+                    path: path.to_string(),
+                    namespace: namespace.to_string(),
+                    role: *role,
+                })
+                .collect(),
+        });
+        for (path, _, _, text) in files {
+            db.set_file(path, *text);
+        }
+        db
+    }
+
+    /// What `cairn check` would say of a file: each message's code, line and text.
+    fn said(db: &Database, path: &str) -> Vec<String> {
+        let source = crate::diag::SourceFile::new(path, &*db.text(path));
+        db.diagnostics(path)
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} {}:{} {}",
+                    d.code,
+                    source.line_col(d.span.start).0,
+                    source.line_col(d.span.start).1,
+                    d.message
+                )
+            })
+            .collect()
+    }
+
+    const MONEY: &str = "record Money(int Cents) {\n    public Money Plus(Money other) => Money(Cents + other.Cents);\n}\n";
+    const LOOKUP: &str = "using Acme;\n\nrecord Order(string Id, Money Total);\n\nOrder? Find(string id) {\n    if (id == \"\") {\n        return None;\n    }\n    return Some(Order(id, Money(500)));\n}\n";
+    const TOTAL: &str = "using Acme;\n\nMoney Sum(List<Order> orders) {\n    var sum = Money(0);\n    foreach (o in orders) {\n        sum = sum.Plus(o.Total);\n    }\n    return sum;\n}\n";
+    const MAIN: &str = "using Acme.Orders;\n\nlet order = Find(\"A-17\") ?? Order(\"none\", Money(0));\nConsole.Print(Sum([order]).Cents);\n";
+
+    fn acme() -> Database {
+        project(&[
+            ("src/main.crn", "Acme", Role::Entry, MAIN),
+            ("src/money.crn", "Acme", Role::Source, MONEY),
+            ("src/orders/lookup.crn", "Acme.Orders", Role::Source, LOOKUP),
+            ("src/orders/total.crn", "Acme.Orders", Role::Source, TOTAL),
+        ])
+    }
+
+    #[test]
+    fn the_files_of_a_project_see_each_other() {
+        let db = acme();
+        for path in [
+            "src/main.crn",
+            "src/money.crn",
+            "src/orders/lookup.crn",
+            "src/orders/total.crn",
+        ] {
+            assert_eq!(said(&db, path), Vec::<String>::new(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_name_needs_its_namespace_opened() {
+        // Without `using Acme;`, a file in `Acme.Orders` doesn't see its parent's `Money`.
+        let mut db = acme();
+        db.set_file("src/orders/total.crn", TOTAL.replace("using Acme;\n", ""));
+        let errors = said(&db, "src/orders/total.crn");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.starts_with("C0201 2:1 unknown type `Money`")),
+            "{errors:?}"
+        );
+        // Its full name always works.
+        db.set_file(
+            "src/orders/total.crn",
+            TOTAL
+                .replace("using Acme;\n", "")
+                .replace("Money Sum", "Acme.Money Sum")
+                .replace("= Money(0)", "= Find(\"x\").Unwrap().Total"),
+        );
+        assert_eq!(said(&db, "src/orders/total.crn"), Vec::<String>::new());
+        // A place is a place in the file's own text, whichever file of the project it is.
+        db.set_file(
+            "src/orders/total.crn",
+            TOTAL.replace("return sum;", "return 1;"),
+        );
+        assert_eq!(
+            said(&db, "src/orders/total.crn"),
+            ["C0204 8:12 expected `Money`, found `int`"]
+        );
+    }
+
+    #[test]
+    fn two_namespaces_can_each_have_the_name() {
+        let db = project(&[
+            (
+                "src/main.crn",
+                "Acme",
+                Role::Entry,
+                "using Acme.Orders;\nusing Acme.Billing;\n\nlet a: Acme.Orders.Line = Acme.Orders.Line(1);\nlet b: Line = a;\nConsole.Print(Count());\n",
+            ),
+            (
+                "src/orders/line.crn",
+                "Acme.Orders",
+                Role::Source,
+                "record Line(int Quantity);\n",
+            ),
+            (
+                "src/billing/line.crn",
+                "Acme.Billing",
+                Role::Source,
+                "record Line(string Text);\nint Count() => 2;\n",
+            ),
+        ]);
+        // Each file sees its own `Line`, and they are two types.
+        assert_eq!(said(&db, "src/orders/line.crn"), Vec::<String>::new());
+        assert_eq!(said(&db, "src/billing/line.crn"), Vec::<String>::new());
+        // A file that opens both has to say which, and is offered each.
+        let errors = said(&db, "src/main.crn");
+        assert_eq!(
+            errors,
+            ["C0239 5:8 `Line` could be `Acme.Billing.Line` or `Acme.Orders.Line`"]
+        );
+        let fixes: Vec<String> = db.diagnostics("src/main.crn")[0]
+            .fixes
+            .iter()
+            .map(|f| f.edits[0].replacement.clone())
+            .collect();
+        assert_eq!(fixes, ["Acme.Billing.Line", "Acme.Orders.Line"]);
+    }
+
+    #[test]
+    fn a_using_names_a_namespace_the_project_has() {
+        let db = project(&[
+            (
+                "src/main.crn",
+                "Acme",
+                Role::Entry,
+                "using Acme.Ordrs;\nusing Std.Json;\nConsole.Print(1);\n",
+            ),
+            (
+                "src/orders/a.crn",
+                "Acme.Orders",
+                Role::Source,
+                "int One() => 1;\n",
+            ),
+        ]);
+        assert_eq!(
+            said(&db, "src/main.crn"),
+            ["C0240 1:1 this project has no namespace `Acme.Ordrs`"]
+        );
+    }
+
+    #[test]
+    fn nothing_sees_the_entry_file_or_a_test_file() {
+        let db = project(&[
+            (
+                "src/main.crn",
+                "Acme",
+                Role::Entry,
+                "int Helper() => 1;\nConsole.Print(Helper() + Shared());\n",
+            ),
+            (
+                "src/shared.crn",
+                "Acme",
+                Role::Source,
+                "int Shared() => 2;\nint Uses() => Helper();\n",
+            ),
+            (
+                "tests/shared.crn",
+                "Acme",
+                Role::Test,
+                "int Fixture() => Shared();\ntest \"shared\" {\n    Assert.Equal(2, Fixture());\n}\n",
+            ),
+        ]);
+        assert_eq!(said(&db, "src/main.crn"), Vec::<String>::new());
+        assert_eq!(said(&db, "tests/shared.crn"), Vec::<String>::new());
+        assert_eq!(
+            said(&db, "src/shared.crn"),
+            ["C0202 2:15 unknown name `Helper`"]
+        );
+    }
+
+    #[test]
+    fn a_name_declared_in_two_files_of_a_namespace_is_declared_twice() {
+        let db = project(&[
+            ("src/a.crn", "Acme", Role::Source, "int Same() => 1;\n"),
+            ("src/b.crn", "Acme", Role::Source, "int Same() => 2;\n"),
+        ]);
+        assert_eq!(said(&db, "src/a.crn"), Vec::<String>::new());
+        let errors = said(&db, "src/b.crn");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("C0211 1:5 "), "{errors:?}");
+    }
+
+    /// Milestone 1's test: editing a function's body checks no other file again.
+    #[test]
+    fn editing_a_body_checks_no_other_file_again() {
+        let mut db = acme();
+        let paths = [
+            "src/main.crn",
+            "src/money.crn",
+            "src/orders/lookup.crn",
+            "src/orders/total.crn",
+        ];
+        for path in paths {
+            db.diagnostics(path);
+        }
+        assert_eq!(db.stats().checks, 4);
+        // A body changes: only that file is checked again.
+        db.set_file(
+            "src/orders/lookup.crn",
+            LOOKUP.replace("Money(500)", "Money(900)"),
+        );
+        for path in paths {
+            assert_eq!(said(&db, path), Vec::<String>::new(), "{path}");
+        }
+        assert_eq!(db.stats().checks, 5);
+        // So does a comment, and a new test.
+        db.set_file(
+            "src/money.crn",
+            format!("// what things cost\n{MONEY}test \"plus\" {{\n    Assert.Equal(Money(3), Money(1).Plus(Money(2)));\n}}\n"),
+        );
+        for path in paths {
+            db.diagnostics(path);
+        }
+        assert_eq!(db.stats().checks, 6);
+        // A signature changes: every file is checked against the new one, and the files
+        // that used the old one say so.
+        db.set_file(
+            "src/orders/lookup.crn",
+            LOOKUP
+                .replace("Order? Find(string id)", "Order? Find(int id)")
+                .replace("id == \"\"", "id == 0")
+                .replace("Order(id,", "Order(\"x\","),
+        );
+        for path in paths {
+            db.diagnostics(path);
+        }
+        assert_eq!(db.stats().checks, 10);
+        assert_eq!(
+            said(&db, "src/main.crn"),
+            ["C0204 3:18 expected `int`, found `string`"]
+        );
+        // Asking again runs nothing.
+        for path in paths {
+            db.diagnostics(path);
+        }
+        assert_eq!(db.stats().checks, 10);
     }
 
     #[test]

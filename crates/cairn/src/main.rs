@@ -16,6 +16,7 @@ mod fmt_cmd;
 mod json;
 mod lsp;
 mod mcp;
+mod project;
 mod sourcemap;
 mod stuck;
 mod test_cmd;
@@ -133,7 +134,13 @@ struct CheckOptions {
     outline: bool,
     names: bool,
     watch: bool,
+    /// The files to report on.
     files: Vec<String>,
+    /// The other files of their project: read, since each file is checked with the rest
+    /// in view, and not reported on.
+    also: Vec<String>,
+    /// The project the files belong to, if they are in one.
+    layout: Option<cairn_compiler::project::Layout>,
 }
 
 /// `cairn check`: report each file's syntax and type errors.
@@ -173,14 +180,91 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
             }
         }
     }
+    // A folder, or no path at all, is the project there. A file under a project's `src/`
+    // or `tests/` is checked as part of it (decision 0039).
+    if let Err(why) = o.find_project() {
+        return Outcome::fail(format!("error: {why}"));
+    }
     if o.files.is_empty() {
-        return Outcome::fail("error: name at least one `.crn` file to check".into());
+        return Outcome::fail(
+            "error: name a `.crn` file or a project's folder to check (there is no `cairn.toml` here)"
+                .into(),
+        );
     }
     let mut w = Watcher::default();
+    if let Some(layout) = o.layout.clone() {
+        w.db.set_project(layout);
+    }
     if o.watch {
         watch(&o, read, &mut w)
     } else {
         w.round(&o, read)
+    }
+}
+
+impl CheckOptions {
+    /// Turns the paths given into the files to report on, and finds the project they
+    /// belong to: all of its files are read, since each is checked with the others in view.
+    fn find_project(&mut self) -> Result<(), String> {
+        let given = std::mem::take(&mut self.files);
+        let mut roots: Vec<std::path::PathBuf> = Vec::new();
+        let add = |o: &mut CheckOptions, path: String| {
+            if !o.files.contains(&path) {
+                o.files.push(path);
+            }
+        };
+        let whole = |o: &mut CheckOptions, dir: &Path, roots: &mut Vec<_>| {
+            let root = project::root_above(dir)
+                .ok_or_else(|| format!("there is no `cairn.toml` in or above {}", dir.display()))?;
+            let found = project::load(&root)?;
+            for m in &found.layout.members {
+                if !o.files.contains(&m.path) {
+                    o.files.push(m.path.clone());
+                }
+            }
+            if !roots.contains(&found.root) {
+                roots.push(found.root.clone());
+            }
+            o.layout = Some(found.layout);
+            Ok::<(), String>(())
+        };
+        if given.is_empty() {
+            if project::root_above(Path::new(".")).is_some() {
+                whole(self, Path::new("."), &mut roots)?;
+            }
+            return Ok(());
+        }
+        for path in given {
+            if Path::new(&path).is_dir() {
+                whole(self, Path::new(&path), &mut roots)?;
+                continue;
+            }
+            match project::of_file(Path::new(&path))? {
+                Some((found, member)) => {
+                    if !roots.contains(&found.root) {
+                        roots.push(found.root.clone());
+                    }
+                    self.layout = Some(found.layout);
+                    add(self, member);
+                }
+                None => add(self, path),
+            }
+        }
+        if roots.len() > 1 {
+            return Err(
+                "these paths are in more than one project: check one project at a time".into(),
+            );
+        }
+        // The project's other files are read too, and not reported on.
+        if let Some(layout) = &self.layout {
+            self.also = layout
+                .members
+                .iter()
+                .map(|m| m.path.clone())
+                .filter(|p| !self.files.contains(p))
+                .collect();
+        }
+        Ok(())
     }
 }
 
@@ -197,7 +281,8 @@ impl Watcher {
     /// Reads every file into the database. Returns whether anything differs from last time.
     fn refresh(&mut self, o: &CheckOptions, read: ReadFile) -> bool {
         let mut changed = self.rounds == 0;
-        for path in &o.files {
+        let member = |path: &String| o.layout.as_ref().is_some_and(|l| l.index(path).is_some());
+        for path in o.files.iter().chain(&o.also) {
             match read(path) {
                 Ok(text) => {
                     changed |= self.unreadable.remove(path).is_some();
@@ -207,7 +292,12 @@ impl Watcher {
                     let e = e.to_string();
                     changed |= self.unreadable.get(path) != Some(&e);
                     self.unreadable.insert(path.clone(), e);
-                    self.db.remove_file(path);
+                    // A project's file that has gone is an empty one to the others.
+                    if member(path) {
+                        self.db.set_file(path, "");
+                    } else {
+                        self.db.remove_file(path);
+                    }
                 }
             }
         }
@@ -416,6 +506,9 @@ fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
 
 /// Parses, checks and compiles a file. Warnings go to `notes`.
 fn compile(path: &str, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
+    if let Some(why) = project::not_built_yet(path) {
+        return Err(why);
+    }
     let mut db = Database::new();
     db.set_file(path, text);
     match db.build(path) {

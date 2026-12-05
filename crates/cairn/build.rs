@@ -110,6 +110,55 @@ fn cells(line: &str) -> Vec<String> {
     out.iter().map(|c| c.trim().to_string()).collect()
 }
 
+/// Every `.crn` file under `dir`, by its path from `base`, in order.
+fn crn_files(base: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            crn_files(base, &path, out);
+        } else if path.extension().is_some_and(|x| x == "crn") {
+            let rel = path.strip_prefix(base).unwrap_or(&path);
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            out.push((
+                rel.to_string_lossy().replace('\\', "/"),
+                text.replace("\r\n", "\n"),
+            ));
+        }
+    }
+}
+
+/// The corpus project named after `code`: its name, its files as one text (each under a
+/// line with its path), and what `cairn check` says about it.
+fn project_example(projects: &Path, code: &str) -> Option<(String, String, String)> {
+    let mut dirs: Vec<_> = std::fs::read_dir(projects)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+    let dir = dirs.into_iter().find(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(&format!("{code}-")))
+    })?;
+    let name = dir.file_name()?.to_string_lossy().into_owned();
+    let says = std::fs::read_to_string(dir.with_extension("stderr"))
+        .ok()?
+        .replace("\r\n", "\n");
+    let mut files = Vec::new();
+    crn_files(&dir, &dir, &mut files);
+    let wrong = files
+        .iter()
+        .map(|(path, text)| format!("// {path}\n{text}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Some((name, wrong, says))
+}
+
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let errors_md = root.join("docs/errors.md");
@@ -117,6 +166,10 @@ fn main() {
     println!("cargo:rerun-if-changed={}", errors_md.display());
     println!("cargo:rerun-if-changed={}", corpus.display());
     println!("cargo:rerun-if-changed={}", root.join("spec").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("tests/corpus/projects").display()
+    );
 
     let mut names: Vec<String> = std::fs::read_dir(&corpus)
         .map(|d| {
@@ -176,10 +229,23 @@ fn main() {
                 )
             });
         let example = match example {
-            Some((name, wrong, says, fixed)) => format!(
-                "Some(Example {{ name: {name:?}, wrong: {wrong:?}, says: {says:?}, fixed: {fixed:?} }})"
-            ),
-            None => "None".to_string(),
+            Some((name, wrong, says, fixed)) => {
+                let name = format!("errors/{name}");
+                format!(
+                    "Some(Example {{ name: {name:?}, wrong: {wrong:?}, says: {says:?}, fixed: {fixed:?} }})"
+                )
+            }
+            // An error only a project of several files can have: its example is a folder
+            // under `tests/corpus/projects`, shown as its files one after another.
+            None => match project_example(&root.join("tests/corpus/projects"), code) {
+                Some((name, wrong, says)) => {
+                    let name = format!("projects/{name}");
+                    format!(
+                        "Some(Example {{ name: {name:?}, wrong: {wrong:?}, says: {says:?}, fixed: None }})"
+                    )
+                }
+                None => "None".to_string(),
+            },
         };
         let _ = writeln!(
             out,

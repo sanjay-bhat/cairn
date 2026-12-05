@@ -1,0 +1,21 @@
+// A test file is a guest of the namespace its folder mirrors: this one sees `Shop.Orders`
+// as if it were in it, `Discount` included. `cairn test` runs it; a build leaves it out.
+
+using Shop;
+
+let pens = Line("pen", 10, Money(150L));
+
+test "a line's total is its price times its quantity" {
+    Assert.Equal(pens.Total().Cents, 1500L);
+}
+
+test "ten or more of a line are 5% off" {
+    let order = Order("B-1", [pens, Line("ink", 1, Money(300L))]);
+    Assert.Equal(Discount(order).Cents, 75L);
+    Assert.Equal(Total(order).Cents, 1725L);
+}
+
+test "the discount stops at 50.00" {
+    let order = Order("B-2", [Line("desk", 20, Money(10000L))]);
+    Assert.Equal(Discount(order).Cents, 5000L);
+}

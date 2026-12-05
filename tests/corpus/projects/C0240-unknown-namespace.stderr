@@ -9,6 +9,8 @@ error[C0202]: unknown name `One`
   --> src/main.crn:4:15
    |
  4 | Console.Print(One());
-   |               ^^^ not declared in this scope
+   |               ^^^ in a namespace this file doesn't open
+   = note: the namespace `Shop.Orders` has a `One`
+help: add `using Shop.Orders;`
 
 Checked 2 files: 2 errors.

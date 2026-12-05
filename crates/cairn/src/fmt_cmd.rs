@@ -89,9 +89,24 @@ pub fn fmt_command(args: &[String]) -> Outcome {
             path => paths.push(path.to_string()),
         }
     }
+    // With no path, inside a project: the project's files, under `src/` and `tests/`.
+    if paths.is_empty() {
+        if let Some(root) = crate::project::root_above(Path::new(".")) {
+            let cwd = std::env::current_dir()
+                .and_then(std::fs::canonicalize)
+                .unwrap_or_default();
+            for top in ["src", "tests"] {
+                let dir = root.join(top);
+                if dir.is_dir() {
+                    let shown = crate::project::relative(&cwd, &dir);
+                    paths.push(if shown.is_empty() { ".".into() } else { shown });
+                }
+            }
+        }
+    }
     if paths.is_empty() {
         return Outcome::fail(
-            "error: `cairn fmt` rewrites files, so say which. Usage: cairn fmt [--check] <file.crn or folder>... (`cairn fmt .` for this folder)".into(),
+            "error: `cairn fmt` rewrites files, so say which. Usage: cairn fmt [--check] <file.crn or folder>... (`cairn fmt .` for this folder; with no path in a project, the project's files)".into(),
         );
     }
     let (files, unreadable) = collect(&paths);

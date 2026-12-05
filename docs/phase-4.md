@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project, with `private`, constants and decision 0039's rules for names and visibility. Still to build: `cairn fmt` on a project, a project's table of lines, and a program of several files in `examples/` |
+| M1. Modules across files | Built, waiting for its review: `cairn check`, `build`, `run`, `test` and `fmt` work on a project, with `private`, constants, decision 0039's rules for names and visibility, file and line on every frame of a panic, and a program of several files in `examples/12-shop/` |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -107,10 +107,14 @@ The sixth slice: **what a signature may name, and what a declaration may be call
 - **A function and a type of one namespace can't share a name** (C0211), and C0211 says which file the other declaration is in. Two folders that give one namespace stop the project from loading, as before; the `two-folders` corpus project shows it.
 - **The `shop` corpus project broke the rule**: its exported `Count` took a list of a `Line` that wasn't `public`. Its `Line` is `public` now.
 
-**Not built yet**, each to come in this milestone:
+The seventh slice: **the rest of the tools, and an example.**
 
-- A project's module has no table of lines, so a panic's stack names functions without their file and line.
-- `cairn fmt` on a project's folder, and `cairn lsp` and `cairn mcp` opening a project (the tools are M2).
+- **A project's panic names each frame's file and line**: `at Total (src/orders/total.crn:2:12)`. The `cairn.lines` section lists the files the code came from, and each entry says which; the source map it travels through `wasm-opt` in lists them as its sources, and the loader reads them. A program of one file has a list of one. A failed test's frames say the same.
+- **`cairn fmt` with no path, anywhere inside a project, formats the project's files** under `src/` and `tests/` and nothing else, printing paths as seen from where it was run.
+- **A name in a namespace the file doesn't open says so** (C0201, C0202): `the namespace Shop has a Money`, with `using Shop;` as the fix, put after the file's last `using`. Two namespaces that have it are both named.
+- **`examples/12-shop/`** is a program of four files in two namespaces, with tests under `tests/`, using `using`, full names, `private`, constants and a `public` record. A test checks, runs and tests every project in `examples/`, and `scripts/check.sh` checks it is listed in the spec.
+
+**Left for milestone 2**: `cairn lsp` and `cairn mcp` opening a project, and `cairn check --emit interface`.
 
 ## After the phase
 

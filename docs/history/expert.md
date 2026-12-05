@@ -10,7 +10,7 @@ Other forms of the same history: [for new developers](newbie.md), and [as a stor
 
 - **What Cairn is.** A language for building AI software: C#-style syntax, Rust-style types, a `uses` clause on every function that reaches outside the program, compiled to WebAssembly GC. The compiler is written in Rust. The positioning line, since [decision 0032](../decisions/0032-positioning.md): *the language your model writes and your product can safely run*.
 - **How it was built.** Spec and decisions first (Phase 0), then a compiler in milestones, each ending with a review by an agent that had no context from the work. Three phases were built in five days. [Decision 0033](../decisions/0033-roadmap-after-phase-3.md) says plainly that this speed outran validation, and adds a fuzzer and a benchmark of models writing Cairn as the counterweight.
-- **Where it stands.** Phase 3 (tooling), all nine milestones done: the last, a benchmark of models writing Cairn, ran on 3 December. What runs: numbers, strings, functions, records, classes, enums, generics, interfaces, closures, lists, maps, sets, deques and byte buffers shared with JavaScript; `cairn check`, `build`, `run`, `test`, `fmt`, `lsp` and `mcp`; a playground; benchmarks. What doesn't yet: `async`, modules across files, permissions enforced at run time (Phase 5) and the AI library (Phase 6). The compiler checks those and says which phase compiles them (C0301).
+- **Where it stands.** Phase 4 (runs everywhere), its first milestone built. Before it, Phase 3 (tooling), all nine milestones done: the last, a benchmark of models writing Cairn, ran on 3 December. What runs: numbers, strings, functions, records, classes, enums, generics, interfaces, closures, lists, maps, sets, deques and byte buffers shared with JavaScript; `cairn check`, `build`, `run`, `test`, `fmt`, `lsp` and `mcp`; a playground; benchmarks. Since then, Phase 4's first milestone: programs of several files. What doesn't yet: `async`, permissions enforced at run time (Phase 5) and the AI library (Phase 6). The compiler checks those and says which phase compiles them (C0301).
 - **The recurring fault.** A program that passes `cairn check` and then fails to build. Reviews found it by hand in every phase; the fuzzer ([0034](../decisions/0034-fuzzer-and-panic-lines.md)) found about eighty-five more shapes of it (about thirty-five while it was built, twenty on other seeds, thirty at full size), and is still not clean at full size.
 
 ## Timeline
@@ -33,6 +33,7 @@ Dates are the records' and the commits' own. Releases are `0.0.x` pre-releases: 
 | 3 Dec | M9: five open-weight models through thirty tasks, 480 answers, 98.1% right the first time; four errors made clearer from what they got wrong; an audit and a readiness score at the end of every phase from Phase 4, and a Phase 3 baseline of 28 / 100 | [M9](#m9-a-benchmark-of-models-writing-cairn) |
 | 4 Dec | Milestone 9 merged (pull request 37, release 0.0.38), closing Phase 3; Dependabot's three alerts fixed by hand (pull request 38, release 0.0.39). A piece of Phase 4 built early: the manager for stuck coding agents (0038) | [0038](#0038-a-manager-for-stuck-coding-agents) |
 | 4 Dec | Phase 4 begins: the manager merged (pull request 39, release 0.0.40); the phase's plan, and its first round of design, decisions 0039 to 0042 | [Phase 4](#phase-4-runs-everywhere) |
+| 5 Dec | M1 built: a project of several files checks, builds, runs, tests and formats; `private`, constants, and ten new error codes (C0241 to C0250) | [M1](#m1-modules-across-files-built) |
 
 ## Phase 0: the spec and twelve decisions
 
@@ -632,12 +633,26 @@ Record: [0041](../decisions/0041-questions-and-promises.md). Spec: [chapter 2](.
 
 Record: [0042](../decisions/0042-a-character-is-a-string.md). Spec: [chapter 2](../../spec/02-types.md#lists-and-strings).
 
+### M1: modules across files, built
+
+Built on 5 December in seven slices, each pushed to the phase's branch with the check passing ([phase-4.md](../phase-4.md#status) lists them). What [0039](#0039-modules-across-files) asked for:
+
+- **A project checks, builds, runs, tests and formats.** Every declaration has a full name inside the compiler (`Acme.Orders.Find`), each file its own range of offsets, so a span says which file it is in. A file is checked against the others' interfaces and kept until one changes: a test counts the files checked again after an edit to a function's body, and it is one. A build puts every file into one module.
+- **`private`**, a reserved word until then, is the file's own. Using one from another file is C0246, and naming something the entry file declares is C0245, each saying which file has it.
+- **Constants.** A top-level `let` outside the entry file is worked out by the compiler and written in where it is used; anything else at the top level there is C0241. A circle is C0243, arithmetic that doesn't fit is C0244, and a corpus project prints every constant beside the same sum done at run time.
+- **Visibility and names.** A signature names only types as visible as itself (C0247); nothing is named after a root namespace (C0248) or has the full name a folder gives (C0249). The `shop` corpus project broke the first rule, and was the one fixed.
+- **Tools.** A panic's frames name their file and line in a project, and `cairn fmt` with no path formats the project. A name in a namespace the file doesn't open comes with the `using` that opens it, as a fix.
+
+**Steps from the record**, each in the [journal](journal.md): a constant's interface holds its type and not its value, so editing a value checks no other file; number conversions are allowed in a constant; C0249 covers functions as well as types, and in a project a function and a type of one namespace can't share a name. **Found on the way:** a build took signatures from one file's kept check, which could be older than another file's private function; it now collects them afresh, and a test that failed on the old code holds it.
+
+The example is [examples/12-shop](../../examples/12-shop/src/main.crn): four files in two namespaces, with tests under `tests/`.
+
 ## Where it stands
 
-As of 4 December 2026, release 0.0.40:
+As of 5 December 2026, release 0.0.40 and the phase's branch:
 
 - **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
-- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Nothing of them is built yet. The first milestone is modules across files. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
+- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built; next is M2, what a module shows and the tools across files. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
 - **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 

@@ -1,0 +1,25 @@
+error[C0201]: unknown type `Money`
+  --> src/orders/order.crn:4:32
+   |
+ 4 | public record Line(string Sku, Money Price);
+   |                                ^^^^^ in a namespace this file doesn't open
+   = note: the namespace `Shop` has a `Money`
+help: add `using Shop;`
+
+error[C0201]: unknown type `Money`
+  --> src/orders/order.crn:6:1
+   |
+ 6 | Money Zero() => Money(0L);
+   | ^^^^^ in a namespace this file doesn't open
+   = note: the namespace `Shop` has a `Money`
+help: add `using Shop;`
+
+error[C0202]: unknown name `Money`
+  --> src/orders/order.crn:6:17
+   |
+ 6 | Money Zero() => Money(0L);
+   |                 ^^^^^ in a namespace this file doesn't open
+   = note: the namespace `Shop` has a `Money`
+help: add `using Shop;`
+
+Checked 3 files: 3 errors.

@@ -275,6 +275,9 @@ impl Resolver<'_> {
                                 }],
                             );
                         }
+                        if let Some(names) = self.names {
+                            d = names.open_hint(d, &written, path.span);
+                        }
                         diags.push(d);
                         Ty::Unknown
                     }
@@ -325,8 +328,6 @@ fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
     gs.iter().map(|g| g.name.name.clone()).collect()
 }
 
-/// Collects every declaration in the file.
-/// The error for a name that two namespaces a file opens both have (decision 0039).
 /// The error for a name that a namespace has and keeps from the file it is written in
 /// (decision 0039): it is `private` to another file, or the entry file's.
 pub fn out_of_reach(name: &str, unseen: &crate::project::Unseen, span: Span) -> Diagnostic {
@@ -352,6 +353,7 @@ pub fn private_to(what: &str, path: &str, span: Span) -> Diagnostic {
         .with_note("`private` means the file it is written in; without it, the whole package can use the declaration")
 }
 
+/// The error for a name that two namespaces a file opens both have (decision 0039).
 pub fn two_namespaces(name: &str, all: &[String], span: Span) -> Diagnostic {
     let list = all
         .iter()
@@ -373,6 +375,7 @@ pub fn two_namespaces(name: &str, all: &[String], span: Span) -> Diagnostic {
     d
 }
 
+/// Collects every declaration in the file.
 pub fn collect(file: &ast::File, diags: &mut Vec<Diagnostic>) -> Symbols {
     collect_in(file, None, diags)
 }

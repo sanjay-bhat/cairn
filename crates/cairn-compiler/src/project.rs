@@ -15,7 +15,7 @@
 //! declarations get a full name no other file can write. So does a declaration written
 //! `private`, which is its file's own.
 
-use crate::diag::{Diagnostic, Span};
+use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{
     Expr, ExprKind, File, Ident, ItemKind, Lit, PatternKind, Stmt, StmtKind, StrSegment, TopDecl,
     UnOp,
@@ -253,6 +253,8 @@ struct FileNames {
     hides: Vec<Hides>,
     /// This file's declarations named so that they would hide a namespace.
     clashes: Vec<Clash>,
+    /// Where a new `using` line goes: after the file's last one, or at its start.
+    using_at: (Span, bool),
 }
 
 /// A declaration with a name that would hide a namespace (decision 0039). The first part of
@@ -341,6 +343,8 @@ pub struct Names {
     /// By the full name someone would write (`Acme.Orders.Helper`): what no other file
     /// can use, and why.
     unseen: HashMap<String, Unseen>,
+    /// Each name the namespaces offer, with the namespaces that offer it, in order.
+    offers: HashMap<String, Vec<String>>,
 }
 
 impl Names {
@@ -548,6 +552,18 @@ impl Names {
                             .or_insert_with(|| what.clone());
                     }
                 }
+                let last_using = file
+                    .decls
+                    .iter()
+                    .filter_map(|d| match d {
+                        TopDecl::Using(_, span) => Some(*span),
+                        _ => None,
+                    })
+                    .max_by_key(|s| s.end);
+                names.using_at = match last_using {
+                    Some(span) => (Span::at(span.end), true),
+                    None => (Span::at(crate::diag::file_base(i)), false),
+                };
                 let FileNames {
                     one,
                     several,
@@ -558,10 +574,59 @@ impl Names {
                 names
             })
             .collect();
+        let mut offers: HashMap<String, Vec<String>> = HashMap::new();
+        for (namespace, space) in &spaces {
+            for (name, _, _) in space {
+                let all = offers.entry(name.to_string()).or_default();
+                if !all.iter().any(|n| n == namespace) {
+                    all.push(namespace.to_string());
+                }
+            }
+        }
+        for all in offers.values_mut() {
+            all.sort();
+        }
         Names {
             files,
             paths: layout.members.iter().map(|m| m.path.clone()).collect(),
             unseen,
+            offers,
+        }
+    }
+
+    /// A name written at `at` that means nothing there, and that a namespace the file
+    /// doesn't open has: `d` with the `using` that would make it mean that one, as a fix,
+    /// or with the namespaces that have it, if there are several.
+    pub fn open_hint(&self, d: Diagnostic, name: &str, at: Span) -> Diagnostic {
+        let (Some(all), Some(file)) = (self.offers.get(name), self.file(at)) else {
+            return d;
+        };
+        match all.as_slice() {
+            [] => d,
+            [namespace] => {
+                let (place, after) = file.using_at;
+                let replacement = match after {
+                    true => format!("\nusing {namespace};"),
+                    false => format!("using {namespace};\n\n"),
+                };
+                d.with_label("in a namespace this file doesn't open")
+                    .with_note(format!("the namespace `{namespace}` has a `{name}`"))
+                    .with_fix(
+                        format!("add `using {namespace};`"),
+                        vec![Edit {
+                            span: place,
+                            replacement,
+                        }],
+                    )
+            }
+            several => {
+                let list: Vec<String> = several.iter().map(|n| format!("`{n}`")).collect();
+                d.with_label("in namespaces this file doesn't open")
+                    .with_note(format!(
+                        "{} each have a `{name}`: open one with `using`, or write the full name",
+                        list.join(" and ")
+                    ))
+            }
         }
     }
 

@@ -378,8 +378,14 @@ def build_index(story, home_of_history="./"):
             entries.append(entry("error", f"{code}: {short}", text, blob("docs/errors.md", anchor), section=heading, example=example))
 
     # The sample programs, with what the spec says each shows.
-    shows = dict(re.findall(r"^\| \[([\w.-]+\.crn)\]\([^)]*\) \| (.*?) \|$", read("spec/README.md"), flags=re.M))
+    shows = dict(re.findall(r"^\| \[([\w.-]+(?:\.crn|/))\]\([^)]*\) \| (.*?) \|$", read("spec/README.md"), flags=re.M))
     for name in sorted(os.listdir(os.path.join(ROOT, "examples"))):
+        # A project: shown by its entry file.
+        if os.path.isfile(os.path.join(ROOT, "examples", name, "cairn.toml")):
+            source = read(f"examples/{name}/src/main.crn")
+            entries.append(entry("example", f"examples/{name}/", f"{shows.get(name + '/', '')}. {lead_comment(source)}",
+                                 blob(f"examples/{name}/src/main.crn"),
+                                 example={"title": f"examples/{name}/src/main.crn", "code": source, "url": blob(f"examples/{name}/src/main.crn")}))
         if name.endswith(".crn"):
             source = read(f"examples/{name}")
             entries.append(entry("example", f"examples/{name}", f"{shows.get(name, '')}. {lead_comment(source)}",

@@ -98,18 +98,21 @@ pub struct Whole<'a> {
     pub root: &'a str,
     /// The project's constants, worked out (`check::consts`), by full name.
     pub consts: &'a HashMap<String, Value>,
+    /// Each file's text and name, by its number, for the module's table of lines. Empty
+    /// for a module without one.
+    pub sources: &'a [SourceFile],
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
 /// its entry. With `tests`, the module `cairn test` runs.
 ///
-/// It has no `cairn.lines` section yet: that names one file, and a project has several.
 pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diagnostic>> {
     crate::with_big_stack(|| {
         let mut m = Gen::new(whole.file, whole.types, whole.syms);
         m.test_mode = tests;
         m.names = Some(whole.names);
         m.consts = Some(whole.consts);
+        m.sources = whole.sources;
         m.root = whole.root.to_string();
         // With no entry file, no file's spans are the entry's.
         m.entry_at = Span::at(crate::diag::file_base(
@@ -128,7 +131,7 @@ fn compile_with(
     crate::with_big_stack(|| {
         let mut m = Gen::new(file, &analysis.types, &analysis.syms);
         m.test_mode = tests;
-        m.source = source;
+        m.sources = source.map(std::slice::from_ref).unwrap_or(&[]);
         finish_program(m)
     })
 }
@@ -283,7 +286,7 @@ struct Body {
 struct Gen<'a> {
     file: &'a File,
     /// The program's text, when the module is to say which line its instructions came from.
-    source: Option<&'a SourceFile>,
+    sources: &'a [SourceFile],
     types: &'a Types,
     syms: &'a Symbols,
     /// For resolving written types (`let p: Point = ...`).
@@ -384,7 +387,7 @@ impl<'a> Gen<'a> {
             .collect();
         Gen {
             file,
-            source: None,
+            sources: &[],
             types,
             syms,
             names: None,
@@ -1047,16 +1050,17 @@ impl<'a> Gen<'a> {
         module.section(&code);
         module.section(&names);
         let mut bytes = module.finish();
-        if let Some(source) = self.source {
-            bytes.extend(lines_section(&bytes, &places, source));
+        if !self.sources.is_empty() {
+            bytes.extend(lines_section(&bytes, &places, self.sources));
         }
         bytes
     }
 }
 
 /// The `cairn.lines` section for `module` (see `lines.rs`): each noted place, as the
-/// offset in the module an engine would print for it, with its line and column.
-fn lines_section(module: &[u8], places: &[(u32, u32, u32)], source: &SourceFile) -> Vec<u8> {
+/// offset in the module an engine would print for it, with its file, line and column.
+/// `sources` is the program's one file, or a project's files by their numbers.
+fn lines_section(module: &[u8], places: &[(u32, u32, u32)], sources: &[SourceFile]) -> Vec<u8> {
     // Where each function's bytes start in the module.
     let starts: Vec<u32> = wasmparser::Parser::new(0)
         .parse_all(module)
@@ -1065,18 +1069,46 @@ fn lines_section(module: &[u8], places: &[(u32, u32, u32)], source: &SourceFile)
             _ => None,
         })
         .collect();
-    let entries = places
-        .iter()
-        .filter_map(|&(function, within, offset)| {
-            let start = starts.get(function as usize)?;
-            let (line, column) = source.line_col(offset.min(source.text.len() as u32));
-            Some((start + within, line as u32, column as u32))
-        })
-        .collect();
-    let file = std::path::Path::new(&source.name)
-        .file_name()
-        .map_or(source.name.clone(), |n| n.to_string_lossy().into_owned());
-    lines::section(&lines::Lines { file, entries })
+    let one = sources.len() == 1;
+    // A program of one file is named as the file is; a project's files by their paths,
+    // since two folders may each have a `total.crn`.
+    let name = |source: &SourceFile| match one {
+        true => std::path::Path::new(&source.name)
+            .file_name()
+            .map_or(source.name.clone(), |n| n.to_string_lossy().into_owned()),
+        false => source.name.clone(),
+    };
+    // The files the code came from, numbered in the order they are first met.
+    let mut files: Vec<String> = Vec::new();
+    let mut numbers: HashMap<usize, u32> = HashMap::new();
+    let mut entries = Vec::new();
+    for &(function, within, offset) in places {
+        let Some(start) = starts.get(function as usize) else {
+            continue;
+        };
+        let (file, local) = match one {
+            true => (0, offset),
+            false => {
+                let file = Span::at(offset).file();
+                (file, offset - crate::diag::file_base(file))
+            }
+        };
+        // Code from no file of the project: no line.
+        let Some(source) = sources.get(file) else {
+            entries.push((start + within, 0, 0, 0));
+            continue;
+        };
+        let number = *numbers.entry(file).or_insert_with(|| {
+            files.push(name(source));
+            files.len() as u32 - 1
+        });
+        let (line, column) = source.line_col(local.min(source.text.len() as u32));
+        entries.push((start + within, number, line as u32, column as u32));
+    }
+    if files.is_empty() {
+        files.push(name(&sources[0]));
+    }
+    lines::section(&lines::Lines { files, entries })
 }
 
 /// The Wasm type of a value, `None` for `void` and `never`, and `Err` for types that need

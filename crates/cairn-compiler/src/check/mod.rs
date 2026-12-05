@@ -3495,6 +3495,9 @@ impl Checker<'_> {
                 }],
             );
         }
+        if let Some(names) = self.names {
+            d = names.open_hint(d, &id.name, id.span);
+        }
         self.err(d);
         Ty::Unknown
     }

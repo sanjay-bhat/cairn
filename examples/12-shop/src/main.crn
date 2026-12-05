@@ -1,0 +1,17 @@
+// The entry file: its statements are the program. It sees its namespace, `Shop`, and
+// opens `Shop.Orders` with `using`. Nothing else sees it.
+
+using Shop.Orders;
+
+let order = Order("A-17", [
+    Line("pen", 12, Money(150L)),
+    Line("notebook", 2, Money(899L)),
+]);
+
+Console.Print($"Order {order.Id}");
+foreach (line in order.Lines) {
+    Console.Print($"  {line.Quantity} x {line.Sku}: {line.Total().Show()}");
+}
+Console.Print($"Subtotal: {Subtotal(order).Show()}");
+// A full name works with no `using`.
+Console.Print($"Total: {Shop.Orders.Total(order).Show()}");

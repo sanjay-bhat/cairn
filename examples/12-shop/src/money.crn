@@ -1,0 +1,18 @@
+// A program of several files (decision 0039). This folder is a project: `cairn.toml`
+// names it, each folder under `src/` is a namespace, and `src/main.crn` is the only file
+// whose code runs. This file is in the root namespace, `Shop`.
+
+/// An amount in cents, so that sums are exact.
+public record Money(long Cents) {
+    public Money Plus(Money other) => Money(Cents + other.Cents);
+    public Money Minus(Money other) => Money(Cents - other.Cents);
+    public Money Times(int n) => Money(Cents * long(n));
+
+    public string Show() => $"{Currency} {Cents / 100L}.{Pad(Cents % 100L)}";
+}
+
+/// A constant: the compiler works it out, and nothing in this file runs.
+public let Currency: string = "EUR";
+
+// `private`: only this file can use it.
+private string Pad(long cents) => if (cents < 10L) $"0{cents}" else $"{cents}";

@@ -712,7 +712,7 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                 // `wasm-opt` that wrote no map) the module simply has none.
                 let after = lines
                     .zip(moved)
-                    .and_then(|(lines, map)| sourcemap::read(&map, &lines.file))
+                    .and_then(|(lines, map)| sourcemap::read(&map, &lines.files))
                     .filter(|l| !l.entries.is_empty());
                 if let Some(after) = after {
                     bytes = codegen::lines::without(&bytes);
@@ -1421,7 +1421,7 @@ mod tests {
             .success
         );
         let lines = codegen::lines::read(&std::fs::read(&dev).unwrap()).expect("lines");
-        assert_eq!(lines.file, "lines.crn");
+        assert_eq!(lines.files, ["lines.crn"]);
         assert!(lines.entries.len() > 10, "{lines:?}");
         assert!(
             lines.entries.windows(2).all(|w| w[0].0 < w[1].0),

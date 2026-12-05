@@ -377,6 +377,16 @@ impl Database {
         // without that file being checked again.
         let syms = crate::check::symbols::collect_in(&st.decls, Some(&st.names), &mut Vec::new());
         let file = File { decls };
+        // Each file's text, for the module's table of lines.
+        let sources: Vec<crate::diag::SourceFile> = layout
+            .members
+            .iter()
+            .zip(&st.seen)
+            .map(|(member, seen)| {
+                let text = seen.as_ref().map_or("", |s| &*s.text);
+                crate::diag::SourceFile::new(member.path.clone(), text)
+            })
+            .collect();
         let whole = codegen::Whole {
             file: &file,
             types: &types,
@@ -385,6 +395,7 @@ impl Database {
             entry: layout.members.iter().position(|m| m.role == Role::Entry),
             root: &layout.root,
             consts: &consts.values,
+            sources: &sources,
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.
@@ -1099,6 +1110,71 @@ mod tests {
             said(&db, "src/b.crn"),
             ["C0211 1:5 `Find` is declared twice"]
         );
+    }
+
+    #[test]
+    fn a_projects_module_says_which_file_and_line_each_place_is_in() {
+        let db = project(&[
+            (
+                "src/main.crn",
+                "Acme",
+                Role::Entry,
+                "using Acme.Orders;\nConsole.Print(Total());\n",
+            ),
+            (
+                "src/orders/total.crn",
+                "Acme.Orders",
+                Role::Source,
+                "int Total() {\n    return 1;\n}\n",
+            ),
+        ]);
+        let (wasm, _) = db.build_project(false).expect("builds");
+        let lines = codegen::lines::read(&wasm).expect("a table of lines");
+        let mut files = lines.files.clone();
+        files.sort();
+        assert_eq!(files, ["src/main.crn", "src/orders/total.crn"]);
+        let total = lines
+            .files
+            .iter()
+            .position(|f| f == "src/orders/total.crn")
+            .unwrap() as u32;
+        assert!(
+            lines.entries.iter().any(|e| e.1 == total && e.2 == 2),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_name_in_a_namespace_not_opened_comes_with_its_using() {
+        let db = project(&[
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "record Money(long Cents);\n",
+            ),
+            (
+                "src/billing/b.crn",
+                "Acme.Billing",
+                Role::Source,
+                "record Fee(int X);\n",
+            ),
+            (
+                "src/orders/c.crn",
+                "Acme.Orders",
+                Role::Source,
+                "using Acme.Billing;\n\nMoney Price(Fee f) => Money(0L);\n",
+            ),
+        ]);
+        let diags = db.diagnostics("src/orders/c.crn");
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        for d in diags.iter() {
+            let fix = &d.fixes[0];
+            assert_eq!(fix.message, "add `using Acme;`");
+            // After the file's last `using`, at its place in the file's own text.
+            assert_eq!(fix.edits[0].span.start, 19);
+            assert_eq!(fix.edits[0].replacement, "\nusing Acme;");
+        }
     }
 
     #[test]

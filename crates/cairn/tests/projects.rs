@@ -146,3 +146,95 @@ fn every_corpus_project_says_what_is_expected() {
         failures.join("\n")
     );
 }
+
+#[test]
+fn fmt_with_no_path_formats_the_projects_files_and_no_others() {
+    let root = std::env::temp_dir().join(format!("cairn-fmt-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["src/orders", "tests", "notes"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(root.join("cairn.toml"), "[package]\nname = \"acme\"\n").unwrap();
+    let messy = "int   Total()=>1;\n";
+    for file in [
+        "src/main.crn",
+        "src/orders/total.crn",
+        "tests/t.crn",
+        "notes/n.crn",
+    ] {
+        std::fs::write(root.join(file), messy).unwrap();
+    }
+    let fmt = |dir: &Path, check: bool| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_cairn"));
+        cmd.arg("fmt").current_dir(dir);
+        if check {
+            cmd.arg("--check");
+        }
+        cmd.output().unwrap()
+    };
+    // From a folder inside the project, with paths as seen from there.
+    let out = fmt(&root.join("src/orders"), true);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success());
+    assert!(
+        said.contains("../main.crn:1: would be reformatted"),
+        "{said}"
+    );
+    assert!(said.contains("total.crn:1: would be reformatted"), "{said}");
+    assert!(said.contains("../../tests/t.crn:1:"), "{said}");
+    assert!(!said.contains("notes"), "{said}");
+    assert!(fmt(&root, false).status.success());
+    assert!(fmt(&root, true).status.success());
+    let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap();
+    assert_eq!(read("src/orders/total.crn"), "int Total() => 1;\n");
+    // A folder that isn't the project's `src/` or `tests/` is left as it is.
+    assert_eq!(read("notes/n.crn"), messy);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Every project in `examples/` checks with nothing to say, runs, and passes its tests:
+/// what milestone 1 of Phase 4 promised (a program of several files in two namespaces).
+#[test]
+fn the_example_projects_check_run_and_pass_their_tests() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut found = 0;
+    for entry in std::fs::read_dir(&examples).unwrap() {
+        let dir = entry.unwrap().path();
+        if !dir.join("cairn.toml").is_file() {
+            continue;
+        }
+        found += 1;
+        let cairn = |what: &str| {
+            Command::new(env!("CARGO_BIN_EXE_cairn"))
+                .arg(what)
+                .current_dir(&dir)
+                .output()
+                .unwrap()
+        };
+        let check = cairn("check");
+        let said = String::from_utf8_lossy(&check.stderr);
+        assert!(
+            check.status.success() && said.contains("no errors") && !said.contains("warning"),
+            "{}: {said}",
+            dir.display()
+        );
+        if !node_ok() {
+            continue;
+        }
+        let run = cairn("run");
+        assert!(
+            run.status.success(),
+            "{}: {}",
+            dir.display(),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let test = cairn("test");
+        let report = String::from_utf8_lossy(&test.stdout);
+        assert!(
+            test.status.success() && report.contains("all passed"),
+            "{}: {report}",
+            dir.display()
+        );
+    }
+    assert!(found >= 1, "no project in examples/");
+}

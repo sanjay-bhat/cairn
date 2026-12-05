@@ -409,16 +409,33 @@ Before any of the four was accepted, a fresh AI with no part in the work was tol
 
 All twenty were fixed, and then the same reviewer was sent back in and found eight more, smaller ones. One of those became a new word in the language: `private`, for code that only its own file may use. All of it was settled before the decisions were signed off. It's the same lesson as every day so far: check work with someone who didn't do it.
 
-None of these four is built yet. They're decided, written into the spec, and first in the queue.
+None of these four was built yet that night. They were decided, written into the spec, and first in the queue.
+
+## Day seven: one program, many files
+
+*5 December. Decision 39, built.*
+
+The first of the four went from paper to working code in a day, in seven slices, each one tested and saved before the next began. Cairn programs can now live in more than one file. There's a sample to read: `examples/12-shop`, a tiny shop with four files in two folders and tests of its own.
+
+Some of what that took:
+
+- **Every name gets a full name behind the scenes.** You write `Find`; the compiler thinks `Acme.Orders.Find`, so two folders can each have a `Find` without a fight.
+- **Editing one file doesn't re-check them all.** Each file is checked against a summary of the others, called an **interface**: what each declares, without the insides. Change the inside of a function and the summaries don't change, so no other file is checked again. A test counts.
+- **Constants.** A `let` at the top of a file that isn't the entry file is a **constant**: a value the compiler works out itself, like `let Timeout: int = MaxRetries * 500;`. Nothing in that file ever runs. If the sum would overflow, or a constant needs itself to be worked out, you hear about it from the compiler, not from a crash at 3 a.m.
+- **Who can see what is checked properly.** A `public` function can't hand back a type that isn't `public`, because whoever calls it couldn't even write that type's name. And nothing may be called `Acme` in a project called Acme, which would be like naming your dog "Dog" and then calling for him at the dog park.
+- **Crashes point at the right file.** When a program in several files panics, every line of the report says which file and line: `at Total (src/orders/total.crn:2:12)`.
+- **Forgot a `using`? It says so.** Use `Money` from a folder you haven't opened and the error says which folder has it, and offers the `using` line as a fix that an editor or an AI can apply in one go.
+
+The milestone isn't finished until someone who didn't build it has read it and tried to break it. That's next.
 
 ## Where things stand
 
-As of 4 December 2026, the state of the union:
+As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42), though not yet built. First up: programs spread over several files. One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built: programs spread over several files, waiting for its review. One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
-- What doesn't yet: programs spread over several files, talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
+- What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.
 
 ## What to take from this
@@ -444,6 +461,7 @@ The cheat sheet. No jokes in here: you came for answers.
 | CI | A computer that builds the project and runs its tests on every change |
 | Commit | One saved change in git, with a message |
 | Compiler | A program that translates source code into something a computer can run |
+| Constant | A named value the compiler works out before the program runs, and that never changes |
 | Corpus | A collection of small programs stored with what the compiler should say about each |
 | Decision record | A short document: the question, the options, the choice and why |
 | Diagnostic | An error or warning message from the compiler |

@@ -1184,3 +1184,29 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Also.** C0211 across files now says which file the other declaration is in. Two
   folders that give one namespace already stopped a project from loading; a corpus project
   now shows it.
+
+## 2026-12-05: file and line in a project's panics, fmt on a project, and an example
+
+- **Attempt.** The rest of milestone 1: a project's module had no table of lines, `cairn
+  fmt` wanted a path, and `examples/` had no program of several files.
+- **Decided: the table of lines lists its files.** The `cairn.lines` section named one
+  file. It now lists the files the code came from, and each entry says which; a program of
+  one file has a list of one. Three readers change together: the compiler's, the loader's
+  and the source map that carries the table through `wasm-opt`, which now lists the files
+  as its sources. A project's panic reads `at Total (src/orders/total.crn:2:12)`, after
+  optimising too, and a failed test's frames say the same.
+- **Decided: `cairn fmt` with no path inside a project formats the project**, under
+  `src/` and `tests/` only, from whichever folder it is run in.
+- **What happened.** `examples/12-shop` is four files in two namespaces with three tests.
+  Writing it, I left out `using Shop;` in the `Shop.Orders` files and got ten errors of
+  `unknown type Money`: correct, since a namespace doesn't see its parent's declarations,
+  and no help at all. An agent would hit that on every new folder. So an unknown type or
+  name that a namespace the file doesn't open has now says which, and offers the `using`
+  as a fix, placed after the file's last `using`. That is a step outside the record, which
+  asks for nothing of the kind; it is what the AI-first rule would ask.
+- **Found on the way.** Two old doc comments in `symbols.rs` had drifted onto the wrong
+  functions. A test file's frames name the setup function `main`, which is what it is
+  called in a program of one file too; left as it is.
+- **Not done, on purpose.** CI's step that every example is listed in the spec still
+  checks `.crn` files only; `scripts/check.sh` checks the folders too. Changing CI is a
+  workflow change, left for when a workflow next changes.

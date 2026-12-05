@@ -102,7 +102,7 @@ pub fn root_above(start: &Path) -> Option<PathBuf> {
 }
 
 /// `to`, as someone standing in `from` would write it. Both are absolute.
-fn relative(from: &Path, to: &Path) -> String {
+pub fn relative(from: &Path, to: &Path) -> String {
     let (a, b): (Vec<Component>, Vec<Component>) =
         (from.components().collect(), to.components().collect());
     let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();

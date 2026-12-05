@@ -84,7 +84,7 @@ An opaque type has no order and no schema from its fields; it sorts if it implem
 
 ## The interface
 
-**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and for each type, whether it can be a key, has an order, has a schema. No bodies. A constant shows as its name and type, without its value. An opaque type shows as its name, its methods and properties, and those facts, with nothing of what it is made of. Nothing `private` is in an interface. Nobody types an interface: the compiler makes it, and checks every other file against it.
+**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and, in the compiler's own copy, what each type is made of, which is what decides whether it can be a key, has an order or has a schema. No bodies; a parameter with a default value shows that it has one. A constant shows as its name and type, without its value. Printed, an opaque type shows as its name and its methods and properties, with nothing of what it is made of. Nothing `private` is printed. Nobody types an interface: the compiler makes it, and checks every other file against it.
 
 ```text
 $ cairn check --emit interface src/orders

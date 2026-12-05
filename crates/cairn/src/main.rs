@@ -89,7 +89,7 @@ fn usage() -> String {
     out.push_str(
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
-    out.push_str("\ncairn check [--format text|json] [--emit outline] [--watch] <file.crn>...\n");
+    out.push_str("\ncairn check [--format text|json] [--emit outline|interface] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]...\n");
@@ -133,6 +133,10 @@ struct CheckOptions {
     json: bool,
     outline: bool,
     names: bool,
+    /// `--emit interface`: what the namespaces offer, as declarations (decision 0040).
+    interface: bool,
+    /// With `--emit interface`: only what other packages see.
+    public: bool,
     watch: bool,
     /// The files to report on.
     files: Vec<String>,
@@ -162,14 +166,16 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
             "--emit" => match it.next().map(String::as_str) {
                 Some("outline") => o.outline = true,
                 Some("names") => o.names = true,
+                Some("interface") => o.interface = true,
                 other => {
                     return Outcome::fail(format!(
-                        "error: `--emit` takes `outline` or `names`, not `{}`",
+                        "error: `--emit` takes `outline`, `names` or `interface`, not `{}`",
                         other.unwrap_or("")
                     ))
                 }
             },
             "--watch" => o.watch = true,
+            "--public" => o.public = true,
             flag if flag.starts_with('-') => {
                 return Outcome::fail(format!("error: unknown option `{flag}`"))
             }
@@ -179,6 +185,12 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 }
             }
         }
+    }
+    if o.interface {
+        return emit_interface(&o.files, o.public);
+    }
+    if o.public {
+        return Outcome::fail("error: `--public` goes with `--emit interface`".into());
     }
     // A folder, or no path at all, is the project there. A file under a project's `src/`
     // or `tests/` is checked as part of it (decision 0039).
@@ -199,6 +211,30 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
         watch(&o, read, &mut w)
     } else {
         w.round(&o, read)
+    }
+}
+
+/// `cairn check --emit interface [--public] [file or folder]...`: what the project's
+/// namespaces offer other files, or other packages, without bodies.
+fn emit_interface(paths: &[String], public: bool) -> Outcome {
+    let first = paths.first().map_or(Path::new("."), |p| Path::new(p));
+    let Some(root) = project::root_above(first) else {
+        return Outcome::fail(format!(
+            "error: there is no `cairn.toml` in or above {}: an interface is a project's",
+            first.display()
+        ));
+    };
+    let under: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
+    let text = project::load(&root).and_then(|found| {
+        project::interface_text(&found, &under, public, &|p| std::fs::read_to_string(p).ok())
+    });
+    match text {
+        Ok(stdout) => Outcome {
+            stdout,
+            success: true,
+            ..Outcome::default()
+        },
+        Err(why) => Outcome::fail(format!("error: {why}")),
     }
 }
 

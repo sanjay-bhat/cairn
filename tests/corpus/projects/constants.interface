@@ -1,0 +1,69 @@
+namespace Acme.Limits
+
+let MaxRetries: int;
+
+let Timeout: int;
+
+public let Greeting: string;
+
+let Budget: long;
+
+let Tau: double;
+
+let Patient: bool;
+
+let Hasty: bool;
+
+let Lowest: int;
+
+let Share: byte;
+
+int Waited(int tries);
+
+let Scale: long;
+
+int Quotient(int a, int b);
+
+int Remainder(int a, int b);
+
+long Product(long a, long b);
+
+double Ratio(double a, double b);
+
+double Left(double a, double b);
+
+float LeftFloat(float a, float b);
+
+int Cut(double x);
+
+float Narrow(double x);
+
+bool Before(string a, string b);
+
+string Joined(string a, int n, bool b);
+
+let Seven: int;
+
+let Two: int;
+
+let Quot: int;
+
+let Rem: int;
+
+let Wide: long;
+
+let Third: double;
+
+let Over: double;
+
+let OverFloat: float;
+
+let Whole: int;
+
+let Thin: float;
+
+let Astral: bool;
+
+let Text: string;
+
+let Never: bool;

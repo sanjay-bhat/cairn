@@ -442,12 +442,26 @@ As usual, a fresh AI was sent to pick holes before anyone relied on the plan, an
 
 Neither is built yet. Both are written into the plan.
 
+## Day seven, night: walls and windows
+
+*5 December. Decision 40, built.*
+
+Two things a big program needs, both about what one file shows another.
+
+**A wall.** Mark a type `opaque` and only its own file can build one or look inside it. Everyone else can pass it around, compare it, print it and call its methods, and that's all. So if the only way to get an `Email` is a function that checks for an `@`, every `Email` in the program has an `@`, and you can prove it by reading one file.
+
+**A window.** `cairn check --emit interface` prints what a folder offers everyone else: the names and shapes of its functions and types, with none of the insides. An AI working on one part of a program reads that summary and never needs to open the other part's files, which saves it reading and saves you money.
+
+And the editor tools grew up: jump to a definition in another file, find every use of a name across the project, and rename something everywhere in one go. Rename has a rule: all of it or none. It tries the change on a copy first, and if anything would break or change meaning, it refuses.
+
+The reviewer earned its keep again. It found a rename that the tool accepted and that quietly changed what the program printed, because the tool had counted the right *number* of places and not checked they were the right *places*. It checks the places now.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. Databases and a framework are planned too (decisions 43 and 44). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

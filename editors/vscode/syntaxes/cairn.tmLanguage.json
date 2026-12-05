@@ -252,6 +252,10 @@
           "match": "\\b(?:public|private|static|async|extern)\\b"
         },
         {
+          "name": "storage.modifier.cairn",
+          "match": "\\bopaque(?=\\s+(?:record|enum|class)\\b)"
+        },
+        {
           "name": "constant.language.cairn",
           "match": "\\b(?:true|false|None)\\b"
         },

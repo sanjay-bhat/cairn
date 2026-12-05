@@ -1,0 +1,10 @@
+namespace Acme.Orders
+
+int Find();
+
+class Tally {
+    public void Add(int n);
+    int Get();
+}
+
+int Second();

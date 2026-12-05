@@ -1315,3 +1315,75 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   work: `panic("x")[w]` lost its `never`, so a sort key made of it passed the check and
   no code was made for it. An index of what never arrives is `never` now.
 - **After.** Seeds 2, 5, 7 and 31 are clean at 60,000 programs each.
+
+## 2026-12-05: milestone 2 begins: opaque types
+
+- **Attempt.** Decision 0040's `opaque`: a record, an enum or a class whose fields, cases
+  and constructor exist only in the file that declares it.
+- **Decided: `opaque` is a word only before `record`, `enum` and `class`.** Making it a
+  keyword everywhere would have broken any program with a variable of that name, for no
+  gain: the parser looks one token ahead. The tree-sitter grammar does the same through
+  its keyword extraction, and the regex grammars with a lookahead.
+- **Decided: one place refuses.** The check for a member private to another file
+  (`Checker::reach`) is already called wherever a member is read, written, called or
+  constructed, so an opaque type's fields, cases and constructor are refused there, and
+  patterns in one more place. Eleven ways in were tried from another file; all are C0252.
+- **What a file offers.** The word is printed in the interface, so toggling it checks the
+  users again. The fields stay in what the database compares, so a change to a hidden
+  field still checks other files again: more than decision 0040 asks, and safe. Narrowing
+  it to "can be a key" is left for when it costs something.
+- **Found on the way.** A typed hole offered `e.Value`, a hidden field, as one step away,
+  and would have offered another file's private members the same way. Both are left out.
+- **Not built.** The schema rule (Phase 6).
+
+## 2026-12-05: the interface is printed, and the tools cross files
+
+- **Attempt.** The rest of milestone 2: `cairn check --emit interface`, an `interface`
+  tool for agents, and the language server and `cairn mcp` working on a project.
+- **Decided: the queries for one file stay as they are.** `ide.rs` is 1,400 lines written
+  for one file: names as written, offsets into the text. In a project the checker's
+  names are full and its spans are in each file's own range. Porting every query was
+  one way. The other, taken: give the queries what they expect. `check/view.rs` makes a
+  local view of a file's check, each full name replaced by the name that file writes
+  for it and the file's spans moved back to its text. The database asks each file's
+  queries in that file's own words and joins the answers by full name.
+- **Decided: a rename proves itself on a copy.** The edits are applied to a second
+  database with the same layout. It must have no error the first lacks, and the new name
+  must be found in as many places as were edited. Where the old name is written in full
+  (`Acme.Orders.Find`), the place found isn't the bare name, and the rename refuses and
+  names the file.
+- **What happened.** The printed interface is made from the parsed tree, as the
+  interface the database compares is, by a second printer that writes Cairn. The
+  milestone's three promises are tests: a rename across three files, eleven ways into an
+  opaque type refused, and an `mcp` session that writes code against `Shop.Orders` from
+  its interface alone.
+- **Found on the way.** Hover on a name declared in another file showed only its type:
+  the declaration is another file's to describe, so the database asks that file. A test
+  of mine pointed `definition` at the word `Subtotal` inside a string's text, not at the
+  name in its hole, and was told, rightly, that nothing is declared there.
+- **Left.** Constants have no hover or rename; completion after a namespace's name; one
+  project a server; no watching of the disk for new files.
+
+## 2026-12-05: milestone 2's review
+
+- **What happened.** An independent agent drove both servers with scripts of its own and
+  found eleven things, one of them High: a rename across files that changed what the
+  program printed and was accepted. Renaming `Tag` to `f`, where the entry file had a
+  local `f` used three times, gave three edits and no error; the check counted three
+  places for the new name and was satisfied. It was counting the wrong `f`.
+- **Decided.** The rename's proof is now about places, not a count: asked from the
+  declaration in the renamed copy, the new name has to be found at exactly the edited
+  places.
+- **Also fixed.** A bare case name (`d is Sent`) reached inside an opaque enum, since
+  bare names in patterns went another way than `Enum.Case`. A project whose `src` is a
+  link let `cairn mcp` read outside its folder; such a project no longer loads. The
+  server now reads a project's folders at every question, so a file an agent has just
+  written is seen. A name written in full is recorded by the checker, which is what
+  AGENTS.md already asked of every way of resolving a name. The printed interface shows
+  that a parameter has a default, keeps `extend` blocks under `--public`, and hides an
+  interface's private member. The grammar lets `opaque` be assigned to.
+- **Corrected in the spec.** It said the printed interface states whether a type can be
+  a key, has an order or has a schema. It doesn't; the compiler's own copy holds what
+  decides them.
+- **Left.** The first question after an edit still copies the project's declarations for
+  each file that writes the name.

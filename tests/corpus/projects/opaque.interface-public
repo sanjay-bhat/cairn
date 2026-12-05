@@ -1,0 +1,12 @@
+namespace Acme.Mail
+
+public opaque record Email {
+    public static Email? Parse(string text);
+    public string Text => ...;
+}
+
+public opaque enum Delivery;
+
+public Delivery Send(Email to);
+
+public bool Arrived(Delivery d);

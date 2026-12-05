@@ -97,3 +97,22 @@ public let Limit: int = 3;
     pattern: (identifier)
     type: (named_type name: (identifier))
     value: (number)))
+
+==================
+An opaque record, and a variable called opaque
+==================
+
+public opaque record Email(string Value);
+let opaque = 1;
+
+---
+
+(source_file
+  (record_declaration
+    (modifiers)
+    name: (identifier)
+    parameters: (parameters
+      (parameter type: (named_type name: (identifier)) name: (identifier))))
+  (let_statement
+    pattern: (identifier)
+    value: (number)))

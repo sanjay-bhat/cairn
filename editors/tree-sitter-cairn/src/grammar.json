@@ -248,6 +248,10 @@
           {
             "type": "STRING",
             "value": "extern"
+          },
+          {
+            "type": "STRING",
+            "value": "opaque"
           }
         ]
       }
@@ -1924,6 +1928,15 @@
         {
           "type": "SYMBOL",
           "name": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "opaque"
+          },
+          "named": true,
+          "value": "identifier"
         },
         {
           "type": "SYMBOL",
@@ -4439,6 +4452,10 @@
     }
   ],
   "conflicts": [
+    [
+      "modifiers",
+      "_expression"
+    ],
     [
       "_expression",
       "_branch"

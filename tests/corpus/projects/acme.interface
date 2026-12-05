@@ -1,0 +1,13 @@
+namespace Acme
+
+record Money(int Cents) {
+    public Money Plus(Money other);
+}
+
+namespace Acme.Orders
+
+record Order(string Id, Money Total);
+
+Order? Find(string id);
+
+Money Sum(List<Order> orders);

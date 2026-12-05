@@ -9,7 +9,7 @@
 use crate::json::{self, obj, Value};
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{Diagnostic, Severity, Span};
-use cairn_compiler::ide::{Ide, Symbol};
+use cairn_compiler::ide::Symbol;
 use cairn_compiler::syntax::format::format;
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -211,9 +211,62 @@ fn symbol(s: &Symbol, text: &Text, inside_type: bool) -> Value {
     ])
 }
 
+/// A `file://` URI as a path. Anything else an editor names (an unsaved buffer) is none.
+fn uri_path(uri: &str) -> Option<std::path::PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let mut bytes = Vec::with_capacity(rest.len());
+    let raw = rest.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (
+            raw[i],
+            raw.get(i + 1).copied().and_then(hex),
+            raw.get(i + 2).copied().and_then(hex),
+        ) {
+            (b'%', Some(h), Some(l)) => {
+                bytes.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                bytes.push(b);
+                i += 1;
+            }
+        }
+    }
+    Some(std::path::PathBuf::from(String::from_utf8(bytes).ok()?))
+}
+
+/// A path as a `file://` URI.
+fn path_uri(path: &std::path::Path) -> String {
+    let mut out = String::from("file://");
+    for b in path.to_string_lossy().bytes() {
+        match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
+}
+
+/// The project the editor's files belong to (decision 0039): the first one a file is
+/// opened in. Its files are known to the database by their paths, as `cairn check` knows
+/// them, and to the editor by URI.
+#[derive(Default)]
+struct Project {
+    root: std::path::PathBuf,
+    /// An editor's URI, and the path the database knows that file by.
+    by_uri: HashMap<String, String>,
+    /// The other way: the URI to give the editor for a file of the project.
+    uris: HashMap<String, String>,
+}
+
 #[derive(Default)]
 pub struct Server {
     db: Database,
+    project: Option<Project>,
     /// The files the editor has open, by URI: their text is the editor's, not the disk's.
     open: HashMap<String, String>,
     initialized: bool,
@@ -346,7 +399,15 @@ impl Server {
                     return Vec::new();
                 };
                 self.open.remove(uri);
-                self.db.remove_file(uri);
+                let key = self.key(uri);
+                if self.db.in_project(&key) {
+                    // Still a file of the project: what is on disk is its text again.
+                    if let Ok(text) = std::fs::read_to_string(&key) {
+                        self.db.set_file(&key, text);
+                    }
+                } else {
+                    self.db.remove_file(uri);
+                }
                 // A closed file has no problems to show.
                 vec![notification(
                     "textDocument/publishDiagnostics",
@@ -369,6 +430,7 @@ impl Server {
                 let Some(source) = self.open.get(uri).cloned() else {
                     return vec![error(id, INVALID_PARAMS, &format!("{uri} isn't open"))];
                 };
+                self.refresh();
                 match self.answer(method, uri, &source, params) {
                     Ok(result) => vec![response(id, result)],
                     Err((code, why)) => vec![error(id, code, &why)],
@@ -382,21 +444,126 @@ impl Server {
         }
     }
 
-    /// Takes a file's new text and returns its diagnostics, to publish.
-    fn set_text(&mut self, uri: &str, text: String) -> Vec<Value> {
-        self.db.set_file(uri, text.clone());
-        self.open.insert(uri.to_string(), text.clone());
-        let lines = Text::new(&text);
+    /// What the database knows the editor's file by: its path in the project, or the URI.
+    fn key(&self, uri: &str) -> String {
+        self.project
+            .as_ref()
+            .and_then(|p| p.by_uri.get(uri).cloned())
+            .unwrap_or_else(|| uri.to_string())
+    }
+
+    /// The URI of a file the database knows by `key`.
+    fn uri_of(&self, key: &str) -> String {
+        self.project
+            .as_ref()
+            .and_then(|p| p.uris.get(key).cloned())
+            .unwrap_or_else(|| key.to_string())
+    }
+
+    /// If the file at `uri` is in a project, makes the database see it as one: every
+    /// file of the project is read, so that each is checked with the others in view.
+    /// A file added to the project since it was read brings a fresh reading.
+    fn join_project(&mut self, uri: &str) {
+        if self
+            .project
+            .as_ref()
+            .is_some_and(|p| p.by_uri.contains_key(uri))
+        {
+            return;
+        }
+        let Some(path) = uri_path(uri) else { return };
+        let Some((root, _)) = crate::project::root_of(&path) else {
+            return;
+        };
+        // One project a server: a file of another is checked on its own.
+        if self.project.as_ref().is_some_and(|p| p.root != root) {
+            return;
+        }
+        let Ok(found) = crate::project::load(&root) else {
+            return;
+        };
+        let real = std::fs::canonicalize(&path).unwrap_or(path);
+        let mut project = Project {
+            root,
+            ..Project::default()
+        };
+        // The URIs the editor has used so far stay the names it is answered with.
+        let known: HashMap<std::path::PathBuf, String> = self
+            .open
+            .keys()
+            .chain(std::iter::once(&uri.to_string()))
+            .filter_map(|u| {
+                let p = uri_path(u)?;
+                Some((std::fs::canonicalize(&p).unwrap_or(p), u.clone()))
+            })
+            .collect();
+        if !known.contains_key(&real) {
+            return;
+        }
+        for m in &found.layout.members {
+            let at = std::fs::canonicalize(&m.path).unwrap_or_else(|_| (&m.path).into());
+            let its_uri = known.get(&at).cloned().unwrap_or_else(|| path_uri(&at));
+            let text = match self.open.get(&its_uri) {
+                Some(open) => open.clone(),
+                None => std::fs::read_to_string(&m.path).unwrap_or_default(),
+            };
+            // The file was the editor's own until now.
+            self.db.remove_file(&its_uri);
+            self.db.set_file(&m.path, text);
+            project.by_uri.insert(its_uri.clone(), m.path.clone());
+            project.uris.insert(m.path.clone(), its_uri);
+        }
+        self.db.set_project(found.layout);
+        self.project = Some(project);
+    }
+
+    /// Reads again from disk the project's files the editor doesn't have open: another
+    /// tool, or an agent, may have changed them.
+    fn refresh(&mut self) {
+        let Some(project) = &self.project else { return };
+        for (uri, key) in &project.by_uri {
+            if self.open.contains_key(uri) {
+                continue;
+            }
+            if let Ok(text) = std::fs::read_to_string(key) {
+                self.db.set_file(key, text);
+            }
+        }
+    }
+
+    /// The diagnostics of one open file, to publish.
+    fn published(&self, uri: &str) -> Value {
+        let lines = Text::new(self.open.get(uri).map_or("", String::as_str));
         let diagnostics: Vec<Value> = self
             .db
-            .diagnostics(uri)
+            .diagnostics(&self.key(uri))
             .iter()
             .map(|d| diagnostic(d, &lines))
             .collect();
-        vec![notification(
+        notification(
             "textDocument/publishDiagnostics",
             obj([("uri", uri.into()), ("diagnostics", diagnostics.into())]),
-        )]
+        )
+    }
+
+    /// Takes a file's new text and returns the diagnostics to publish: its own, and in a
+    /// project those of the other open files, which a change here can change.
+    fn set_text(&mut self, uri: &str, text: String) -> Vec<Value> {
+        self.open.insert(uri.to_string(), text.clone());
+        self.join_project(uri);
+        let key = self.key(uri);
+        self.db.set_file(&key, text);
+        let mut out = vec![self.published(uri)];
+        if self.db.in_project(&key) {
+            let mut others: Vec<&String> = self
+                .open
+                .keys()
+                .filter(|u| *u != uri && self.db.in_project(&self.key(u)))
+                .collect();
+            others.sort();
+            out.extend(others.into_iter().map(|u| self.published(u)));
+        }
+        out
     }
 
     /// Answers a request about an open file.
@@ -445,7 +612,7 @@ impl Server {
                 }
                 // Every fix `cairn check` offers for a problem that touches the range.
                 let mut actions = Vec::new();
-                for d in self.db.diagnostics(uri).iter() {
+                for d in self.db.diagnostics(&self.key(uri)).iter() {
                     if d.span.start > to || d.span.end < from {
                         continue;
                     }
@@ -468,11 +635,82 @@ impl Server {
             }
             _ => {}
         }
-        let parsed = self.db.parse(uri);
-        let analysis = self.db.analysis(uri);
-        let ide = Ide::new(source, &parsed.file, &analysis);
+        let key = self.key(uri);
+        let view = self.db.view(&key);
+        let ide = view.ide();
+        // A place in any file of the project, as the editor names it.
+        let place = |p: &cairn_compiler::db::Place| {
+            let there = self.db.text(&p.path);
+            obj([
+                ("uri", self.uri_of(&p.path).into()),
+                ("range", Text::new(&there).range(p.span)),
+            ])
+        };
+        if self.db.in_project(&key) {
+            match method {
+                "textDocument/definition" => {
+                    return Ok(match self.db.definition(&key, position()?) {
+                        Some(p) => place(&p),
+                        None => Value::Null,
+                    });
+                }
+                "textDocument/references" => {
+                    let with = params
+                        .get("context")
+                        .get("includeDeclaration")
+                        .as_bool()
+                        .unwrap_or(false);
+                    let places = self.db.references(&key, position()?, with);
+                    return Ok(places.iter().map(place).collect::<Vec<_>>().into());
+                }
+                "textDocument/prepareRename" => {
+                    let at = position()?;
+                    let found = ide
+                        .rename_rules(at, "renamed")
+                        .ok()
+                        .filter(|_| self.db.definition(&key, at).is_some())
+                        .and_then(|_| {
+                            ide.references(at, true)
+                                .into_iter()
+                                .find(|s| s.start <= at && at <= s.end)
+                        });
+                    return Ok(match found {
+                        Some(span) => text.range(span),
+                        None => Value::Null,
+                    });
+                }
+                "textDocument/rename" => {
+                    let Some(new_name) = params.get("newName").as_str() else {
+                        return Err((INVALID_PARAMS, "the request has no new name".to_string()));
+                    };
+                    let files = self
+                        .db
+                        .rename(&key, position()?, new_name)
+                        .map_err(|why| (REQUEST_FAILED, why))?;
+                    let per_file: Vec<(String, Value)> = files
+                        .iter()
+                        .map(|(path, edits)| {
+                            let there = self.db.text(path);
+                            let lines = Text::new(&there);
+                            let edits: Vec<Value> = edits
+                                .iter()
+                                .map(|(s, n)| {
+                                    obj([
+                                        ("range", lines.range(*s)),
+                                        ("newText", n.as_str().into()),
+                                    ])
+                                })
+                                .collect();
+                            (self.uri_of(path), edits.into())
+                        })
+                        .collect();
+                    return Ok(obj([("changes", Value::Obj(per_file))]));
+                }
+                _ => {}
+            }
+        }
         Ok(match method {
-            "textDocument/hover" => match ide.hover(position()?) {
+            "textDocument/hover" => match self.db.hover(&key, position()?) {
                 Some(h) => {
                     let (kind, mut value) = if self.plain_hover {
                         ("plaintext", h.code)
@@ -808,6 +1046,160 @@ mod tests {
             }
             (code, messages)
         }
+    }
+
+    /// A project of three files on disk; gives each file's URI and text.
+    fn project_on_disk(name: &str) -> Vec<(String, String)> {
+        let root = std::env::temp_dir().join(format!("cairn-lsp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/orders")).unwrap();
+        std::fs::write(root.join("cairn.toml"), "[package]\nname = \"acme\"\n").unwrap();
+        let files = [
+            ("src/main.crn", "using Acme.Orders;\n\nlet o: Order = Find(\"a\");\nConsole.Print(o.Id);\n"),
+            ("src/orders/find.crn", "public record Order(string Id);\n\n/// Looks one up.\npublic Order Find(string id) => Order(id);\n"),
+            ("src/orders/more.crn", "public string Label(Order o) => Find(o.Id).Id;\n"),
+        ];
+        let root = std::fs::canonicalize(&root).unwrap();
+        files
+            .iter()
+            .map(|(path, text)| {
+                std::fs::write(root.join(path), text).unwrap();
+                (path_uri(&root.join(path)), text.to_string())
+            })
+            .collect()
+    }
+
+    fn open_at(s: &mut Session, uri: &str, text: &str) {
+        s.notify(
+            "textDocument/didOpen",
+            obj([(
+                "textDocument",
+                obj([
+                    ("uri", uri.into()),
+                    ("version", 1u32.into()),
+                    ("text", text.into()),
+                ]),
+            )]),
+        );
+    }
+
+    fn ask(
+        s: &mut Session,
+        method: &str,
+        uri: &str,
+        text: &str,
+        needle: &str,
+        extra: Vec<(String, Value)>,
+    ) -> u32 {
+        let offset = text.find(needle).unwrap() + 1;
+        let mut params = vec![
+            ("textDocument".to_string(), obj([("uri", uri.into())])),
+            (
+                "position".to_string(),
+                Text::new(text).position(offset as u32),
+            ),
+        ];
+        params.extend(extra);
+        s.request(method, Value::Obj(params))
+    }
+
+    #[test]
+    fn a_project_is_opened_with_its_file_and_answered_across_files() {
+        let files = project_on_disk("across");
+        let (main, find, more) = (&files[0], &files[1], &files[2]);
+        let mut s = Session::new();
+        // Only one file is open: the others are read from disk.
+        open_at(&mut s, &main.0, &main.1);
+        let hover = ask(
+            &mut s,
+            "textDocument/hover",
+            &main.0,
+            &main.1,
+            "Find",
+            vec![],
+        );
+        let def = ask(
+            &mut s,
+            "textDocument/definition",
+            &main.0,
+            &main.1,
+            "Find",
+            vec![],
+        );
+        let refs = ask(
+            &mut s,
+            "textDocument/references",
+            &main.0,
+            &main.1,
+            "Find",
+            vec![("context".into(), obj([("includeDeclaration", true.into())]))],
+        );
+        let rename = ask(
+            &mut s,
+            "textDocument/rename",
+            &main.0,
+            &main.1,
+            "Find",
+            vec![("newName".into(), "Lookup".into())],
+        );
+        let taken = ask(
+            &mut s,
+            "textDocument/rename",
+            &main.0,
+            &main.1,
+            "Find",
+            vec![("newName".into(), "Label".into())],
+        );
+        let (_, messages) = s.finish();
+        // The file checks as part of its project: `Order` and `Find` are known.
+        let first = diagnostics(&messages)[0];
+        assert_eq!(
+            first.get("params").get("diagnostics").as_array().len(),
+            0,
+            "{}",
+            first.to_json()
+        );
+        assert_eq!(
+            result(&messages, def).get("uri").as_str(),
+            Some(find.0.as_str())
+        );
+        assert_eq!(
+            result(&messages, def)
+                .get("range")
+                .get("start")
+                .get("line")
+                .as_u32(),
+            Some(3)
+        );
+        let uris: Vec<&str> = result(&messages, refs)
+            .as_array()
+            .iter()
+            .map(|l| l.get("uri").as_str().unwrap())
+            .collect();
+        assert_eq!(uris, [main.0.as_str(), find.0.as_str(), more.0.as_str()]);
+        assert!(
+            result(&messages, hover)
+                .to_json()
+                .contains("Order Find(string id)"),
+            "{}",
+            result(&messages, hover).to_json()
+        );
+        // A rename is one edit in each of the three files, or nothing.
+        let changes = result(&messages, rename).get("changes");
+        for (uri, text) in &files {
+            let edits = changes.get(uri).as_array();
+            assert_eq!(edits.len(), 1, "{uri}");
+            assert!(apply(text, edits).contains("Lookup("), "{uri}");
+        }
+        let refused = messages
+            .iter()
+            .find(|m| m.get("id").as_u32() == Some(taken))
+            .unwrap();
+        assert!(
+            refused.get("error").get("message").as_str().is_some(),
+            "{}",
+            refused.to_json()
+        );
     }
 
     fn result(messages: &[Value], id: u32) -> &Value {

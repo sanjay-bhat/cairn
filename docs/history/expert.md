@@ -33,6 +33,7 @@ Dates are the records' and the commits' own. Releases are `0.0.x` pre-releases: 
 | 3 Dec | M9: five open-weight models through thirty tasks, 480 answers, 98.1% right the first time; four errors made clearer from what they got wrong; an audit and a readiness score at the end of every phase from Phase 4, and a Phase 3 baseline of 28 / 100 | [M9](#m9-a-benchmark-of-models-writing-cairn) |
 | 4 Dec | Milestone 9 merged (pull request 37, release 0.0.38), closing Phase 3; Dependabot's three alerts fixed by hand (pull request 38, release 0.0.39). A piece of Phase 4 built early: the manager for stuck coding agents (0038) | [0038](#0038-a-manager-for-stuck-coding-agents) |
 | 4 Dec | Phase 4 begins: the manager merged (pull request 39, release 0.0.40); the phase's plan, and its first round of design, decisions 0039 to 0042 | [Phase 4](#phase-4-runs-everywhere) |
+| 5 Dec | M2 built: `opaque` types, the printed interface, and the language server and `cairn mcp` across a project's files | [M2](#m2-what-a-module-shows-built) |
 | 5 Dec | Decisions 0043 and 0044: SQLite and Postgres behind one `Db` with SQL checked against the migrations, and an official framework for AI services after v0.1 | [0043](#0043-databases) |
 | 5 Dec | M1 built: a project of several files checks, builds, runs, tests and formats; `private`, constants, and ten new error codes (C0241 to C0250) | [M1](#m1-modules-across-files-built) |
 
@@ -650,6 +651,16 @@ The example is [examples/12-shop](../../examples/12-shop/src/main.crn): four fil
 
 **The review** found three High, five Medium and ten Low problems ([phase-4.md](../phase-4.md#status) lists them and what was done). Two High ones were the recurring fault: two `public` functions with one export name passed the check and crashed the build (now C0251, and test files' functions aren't exported), and a file's interface left out type parameters and default bodies, so a kept check went stale (now a test compares kept and fresh checks after 241 small edits). The third was cost: every file's check collected the whole project, so 1,000 files ran past 29 GB; collected once per edit, they take 3.4 s and 343 MB.
 
+### M2: what a module shows, built
+
+Built on 5 December, from [0040](#0040-what-a-module-shows):
+
+- **`opaque`** is a word only before `record`, `enum` and `class`, so no name was taken. Outside its file, building one, naming a case, a field, `with` and a pattern are C0252.
+- **`cairn check --emit interface`** prints what a namespace offers as declarations without bodies; `cairn mcp` has it as its tenth tool.
+- **`cairn lsp` and `cairn mcp` open a project.** The queries written for one file weren't ported: each file is read through a local view of its check (names as that file writes them, places in its own text), and the database joins the answers by full name. A rename is proved on a copy of the project.
+
+**The review** found a rename that changed what the program printed and was accepted (the proof counted places; it compares them now), a bare case name that reached inside an opaque enum, and a way out of `cairn mcp`'s folder through a project whose `src` was a link. All fixed, with tests. [phase-4.md](../phase-4.md#status) has the list and the gaps left: constants have no hover or rename, and completion doesn't yet list a namespace's members.
+
 ### 0043: databases
 
 **Context.** The maintainer asked which database features agents rely on, and whether Cairn should support databases natively. Research for the record found two failures: wrong table and column names, behind over 80% of the generated queries that failed to run, in one study of two text-to-SQL benchmarks, and agents destroying data, which decision 0033 had already made the AI preview's first demonstration.
@@ -685,7 +696,7 @@ Record: [0044](../decisions/0044-a-framework-for-ai-services.md).
 As of 5 December 2026, release 0.0.42:
 
 - **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
-- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built and released; databases and a framework are designed ([0043](#0043-databases), [0044](#0044-a-framework-for-ai-services)); next is M2, what a module shows and the tools across files. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
+- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built and released; databases and a framework are designed ([0043](#0043-databases), [0044](#0044-a-framework-for-ai-services)); so is M2, what a module shows and the tools across files ([M2](#m2-what-a-module-shows-built)); next is M3, the standard library written down. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
 - **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 

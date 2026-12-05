@@ -719,6 +719,24 @@ impl Names {
         self.file(at)?.unseen.get(name)
     }
 
+    /// For file number `file`: each full name it can write a short name for, and that
+    /// name. (A file's own `private` declaration also goes by its namespace's name for
+    /// it; the bare one is the one given.)
+    pub fn short_names(&self, file: usize) -> HashMap<String, String> {
+        let mut out: HashMap<String, String> = HashMap::new();
+        for (short, full) in self.files.get(file).into_iter().flat_map(|f| &f.one) {
+            if !short.contains('.') {
+                out.insert(full.clone(), short.clone());
+            }
+        }
+        out
+    }
+
+    /// How many files the project has.
+    pub fn file_count(&self) -> usize {
+        self.files.len()
+    }
+
     /// The project's root namespace.
     pub fn root(&self) -> &str {
         &self.root

@@ -1,0 +1,89 @@
+error[C0252]: `Email` is opaque: only src/mail/email.crn can make one
+  --> src/mail/forge.crn:3:18
+   |
+ 3 | Email Forge() => Email("not an email");
+   |                  ^^^^^ its constructor doesn't exist here
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Email` comes from a function or a static method that returns one
+   = note: here, these return one: `Email.Parse`, `Change`, `Forge`
+
+error[C0252]: `Email` is opaque: `Value` can be used only in src/mail/email.crn
+  --> src/mail/forge.crn:4:26
+   |
+ 4 | string Raw(Email e) => e.Value;
+   |                          ^^^^^ its fields don't exist here
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Email` comes from a function or a static method that returns one
+   = note: here, these return one: `Email.Parse`, `Change`, `Forge`
+
+error[C0252]: `Email` is opaque: `Value` can be used only in src/mail/email.crn
+  --> src/mail/forge.crn:5:35
+   |
+ 5 | Email Change(Email e) => e with { Value = "x" };
+   |                                   ^^^^^ its fields don't exist here
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Email` comes from a function or a static method that returns one
+   = note: here, these return one: `Email.Parse`, `Change`, `Forge`
+
+error[C0252]: `Delivery` is opaque: its cases can be named only in src/mail/email.crn
+  --> src/mail/forge.crn:6:32
+   |
+ 6 | Delivery Pretend() => Delivery.Sent;
+   |                                ^^^^ not a name outside its file
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Delivery` comes from a function or a static method that returns one
+   = note: here, these return one: `Pretend`, `Send`
+
+error[C0252]: `Delivery` is opaque: only src/mail/email.crn can take one apart
+  --> src/mail/forge.crn:8:5
+   |
+ 8 |     Delivery.Bounced(why) => why,
+   |     ^^^^^^^^^^^^^^^^^^^^^ a pattern would look inside it
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Delivery` comes from a function or a static method that returns one
+   = note: here, these return one: `Pretend`, `Send`
+
+error[C0252]: `Delivery` is opaque: only src/mail/email.crn can take one apart
+  --> src/mail/forge.crn:9:5
+   |
+ 9 |     Delivery.Sent => "",
+   |     ^^^^^^^^^^^^^ a pattern would look inside it
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Delivery` comes from a function or a static method that returns one
+   = note: here, these return one: `Pretend`, `Send`
+
+error[C0252]: `Email` is opaque: `Value` can be used only in src/mail/email.crn
+  --> src/mail/forge.crn:13:22
+   |
+13 |     string Peek() => Value;
+   |                      ^^^^^ its fields don't exist here
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Email` comes from a function or a static method that returns one
+   = note: here, these return one: `Email.Parse`, `Change`, `Forge`
+
+warning[C0231]: unfinished code
+  --> src/mail/forge.crn:17:25
+   |
+17 | string Show(Email e) => todo();
+   |                         ^^^^^^ needs a `string`
+   = note: one step away: `e.Text`
+   = note: returning that type: `Raw(Email)`, `Why(Delivery)`, `Word(Delivery)`
+
+error[C0252]: `Delivery` is opaque: its cases can be named only in src/mail/email.crn
+  --> src/mail/forge.crn:20:31
+   |
+20 | bool Went(Delivery d) => d is Sent;
+   |                               ^^^^ not a name outside its file
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Delivery` comes from a function or a static method that returns one
+   = note: here, these return one: `Pretend`, `Send`
+
+error[C0252]: `Delivery` is opaque: its cases can be named only in src/mail/email.crn
+  --> src/mail/forge.crn:22:5
+   |
+22 |     Sent => "sent",
+   |     ^^^^ not a name outside its file
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Delivery` comes from a function or a static method that returns one
+   = note: here, these return one: `Pretend`, `Send`
+
+error[C0209]: `match` on the opaque `Delivery` doesn't handle every value
+  --> src/mail/forge.crn:27:26
+   |
+27 | int Count(Delivery d) => match (d) {
+   |                          ^^^^^ needs `_ => ...`
+   = note: an opaque type's cases can be named only in its own file: ask it with its methods, and end the `match` with `_ => ...`
+help: add a catch-all `_` case
+
+Checked 3 files: 10 errors, 1 warning.

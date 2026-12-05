@@ -67,6 +67,8 @@
 (defconst cairn-font-lock-keywords
   `(("^[ \t]*\\(///.*\\)$" 1 'font-lock-doc-face t)
     (,(regexp-opt cairn--keywords 'symbols) . 'font-lock-keyword-face)
+    ;; `opaque` is a word only before `record`, `enum` or `class`.
+    ("\\_<\\(opaque\\)\\_>[ \t]+\\(?:record\\|enum\\|class\\)\\_>" 1 'font-lock-keyword-face)
     (,(regexp-opt cairn--reserved 'symbols) . 'font-lock-warning-face)
     (,(regexp-opt '("true" "false" "None") 'symbols) . 'font-lock-constant-face)
     (,(regexp-opt '("this") 'symbols) . 'font-lock-builtin-face)
@@ -245,7 +247,7 @@ level in from where the statement began."
                @font-lock-keyword-face
                (break_expression) @font-lock-keyword-face
                (continue_expression) @font-lock-keyword-face
-               (modifiers ["public" "private" "static" "async" "extern"] @font-lock-keyword-face))
+               (modifiers ["public" "private" "static" "async" "extern" "opaque"] @font-lock-keyword-face))
              :language 'cairn
              :feature 'builtin
              '((this) @font-lock-builtin-face

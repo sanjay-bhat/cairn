@@ -24,7 +24,7 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 **Keywords:**
 `async await break class continue else enum eval extend extern false for foreach if in interface is let match private public record return static test this true uses using var when where while with`
 
-`opaque` joins them when Phase 4 builds it ([chapter 6](06-modules-and-packages.md#private-public-and-opaque)).
+`opaque` is a word only before `record`, `enum` and `class` ([chapter 6](06-modules-and-packages.md#private-public-and-opaque)); anywhere else it is a name like any other.
 
 Reserved for later: `actor const dyn effect impl macro module new null protected yield`.
 

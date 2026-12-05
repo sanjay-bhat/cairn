@@ -25,6 +25,8 @@ contexts:
       scope: storage.type.cairn
     - match: '\b(public|private|static|async|extern)\b'
       scope: storage.modifier.cairn
+    - match: '\bopaque(?=\s+(?:record|enum|class)\b)'
+      scope: storage.modifier.cairn
     - match: '\b(true|false|None)\b'
       scope: constant.language.cairn
     - match: '\bthis\b'

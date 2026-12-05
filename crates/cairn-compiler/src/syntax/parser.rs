@@ -642,8 +642,21 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
+    /// `opaque` before `record`, `enum` or `class`. It is a word only there, so a
+    /// variable may still be called `opaque`.
+    fn at_opaque(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(w) if w == "opaque")
+            && matches!(
+                self.peek_n(1),
+                TokenKind::Kw(Kw::Record | Kw::Enum | Kw::Class)
+            )
+    }
+
     /// Does an item (declaration) start here, rather than a statement?
     fn at_item(&mut self) -> bool {
+        if self.at_opaque() {
+            return true;
+        }
         match self.peek() {
             TokenKind::Kw(
                 Kw::Public
@@ -722,8 +735,12 @@ impl<'a> Parser<'a> {
         let mut private = false;
         let mut is_static = false;
         let mut is_async = false;
+        let mut opaque = false;
         loop {
-            if self.at_kw(Kw::Public) || self.at_kw(Kw::Private) {
+            if self.at_opaque() {
+                self.bump();
+                opaque = true;
+            } else if self.at_kw(Kw::Public) || self.at_kw(Kw::Private) {
                 (public, private) = self.visibility(public, private);
             } else if self.eat_kw(Kw::Static) {
                 is_static = true;
@@ -814,6 +831,7 @@ impl<'a> Parser<'a> {
             doc,
             public,
             private,
+            opaque,
             is_static,
             kind,
             span: self.since(start),

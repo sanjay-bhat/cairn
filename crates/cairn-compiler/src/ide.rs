@@ -635,6 +635,93 @@ impl<'a> Ide<'a> {
         if self.can_rename(offset).is_none() {
             return Err("there is nothing here that can be renamed".to_string());
         }
+        self.rename_in_file(offset, new_name)
+    }
+
+    /// What the name at `offset` means, if it means something this file's check knows.
+    pub fn target_at(&self, offset: u32) -> Option<Target> {
+        self.at(offset).map(|(_, t)| t.clone())
+    }
+
+    /// Where this file declares `target`, if it does.
+    pub fn declaration_of(&self, target: &Target) -> Option<Span> {
+        match target {
+            Target::Local(def) => Some(*def),
+            other => self.decl(other).map(|d| d.name),
+        }
+    }
+
+    /// Everywhere this file writes a name that means `target`, its declaration included,
+    /// and in the examples of doc comments for a function or a type.
+    pub fn uses_of(&self, target: &Target) -> Vec<Span> {
+        let mut out: Vec<Span> = self
+            .uses
+            .iter()
+            .filter(|(_, t)| t == target)
+            .map(|(s, _)| *s)
+            .collect();
+        if let Target::Func(n) | Target::Type(n) = target {
+            out.extend(self.in_doc_examples(n));
+        }
+        out.sort_by_key(|s| s.start);
+        out.dedup();
+        out
+    }
+
+    /// What `target` is, as a line of Cairn, and its doc comment, if this file declares it.
+    pub fn describe_target(&self, target: &Target) -> Option<(String, Option<String>)> {
+        self.describe(target)
+    }
+
+    /// Whether `new_name` can be given to the name at `offset`, before anything is
+    /// renamed: the rules that don't depend on where else the name is written. Gives
+    /// what is renamed and its present name.
+    pub fn rename_rules(&self, offset: u32, new_name: &str) -> Result<(Target, String), String> {
+        let (_, target) = self
+            .at(offset)
+            .ok_or("there is nothing here that can be renamed")?;
+        match target {
+            Target::Member(_, name) if KNOWN_METHODS.contains(&name.as_str()) => {
+                return Err("there is nothing here that can be renamed".to_string())
+            }
+            Target::Func(name) if name == "Main" => {
+                return Err("there is nothing here that can be renamed".to_string())
+            }
+            _ => {}
+        }
+        let (tokens, diags) = lex(new_name);
+        let is_name = diags.is_empty()
+            && new_name != "_"
+            && matches!(
+                tokens.as_slice(),
+                [Token { kind: TokenKind::Ident(n), .. }, Token { kind: TokenKind::Eof, .. }] if n == new_name
+            );
+        if !is_name {
+            let why = if Kw::ALL.iter().any(|(k, _)| *k == new_name) {
+                "is a word the language uses"
+            } else {
+                "isn't a name"
+            };
+            return Err(format!("`{new_name}` {why}"));
+        }
+        if matches!(target, Target::Member(..)) && KNOWN_METHODS.contains(&new_name) {
+            return Err(format!(
+                "`{new_name}` is a name the language looks for on every type"
+            ));
+        }
+        if matches!(target, Target::Func(_)) && new_name == "Main" {
+            return Err("`Main` is where a program starts".to_string());
+        }
+        let old = match target {
+            Target::Local(def) => self.src[def.start as usize..def.end as usize].to_string(),
+            Target::Func(n) | Target::Type(n) | Target::Member(_, n) | Target::Case(_, n) => {
+                n.clone()
+            }
+        };
+        Ok((target.clone(), old))
+    }
+
+    fn rename_in_file(&self, offset: u32, new_name: &str) -> Result<Vec<(Span, String)>, String> {
         let (tokens, diags) = lex(new_name);
         let is_name = diags.is_empty()
             && new_name != "_"

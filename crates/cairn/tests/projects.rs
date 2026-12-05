@@ -1,6 +1,7 @@
 //! Runs `cairn check` on every project under `tests/corpus/projects/` and compares what it
 //! says with the `.stderr` file beside the project's folder (decision 0039). A project
-//! with a `.stdout` beside it is run, and one with a `.tests` has its tests run.
+//! with a `.stdout` beside it is run, one with a `.tests` has its tests run, and one with an
+//! `.interface` has what its namespaces offer printed (`cairn check --emit interface`).
 //! `CAIRN_BLESS=1 cargo test -p cairn --test projects` accepts new output; read the diff.
 
 use std::path::{Path, PathBuf};
@@ -121,6 +122,34 @@ fn every_corpus_project_says_what_is_expected() {
                 if reported != expected {
                     failures.push(format!(
                         "== {name} (test)\n--- expected\n{expected}--- reported\n{reported}{}",
+                        String::from_utf8_lossy(&run.stderr)
+                    ));
+                }
+            }
+        }
+        // A project with an `.interface` beside it offers exactly that (decision 0040), and
+        // with an `.interface-public` that to other packages.
+        for (ext, flag) in [("interface", None), ("interface-public", Some("--public"))] {
+            let path = dir.with_extension(ext);
+            if !path.exists() {
+                continue;
+            }
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_cairn"));
+            cmd.args(["check", "--emit", "interface"]).current_dir(dir);
+            if let Some(flag) = flag {
+                cmd.arg(flag);
+            }
+            let run = cmd.output().unwrap();
+            let offered = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
+            if bless {
+                std::fs::write(&path, &offered).unwrap();
+            } else {
+                let expected = std::fs::read_to_string(&path)
+                    .unwrap_or_default()
+                    .replace("\r\n", "\n");
+                if offered != expected || !run.status.success() {
+                    failures.push(format!(
+                        "== {name} ({ext})\n--- expected\n{expected}--- offered\n{offered}{}",
                         String::from_utf8_lossy(&run.stderr)
                     ));
                 }

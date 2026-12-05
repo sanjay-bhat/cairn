@@ -55,6 +55,8 @@ export default grammar({
   supertypes: ($) => [$._expression, $._type, $._pattern, $._declaration],
 
   conflicts: ($) => [
+    // `opaque (` starts a call of a variable, or a declaration that returns a tuple.
+    [$.modifiers, $._expression],
     [$._expression, $._branch],
     [$.case_pattern],
     [$.qualified_name, $._pattern],
@@ -103,7 +105,8 @@ export default grammar({
     // `[Tool]`, `[Range(1, 5)]`, `[Replay("x"), Allow(Net)]`
     attribute: ($) => seq("[", commaSep1($.attribute_item), "]"),
     attribute_item: ($) => seq(field("name", choice($.identifier, $.qualified_name)), optional($.arguments)),
-    modifiers: ($) => repeat1(choice("public", "private", "static", "async", "extern")),
+    // `opaque` is a word only here, before `record`, `enum` or `class` (decision 0040).
+    modifiers: ($) => repeat1(choice("public", "private", "static", "async", "extern", "opaque")),
 
     function_declaration: ($) =>
       seq(
@@ -252,6 +255,10 @@ export default grammar({
     _expression: ($) =>
       choice(
         $.identifier,
+        // `opaque` is a word only before `record`, `enum` and `class`: anywhere a
+        // declaration could start it is read as that word first, so a variable of
+        // the name is let back in here.
+        alias("opaque", $.identifier),
         $.number,
         $.string,
         $.boolean,

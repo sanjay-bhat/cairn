@@ -305,6 +305,9 @@ fn prefix(item: &Item) -> String {
     if item.is_static {
         s.push_str("static ");
     }
+    if item.opaque {
+        s.push_str("opaque ");
+    }
     s
 }
 
@@ -478,5 +481,315 @@ fn expr_kind_name(k: &ExprKind) -> &'static str {
         ExprKind::Assign { .. } => "assignment",
         ExprKind::Block(_) => "block",
         _ => "expression",
+    }
+}
+
+/// What other files can use of this one, written as Cairn declarations without bodies
+/// (decision 0040; `cairn check --emit interface`): every declaration that isn't
+/// `private`, with the first paragraph of its doc comment. Of an opaque type, its name
+/// and its methods and properties, and nothing it is made of. With `public_only`, only
+/// what other packages see. It is made from the same tree the database's `interface`
+/// is, so it can't say something the compiler doesn't believe.
+pub fn declarations(file: &File, public_only: bool) -> String {
+    let mut out = String::new();
+    let shown = |public: bool, private: bool| !private && (public || !public_only);
+    for decl in &file.decls {
+        match decl {
+            TopDecl::Item(item) => {
+                // An `extend` block carries no word of its own: it is shown for what
+                // is in it, and for what it makes its type implement.
+                let extend = matches!(item.kind, ItemKind::Extend(_)) && !item.private;
+                if !extend && !shown(item.public, item.private) {
+                    continue;
+                }
+                let before = out.len();
+                declaration(&mut out, 0, item, public_only, false);
+                if out.len() > before {
+                    out.push('\n');
+                }
+            }
+            TopDecl::Stmt(stmt) => {
+                let Some((name, private)) = crate::project::constant_name(stmt) else {
+                    continue;
+                };
+                let StmtKind::Let {
+                    public, ty, init, ..
+                } = &stmt.kind
+                else {
+                    continue;
+                };
+                if !shown(*public, private) {
+                    continue;
+                }
+                let of = match (ty, init.as_ref().and_then(crate::project::literal_kind)) {
+                    (Some(t), _) => type_str(t),
+                    (None, Some(kind)) => kind.to_string(),
+                    (None, None) => continue,
+                };
+                let public = if *public { "public " } else { "" };
+                dline(&mut out, 0, &format!("{public}let {}: {of};", name.name));
+                out.push('\n');
+            }
+            TopDecl::Using(..) | TopDecl::Uses(..) => {}
+        }
+    }
+    out.truncate(out.trim_end().len());
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+/// The first paragraph of a doc comment, as `///` lines.
+fn doc_lines(out: &mut String, depth: usize, doc: &Option<String>) {
+    let Some(doc) = doc else { return };
+    for l in doc.lines().map(str::trim).take_while(|l| !l.is_empty()) {
+        dline(out, depth, &format!("/// {l}"));
+    }
+}
+
+fn generics_str(gs: &[GenericParam]) -> String {
+    if gs.is_empty() {
+        return String::new();
+    }
+    let g: Vec<&str> = gs.iter().map(|g| g.name.name.as_str()).collect();
+    format!("<{}>", g.join(", "))
+}
+
+/// Parameters as a caller reads them: one with a default value says it has one, since
+/// the argument can be left out. (The value isn't printed: it is a body of a kind.)
+fn written_params(ps: &[Param]) -> String {
+    ps.iter()
+        .map(|p| {
+            let default = if p.default.is_some() { " = ..." } else { "" };
+            match &p.ty {
+                Some(t) => format!("{} {}{default}", type_str(t), p.name.name),
+                None => format!("{}{default}", p.name.name),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A function's signature as it is written: `async Order Find(string id) uses Net`.
+fn written_sig(f: &FnDecl) -> String {
+    let mut s = String::new();
+    if f.is_async {
+        s.push_str("async ");
+    }
+    s.push_str(&format!(
+        "{} {}{}({})",
+        type_str(&f.ret),
+        f.name.name,
+        generics_str(&f.generics),
+        written_params(&f.params)
+    ));
+    if !f.uses.is_empty() {
+        s.push_str(&format!(" uses {}", names(&f.uses)));
+    }
+    for w in &f.where_clauses {
+        let b: Vec<_> = w.bounds.iter().map(type_str).collect();
+        s.push_str(&format!(" where {} : {}", w.param.name, b.join(", ")));
+    }
+    s
+}
+
+/// One declaration without its body. `hidden`: inside an opaque type, whose fields and
+/// constructor aren't shown.
+fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, hidden: bool) {
+    let p = prefix(item);
+    let implements = |ts: &[Type]| match ts.is_empty() {
+        true => String::new(),
+        false => format!(
+            " : {}",
+            ts.iter().map(type_str).collect::<Vec<_>>().join(", ")
+        ),
+    };
+    let members = |out: &mut String, head: String, members: &[Item], opaque: bool| {
+        let mut inner = String::new();
+        for m in members {
+            let seen = !m.private && (m.public || !public_only);
+            if seen {
+                declaration(&mut inner, depth + 1, m, public_only, opaque);
+            }
+        }
+        if inner.is_empty() {
+            dline(out, depth, &format!("{head};"));
+        } else {
+            dline(out, depth, &format!("{head} {{"));
+            out.push_str(&inner);
+            dline(out, depth, "}");
+        }
+    };
+    match &item.kind {
+        ItemKind::Function(f) => {
+            doc_lines(out, depth, &item.doc);
+            dline(out, depth, &format!("{p}{};", written_sig(f)));
+        }
+        ItemKind::Extern(f) => {
+            doc_lines(out, depth, &item.doc);
+            dline(out, depth, &format!("{p}extern {};", written_sig(f)));
+        }
+        ItemKind::Record(r) => {
+            doc_lines(out, depth, &item.doc);
+            let made_of = match item.opaque {
+                true => String::new(),
+                false => format!("({})", written_params(&r.params)),
+            };
+            let head = format!(
+                "{p}record {}{}{made_of}{}",
+                r.name.name,
+                generics_str(&r.generics),
+                implements(&r.implements)
+            );
+            members(out, head, &r.members, item.opaque);
+        }
+        ItemKind::Class(c) => {
+            doc_lines(out, depth, &item.doc);
+            let head = format!(
+                "{p}class {}{}{}",
+                c.name.name,
+                generics_str(&c.generics),
+                implements(&c.implements)
+            );
+            members(out, head, &c.members, item.opaque);
+        }
+        ItemKind::Enum(e) => {
+            doc_lines(out, depth, &item.doc);
+            let head = format!(
+                "{p}enum {}{}{}",
+                e.name.name,
+                generics_str(&e.generics),
+                implements(&e.implements)
+            );
+            if item.opaque {
+                members(out, head, &e.members, true);
+                return;
+            }
+            let cases: Vec<String> = e
+                .cases
+                .iter()
+                .map(|c| match &c.params {
+                    Some(ps) => format!("{}({})", c.name.name, written_params(ps)),
+                    None => c.name.name.clone(),
+                })
+                .collect();
+            let mut inner = String::new();
+            for m in &e.members {
+                if !m.private && (m.public || !public_only) {
+                    declaration(&mut inner, depth + 1, m, public_only, false);
+                }
+            }
+            if inner.is_empty() {
+                dline(out, depth, &format!("{head} {{ {} }}", cases.join(", ")));
+            } else {
+                dline(out, depth, &format!("{head} {{"));
+                dline(out, depth + 1, &format!("{};", cases.join(", ")));
+                out.push_str(&inner);
+                dline(out, depth, "}");
+            }
+        }
+        ItemKind::Interface(i) => {
+            doc_lines(out, depth, &item.doc);
+            let head = format!("{p}interface {}{}", i.name.name, generics_str(&i.generics));
+            let mut inner = String::new();
+            // What an interface asks for is the interface: all of it is shown, but a
+            // default's `private` helper.
+            for m in i.members.iter().filter(|m| !m.private) {
+                declaration(&mut inner, depth + 1, m, false, false);
+            }
+            dline(out, depth, &format!("{head} {{"));
+            out.push_str(&inner);
+            dline(out, depth, "}");
+        }
+        ItemKind::Extend(x) => {
+            let head = format!(
+                "{p}extend {}{}",
+                type_str(&x.target),
+                implements(&x.implements)
+            );
+            let mut inner = String::new();
+            for m in &x.members {
+                if !m.private && (m.public || !public_only) {
+                    declaration(&mut inner, depth + 1, m, public_only, false);
+                }
+            }
+            if !inner.is_empty() || !x.implements.is_empty() {
+                dline(out, depth, &format!("{head} {{"));
+                out.push_str(&inner);
+                dline(out, depth, "}");
+            }
+        }
+        ItemKind::Field(f) => {
+            if !hidden {
+                doc_lines(out, depth, &item.doc);
+                dline(
+                    out,
+                    depth,
+                    &format!("{p}{} {};", type_str(&f.ty), f.name.name),
+                );
+            }
+        }
+        ItemKind::Property(pr) => {
+            doc_lines(out, depth, &item.doc);
+            dline(
+                out,
+                depth,
+                &format!("{p}{} {} => ...;", type_str(&pr.ty), pr.name.name),
+            );
+        }
+        ItemKind::Constructor(c) => {
+            if !hidden {
+                doc_lines(out, depth, &item.doc);
+                dline(
+                    out,
+                    depth,
+                    &format!("{p}{}({});", c.name.name, written_params(&c.params)),
+                );
+            }
+        }
+        ItemKind::Test(_) | ItemKind::Eval(_) => {}
+    }
+}
+
+/// A line of a printed declaration, indented as Cairn is written.
+fn dline(out: &mut String, depth: usize, text: &str) {
+    out.push_str(&"    ".repeat(depth));
+    out.push_str(text);
+    out.push('\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::parse_file;
+
+    #[test]
+    fn the_printed_interface_shows_what_a_caller_needs_and_nothing_private() {
+        let src = "/// Greets.\n///\n/// A second paragraph.\npublic string Greet(string name, int times = 2) => name;\nprivate int Helper() => 1;\nint Package() => 2;\npublic interface Named {\n    string Name();\n    private int Inner() => 1;\n}\npublic record Sq(double Side);\nextend Sq : Named {\n    public string Name() => \"sq\";\n    private int Own() => 1;\n}\npublic opaque record Email(string Value) {\n    public string Text => Value;\n    Email(int n) { }\n}\ntest \"t\" { }\n";
+        let (file, diags) = parse_file(src);
+        assert!(diags.is_empty(), "{diags:?}");
+        let all = declarations(&file, false);
+        // A default says it is one; only the first paragraph of a doc comment.
+        assert!(
+            all.contains("/// Greets.\npublic string Greet(string name, int times = ...);"),
+            "{all}"
+        );
+        assert!(!all.contains("second paragraph"), "{all}");
+        for hidden in ["Helper", "Inner", "Own", "Value", "test", "Email("] {
+            assert!(!all.contains(hidden), "{hidden} in:\n{all}");
+        }
+        assert!(all.contains("int Package();"), "{all}");
+        assert!(
+            all.contains("public opaque record Email {\n    public string Text => ...;\n}"),
+            "{all}"
+        );
+        // To other packages: what is `public`, and what a type now implements.
+        let public = declarations(&file, true);
+        assert!(!public.contains("Package"), "{public}");
+        assert!(
+            public.contains("extend Sq : Named {\n    public string Name();\n}"),
+            "{public}"
+        );
     }
 }

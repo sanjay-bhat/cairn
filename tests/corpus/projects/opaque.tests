@@ -1,0 +1,5 @@
+./src/mail/email.crn
+  ok    inside its file the type is ordinary
+./tests/mail/email.crn
+  ok    only Parse makes one
+2 tests: all passed.

@@ -235,6 +235,10 @@
           },
           {
             "type": "STRING",
+            "value": "private"
+          },
+          {
+            "type": "STRING",
             "value": "static"
           },
           {
@@ -1713,6 +1717,18 @@
     "let_statement": {
       "type": "SEQ",
       "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "modifiers"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
         {
           "type": "CHOICE",
           "members": [
@@ -4591,6 +4607,10 @@
       {
         "type": "STRING",
         "value": "match"
+      },
+      {
+        "type": "STRING",
+        "value": "private"
       },
       {
         "type": "STRING",

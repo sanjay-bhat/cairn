@@ -381,3 +381,31 @@ fn collect_stderr(dir: &Path, out: &mut Vec<String>) {
         }
     }
 }
+
+/// The spec's lists of keywords and of words reserved for later are the lexer's own
+/// (spec chapter 1). A word that moves from one to the other moves in both places.
+#[test]
+fn the_specs_word_lists_are_the_lexers() {
+    use cairn_compiler::syntax::lexer::{Kw, RESERVED};
+    let spec = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/01-syntax.md"),
+    )
+    .unwrap();
+    // The words between backticks on the line after `heading`, or on the line itself.
+    let words_after = |heading: &str| -> BTreeSet<String> {
+        let mut lines = spec.lines().skip_while(|l| !l.starts_with(heading));
+        let first = lines
+            .next()
+            .unwrap_or_else(|| panic!("no line `{heading}`"));
+        let line = match first.contains('`') {
+            true => first,
+            false => lines.next().unwrap_or_default(),
+        };
+        let listed = line.split('`').nth(1).unwrap_or_default();
+        listed.split_whitespace().map(str::to_string).collect()
+    };
+    let keywords: BTreeSet<String> = Kw::ALL.iter().map(|(word, _)| word.to_string()).collect();
+    assert_eq!(words_after("**Keywords:**"), keywords);
+    let reserved: BTreeSet<String> = RESERVED.iter().map(|w| w.to_string()).collect();
+    assert_eq!(words_after("Reserved for later:"), reserved);
+}

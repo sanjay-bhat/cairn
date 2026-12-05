@@ -1394,6 +1394,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "modifiers",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -2550,6 +2560,10 @@
   {
     "type": "number",
     "named": true
+  },
+  {
+    "type": "private",
+    "named": false
   },
   {
     "type": "public",

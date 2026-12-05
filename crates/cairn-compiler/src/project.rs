@@ -12,7 +12,8 @@
 //! **Who sees what.** A file sees its own declarations, those of its namespace's source
 //! files, and those of the namespaces it opens with `using`. The entry file and the files
 //! under `tests/` are guests: they see their namespace, and nothing sees them, so their
-//! declarations get a full name no other file can write.
+//! declarations get a full name no other file can write. So does a declaration written
+//! `private`, which is its file's own.
 
 use crate::diag::Span;
 use crate::syntax::ast::{File, ItemKind, TopDecl};
@@ -56,13 +57,20 @@ impl Layout {
 }
 
 impl Member {
-    /// The full name of something this file declares at its top level. A guest's can't be
-    /// written by any other file: its file's path is in the middle of it.
-    pub fn full(&self, name: &str) -> String {
+    /// The full name of something this file declares at its top level. A guest's, and a
+    /// `private` declaration's, can't be written by any other file: the file's path is in
+    /// the middle of it.
+    pub fn full(&self, name: &str, private: bool) -> String {
         match self.role {
-            Role::Source => format!("{}.{name}", self.namespace),
-            Role::Entry | Role::Test => format!("{}.<{}>.{name}", self.namespace, self.path),
+            Role::Source if !private => self.offered(name),
+            _ => format!("{}.<{}>.{name}", self.namespace, self.path),
         }
+    }
+
+    /// The name `name` would have as one of this file's namespace's own: what someone
+    /// writing it in full would write.
+    fn offered(&self, name: &str) -> String {
+        format!("{}.{name}", self.namespace)
     }
 }
 
@@ -84,20 +92,36 @@ pub fn pascal(name: &str) -> String {
         .collect()
 }
 
-/// The names a file declares at its top level that other files could use: its types and
-/// functions.
-pub fn declared(file: &File) -> Vec<&str> {
+/// Something a file declares at its top level: a type or a function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Declared<'a> {
+    pub name: &'a str,
+    /// Where the name is written.
+    pub span: Span,
+    /// Written `private`: the file's own.
+    pub private: bool,
+}
+
+/// What a file declares at its top level: its types and functions.
+pub fn declared(file: &File) -> Vec<Declared<'_>> {
     file.decls
         .iter()
         .filter_map(|d| match d {
-            TopDecl::Item(item) => match &item.kind {
-                ItemKind::Function(f) | ItemKind::Extern(f) => Some(f.name.name.as_str()),
-                ItemKind::Record(r) => Some(r.name.name.as_str()),
-                ItemKind::Class(c) => Some(c.name.name.as_str()),
-                ItemKind::Enum(e) => Some(e.name.name.as_str()),
-                ItemKind::Interface(i) => Some(i.name.name.as_str()),
-                _ => None,
-            },
+            TopDecl::Item(item) => {
+                let name = match &item.kind {
+                    ItemKind::Function(f) | ItemKind::Extern(f) => &f.name,
+                    ItemKind::Record(r) => &r.name,
+                    ItemKind::Class(c) => &c.name,
+                    ItemKind::Enum(e) => &e.name,
+                    ItemKind::Interface(i) => &i.name,
+                    _ => return None,
+                };
+                Some(Declared {
+                    name: name.name.as_str(),
+                    span: name.span,
+                    private: item.private,
+                })
+            }
             _ => None,
         })
         .collect()
@@ -108,14 +132,17 @@ pub fn declared(file: &File) -> Vec<&str> {
 pub fn rename(file: &mut File, member: &Member) {
     for decl in &mut file.decls {
         let TopDecl::Item(item) = decl else { continue };
+        let private = item.private;
         match &mut item.kind {
-            ItemKind::Function(f) | ItemKind::Extern(f) => f.name.name = member.full(&f.name.name),
-            ItemKind::Record(r) => r.name.name = member.full(&r.name.name),
-            ItemKind::Enum(e) => e.name.name = member.full(&e.name.name),
-            ItemKind::Interface(i) => i.name.name = member.full(&i.name.name),
+            ItemKind::Function(f) | ItemKind::Extern(f) => {
+                f.name.name = member.full(&f.name.name, private)
+            }
+            ItemKind::Record(r) => r.name.name = member.full(&r.name.name, private),
+            ItemKind::Enum(e) => e.name.name = member.full(&e.name.name, private),
+            ItemKind::Interface(i) => i.name.name = member.full(&i.name.name, private),
             ItemKind::Class(c) => {
                 let short = c.name.name.clone();
-                c.name.name = member.full(&short);
+                c.name.name = member.full(&short, private);
                 for m in &mut c.members {
                     if let ItemKind::Constructor(ctor) = &mut m.kind {
                         if ctor.name.name == short {
@@ -139,6 +166,36 @@ struct FileNames {
     /// A `using` of one of the project's own namespaces that doesn't exist: where it is
     /// written, and the name.
     unknown: Vec<(Span, String)>,
+    /// A bare name this file can't use though a namespace it sees has it, and why.
+    unseen: HashMap<String, Unseen>,
+    /// This file's own declarations that hide one its namespace offers.
+    hides: Vec<Hides>,
+}
+
+/// Why a declaration can't be used from another file, and the file it is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unseen {
+    pub why: Why,
+    pub path: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// It is written `private`.
+    Private,
+    /// It is in the entry file, which nothing sees.
+    Entry,
+}
+
+/// A file's own declaration (a `private` one, or a guest's) with the name of one its
+/// namespace offers. The file's own is the one its code means.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hides {
+    /// Where the file's own is declared.
+    pub at: Span,
+    pub name: String,
+    /// The file the namespace's is in.
+    pub other: String,
 }
 
 /// What every name written in a project means: the answer to "which declaration is `Find`,
@@ -146,35 +203,82 @@ struct FileNames {
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     files: Vec<FileNames>,
+    /// Each file's path, by its number.
+    paths: Vec<String>,
+    /// By the full name someone would write (`Acme.Orders.Helper`): what no other file
+    /// can use, and why.
+    unseen: HashMap<String, Unseen>,
 }
 
 impl Names {
     /// Works the names out from the project's files as they were parsed (before `rename`),
     /// in the layout's order.
     pub fn new(layout: &Layout, files: &[&File]) -> Names {
-        // Every namespace, with what its source files declare. Guests add nothing here:
-        // nothing sees them.
-        let mut spaces: HashMap<&str, Vec<(&str, String)>> = HashMap::new();
-        for (member, file) in layout.members.iter().zip(files) {
+        // Every namespace, with what its source files offer: each name, its full name
+        // and its file's number. Guests and `private` declarations add nothing here:
+        // nothing else sees them. They are kept apart, so that a file reaching for one
+        // can be told why it can't have it.
+        let mut spaces: HashMap<&str, Vec<(&str, String, usize)>> = HashMap::new();
+        let mut kept: HashMap<&str, Vec<(&str, Unseen, usize)>> = HashMap::new();
+        let mut unseen: HashMap<String, Unseen> = HashMap::new();
+        for (i, (member, file)) in layout.members.iter().zip(files).enumerate() {
             let space = spaces.entry(member.namespace.as_str()).or_default();
-            if member.role == Role::Source {
-                for name in declared(file) {
-                    space.push((name, member.full(name)));
-                }
+            for d in declared(file) {
+                let why = match member.role {
+                    Role::Source if !d.private => {
+                        space.push((d.name, member.full(d.name, false), i));
+                        continue;
+                    }
+                    Role::Source => Why::Private,
+                    Role::Entry => Why::Entry,
+                    Role::Test => continue,
+                };
+                let what = Unseen {
+                    why,
+                    path: member.path.clone(),
+                };
+                kept.entry(member.namespace.as_str())
+                    .or_default()
+                    .push((d.name, what.clone(), i));
+                // Two files may each keep a `Helper`: the first is the one named.
+                unseen.entry(member.offered(d.name)).or_insert(what);
             }
         }
+        // A name the namespace does offer isn't out of reach, whatever else has it.
+        unseen.retain(|full, _| {
+            !spaces
+                .values()
+                .flatten()
+                .any(|(_, offered, _)| offered == full)
+        });
         let root = layout.root.as_str();
         let files = layout
             .members
             .iter()
             .zip(files)
-            .map(|(member, file)| {
+            .enumerate()
+            .map(|(i, (member, file))| {
                 let mut names = FileNames::default();
+                let own = spaces.get(member.namespace.as_str());
                 // The file's own declarations come first, then its namespace's.
-                for name in declared(file) {
-                    names.one.insert(name.to_string(), member.full(name));
+                for d in declared(file) {
+                    let full = member.full(d.name, d.private);
+                    // One of its own that only it can see, with the name of one its
+                    // namespace offers from another file: its own is what it means.
+                    let hidden = own
+                        .into_iter()
+                        .flatten()
+                        .find(|(name, offered, _)| *name == d.name && *offered != full);
+                    if let Some((_, _, other)) = hidden {
+                        names.hides.push(Hides {
+                            at: d.span,
+                            name: d.name.to_string(),
+                            other: layout.members[*other].path.clone(),
+                        });
+                    }
+                    names.one.insert(d.name.to_string(), full);
                 }
-                for (name, full) in spaces.get(member.namespace.as_str()).into_iter().flatten() {
+                for (name, full, _) in own.into_iter().flatten() {
                     names
                         .one
                         .entry(name.to_string())
@@ -190,11 +294,17 @@ impl Names {
                     let wanted = path.to_string();
                     match spaces.get(wanted.as_str()) {
                         Some(space) if wanted != member.namespace => {
-                            for (name, full) in space {
+                            for (name, full, _) in space {
                                 let all = opened.entry(name.to_string()).or_default();
                                 if !all.contains(full) {
                                     all.push(full.clone());
                                 }
+                            }
+                            for (name, what, _) in kept.get(wanted.as_str()).into_iter().flatten() {
+                                names
+                                    .unseen
+                                    .entry(name.to_string())
+                                    .or_insert_with(|| what.clone());
                             }
                         }
                         Some(_) => {}
@@ -216,10 +326,32 @@ impl Names {
                         names.several.insert(name, all);
                     }
                 }
+                // What its own namespace keeps from it: another file's `private`
+                // declarations, and the entry file's.
+                for (name, what, from) in kept.get(member.namespace.as_str()).into_iter().flatten()
+                {
+                    if *from != i {
+                        names
+                            .unseen
+                            .entry(name.to_string())
+                            .or_insert_with(|| what.clone());
+                    }
+                }
+                let FileNames {
+                    one,
+                    several,
+                    unseen,
+                    ..
+                } = &mut names;
+                unseen.retain(|name, _| !one.contains_key(name) && !several.contains_key(name));
                 names
             })
             .collect();
-        Names { files }
+        Names {
+            files,
+            paths: layout.members.iter().map(|m| m.path.clone()).collect(),
+            unseen,
+        }
     }
 
     fn file(&self, at: Span) -> Option<&FileNames> {
@@ -250,6 +382,26 @@ impl Names {
     /// The `using`s of file number `file` that name a namespace the project doesn't have.
     pub fn unknown_usings(&self, file: usize) -> &[(Span, String)] {
         self.files.get(file).map_or(&[], |f| f.unknown.as_slice())
+    }
+
+    /// Why `name`, written at `at` (bare, or in full), can't be used there, if a
+    /// namespace has it and keeps it: it is `private` to another file, or the entry
+    /// file's.
+    pub fn unseen(&self, name: &str, at: Span) -> Option<&Unseen> {
+        if name.contains('.') {
+            return self.unseen.get(name);
+        }
+        self.file(at)?.unseen.get(name)
+    }
+
+    /// The declarations of file number `file` that hide one its namespace offers.
+    pub fn hides(&self, file: usize) -> &[Hides] {
+        self.files.get(file).map_or(&[], |f| f.hides.as_slice())
+    }
+
+    /// The path of the file a place is in.
+    pub fn path(&self, at: Span) -> &str {
+        self.paths.get(at.file()).map_or("", String::as_str)
     }
 }
 
@@ -306,6 +458,19 @@ mod tests {
         let at = |file: usize| Span::at(file_base(file));
         // The entry file: its own, its namespace's, and what it opens.
         assert_eq!(names.full("Helper", at(0)), "Acme.<src/main.crn>.Helper");
+        // The entry file's `Helper` is out of its namespace's reach, and the reason is known.
+        assert_eq!(
+            names.unseen("Helper", at(1)),
+            Some(&Unseen {
+                why: Why::Entry,
+                path: "src/main.crn".into()
+            })
+        );
+        assert_eq!(
+            names.unseen("Acme.Helper", at(2)).map(|u| u.why),
+            Some(Why::Entry)
+        );
+        assert_eq!(names.unseen("Helper", at(2)), None);
         assert_eq!(names.full("Money", at(0)), "Acme.Money");
         assert_eq!(names.full("Order", at(0)), "Acme.Orders.Order");
         assert_eq!(names.full("Total", at(0)), "Acme.Billing.Total");
@@ -344,7 +509,8 @@ mod tests {
             0,
         );
         rename(&mut file, &member("src/a.crn", "Acme", Role::Source));
-        assert_eq!(declared(&file), ["Acme.Stack", "Acme.Size"]);
+        let names: Vec<&str> = declared(&file).iter().map(|d| d.name).collect();
+        assert_eq!(names, ["Acme.Stack", "Acme.Size"]);
         let TopDecl::Item(item) = &file.decls[0] else {
             panic!()
         };
@@ -360,5 +526,71 @@ mod tests {
             })
             .unwrap();
         assert_eq!(ctor, "Acme.Stack");
+    }
+
+    #[test]
+    fn private_is_the_files_own() {
+        let layout = Layout {
+            root: "Acme".into(),
+            members: vec![
+                member("src/orders/a.crn", "Acme.Orders", Role::Source),
+                member("src/orders/b.crn", "Acme.Orders", Role::Source),
+                member("src/billing/c.crn", "Acme.Billing", Role::Source),
+                member("tests/orders/t.crn", "Acme.Orders", Role::Test),
+            ],
+        };
+        let texts = [
+            "private int Helper() => 1;\nint Find() => Helper();\nprivate int Shared() => 0;\n",
+            "private int Helper() => 2;\nint Shared() => Helper();\n",
+            "using Acme.Orders;\nint Use() => Find();\n",
+            "int Find() => 0;\n",
+        ];
+        let parsed: Vec<File> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| parse_file_at(t, file_base(i)).0)
+            .collect();
+        let files: Vec<&File> = parsed.iter().collect();
+        let names = Names::new(&layout, &files);
+        let at = |file: usize| Span::at(file_base(file));
+        // Two files of one namespace each have their own `Helper`.
+        assert_eq!(
+            names.full("Helper", at(0)),
+            "Acme.Orders.<src/orders/a.crn>.Helper"
+        );
+        assert_eq!(
+            names.full("Helper", at(1)),
+            "Acme.Orders.<src/orders/b.crn>.Helper"
+        );
+        // A file that opens the namespace gets neither, and is told why.
+        assert_eq!(names.full("Helper", at(2)), "Helper");
+        assert_eq!(
+            names.unseen("Helper", at(2)).map(|u| u.why),
+            Some(Why::Private)
+        );
+        assert_eq!(
+            names.unseen("Acme.Orders.Helper", at(2)).map(|u| u.why),
+            Some(Why::Private)
+        );
+        // `a.crn` has a private `Shared` and its namespace offers one: its own wins, and
+        // that is worth saying. To everyone else `Shared` is the namespace's.
+        assert_eq!(
+            names.full("Shared", at(0)),
+            "Acme.Orders.<src/orders/a.crn>.Shared"
+        );
+        assert_eq!(names.full("Shared", at(1)), "Acme.Orders.Shared");
+        assert_eq!(names.unseen("Acme.Orders.Shared", at(2)), None);
+        assert_eq!(
+            names.hides(0),
+            [Hides {
+                at: declared(&parsed[0])[2].span,
+                name: "Shared".into(),
+                other: "src/orders/b.crn".into()
+            }]
+        );
+        // A guest's own hides its namespace's too.
+        assert_eq!(names.hides(3).len(), 1);
+        assert_eq!(names.hides(3)[0].other, "src/orders/a.crn");
+        assert_eq!(names.path(at(2)), "src/billing/c.crn");
     }
 }

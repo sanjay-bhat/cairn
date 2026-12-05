@@ -1,0 +1,6 @@
+// This file's own `Find` is the one its test calls, not the one in src/.
+int Find() => 2;
+
+test "which Find" {
+    Assert.Equal(Find(), 2);
+}

@@ -133,7 +133,9 @@ fn every_corpus_project_says_what_is_expected() {
                 said.contains(&format!("[{code}]")),
                 "{name} doesn't produce {code}"
             );
-            assert!(!out.status.success(), "{name}");
+            // A warning doesn't fail the check.
+            let warning = said.contains(&format!("warning[{code}]"));
+            assert!(warning || !out.status.success(), "{name}");
         }
     }
     assert!(

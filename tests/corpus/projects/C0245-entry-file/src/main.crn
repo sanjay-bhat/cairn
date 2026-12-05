@@ -1,0 +1,3 @@
+int Helper() => 1;
+
+Console.Print(Twice(Helper()));

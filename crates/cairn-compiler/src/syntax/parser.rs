@@ -476,6 +476,7 @@ impl<'a> Parser<'a> {
                     | Kw::Test
                     | Kw::Eval
                     | Kw::Public
+                    | Kw::Private
                     | Kw::Using,
                 ) if self.pos > start => return,
                 _ => {
@@ -572,10 +573,65 @@ impl<'a> Parser<'a> {
             self.semi();
             return Ok(TopDecl::Uses(caps, self.since(start)));
         }
+        if self.at_modified_let() {
+            // `public let Limit: int = 3;`: a constant, and who can use it.
+            let (mut public, mut private) = (false, false);
+            while self.at_kw(Kw::Public) || self.at_kw(Kw::Private) {
+                (public, private) = self.visibility(public, private);
+            }
+            let mut stmt = self.let_stmt(true)?;
+            stmt.span = self.since(start);
+            if let StmtKind::Let {
+                public: p,
+                private: q,
+                ..
+            } = &mut stmt.kind
+            {
+                (*p, *q) = (public, private);
+            }
+            return Ok(TopDecl::Stmt(stmt));
+        }
         if self.at_item() {
             return Ok(TopDecl::Item(self.item(Ctx::Free)?));
         }
         Ok(TopDecl::Stmt(self.stmt()?))
+    }
+
+    /// Is this `public` or `private` (or both, which is an error said elsewhere) before
+    /// a `let` or a `var`?
+    fn at_modified_let(&self) -> bool {
+        let mut i = self.pos;
+        while matches!(
+            self.toks.get(i).map(|t| &t.kind),
+            Some(TokenKind::Kw(Kw::Public | Kw::Private))
+        ) {
+            i += 1;
+        }
+        i > self.pos
+            && matches!(
+                self.toks.get(i).map(|t| &t.kind),
+                Some(TokenKind::Kw(Kw::Let | Kw::Var))
+            )
+    }
+
+    /// Takes a `public` or a `private`, and gives back what is now written. The two say
+    /// opposite things, so the second is an error and changes nothing.
+    fn visibility(&mut self, public: bool, private: bool) -> (bool, bool) {
+        let span = self.span();
+        let now_public = self.bump().kind == TokenKind::Kw(Kw::Public);
+        if (public && !now_public) || (private && now_public) {
+            self.diags.push(
+                Diagnostic::error(
+                    "C0110",
+                    "`public` and `private` can't both be written",
+                    span,
+                )
+                .with_label("one or the other")
+                .with_note("`private` is for the file it is written in, `public` for other packages too, and neither for the package"),
+            );
+            return (public, private);
+        }
+        (public || now_public, private || !now_public)
     }
 
     fn ident_list(&mut self) -> PResult<Vec<Ident>> {
@@ -591,6 +647,7 @@ impl<'a> Parser<'a> {
         match self.peek() {
             TokenKind::Kw(
                 Kw::Public
+                | Kw::Private
                 | Kw::Static
                 | Kw::Async
                 | Kw::Record
@@ -662,11 +719,12 @@ impl<'a> Parser<'a> {
         let doc = self.tok().doc.clone();
         let attrs = self.attributes()?;
         let mut public = false;
+        let mut private = false;
         let mut is_static = false;
         let mut is_async = false;
         loop {
-            if self.eat_kw(Kw::Public) {
-                public = true;
+            if self.at_kw(Kw::Public) || self.at_kw(Kw::Private) {
+                (public, private) = self.visibility(public, private);
             } else if self.eat_kw(Kw::Static) {
                 is_static = true;
             } else if self.eat_kw(Kw::Async) {
@@ -755,6 +813,7 @@ impl<'a> Parser<'a> {
             attrs,
             doc,
             public,
+            private,
             is_static,
             kind,
             span: self.since(start),
@@ -1314,6 +1373,8 @@ impl<'a> Parser<'a> {
         Ok(Stmt {
             kind: StmtKind::Let {
                 mutable,
+                public: false,
+                private: false,
                 scoped: false,
                 pat,
                 ty,

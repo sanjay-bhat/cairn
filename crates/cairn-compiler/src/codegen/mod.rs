@@ -1620,6 +1620,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 init,
                 mutable,
                 scoped,
+                ..
             } => {
                 let saved = std::mem::replace(&mut self.let_mutable, *mutable);
                 let r = self.let_stmt(pat, ty.as_ref(), init.as_ref());

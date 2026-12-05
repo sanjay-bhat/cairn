@@ -1,0 +1,2 @@
+// `Twice` and `Tally.total` are private to find.crn: this is another file.
+int Second(Tally t) => Twice(3) + t.total;

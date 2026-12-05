@@ -1078,3 +1078,39 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   what a build of one program means, and is harsher than it was for a folder of
   separate files.
 
+## 2026-12-05: private is built, and the entry file says why
+
+- **Decided.** A `private` declaration gets the kind of full name a guest's has, with its
+  file's path in the middle (`Acme.Orders.<src/orders/find.crn>.Twice`), so two files of a
+  namespace can each have one and no other file can write either. Nothing else in the
+  compiler had to learn about `private` declarations for that. A `private` member is
+  checked where a member is used: the type remembers where each private member is
+  written, and a use from another file is refused.
+- **Decided, a step from the record.** Decision 0039 says a file's interface leaves its
+  `private` declarations out. It keeps their names and nothing more. The error for using
+  one from another file (which the same record asks for) has to know it is there, and a
+  check that depended on something the interface didn't hold would go stale. Changing a
+  private declaration's signature still checks no other file; adding or renaming one
+  does.
+- **What happened.** `private` is a keyword in the lexer, the parser, both editor
+  grammars and the three hand-written syntax files. Three codes: C0245 for a name the
+  entry file declares, C0246 for something private to another file, and the warning
+  C0250 for a file's own declaration hiding its namespace's.
+- **Found on the way.**
+  - A bug the slice would have introduced. A build took every declaration's signature
+    from the first file's kept check. With private signatures out of the interface, that
+    check can be older than the private function it describes, and the build compiled a
+    two-parameter function as a one-parameter one. A build now collects the declarations
+    afresh. The test for it was run against the old code first, and failed there.
+  - An assignment `t.total = 3` reported the private field twice, since an assignment
+    reads its target twice. One is kept.
+  - With a `Twice` private in two files, the bare name's error named one file and the
+    full name's error the other. Both now name the first.
+  - Nothing tied the spec's list of keywords to the lexer's, so the spec still called
+    `private` reserved after the lexer didn't. A test now compares both lists.
+  - My test for the build bug called `ToInt` on a `long`, which Cairn doesn't have. The
+    test was wrong, not the compiler.
+- **Known and left.** A kept check's own copy of other files' declarations can still be
+  stale in the same way. Nothing reads it but the tools of milestone 2, which will have
+  to take declarations from the project and not from one file's check.
+

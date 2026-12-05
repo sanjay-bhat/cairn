@@ -306,14 +306,18 @@ impl Database {
             );
             types.absorb(&analysis.types);
         }
-        let Some(first) = analyses.first() else {
+        if analyses.is_empty() {
             return Err(Vec::new());
-        };
+        }
+        // The declarations as they now stand. A file's kept check has them as they were
+        // when it was made, and what another file keeps `private` may have changed since
+        // without that file being checked again.
+        let syms = crate::check::symbols::collect_in(&st.decls, Some(&st.names), &mut Vec::new());
         let file = File { decls };
         let whole = codegen::Whole {
             file: &file,
             types: &types,
-            syms: &first.syms,
+            syms: &syms,
             names: &st.names,
             entry: layout.members.iter().position(|m| m.role == Role::Entry),
             root: &layout.root,
@@ -822,8 +826,78 @@ mod tests {
         assert_eq!(said(&db, "tests/shared.crn"), Vec::<String>::new());
         assert_eq!(
             said(&db, "src/shared.crn"),
-            ["C0202 2:15 unknown name `Helper`"]
+            ["C0245 2:15 `Helper` is declared in src/main.crn, the entry file, and no other file sees the entry file"]
         );
+    }
+
+    #[test]
+    fn private_is_kept_to_its_file_and_changing_it_checks_no_other_file() {
+        let files = [
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "private int Twice(int n) => n * 2;\nint Find() => Twice(4);\nclass Tally {\n    private int total = 0;\n    int Get() => total;\n}\n",
+            ),
+            (
+                "src/b.crn",
+                "Acme",
+                Role::Source,
+                "private int Twice(int n) => n + n;\nint Second(Tally t) => Twice(1) + Find() + t.Get();\n",
+            ),
+            (
+                "src/c.crn",
+                "Acme",
+                Role::Source,
+                "int Third(Tally t) => t.total;\n",
+            ),
+        ];
+        let mut db = project(&files);
+        assert_eq!(said(&db, "src/a.crn"), Vec::<String>::new());
+        assert_eq!(said(&db, "src/b.crn"), Vec::<String>::new());
+        assert_eq!(
+            said(&db, "src/c.crn"),
+            ["C0246 1:25 `Tally.total` is private to src/a.crn"]
+        );
+        // A private declaration's signature is no part of what its file offers: changing
+        // it checks that file again and no other.
+        let before = db.stats().checks;
+        db.set_file(
+            "src/a.crn",
+            "private long Twice(long n) => n * 2L;\nint Find() => 8;\nclass Tally {\n    private long total = 0L;\n    int Get() => 0;\n}\n",
+        );
+        for (path, ..) in &files {
+            db.diagnostics(path);
+        }
+        assert_eq!(db.stats().checks, before + 1);
+    }
+
+    #[test]
+    fn a_build_uses_private_declarations_as_they_now_are() {
+        // `b.crn` is checked first and kept. `a.crn` then changes what it keeps private,
+        // which checks `b.crn` again for nothing: the build must not use what `b.crn`'s
+        // check remembers of `a.crn`.
+        let mut db = project(&[
+            (
+                "src/b.crn",
+                "Acme",
+                Role::Source,
+                "int Second() => Find() + 1;\n",
+            ),
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "private int Twice(int n) => n * 2;\npublic int Find() => Twice(4);\n",
+            ),
+        ]);
+        assert!(db.build_project(false).is_ok());
+        db.set_file(
+            "src/a.crn",
+            "private int Twice(int n, int m) => n * m;\npublic int Find() => Twice(4, 2);\n",
+        );
+        let built = db.build_project(false);
+        assert!(built.is_ok(), "{:?}", built.err());
     }
 
     #[test]

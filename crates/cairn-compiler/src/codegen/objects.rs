@@ -606,6 +606,7 @@ impl<'a> Gen<'a> {
             ctor: None,
             implements: Vec::new(),
             span: Span::new(0, 0),
+            private_members: Default::default(),
         };
         let made = match t {
             Ty::Option(v) => Some(builtin("Option", vec![("Some", Some(v)), ("None", None)])),

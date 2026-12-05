@@ -75,3 +75,25 @@ async T? First<T>(List<T> xs) uses Net where T : Comparable<T> { return None; }
       (named_type name: (identifier) (type_arguments (named_type name: (identifier)))))
     body: (block
       (expression_statement (return_expression (identifier))))))
+
+==================
+A private function, and a constant that says who sees it
+==================
+
+private int Helper() => 1;
+public let Limit: int = 3;
+
+---
+
+(source_file
+  (function_declaration
+    (modifiers)
+    return_type: (named_type name: (identifier))
+    name: (identifier)
+    parameters: (parameters)
+    body: (number))
+  (let_statement
+    (modifiers)
+    pattern: (identifier)
+    type: (named_type name: (identifier))
+    value: (number)))

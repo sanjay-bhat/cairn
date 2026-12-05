@@ -26,6 +26,7 @@ pub enum Kw {
     Is,
     Let,
     Match,
+    Private,
     Public,
     Record,
     Return,
@@ -63,6 +64,7 @@ impl Kw {
         ("is", Kw::Is),
         ("let", Kw::Let),
         ("match", Kw::Match),
+        ("private", Kw::Private),
         ("public", Kw::Public),
         ("record", Kw::Record),
         ("return", Kw::Return),
@@ -103,7 +105,6 @@ pub const RESERVED: &[&str] = &[
     "module",
     "new",
     "null",
-    "private",
     "protected",
     "yield",
 ];

@@ -19,7 +19,7 @@ syntax keyword cairnStatement return break continue await
 syntax keyword cairnKeyword is with uses using where
 syntax keyword cairnStorage let var
 syntax keyword cairnStructure record class enum interface extend
-syntax keyword cairnModifier public static async extern
+syntax keyword cairnModifier public private static async extern
 syntax keyword cairnTest test eval
 syntax keyword cairnBoolean true false
 syntax keyword cairnConstant None
@@ -27,7 +27,7 @@ syntax keyword cairnSelf this
 syntax keyword cairnType int long byte float double bool string void
 syntax keyword cairnBuiltin Some Ok Err panic todo
 syntax keyword cairnModule Console Math Assert
-syntax keyword cairnReserved actor const dyn effect impl macro module new null private protected yield
+syntax keyword cairnReserved actor const dyn effect impl macro module new null protected yield
 
 " Names: a capital starts a type, a function, a property or a case.
 syntax match cairnTypeName "\<\u\w*\>"

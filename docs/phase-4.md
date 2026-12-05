@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project. Still to build: `private`, constants, and the rest of decision 0039's rules |
+| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project, and `private` is built. Still to build: constants, and the rest of decision 0039's rules |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -79,10 +79,19 @@ The third slice: **`cairn test` on a project.**
 - **If any file of the project has an error, no test runs**, and the files with errors are listed as not building, named or not. If the project uses something a later phase compiles, the tests of every file named are skipped, with the file the gap is in.
 - **The corpus runs a project's tests**: a project with a `.tests` file beside it has to report exactly that, the times aside (`tested`).
 
+The fourth slice: **`private`, and what the entry file keeps.**
+
+- **`private` is a keyword**, written where `public` can be: on a function, a type, a member, or a top-level `let`. Writing both is an error. In a program of one file it changes nothing.
+- **A `private` declaration is its file's own.** Two files of one namespace can each have a `private` `Twice`, and each means its own. Used from another file, by its bare name or in full, it is C0246, which names the file it is private to.
+- **A `private` member** (a field, a method, a property, a constructor) can be used only in the file it is written in. An `extend` block in another file is another file.
+- **A name the entry file declares, used from another file**, is C0245: it says the entry file has it and that nothing sees the entry file. Before, it was an unknown name.
+- **A file's own declaration that hides its namespace's is a warning**, C0250: a `private` one, or one in a test file, with the name of a declaration the namespace offers from another file.
+- **What a file offers leaves its `private` parts out**, names aside: changing a private function's signature checks that file again and no other (a test counts it).
+- **The editors know the word**: the TextMate and tree-sitter grammars and the Vim, Emacs and Sublime files colour `private` as a modifier, where it was marked as reserved.
+
 **Not built yet**, each to come in this milestone:
 
 - A project's module has no table of lines, so a panic's stack names functions without their file and line.
-- `private`, and the warning when a file's own declaration hides its namespace's.
 - Constants in files other than the entry file, and the errors for a statement there.
 - The rule that a signature names only types as visible as itself.
 - A folder and a type with one full name; a declaration named after a root namespace.

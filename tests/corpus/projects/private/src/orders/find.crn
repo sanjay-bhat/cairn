@@ -1,0 +1,23 @@
+// Two files of one namespace each have a private `Twice`, and each means its own.
+private int Twice(int n) => n * 2;
+
+private record Hidden(int N);
+
+int Find() => Twice(Hidden(4).N);
+
+class Tally {
+    private int total = 0;
+
+    public void Add(int n) {
+        total += Bump(n);
+    }
+
+    private int Bump(int n) => n + 1;
+
+    int Get() => total;
+}
+
+test "a test beside the code sees what is private to its file" {
+    Assert.Equal(Twice(2), 4);
+    Assert.Equal(Hidden(1).N, 1);
+}

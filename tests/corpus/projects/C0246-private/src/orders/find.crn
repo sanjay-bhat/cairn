@@ -1,0 +1,11 @@
+private int Twice(int n) => n * 2;
+
+int Find() => Twice(4);
+
+class Tally {
+    private int total = 0;
+
+    void Add(int n) {
+        total += n;
+    }
+}

@@ -1,0 +1,8 @@
+warning[C0250]: this file's own `Find` hides the one in src/orders/find.crn
+  --> tests/orders/find.crn:2:5
+   |
+ 2 | int Find() => 2;
+   |     ^^^^ `Find` in this file means this one
+   = note: a file's own declaration wins over its namespace's; give one of them another name if this file means to use both
+
+Checked 2 files: no errors, 1 warning.

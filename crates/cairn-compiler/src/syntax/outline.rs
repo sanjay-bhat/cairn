@@ -29,13 +29,60 @@ pub fn interface(file: &File) -> String {
                 if matches!(item.kind, ItemKind::Test(_) | ItemKind::Eval(_)) {
                     continue;
                 }
-                item_outline(&mut out, 0, item);
-                defaults(&mut out, item);
+                // Of something `private`, another file is told only that it is there
+                // (so that reaching for it can be answered with why not). Its signature
+                // can change without any other file being checked again.
+                let name = match &item.kind {
+                    ItemKind::Function(f) | ItemKind::Extern(f) => Some(&f.name),
+                    ItemKind::Record(r) => Some(&r.name),
+                    ItemKind::Class(c) => Some(&c.name),
+                    ItemKind::Enum(e) => Some(&e.name),
+                    ItemKind::Interface(i) => Some(&i.name),
+                    _ => None,
+                };
+                if let (true, Some(name)) = (item.private, name) {
+                    line(&mut out, 0, &format!("private {}", name.name));
+                    continue;
+                }
+                let (offered, kept) = without_private(item);
+                item_outline(&mut out, 0, &offered);
+                for name in kept {
+                    line(&mut out, 1, &format!("private {name}"));
+                }
+                defaults(&mut out, &offered);
             }
             TopDecl::Uses(..) | TopDecl::Stmt(_) => {}
         }
     }
     out
+}
+
+/// A type or an `extend` block without its `private` members, and their names.
+fn without_private(item: &Item) -> (Item, Vec<String>) {
+    let mut item = item.clone();
+    let mut kept = Vec::new();
+    let members = match &mut item.kind {
+        ItemKind::Record(r) => &mut r.members,
+        ItemKind::Class(c) => &mut c.members,
+        ItemKind::Enum(e) => &mut e.members,
+        ItemKind::Interface(i) => &mut i.members,
+        ItemKind::Extend(x) => &mut x.members,
+        _ => return (item, kept),
+    };
+    members.retain(|m| {
+        if !m.private {
+            return true;
+        }
+        kept.push(match &m.kind {
+            ItemKind::Function(f) => f.name.name.clone(),
+            ItemKind::Field(f) => f.name.name.clone(),
+            ItemKind::Property(p) => p.name.name.clone(),
+            ItemKind::Constructor(_) => "()".to_string(),
+            _ => String::new(),
+        });
+        false
+    });
+    (item, kept)
 }
 
 /// Which parameters have a default value, which a caller may leave out: the outline's
@@ -180,6 +227,9 @@ fn prefix(item: &Item) -> String {
     }
     if item.public {
         s.push_str("public ");
+    }
+    if item.private {
+        s.push_str("private ");
     }
     if item.is_static {
         s.push_str("static ");

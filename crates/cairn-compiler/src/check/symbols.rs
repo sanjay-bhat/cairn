@@ -89,7 +89,14 @@ pub struct TypeDef {
     pub ctor: Option<Vec<ParamSig>>,
     pub implements: Vec<Ty>,
     pub span: Span,
+    /// The members written `private`, each with where its name is written: only the file
+    /// that is in can use it (decision 0039). A constructor's is under `PRIVATE_CTOR`.
+    pub private_members: HashMap<String, Span>,
 }
+
+/// The name a `private` constructor is kept under in `TypeDef::private_members`: no member
+/// can be called this.
+pub const PRIVATE_CTOR: &str = "()";
 
 impl TypeDef {
     pub fn self_ty(&self) -> Ty {
@@ -220,6 +227,15 @@ impl Resolver<'_> {
                         diags.push(two_namespaces(&written, all.unwrap_or(&[]), path.span));
                         Ty::Unknown
                     }
+                    // It exists, and this file can't have it.
+                    _ if self
+                        .names
+                        .is_some_and(|n| n.unseen(&written, path.span).is_some()) =>
+                    {
+                        let unseen = self.names.and_then(|n| n.unseen(&written, path.span));
+                        diags.extend(unseen.map(|u| out_of_reach(&written, u, path.span)));
+                        Ty::Unknown
+                    }
                     _ => {
                         let mut candidates: Vec<&str> = match self.names {
                             Some(names) => names.visible(path.span).collect(),
@@ -297,6 +313,31 @@ fn generic_names(gs: &[ast::GenericParam]) -> Vec<String> {
 
 /// Collects every declaration in the file.
 /// The error for a name that two namespaces a file opens both have (decision 0039).
+/// The error for a name that a namespace has and keeps from the file it is written in
+/// (decision 0039): it is `private` to another file, or the entry file's.
+pub fn out_of_reach(name: &str, unseen: &crate::project::Unseen, span: Span) -> Diagnostic {
+    let name = crate::project::short(name);
+    let path = &unseen.path;
+    match unseen.why {
+        crate::project::Why::Private => private_to(name, path, span),
+        crate::project::Why::Entry => Diagnostic::error(
+            "C0245",
+            format!("`{name}` is declared in {path}, the entry file, and no other file sees the entry file"),
+            span,
+        )
+        .with_label("out of reach from here")
+        .with_note("the entry file is the top of the program; what other files need belongs in another file"),
+    }
+}
+
+/// The error for a use of something written `private` in another file: `what` is its
+/// name, or `Type.Member`.
+pub fn private_to(what: &str, path: &str, span: Span) -> Diagnostic {
+    Diagnostic::error("C0246", format!("`{what}` is private to {path}"), span)
+        .with_label("only that file can use it")
+        .with_note("`private` means the file it is written in; without it, the whole package can use the declaration")
+}
+
 pub fn two_namespaces(name: &str, all: &[String], span: Span) -> Diagnostic {
     let list = all
         .iter()
@@ -421,6 +462,7 @@ pub fn collect_in(
                         .map(|t| resolver.resolve(t, &generics, diags))
                         .collect(),
                     span: r.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &r.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -447,6 +489,7 @@ pub fn collect_in(
                         .map(|t| resolver.resolve(t, &generics, diags))
                         .collect(),
                     span: c.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &c.members, &generics, &mut def, diags);
                 if def.ctor.is_none() {
@@ -498,6 +541,7 @@ pub fn collect_in(
                         .map(|t| resolver.resolve(t, &generics, diags))
                         .collect(),
                     span: e.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &e.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -520,6 +564,7 @@ pub fn collect_in(
                     ctor: None,
                     implements: Vec::new(),
                     span: i.name.span,
+                    private_members: HashMap::new(),
                 };
                 members(&resolver, &i.members, &generics, &mut def, diags);
                 symbols.types.insert(def.name.clone(), def);
@@ -657,6 +702,18 @@ fn members(
     diags: &mut Vec<Diagnostic>,
 ) {
     for m in items {
+        if m.private {
+            let at = match &m.kind {
+                ItemKind::Function(f) => Some((f.name.name.as_str(), f.name.span)),
+                ItemKind::Field(fd) => Some((fd.name.name.as_str(), fd.name.span)),
+                ItemKind::Property(p) => Some((p.name.name.as_str(), p.name.span)),
+                ItemKind::Constructor(c) => Some((PRIVATE_CTOR, c.name.span)),
+                _ => None,
+            };
+            if let Some((name, span)) = at {
+                def.private_members.entry(name.to_string()).or_insert(span);
+            }
+        }
         match &m.kind {
             ItemKind::Function(f) => {
                 let sig = fn_sig(r, f, m.is_static, generics, diags);

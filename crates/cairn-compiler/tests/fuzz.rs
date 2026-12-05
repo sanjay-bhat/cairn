@@ -54,6 +54,13 @@ const KNOWN: &[(&str, &str)] = &[
         "a `foreach` over an open-ended range",
         "`foreach (i in 0..)` isn't compiled yet",
     ),
+    // Valid since decision 0042, and compiled by Phase 4's milestone 3. A changed copy of
+    // a program that built can gain either, so the phase rule doesn't cover them.
+    (
+        "a `foreach` over this (here `string`)",
+        "`foreach` over a string's characters is milestone 3's",
+    ),
+    ("indexing a string", "`text[i]` is milestone 3's"),
     (
         "a method used as a value",
         "`Compose(f, Double)` with `Double` a method isn't compiled yet",

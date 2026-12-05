@@ -1,0 +1,13 @@
+error[C0203]: `string` has no member `Count`
+  --> errors/C0203-string-index-member.crn:3:35
+   |
+ 3 | int Width(string text) => text[0].Count;
+   |                                   ^^^^^ not in the standard library
+help: change it to `Length`
+
+error[C0204]: expected `byte`, found `string`
+  --> errors/C0203-string-index-member.crn:6:12
+   |
+ 6 |     b[0] = text[0];
+   |            ^^^^^^^ this is `string`
+

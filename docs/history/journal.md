@@ -1298,3 +1298,20 @@ Each entry: the date, what was being attempted, what happened, and what was deci
     hosts; the second is an open question.
 - **Left open, in the records.** Transactions and row caps on Durable Objects; changing
   a column on SQLite; the vector syntax (to Phase 6); a package's own migrations.
+
+## 2026-12-05: the fuzzer went red on indexing a string
+
+- **What happened.** The daily run on `main` (seed 2, 60,000 programs) found four kinds
+  of break of "a program with no errors builds", all from `text[i]` or a `foreach` over a
+  string. Decision 0042 made both valid, and the merge of that design took them off the
+  fuzzer's list of known gaps, taking the rule about gaps a later phase brings to cover
+  them. It doesn't, for a changed copy of a program that used to build.
+- **The real fault** was in the checker: `text[i]` had no type, so nothing done with it
+  was checked. `""[0].Count` and a string stored into a byte passed `cairn check`.
+- **Decided.** `text[i]` is a `string` to the checker now, as 0042 says, so those are
+  errors where they are written. The two gaps go back on the fuzzer's list until
+  milestone 3 compiles them.
+- **Found on another seed.** Seed 31 gave an internal compiler error older than this
+  work: `panic("x")[w]` lost its `never`, so a sort key made of it passed the check and
+  no code was made for it. An index of what never arrives is `never` now.
+- **After.** Seeds 2, 5, 7 and 31 are clean at 60,000 programs each.

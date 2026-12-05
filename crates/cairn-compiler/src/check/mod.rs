@@ -13,6 +13,7 @@ pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
+pub mod view;
 pub mod visibility;
 
 use crate::diag::{Diagnostic, Edit, Span};

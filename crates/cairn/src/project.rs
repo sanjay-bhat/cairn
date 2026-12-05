@@ -277,7 +277,10 @@ pub fn interface_text(
         }
     }
     if !any {
-        return Err("no file under `src/` matches: an interface is what a namespace's source files offer".into());
+        return Err(
+            "no file under `src/` matches: an interface is what a namespace's source files offer"
+                .into(),
+        );
     }
     let mut out = String::new();
     for (namespace, text) in spaces {
@@ -285,7 +288,11 @@ pub fn interface_text(
             out.push('\n');
         }
         out.push_str(&format!("namespace {namespace}\n\n"));
-        out.push_str(if text.is_empty() { "// nothing other files can use\n" } else { &text });
+        out.push_str(if text.is_empty() {
+            "// nothing other files can use\n"
+        } else {
+            &text
+        });
     }
     Ok(out)
 }

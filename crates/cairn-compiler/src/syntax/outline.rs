@@ -704,17 +704,29 @@ fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, h
         ItemKind::Field(f) => {
             if !hidden {
                 doc_lines(out, depth, &item.doc);
-                dline(out, depth, &format!("{p}{} {};", type_str(&f.ty), f.name.name));
+                dline(
+                    out,
+                    depth,
+                    &format!("{p}{} {};", type_str(&f.ty), f.name.name),
+                );
             }
         }
         ItemKind::Property(pr) => {
             doc_lines(out, depth, &item.doc);
-            dline(out, depth, &format!("{p}{} {} => ...;", type_str(&pr.ty), pr.name.name));
+            dline(
+                out,
+                depth,
+                &format!("{p}{} {} => ...;", type_str(&pr.ty), pr.name.name),
+            );
         }
         ItemKind::Constructor(c) => {
             if !hidden {
                 doc_lines(out, depth, &item.doc);
-                dline(out, depth, &format!("{p}{}({});", c.name.name, params_str(&c.params)));
+                dline(
+                    out,
+                    depth,
+                    &format!("{p}{}({});", c.name.name, params_str(&c.params)),
+                );
             }
         }
         ItemKind::Test(_) | ItemKind::Eval(_) => {}

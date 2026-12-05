@@ -17,7 +17,7 @@ use crate::stuck::{Seen, Tally, STUCK_AFTER};
 use crate::test_cmd;
 use cairn_compiler::db::Database;
 use cairn_compiler::diag::{apply_fix, Diagnostic, Fix, SourceFile, Span};
-use cairn_compiler::ide::{Ide, Symbol};
+use cairn_compiler::ide::Symbol;
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 
@@ -253,6 +253,18 @@ const TOOLS: &[Tool] = &[
         ],
         read_only: true,
     },
+    Tool {
+        name: "interface",
+        title: "See what a namespace offers",
+        description: "What a project's namespaces offer other files, as Cairn declarations without bodies: every function's signature, every type with its members, every constant with its type, and the first paragraph of each doc comment. Nothing private is shown, nor what an opaque type is made of. Read this in place of a namespace's files before using it. `path` is a file or a folder of a project (its `src/orders`, or the project's own folder for all of it).",
+        on_file: false,
+        at_position: false,
+        extra: &[
+            ("path", "string", "A folder or a .crn file of a project.", true),
+            ("public", "boolean", "Only what other packages see.", false),
+        ],
+        read_only: true,
+    },
 ];
 
 fn tool_json(t: &Tool) -> Value {
@@ -467,6 +479,9 @@ pub struct Server {
     root: Option<std::path::PathBuf>,
     /// The files the database holds, oldest first, so that it can't grow without end.
     held: std::collections::VecDeque<String>,
+    /// The project the server has opened (decision 0039): the first one a file it was
+    /// asked about belongs to. Its files are checked together and aren't forgotten.
+    project: Option<crate::project::Found>,
     /// For each file `check` has been asked about, its errors as `stuck.rs` follows them from
     /// one edit to the next. Keyed by `tally_key`, and forgotten with the file.
     tallies: HashMap<String, Tally>,
@@ -566,6 +581,7 @@ impl Server {
             db: Database::new(),
             root: None,
             held: Default::default(),
+            project: None,
             tallies: HashMap::new(),
         }
     }
@@ -837,6 +853,22 @@ impl Server {
             }
             _ => return Err("`text` must be a string".into()),
         };
+        // A file of a project is checked with the rest of it, each read from disk as it
+        // now is: an agent changes files between one question and the next.
+        if let Some(key) = self.join_project(path) {
+            let found = self.project.as_ref().expect("just joined");
+            for m in &found.layout.members {
+                if m.path != key {
+                    let on_disk = std::fs::read_to_string(&m.path).unwrap_or_default();
+                    self.db.set_file(&m.path, on_disk);
+                }
+            }
+            self.db.set_file(&key, text.clone());
+            return Ok(Asked {
+                source: SourceFile::new(key.clone(), text),
+                path: key,
+            });
+        }
         self.db.set_file(path, text.clone());
         self.hold(path);
         Ok(Asked {
@@ -845,11 +877,86 @@ impl Server {
         })
     }
 
+    /// If `path` is a file of a project inside the server's folder, opens that project
+    /// (the first one asked about; a file of another is checked on its own) and gives
+    /// the path the project knows the file by.
+    fn join_project(&mut self, path: &str) -> Option<String> {
+        let (root, key) = crate::project::root_of(std::path::Path::new(path))?;
+        if !inside(&self.root, &root) {
+            return None;
+        }
+        let known = self.project.as_ref().filter(|p| p.root == root);
+        if known.is_none_or(|p| p.layout.index(&key).is_none()) {
+            if self.project.as_ref().is_some_and(|p| p.root != root) {
+                return None;
+            }
+            // First sight of the project, or a file added to it since.
+            let found = crate::project::load(&root).ok()?;
+            found.layout.index(&key)?;
+            for m in &found.layout.members {
+                self.db.remove_file(&m.path);
+                self.held.retain(|p| p != &m.path);
+                let on_disk = std::fs::read_to_string(&m.path).unwrap_or_default();
+                self.db.set_file(&m.path, on_disk);
+            }
+            self.db.set_project(found.layout.clone());
+            self.project = Some(found);
+        }
+        Some(key)
+    }
+
+    /// The `interface` tool: what a project's namespaces offer (decision 0040).
+    fn interface(&mut self, args: &Value) -> Answer {
+        let Some(path) = args.get("path").as_str() else {
+            return Err("`path` is needed: a folder or a .crn file of a project".into());
+        };
+        let public = match args.get("public") {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            _ => return Err("`public` must be true or false".into()),
+        };
+        let real = std::fs::canonicalize(path).map_err(|e| format!("can't read {path}: {e}"))?;
+        if !inside(&self.root, &real) {
+            return Err(format!(
+                "`{path}` is outside the folder this server was started in, and it only reads files inside it"
+            ));
+        }
+        let root = crate::project::root_above(&real)
+            .filter(|r| inside(&self.root, r))
+            .ok_or_else(|| {
+                format!("there is no `cairn.toml` in or above {path}: an interface is a project's")
+            })?;
+        let found = crate::project::load(&root)?;
+        // The project's own folder is all of it.
+        let under: Vec<std::path::PathBuf> = match real == root {
+            true => Vec::new(),
+            false => vec![real],
+        };
+        let text = crate::project::interface_text(&found, &under, public, &|p| {
+            std::fs::read_to_string(p).ok()
+        })?;
+        Ok(obj([
+            ("path", path.into()),
+            ("public", public.into()),
+            ("interface", text.into()),
+        ]))
+    }
+
+    /// A place in a file of the project that isn't the one asked about.
+    fn elsewhere(&self, place: &cairn_compiler::db::Place) -> Value {
+        let there = Asked {
+            path: place.path.clone(),
+            source: SourceFile::new(place.path.clone(), self.db.text(&place.path).to_string()),
+        };
+        there.location(place.span)
+    }
+
     fn call(&mut self, tool: &str, args: &Value) -> Answer {
         match tool {
             "test" => return run_tests(args, &self.root),
             "explain" => return explain(args),
             "manager" => return self.manager(args),
+            "interface" => return self.interface(args),
             _ => {}
         }
         let asked = self.open(args)?;
@@ -860,8 +967,11 @@ impl Server {
             return Ok(check_json(&asked, &diags, &survived));
         }
         let parsed = self.db.parse(path);
-        let analysis = self.db.analysis(path);
-        let ide = Ide::new(&asked.source.text, &parsed.file, &analysis);
+        // The file as the queries read it: in a project, with names as it writes them.
+        let view = self.db.view(path);
+        let analysis = &view.analysis;
+        let ide = view.ide();
+        let across = self.db.in_project(path);
         // An answer about a file that doesn't parse may be about less than the agent thinks.
         let broken = parsed.diags.iter().filter(|d| d.is_error()).count();
         let noted = |v: Value| {
@@ -880,7 +990,7 @@ impl Server {
         match tool {
             "type_at" => {
                 let offset = asked.offset(args)?;
-                let hover = ide.hover(offset);
+                let hover = self.db.hover(path, offset);
                 let ty = analysis.types.smallest_at(offset);
                 if hover.is_none() && ty.is_none() {
                     return Err(format!("nothing at that place in {path} has a type: point at a name or an expression"));
@@ -908,6 +1018,12 @@ impl Server {
             }
             "definition" => {
                 let offset = asked.offset(args)?;
+                if across {
+                    return match self.db.definition(path, offset) {
+                        Some(place) => Ok(noted(self.elsewhere(&place))),
+                        None => Err("nothing declared in this project is named at that place: it may be a keyword, a literal, or part of the standard library".into()),
+                    };
+                }
                 match ide.definition(offset) {
                     Some(span) => Ok(noted(asked.location(span))),
                     None => Err(format!(
@@ -922,6 +1038,21 @@ impl Server {
                     Value::Bool(b) => *b,
                     _ => return Err("`declaration` must be true or false".into()),
                 };
+                if across {
+                    if self.db.definition(path, offset).is_none() {
+                        return Err("nothing declared in this project is named at that place: it may be a keyword, a literal, or part of the standard library".into());
+                    }
+                    let found: Vec<Value> = self
+                        .db
+                        .references(path, offset, with_declaration)
+                        .iter()
+                        .map(|p| self.elsewhere(p))
+                        .collect();
+                    return Ok(noted(obj([
+                        ("count", found.len().into()),
+                        ("references", found.into()),
+                    ])));
+                }
                 if ide.definition(offset).is_none() {
                     return Err(format!(
                         "nothing declared in {path} is named at that place: it may be a keyword, a literal, or part of the standard library"
@@ -1530,6 +1661,133 @@ mod tests {
 
     const MODERN_META: &str = r#""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#;
 
+    /// The milestone's promise (Phase 4, M2): an agent changes one namespace having read
+    /// no file of another, only its interface. The project is `examples/12-shop`.
+    #[test]
+    fn an_agent_uses_a_namespace_from_its_interface_alone() {
+        let mut s = Server::new();
+        let shop = "../../examples/12-shop";
+        // What `Shop.Orders` offers, without its files' bodies.
+        let offered = call(
+            &mut s,
+            "interface",
+            &format!(r#"{{"path":"{shop}/src/orders"}}"#),
+        )
+        .unwrap();
+        let text = offered.get("interface").as_str().unwrap().to_string();
+        assert!(text.starts_with("namespace Shop.Orders\n"), "{text}");
+        assert!(
+            text.contains("public Money Subtotal(Order order);"),
+            "{text}"
+        );
+        assert!(text.contains("/// What the customer pays."), "{text}");
+        assert!(!text.contains("foreach") && !text.contains("=>"), "{text}");
+        // To other packages, less: `Discount` and the constants are the package's own.
+        let public = call(
+            &mut s,
+            "interface",
+            &format!(r#"{{"path":"{shop}/src/orders","public":true}}"#),
+        )
+        .unwrap();
+        let public = public.get("interface").as_str().unwrap();
+        assert!(
+            text.contains("Money Discount(Order order);") && !public.contains("Discount"),
+            "{public}"
+        );
+        // New code for the entry file, written from the interface, checks against the
+        // whole project: the other namespace's files were never sent.
+        let main = "using Shop.Orders;\n\nlet order = Order(\"B-1\", [Line(\"ink\", 3, Money(250L))]);\nConsole.Print(Subtotal(order).Minus(Total(order)).Show());\n";
+        let args = |text: &str| {
+            format!(
+                r#"{{"file":"{shop}/src/main.crn","text":{}}}"#,
+                Value::from(text).to_json()
+            )
+        };
+        let checked = call(&mut s, "check", &args(main)).unwrap();
+        assert_eq!(
+            checked.get("errors").as_u32(),
+            Some(0),
+            "{}",
+            checked.to_json()
+        );
+        // A name the interface doesn't have is an error with the closest one offered.
+        let wrong = call(
+            &mut s,
+            "check",
+            &args(&main.replace("Subtotal(", "SubTotal(")),
+        )
+        .unwrap();
+        assert_eq!(wrong.get("errors").as_u32(), Some(1), "{}", wrong.to_json());
+        assert!(
+            wrong.to_json().contains("change it to `Subtotal`"),
+            "{}",
+            wrong.to_json()
+        );
+        // Where it is declared, and everywhere it is used, across the project's files.
+        let def = call(
+            &mut s,
+            "definition",
+            &format!(r#"{{"file":"{shop}/src/main.crn","line":15,"column":28}}"#),
+        )
+        .unwrap();
+        assert!(
+            def.get("file")
+                .as_str()
+                .unwrap()
+                .ends_with("src/orders/order.crn"),
+            "{}",
+            def.to_json()
+        );
+        assert!(
+            def.get("code")
+                .as_str()
+                .unwrap()
+                .starts_with("public Money Subtotal"),
+            "{}",
+            def.to_json()
+        );
+        let refs = call(
+            &mut s,
+            "references",
+            &format!(r#"{{"file":"{shop}/src/orders/order.crn","line":22,"name":"Discount"}}"#),
+        )
+        .unwrap();
+        let files: Vec<&str> = refs
+            .get("references")
+            .as_array()
+            .iter()
+            .map(|r| r.get("file").as_str().unwrap().rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(
+            files,
+            ["discount.crn", "order.crn", "total.crn", "total.crn"],
+            "{}",
+            refs.to_json()
+        );
+        // What a name from another file is, with its doc comment.
+        let ty = call(
+            &mut s,
+            "type_at",
+            &format!(r#"{{"file":"{shop}/src/main.crn","line":15,"column":28}}"#),
+        )
+        .unwrap();
+        assert_eq!(
+            ty.get("docs").as_str(),
+            Some("What the order comes to before any discount."),
+            "{}",
+            ty.to_json()
+        );
+        // The server reads projects only inside its own folder.
+        let mut shut = Server::within(std::path::Path::new("src"));
+        let refused = call(
+            &mut shut,
+            "interface",
+            &format!(r#"{{"path":"{shop}/src/orders"}}"#),
+        )
+        .unwrap_err();
+        assert!(refused.contains("outside the folder"), "{refused}");
+    }
+
     fn ask(server: &mut Server, message: &str) -> Value {
         let msg = json::parse(message).unwrap_or_else(|e| panic!("{e}: {message}"));
         server
@@ -1629,7 +1887,8 @@ mod tests {
             .iter()
             .map(|t| t.get("name").as_str().unwrap())
             .collect();
-        // The eight tools of decision 0016, and decision 0038's manager.
+        // The eight tools of decision 0016, decision 0038's manager, and decision
+        // 0040's interface.
         assert_eq!(
             names,
             [
@@ -1641,7 +1900,8 @@ mod tests {
                 "docs",
                 "test",
                 "explain",
-                "manager"
+                "manager",
+                "interface",
             ]
         );
         for t in result.get("tools").as_array() {

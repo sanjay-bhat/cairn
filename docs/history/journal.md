@@ -1335,3 +1335,31 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Found on the way.** A typed hole offered `e.Value`, a hidden field, as one step away,
   and would have offered another file's private members the same way. Both are left out.
 - **Not built.** The schema rule (Phase 6).
+
+## 2026-12-05: the interface is printed, and the tools cross files
+
+- **Attempt.** The rest of milestone 2: `cairn check --emit interface`, an `interface`
+  tool for agents, and the language server and `cairn mcp` working on a project.
+- **Decided: the queries for one file stay as they are.** `ide.rs` is 1,400 lines written
+  for one file: names as written, offsets into the text. In a project the checker's
+  names are full and its spans are in each file's own range. Porting every query was
+  one way. The other, taken: give the queries what they expect. `check/view.rs` makes a
+  local view of a file's check, each full name replaced by the name that file writes
+  for it and the file's spans moved back to its text. The database asks each file's
+  queries in that file's own words and joins the answers by full name.
+- **Decided: a rename proves itself on a copy.** The edits are applied to a second
+  database with the same layout. It must have no error the first lacks, and the new name
+  must be found in as many places as were edited. Where the old name is written in full
+  (`Acme.Orders.Find`), the place found isn't the bare name, and the rename refuses and
+  names the file.
+- **What happened.** The printed interface is made from the parsed tree, as the
+  interface the database compares is, by a second printer that writes Cairn. The
+  milestone's three promises are tests: a rename across three files, eleven ways into an
+  opaque type refused, and an `mcp` session that writes code against `Shop.Orders` from
+  its interface alone.
+- **Found on the way.** Hover on a name declared in another file showed only its type:
+  the declaration is another file's to describe, so the database asks that file. A test
+  of mine pointed `definition` at the word `Subtotal` inside a string's text, not at the
+  name in its hole, and was told, rightly, that nothing is declared there.
+- **Left.** Constants have no hover or rename; completion after a namespace's name; one
+  project a server; no watching of the disk for new files.

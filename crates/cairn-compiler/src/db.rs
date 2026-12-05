@@ -665,6 +665,9 @@ impl FileView {
 
 use crate::ide::Target;
 
+/// The edits to one file: its path, and each span of its text with what replaces it.
+pub type FileEdits = (String, Vec<(crate::diag::Span, String)>);
+
 impl Database {
     /// Is `path` a file of the database's project?
     pub fn in_project(&self, path: &str) -> bool {
@@ -842,7 +845,7 @@ impl Database {
         path: &str,
         offset: u32,
         new_name: &str,
-    ) -> Result<Vec<(String, Vec<(crate::diag::Span, String)>)>, String> {
+    ) -> Result<Vec<FileEdits>, String> {
         let Some(layout) = self.layout.as_ref().filter(|_| self.in_project(path)) else {
             let view = self.view(path);
             let edits = view.ide().rename(offset, new_name)?;
@@ -864,7 +867,7 @@ impl Database {
         }
         // The edits by file, in order. Each has to replace the old name and nothing
         // else: a name written in full (`Acme.Orders.Find`) isn't one this can rewrite.
-        let mut by_file: Vec<(String, Vec<(crate::diag::Span, String)>)> = Vec::new();
+        let mut by_file: Vec<FileEdits> = Vec::new();
         for p in places {
             let text = self.text(&p.path);
             if text.get(p.span.start as usize..p.span.end as usize) != Some(old.as_str()) {

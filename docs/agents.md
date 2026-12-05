@@ -112,11 +112,12 @@ A position is a `line` with either a `column` or a `name`: `{"line": 3, "name": 
 | `test` | `path` (a file or folder), `timeoutSeconds` for each file (default 60) | Each test's result: passed or failed, the two values of a failed `Assert`, the stack, and the first 4,000 characters of what it printed |
 | `explain` | `code` (`C0204`) | What the code means, a program that produces it, what the compiler says about it, the program after the compiler's fix where that leaves no errors, and the section of the spec it comes from |
 | `manager` | `file`, and `line` or `code` to choose | `errors`, each with its place, line of code, notes, edits survived and its fixes tried on the file; `codes`, each as `explain` gives it; `notShown` past five |
+| `interface` | `path` (a folder or a file of a project), `public` (default false) | `interface`: what the namespaces there offer other files, as Cairn declarations without bodies, with the first paragraph of each doc comment. Nothing private, and nothing an opaque type is made of |
 
 When a tool can't answer (no such file, nothing at that position), it says why in words, and the result is marked as an error.
 
 ## What it doesn't do
 
 - **It doesn't change files.** `check` gives each fix as exact edits; the agent applies them with its own tools.
-- **One file at a time**, except `test`: given a file of a project (a folder with a `cairn.toml`), or the project's folder, it builds the whole project and runs the tests of what was named. A failed `Assert` in another file's function has that `file` in its `at`. The other tools follow in Phase 4's second milestone.
+- **A file of a project is answered as part of it** (a folder with a `cairn.toml`): `check` checks it with the project's other files, read from disk as they now are, and `definition`, `references` and `type_at` cross files. To use a namespace, read its `interface` in place of its files. A file outside any project is on its own. `test`, given a file of a project or the project's folder, builds the whole project and runs the tests of what was named. A failed `Assert` in another file's function has that `file` in its `at`.
 - **`test` needs Node.js 22 or later**, as `cairn test` does.

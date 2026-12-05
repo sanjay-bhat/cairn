@@ -40,7 +40,7 @@ M8 is last by definition.
 | Milestone | Status |
 |---|---|
 | M1. Modules across files | Built, waiting for its review: `cairn check`, `build`, `run`, `test` and `fmt` work on a project, with `private`, constants, decision 0039's rules for names and visibility, file and line on every frame of a panic, and a program of several files in `examples/12-shop/` |
-| M2. What a module shows, and tools across files | In progress: `opaque` types are built. Still to build: `cairn check --emit interface`, and `cairn lsp` and `cairn mcp` opening a project |
+| M2. What a module shows, and tools across files | Built, waiting for its review: `opaque` types, `cairn check --emit interface` and the `interface` tool, and `cairn lsp` and `cairn mcp` opening a project |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
 | M5. Hosts and `async` | Waits for the second round of design |
@@ -135,7 +135,7 @@ Of the Low ones: a file can write its own `private` declaration in full; an unkn
 - `public` on a top-level `let` in the entry file, and `private` on an `extend`, are accepted and mean nothing.
 - A default value that does arithmetic on constants (`Base * 2`) is still C0301; one constant alone compiles.
 
-**Left for milestone 2**: `cairn lsp` and `cairn mcp` opening a project, and `cairn check --emit interface`.
+**Left for milestone 2**, and built there: `cairn lsp` and `cairn mcp` opening a project, and `cairn check --emit interface`.
 
 ## What M2 has so far
 
@@ -147,6 +147,26 @@ The first slice: **`opaque` types** ([decision 0040](decisions/0040-what-a-modul
 - **Whether a type is opaque is part of what its file offers**, so adding or removing the word checks the files that use the type again; the sample project of the kept-check test has one.
 - **The editors know the word** where it is one: both grammars and the Vim, Emacs and Sublime files.
 - **Not built, with its phase:** the error for asking a model for a type with an opaque type inside it belongs to Phase 6, where schemas are made.
+
+The second slice: **the printed interface.**
+
+- **`cairn check --emit interface [--public] [file or folder]`** prints what a project's namespaces offer other files: Cairn declarations without bodies, a namespace at a time, with the first paragraph of each doc comment. Nothing `private` is shown, nor an opaque type's fields, cases or constructor. `--public` keeps only what other packages see. The entry file and test files offer nothing.
+- **It is made from the same tree as what the database compares**, so it can't say something the compiler doesn't believe. Five corpus projects record theirs (`.interface`, `.interface-public`).
+- **`cairn mcp` has it as its tenth tool, `interface`**, limited like the others to the folder the server was started in.
+
+The third slice: **the tools across files.**
+
+- **`cairn lsp` and `cairn mcp` open the project a file belongs to**, the first time they are asked about one of its files: the file is checked with the rest of the project, each other file read from disk (an editor's open files are the editor's text).
+- **Definition, references, hover and rename cross files.** The queries written for one file (`ide.rs`) are unchanged: each file is read through a local view of its check (`check/view.rs`), with every full name replaced by the name that file writes and its places moved back into its own text. The database turns each file's answer back into full names and joins them.
+- **A rename changes every file or refuses.** It is done on a copy of the project, which must gain no error, and the new name must be found in exactly the places the old one was. A name written in full (`Acme.Orders.Find`) where it is used is refused, with the file named.
+- **The done-when holds as tests:** a rename of a name used in three files gives one edit in each, or an error (`db.rs`, `lsp.rs`); another file can't build an opaque type by any of eleven ways (`C0252-opaque`); and an `mcp` session reads `Shop.Orders`'s interface, writes new code for the entry file from it, and has it checked against the whole project, having sent no file of that namespace (`mcp.rs`).
+
+**Known gaps after M2's build:**
+
+- A constant has no hover, definition or rename: the queries know functions, types, members, cases and locals.
+- Completion offers what the file itself can name; it doesn't yet offer the members of a namespace after `Acme.Orders.`.
+- One project a server: a file of a second project is checked on its own.
+- The language server reads a project's files when the first is opened, and a file added later when it is opened; it doesn't watch the disk for new ones.
 
 ## After the phase
 

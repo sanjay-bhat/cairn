@@ -456,12 +456,29 @@ And the editor tools grew up: jump to a definition in another file, find every u
 
 The reviewer earned its keep again. It found a rename that the tool accepted and that quietly changed what the program printed, because the tool had counted the right *number* of places and not checked they were the right *places*. It checks the places now.
 
+## Day seven, last thing: two scouts and a shopping list (decision 45)
+
+*5 December.*
+
+The maintainer asked a big question: given what Cairn can do that other languages can't, what should it have? Two AIs were sent to find out, separately, so neither could copy the other's homework. One studied the people who build AI software and what trips them up. The other compared Cairn with a dozen other languages. Between them they came back with about seventy-five ideas, and nine of those they had both found on their own, which is a decent sign an idea is real.
+
+Ten made the list. A few, in plain words:
+
+- **Programs that survive a crash.** A long job (say, an AI handling a refund that needs a person's OK) can stop for days and pick up exactly where it left off. It works by replaying a recording of everything the job did.
+- **Text from strangers can't give orders.** Anything that came from the internet, a file or an AI's reply gets a label saying so, and the rules can refuse it at the door: an email address that came from a web page can't be where the money goes.
+- **Trying a new AI model safely.** Replay last week's real jobs with only the model swapped, and compare. Nothing gets sent, charged or deleted.
+- **No paying twice.** Every payment carries a ticket number, so a job that restarts can't send the same one again.
+
+Two of the ten were mistakes caught early, not new toys. The spec described how to ask an AI for structured answers in a way the two biggest AI companies would each have rejected or quietly weakened. Nobody had tried it yet, so nobody had noticed.
+
+None of this is built. It is on the map, each piece in the phase where it belongs.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

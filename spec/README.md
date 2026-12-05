@@ -15,6 +15,7 @@ When the spec and an example disagree, the spec wins and the example is a bug. W
 | 5 | [AI building blocks](05-ai.md) | Schemas from types, `Llm.Ask<T>`, tools, agents, replay, evals |
 | 6 | [Modules and packages](06-modules-and-packages.md) | Namespaces, `cairn.toml`, dependencies from git, publishing |
 | 7 | [Runtime and hosts](07-runtime.md) | Wasm mapping, hosts, feature detection, JS interop, size |
+| 8 | [Databases](08-databases.md) | `Std.Db` for SQLite and Postgres, SQL checked against the migrations, the `Db` capability (designed, not built) |
 
 ## Sample programs
 
@@ -46,4 +47,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - How an `opaque` type takes part in schemas and typed model output ([decision 0040](../docs/decisions/0040-what-a-module-shows.md))
 - A short name for a namespace (`using Json = Std.Json;`), and a declaration private to its file ([decision 0039](../docs/decisions/0039-modules-across-files.md))
 - The v0.1 standard library's list, set by an application built in Cairn ([decision 0041](../docs/decisions/0041-questions-and-promises.md))
+- Whether `Std.Db` has an unchecked form for SQL built at run time, and what it needs ([decision 0043](../docs/decisions/0043-databases.md))
+- How each dialect's column types map to Cairn types, and whether a project may have two databases ([chapter 8](08-databases.md))
+- The application framework's name, and whether `cairn new` takes its templates from packages ([decision 0044](../docs/decisions/0044-a-framework-for-ai-services.md))
 - Whether `+` with one string operand converts the other, as in C# (`"n = " + 5`). The checker and compiler allow it today; [chapter 2](02-types.md) says numbers never convert implicitly, and interpolation (`$"n = {n}"`) may be enough

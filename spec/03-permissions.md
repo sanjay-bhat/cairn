@@ -27,6 +27,7 @@ A function without a `uses` clause can compute, allocate, and call other functio
 | `Dom` | The browser page |
 | `Spawn` | Starting workers |
 | `Ffi` | Calling untyped JavaScript through `JsValue` |
+| `Db` | Databases through `Std.Db`: reading (`Db.Read`), changing rows (`Db.Write`) and changing tables (`Db.Schema`); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.
 

@@ -428,12 +428,24 @@ Some of what that took:
 
 The milestone wasn't finished until someone who didn't build it had read it and tried to break it. A fresh AI spent half an hour doing exactly that and came back with eighteen problems. Two of them were the old favourite: a program the checker said was fine that then fell over when built. Another was about size: a project of a thousand files would have eaten more than 29 gigabytes of memory, which is more than most laptops have, and more than any laptop should be asked for. After the fix, the same thousand files take three and a half seconds. Every serious problem was fixed, each with a test that fails if it comes back, and the few small ones left over are written down where the next person will see them.
 
+## Day seven, later: where the data lives (decisions 43 and 44)
+
+*5 December. Two questions from the maintainer, answered with a little research and a choice of three options each.*
+
+**Databases.** A **database** is where a program keeps its data between runs. Two things go wrong when AIs write code for one. They invent the names of tables and columns that don't exist, which in one study was behind more than eight in ten failed queries. And now and then they delete everything, backups included, which has made the news more than once.
+
+So decision 43 gives Cairn `Std.Db`, which speaks to two databases: SQLite, small enough to live inside the program, and Postgres, where most companies keep their real data. Queries are written in SQL, the language databases speak, and the compiler checks every one against the project's list of tables before the program ever runs. Ask for a column that isn't there and you get an error with the right name suggested, not a crash in front of a customer. A function that says it only reads can't sneak in a delete. A delete with no "where" (meaning: everything) won't compile at all. And every test gets its own fresh, empty database, so tests can't trip over each other's leftovers.
+
+**A framework.** Decision 44 is about a **framework**: a ready-made skeleton for a kind of program, with fixed places for each part, as Rails is for Ruby. AIs love those fixed places, because "where does this go?" stops being a guess. Cairn will get one, for building AI services and agents. But it won't start yet. It will be pulled out of the first real application written in Cairn, in its own public repository, once Cairn has packages. Building the skeleton before anyone has built the house is how you get a lovely skeleton for a house nobody wants.
+
+Neither is built yet. Both are written into the plan.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built: programs spread over several files, waiting for its review. One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. Databases and a framework are planned too (decisions 43 and 44). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.
@@ -462,10 +474,12 @@ The cheat sheet. No jokes in here: you came for answers.
 | Commit | One saved change in git, with a message |
 | Compiler | A program that translates source code into something a computer can run |
 | Constant | A named value the compiler works out before the program runs, and that never changes |
+| Database | Where a program keeps its data between runs, organised into tables |
 | Corpus | A collection of small programs stored with what the compiler should say about each |
 | Decision record | A short document: the question, the options, the choice and why |
 | Diagnostic | An error or warning message from the compiler |
 | Error code | A fixed number for one kind of mistake, such as C0113 |
+| Framework | A ready-made skeleton for one kind of program, with a fixed place for each part |
 | Formatter | A tool that tidies code's spacing so everyone's looks the same |
 | Fuzzer | A program that generates huge numbers of odd inputs to find bugs |
 | Garbage collector | A helper that frees memory a program no longer uses |

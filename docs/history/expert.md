@@ -33,6 +33,7 @@ Dates are the records' and the commits' own. Releases are `0.0.x` pre-releases: 
 | 3 Dec | M9: five open-weight models through thirty tasks, 480 answers, 98.1% right the first time; four errors made clearer from what they got wrong; an audit and a readiness score at the end of every phase from Phase 4, and a Phase 3 baseline of 28 / 100 | [M9](#m9-a-benchmark-of-models-writing-cairn) |
 | 4 Dec | Milestone 9 merged (pull request 37, release 0.0.38), closing Phase 3; Dependabot's three alerts fixed by hand (pull request 38, release 0.0.39). A piece of Phase 4 built early: the manager for stuck coding agents (0038) | [0038](#0038-a-manager-for-stuck-coding-agents) |
 | 4 Dec | Phase 4 begins: the manager merged (pull request 39, release 0.0.40); the phase's plan, and its first round of design, decisions 0039 to 0042 | [Phase 4](#phase-4-runs-everywhere) |
+| 5 Dec | Decisions 0043 and 0044: SQLite and Postgres behind one `Db` with SQL checked against the migrations, and an official framework for AI services after v0.1 | [0043](#0043-databases) |
 | 5 Dec | M1 built: a project of several files checks, builds, runs, tests and formats; `private`, constants, and ten new error codes (C0241 to C0250) | [M1](#m1-modules-across-files-built) |
 
 ## Phase 0: the spec and twelve decisions
@@ -649,12 +650,40 @@ The example is [examples/12-shop](../../examples/12-shop/src/main.crn): four fil
 
 **The review** found three High, five Medium and ten Low problems ([phase-4.md](../phase-4.md#status) lists them and what was done). Two High ones were the recurring fault: two `public` functions with one export name passed the check and crashed the build (now C0251, and test files' functions aren't exported), and a file's interface left out type parameters and default bodies, so a kept check went stale (now a test compares kept and fresh checks after 241 small edits). The third was cost: every file's check collected the whole project, so 1,000 files ran past 29 GB; collected once per edit, they take 3.4 s and 343 MB.
 
+### 0043: databases
+
+**Context.** The maintainer asked which database features agents rely on, and whether Cairn should support databases natively. Research for the record found two failures: wrong table and column names, behind over 80% of failed generated queries in one study of two text-to-SQL benchmarks, and agents destroying data, which decision 0033 had already made the AI preview's first demonstration.
+
+**Chosen** (each from three options, by the maintainer):
+- `Std.Db` reaches **SQLite and Postgres** through one `Db`; other databases are packages. Drivers are the host's.
+- **Queries are SQL, checked when compiling** against the project's migrations in `db/`: a parameter of type `Sql` takes only a string literal, each `{...}` in it is a bound parameter, and a table or column the schema doesn't have is a compile error with the closest name as its fix. Rows come back as typed records.
+- A statement's kind is checked against `uses` (`Db.Read`, `Db.Write`, `Db.Schema`); an `update` or `delete` with no `where` doesn't compile; a grant names tables and caps rows; writes can be previewed; a migration that destroys data must say so.
+- For agents: a `schema` tool, a fresh database for each test, recorded query results, and forking a SQLite database.
+
+**Rejected.** SQLite only, or Postgres only. A query builder with no SQL (lambdas turned into SQL, and an API models would have to guess). SQL checked only when run (the most common failure left to users).
+
+**What it costs.** A SQL parser and a schema model for two dialects inside the 3 MB compiler. It refines decision 0033: Postgres's database part is native instead of a generated client.
+
+**When.** SQLite and the checks in Phase 5, under the AI preview's agent that can't delete production; Postgres after it; vectors in Phase 6.
+
+Record: [0043](../decisions/0043-databases.md). Spec: [chapter 8](../../spec/08-databases.md).
+
+### 0044: a framework for AI services
+
+**Context.** C# has ASP.NET and Ruby has Rails; the maintainer asked whether Cairn should have one, in a new public repository. Rails argues that its conventions are a map for coding agents; Gleam's server framework was extracted by its creator from real applications.
+
+**Chosen.** An official framework for AI services and agents, in its own repository, begun once packages exist (after Phase 8) and extracted from the first real application built in Cairn. Conventions for routes, tools, agents, evals and migrations; a `[Tool]` served over both HTTP and MCP; a route's permissions are its function's `uses`. The standard library keeps whatever two frameworks would both need.
+
+**Rejected.** Starting now in the language's repository (an API built on parts that don't exist yet). No official framework, as Go (no conventions for agents). A general web framework, or a full-stack one, as its focus.
+
+Record: [0044](../decisions/0044-a-framework-for-ai-services.md).
+
 ## Where it stands
 
-As of 5 December 2026, release 0.0.40 and the phase's branch:
+As of 5 December 2026, release 0.0.42:
 
 - **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
-- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built; next is M2, what a module shows and the tools across files. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
+- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built and released; databases and a framework are designed ([0043](#0043-databases), [0044](#0044-a-framework-for-ai-services)); next is M2, what a module shows and the tools across files. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
 - **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 
@@ -725,3 +754,5 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0040](../decisions/0040-what-a-module-shows.md) | 4 Dec | 4 | Opaque types, and an interface nobody types | [0040](#0040-what-a-module-shows) |
 | [0041](../decisions/0041-questions-and-promises.md) | 4 Dec | 4 | Questions and promises; how the library's list is set | [0041](#0041-questions-and-promises) |
 | [0042](../decisions/0042-a-character-is-a-string.md) | 4 Dec | 4 | `text[i]` is a one-character string | [0042](#0042-a-character-is-a-string) |
+| [0043](../decisions/0043-databases.md) | 5 Dec | 4 | SQLite and Postgres; SQL checked against the migrations | [0043](#0043-databases) |
+| [0044](../decisions/0044-a-framework-for-ai-services.md) | 5 Dec | 4 | A framework for AI services, after v0.1 | [0044](#0044-a-framework-for-ai-services) |

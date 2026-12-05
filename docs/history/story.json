@@ -2564,6 +2564,64 @@
       ]
     },
     {
+      "id": "walls-and-windows",
+      "title": "Walls and windows",
+      "when": "5 December 2026",
+      "intro": "Decision 40, built: what one file shows another.",
+      "panels": [
+        {
+          "id": "m2-opaque",
+          "title": "A type nobody else can forge",
+          "scene": "code",
+          "caption": "Outside its file, an opaque type can't be built, opened or taken apart. `Parse` is the only way to get an `Email`.",
+          "file": "src/mail/forge.crn",
+          "lines": [
+            "Email Forge() =>",
+            "    Email(\"not an email\");",
+            "",
+            "string Raw(Email e) => e.Value;",
+            "",
+            "bool Went(Delivery d) => d is Sent;"
+          ],
+          "stamp": "C0252",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "The constructor is the file's own door."
+            }
+          ],
+          "sources": [
+            "decision:0040",
+            "doc:tests/corpus/projects/C0252-opaque/src/mail/forge.crn"
+          ]
+        },
+        {
+          "id": "m2-the-review",
+          "title": "Three places, the wrong three",
+          "scene": "review",
+          "caption": "The reviewer found a rename that was accepted and changed what the program printed. The check had counted places; it compares them now.",
+          "found": [
+            "a rename that changed what runs",
+            "a bare case name inside an opaque enum",
+            "a link out of the agent server's folder",
+            "a new file the agent server didn't see",
+            "a name written in full, not found"
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A rename changes every file or refuses."
+            }
+          ],
+          "sources": [
+            "doc:docs/phase-4.md#status",
+            "doc:docs/history/journal.md"
+          ]
+        }
+      ]
+    },
+    {
       "id": "where-the-data-lives",
       "title": "Where the data lives",
       "when": "5 December 2026",
@@ -2645,11 +2703,11 @@
             ],
             [
               "Phase 4",
-              "1 of 8 milestones built"
+              "2 of 8 milestones built"
             ],
             [
               "Newest release",
-              "0.0.42"
+              "0.0.44"
             ],
             [
               "First readiness score",
@@ -2657,7 +2715,7 @@
             ],
             [
               "Next",
-              "M1's review, then what a module shows"
+              "the standard library, written down"
             ]
           ],
           "says": [

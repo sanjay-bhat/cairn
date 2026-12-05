@@ -1930,6 +1930,15 @@
           "name": "identifier"
         },
         {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "opaque"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
           "type": "SYMBOL",
           "name": "number"
         },
@@ -4443,6 +4452,10 @@
     }
   ],
   "conflicts": [
+    [
+      "modifiers",
+      "_expression"
+    ],
     [
       "_expression",
       "_branch"

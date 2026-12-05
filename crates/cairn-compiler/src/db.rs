@@ -103,6 +103,10 @@ struct ProjectState {
     consts: Option<(u64, Arc<crate::check::consts::Consts>)>,
     /// The project's declarations collected, and the edit count they were collected at.
     collected: Option<(u64, Arc<crate::check::Collected>)>,
+    /// Each file as the editor queries read it, and the edit count it was made at: a
+    /// question about a name asks every file that writes it, and making a view copies
+    /// the project's declarations.
+    views: HashMap<usize, (u64, FileView)>,
 }
 
 /// What stops a project being built: each file's messages, by its path.
@@ -651,6 +655,7 @@ pub struct Place {
 /// A file as the editor queries read it (`ide.rs`): its text, its tree, and its check with
 /// names as the file writes them and places in its own text. For a project's file that
 /// is `check::view`'s local view; for a program of one file it is the check itself.
+#[derive(Clone)]
 pub struct FileView {
     pub text: Arc<str>,
     pub file: Arc<File>,
@@ -694,6 +699,11 @@ impl Database {
         };
         let mut st = self.project.lock().unwrap();
         let analysis = self.member_analysis(&mut st, i);
+        if let Some((at, kept)) = st.views.get(&i) {
+            if *at == st.generation {
+                return kept.clone();
+            }
+        }
         let short = st.names.short_names(i);
         let local = crate::check::view::Local {
             file: i,
@@ -703,11 +713,14 @@ impl Database {
         // Parsed again from the start of its own text: the tree the checker used has
         // full names and the project's offsets.
         let file = crate::syntax::parse_file(&text).0;
-        FileView {
+        let view = FileView {
             analysis: Arc::new(local.analysis(&analysis)),
             file: Arc::new(file),
             text,
-        }
+        };
+        let generation = st.generation;
+        st.views.insert(i, (generation, view.clone()));
+        view
     }
 
     /// `target`, named as file `i` writes it, with every name in full. `None` for a
@@ -855,16 +868,21 @@ impl Database {
             });
         };
         let view = self.view(path);
-        let (_, old) = view.ide().rename_rules(offset, new_name)?;
+        let (target, old) = view.ide().rename_rules(offset, new_name)?;
+        // A name this file can only write in full is renamed by its last part.
+        let old = match target {
+            Target::Local(_) => old,
+            _ => crate::project::short(&old).to_string(),
+        };
         if old == new_name {
             return Ok(Vec::new());
         }
         let (_, places, declared) = self
             .everywhere(path, offset)
             .ok_or("there is nothing here that can be renamed")?;
-        if declared.is_none() {
+        let Some(declared) = declared else {
             return Err("this is declared outside the project, so it can't be renamed".into());
-        }
+        };
         // The edits by file, in order. Each has to replace the old name and nothing
         // else: a name written in full (`Acme.Orders.Find`) isn't one this can rewrite.
         let mut by_file: Vec<FileEdits> = Vec::new();
@@ -890,7 +908,9 @@ impl Database {
             |db: &Database, f: &str| db.diagnostics(f).iter().filter(|d| d.is_error()).count();
         let mut after = Database::new();
         after.set_project(layout.clone());
-        let mut first: Option<(String, u32)> = None;
+        // Where each renamed name will be, in the renamed text of its file.
+        let mut moved: Vec<(String, u32)> = Vec::new();
+        let mut declared_at: Option<(String, u32)> = None;
         for member in &layout.members {
             let text = self.text(&member.path);
             if crate::syntax::parse_file(&text)
@@ -911,8 +931,9 @@ impl Database {
                 .flat_map(|(_, e)| e)
             {
                 renamed.push_str(&text[last..span.start as usize]);
-                if first.is_none() {
-                    first = Some((member.path.clone(), renamed.len() as u32));
+                moved.push((member.path.clone(), renamed.len() as u32));
+                if member.path == declared.path && *span == declared.span {
+                    declared_at = moved.last().cloned();
                 }
                 renamed.push_str(new);
                 last = span.end as usize;
@@ -934,11 +955,18 @@ impl Database {
                 ));
             }
         }
-        let wanted: usize = by_file.iter().map(|(_, e)| e.len()).sum();
-        let found = first
-            .map(|(f, at)| after.references(&f, at, true).len())
-            .unwrap_or(0);
-        if found != wanted {
+        // Asked from the declaration, the renamed project has to find the new name in
+        // exactly the places that were edited: one more, one fewer or one elsewhere means
+        // some name now means something else (a local of that name was in the way).
+        let mut found: Vec<(String, u32)> = declared_at
+            .map(|(f, at)| after.references(&f, at, true))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.path, p.span.start))
+            .collect();
+        found.sort();
+        moved.sort();
+        if found != moved {
             return Err(format!(
                 "renaming it to `{new_name}` would change what some name means: `{new_name}` is already something else here"
             ));
@@ -1770,6 +1798,58 @@ mod tests {
         let edits = db.rename("src/main.crn", o, "order").unwrap();
         assert_eq!(edits.len(), 1);
         assert_eq!(edits[0].1.len(), 2);
+    }
+
+    #[test]
+    fn a_rename_that_would_change_what_runs_is_refused() {
+        // Renaming `Tag` to `f` gains no error, and the local `f` has as many uses as
+        // there are edits: only comparing the places themselves tells them apart.
+        let db = project(&[
+            (
+                "src/main.crn",
+                "Acme",
+                Role::Entry,
+                "using Acme.Orders;\nlet f = (string s) => s + \"#\";\nConsole.Print(Tag(\"m\") + f(\"x\") + UseB());\n",
+            ),
+            ("src/orders/a.crn", "Acme.Orders", Role::Source, "public string Tag(string s) => s + \"!\";\n"),
+            ("src/orders/b.crn", "Acme.Orders", Role::Source, "public string UseB() => Tag(\"b\");\n"),
+        ]);
+        let from = at(&db, "src/orders/a.crn", "Tag");
+        let why = db.rename("src/orders/a.crn", from, "f").unwrap_err();
+        assert!(why.contains("already something else"), "{why}");
+        assert_eq!(
+            db.rename("src/orders/a.crn", from, "Label").unwrap().len(),
+            3
+        );
+    }
+
+    #[test]
+    fn a_name_written_in_full_is_found_and_renamed() {
+        let db = project(&[
+            (
+                "src/orders/a.crn",
+                "Acme.Orders",
+                Role::Source,
+                "public record Order(int Id);\npublic int Tag(int n) => n;\n",
+            ),
+            (
+                "src/bill/c.crn",
+                "Acme.Bill",
+                Role::Source,
+                "int Use() => Acme.Orders.Tag(1) + Acme.Orders.Order(2).Id;\n",
+            ),
+        ]);
+        let tag = at(&db, "src/orders/a.crn", "Tag");
+        assert_eq!(db.references("src/orders/a.crn", tag, true).len(), 2);
+        let there = at(&db, "src/bill/c.crn", "Tag");
+        assert_eq!(
+            db.definition("src/bill/c.crn", there).map(|p| p.path),
+            Some("src/orders/a.crn".to_string())
+        );
+        let edits = db.rename("src/bill/c.crn", there, "Mark").unwrap();
+        assert_eq!(edits.len(), 2);
+        let order = at(&db, "src/orders/a.crn", "Order");
+        assert_eq!(db.references("src/orders/a.crn", order, true).len(), 2);
     }
 
     #[test]

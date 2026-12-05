@@ -177,6 +177,15 @@ pub fn load(root: &Path) -> Result<Found, String> {
     // Which folder gave each namespace, to catch two that give the same one.
     let mut gave: std::collections::HashMap<String, Vec<String>> = Default::default();
     for (top, test) in [("src", false), ("tests", true)] {
+        // A project's files are inside its folder: a `src` that is a link to somewhere
+        // else would let a tool kept to one folder read another.
+        let linked =
+            std::fs::symlink_metadata(root.join(top)).is_ok_and(|m| m.file_type().is_symlink());
+        if linked {
+            return Err(format!(
+                "{shown}: `{top}` is a link, and a project's files have to be inside its own folder"
+            ));
+        }
         let mut files = Vec::new();
         walk(&root.join(top), &mut Vec::new(), &mut files);
         for (folders, path) in files {
@@ -278,7 +287,7 @@ pub fn interface_text(
     }
     if !any {
         return Err(
-            "no file under `src/` matches: an interface is what a namespace's source files offer"
+            "nothing there offers an interface: it is what a namespace's files under `src/` offer other files, and the entry file and test files offer none"
                 .into(),
         );
     }

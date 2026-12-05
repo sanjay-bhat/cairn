@@ -158,10 +158,24 @@ The third slice: **the tools across files.**
 
 - **`cairn lsp` and `cairn mcp` open the project a file belongs to**, the first time they are asked about one of its files: the file is checked with the rest of the project, each other file read from disk (an editor's open files are the editor's text).
 - **Definition, references, hover and rename cross files.** The queries written for one file (`ide.rs`) are unchanged: each file is read through a local view of its check (`check/view.rs`), with every full name replaced by the name that file writes and its places moved back into its own text. The database turns each file's answer back into full names and joins them.
-- **A rename changes every file or refuses.** It is done on a copy of the project, which must gain no error, and the new name must be found in exactly the places the old one was. A name written in full (`Acme.Orders.Find`) where it is used is refused, with the file named.
-- **The done-when holds as tests:** a rename of a name used in three files gives one edit in each, or an error (`db.rs`, `lsp.rs`); another file can't build an opaque type by any of eleven ways (`C0252-opaque`); and an `mcp` session reads `Shop.Orders`'s interface, writes new code for the entry file from it, and has it checked against the whole project, having sent no file of that namespace (`mcp.rs`).
+- **A rename changes every file or refuses.** It is done on a copy of the project, which must gain no error, and asked from the declaration, the new name must be found in exactly the places that were edited. A name written in full (`Acme.Orders.Find`) is found and renamed by its last part.
+- **The done-when holds as tests:** a rename of a name used in three files gives one edit in each, or an error (`db.rs`, `lsp.rs`); another file can't get inside an opaque type by any of the ways tried, bare case names included (`C0252-opaque`); and an `mcp` session reads `Shop.Orders`'s interface, writes new code for the entry file from it, and has it checked against the whole project, having sent no file of that namespace (`mcp.rs`).
+
+**The review.** An independent agent reviewed and tested the milestone: one High finding, six Medium, and four lower. All are fixed, each with a test:
+
+- *A rename could change what the program does and be accepted.* The check counted the places the new name was found, starting from the first edit; a local of the new name with as many uses passed. It now asks from the declaration and compares the places themselves.
+- *A bare case name got inside an opaque enum*: `d is Sent`, or `Sent =>` in a `match`, from another file. It is C0252 now, and a `match` on an opaque type that isn't complete is told to end in `_`, where it was offered the cases it can't name.
+- *`cairn mcp`'s folder could be left through a project whose `src` was a link.* A project whose `src` or `tests` is a link doesn't load, and the server reads a project only if every file of it is inside its folder.
+- *`cairn mcp` missed a file added after it opened the project.* It reads the project's folders again at every question.
+- *A name written in full wasn't found* by references, definition or rename. The checker records it now, at its last part.
+- *The printed interface* dropped default values (a parameter with one now shows `= ...`), dropped every `extend` block under `--public`, and showed an interface's `private` member.
+- *The cost of a question about a name* grew with files × declarations; each file's view is kept until the next edit.
+- *The tree-sitter grammar took `opaque` for the word wherever a declaration could start*, so `opaque = 1;` was an error there; a variable of the name is let back in.
+- The C0252 message lists the functions that return the type, as decision 0040 said it would.
 
 **Known gaps after M2's build:**
+
+- The first question about a name after an edit still makes a view of every file that writes it, each a copy of the project's declarations. It is kept until the next edit; making it cheaper is for when a project is large enough to notice.
 
 - A constant has no hover, definition or rename: the queries know functions, types, members, cases and locals.
 - Completion offers what the file itself can name; it doesn't yet offer the members of a namespace after `Acme.Orders.`.

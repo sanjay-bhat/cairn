@@ -470,7 +470,7 @@ fn opaque_error(owner: &str, message: String, label: &str, span: Span) -> Diagno
     Diagnostic::error("C0252", message, span)
         .with_label(label)
         .with_note(format!(
-            "outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; get a `{owner}` from one of those"
+            "outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `{owner}` comes from a function or a static method that returns one"
         ))
 }
 
@@ -1583,6 +1583,7 @@ impl Checker<'_> {
                         span,
                     ),
                 };
+                let d = self.with_ways(tn, d);
                 if !self
                     .diags
                     .iter()
@@ -1593,6 +1594,7 @@ impl Checker<'_> {
                 return;
             }
         }
+        let Some(def) = self.def(tn) else { return };
         let Some(&at) = def.private_members.get(name) else {
             return;
         };
@@ -1622,6 +1624,52 @@ impl Checker<'_> {
         let def = self.def(tn)?;
         (def.opaque && def.span.file() != Span::at(self.base).file())
             .then(|| names.path(def.span).to_string())
+    }
+
+    /// Adds to an opaque type's error the ways this file has of getting one (decision
+    /// 0040): the type's static methods and the functions this file can name that return
+    /// it, plain or inside an `Option` or a `Result`.
+    fn with_ways(&self, tn: &str, d: Diagnostic) -> Diagnostic {
+        let (Some(names), Some(def)) = (self.names, self.def(tn)) else {
+            return d;
+        };
+        fn gives(t: &Ty, tn: &str) -> bool {
+            match t {
+                Ty::Named(n, _) => n == tn,
+                Ty::Option(a) | Ty::Task(a) => gives(a, tn),
+                Ty::Result(a, _) => gives(a, tn),
+                _ => false,
+            }
+        }
+        let here = Span::at(self.base);
+        let owner = crate::project::short(&def.name);
+        let mut ways: Vec<String> = def
+            .methods
+            .iter()
+            .filter(|m| m.is_static && gives(&m.ret, &def.name))
+            .filter(|m| {
+                def.private_members
+                    .get(&m.name)
+                    .is_none_or(|at| at.file() == here.file())
+            })
+            .map(|m| format!("`{owner}.{}`", m.name))
+            .collect();
+        let mut funcs: Vec<&str> = names
+            .visible(here)
+            .filter(|short| {
+                self.syms
+                    .funcs
+                    .get(names.full(short, here))
+                    .is_some_and(|f| gives(&f.ret, &def.name))
+            })
+            .collect();
+        funcs.sort_unstable();
+        ways.extend(funcs.into_iter().map(|f| format!("`{f}`")));
+        ways.truncate(6);
+        match ways.is_empty() {
+            true => d,
+            false => d.with_note(format!("here, these return one: {}", ways.join(", "))),
+        }
     }
 
     /// A top-level function, by its full name or by the name this file calls it.
@@ -2852,6 +2900,12 @@ impl Checker<'_> {
                     if let Some(c) = self.syms.consts.get(&full) {
                         return c.ty.clone();
                     }
+                    // For editors: the last part of the name is where it is used.
+                    let named = match self.syms.funcs.contains_key(&full) {
+                        true => Named::Func(full.clone()),
+                        false => Named::Type(full.clone()),
+                    };
+                    self.locals.names.push((name.span, named));
                     return match self.syms.funcs.get(&full) {
                         Some(f) => f.func_ty(),
                         None => Ty::TypeName(full),
@@ -5380,6 +5434,11 @@ impl Checker<'_> {
                         let t = c.ty.clone();
                         return self.call_value(t, args, &name.name, span);
                     }
+                    let named = match self.syms.funcs.contains_key(&full) {
+                        true => Named::Func(full.clone()),
+                        false => Named::Type(full.clone()),
+                    };
+                    self.locals.names.push((name.span, named));
                     return match self.syms.funcs.get(&full).cloned() {
                         Some(sig) => self.call_sig(&sig, &[], None, args, &name.name, span),
                         None => self.construct(&full, None, args, expected, span, name.span),
@@ -6829,6 +6888,25 @@ impl Checker<'_> {
         if missing.patterns.is_empty() {
             return;
         }
+        // An opaque type's cases can't be named here, so they aren't offered.
+        if let Ty::Named(n, _) = st {
+            if self.walled(n).is_some() {
+                let owner = crate::project::short(n);
+                let keyword = Span::new(e.span.start as usize, e.span.start as usize + 5);
+                let mut d = Diagnostic::error(
+                    "C0209",
+                    format!("`match` on the opaque `{owner}` doesn't handle every value"),
+                    keyword,
+                )
+                .with_label("needs `_ => ...`")
+                .with_note("an opaque type's cases can be named only in its own file: ask it with its methods, and end the `match` with `_ => ...`");
+                if let Some(edits) = self.missing_arms_fix(e.span, arms, &["_".to_string()]) {
+                    d = d.with_fix("add a catch-all `_` case", edits);
+                }
+                self.err(d);
+                return;
+            }
+        }
         let rendered: Vec<String> = missing
             .patterns
             .iter()
@@ -6962,6 +7040,24 @@ impl Checker<'_> {
                 }
             }
             PatternKind::Name(id) => {
+                // A bare name that is a case of an opaque enum from another file: not a
+                // case test there, and not quietly a new variable either.
+                if let Ty::Named(n, _) = ty {
+                    let a_case = self.unit_case(&id.name, ty).is_some()
+                        || self.case_with_data(&id.name, ty).is_some();
+                    if let (true, Some(file)) = (a_case, self.walled(n)) {
+                        let owner = crate::project::short(n).to_string();
+                        let d = opaque_error(
+                            &owner,
+                            format!("`{owner}` is opaque: its cases can be named only in {file}"),
+                            "not a name outside its file",
+                            id.span,
+                        );
+                        let d = self.with_ways(n, d);
+                        self.err(d);
+                        return Pat::Lenient;
+                    }
+                }
                 if let Some(c) = self.unit_case(&id.name, ty) {
                     // Which enum's case this is, for editors: decided by the type being
                     // matched, never by the name alone (`None` may be an Option's).
@@ -7087,12 +7183,14 @@ impl Checker<'_> {
         if let Ty::Named(n, _) = ty {
             if let Some(file) = self.walled(n) {
                 let owner = crate::project::short(n).to_string();
-                self.err(opaque_error(
+                let d = opaque_error(
                     &owner,
                     format!("`{owner}` is opaque: only {file} can take one apart"),
                     "a pattern would look inside it",
                     p.span,
-                ));
+                );
+                let d = self.with_ways(n, d);
+                self.err(d);
                 for a in args.unwrap_or_default() {
                     self.pattern(a, &Ty::Unknown);
                 }

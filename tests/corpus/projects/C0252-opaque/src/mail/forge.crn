@@ -15,3 +15,15 @@ extend Email {
 
 // What a hole offers never names a hidden field.
 string Show(Email e) => todo();
+
+// A bare case name is no way round: it isn't a case test here, nor a new variable.
+bool Went(Delivery d) => d is Sent;
+string Word(Delivery d) => match (d) {
+    Sent => "sent",
+    _ => "other",
+};
+
+// A `match` on one can only end in `_`.
+int Count(Delivery d) => match (d) {
+    _ when false => 1,
+};

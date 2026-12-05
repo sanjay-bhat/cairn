@@ -1363,3 +1363,27 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   name in its hole, and was told, rightly, that nothing is declared there.
 - **Left.** Constants have no hover or rename; completion after a namespace's name; one
   project a server; no watching of the disk for new files.
+
+## 2026-12-05: milestone 2's review
+
+- **What happened.** An independent agent drove both servers with scripts of its own and
+  found eleven things, one of them High: a rename across files that changed what the
+  program printed and was accepted. Renaming `Tag` to `f`, where the entry file had a
+  local `f` used three times, gave three edits and no error; the check counted three
+  places for the new name and was satisfied. It was counting the wrong `f`.
+- **Decided.** The rename's proof is now about places, not a count: asked from the
+  declaration in the renamed copy, the new name has to be found at exactly the edited
+  places.
+- **Also fixed.** A bare case name (`d is Sent`) reached inside an opaque enum, since
+  bare names in patterns went another way than `Enum.Case`. A project whose `src` is a
+  link let `cairn mcp` read outside its folder; such a project no longer loads. The
+  server now reads a project's folders at every question, so a file an agent has just
+  written is seen. A name written in full is recorded by the checker, which is what
+  AGENTS.md already asked of every way of resolving a name. The printed interface shows
+  that a parameter has a default, keeps `extend` blocks under `--public`, and hides an
+  interface's private member. The grammar lets `opaque` be assigned to.
+- **Corrected in the spec.** It said the printed interface states whether a type can be
+  a key, has an order or has a schema. It doesn't; the compiler's own copy holds what
+  decides them.
+- **Left.** The first question after an edit still copies the project's declarations for
+  each file that writes the name.

@@ -19,3 +19,13 @@ let opaque = Email("a@b");
 Console.Print(opaque.Value);
 Console.Print(Door.Shut);
 Console.Print(Counter().Next());
+
+// Assigned to, and called on: still a name.
+var counted = 0;
+void Count() {
+    var opaque = 1;
+    opaque = opaque + 1;
+    counted = opaque;
+}
+Count();
+Console.Print(counted);

@@ -496,7 +496,10 @@ pub fn declarations(file: &File, public_only: bool) -> String {
     for decl in &file.decls {
         match decl {
             TopDecl::Item(item) => {
-                if !shown(item.public, item.private) {
+                // An `extend` block carries no word of its own: it is shown for what
+                // is in it, and for what it makes its type implement.
+                let extend = matches!(item.kind, ItemKind::Extend(_)) && !item.private;
+                if !extend && !shown(item.public, item.private) {
                     continue;
                 }
                 let before = out.len();
@@ -553,6 +556,21 @@ fn generics_str(gs: &[GenericParam]) -> String {
     format!("<{}>", g.join(", "))
 }
 
+/// Parameters as a caller reads them: one with a default value says it has one, since
+/// the argument can be left out. (The value isn't printed: it is a body of a kind.)
+fn written_params(ps: &[Param]) -> String {
+    ps.iter()
+        .map(|p| {
+            let default = if p.default.is_some() { " = ..." } else { "" };
+            match &p.ty {
+                Some(t) => format!("{} {}{default}", type_str(t), p.name.name),
+                None => format!("{}{default}", p.name.name),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// A function's signature as it is written: `async Order Find(string id) uses Net`.
 fn written_sig(f: &FnDecl) -> String {
     let mut s = String::new();
@@ -564,7 +582,7 @@ fn written_sig(f: &FnDecl) -> String {
         type_str(&f.ret),
         f.name.name,
         generics_str(&f.generics),
-        params_str(&f.params)
+        written_params(&f.params)
     ));
     if !f.uses.is_empty() {
         s.push_str(&format!(" uses {}", names(&f.uses)));
@@ -616,7 +634,7 @@ fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, h
             doc_lines(out, depth, &item.doc);
             let made_of = match item.opaque {
                 true => String::new(),
-                false => format!("({})", params_str(&r.params)),
+                false => format!("({})", written_params(&r.params)),
             };
             let head = format!(
                 "{p}record {}{}{made_of}{}",
@@ -652,7 +670,7 @@ fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, h
                 .cases
                 .iter()
                 .map(|c| match &c.params {
-                    Some(ps) => format!("{}({})", c.name.name, params_str(ps)),
+                    Some(ps) => format!("{}({})", c.name.name, written_params(ps)),
                     None => c.name.name.clone(),
                 })
                 .collect();
@@ -675,8 +693,9 @@ fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, h
             doc_lines(out, depth, &item.doc);
             let head = format!("{p}interface {}{}", i.name.name, generics_str(&i.generics));
             let mut inner = String::new();
-            // What an interface asks for is the interface: all of it is shown.
-            for m in &i.members {
+            // What an interface asks for is the interface: all of it is shown, but a
+            // default's `private` helper.
+            for m in i.members.iter().filter(|m| !m.private) {
                 declaration(&mut inner, depth + 1, m, false, false);
             }
             dline(out, depth, &format!("{head} {{"));
@@ -725,7 +744,7 @@ fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, h
                 dline(
                     out,
                     depth,
-                    &format!("{p}{}({});", c.name.name, params_str(&c.params)),
+                    &format!("{p}{}({});", c.name.name, written_params(&c.params)),
                 );
             }
         }
@@ -738,4 +757,39 @@ fn dline(out: &mut String, depth: usize, text: &str) {
     out.push_str(&"    ".repeat(depth));
     out.push_str(text);
     out.push('\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::parse_file;
+
+    #[test]
+    fn the_printed_interface_shows_what_a_caller_needs_and_nothing_private() {
+        let src = "/// Greets.\n///\n/// A second paragraph.\npublic string Greet(string name, int times = 2) => name;\nprivate int Helper() => 1;\nint Package() => 2;\npublic interface Named {\n    string Name();\n    private int Inner() => 1;\n}\npublic record Sq(double Side);\nextend Sq : Named {\n    public string Name() => \"sq\";\n    private int Own() => 1;\n}\npublic opaque record Email(string Value) {\n    public string Text => Value;\n    Email(int n) { }\n}\ntest \"t\" { }\n";
+        let (file, diags) = parse_file(src);
+        assert!(diags.is_empty(), "{diags:?}");
+        let all = declarations(&file, false);
+        // A default says it is one; only the first paragraph of a doc comment.
+        assert!(
+            all.contains("/// Greets.\npublic string Greet(string name, int times = ...);"),
+            "{all}"
+        );
+        assert!(!all.contains("second paragraph"), "{all}");
+        for hidden in ["Helper", "Inner", "Own", "Value", "test", "Email("] {
+            assert!(!all.contains(hidden), "{hidden} in:\n{all}");
+        }
+        assert!(all.contains("int Package();"), "{all}");
+        assert!(
+            all.contains("public opaque record Email {\n    public string Text => ...;\n}"),
+            "{all}"
+        );
+        // To other packages: what is `public`, and what a type now implements.
+        let public = declarations(&file, true);
+        assert!(!public.contains("Package"), "{public}");
+        assert!(
+            public.contains("extend Sq : Named {\n    public string Name();\n}"),
+            "{public}"
+        );
+    }
 }

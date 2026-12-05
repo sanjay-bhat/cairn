@@ -885,14 +885,31 @@ impl Server {
         if !inside(&self.root, &root) {
             return None;
         }
-        let known = self.project.as_ref().filter(|p| p.root == root);
-        if known.is_none_or(|p| p.layout.index(&key).is_none()) {
-            if self.project.as_ref().is_some_and(|p| p.root != root) {
-                return None;
+        if self.project.as_ref().is_some_and(|p| p.root != root) {
+            return None;
+        }
+        // The project as it now is on disk: an agent adds and removes files between one
+        // question and the next. Reading the folders again is cheap.
+        let found = crate::project::load(&root).ok()?;
+        found.layout.index(&key)?;
+        // Every file of it has to be inside the server's folder too.
+        let all_inside =
+            found.layout.members.iter().all(|m| {
+                std::fs::canonicalize(&m.path).is_ok_and(|real| inside(&self.root, &real))
+            });
+        if !all_inside {
+            return None;
+        }
+        if self
+            .project
+            .as_ref()
+            .is_none_or(|p| p.layout != found.layout)
+        {
+            if let Some(old) = &self.project {
+                for m in &old.layout.members {
+                    self.db.remove_file(&m.path);
+                }
             }
-            // First sight of the project, or a file added to it since.
-            let found = crate::project::load(&root).ok()?;
-            found.layout.index(&key)?;
             for m in &found.layout.members {
                 self.db.remove_file(&m.path);
                 self.held.retain(|p| p != &m.path);
@@ -927,6 +944,15 @@ impl Server {
                 format!("there is no `cairn.toml` in or above {path}: an interface is a project's")
             })?;
         let found = crate::project::load(&root)?;
+        let all_inside =
+            found.layout.members.iter().all(|m| {
+                std::fs::canonicalize(&m.path).is_ok_and(|real| inside(&self.root, &real))
+            });
+        if !all_inside {
+            return Err(format!(
+                "the project at `{path}` has files outside the folder this server was started in, and it only reads files inside it"
+            ));
+        }
         // The project's own folder is all of it.
         let under: Vec<std::path::PathBuf> = match real == root {
             true => Vec::new(),
@@ -1786,6 +1812,99 @@ mod tests {
         )
         .unwrap_err();
         assert!(refused.contains("outside the folder"), "{refused}");
+    }
+
+    /// A project on disk under a fresh folder; gives the folder.
+    fn project_in(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("cairn-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("proj/src/orders")).unwrap();
+        std::fs::write(root.join("proj/cairn.toml"), "[package]\nname = \"acme\"\n").unwrap();
+        std::fs::write(
+            root.join("proj/src/main.crn"),
+            "using Acme.Orders;\nConsole.Print(A());\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("proj/src/orders/a.crn"), "public int A() => 1;\n").unwrap();
+        std::fs::canonicalize(&root).unwrap()
+    }
+
+    #[test]
+    fn a_file_added_to_a_project_is_seen_at_the_next_question() {
+        let root = project_in("added");
+        let main = root.join("proj/src/main.crn");
+        let mut s = Server::within(&root);
+        let args = format!(r#"{{"file":"{}"}}"#, main.display());
+        assert_eq!(
+            call(&mut s, "check", &args).unwrap().get("errors").as_u32(),
+            Some(0)
+        );
+        // The agent writes a new file, uses it, and asks again.
+        std::fs::write(root.join("proj/src/orders/b.crn"), "public int B() => 2;\n").unwrap();
+        std::fs::write(&main, "using Acme.Orders;\nConsole.Print(A() + B());\n").unwrap();
+        let again = call(&mut s, "check", &args).unwrap();
+        assert_eq!(again.get("errors").as_u32(), Some(0), "{}", again.to_json());
+        // And removes one.
+        std::fs::remove_file(root.join("proj/src/orders/b.crn")).unwrap();
+        let gone = call(&mut s, "check", &args).unwrap();
+        assert_eq!(gone.get("errors").as_u32(), Some(1), "{}", gone.to_json());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_whose_src_is_a_link_out_of_the_folder_isnt_read() {
+        let root = project_in("linked");
+        let outside = root.with_extension("outside");
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(outside.join("ns")).unwrap();
+        std::fs::write(
+            outside.join("ns/s.crn"),
+            "/// Kept elsewhere.\npublic int Secret(string apiKey) => 1;\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("linked/tests")).unwrap();
+        std::fs::write(
+            root.join("linked/cairn.toml"),
+            "[package]\nname = \"acme\"\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("linked/src")).unwrap();
+        std::fs::write(
+            root.join("linked/tests/t.crn"),
+            "using Acme.Ns;\ntest \"t\" { Assert.Equal(Secret(\"k\"), 1); }\n",
+        )
+        .unwrap();
+        let mut s = Server::within(&root);
+        let refused = call(
+            &mut s,
+            "interface",
+            &format!(r#"{{"path":"{}"}}"#, root.join("linked").display()),
+        )
+        .unwrap_err();
+        assert!(refused.contains("is a link"), "{refused}");
+        // The test file is answered on its own: nothing of the linked folder is read.
+        let alone = call(
+            &mut s,
+            "check",
+            &format!(
+                r#"{{"file":"{}"}}"#,
+                root.join("linked/tests/t.crn").display()
+            ),
+        )
+        .unwrap();
+        assert!(!alone.to_json().contains("apiKey"), "{}", alone.to_json());
+        let def = call(
+            &mut s,
+            "definition",
+            &format!(
+                r#"{{"file":"{}","line":2,"name":"Secret"}}"#,
+                root.join("linked/tests/t.crn").display()
+            ),
+        );
+        assert!(def.is_err(), "{def:?}");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 
     fn ask(server: &mut Server, message: &str) -> Value {

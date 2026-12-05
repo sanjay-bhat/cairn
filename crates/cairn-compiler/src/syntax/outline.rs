@@ -20,7 +20,11 @@ pub fn outline(file: &File) -> String {
 /// lines, which say what its signatures' names mean, and every declaration's signature,
 /// with no bodies, tests or statements. Two versions of a file with the same interface
 /// check every other file the same way, so the database compares these.
-pub fn interface(file: &File) -> String {
+///
+/// With `constants`, the file is a source file, whose top-level `let`s are constants: each
+/// is listed with its type, written or its one literal's. Its value isn't: no other file's
+/// check depends on it, and the project's constants are worked out after every edit.
+pub fn interface(file: &File, constants: bool) -> String {
     let mut out = String::new();
     for decl in &file.decls {
         match decl {
@@ -50,6 +54,28 @@ pub fn interface(file: &File) -> String {
                     line(&mut out, 1, &format!("private {name}"));
                 }
                 defaults(&mut out, &offered);
+            }
+            TopDecl::Stmt(stmt) if constants => {
+                let Some((name, private)) = crate::project::constant_name(stmt) else {
+                    continue;
+                };
+                let StmtKind::Let {
+                    public, ty, init, ..
+                } = &stmt.kind
+                else {
+                    continue;
+                };
+                if private {
+                    line(&mut out, 0, &format!("private {}", name.name));
+                    continue;
+                }
+                let of = match (ty, init.as_ref().and_then(crate::project::literal_kind)) {
+                    (Some(t), _) => type_str(t),
+                    (None, Some(kind)) => kind.to_string(),
+                    (None, None) => "?".to_string(),
+                };
+                let public = if *public { "public " } else { "" };
+                line(&mut out, 0, &format!("{public}let {}: {of}", name.name));
             }
             TopDecl::Uses(..) | TopDecl::Stmt(_) => {}
         }

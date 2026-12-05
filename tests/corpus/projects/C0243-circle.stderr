@@ -1,0 +1,22 @@
+error[C0243]: the constant `Hard` depends on itself
+  --> src/limits/hard.crn:1:5
+   |
+ 1 | let Hard: int = Soft * 2;
+   |     ^^^^ needs its own value to be worked out
+   = note: `Hard` needs `Soft`, `Soft` needs `Hard`
+
+error[C0243]: the constant `Soft` depends on itself
+  --> src/limits/soft.crn:3:5
+   |
+ 3 | let Soft: int = Hard - Margin;
+   |     ^^^^ needs its own value to be worked out
+   = note: `Soft` needs `Hard`, `Hard` needs `Soft`
+
+error[C0243]: the constant `Alone` depends on itself
+  --> src/limits/soft.crn:5:5
+   |
+ 5 | let Alone: int = Alone + 1;
+   |     ^^^^^ needs its own value to be worked out
+   = note: `Alone` needs `Alone`
+
+Checked 3 files: 3 errors.

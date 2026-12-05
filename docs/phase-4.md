@@ -39,7 +39,7 @@ M8 is last by definition.
 
 | Milestone | Status |
 |---|---|
-| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project, and `private` is built. Still to build: constants, and the rest of decision 0039's rules |
+| M1. Modules across files | In progress: `cairn check`, `build`, `run` and `test` work on a project, and `private` and constants are built. Still to build: the rest of decision 0039's rules, `cairn fmt` on a project, and a project's table of lines |
 | M2. What a module shows, and tools across files | Designed (decision 0040); not started |
 | M3. The standard library, written down | The rule and string indexing designed (decisions 0041 and 0042); not started |
 | M4. Small tools for agents | Not started. Built ahead of the plan: the `manager` tool (decision 0038) |
@@ -89,10 +89,19 @@ The fourth slice: **`private`, and what the entry file keeps.**
 - **What a file offers leaves its `private` parts out**, names aside: changing a private function's signature checks that file again and no other (a test counts it).
 - **The editors know the word**: the TextMate and tree-sitter grammars and the Vim, Emacs and Sublime files colour `private` as a modifier, where it was marked as reserved.
 
+The fifth slice: **constants, and only the entry file runs code.**
+
+- **A top-level `let` of one name in a file under `src/` other than `main.crn` is a constant.** It belongs to its namespace like a function: other files use it by its name, in full (`Acme.Limits.Timeout`), or through `using`, and `private` keeps it to its file.
+- **The compiler works every constant out**, in whatever order they are written and across files, and writes the value where it is used. Its sums are the program's: an `int` divided rounds towards zero, `%` keeps the left side's sign, a `float`'s `%` is done as `double`s, strings are ordered by UTF-16 code units. The `constants` corpus project prints each constant beside the same sum done when the program runs.
+- **A constant is a number, a string or a `bool`.** Its value is literals and other constants, with operators, number conversions (`long(Max)`), `Math.PI` and `Math.E`, and strings with constants inside. Its type is written unless its value is one literal, and always when it is `public` (C0242).
+- **What would run is an error outside the entry file** (C0241): a `var`, a `let` of a pattern or with no value, a statement, a call, a list. A `double` joined to a string is one too: its digits are the host's to write. In a test file, `let`s and `var`s are still made afresh for each test, and any other statement is C0241.
+- **A constant that needs itself is C0243**, which names the way round; **one whose arithmetic doesn't fit, or divides by zero, is C0244**. Both would have been a panic when run.
+- **What a file offers holds each constant's name and type, not its value.** Changing a value checks that file again and no other (a test counts it); the constants are worked out again after every edit, in one step for the project, and what is wrong with one is said in its own file.
+- **An entry file's global used from another file is C0245**, like its functions and types, where it was an unknown name.
+
 **Not built yet**, each to come in this milestone:
 
 - A project's module has no table of lines, so a panic's stack names functions without their file and line.
-- Constants in files other than the entry file, and the errors for a statement there.
 - The rule that a signature names only types as visible as itself.
 - A folder and a type with one full name; a declaration named after a root namespace.
 - `cairn fmt` on a project's folder, and `cairn lsp` and `cairn mcp` opening a project (the tools are M2).

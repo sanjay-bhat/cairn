@@ -1114,3 +1114,45 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   stale in the same way. Nothing reads it but the tools of milestone 2, which will have
   to take declarations from the project and not from one file's check.
 
+
+## 2026-12-05: constants, and only the entry file runs code
+
+- **Attempt.** Decision 0039 says a top-level `let` outside the entry file is a constant,
+  which the compiler works out, so that no file's code runs before another's. Built as a
+  declaration of its namespace, like a function: renamed to its full name, collected into
+  the symbols, checked in its file, and worked out once for the whole project.
+- **Decided: the values are worked out outside any one file's check.** A file's check is
+  kept until an interface changes, and a constant's value is in no interface. Working the
+  values out inside a check would leave them stale; it would also put other files' types
+  into the file's own table, which the build merges. So the database has one more step,
+  made again after every edit: it reads each value's parts at the types the checker gave
+  them, and says what is wrong with a constant in that constant's file.
+- **Decided, a step from the record.** Decision 0039 says a constant's interface holds
+  "the type and the expression as written". It holds the type only. Another file's check
+  needs the type, and nothing else of it: the values are worked out from the project's
+  declarations, not from the interfaces. So editing a constant's value, like a function's
+  body, checks no other file again, and a test counts it.
+- **Decided, two more steps.** A constant is a number, a string or a `bool`: the values the
+  compiler can write into the program as they are (records, lists and enum cases stay on
+  0039's list for later). And number conversions (`long(Max)`) and `Math.PI` are allowed in
+  a value, since `long(Timeout) * 1000L` is the only way to widen an `int` constant.
+- **What happened.** Four codes. C0241 for anything at the top level of a source file that
+  would have to run (a `var`, a statement, a call, a list, a `let` of a pattern) and for a
+  statement in a test file; C0242 for a constant that needs its type written; C0243 for a
+  circle, whose note names the way round; C0244 for arithmetic that doesn't fit or divides
+  by zero. The circles are found with Tarjan's algorithm on a stack of its own, so a chain
+  of 200,000 constants needs no deep stack.
+- **Found on the way.**
+  - The program's arithmetic had to be matched, not assumed: `-7 / 2` is `-3`, `-7 % 2` is
+    `-1`, a `float`'s `%` is done as `double`s, strings are ordered by UTF-16 code units
+    (so `"～" < "😀"`), and `-x` is `0 - x`, which overflows for the smallest `int`. The
+    `constants` corpus project prints each constant beside the same sum done at run time.
+  - A `double` joined to a string can't be a constant: its digits are written by the host
+    (`String(n)` in JavaScript), and the compiler would have to agree with it to the last
+    digit. It is C0241, with that reason.
+  - The first sample used `2147483647L + Acme.Limits.MaxRetries`, a `long` and an `int`,
+    which Cairn never mixes. That is what led to allowing conversions.
+  - An entry file's global used from another file was an unknown name. It is C0245 now,
+    like the entry file's functions.
+  - A build test compared two modules and found them equal: nothing used the constant, and
+    a build leaves out what nothing reaches. The test now exports a function that uses it.

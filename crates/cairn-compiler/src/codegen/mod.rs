@@ -22,6 +22,7 @@ mod objects;
 mod runtime;
 mod strings;
 
+use crate::check::consts::Value;
 use crate::check::symbols::{DefKind, Symbols};
 use crate::check::ty::{Ty, PRIMITIVE_NAMES};
 use crate::check::{Analysis, Types};
@@ -95,6 +96,8 @@ pub struct Whole<'a> {
     pub entry: Option<usize>,
     /// The project's root namespace.
     pub root: &'a str,
+    /// The project's constants, worked out (`check::consts`), by full name.
+    pub consts: &'a HashMap<String, Value>,
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
@@ -106,6 +109,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         let mut m = Gen::new(whole.file, whole.types, whole.syms);
         m.test_mode = tests;
         m.names = Some(whole.names);
+        m.consts = Some(whole.consts);
         m.root = whole.root.to_string();
         // With no entry file, no file's spans are the entry's.
         m.entry_at = Span::at(crate::diag::file_base(
@@ -286,6 +290,8 @@ struct Gen<'a> {
     type_names: HashMap<String, (DefKind, usize)>,
     /// What the names written in each file of a project mean (decision 0039).
     names: Option<&'a crate::project::Names>,
+    /// A project's constants, worked out: their values are written where they are used.
+    consts: Option<&'a HashMap<String, Value>>,
     /// A place in the project's entry file: its globals are its own, and its `Main` is
     /// the program's.
     entry_at: Span,
@@ -382,6 +388,7 @@ impl<'a> Gen<'a> {
             types,
             syms,
             names: None,
+            consts: None,
             entry_at: Span::at(0),
             root: String::new(),
             type_names,
@@ -1492,8 +1499,53 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         parts.reverse();
         let full = parts.join(".");
-        (self.m.fn_names.contains_key(&full) || self.m.syms.types.contains_key(&full))
-            .then_some(full)
+        (self.m.fn_names.contains_key(&full)
+            || self.m.syms.types.contains_key(&full)
+            || self.m.syms.consts.contains_key(&full))
+        .then_some(full)
+    }
+
+    /// A constant of the project, by the name this code calls it or in full: its value is
+    /// written here, as if it were the literal.
+    fn constant(&mut self, name: &str, span: Span) -> Option<R<Ty>> {
+        let full = self.full(name);
+        self.m.syms.consts.get(full.as_str())?;
+        // The project's step works every constant out before anything is built, so one
+        // with no value here is the compiler's own mistake: no code, and it says so.
+        let _ = span;
+        let Some(value) = self.m.consts.and_then(|c| c.get(full.as_str())) else {
+            return Some(Err(()));
+        };
+        Some(Ok(match value {
+            Value::Int(n) => {
+                self.emit(Instruction::I32Const(*n));
+                Ty::Int
+            }
+            Value::Byte(n) => {
+                self.emit(Instruction::I32Const(i32::from(*n)));
+                Ty::Byte
+            }
+            Value::Long(n) => {
+                self.emit(Instruction::I64Const(*n));
+                Ty::Long
+            }
+            Value::Float(x) => {
+                self.emit(Instruction::F32Const((*x).into()));
+                Ty::Float
+            }
+            Value::Double(x) => {
+                self.emit(Instruction::F64Const((*x).into()));
+                Ty::Double
+            }
+            Value::Bool(b) => {
+                self.emit(Instruction::I32Const(i32::from(*b)));
+                Ty::Bool
+            }
+            Value::Str(s) => {
+                self.string_const(s);
+                Ty::Str
+            }
+        }))
     }
 
     /// A standard-library name such as `Assert`, unless the program has its own.
@@ -2150,6 +2202,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     if let Some(&i) = self.m.fn_names.get(&full) {
                         return self.fn_value(i, e.span);
                     }
+                    if let Some(written) = self.constant(&full, e.span) {
+                        return written;
+                    }
                 }
                 match self.ty(base) {
                     bt @ Ty::List(_) => return self.list_property(base, &bt, name),
@@ -2294,6 +2349,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.fn_value(i, span)
             }
             None => {
+                if let Some(written) = self.constant(&id.name, span) {
+                    return written;
+                }
                 let method = self
                     .owner
                     .clone()
@@ -3592,7 +3650,7 @@ fn literal_number(e: &Expr) -> bool {
 }
 
 /// The value of an integer literal's text (`_` already removed by the lexer).
-fn parse_int(text: &str) -> Option<i128> {
+pub(crate) fn parse_int(text: &str) -> Option<i128> {
     let (neg, digits) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, text),

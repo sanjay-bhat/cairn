@@ -111,10 +111,24 @@ impl TypeDef {
     }
 }
 
+/// A constant: a top-level `let` of a project's source file, which the compiler works out
+/// (decision 0039). Its value isn't here: `consts::evaluate` works every one out.
+#[derive(Clone, Debug)]
+pub struct ConstSig {
+    /// Its full name.
+    pub name: String,
+    pub ty: Ty,
+    /// Where its name is written.
+    pub span: Span,
+}
+
 #[derive(Default)]
 pub struct Symbols {
     pub types: HashMap<String, TypeDef>,
     pub funcs: HashMap<String, FnSig>,
+    /// The project's constants, by full name. A program of one file has none: its
+    /// top-level `let`s are globals.
+    pub consts: HashMap<String, ConstSig>,
     /// The program has an `extend` block for a standard-library type. Its members aren't
     /// collected yet, so a member the library doesn't list may still exist.
     pub std_extended: bool,
@@ -601,6 +615,102 @@ pub fn collect_in(
         }
         members(&resolver, &x.members, &generics, &mut def, diags);
         symbols.types.insert(name, def);
+    }
+
+    // Pass 4: constants. Only a project has them, and only the `let`s of its source files
+    // are among its declarations.
+    if names.is_some() {
+        for decl in &file.decls {
+            let TopDecl::Stmt(stmt) = decl else { continue };
+            let Some((id, _)) = crate::project::constant_name(stmt) else {
+                continue;
+            };
+            let ast::StmtKind::Let {
+                public, ty, init, ..
+            } = &stmt.kind
+            else {
+                continue;
+            };
+            let short = crate::project::short(&id.name);
+            if KEPT.contains(&short) || PRIMITIVE_NAMES.contains(&short) {
+                diags.push(
+                    Diagnostic::error(
+                        "C0111",
+                        format!("`{short}` is the language's own name"),
+                        id.span,
+                    )
+                    .with_label("choose another name"),
+                );
+            }
+            let other = first_span
+                .get(&id.name)
+                .copied()
+                .or_else(|| symbols.funcs.get(&id.name).map(|f| f.span))
+                .or_else(|| symbols.consts.get(&id.name).map(|c| c.span));
+            if let Some(other) = other {
+                // Whichever is written later is the second one.
+                let second = if other.start > id.span.start {
+                    other
+                } else {
+                    id.span
+                };
+                diags.push(
+                    Diagnostic::error("C0211", format!("`{short}` is declared twice"), second)
+                        .with_label("second declaration")
+                        .with_note(
+                            "a constant, a function and a type of one namespace can't share a name",
+                        ),
+                );
+                continue;
+            }
+            let literal = init.as_ref().and_then(crate::project::literal_kind);
+            let written = ty.as_ref().map(|t| resolver.resolve(t, &[], diags));
+            let found = match (&written, literal) {
+                (Some(t), _) => t.clone(),
+                (None, Some(kind)) => match kind {
+                    "long" => Ty::Long,
+                    "int" => Ty::Int,
+                    "float" => Ty::Float,
+                    "double" => Ty::Double,
+                    "bool" => Ty::Bool,
+                    _ => Ty::Str,
+                },
+                (None, None) => Ty::Unknown,
+            };
+            if written.is_none() && (literal.is_none() || *public) && init.is_some() {
+                let at = Span::at(id.span.end);
+                let mut d = Diagnostic::error(
+                    "C0242",
+                    format!("the constant `{short}` needs its type written"),
+                    id.span,
+                );
+                d = if literal.is_some() {
+                    d.with_label("a `public` constant says its type")
+                        .with_note("every public declaration has its types written, so what a file offers is read from that file alone")
+                } else {
+                    d.with_label("its value isn't a single literal")
+                        .with_note("a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`")
+                };
+                if let Some(kind) = literal {
+                    d = d.with_fix(
+                        format!("write `: {kind}`"),
+                        vec![Edit {
+                            span: at,
+                            replacement: format!(": {kind}"),
+                        }],
+                    );
+                }
+                diags.push(d);
+            }
+            symbols.consts.insert(
+                id.name.clone(),
+                ConstSig {
+                    name: id.name.clone(),
+                    ty: found,
+                    span: id.span,
+                },
+            );
+        }
     }
     symbols
 }

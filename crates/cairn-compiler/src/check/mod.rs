@@ -4,6 +4,7 @@
 //! library, which has no signatures yet: anything from it has type `Unknown`, which is
 //! compatible with everything. See `ty.rs`.
 
+pub mod consts;
 pub mod early;
 pub mod exhaust;
 pub mod fields;
@@ -14,11 +15,11 @@ pub mod symbols;
 pub mod ty;
 
 use crate::diag::{Diagnostic, Edit, Span};
-use crate::project::Names;
+use crate::project::{Names, Role};
 use crate::syntax::ast::*;
 use exhaust::{Ctor, Ctors, Pat};
 use std::collections::HashMap;
-use symbols::{suggest, CaseSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
+use symbols::{suggest, CaseSig, ConstSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 
 /// Checks a parsed file and returns its diagnostics.
@@ -164,6 +165,9 @@ pub struct Within<'a> {
     /// Every file's declarations, under their full names (`project::rename`).
     pub decls: &'a File,
     pub names: &'a Names,
+    /// What the file is to the project: only the entry file runs code, a source file's
+    /// top-level `let`s are constants, and a test file's are made afresh for each test.
+    pub role: Role,
 }
 
 /// Checks one file. `base` is where its spans start. In a project, `file` is the file with
@@ -217,6 +221,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             src,
             base,
             names,
+            role: within.map_or(Role::Entry, |w| w.role),
             syms,
             type_names,
             diags,
@@ -356,6 +361,8 @@ struct Checker<'a> {
     base: u32,
     /// What the names written in this file mean, in a project (decision 0039).
     names: Option<&'a Names>,
+    /// What this file is to its project. A program of one file is its own entry file.
+    role: Role,
     syms: Symbols,
     type_names: HashMap<String, (DefKind, usize)>,
     diags: Vec<Diagnostic>,
@@ -1094,11 +1101,176 @@ impl Checker<'_> {
         })
     }
 
+    /// A constant of the project, by its full name or by the name this file calls it.
+    fn constant(&self, name: &str) -> Option<&ConstSig> {
+        self.syms.consts.get(name).or_else(|| {
+            let names = self.names?;
+            self.syms.consts.get(names.full(name, Span::at(self.base)))
+        })
+    }
+
+    /// A top-level statement of a file that isn't the entry file and isn't a test file
+    /// (decision 0039). Nothing here runs: a `let` of one name is a constant, which the
+    /// compiler works out, and anything else is an error.
+    fn outside_entry(&mut self, s: &Stmt) {
+        let note = "only `src/main.crn` runs when the program starts; a top-level `let` in any other file is a constant, which the compiler works out";
+        let Some((id, _)) = crate::project::constant_name(s) else {
+            let d = match &s.kind {
+                StmtKind::Let { mutable: true, .. } => Diagnostic::error(
+                    "C0241",
+                    "a `var` belongs in the entry file or in a function",
+                    s.span,
+                )
+                .with_label("no other file has state of its own"),
+                StmtKind::Let { .. } => {
+                    Diagnostic::error("C0241", "a constant is a `let` of one name", s.span)
+                        .with_label("this one would have to run")
+                }
+                _ => Diagnostic::error("C0241", "only the entry file runs code", s.span)
+                    .with_label("this would never run"),
+            };
+            self.err(d.with_note(note));
+            // Checked all the same, so what it declares isn't an unknown name below.
+            self.stmt(s);
+            return;
+        };
+        let StmtKind::Let { ty, init, .. } = &s.kind else {
+            return;
+        };
+        let short = crate::project::short(&id.name).to_string();
+        // Declared twice: the first one is the constant, and it was said of the second.
+        let Some(sig) = self
+            .syms
+            .consts
+            .get(&id.name)
+            .filter(|c| c.span == id.span)
+            .cloned()
+        else {
+            if let Some(e) = init {
+                self.value(e, None);
+            }
+            return;
+        };
+        let before = self.diags.len();
+        // What a constant can be: the values the compiler can write into the program.
+        let simple = matches!(
+            sig.ty,
+            Ty::Int | Ty::Long | Ty::Byte | Ty::Float | Ty::Double | Ty::Bool | Ty::Str
+        );
+        if let (false, false, Some(written)) = (simple, sig.ty.is_vague(), ty) {
+            self.err(
+                Diagnostic::error(
+                    "C0241",
+                    format!(
+                        "a constant is a number, a string or a `bool`, not `{}`",
+                        sig.ty
+                    ),
+                    written.span,
+                )
+                .with_label("made when the program runs")
+                .with_note("a value like this is made by a function: `Type Name() => ...;`"),
+            );
+        }
+        let Some(e) = init else {
+            self.err(
+                Diagnostic::error(
+                    "C0241",
+                    format!("the constant `{short}` has no value"),
+                    s.span,
+                )
+                .with_label("nothing outside the entry file can give it one later")
+                .with_note(note),
+            );
+            return;
+        };
+        let expected = (!sig.ty.is_vague()).then_some(&sig.ty);
+        let found = self.value(e, expected);
+        if let Some(want) = expected {
+            self.expect_expr(e, &found, want);
+        }
+        // With an error in it already, what is wrong with it has been said.
+        if self.diags.len() > before {
+            return;
+        }
+        if let Some((at, why)) = self.not_constant(e) {
+            self.err(
+                Diagnostic::error(
+                    "C0241",
+                    format!("the compiler can't work out the constant `{short}`"),
+                    at,
+                )
+                .with_label(why)
+                .with_note("a constant is a literal, or operators and number conversions on literals and other constants; a value that has to be computed belongs in a function, or in `src/main.crn`"),
+            );
+        }
+    }
+
+    /// The first part of a constant's value that the compiler can't work out, and why.
+    /// Read after the value is checked, so each part's type is known.
+    fn not_constant(&self, e: &Expr) -> Option<(Span, String)> {
+        // `long(Max)`: a conversion between number types is worked out like an operator.
+        if let Some((_, converted)) = consts::conversion(e) {
+            return self.not_constant(converted);
+        }
+        // Turned into text when the program runs: the digits of a `double` are the host's.
+        let text = |c: &Self, part: &Expr| match c.types.of(part) {
+            t @ (Ty::Float | Ty::Double) => Some((
+                part.span,
+                format!("a `{t}` is turned into text when the program runs"),
+            )),
+            _ => None,
+        };
+        match &e.kind {
+            ExprKind::Lit(Lit::Str(segments)) => segments.iter().find_map(|s| match s {
+                StrSegment::Expr {
+                    format: Some(_),
+                    expr,
+                } => Some((
+                    expr.span,
+                    "a format is applied when the program runs".to_string(),
+                )),
+                StrSegment::Expr { expr, .. } => {
+                    self.not_constant(expr).or_else(|| text(self, expr))
+                }
+                StrSegment::Text(_) => None,
+            }),
+            ExprKind::Lit(Lit::Unit) => Some((e.span, "not a number, a string or a `bool`".into())),
+            ExprKind::Lit(_) => None,
+            ExprKind::Name(id) => {
+                let constant =
+                    self.lookup_local(&id.name).is_none() && self.constant(&id.name).is_some();
+                (!constant).then(|| (e.span, format!("`{}` isn't a constant", id.name)))
+            }
+            ExprKind::Field { base, name } => {
+                let known = (self.is_math(base) && matches!(name.name.as_str(), "PI" | "E"))
+                    || self
+                        .written_in_full(e)
+                        .is_some_and(|full| self.syms.consts.contains_key(&full));
+                (!known).then(|| (e.span, "not a constant".to_string()))
+            }
+            ExprKind::Unary { expr, .. } => self.not_constant(expr),
+            ExprKind::Binary { op, lhs, rhs } if *op != BinOp::Coalesce => {
+                let joined = *op == BinOp::Add && self.types.of(e) == Ty::Str;
+                self.not_constant(lhs)
+                    .or_else(|| self.not_constant(rhs))
+                    .or_else(|| joined.then(|| text(self, lhs).or_else(|| text(self, rhs)))?)
+            }
+            ExprKind::Call { .. } => Some((e.span, "a call runs code".to_string())),
+            _ => Some((
+                e.span,
+                "not a literal, an operator or another constant".to_string(),
+            )),
+        }
+    }
+
     /// A declaration of the project written in full, `Acme.Orders.Find`: its full name, if
     /// `e` is such a chain of names and nothing this file can see has the first of them.
     fn written_in_full(&self, e: &Expr) -> Option<String> {
         let full = self.chain(e)?;
-        (self.syms.funcs.contains_key(&full) || self.syms.types.contains_key(&full)).then_some(full)
+        (self.syms.funcs.contains_key(&full)
+            || self.syms.types.contains_key(&full)
+            || self.syms.consts.contains_key(&full))
+        .then_some(full)
     }
 
     /// Reports a declaration written in full that exists and is kept from this file: a
@@ -1130,7 +1302,8 @@ impl Checker<'_> {
                     let taken = self.lookup_local(&id.name).is_some()
                         || self.self_member(&id.name).is_some()
                         || self.def(&id.name).is_some()
-                        || self.func(&id.name).is_some();
+                        || self.func(&id.name).is_some()
+                        || self.constant(&id.name).is_some();
                     if taken {
                         return None;
                     }
@@ -1485,7 +1658,24 @@ impl Checker<'_> {
         self.scopes.push(HashMap::new());
         for decl in &file.decls {
             if let TopDecl::Stmt(s) = decl {
-                self.stmt(s);
+                match self.role {
+                    Role::Entry => {
+                        self.stmt(s);
+                    }
+                    // A test file's `let`s and `var`s are made afresh for each of its
+                    // tests; nothing else of it runs.
+                    Role::Test => {
+                        if !matches!(s.kind, StmtKind::Let { .. }) {
+                            self.err(
+                                Diagnostic::error("C0241", "only the entry file runs code", s.span)
+                                    .with_label("this would never run")
+                                    .with_note("a test file's `let`s and `var`s are made afresh for each of its tests; put any other statement inside a `test`"),
+                            );
+                        }
+                        self.stmt(s);
+                    }
+                    Role::Source => self.outside_entry(s),
+                }
             }
         }
         self.globals = self.scopes.pop().unwrap_or_default();
@@ -2379,6 +2569,9 @@ impl Checker<'_> {
             },
             ExprKind::Field { base, name } => {
                 if let Some(full) = self.written_in_full(e) {
+                    if let Some(c) = self.syms.consts.get(&full) {
+                        return c.ty.clone();
+                    }
                     return match self.syms.funcs.get(&full) {
                         Some(f) => f.func_ty(),
                         None => Ty::TypeName(full),
@@ -3204,6 +3397,9 @@ impl Checker<'_> {
         if self.def(&id.name).is_some() {
             return Ty::TypeName(self.full(&id.name));
         }
+        if let Some(c) = self.constant(&id.name) {
+            return c.ty.clone();
+        }
         match id.name.as_str() {
             "None" => {
                 return match expected {
@@ -3998,6 +4194,17 @@ impl Checker<'_> {
                             id.span,
                         )
                         .with_label("not a variable"),
+                    );
+                    return Ty::Unknown;
+                }
+                if self.constant(&id.name).is_some() {
+                    self.err(
+                        Diagnostic::error(
+                            "C0219",
+                            format!("can't assign to `{}`: it's a constant", id.name),
+                            id.span,
+                        )
+                        .with_label("worked out by the compiler, and never changed"),
                     );
                     return Ty::Unknown;
                 }
@@ -4858,6 +5065,10 @@ impl Checker<'_> {
             }
             ExprKind::Field { base, name } => {
                 if let Some(full) = self.written_in_full(callee) {
+                    if let Some(c) = self.syms.consts.get(&full) {
+                        let t = c.ty.clone();
+                        return self.call_value(t, args, &name.name, span);
+                    }
                     return match self.syms.funcs.get(&full).cloned() {
                         Some(sig) => self.call_sig(&sig, &[], None, args, &name.name, span),
                         None => self.construct(&full, None, args, expected, span, name.span),

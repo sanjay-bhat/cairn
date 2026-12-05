@@ -1,0 +1,13 @@
+// Only the entry file runs code. Here a top-level `let` is a constant, which the compiler
+// works out, and nothing else can stand at the top level.
+
+let Rate = 4;
+var charged = 0;
+let (low, high) = (1, 9);
+Console.Print("loading rates");
+let Loaded: int = Load();
+let Tiers: List<int> = [1, 2, 3];
+let Shown: string = "rate " + 0.5;
+let Later: int;
+
+int Load() => Rate * 2;

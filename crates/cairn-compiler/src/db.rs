@@ -88,6 +88,10 @@ struct ProjectState {
     names: Arc<Names>,
     /// Every file's declarations, renamed, in one list: what the checker collects from.
     decls: Arc<File>,
+    /// Counts the edits seen. What is worked out from all the files is kept by it.
+    generation: u64,
+    /// The project's constants worked out, and the edit count they were worked out at.
+    consts: Option<(u64, Arc<crate::check::consts::Consts>)>,
 }
 
 /// What stops a project being built: each file's messages, by its path.
@@ -187,7 +191,7 @@ impl Database {
             let (file, diags) = parse_file_at(&text, file_base(i));
             let mut renamed = file.clone();
             rename(&mut renamed, member);
-            let offers = interface(&file);
+            let offers = interface(&file, member.role == Role::Source);
             if st.seen[i].as_ref().map(|s| s.interface.as_str()) != Some(offers.as_str()) {
                 interfaces_changed = true;
             }
@@ -208,13 +212,26 @@ impl Database {
         // interface does.
         let files: Vec<&File> = seen.iter().map(|s| &s.parsed.file).collect();
         st.names = Arc::new(Names::new(layout, &files));
-        let decls = seen
+        // A source file's constants are declarations too. The `let`s of the entry file and
+        // of a test file are their own globals.
+        let decls = st
+            .seen
             .iter()
-            .flat_map(|s| s.renamed.decls.iter())
-            .filter(|d| matches!(d, TopDecl::Item(_)))
+            .zip(&layout.members)
+            .filter_map(|(s, member)| Some((s.as_ref()?, member)))
+            .flat_map(|(s, member)| {
+                s.renamed.decls.iter().filter(move |d| match d {
+                    TopDecl::Item(_) => true,
+                    TopDecl::Stmt(stmt) => {
+                        member.role == Role::Source && crate::project::constant_name(stmt).is_some()
+                    }
+                    TopDecl::Using(..) | TopDecl::Uses(..) => false,
+                })
+            })
             .cloned()
             .collect();
         st.decls = Arc::new(File { decls });
+        st.generation += 1;
         if interfaces_changed {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -224,6 +241,49 @@ impl Database {
             }
             st.digest = h.finish();
         }
+    }
+
+    /// The project's constants worked out, and what is wrong with their values (decision
+    /// 0039). One step for the whole project, made again after any edit: it reads every
+    /// constant's value, which no interface holds.
+    fn consts(&self, st: &mut ProjectState) -> Arc<crate::check::consts::Consts> {
+        self.refresh(st);
+        if let Some((at, kept)) = &st.consts {
+            if *at == st.generation {
+                return kept.clone();
+            }
+        }
+        // The files that declare constants: the types of their values' parts are needed.
+        let mut files: Vec<usize> = st
+            .decls
+            .decls
+            .iter()
+            .filter_map(|d| match d {
+                TopDecl::Stmt(s) => Some(s.span.file()),
+                _ => None,
+            })
+            .collect();
+        files.sort_unstable();
+        files.dedup();
+        let worked = if files.is_empty() {
+            Default::default()
+        } else {
+            let analyses: HashMap<usize, Arc<Analysis>> = files
+                .into_iter()
+                .map(|i| (i, self.member_analysis(st, i)))
+                .collect();
+            // The declarations as they now stand (see `build_project`).
+            let syms =
+                crate::check::symbols::collect_in(&st.decls, Some(&st.names), &mut Vec::new());
+            crate::check::consts::evaluate(&st.decls, &st.names, &syms, &|span| {
+                analyses
+                    .get(&span.file())
+                    .map_or(crate::check::ty::Ty::Unknown, |a| a.types.at(span))
+            })
+        };
+        let worked = Arc::new(worked);
+        st.consts = Some((st.generation, worked.clone()));
+        worked
     }
 
     /// The check of the project's file number `i`.
@@ -240,6 +300,7 @@ impl Database {
         let within = Within {
             decls: &st.decls,
             names: &st.names,
+            role: self.layout.as_ref().expect("a project").members[i].role,
         };
         let analysis = Arc::new(analyze_in(
             &seen.renamed,
@@ -275,11 +336,13 @@ impl Database {
             .collect();
         let mut errors: ProjectErrors = Vec::new();
         let mut analyses = Vec::new();
+        let consts = self.consts(&mut st);
         for &i in &built {
             let analysis = self.member_analysis(&mut st, i);
             let seen = st.seen[i].as_ref().expect("refreshed");
             let mut diags = seen.parsed.diags.clone();
             diags.extend(analysis.diags.iter().cloned());
+            diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             if diags.iter().any(Diagnostic::is_error) {
                 let local = diags.into_iter().map(Self::local).collect();
                 errors.push((layout.members[i].path.clone(), listed(local).to_vec()));
@@ -321,6 +384,7 @@ impl Database {
             names: &st.names,
             entry: layout.members.iter().position(|m| m.role == Role::Entry),
             root: &layout.root,
+            consts: &consts.values,
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.
@@ -377,8 +441,10 @@ impl Database {
         if let Some(i) = self.member(path) {
             let mut st = self.project.lock().unwrap();
             let analysis = self.member_analysis(&mut st, i);
+            let consts = self.consts(&mut st);
             let mut diags = st.seen[i].as_ref().expect("refreshed").parsed.diags.clone();
             diags.extend(analysis.diags.iter().cloned());
+            diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             // Outside the compiler a place is a place in the file's own text.
             return listed(diags.into_iter().map(Self::local).collect());
         }
@@ -870,6 +936,121 @@ mod tests {
             db.diagnostics(path);
         }
         assert_eq!(db.stats().checks, before + 1);
+    }
+
+    #[test]
+    fn a_constants_value_is_no_part_of_what_its_file_offers() {
+        let files = [
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "let Max = 3;\nlet Twice: int = Max * 2;\n",
+            ),
+            (
+                "src/b.crn",
+                "Acme",
+                Role::Source,
+                "int Use() => Twice + Max;\n",
+            ),
+        ];
+        let mut db = project(&files);
+        for (path, ..) in &files {
+            assert_eq!(said(&db, path), Vec::<String>::new(), "{path}");
+        }
+        // Another value, of the same type: the file is checked again, and no other.
+        let before = db.stats().checks;
+        db.set_file("src/a.crn", "let Max = 4;\nlet Twice: int = Max * 2 + 1;\n");
+        for (path, ..) in &files {
+            assert_eq!(said(&db, path), Vec::<String>::new(), "{path}");
+        }
+        assert_eq!(db.stats().checks, before + 1);
+        // Another type is another interface: the file that uses it is checked again.
+        db.set_file("src/a.crn", "let Max = 4L;\nlet Twice: int = 9;\n");
+        assert_eq!(said(&db, "src/a.crn"), Vec::<String>::new());
+        assert_eq!(
+            said(&db, "src/b.crn"),
+            ["C0204 1:14 can't apply `+` to `int` and `long`"]
+        );
+    }
+
+    #[test]
+    fn a_constant_is_worked_out_from_the_others_as_they_now_are() {
+        // What is wrong with a value is said in the file that declares the constant, and
+        // it follows the other files' values without that file being checked again.
+        let files = [
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "let Big: int = Half * 2;\nlet Round: int = Acme.Lap + 1;\npublic int Uses() => Big + Round;\n",
+            ),
+            (
+                "src/b.crn",
+                "Acme",
+                Role::Source,
+                "let Half = 2000000000;\nlet Lap: int = Round - 1;\n",
+            ),
+        ];
+        let mut db = project(&files);
+        assert_eq!(
+            said(&db, "src/a.crn"),
+            [
+                "C0244 1:16 the constant `Big` doesn't fit in `int`",
+                "C0243 2:5 the constant `Round` depends on itself",
+            ]
+        );
+        assert_eq!(
+            said(&db, "src/b.crn"),
+            ["C0243 2:5 the constant `Lap` depends on itself"]
+        );
+        assert!(db.build_project(false).is_err());
+        let before = db.stats().checks;
+        db.set_file("src/b.crn", "let Half = 20;\nlet Lap = 7;\n");
+        for (path, ..) in &files {
+            assert_eq!(said(&db, path), Vec::<String>::new(), "{path}");
+        }
+        assert_eq!(db.stats().checks, before + 1);
+        // A build writes the values in: another value, another module.
+        let first = db.build_project(false).expect("builds").0;
+        db.set_file("src/b.crn", "let Half = 21;\nlet Lap = 7;\n");
+        let second = db.build_project(false).expect("builds").0;
+        db.set_file("src/b.crn", "let Half = 20;\nlet Lap = 7;\n");
+        let third = db.build_project(false).expect("builds").0;
+        assert_ne!(first, second);
+        assert_eq!(first, third);
+    }
+
+    #[test]
+    fn only_a_source_files_lets_are_constants() {
+        // The entry file's `let`s and a test file's are their own globals: they may be
+        // computed, and nothing else sees them.
+        let db = project(&[
+            (
+                "src/main.crn",
+                "Acme",
+                Role::Entry,
+                "let started = Count() + Max;\nvar seen = 0;\nseen += started;\n",
+            ),
+            (
+                "src/a.crn",
+                "Acme",
+                Role::Source,
+                "let Max = 3;\nint Count() => Max;\nint Peek() => started;\n",
+            ),
+            (
+                "tests/a.crn",
+                "Acme",
+                Role::Test,
+                "let made = Count();\nvar tries = 0;\ntest \"t\" { Assert.Equal(made + tries, Max); }\n",
+            ),
+        ]);
+        assert_eq!(said(&db, "src/main.crn"), Vec::<String>::new());
+        assert_eq!(said(&db, "tests/a.crn"), Vec::<String>::new());
+        assert_eq!(
+            said(&db, "src/a.crn"),
+            ["C0245 3:15 `started` is declared in src/main.crn, the entry file, and no other file sees the entry file"]
+        );
     }
 
     #[test]

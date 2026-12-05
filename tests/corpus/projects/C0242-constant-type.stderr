@@ -1,0 +1,16 @@
+error[C0242]: the constant `Total` needs its type written
+  --> src/prices.crn:6:5
+   |
+ 6 | let Total = Each * Count;
+   |     ^^^^^ its value isn't a single literal
+   = note: a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`
+
+error[C0242]: the constant `Currency` needs its type written
+  --> src/prices.crn:7:12
+   |
+ 7 | public let Currency = "EUR";
+   |            ^^^^^^^^ a `public` constant says its type
+   = note: every public declaration has its types written, so what a file offers is read from that file alone
+help: write `: string`
+
+Checked 2 files: 2 errors.

@@ -18,11 +18,12 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
 - **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace.
 - **A bare name** is looked for in the file's own scopes, then its namespace, then the namespaces it opens, then the prelude (the built-in types, `Option` and `Result`, `Console`, `Math`, `Assert`). A name in the file's own namespace wins over one from a `using`. A name found in two opened namespaces is an error that lists both: the order of `using` lines never changes what a program means.
 - **Only the entry file runs code.** It is the top of the program: it sees its namespace, and nothing sees it, neither its globals nor its functions. Every other file holds declarations and constants.
-- **A constant** is a top-level `let` outside the entry file, which the compiler works out: a literal, or operators on literals and other constants. Its type is written unless its value is a single literal (a number, a string, `true` or `false`), and always when it is `public`. Constants may refer to each other in any order, and one that depends on itself, or whose arithmetic doesn't fit, is an error when compiled:
+- **A constant** is a top-level `let` of one name outside the entry file, which the compiler works out. It is a number, a string or a `bool`, and its value is literals and other constants with operators, number conversions (`long(Max)`), `Math.PI` and `Math.E`, and strings with constants inside (`$"up to {MaxRetries}"`, with no format, and no `double` or `float` turned into text). Its type is written unless its value is a single literal (a number, a string, `true` or `false`), and always when it is `public`. Constants may refer to each other in any order and across files; one that depends on itself, or whose arithmetic doesn't fit or divides by zero, is an error when compiled. A `var`, a statement, or a `let` whose value has to run is an error in any file but the entry file:
 
   ```cairn
   let MaxRetries = 3;
   let Timeout: int = MaxRetries * 500;
+  let Budget: long = long(Timeout) * 1000L;
   ```
 
 - **A file under `tests/` is a guest** of the namespace its folder mirrors: a file in `tests/orders/` sees `Acme.Orders` as if it were in it, and nothing sees the guest's own declarations. One of them that shares a name with the namespace's is used, with a warning. It is run by `cairn test` only, and is never part of a build.
@@ -83,7 +84,7 @@ An opaque type has no order and no schema from its fields; it sorts if it implem
 
 ## The interface
 
-**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and for each type, whether it can be a key, has an order, has a schema. No bodies. An opaque type shows as its name, its methods and properties, and those facts, with nothing of what it is made of. Nothing `private` is in an interface. Nobody types an interface: the compiler makes it, and checks every other file against it.
+**A file's interface is what other files can use of it**: each declaration's full signature, with its `uses`; a record's fields, an enum's cases, a type's members; and for each type, whether it can be a key, has an order, has a schema. No bodies. A constant shows as its name and type, without its value. An opaque type shows as its name, its methods and properties, and those facts, with nothing of what it is made of. Nothing `private` is in an interface. Nobody types an interface: the compiler makes it, and checks every other file against it.
 
 ```text
 $ cairn check --emit interface src/orders

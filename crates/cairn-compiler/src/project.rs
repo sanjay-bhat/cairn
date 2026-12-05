@@ -16,7 +16,10 @@
 //! `private`, which is its file's own.
 
 use crate::diag::Span;
-use crate::syntax::ast::{File, ItemKind, TopDecl};
+use crate::syntax::ast::{
+    Expr, ExprKind, File, Ident, ItemKind, Lit, PatternKind, Stmt, StmtKind, StrSegment, TopDecl,
+    UnOp,
+};
 use std::collections::HashMap;
 
 /// What part a file plays in its project.
@@ -92,7 +95,7 @@ pub fn pascal(name: &str) -> String {
         .collect()
 }
 
-/// Something a file declares at its top level: a type or a function.
+/// Something a file declares at its top level: a type, a function, or a constant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Declared<'a> {
     pub name: &'a str,
@@ -100,13 +103,75 @@ pub struct Declared<'a> {
     pub span: Span,
     /// Written `private`: the file's own.
     pub private: bool,
+    /// A top-level `let` of one name. It is a constant of its namespace if its file is a
+    /// source file; in the entry file and in a test file it is a global, which is the
+    /// file's own business and no declaration.
+    pub constant: bool,
 }
 
-/// What a file declares at its top level: its types and functions.
+/// The name a top-level statement declares, if it has the shape of a constant: `let`,
+/// not `var`, of one name. With whether it is written `private`.
+pub fn constant_name(stmt: &Stmt) -> Option<(&Ident, bool)> {
+    match &stmt.kind {
+        StmtKind::Let {
+            mutable: false,
+            scoped: false,
+            pat,
+            private,
+            ..
+        } => match &pat.kind {
+            PatternKind::Name(id) => Some((id, *private)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The type a constant has with none written: its value is a single literal, a number
+/// (with a minus sign or without), a string with nothing worked out inside it, `true` or
+/// `false` (decision 0039). `None` for any other value: that constant's type is written.
+pub fn literal_kind(value: &Expr) -> Option<&'static str> {
+    let lit = match &value.kind {
+        ExprKind::Lit(lit) => lit,
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            expr,
+        } => match &expr.kind {
+            ExprKind::Lit(lit @ (Lit::Int { .. } | Lit::Float { .. })) => lit,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    match lit {
+        Lit::Int {
+            suffix: Some('L'), ..
+        } => Some("long"),
+        Lit::Int { .. } => Some("int"),
+        Lit::Float {
+            suffix: Some('f'), ..
+        } => Some("float"),
+        Lit::Float { .. } => Some("double"),
+        Lit::Bool(_) => Some("bool"),
+        Lit::Str(segments) => segments
+            .iter()
+            .all(|s| matches!(s, StrSegment::Text(_)))
+            .then_some("string"),
+        Lit::Unit => None,
+    }
+}
+
+/// What a file declares at its top level: its types and functions, and the `let`s that
+/// are constants if the file is a source file.
 pub fn declared(file: &File) -> Vec<Declared<'_>> {
     file.decls
         .iter()
         .filter_map(|d| match d {
+            TopDecl::Stmt(stmt) => constant_name(stmt).map(|(id, private)| Declared {
+                name: id.name.as_str(),
+                span: id.span,
+                private,
+                constant: true,
+            }),
             TopDecl::Item(item) => {
                 let name = match &item.kind {
                     ItemKind::Function(f) | ItemKind::Extern(f) => &f.name,
@@ -120,6 +185,7 @@ pub fn declared(file: &File) -> Vec<Declared<'_>> {
                     name: name.name.as_str(),
                     span: name.span,
                     private: item.private,
+                    constant: false,
                 })
             }
             _ => None,
@@ -128,9 +194,24 @@ pub fn declared(file: &File) -> Vec<Declared<'_>> {
 }
 
 /// Gives every top-level declaration of a file its full name. A class's constructors are
-/// named after the class, so they follow it.
+/// named after the class, so they follow it. A source file's constants are declarations
+/// too.
 pub fn rename(file: &mut File, member: &Member) {
     for decl in &mut file.decls {
+        if let TopDecl::Stmt(stmt) = decl {
+            if member.role != Role::Source {
+                continue;
+            }
+            let Some((_, private)) = constant_name(stmt) else {
+                continue;
+            };
+            if let StmtKind::Let { pat, .. } = &mut stmt.kind {
+                if let PatternKind::Name(id) = &mut pat.kind {
+                    id.name = member.full(&id.name, private);
+                }
+            }
+            continue;
+        }
         let TopDecl::Item(item) = decl else { continue };
         let private = item.private;
         match &mut item.kind {
@@ -222,8 +303,36 @@ impl Names {
         let mut kept: HashMap<&str, Vec<(&str, Unseen, usize)>> = HashMap::new();
         let mut unseen: HashMap<String, Unseen> = HashMap::new();
         for (i, (member, file)) in layout.members.iter().zip(files).enumerate() {
+            // The entry file's globals are its own, like the rest of it.
+            if member.role == Role::Entry {
+                for decl in &file.decls {
+                    let TopDecl::Stmt(Stmt {
+                        kind: StmtKind::Let { pat, .. },
+                        ..
+                    }) = decl
+                    else {
+                        continue;
+                    };
+                    let PatternKind::Name(id) = &pat.kind else {
+                        continue;
+                    };
+                    let what = Unseen {
+                        why: Why::Entry,
+                        path: member.path.clone(),
+                    };
+                    kept.entry(member.namespace.as_str()).or_default().push((
+                        id.name.as_str(),
+                        what.clone(),
+                        i,
+                    ));
+                    unseen.entry(member.offered(&id.name)).or_insert(what);
+                }
+            }
             let space = spaces.entry(member.namespace.as_str()).or_default();
             for d in declared(file) {
+                if d.constant && member.role != Role::Source {
+                    continue;
+                }
                 let why = match member.role {
                     Role::Source if !d.private => {
                         space.push((d.name, member.full(d.name, false), i));
@@ -262,6 +371,9 @@ impl Names {
                 let own = spaces.get(member.namespace.as_str());
                 // The file's own declarations come first, then its namespace's.
                 for d in declared(file) {
+                    if d.constant && member.role != Role::Source {
+                        continue;
+                    }
                     let full = member.full(d.name, d.private);
                     // One of its own that only it can see, with the name of one its
                     // namespace offers from another file: its own is what it means.

@@ -1,0 +1,36 @@
+error[C0244]: the constant `Micros` doesn't fit in `int`
+  --> src/times.crn:5:19
+   |
+ 5 | let Micros: int = Day * 1000000;
+   |                   ^^^^^^^^^^^^^ this comes to 86400000000
+   = note: `int` holds -2147483648 to 2147483647; when run, this would stop the program. A `long` holds more: `long(...)` converts a number to one
+
+error[C0244]: the constant `PerNone` divides by zero
+  --> src/times.crn:7:20
+   |
+ 7 | let PerNone: int = Day / None0;
+   |                    ^^^^^^^^^^^ the right side is 0
+   = note: when run, this would stop the program; a constant is worked out by the compiler, so it is an error now
+
+error[C0244]: the constant `Small` doesn't fit in `byte`
+  --> src/times.crn:8:19
+   |
+ 8 | let Small: byte = byte(Day);
+   |                   ^^^^^^^^^ this comes to 86400
+   = note: `byte` holds 0 to 255; when run, this would stop the program
+
+error[C0244]: the constant `Flipped` doesn't fit in `int`
+  --> src/times.crn:9:20
+   |
+ 9 | let Flipped: int = -Least;
+   |                    ^^^^^^ this comes to 2147483648
+   = note: `int` holds -2147483648 to 2147483647; when run, this would stop the program. A `long` holds more: `long(...)` converts a number to one
+
+error[C0244]: the constant `Huge` doesn't fit in `long`
+  --> src/times.crn:11:18
+   |
+11 | let Huge: long = long(1e30);
+   |                  ^^^^^^^^^^ this comes to 1000000000000000019884624838656
+   = note: `long` holds -9223372036854775808 to 9223372036854775807; when run, this would stop the program
+
+Checked 2 files: 5 errors.

@@ -1,0 +1,15 @@
+// Constants: top-level `let`s of a file that isn't the entry file. The compiler works
+// each one out, in whatever order they are written, and across files.
+
+let MaxRetries = 3;
+let Timeout: int = MaxRetries * 500;
+public let Greeting: string = "retry " + Label + $" up to {MaxRetries} times";
+private let Label = "politely";
+let Budget: long = long(Timeout) * Acme.Limits.Scale;
+let Tau: double = 2.0 * Math.PI;
+let Patient: bool = Timeout >= 1000 && !Hasty;
+let Hasty = false;
+let Lowest = -2147483648;
+let Share: byte = byte(MaxRetries) * 85;
+
+int Waited(int tries) => tries * Timeout;

@@ -2906,6 +2906,20 @@ impl Checker<'_> {
                         self.expect_expr(index, &it, &k);
                         *v
                     }
+                    // `text[i]` is a string of one UTF-16 unit (decision 0042). Without a
+                    // type here, nothing done to it was checked: `text[0].Count`,
+                    // `bytes[0] = text[0]`. (A slice keeps the old behaviour until
+                    // milestone 3 builds both.)
+                    // `panic("x")[i]`: what never arrives is never indexed.
+                    Ty::Never => {
+                        self.value(index, None);
+                        Ty::Never
+                    }
+                    Ty::Str if !is_range => {
+                        let it = self.value(index, Some(&Ty::Int));
+                        self.expect_expr(index, &it, &Ty::Int);
+                        Ty::Str
+                    }
                     Ty::Set(_) | Ty::Deque(_) => {
                         self.value(index, None);
                         self.err(

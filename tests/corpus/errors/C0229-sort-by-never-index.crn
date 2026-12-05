@@ -1,0 +1,5 @@
+List<string> TopWords(Map<string, int> counts) {
+    var words = counts.Keys;
+    words.SortBy(w => -panic("x")[w]);
+    return words;
+}

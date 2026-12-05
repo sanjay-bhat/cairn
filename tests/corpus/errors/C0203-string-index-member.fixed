@@ -1,0 +1,7 @@
+// `text[i]` is a string of one character (decision 0042), so what is done with it is
+// checked: a string has no `Count`, and a string isn't a byte.
+int Width(string text) => text[0].Length;
+
+void Fill(Bytes b, string text) {
+    b[0] = text[0];
+}

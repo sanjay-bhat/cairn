@@ -7,8 +7,8 @@
     "test": "node test/textmate.test.mjs && node test/tree-sitter.test.mjs"
   },
   "devDependencies": {
-    "tree-sitter-cli": "0.25.10",
+    "tree-sitter-cli": "0.27.2",
     "vscode-oniguruma": "2.0.1",
-    "vscode-textmate": "9.2.0"
+    "vscode-textmate": "9.4.0"
   }
 }

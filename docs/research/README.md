@@ -1,0 +1,117 @@
+# Research
+
+Research done for Cairn by independent agents, kept as it was handed back, with what became of each thing it proposed.
+
+| Report | Asked |
+|---|---|
+| [Feature research A: builders](2026-12-05-features-builders.md) | What would make Cairn the language a team building AI software, and the coding agents writing it, would choose and stay with? |
+| [Feature research B: languages](2026-12-05-features-languages.md) | What do comparable languages have that Cairn lacks, what do they get wrong, and what can only Cairn do? |
+
+Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
+
+## The rule
+
+**Every proposal in these reports is validated before Phase 4 ends** (the maintainer's instruction, 5 December 2026). A report is a model's output: its sources were found by the agent that wrote it, and nothing in it is true for Cairn until it has been checked.
+
+Validating a proposal means, and its row then says:
+
+1. **Its sources are opened and read.** Each link exists and says what the report claims of it. A claim with no source is marked as judgement.
+2. **It is weighed against the line** (decision 0032) and against the decisions it touches, and its cost is estimated.
+3. **It gets a verdict**, written in a decision record or in a phase's notes and linked from its row: *adopted* (with its phase), *declined* (with the reason), or *deferred* (to a named phase's design round, with what would decide it).
+
+`To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
+
+Open now: 33 of 46 from report A, 23 of 37 from report B.
+
+## Report A: builders
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| A-S1 | A lint for `[Tool]` descriptions | Phase 4 | To validate |
+| A-S2 | `cairn check --emit tools`, and a `surface` tool | Phase 4 | To validate |
+| A-S3 | Recordings that know when they are stale | Phase 4 | To validate |
+| A-S4 | Pinned models, in a lockfile | Phase 4 | To validate |
+| A-S5 | A warning for a capability nothing needs, and a `reach` query | Phase 4 | To validate (the chain of calls is in 0045, item 8; the warning isn't) |
+| A-S6 | A diff of what an agent can do, on each pull request | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
+| A-S7 | MCP tool definitions pinned by hash | Phase 4 | To validate |
+| A-S8 | `ModelError` with `Truncated` and `Filtered` | Phase 4 | To validate |
+| A-S9 | `Money` and `Tokens` types for budgets | Phase 4 | To validate |
+| A-S10 | A limit on concurrent calls | Phase 4 | To validate |
+| A-S11 | The `run` tool reports what was refused | Phase 4 | To validate |
+| A-S12 | `cairn init --agent` brought forward to M4 | Phase 4 | To validate |
+| A-S13 | Docs that match the versions in use | Phase 4 | To validate |
+| A-S14 | Diagnostics for habits from AI libraries | Phase 4 | To validate |
+| A-S15 | Opaque types in schemas, through their own `Parse` | Phase 4 | To validate |
+| A-S16 | A scripted model for unit tests | Phase 4 | To validate |
+| A-S17 | Embeddings typed by their model | Phase 4 | To validate |
+| A-S18 | Any trace can become an eval case | Phase 4 | To validate |
+| A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | To validate |
+| A-M2 | Streaming typed partial output | Phase 4 | To validate |
+| A-M3 | Prompts as checked templates | Phase 4 | To validate |
+| A-M4 | Cache-aware prompts | Phase 4 | To validate |
+| A-M5 | A token budget for context, and compaction | Phase 4 | To validate |
+| A-M6 | Fallback chains and retries in the host | Phase 4 | To validate |
+| A-M7 | Record invariants as output checks | Phase 4 | To validate |
+| A-M8 | Traces exported to OpenTelemetry | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
+| A-M9 | A `trace` tool in `cairn mcp` | Phase 4 | To validate |
+| A-M10 | Statistical tests and evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
+| A-M11 | Shadow replay | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 5 |
+| A-M12 | Idempotency keys for tools that write | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 9 |
+| A-M13 | Tool effect levels worked out from `uses` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 6 |
+| A-M14 | Quarantined extraction (`Llm.Extract<T>`) | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
+| A-M15 | Model text is not markup | Phase 4 | To validate |
+| A-M16 | Typed agents and hand-offs with narrower grants | Phase 4 | To validate |
+| A-M17 | Images, audio and PDFs in prompts | Phase 4 | To validate |
+| A-M18 | A queue for people to label traces | Phase 4 | To validate |
+| A-M19 | Batched model calls for evals | Phase 4 | To validate |
+| A-L1 | Durable runs | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 1 |
+| A-L2 | Provenance labels kept by the host | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
+| A-L3 | An agent's bill of materials | Phase 4 | To validate |
+| A-L4 | Grants for each call and each tenant | Phase 4 | To validate |
+| A-N1 | Not: a graph language for agents | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
+| A-N2 | Not: a provider's features in the syntax | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
+| A-N3 | Not: static taint on every string | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
+| A-N4 | Not: hosted services of Cairn's own | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
+| A-N5 | Not: every agent protocol in the language, nor a retrieval or memory framework in the library | Phase 4 | To validate (the second half is a rule in 0045; the first isn't recorded) |
+
+## Report B: languages
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| B-S1 | Power asserts | Phase 4 | To validate |
+| B-S2 | `dbg(expr)`, which `publish` refuses | Phase 4 | To validate |
+| B-S3 | `is not` binding after an early exit | Phase 4 | To validate |
+| B-S4 | List patterns | Phase 4 | To validate |
+| B-S5 | Other languages' library names as certain fixes | Phase 4 | To validate |
+| B-S6 | Holes that respect `uses` | Phase 4 | To validate |
+| B-S7 | `cairn why Net` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
+| B-S8 | A strict lint profile for production code | Phase 4 | To validate |
+| B-S9 | Prompt templates with checked placeholders | Phase 4 | To validate |
+| B-S10 | `llms.txt` and the primer published in Phase 4 | Phase 4 | To validate |
+| B-S11 | No code runs at install or build | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
+| B-S12 | Error bars on evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
+| B-M1 | Schemas lowered for each provider | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 3 |
+| B-M2 | Capabilities that libraries declare | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 6 |
+| B-M3 | Capability fakes written in Cairn, for tests only | Phase 4 | To validate |
+| B-M4 | Structured concurrency | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 4 |
+| B-M5 | Deterministic simulation testing | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
+| B-M6 | A step budget, counted deterministically | Phase 4 | To validate |
+| B-M7 | OpenTelemetry from the capability layer | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
+| B-M8 | Tests and evals cached by what they depend on | Phase 4 | To validate |
+| B-M9 | A review summary for agent-written pull requests | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
+| B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | To validate |
+| B-M11 | Grammars for local models | Phase 4 | To validate |
+| B-M12 | A `decimal` type | Phase 4 | To validate |
+| B-M13 | JSON decoding with paths in its errors | Phase 4 | To validate |
+| B-M14 | A debugger, with stepping backwards | Phase 4 | To validate |
+| B-M15 | A translated, test-checked corpus | Phase 4 | To validate |
+| B-M16 | Cairn records as real JavaScript objects | Phase 4 | To validate |
+| B-L1 | `Untrusted<T>`: provenance in the type system | Done | Decided otherwise: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 (tags kept by the host; no wrapper type) |
+| B-L2 | Code mode as Phase 6's demonstration | Phase 4 | To validate |
+| B-L3 | Durable runs | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 1 |
+| B-L4 | Component Model and WASI 0.3 output | Phase 4 | To validate |
+| B-N1 | Not: `any` or `dynamic`, or a friendlier `JsValue` | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
+| B-N2 | Not: user-level effect handlers | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
+| B-N3 | Not: a promise that type-constrained generation works | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
+| B-N4 | Not: a codebase without text files | Phase 4 | To validate |
+| B-N5 | Not: JSPI or shared threads without fallbacks | Phase 4 | To validate |

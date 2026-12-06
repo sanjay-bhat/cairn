@@ -1387,3 +1387,63 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   decides them.
 - **Left.** The first question after an edit still copies the project's declarations for
   each file that writes the name.
+
+## 2026-12-05: two researches, and ten features adopted
+
+- **Attempt.** The maintainer asked for every feature Cairn should have given what it
+  alone can do, researched by two independent agents. One took the builders' side (what
+  AI teams and coding agents struggle with); the other compared Cairn with other
+  languages and with WebAssembly's direction. Each read the roadmap first.
+- **What happened.** About seventy-five proposals after merging. Nine were reached by
+  both: durable runs, provenance of values, OpenTelemetry from the capability layer,
+  statistical evals, checked prompt templates, a pull-request summary of an agent's
+  reach, the call chain behind a capability, fixes for habits from other languages, and
+  exact money.
+- **Decided, by the maintainer.** The merged top ten (decision 0045). On the one point
+  the researches disagreed, how values from outside are kept from sensitive calls, the
+  maintainer chose tags kept by the host with a compile-time check where it is cheap,
+  over `Untrusted<T>` on every string.
+- **Two findings were faults in the spec.** Chapter 5's schema table left optional
+  fields out of `required` and put a choice at the root, which one large provider's
+  strict mode refuses; another provider drops the limits `[Range]` writes. Corrected now.
+  And nothing stopped a task outliving the function that started it.
+- **Candidates, not adopted.** Kept here so they aren't lost; each had a source or was
+  marked as judgement in the reports.
+  - Small: power asserts; `dbg(x)` that `publish` refuses; a strict lint profile (no
+    `Unwrap`, `todo` or `JsValue` outside tests); `is not` binding after an early
+    return; list patterns; holes that respect `uses`; `llms.txt` and the primer
+    published now; recordings that know they are stale; pinned model snapshots; a lint
+    for vague tool descriptions; `cairn check --emit tools`; MCP tools pinned by hash; a
+    limit on concurrent model calls; a scripted model for tests; embeddings typed by
+    model; `AGENTS.md` generated from the project; opaque types in schemas through their
+    own `Parse`; a trace as an eval case; model text never rendered as markup; no code
+    at install or build; `Truncated` and `Filtered` in `ModelError`.
+  - Medium: prompts as checked templates; typed context for tools; typed partial
+    streaming; prompt caching from what the compiler knows is fixed; a context budget
+    and compaction; fallback models in the host; record rules checked on model output;
+    typed agents and hand-offs with narrower grants; a step budget counted
+    deterministically; fakes for capabilities in tests; evals cached by what they depend
+    on; a guard against invented packages; a `trace` tool; a debugger with stepping
+    backwards; `decimal` and `Money`; JSON decoding with paths in its errors; images,
+    audio and PDFs in prompts; a labelling queue; batched model calls; grammars for
+    local models; a translated, test-checked corpus; records as JavaScript objects.
+  - Large: code mode in Phase 6; WebAssembly components and WASI 0.3; grants for each
+    request and customer; an agent's bill of materials.
+
+## 2026-12-05: both researches kept whole, and every proposal owed a verdict
+
+- **Asked by the maintainer**, while decision 0045 was being written: record the whole
+  of both agents' results, and validate each proposal before Phase 4 ends.
+- **What happened.** The two reports are in `docs/research/` as they were handed back,
+  unedited, each headed with what it is: a model's output whose sources nobody else has
+  read yet. `docs/research/README.md` has a row for each of the 83 things they proposed
+  or warned against, 56 of them still to validate.
+- **Decided.** Validating means the sources are opened and read, the proposal is weighed
+  against the line and the decisions it touches, and a verdict is written in a record:
+  adopted, declined or deferred to a named design round. It is part of milestone 8, and
+  `scripts/check-audits.py` fails a Phase 4 marked done while any row still says "To
+  validate".
+- **The ten already adopted are owed the same.** Decision 0045 chose them on the
+  reports' own evidence. If a source doesn't hold, a later record amends it.
+- **Noted while copying.** Report A cites an "E22" that its own list of sources doesn't
+  have.

@@ -1,6 +1,6 @@
 # 0033: What proves the line comes sooner: roadmap changes after Phase 3
 
-- Status: accepted; Postgres's database part, listed here among the generated clients, is native instead, by [0043](0043-databases.md)
+- Status: accepted; Postgres's database part, listed here among the generated clients, is native instead, by [0043](0043-databases.md); its rule that a write needs approval once fetched content has been read, and its parked eval statistics and trace viewer, are taken up by [0045](0045-ten-features-from-two-researches.md)
 - Date: 2026-12-01
 
 ## Context

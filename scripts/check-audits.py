@@ -4,7 +4,9 @@
 
 - docs/audits/phase-N-security.md or docs/audits/phase-N-readiness.md is missing;
 - the readiness report has no `**Score: NN / 100**` line, or no `## Goals` section;
-- the security audit lists a Critical or High finding that is still Open.
+- the security audit lists a Critical or High finding that is still Open;
+- a proposal in docs/research/README.md that was to be validated by that phase still says
+  "To validate".
 
 Usage: scripts/check-audits.py [--root <repository>]   (in scripts/check.sh and CI)
 """
@@ -61,6 +63,18 @@ def problems(root):
                     severity = cells[1].split()[0]
                     if severity in ("critical", "high") and not re.match(r"^fixed in [0-9a-f]{7,40}\b", cells[-1]):
                         found.append(f"{where}: {cells[0]} is {severity} and not fixed in a named commit ({cells[-1]})")
+    # Research kept in docs/research has a row for each thing it proposed, and each row
+    # says by the end of which phase it has to have a verdict (docs/research/README.md).
+    research = os.path.join(root, "docs", "research", "README.md")
+    if os.path.exists(research):
+        with open(research, encoding="utf-8") as f:
+            for line in f:
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                by = re.match(r"^Phase (\d+)$", cells[2]) if len(cells) >= 4 else None
+                if by and int(by.group(1)) in done and cells[3].lower().startswith("to validate"):
+                    found.append(
+                        f"docs/research/README.md: {cells[0]} was to be validated by the end of Phase {by.group(1)}, which is marked done"
+                    )
     return found
 
 
@@ -69,10 +83,14 @@ def self_test():
     import shutil
     import tempfile
 
-    def verdict(readme_rows, security=None, readiness="**Score: 31 / 100** (band)\n\n## Goals\n"):
+    def verdict(readme_rows, security=None, readiness="**Score: 31 / 100** (band)\n\n## Goals\n", research=None):
         root = tempfile.mkdtemp(prefix="cairn-check-audits-")
         try:
             os.makedirs(os.path.join(root, "docs", "audits"))
+            if research is not None:
+                os.makedirs(os.path.join(root, "docs", "research"))
+                with open(os.path.join(root, "docs", "research", "README.md"), "w", encoding="utf-8") as f:
+                    f.write("| Id | Proposal | Validate by | Status |\n|---|---|---|---|\n" + research)
             with open(os.path.join(root, "README.md"), "w", encoding="utf-8") as f:
                 f.write("| Phase | | Done when |\n|---|---|---|\n" + "".join(readme_rows))
             for n in (4, 9):
@@ -104,6 +122,14 @@ def self_test():
                     "## Scope: critical paths reviewed", "## Results (high level)"):
         assert verdict([four], fine + f"\n{heading}\n") == [], f"{heading!r} is an ordinary heading"
     assert verdict([four], "| 4-1 | High | x | y | Fixed in 6faea03, test t |\n") == [], "fixed in a named commit passes"
+    # Research proposals owed a verdict by the end of a phase (docs/research/README.md).
+    owed = "| A-S1 | x | Phase 4 | To validate |\n"
+    assert verdict([four], fine, research=owed), "a proposal still to validate fails a done phase"
+    assert verdict([four], fine, research="| A-S1 | x | Phase 4 | To validate (part adopted) |\n"), "so does one half decided"
+    assert verdict(["| 4 | Runs everywhere ← now | x |\n"], research=owed) == [], "not before the phase is done"
+    assert verdict([four], fine, research="| A-S1 | x | Phase 5 | To validate |\n") == [], "nor one owed by a later phase"
+    for status in ("Adopted: 0045, item 1", "Declined: 0050", "Deferred: Phase 6's design round"):
+        assert verdict([four], fine, research=f"| A-S1 | x | Done | {status} |\n") == [], f"{status!r} is a verdict"
     print("ok: check-audits.py fails what it should and passes what it should")
 
 
@@ -117,7 +143,7 @@ def main():
     found = problems(args.root)
     if found:
         print("\n".join(found))
-        print("\nSee docs/audits/README.md: a phase from 4 on isn't done until both reports exist and no Critical or High finding is open.")
+        print("\nSee docs/audits/README.md: a phase from 4 on isn't done until both reports exist and no Critical or High finding is open, and docs/research/README.md: every proposal owed a verdict by that phase has one.")
         sys.exit(1)
     print("ok: every finished phase from 4 on has its security audit and readiness score")
 

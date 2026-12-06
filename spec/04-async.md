@@ -15,6 +15,7 @@ async Result<User, HttpError> LoadUser(string id) uses Net {
 - `await` is only allowed inside `async` functions and top-level statements.
 - On JavaScript hosts a `Task<T>` is a promise. Awaiting suspends the Wasm stack using JSPI where the host supports it, and a compiler-generated state machine where it doesn't (decision pending browser support; see chapter 7).
 - `await (a, b)` awaits several tasks at once and returns a tuple. `Task.All(list)` and `Task.Race(list)` work on lists.
+- **A task doesn't outlive the function that started it** ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)). A `Task` that is neither awaited nor returned by the end of its function is a compile error, and cancelling a function cancels the tasks it started. A budget (chapter 3) is spent only by work someone is still waiting for.
 
 ## Cancellation
 

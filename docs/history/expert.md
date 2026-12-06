@@ -691,6 +691,20 @@ Record: [0043](../decisions/0043-databases.md). Spec: [chapter 8](../../spec/08-
 
 Record: [0044](../decisions/0044-a-framework-for-ai-services.md).
 
+### 0045: ten features from two researches
+
+**Context.** The maintainer asked two independent agents for every feature Cairn should have given what it alone can do: one studied the people and coding agents who build AI software, the other compared Cairn with other languages and with WebAssembly's direction. About seventy-five proposals after merging; nine were reached by both.
+
+**Chosen.** The merged top ten, each placed in a phase: durable runs; values from outside tagged by the host, with one compile-time check, quarantined extraction (the maintainer chose "both, each where it is cheap" over a wrapper type on every string); schemas lowered for each provider; structured concurrency; shadow replay; capabilities a library declares, and tools sorted by effect; OpenTelemetry from the capability layer; a pull-request summary of an agent's reach; idempotency keys for writes; statistical evals and simulation testing.
+
+**Two were corrections.** Chapter 5's schema table would have been refused by one large provider (optional fields left out of `required`, a choice at the root) and weakened by another (limits dropped). And a task that could outlive its caller would have gone on spending a budget nobody watched; that is decided before milestone 5 builds `async`, since it can't be added after.
+
+**Refused, as rules.** No `any`; no general effect system or graph language for agents; no provider's features in the syntax; no hosted services; no code that runs when a package is installed.
+
+**Supersedes** decision 0033's rule that a write needs approval once fetched content has been read, when Phase 6 builds the replacement.
+
+Record: [0045](../decisions/0045-ten-features-from-two-researches.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
@@ -769,3 +783,4 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0042](../decisions/0042-a-character-is-a-string.md) | 4 Dec | 4 | `text[i]` is a one-character string | [0042](#0042-a-character-is-a-string) |
 | [0043](../decisions/0043-databases.md) | 5 Dec | 4 | SQLite and Postgres; SQL checked against the migrations | [0043](#0043-databases) |
 | [0044](../decisions/0044-a-framework-for-ai-services.md) | 5 Dec | 4 | A framework for AI services, after v0.1 | [0044](#0044-a-framework-for-ai-services) |
+| [0045](../decisions/0045-ten-features-from-two-researches.md) | 5 Dec | 4 | Ten features from two researches | [0045](#0045-ten-features-from-two-researches) |

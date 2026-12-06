@@ -2681,6 +2681,52 @@
           "sources": [
             "decision:0044"
           ]
+        },
+        {
+          "id": "d0045-ten-features",
+          "title": "Two scouts, one list",
+          "scene": "ledger",
+          "caption": "Two agents researched apart what Cairn alone could offer. Nine ideas were found by both; ten were adopted, each given its phase.",
+          "file": "decision 0045",
+          "rows": [
+            [
+              "Durable runs",
+              "Phase 7"
+            ],
+            [
+              "Values from outside, tagged",
+              "Phases 5 to 7"
+            ],
+            [
+              "Schemas for each provider",
+              "Phase 6"
+            ],
+            [
+              "Tasks end with their function",
+              "Phase 4"
+            ],
+            [
+              "Shadow replay",
+              "Phase 7"
+            ],
+            [
+              "A key for every write",
+              "Phase 5"
+            ],
+            [
+              "A summary of an agent's reach",
+              "Phase 4"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Two are corrections, not additions."
+            }
+          ],
+          "sources": [
+            "decision:0045"
+          ]
         }
       ]
     },
@@ -2707,7 +2753,7 @@
             ],
             [
               "Newest release",
-              "0.0.44"
+              "0.0.45"
             ],
             [
               "First readiness score",
@@ -2736,8 +2782,8 @@
           "scene": "stone",
           "caption": "Every decision is still on the record, with the options it turned down. None has been rewritten.",
           "count": 9,
-          "label": "44 decisions",
-          "sub": "the newest: a framework for AI services",
+          "label": "45 decisions",
+          "sub": "the newest: ten features from two researches",
           "says": [
             {
               "who": "record",

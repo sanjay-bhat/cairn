@@ -1728,3 +1728,14 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   it; `scripts/next-version.sh` reads past any header to the type. Tried in a scratch
   repository: a plain commit, one with its own header, an amend, the header off, and
   another header.
+
+## 2026-12-06: the benchmark guard, tripped by its own benchmark
+
+- **What happened.** CI's `bench` job failed on milestone 3's pull request. The JSON
+  benchmark now takes characters with `text[i]`, and the job builds every benchmark with
+  the last release's compiler too, to compare; that compiler answers `text[i]` with
+  C0301, so there was nothing to compare against. The local check doesn't run the
+  comparison, which is why it passed here.
+- **Decided.** The script's own way out: a `Bench-slower(json):` line in a commit
+  message, which lets one benchmark go unchecked until the next release can build it.
+  The guard is back for JSON from the release this pull request cuts.

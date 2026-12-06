@@ -1,0 +1,7 @@
+error[C0204]: one of these tasks produces nothing, and a tuple can't hold `void`
+  --> errors/C0204-await-void-in-tuple.crn:8:30
+   |
+ 8 |     let (n, nothing) = await (Load(), Save());
+   |                              ^^^^^^^^^^^^^^^^ gives a tuple with a `void` in it
+   = note: `await` the task that produces nothing on its own
+

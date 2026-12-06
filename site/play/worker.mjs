@@ -88,7 +88,8 @@ async function runProgram(id, wasm) {
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = 200;
   try {
-    const result = instance.exports.main();
+    // Through `call`: a program that waits has to be entered that way (decision 0047).
+    const result = await instance.call("main");
     output.flush();
     return { exit: typeof result === "number" ? result : 0, ms: took() };
   } catch (error) {

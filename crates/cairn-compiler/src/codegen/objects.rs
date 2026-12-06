@@ -66,8 +66,13 @@ pub(super) enum GcKey {
     /// A function type: the struct its values start with. The function's own Wasm type is
     /// the next index.
     Closure(Ty),
-    /// The box a captured `var` lives in.
+    /// The box a captured `var` lives in, and what a task produced crosses the host in.
     BoxOf(Ty),
+    /// What every task is started from: the code to run. Its function type is the next
+    /// index (`codegen/tasks.rs`).
+    TaskBase,
+    /// What a call to one `async` function is started from: the code, then the arguments.
+    TaskStart(super::FuncKey),
     /// A `Map<K, V>`, or a `Set<K>` with `void` as the value. The entry type and the
     /// array of entries are the next two indices.
     MapOf(Ty, Ty),
@@ -131,6 +136,8 @@ pub(super) enum Member {
     Test(u32),
     /// A hash of a value that can be a map's key.
     Hash(Ty),
+    /// SipHash-1-3 under the program's seed: of an `int` (0), a `long` (1) or a string (2).
+    Sip(u8),
     /// A function of a map or set type (`codegen/maps.rs`).
     Map(Ty, super::maps::MapFn),
     /// A function of a deque type (`codegen/deques.rs`).
@@ -145,6 +152,10 @@ pub(super) enum Member {
     Lambda(u32),
     /// The wrapper that makes a top-level function a function value.
     FnValue(usize),
+    /// `cairn.task.run`, the export the host starts every task through.
+    TaskRun,
+    /// The code that starts a call to one `async` function as a task.
+    TaskStart(super::FuncKey),
 }
 
 /// The syntax of a record, class or enum, with the members of its `extend` blocks.
@@ -312,9 +323,7 @@ impl<'a> Gen<'a> {
             }
             for m in self.type_asts[&name].members.clone() {
                 let member = match &m.kind {
-                    ItemKind::Function(f)
-                        if f.generics.is_empty() && !f.is_async && f.body.is_some() =>
-                    {
+                    ItemKind::Function(f) if f.generics.is_empty() && f.body.is_some() => {
                         Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
                     }
                     ItemKind::Property(p) => Member::Prop(ty.clone(), p.name.name.clone()),
@@ -855,9 +864,13 @@ impl<'a> Gen<'a> {
             Member::Runes => self.runes_body(),
             // Generated where the lambda is written, while its surroundings are known.
             Member::Lambda(_) => None,
+            // Generated where a task is first started from it.
+            Member::TaskStart(_) => None,
+            Member::TaskRun => self.task_run_body(),
             Member::FnValue(i) => self.fn_value_body(i),
             Member::ListHof(t, name, x) => self.list_hof_body(&t, &name, &x),
             Member::Hash(t) => self.hash_body(&t),
+            Member::Sip(kind) => self.sip_body(kind),
             Member::Test(i) => self.test_body(i),
             Member::Buf(f, t) => self.buf_fn_body(f, &t),
             Member::Map(t, f) => self.map_fn_body(&t, f),
@@ -1605,13 +1618,15 @@ impl FnGen<'_, '_> {
         let Some((_, decl)) = self.m.method_decl(owner, name) else {
             return Err(());
         };
-        if decl.is_async {
-            return self.unsupported("async methods", 4, span);
-        }
         self.valtype(owner, span)?;
         if self.m.is_interface(owner) {
+            if decl.is_async {
+                return self.unsupported("an `async` method called through an interface", 4, span);
+            }
             return self.interface_call(owner, name, decl, args, span);
         }
+        // Awaited where it is called, a plain call; otherwise it starts a task.
+        let task = decl.is_async && !self.awaited_here(call);
         if decl.body.is_none() {
             return self.unsupported("methods without a body", 2, span);
         }
@@ -1624,8 +1639,17 @@ impl FnGen<'_, '_> {
         let key = self
             .m
             .member_key(Member::Method(owner.clone(), name.to_string(), targs));
+        let ret = sig.ret.subst(&subst);
+        if task {
+            let mut stack = Vec::new();
+            if !sig.is_static {
+                stack.extend(self.vt(owner));
+            }
+            stack.extend(params.iter().filter_map(|p| self.vt(p)));
+            return self.start_task(key, &stack, &ret, span);
+        }
         self.call(key);
-        Ok(sig.ret.subst(&subst))
+        Ok(ret)
     }
 
     /// The types a generic function's or method's parameters stand for at the call at
@@ -2018,6 +2042,10 @@ impl FnGen<'_, '_> {
             _ => false,
         };
         if !ok {
+            // A value of the standard library's that a later phase compiles is the gap
+            // then, and not the `?` on it.
+            self.valtype(&t, inner.span)?;
+            self.valtype(&ret, span)?;
             let what = match (&t, &ret) {
                 (Ty::Result(..), Ty::Result(..)) => "`?` that converts the error to another type",
                 _ => "`?` here",
@@ -2420,6 +2448,12 @@ impl FnGen<'_, '_> {
             Some(t) => self.written(t),
             None => self.ty(e),
         };
+        // `let b = panic("x") else { ... };`, or `todo()` with nothing to say its type:
+        // the value never arrives, so neither the pattern nor the `else` is reached, and
+        // nothing after the `let` runs.
+        if (t == Ty::Never || t.is_vague()) && self.expr(e)? == Ty::Never {
+            return Ok(false);
+        }
         let Some(vt) = self.valtype(&t, e.span)? else {
             return self.unsupported("destructuring a `void` value", 2, e.span);
         };

@@ -850,12 +850,12 @@ $("#run").onclick = async () => {
   const log = console.log;
   try {
     const mod = await import(`./${d.loader}`);
-    const { exports, output } = await mod.instantiate();
+    const { call, output } = await mod.instantiate();
     console.log = (s) => lines.push(String(s));
     const t0 = performance.now();
     let panic = null;
     try {
-      exports.main();
+      await call("main");
     } catch (e) {
       panic = mod.asPanic(e) ?? e;
     }

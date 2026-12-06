@@ -241,6 +241,7 @@ impl FnGen<'_, '_> {
             g.owner = self.owner.clone();
             g.home = self.home.clone();
             g.hidden = self.hidden;
+            g.in_lambda = true;
             g.nparams = sig_params.len() as u32;
             for (i, (p, pt)) in params.iter().zip(ptys).enumerate() {
                 g.bind(&p.name.name, 1 + i as u32, pt.clone());
@@ -319,8 +320,11 @@ impl FnGen<'_, '_> {
     /// A top-level function's name used as a value: `xs.Select(Double)`.
     pub(super) fn fn_value(&mut self, i: usize, span: Span) -> R<Ty> {
         let f = &self.m.fns[i];
-        if f.decl.is_async || !f.decl.generics.is_empty() {
-            return self.unsupported("a generic or `async` function used as a value", 2, span);
+        if f.decl.is_async {
+            return self.unsupported("an `async` function used as a value", 4, span);
+        }
+        if !f.decl.generics.is_empty() {
+            return self.unsupported("a generic function used as a value", 2, span);
         }
         let fty = Ty::Func(f.params.clone(), Box::new(f.ret.clone()));
         self.valtype(&fty, span)?;

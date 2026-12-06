@@ -1,0 +1,22 @@
+// `await` can be written in an `async` function, the entry file's statements, a test and
+// an eval: nowhere else can wait (decision 0047).
+async int Load() => 1;
+
+int Twice() {
+    return await Load() * 2;
+}
+
+class Cache {
+    int value = 0;
+
+    public int Fill() {
+        value = await Load();
+        return value;
+    }
+}
+
+test "a test may wait" {
+    Assert.Equal(await Load(), 1);
+}
+
+Console.Print($"{await Load()} {Twice()} {Cache().Fill()}");

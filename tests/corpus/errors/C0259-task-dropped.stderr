@@ -1,0 +1,23 @@
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped.crn:10:5
+   |
+10 |     Save("first");
+   |     ^^^^^^^^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+help: add `await`
+
+error[C0259]: `unread` holds a task that nothing waits for
+  --> errors/C0259-task-dropped.crn:11:9
+   |
+11 |     let unread = Load();
+   |         ^^^^^^ never read
+   = note: a task is cancelled when the code that started it finishes: write `await` before the call, or `await unread` where its result is wanted
+
+error[C0259]: this starts a task that nothing waits for
+  --> errors/C0259-task-dropped.crn:12:13
+   |
+12 |     let _ = Load();
+   |             ^^^^^^ started and dropped
+   = note: a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that
+help: add `await`
+

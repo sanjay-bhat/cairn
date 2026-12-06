@@ -58,11 +58,11 @@ fn a_gap_the_phase_being_built_brings_skips_the_file() {
         eprintln!("skipped: no Node.js");
         return;
     }
-    // `await` is on Phase 4's list (decision 0047), and Phase 4 is the phase being built:
-    // until its milestone lands the tests can't run, which isn't failing.
+    // Streams are on Phase 4's list (decision 0047), and Phase 4 is the phase being built:
+    // until that part of its milestone lands the tests can't run, which isn't failing.
     let (code, printed) = test_file(
         "now",
-        "async int One() {\n    return 1;\n}\n\ntest \"waits\" {\n    Assert.Equal(1, await One());\n}\n",
+        "async void Each(List<int> items) {\n    await foreach (item in items) {\n        Console.Print(\"one\");\n    }\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
         &[],
     );
     assert_eq!(code, 0, "{printed}");

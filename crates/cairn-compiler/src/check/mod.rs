@@ -295,6 +295,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             globals: HashMap::new(),
             ctx: FnCtx {
                 top_level: true,
+                // Only the entry file's statements run, so only they can wait.
+                awaits: within.is_none_or(|w| w.role == Role::Entry),
                 ..FnCtx::default()
             },
             is_bindings: Vec::new(),
@@ -339,6 +341,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             }
         }
         c.main_beside_statements(file);
+        c.unread_tasks();
         c.diags.extend(early::early_reads(file));
         if let Some(names) = names {
             for d in &mut c.diags {
@@ -576,6 +579,9 @@ struct FnCtx {
     fn_name: Option<String>,
     /// Checking a field's initialiser, where the object isn't built yet.
     in_init: bool,
+    /// `await` may be written here: an `async` function, the entry file's statements, a
+    /// test, an eval, or a lambda (which is async if it awaits). Decision 0047.
+    awaits: bool,
 }
 
 struct Checker<'a> {
@@ -1081,14 +1087,10 @@ impl Checker<'_> {
                         Diagnostic::error("C0204", format!("can't compare `{l}` with `{r}`"), both)
                             .with_label("different types"),
                     );
-                } else if matches!(l, Ty::Void | Ty::Func(..)) {
+                } else if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_)) {
                     self.err(
                         Diagnostic::error("C0204", format!("`{l}` values can't be compared"), both)
-                            .with_label(if l == Ty::Void {
-                                "nothing to compare"
-                            } else {
-                                "functions have no `==`"
-                            }),
+                            .with_label(no_equality(&l)),
                     );
                 } else if l.has_unknown() && r.has_unknown() && !l.is_vague() && !r.is_vague() {
                     // `Assert.Equal(None, None)`, `Assert.Equal([], [])`.
@@ -2228,12 +2230,20 @@ impl Checker<'_> {
                 });
             }
             ItemKind::Test(t) => {
-                self.with_ctx(FnCtx::default(), |c| {
+                let ctx = FnCtx {
+                    awaits: true,
+                    ..FnCtx::default()
+                };
+                self.with_ctx(ctx, |c| {
                     c.block(&t.body, None);
                 });
             }
             ItemKind::Eval(e) => {
-                self.with_ctx(FnCtx::default(), |c| {
+                let ctx = FnCtx {
+                    awaits: true,
+                    ..FnCtx::default()
+                };
+                self.with_ctx(ctx, |c| {
                     let src_ty = c.value(&e.source, None);
                     let elem = c.elem_ty(&src_ty);
                     c.push();
@@ -2485,6 +2495,7 @@ impl Checker<'_> {
 
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
         let Some(body) = &f.body else { return };
+        self.ctx.awaits = f.is_async;
         self.push();
         let body_end = match body {
             FnBody::Expr(e) => e.span.end,
@@ -2596,6 +2607,91 @@ impl Checker<'_> {
         self.block_ends.pop();
         self.pop();
         ty
+    }
+
+    /// `await` where the code can't wait (C0258): outside an `async` function, the entry
+    /// file's statements, a test and an eval (decision 0047).
+    fn may_await(&mut self, at: Span) {
+        if self.ctx.awaits {
+            return;
+        }
+        let (what, note) = match &self.ctx.fn_name {
+            Some(name) if !self.ctx.top_level => (
+                format!(
+                    "`await` in `{}`, which isn't `async`",
+                    crate::project::short(name)
+                ),
+                "mark the function `async`, and `await` it where it is called",
+            ),
+            _ if self.ctx.top_level => (
+                "`await` in a file whose statements don't run".to_string(),
+                "only the entry file's statements run; put this in an `async` function",
+            ),
+            _ => (
+                "`await` outside an `async` function".to_string(),
+                "`await` belongs in an `async` function, the entry file's statements, or a test",
+            ),
+        };
+        self.err(
+            Diagnostic::error("C0258", what, at)
+                .with_label("can't wait here")
+                .with_note(note),
+        );
+    }
+
+    /// A `let` or `var` that holds a task nothing reads (C0259): the task could never be
+    /// awaited. Asked once the whole file is checked, when every use is known.
+    fn unread_tasks(&mut self) {
+        let used: std::collections::HashSet<(u32, u32)> = self
+            .locals
+            .uses
+            .iter()
+            .map(|(_, d)| (d.start, d.end))
+            .collect();
+        let unread: Vec<(String, Span)> = self
+            .locals
+            .defs
+            .iter()
+            .filter(|d| matches!(d.kind, "let" | "var") && matches!(d.ty, Ty::Task(_)))
+            .filter(|d| !used.contains(&(d.span.start, d.span.end)))
+            .map(|d| (d.name.clone(), d.span))
+            .collect();
+        for (name, span) in unread {
+            self.err(
+                Diagnostic::error(
+                    "C0259",
+                    format!("`{name}` holds a task that nothing waits for"),
+                    span,
+                )
+                .with_label("never read")
+                .with_note(format!("a task is cancelled when the code that started it finishes: write `await` before the call, or `await {name}` where its result is wanted")),
+            );
+        }
+    }
+
+    /// A task started and dropped (C0259): nothing waits for it, and a task doesn't outlive
+    /// what started it (decision 0047).
+    fn ignored_task(&mut self, expr: &Expr, t: &Ty) {
+        if !matches!(t, Ty::Task(_)) {
+            return;
+        }
+        let mut d = Diagnostic::error(
+            "C0259",
+            "this starts a task that nothing waits for",
+            expr.span,
+        )
+        .with_label("started and dropped")
+        .with_note("a task is cancelled when the code that started it finishes: `await` it, or keep it in a `let` and `await` that");
+        if self.ctx.awaits {
+            d = d.with_fix(
+                "add `await`",
+                vec![Edit {
+                    span: Span::at(expr.span.start),
+                    replacement: "await ".into(),
+                }],
+            );
+        }
+        self.err(d);
     }
 
     /// A `Result` used as a statement is thrown away, and with it any error it holds: in a
@@ -2710,6 +2806,10 @@ impl Checker<'_> {
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
                 }
+                // `let _ = Load(id);`: a task started and dropped, like the call alone.
+                if let (PatternKind::Wild, Some(e)) = (&pat.kind, init) {
+                    self.ignored_task(e, &ty);
+                }
                 // `let x = 5 else { ... };`: a name matches every value.
                 if let (Some(b), PatternKind::Name(id)) = (otherwise, &pat.kind) {
                     if !self.is_case_name(&id.name, &ty) {
@@ -2748,6 +2848,7 @@ impl Checker<'_> {
                 // `Err("x");` on its own: a value nothing takes, of a type nothing says.
                 self.whole_value(expr, &t);
                 self.ignored_result(expr, &t);
+                self.ignored_task(expr, &t);
                 t
             }
             StmtKind::Item(item) => {
@@ -3255,6 +3356,7 @@ impl Checker<'_> {
                 }
             }
             ExprKind::Await(inner) => {
+                self.may_await(Span::new(e.span.start as usize, e.span.start as usize + 5));
                 let t = self.value(inner, None);
                 self.await_ty(t, inner.span)
             }
@@ -3343,6 +3445,9 @@ impl Checker<'_> {
                 body,
                 is_await,
             } => {
+                if *is_await {
+                    self.may_await(Span::new(e.span.start as usize, e.span.start as usize + 5));
+                }
                 let it = self.header(|c| c.value(iter, None));
                 self.whole_value(iter, &it);
                 let elem = if *is_await {
@@ -4464,18 +4569,14 @@ impl Checker<'_> {
                     // value never arrived.)
                     self.open_type(lhs, &l);
                 }
-                if matches!(l, Ty::Void | Ty::Func(..)) && self.assignable(&r, &l) {
+                if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_)) && self.assignable(&r, &l) {
                     self.err(
                         Diagnostic::error(
                             "C0204",
                             format!("`{l}` values can't be compared"),
                             lhs.span.to(rhs.span),
                         )
-                        .with_label(if l == Ty::Void {
-                            "nothing to compare"
-                        } else {
-                            "functions have no `==`"
-                        }),
+                        .with_label(no_equality(&l)),
                     );
                 }
                 if !types && !self.assignable(&r, &l) && !self.assignable(&l, &r) {
@@ -5191,7 +5292,26 @@ impl Checker<'_> {
     fn await_ty(&mut self, t: Ty, span: Span) -> Ty {
         match t {
             Ty::Task(inner) => *inner,
-            Ty::Tuple(ts) => Ty::Tuple(ts.into_iter().map(|t| self.await_ty(t, span)).collect()),
+            Ty::Tuple(ts) => {
+                let parts: Vec<Ty> = ts.into_iter().map(|t| self.await_ty(t, span)).collect();
+                // Tasks that all produce nothing: waiting for them gives nothing.
+                if parts.iter().all(|p| *p == Ty::Void) {
+                    return Ty::Void;
+                }
+                if parts.contains(&Ty::Void) {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            "one of these tasks produces nothing, and a tuple can't hold `void`",
+                            span,
+                        )
+                        .with_label("gives a tuple with a `void` in it")
+                        .with_note("`await` the task that produces nothing on its own"),
+                    );
+                    return Ty::Unknown;
+                }
+                Ty::Tuple(parts)
+            }
             t if t.is_vague() => Ty::Unknown,
             t => {
                 self.err(
@@ -5253,6 +5373,8 @@ impl Checker<'_> {
         let saved_loops = std::mem::replace(&mut self.ctx.loops, 0);
         let saved_header = std::mem::replace(&mut self.ctx.in_header, false);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
+        // A lambda whose body awaits is async, wherever it is written.
+        let saved_awaits = std::mem::replace(&mut self.ctx.awaits, true);
         let saved_returns = std::mem::take(&mut self.returns);
         // `x => if (c) a else b` is used for its value, unless the lambda gives nothing back.
         let for_value = !matches!(body.kind, ExprKind::Block(_)) && exp_ret != Some(Ty::Void);
@@ -5266,6 +5388,7 @@ impl Checker<'_> {
         self.ctx.loops = saved_loops;
         self.ctx.in_header = saved_header;
         self.ctx.infer_returns = saved_infer;
+        self.ctx.awaits = saved_awaits;
         self.pop();
         let block = match &body.kind {
             ExprKind::Block(b) => Some(b),
@@ -8018,6 +8141,16 @@ fn strip_comments(s: &str) -> String {
         }
     }
     out
+}
+
+/// Why a value of type `t` has no `==`: there is nothing to compare, or it is a function or
+/// a task, which are compared by nothing a program can see.
+fn no_equality(t: &Ty) -> &'static str {
+    match t {
+        Ty::Void => "nothing to compare",
+        Ty::Task(_) => "tasks have no `==`; `await` them and compare what they produce",
+        _ => "functions have no `==`",
+    }
 }
 
 /// An `if`, or an `else if` chain, with no final `else`.

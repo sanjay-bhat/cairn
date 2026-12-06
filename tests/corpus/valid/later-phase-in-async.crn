@@ -1,0 +1,17 @@
+// An `async` function's body is compiled, so what it uses of a later phase's library is
+// reported as that: not as a gap in the `?` on it, nor in a name this phase should know.
+using Std.Http;
+
+enum LoadError {
+    Failed(string Why),
+}
+
+async Result<int, LoadError> Status(string url) uses Net {
+    let response = await Http.Get(url)?;
+    return Ok(response.Status);
+}
+
+async void Main() uses Console, Net, Llm {
+    let agent = Agent(instructions: "Be brief.", maxSteps: 2);
+    Console.Print($"{await Status("https://example.com")}");
+}

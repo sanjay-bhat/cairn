@@ -1,1 +1,2 @@
-int F() => await 5;
+// `await` on something that isn't a task.
+async int F() => await 5;

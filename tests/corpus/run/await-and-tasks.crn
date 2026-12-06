@@ -1,0 +1,98 @@
+// Decision 0047: an `async` function is an ordinary function, and `await F(x)` an ordinary
+// call. A call that isn't awaited where it is made starts a task, which runs beside the
+// code that started it; `await task` waits for what it produces.
+record Point(int X, int Y);
+
+async int Double(int x) => x * 2;
+
+async string Greet(string name) {
+    Console.Print($"greeting {name}");
+    return $"hello, {name}";
+}
+
+async void Log(string what) {
+    Console.Print($"log: {what}");
+}
+
+async Point Move(Point p, int by) {
+    let dx = await Double(by);
+    return Point(p.X + dx, p.Y);
+}
+
+async Result<int, string> Half(int n) {
+    if (n % 2 == 1) { return Err($"{n} is odd"); }
+    return Ok(n / 2);
+}
+
+async Result<int, string> Quarter(int n) {
+    let half = await Half(n)?;
+    let task = Half(half);
+    return await task;
+}
+
+async T Later<T>(T value) => value;
+
+async int Fib(int n) => if (n < 2) n else await Fib(n - 1) + await Fib(n - 2);
+
+class Counter {
+    int total = 0;
+
+    public async int Add(int n) {
+        total += await Double(n);
+        return total;
+    }
+
+    public static async string Name() => "counter";
+}
+
+async int Sum(List<int> xs) {
+    var total = 0;
+    foreach (x in xs) {
+        let doubled = Double(x);
+        total += await doubled;
+    }
+    return total;
+}
+
+async void Main() {
+    // A call awaited where it is made.
+    Console.Print($"{await Double(4)}");
+
+    // Two tasks, both running before either is waited for.
+    let a = Greet("Ada");
+    let b = Greet("Grace");
+    Console.Print("both started");
+    let (x, y) = await (a, b);
+    Console.Print($"{x}; {y}");
+
+    // Calls inside the tuple are tasks too.
+    let (n, s) = await (Double(21), Greet("Lin"));
+    Console.Print($"{n} {s}");
+
+    // A task that produces nothing, and two of them at once.
+    await Log("awaited where it is called");
+    let l = Log("as a task");
+    await l;
+    await (Log("one"), Log("two"));
+
+    // A record through a task, a `Result` with `?`, a generic function.
+    let moved = Move(Point(1, 2), 5);
+    Console.Print($"{await moved}");
+    Console.Print($"{await Quarter(12)} {await Quarter(6)} {await Quarter(5)}");
+    let later = Later("late");
+    Console.Print($"{await later} {await Later(7)} {await Fib(15)}");
+
+    // Methods: the object goes with the task.
+    let c = Counter();
+    let first = c.Add(1);
+    let second = await c.Add(2);
+    Console.Print($"{await first} {second} {await Counter.Name()}");
+
+    // A task in a list, awaited later.
+    let tasks = [Double(1), Double(2), Double(3)];
+    var total = 0;
+    foreach (t in tasks) {
+        total += await t;
+    }
+    Console.Print($"{total} {await Sum([1, 2, 3])}");
+}

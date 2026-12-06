@@ -131,6 +131,22 @@ fn node() -> Option<String> {
     }
 }
 
+/// Whether `node` can pause WebAssembly while a promise settles (JSPI), which a program
+/// that waits needs (decision 0047). CI's Node must: there the answer is never "no".
+fn node_waits(node: &str) -> bool {
+    let can = Command::new(node)
+        .args([
+            "-e",
+            "process.exit(typeof WebAssembly.Suspending === 'function' ? 0 : 1)",
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !can && std::env::var("CAIRN_REQUIRE_NODE").is_ok_and(|v| v == "1") {
+        panic!("CAIRN_REQUIRE_NODE=1 but `{node}` can't wait for a promise from WebAssembly");
+    }
+    can
+}
+
 struct Ran {
     stdout: String,
     stderr: String,
@@ -183,6 +199,7 @@ fn corpus() {
     programs(&dir, "", &mut files);
     assert!(files.len() >= 50, "only {} programs found", files.len());
     let node = node();
+    let node_waits = node.as_deref().is_some_and(node_waits);
     let mut db = Database::new();
     let mut failures = Vec::new();
 
@@ -248,6 +265,17 @@ fn corpus() {
         if rel.starts_with("run/") {
             match (&build, &node) {
                 (None, _) => problems.push("is in run/ but doesn't build".into()),
+                // A program that waits, on a Node that can't: the loader must refuse it
+                // before any of it runs.
+                (Some(wasm), Some(node)) if codegen::waits(wasm) && !node_waits => {
+                    let ran = run(node, wasm, rel);
+                    if ran.code != 2 || !ran.stdout.is_empty() || !ran.stderr.contains("waits") {
+                        problems.push(format!(
+                            "should be refused by a host that can't wait; exit {}, stderr:\n{}",
+                            ran.code, ran.stderr
+                        ));
+                    }
+                }
                 (Some(wasm), Some(node)) => {
                     let ran = run(node, wasm, rel);
                     problems.extend(expect(&path.with_extension("stdout"), &ran.stdout));

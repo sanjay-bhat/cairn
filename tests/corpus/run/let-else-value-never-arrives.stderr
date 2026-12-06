@@ -1,0 +1,21 @@
+warning[C0257]: this pattern matches every value, so the `else` never runs
+  --> run/let-else-value-never-arrives.crn:7:45
+   |
+ 7 |     let value = panic("never arrives") else {
+   |                                             ^ never runs
+help: remove the `else`
+
+warning[C0231]: unfinished code
+  --> run/let-else-value-never-arrives.crn:17:17
+   |
+17 |     let value = todo() else {
+   |                 ^^^^^^ nothing here says what type it needs
+   = note: where a type is written, as in `let total: int = todo();`, this says what would fit
+
+warning[C0257]: this pattern matches every value, so the `else` never runs
+  --> run/let-else-value-never-arrives.crn:17:29
+   |
+17 |     let value = todo() else {
+   |                             ^ never runs
+help: remove the `else`
+

@@ -55,11 +55,12 @@ for (const [setup, name] of tests) {
   const buffers = new Map();
   try {
     // A fresh copy of the program for each test: no test sees another's changes.
-    const { exports } = await instantiate({ output, buffers });
-    if (setup !== null) exports[setup]?.();
+    // A test may wait (decision 0047), so it is entered through `call`.
+    const { exports, call } = await instantiate({ output, buffers });
+    if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
-    exports[name]();
+    await call(name);
     // A buffer still held when the test ends was left to the collector: a test frees what
     // it makes, with `Free()` or `using` (decision 0023), as Zig's testing allocator asks.
     if (buffers.size > 0) {
@@ -553,13 +554,15 @@ impl Finished {
 
 /// The gaps a later phase closes, in a few words each.
 fn gaps(errors: &[&Diagnostic]) -> String {
-    let what: Vec<String> = errors
-        .iter()
-        .map(|d| {
-            d.message
-                .replace(" can't be compiled to WebAssembly yet", "")
-        })
-        .collect();
+    let mut what: Vec<String> = Vec::new();
+    for d in errors {
+        let gap = d
+            .message
+            .replace(" can't be compiled to WebAssembly yet", "");
+        if !what.contains(&gap) {
+            what.push(gap);
+        }
+    }
     what.join("; ")
 }
 

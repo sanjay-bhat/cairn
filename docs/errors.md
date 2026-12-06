@@ -89,6 +89,8 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0255 | `[Obsolete]`, C#'s word, or `[deprecated]`: Cairn's attribute is `[Deprecated]` (decision 0055) | Write `Deprecated` | [Deprecated](../spec/01-syntax.md#deprecated) |
 | C0256 | The `else` of a `let ... else` can reach its end: it has to leave, with `return`, `break`, `continue` or a call that never returns, or the names after it would have no value (decision 0056) | | [Statements](../spec/01-syntax.md#statements) |
 | C0257 | **Warning:** a `let ... else` whose pattern matches every value, so the `else` never runs (decision 0056) | Remove the `else` | [Statements](../spec/01-syntax.md#statements) |
+| C0258 | `await` (or `await foreach`) where the code can't wait: in a function, method or property that isn't `async`, or in the statements of a file that isn't the entry file. It may be written in an `async` function, the entry file's statements, a `test`, an `eval`, and a lambda, which is async if it awaits (decision 0047) | | [async and await](../spec/04-async.md#async-and-await) |
+| C0259 | A task that nothing waits for: a call to an `async` function as a statement with no `await`, a `let` or `var` holding a task that nothing reads, or `let _ = ...` of one. A task doesn't outlive the code that started it (decision 0047) | Add `await` (for the call alone and `let _`) | [A task doesn't outlive its owner](../spec/04-async.md#a-task-doesnt-outlive-its-owner) |
 
 ## Code generation (C03xx)
 

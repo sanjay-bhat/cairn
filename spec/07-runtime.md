@@ -8,7 +8,7 @@ Status: v0 draft.
 - Generic code is instantiated per type and deduplicated. Unused code is removed.
 - Binaryen's `wasm-opt` then optimises the module with its Wasm GC passes: the highest level for release builds, a fast one for development (decision 0011).
 - From Phase 3, CI tracks benchmarks against TypeScript, Kotlin/Wasm and Rust, next to the size budget.
-- The module carries a custom section with the program's capabilities (chapter 3), and from Phase 4 which host features it needs and which JavaScript modules its `extern` declarations name (below). A development build also carries `cairn.lines`, a table of which line each instruction came from, so a panic's stack names the file, line and column of every frame (decision 0034); a release build leaves it out.
+- The module carries a custom section with the program's capabilities (chapter 3), and from Phase 4 which host features it needs (the `cairn.needs` section, a name to a line: `jspi` for a program that waits) and which JavaScript modules its `extern` declarations name (below). A development build also carries `cairn.lines`, a table of which line each instruction came from, so a panic's stack names the file, line and column of every frame (decision 0034); a release build leaves it out.
 
 ## Mapping to WebAssembly
 
@@ -22,28 +22,30 @@ Status: v0 draft.
 | interface values | GC struct: object reference plus vtable reference |
 | `string` | `externref` JS string, or GC `i16` array (decision 0006) |
 | `Buffer<T>`, `Bytes` | Linear memory region plus length |
+| `Task<T>` | `externref`, the host's promise. What it settles with is the task's value in a one-field GC struct, so one import (`task_await`) and one export (`cairn.task.run`) serve every type |
+| a call that starts a task | A GC struct holding a function reference and the call's arguments, handed to the host (`task_start`), which runs it on a stack of its own |
 | capabilities | Imported host functions, grouped by capability |
 
 All struct types of a module are in one recursive type group, so they can refer to each other. References to them are nullable in Wasm, so locals and globals can start empty, but Cairn code never sees a null: the checker makes sure every field is set before it's read (decision 0017).
 
 ## Hosts
 
-| Host | v0.1 | Notes |
-|---|---|---|
-| Browsers | Yes, for a program that doesn't wait. One that waits: when CI runs it in each browser | Chrome/Edge 119+, Firefox 120+, Safari 18.2+ (Wasm GC). Waiting needs newer ones: Firefox 153 by Mozilla's notice; Chrome 137 and Safari 27 are reported |
-| Node | Yes, for a program that doesn't wait. One that waits: when CI runs it | Node 22 and later; waiting needs a release with JSPI on, reported as 24.20 |
-| Deno | When CI runs on it | Reported to have what a program that waits needs from 2.4 |
-| Edge workers (Cloudflare Workers first) | When CI runs on it | Under `workerd` |
-| Bun | When it can wait on a promise, and CI runs on it | Its engine is Safari's |
-| Wasmtime and other standalone runtimes | After v0.1 | As a component (`cairn build --component`), each capability an import of the matching WASI interface |
-| iOS and Android, web view | Yes | A web app, or an app that wraps a web view (Capacitor) |
-| iOS and Android, native apps | Phase 13 | A Cairn module inside a SwiftUI or Compose app, run by an embedded Wasm runtime (decision 0010) |
-| Smart TVs | Device-dependent | Tizen, webOS and Android TV web apps, where the browser engine supports Wasm GC |
-| Apple TV, smart watches | Not planned | No Wasm GC engine available to apps |
+| Host | v0.1 | Run in CI today (`scripts/test-hosts.mjs`): a program that doesn't wait, and two that wait on tasks | Notes |
+|---|---|---|---|
+| Browsers | Yes, for a program that doesn't wait. One that waits: runs in CI in each browser; promised once a stream runs there too | Chromium 159, Firefox 159, and Safari on GitHub's macOS runner (through `safaridriver`), all waiting | Chrome/Edge 119+, Firefox 120+, Safari 18.2+ (Wasm GC). Waiting needs newer ones: Firefox 153 by Mozilla's notice; Chrome 137 and Safari 27 are reported |
+| Node | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | Node 22 and 24: 24 waits, 22 refuses a program that waits at start (exit code 2) | Node 22 and later; waiting needs a release with JSPI on: 24.20 here, 24.22 in CI |
+| Deno | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | Deno 2.9.6, waiting | Reported to have what a program that waits needs from 2.4 |
+| Edge workers (Cloudflare Workers first) | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | `workerd` of 2026-12-03, waiting with no setting | A worker may not compile WebAssembly from bytes: its own module imports the `.wasm` and passes it to `instantiate` as `module` |
+| Bun | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | Bun 1.4.5, waiting | Its engine is Safari's |
+| Wasmtime and other standalone runtimes | After v0.1 | | As a component (`cairn build --component`), each capability an import of the matching WASI interface |
+| iOS and Android, web view | Yes | | A web app, or an app that wraps a web view (Capacitor) |
+| iOS and Android, native apps | Phase 13 | | A Cairn module inside a SwiftUI or Compose app, run by an embedded Wasm runtime (decision 0010) |
+| Smart TVs | Device-dependent | | Tizen, webOS and Android TV web apps, where the browser engine supports Wasm GC |
+| Apple TV, smart watches | Not planned | | No Wasm GC engine available to apps |
 
 A host provides the imports for the capabilities it grants, chooses model providers for `Llm` and a directory for `Fs`, and refuses to load a program that declares capabilities it won't grant.
 
-**A host is promised only when CI runs a program on it** ([decision 0046](../docs/decisions/0046-hosts.md)): one with an `await` and a stream in it, unchanged on each: headless Chrome and Firefox, Safari itself on a macOS runner, Node, Deno and `workerd`. The versions in the table are what was reported, and CI's are what count once milestone 5 has them.
+**A host is promised only when CI runs a program on it** ([decision 0046](../docs/decisions/0046-hosts.md)): one with an `await` and a stream in it, unchanged on each: headless Chrome and Firefox, Safari itself on a macOS runner, Node, Deno and `workerd`. The table's third column is what CI's `hosts` job runs today: since milestone 5's `await` checkpoint, two programs that wait on tasks run on every host but Node 22, which must refuse them. Streams come later in the milestone, and with them the program the promise names.
 
 ## The loader
 
@@ -54,7 +56,13 @@ A host provides the imports for the capabilities it grants, chooses model provid
 
 ## Hashing
 
-Each instance of a program hashes `Map` and `Set` keys with a seed it draws from the host the first time it makes one, so keys that arrive in a request can't be chosen to collide. The seed never shows: maps and sets keep the order their keys were added (decision 0020), so no output, test or recording depends on it, and it needs no capability. Built in milestone 5.
+Each instance of a program hashes `Map` and `Set` keys under a seed it draws from the host, so keys that arrive in a request can't be chosen to collide ([decision 0046](../docs/decisions/0046-hosts.md)).
+
+- **The hash is SipHash-1-3**, the keyed hash Rust and Python use for the same purpose, over a number's bytes or a string's UTF-16 units; a tuple, a record or an enum combines its parts' hashes. A `bool` or a `byte` has too few values to fill a table with, and isn't keyed.
+- **The seed is 128 bits from the host's random numbers** (`crypto.getRandomValues`), drawn the first time the program hashes a key: never at start, where an edge worker has none to give, and never before the program makes a map or a set.
+- **A seed added to a simpler hash wouldn't do.** A table uses a hash's low bits, and in a multiply-and-add hash a change in a key's high bits never reaches them, whatever the seed: keys could still be chosen to land in one place. Which keys collide has to depend on the seed, and a keyed function designed for that is what makes it so.
+- **The seed never shows.** Maps and sets keep the order their keys were added (decision 0020), so no output, test or recording depends on it; it needs no capability and is not recorded. The module exports its three hash functions (`cairn.hash.int`, `cairn.hash.long`, `cairn.hash.string`) so that a test can hold them to SipHash's own answers; it exports no seed.
+- **This is not `Std.Crypto`** (below). It guards how fast a table is, not a message, and its steps are additions, rotations and exclusive-ors, with no branch and no lookup that depends on the seed. It has to be in the module: the platform's keyed functions are asynchronous, and finding a key in a map can't wait.
 
 ## Serving HTTP
 
@@ -72,7 +80,7 @@ await Http.Serve(async request => Response.Text($"hello from {request.Path}"));
 
 ## Cryptography
 
-Encryption, hashing and signing are done by the host's Web Cryptography API, which each host in the table offers (not yet confirmed for every algorithm on every one), and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed algorithm is written in Cairn or compiled into a program: WebAssembly can't promise that code takes the same time whatever the key; the platform's native code is written to, and keeps the key behind a handle the program can't read.
+Encryption, hashing and signing are done by the host's Web Cryptography API, which each host in the table offers (not yet confirmed for every algorithm on every one), and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed cryptography is written in Cairn or compiled into a program (the hash of a map's keys, above, protects a table's speed and no secret): WebAssembly can't promise that code takes the same time whatever the key; the platform's native code is written to, and keeps the key behind a handle the program can't read.
 
 - A key is an opaque value (`AeadKey`, `SigningKey`, `KeyPair`): it has no bytes to read, and prints as `AeadKey(***)`.
 - `key.Seal(data)` draws its own nonce and returns one `Bytes`; `key.Open(sealed)` returns a `Result`, and never part of the plaintext.
@@ -90,6 +98,10 @@ The loader checks once at start-up:
 | JSPI | `await` ([chapter 4](04-async.md#how-it-runs)) | A program that waits is refused at start. One that doesn't is unaffected |
 
 There is no second way of compiling `await` ([decision 0047](../docs/decisions/0047-async.md)).
+
+- What a program needs is read from its `cairn.needs` section before any of it runs ([decision 0046](../docs/decisions/0046-hosts.md)). The loader's `instantiate()` throws a `CairnHostError` that names what is missing, and `run()` prints it and gives exit code 2. A need the loader doesn't know of is refused the same way: the module was built by a newer compiler than the loader beside it.
+- **A program is entered through the loader's `call`**, which `instantiate()` returns beside the exports: `await call("main")`. For a program that waits it runs the export on a stack that can pause and resolves when it has finished; for one that doesn't, it is the plain call. Calling an export of a program that waits directly fails at its first pause.
+- The loader exports `canWait`, whether this host can pause WebAssembly for a promise, and `needs(module)`, what a compiled module asks for.
 
 ## JavaScript interop
 

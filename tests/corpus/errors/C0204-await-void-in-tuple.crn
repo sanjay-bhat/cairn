@@ -1,0 +1,10 @@
+// `await (a, b)` gives a tuple of what the tasks produce, and a tuple can't hold `void`.
+// Tasks that all produce nothing are fine: there is nothing to keep.
+async void Save() {}
+async int Load() => 1;
+
+async void Main() {
+    await (Save(), Save());
+    let (n, nothing) = await (Load(), Save());
+    Console.Print($"{n}");
+}

@@ -1,0 +1,35 @@
+// Maps keyed by an `int`, a `long` and a string, so the module has all three keyed hash
+// functions (decision 0046). What it prints depends on no seed: a map keeps the order its
+// keys were added in.
+record Cell(int Row, int Col);
+
+record Mixed(long Id, int N, double X, bool On);
+
+public Cell At(int row, int col) => Cell(row, col);
+
+public Mixed Mix(long id, int n, double x, bool on) => Mixed(id, n, x, on);
+
+public string Show() {
+    var byInt: Map<int, string> = [:];
+    var byLong: Map<long, string> = [:];
+    var byName: Map<string, int> = [:];
+    foreach (i in 0..40) {
+        byInt[i * 7919] = $"n{i}";
+        byLong[long(i) * 4294967311L] = $"l{i}";
+        byName[$"key-{i}"] = i;
+    }
+    // Keys made only of numbers are hashed as one message.
+    var cells = Set<Cell>();
+    var mixed: Map<Mixed, int> = [:];
+    var pairs: Map<(int, long), int> = [:];
+    foreach (i in 0..40) {
+        cells.Add(Cell(i, i * 3));
+        mixed[Mixed(long(i), i, double(i) / 2.0, i % 2 == 0)] = i;
+        pairs[(i, long(i))] = i;
+    }
+    if (!cells.Contains(Cell(39, 117)) || mixed.Get(Mixed(7L, 7, 3.5, false)) != Some(7) || pairs.Count != 40) {
+        return "a key made of numbers wasn't found";
+    }
+    byInt.Remove(7919);
+    return $"{byInt.Count} {byLong.Count} {byName.Count} {byInt.Keys.First()} {byName.Get("key-39")} {byLong.Get(4294967311L)}";
+}

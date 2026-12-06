@@ -1,0 +1,7 @@
+// Joining a function to a string, as printing one, means a call was meant: `"a" + Up`
+// for `"a" + Up(x)`. It once checked clean and then couldn't be built; the fuzzer found it
+// in a changed copy of bench/models/tasks/006-initials.
+string Up(string s) => s.ToUpper();
+
+Console.Print("name: " + Up);
+Console.Print(Up + "!");

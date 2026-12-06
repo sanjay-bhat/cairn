@@ -1,0 +1,12 @@
+error[C0204]: a function can't be printed
+  --> errors/C0204-function-joined.crn:6:26
+   |
+ 6 | Console.Print("name: " + Up);
+   |                          ^^ call it, and join what it gives back
+
+error[C0204]: a function can't be printed
+  --> errors/C0204-function-joined.crn:7:15
+   |
+ 7 | Console.Print(Up + "!");
+   |               ^^ call it, and join what it gives back
+

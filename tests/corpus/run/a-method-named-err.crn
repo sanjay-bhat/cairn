@@ -1,0 +1,42 @@
+// A type may have a method named `Err` or `Some`, but a bare `Err(...)` or `Some(...)` is
+// still `Result`'s or `Option`'s own case, as the checker has always read it; the method is
+// reached as `this.Err(...)`. The code generator once called the method instead. The fuzzer
+// found it by renaming methods of bench/models/tasks/014-account and 027-lru-cache.
+class Account {
+    int balance = 10;
+
+    public bool Err(int amount) => amount > 0;
+
+    public Result<int, string> Withdraw(int amount) {
+        if (!this.Err(amount)) {
+            return Err("nothing to take");
+        }
+        if (amount > balance) {
+            return Err("not enough money");
+        }
+        balance -= amount;
+        return Ok(balance);
+    }
+}
+
+class Cache {
+    Map<string, int> items = [:];
+
+    public int? Some(string key) {
+        let value = items.Get(key)?;
+        return Some(value + 1);
+    }
+
+    public void Put(string key, int value) {
+        items[key] = value;
+    }
+}
+
+let a = Account();
+Console.Print(a.Withdraw(3));
+Console.Print(a.Withdraw(30));
+Console.Print(a.Withdraw(0));
+let c = Cache();
+c.Put("a", 1);
+Console.Print(c.Some("a"));
+Console.Print(c.Some("b"));

@@ -4520,6 +4520,19 @@ impl Checker<'_> {
                 let (l, r) = self.operands(lhs, rhs, hint.as_ref());
                 if op == BinOp::Add && (l == Ty::Str || r == Ty::Str) {
                     // `"n: " + x` joins anything that can be printed, once its type is whole.
+                    // A function can't be, as in `$"{f}"`: `"a" + Up` meant `"a" + Up(x)`.
+                    for (side, t) in [(lhs, &l), (rhs, &r)] {
+                        if matches!(t, Ty::Func(..)) {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    "a function can't be printed",
+                                    side.span,
+                                )
+                                .with_label("call it, and join what it gives back"),
+                            );
+                        }
+                    }
                     self.whole_value(lhs, &l);
                     self.whole_value(rhs, &r);
                     return Ty::Str;
@@ -5331,7 +5344,14 @@ impl Checker<'_> {
     fn call(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
         match &callee.kind {
             ExprKind::Name(id) => {
-                self.note_name(id);
+                // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases whatever a type
+                // declares (`builtin_ctor`, below): a method named `Err` isn't what they mean,
+                // so rename and references mustn't count them as its uses.
+                let own_case = matches!(id.name.as_str(), "Some" | "Ok" | "Err")
+                    && self.lookup_local(&id.name).is_none();
+                if !own_case {
+                    self.note_name(id);
+                }
                 if let Some(LocalKind::Fn(i)) = self.lookup_local(&id.name).map(|l| l.kind) {
                     self.resolve_as(id.span, Resolved::Local);
                     let sig = self.local_fns[i].clone();

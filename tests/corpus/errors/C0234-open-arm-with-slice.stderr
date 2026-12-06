@@ -1,0 +1,7 @@
+error[C0234]: can't tell the full type of this value: it's `Result<_, string>`
+  --> errors/C0234-open-arm-with-slice.crn:9:18
+   |
+ 9 |             _ => Err($"`{text.Slice(i..i + 1)}` isn't a Roman numeral"),
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

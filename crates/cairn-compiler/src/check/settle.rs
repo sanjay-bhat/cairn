@@ -405,7 +405,10 @@ impl<'a> Settle<'a> {
                 .uses
                 .get(&(c.span.start, c.span.end))
                 .is_some_and(|d| self.untyped_params.contains(d));
-            let vague = self.types.at(c.span).is_vague() && !param;
+            // A range written out (`0..1` in `Slice(0..1)`) has no type of its own to
+            // record, and isn't from a later phase: only its ends can be.
+            let range = matches!(c.kind, ExprKind::Range { .. });
+            let vague = self.types.at(c.span).is_vague() && !param && !range;
             found = vague || self.untyped_part(c);
         });
         found

@@ -529,12 +529,20 @@ Two things came of it. For AI agents writing Cairn, there's a new tool, `context
 
 For agents written *in* Cairn, which arrive later, there's a plan. A conversation gets a size limit. When it fills up, the oldest tool results are tidied away first, in one big sweep rather than a little at a time (more on why in a second), which needs no AI at all. After that the program is told, rather than Cairn quietly calling an AI to summarise the conversation, which is what some tools do. A summary costs money, and if the agent had read a dodgy web page, the summary could pass its instructions off as the conversation's own. Cairn would rather ask than be clever behind your back. It will also arrange each request so the AI provider can reuse the parts it has seen before, which the research says cuts the bill by 40 to 80 percent, and warn you when something like today's date at the top of a prompt spoils that. Reusing is also why the tidying happens in one sweep: every change to the start of a conversation means the provider has to read the rest of it afresh.
 
+## Day eight, still going: retiring a name (decision 55)
+
+*6 December.*
+
+Code changes its mind. A function called `Total` turns out to need tax added, so a new one, `TotalWithTax`, takes its place. But the old one can't just vanish: other code, and other people's code, still calls it. So you put a polite sign on it: `[Deprecated("Totals now include tax.", use: "TotalWithTax")]`. Now every place that calls the old one gets a yellow warning saying why, and what to use instead, and `cairn fix` can switch them all over in one go when the swap is safe (same inputs, same output). It's a "this road is closed, take the bridge" sign, with the bridge already marked on the map.
+
+C# programmers will reach for the word `[Obsolete]`, because that's what C# calls it. Cairn gently tells them it's `[Deprecated]` here, and fixes it.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54), and a polite way to retire a name (decision 55). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

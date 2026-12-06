@@ -1,0 +1,2 @@
+/// What an order comes to, with tax.
+public int TotalWithTax(int cents) => cents * 108 / 100;

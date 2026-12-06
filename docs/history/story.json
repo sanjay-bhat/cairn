@@ -2998,6 +2998,28 @@
           "sources": [
             "decision:0054"
           ]
+        },
+        {
+          "id": "d0055-deprecated",
+          "title": "This road is closed",
+          "scene": "code",
+          "caption": "A name on its way out warns wherever it is used, and says what to use instead.",
+          "file": "decision 0055",
+          "lines": [
+            "[Deprecated(\"Totals now include tax.\", use: \"TotalWithTax\")]",
+            "public int Total(int cents) => cents;",
+            "Console.Print(Total(100));   // C0253: use `TotalWithTax`"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "cairn fix switches it when the types match."
+            }
+          ],
+          "sources": [
+            "decision:0055"
+          ]
         }
       ]
     },

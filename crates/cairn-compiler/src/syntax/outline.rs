@@ -291,10 +291,46 @@ fn params_str(ps: &[Param]) -> String {
         .join(", ")
 }
 
+/// An attribute as written, its arguments shown where they are literals: an interface
+/// carries `[Deprecated("why", use: "New")]` whole, so a reader sees it and a change to it
+/// reaches the files that use the declaration.
+fn attribute(a: &Attribute) -> String {
+    if a.args.is_empty() {
+        return format!("[{}]", a.path);
+    }
+    let args: Vec<String> = a
+        .args
+        .iter()
+        .map(|arg| {
+            let value = match &arg.value.kind {
+                ExprKind::Lit(Lit::Str(parts)) => {
+                    let text: Option<String> = parts
+                        .iter()
+                        .map(|p| match p {
+                            StrSegment::Text(t) => Some(t.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    text.map_or("...".into(), |t| format!("{t:?}"))
+                }
+                ExprKind::Lit(Lit::Int { text, .. } | Lit::Float { text, .. }) => text.clone(),
+                ExprKind::Lit(Lit::Bool(b)) => b.to_string(),
+                _ => "...".into(),
+            };
+            match &arg.name {
+                Some(n) => format!("{}: {value}", n.name),
+                None => value,
+            }
+        })
+        .collect();
+    format!("[{}({})]", a.path, args.join(", "))
+}
+
 fn prefix(item: &Item) -> String {
     let mut s = String::new();
     for a in &item.attrs {
-        s.push_str(&format!("[{}] ", a.path));
+        s.push_str(&attribute(a));
+        s.push(' ');
     }
     if item.public {
         s.push_str("public ");

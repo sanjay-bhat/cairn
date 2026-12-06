@@ -1,0 +1,4 @@
+using Acme.Orders;
+
+Console.Print(Total(100));
+Console.Print(Acme.Orders.Total(200));

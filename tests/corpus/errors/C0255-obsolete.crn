@@ -1,0 +1,11 @@
+// C#'s `[Obsolete]`, and the lowercase `[deprecated]` of C++ and Rust: Cairn's word is
+// `[Deprecated]`.
+[Obsolete("Use Next.")]
+int Old() => 1;
+
+[deprecated]
+int Older() => 2;
+
+int Next() => 3;
+
+Console.Print(Next());

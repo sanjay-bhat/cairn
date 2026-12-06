@@ -1,0 +1,23 @@
+// A `[Deprecated]` the compiler can't read: `use:` has to name something beside the
+// declaration, and the arguments are a message and `use:`, written as strings.
+[Deprecated(use: "Nowhere")]
+int Gone() => 1;
+
+let why = "reasons";
+
+[Deprecated($"for {why}")]
+int Late() => 2;
+
+[Deprecated("no", since: "1.0")]
+int Older() => 3;
+
+record Cart(int Items) {
+    [Deprecated(use: "Total")]
+    public int Size() => Items;
+}
+
+int Total() => 4;
+
+int Pay([Deprecated] int cents) => cents;
+
+Console.Print(Pay(1));

@@ -3,6 +3,7 @@
 pub mod check;
 pub mod codegen;
 pub mod db;
+pub mod deprecated;
 pub mod diag;
 pub mod ide;
 pub mod project;

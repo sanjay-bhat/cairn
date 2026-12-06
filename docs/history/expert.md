@@ -791,6 +791,12 @@ Record: [0053](../decisions/0053-emoji-shortcodes.md).
 
 Record: [0054](../decisions/0054-context-is-a-budget.md).
 
+### 0055: `[Deprecated]`
+
+**Chosen** by the maintainer, from three questions: the word is `[Deprecated]`, nearly every language's, with a certain fix for C#'s `[Obsolete]` (C0255); a message and an optional `use:` naming the replacement, rather than a name read out of the message; always a warning, with no `error: true`. Every use is C0253. `use:` must name a declaration beside it (same namespace, or same type for a member), so switching is one name changed where it is written; the fix is certain, and `cairn fix` applies it, when the replacement takes and returns the same types and is no less visible. The uses are found as `references` finds them, after the checks, so the warnings cross a project's files. Until this, the checker read no attribute at all.
+
+Record: [0055](../decisions/0055-deprecated.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
@@ -879,3 +885,4 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0052](../decisions/0052-research-batch-one.md) | 6 Dec | 4 | Ten research proposals validated, four adopted | [0052](#0052-the-first-ten-research-proposals) |
 | [0053](../decisions/0053-emoji-shortcodes.md) | 6 Dec | 4 | Emojis by name in a string, `"\:frog:"` | [0053](#0053-emojis-by-name) |
 | [0054](../decisions/0054-context-is-a-budget.md) | 6 Dec | 4 | Context is a budget: `context` for coding agents; a context budget, caches and cut results for agents in Cairn | [0054](#0054-context-is-a-budget) |
+| [0055](../decisions/0055-deprecated.md) | 6 Dec | 4 | `[Deprecated]`, with `use:` for the fix | [0055](#0055-deprecated) |

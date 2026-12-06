@@ -1,0 +1,34 @@
+error[C0254]: `use:` names `Nowhere`, and nothing beside `Gone` is called that
+  --> errors/C0254-deprecated-unread.crn:3:18
+   |
+ 3 | [Deprecated(use: "Nowhere")]
+   |                  ^^^^^^^^^ not found beside it
+   = note: it has to be declared in the same namespace, so that a use of the old name can be switched to it as written
+
+error[C0254]: this `[Deprecated]` can't be read: its message has to be a string written out, with nothing in braces
+  --> errors/C0254-deprecated-unread.crn:8:13
+   |
+ 8 | [Deprecated($"for {why}")]
+   |             ^^^^^^^^^^^^ not a string, or not one it takes
+   = note: write `[Deprecated]`, `[Deprecated("why, and what to use instead")]`, or add `use: "NewName"` to name what replaces it
+
+error[C0254]: this `[Deprecated]` can't be read: it has no `since:`; only `use:`
+  --> errors/C0254-deprecated-unread.crn:11:26
+   |
+11 | [Deprecated("no", since: "1.0")]
+   |                          ^^^^^ not a string, or not one it takes
+   = note: write `[Deprecated]`, `[Deprecated("why, and what to use instead")]`, or add `use: "NewName"` to name what replaces it
+
+error[C0254]: `use:` names `Total`, and nothing beside `Size` is called that
+  --> errors/C0254-deprecated-unread.crn:15:22
+   |
+15 |     [Deprecated(use: "Total")]
+   |                      ^^^^^^^ not found beside it
+   = note: it has to be a member of the same type as `Size`
+
+error[C0254]: `[Deprecated]` goes on a function, a method, a type, a field or a property, not a parameter
+  --> errors/C0254-deprecated-unread.crn:21:10
+   |
+21 | int Pay([Deprecated] int cents) => cents;
+   |          ^^^^^^^^^^ a caller can't stop passing it
+

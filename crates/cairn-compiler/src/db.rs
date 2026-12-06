@@ -492,8 +492,11 @@ impl Database {
             let mut diags = st.seen[i].as_ref().expect("refreshed").parsed.diags.clone();
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
+            drop(st);
             // Outside the compiler a place is a place in the file's own text.
-            return listed(diags.into_iter().map(Self::local).collect());
+            let mut diags: Vec<Diagnostic> = diags.into_iter().map(Self::local).collect();
+            diags.extend(self.project_deprecations(path));
+            return listed(diags);
         }
         let (text, r) = self.text_and_results(path);
         self.diagnostics_of(&text, &r)
@@ -589,9 +592,68 @@ impl Database {
             .get_or_init(|| {
                 let mut diags = self.parse_of(text, r).diags.clone();
                 diags.extend(self.analysis_of(text, r).diags.iter().cloned());
+                if may_mark(text) {
+                    let parsed = self.parse_of(text, r);
+                    let analysis = self.analysis_of(text, r);
+                    let ide = crate::ide::Ide::new(text, &parsed.file, &analysis);
+                    let (marked, problems) = crate::deprecated::marked(&parsed.file, text, &[]);
+                    diags.extend(problems);
+                    let inside: Vec<crate::diag::Span> = marked.iter().map(|m| m.span).collect();
+                    for m in &marked {
+                        let uses = ide.references(m.name_span.start, false);
+                        diags.extend(crate::deprecated::warnings(m, &uses, &inside));
+                    }
+                }
                 listed(diags)
             })
             .clone()
+    }
+
+    /// Decision 0055 in a project: what is wrong with how `path` marks a declaration
+    /// `[Deprecated]`, and each of its uses of one marked anywhere in the project. Found as
+    /// `references` finds them, so it runs after the checks, with places local to `path`.
+    fn project_deprecations(&self, path: &str) -> Vec<Diagnostic> {
+        let Some(layout) = self.layout() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut inside: Vec<crate::diag::Span> = Vec::new();
+        let mut marked_in: Vec<(String, crate::deprecated::Marked)> = Vec::new();
+        for m in &layout.members {
+            let text = self.text(&m.path);
+            if !may_mark(&text) {
+                continue;
+            }
+            let file = crate::syntax::parse_file(&text).0;
+            // What `use:` may name: the namespace's other files.
+            let beside: Vec<crate::syntax::ast::File> = layout
+                .members
+                .iter()
+                .filter(|o| {
+                    o.path != m.path
+                        && o.namespace == m.namespace
+                        && o.role != crate::project::Role::Test
+                })
+                .map(|o| crate::syntax::parse_file(&self.text(&o.path)).0)
+                .collect();
+            let beside: Vec<&crate::syntax::ast::File> = beside.iter().collect();
+            let (marked, problems) = crate::deprecated::marked(&file, &text, &beside);
+            if m.path == path {
+                out.extend(problems);
+                inside.extend(marked.iter().map(|d| d.span));
+            }
+            marked_in.extend(marked.into_iter().map(|d| (m.path.clone(), d)));
+        }
+        for (declared, m) in &marked_in {
+            let uses: Vec<crate::diag::Span> = self
+                .references(declared, m.name_span.start, false)
+                .into_iter()
+                .filter(|p| p.path == path)
+                .map(|p| p.span)
+                .collect();
+            out.extend(crate::deprecated::warnings(m, &uses, &inside));
+        }
+        out
     }
 
     /// A text a file no longer has: keep its results among the recent ones, unless another
@@ -612,6 +674,12 @@ impl Database {
 
 /// A file's messages as they are reported: in source order, and no more than
 /// `MAX_DIAGNOSTICS` of them.
+/// Whether a file's text may mark a declaration `[Deprecated]`, or write C#'s `[Obsolete]`:
+/// a file that can't is spared the work.
+fn may_mark(text: &str) -> bool {
+    text.contains("eprecated") || text.contains("Obsolete")
+}
+
 fn listed(mut diags: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
     // Stable, so a syntax error stays before a type error at the same place.
     diags.sort_by_key(|d| d.span.start);

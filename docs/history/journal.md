@@ -1850,3 +1850,25 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   code mode.
 - **Not taken.** The reviewer counted 29 open rows for report A; there are 31, two of
   them "To validate" with a note after it.
+
+## 2026-12-06: `[Deprecated]` (decision 0055)
+
+- **Asked.** Three questions, all answered with the recommendation: the word `[Deprecated]`
+  with C#'s `[Obsolete]` fixed to it, a message and an optional `use:`, and always a
+  warning.
+- **Found first.** The checker read no attribute at all: `[Obsolete]` on a function did
+  nothing and said nothing.
+- **Built where references are.** A use can be a call, a type in a signature, a member
+  after a dot, or a name in another file. The editor's `references` already finds every
+  one of them, so the warnings are made after the checks, in `db.rs`, from the file's
+  own view: one pass for a single file and for a project, and the language server,
+  `cairn mcp` and `cairn fix` get them with no work of their own. A file whose text
+  can't mark anything skips the pass.
+- **`use:` beside it.** The replacement has to be in the same namespace, or on the same
+  type, so the fix is one name changed where it is written. Tried on a copy of `12-shop`:
+  `cairn fix` switched `Shop.Orders.Total(order)` in `main.crn` and `Total(order)` in a
+  test file, and left `line.Total()`, another declaration of the same name, alone.
+- **Not used on the repository's own code.** The milestone asks for each tool to be used
+  once on it. Nothing in it is on its way out: the film app's `Utf8Length` looked like a
+  candidate, but it saves the allocation `ToBytes()` would make. Marking something to
+  tick the box would be a fiction, so the notes say so.

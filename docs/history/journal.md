@@ -1739,3 +1739,17 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Decided.** The script's own way out: a `Bench-slower(json):` line in a commit
   message, which lets one benchmark go unchecked until the next release can build it.
   The guard is back for JSON from the release this pull request cuts.
+
+## 2026-12-06: milestone 4 begins: fixes certain or a guess, and `cairn fix`
+
+- **Every fix now says whether it is certain.** A certain fix is the only thing the code
+  can have meant: `null` → `None`, `new` dropped, a C# cast, single quotes, another
+  language's name for a member, `using` for the one namespace that has a name, a
+  widening conversion. Sixteen sites. The rest (the nearest spelling, an added `await`,
+  `var` for `let`, missing match arms, closing a string at the end of its line) are
+  guesses. `with_fix` stays and means a guess, the safe default; `with_certain_fix` is
+  new. The flag reaches the JSON, `cairn mcp`'s manager, and the language server, where a
+  certain fix is the preferred quick fix.
+- **`cairn fix [--dry-run] [file or folder]`** applies the first certain fix of every
+  problem, round after round until none is left (at most ten), and says what it changed
+  and how many guesses remain for someone to choose.

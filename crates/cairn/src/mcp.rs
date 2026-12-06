@@ -1332,6 +1332,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
         // Never expected from the compiler: say so rather than apply something broken.
         return obj([
             ("message", clip_message(&fix.message).into()),
+            ("certain", fix.certain.into()),
             ("applies", false.into()),
         ]);
     }
@@ -1340,6 +1341,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     if text.len() > TRY_BYTES_MOST {
         return obj([
             ("message", clip_message(&fix.message).into()),
+            ("certain", fix.certain.into()),
             ("applies", true.into()),
             ("line", first.into()),
             ("before", before.into()),
@@ -1359,6 +1361,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     let clears = left.iter().filter(same).count() < diags.iter().filter(same).count();
     obj([
         ("message", clip_message(&fix.message).into()),
+            ("certain", fix.certain.into()),
         ("applies", true.into()),
         ("line", first.into()),
         ("before", before.into()),

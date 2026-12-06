@@ -1915,7 +1915,7 @@ impl<'a> Parser<'a> {
                     self.diags.push(
                         Diagnostic::error("C0112", "Cairn has no `new`", span)
                             .with_label("construct by calling the type")
-                            .with_fix(
+                            .with_certain_fix(
                                 "remove `new`",
                                 vec![Edit {
                                     span: Span::new(span.start as usize, next.start as usize),
@@ -1930,7 +1930,7 @@ impl<'a> Parser<'a> {
                     self.diags.push(
                         Diagnostic::error("C0113", "Cairn has no `null`", span)
                             .with_label("absence is `None`")
-                            .with_fix(
+                            .with_certain_fix(
                                 "use `None`",
                                 vec![Edit {
                                     span,
@@ -2149,7 +2149,7 @@ impl<'a> Parser<'a> {
                 .with_note(format!(
                     "a number becomes a `{name}` by calling `{name}(...)`"
                 ))
-                .with_fix(
+                .with_certain_fix(
                     format!("use `{name}(...)`"),
                     vec![
                         Edit {
@@ -2346,7 +2346,7 @@ impl<'a> Parser<'a> {
                     "a `foreach` binding is always immutable, so it takes no `var` or `let`",
                     span,
                 )
-                .with_fix(
+                .with_certain_fix(
                     "remove it",
                     vec![Edit {
                         span: Span::new(span.start as usize, self.span().start as usize),

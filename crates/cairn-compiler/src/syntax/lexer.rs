@@ -376,14 +376,14 @@ impl<'a> Lexer<'a> {
                 let span = self.span(start, self.pos);
                 let mut d = Diagnostic::error("C0101", format!("unexpected character `{c}`"), span);
                 d = match c {
-                    '&' => d.with_fix(
+                    '&' => d.with_certain_fix(
                         "use `&&` for \"and\"",
                         vec![Edit {
                             span,
                             replacement: "&&".into(),
                         }],
                     ),
-                    '|' => d.with_fix(
+                    '|' => d.with_certain_fix(
                         "use `||` for \"or\"",
                         vec![Edit {
                             span,
@@ -706,7 +706,7 @@ impl<'a> Lexer<'a> {
         self.diags.push(
             Diagnostic::error("C0122", message, span)
                 .with_label(label)
-                .with_fix(
+                .with_certain_fix(
                     format!("write it as a string: `\"{fixed}\"`"),
                     vec![Edit {
                         span,

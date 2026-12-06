@@ -33,6 +33,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
     ("build", "Compile a program to WebAssembly", 1),
     ("run", "Build and run a program", 1),
     ("fmt", "Format source files (one style, no options)", 3),
+    ("fix", "Apply every fix the compiler is certain of", 4),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -46,7 +47,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 ];
 
 /// Commands that work today.
-const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt", "lsp", "mcp"];
+const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt", "fix", "lsp", "mcp"];
 
 /// What a command printed and how it ended, so tests can check it without a process.
 #[derive(Debug, Default)]
@@ -94,6 +95,7 @@ fn usage() -> String {
     out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
+    out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out
 }
 
@@ -106,6 +108,7 @@ fn run(args: &[String]) -> Outcome {
         Some("run") => run_command(&args[1..]),
         Some("test") => test_cmd::test_command(&args[1..]),
         Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
+        Some("fix") => fix_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::fail(
@@ -212,6 +215,138 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     } else {
         w.round(&o, read)
     }
+}
+
+/// The most rounds `cairn fix` makes: a fix can uncover another (a `null` inside a `new`),
+/// and each round applies what it finds.
+const FIX_ROUNDS: usize = 10;
+
+/// `cairn fix [--dry-run] [file or folder]...`: applies the first certain fix of every
+/// problem, in a file, a folder, or the project here, until none is left, and says what it
+/// changed. A fix that is a guess is never applied: it is counted, and `cairn check` shows
+/// it (decision 0045's list for milestone 4).
+fn fix_command(args: &[String]) -> Outcome {
+    let mut o = CheckOptions::default();
+    let mut dry = false;
+    for arg in args {
+        match arg.as_str() {
+            "--dry-run" => dry = true,
+            flag if flag.starts_with('-') => {
+                return Outcome::fail(format!("error: unknown option `{flag}`"))
+            }
+            file => o.files.push(file.to_string()),
+        }
+    }
+    if let Err(why) = o.find_project() {
+        return Outcome::fail(format!("error: {why}"));
+    }
+    if o.files.is_empty() {
+        return Outcome::fail(
+            "error: name a `.crn` file or a project's folder to fix (there is no `cairn.toml` here)"
+                .into(),
+        );
+    }
+    let mut db = Database::new();
+    if let Some(layout) = o.layout.clone() {
+        db.set_project(layout);
+    }
+    for path in o.files.iter().chain(&o.also) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                db.set_file(path, text);
+            }
+            Err(e) => return Outcome::fail(format!("error: can't read {path}: {e}")),
+        }
+    }
+    let mut report = String::new();
+    let mut changed: BTreeMap<String, String> = BTreeMap::new();
+    let mut count = 0;
+    for _ in 0..FIX_ROUNDS {
+        let mut any = false;
+        for path in &o.files {
+            let text = db.text(path).to_string();
+            let source = SourceFile::new(path.clone(), text.clone());
+            let mut edits: Vec<cairn_compiler::diag::Edit> = Vec::new();
+            for d in db.diagnostics(path).iter() {
+                let Some(fix) = d.fixes.iter().find(|f| f.certain) else {
+                    continue;
+                };
+                // Two fixes that touch one place wait for the next round.
+                let overlaps = fix.edits.iter().any(|e| {
+                    edits
+                        .iter()
+                        .any(|f| e.span.start < f.span.end.max(f.span.start + 1) && f.span.start < e.span.end.max(e.span.start + 1))
+                });
+                let fits = fix
+                    .edits
+                    .iter()
+                    .all(|e| (e.span.end as usize) <= text.len() && e.span.start <= e.span.end);
+                if overlaps || !fits {
+                    continue;
+                }
+                let (line, _) = source.line_col(d.span.start);
+                report.push_str(&format!("{path}:{line}: {} ({})\n", fix.message, d.code));
+                edits.extend(fix.edits.iter().cloned());
+                count += 1;
+            }
+            if edits.is_empty() {
+                continue;
+            }
+            let fixed = cairn_compiler::diag::apply_fix(
+                &text,
+                &cairn_compiler::diag::Fix {
+                    message: String::new(),
+                    edits,
+                    certain: true,
+                },
+            );
+            db.set_file(path, fixed.clone());
+            changed.insert(path.clone(), fixed);
+            any = true;
+        }
+        if !any {
+            break;
+        }
+    }
+    if !dry {
+        for (path, text) in &changed {
+            if let Err(e) = std::fs::write(path, text) {
+                return Outcome::fail(format!("error: can't write {path}: {e}"));
+            }
+        }
+    }
+    // What is left: errors, and problems whose only fixes are guesses.
+    let (mut errors, mut guesses) = (0, 0);
+    for path in &o.files {
+        for d in db.diagnostics(path).iter() {
+            errors += usize::from(d.is_error());
+            guesses += usize::from(!d.fixes.is_empty() && d.fixes.iter().all(|f| !f.certain));
+        }
+    }
+    let files = changed.len();
+    let did = if dry { "Would fix" } else { "Fixed" };
+    let mut summary = match count {
+        0 => "Nothing to fix: no problem has a fix the compiler is certain of.".to_string(),
+        n => format!(
+            "{did} {n} problem{} in {files} file{}.",
+            if n == 1 { "" } else { "s" },
+            if files == 1 { "" } else { "s" }
+        ),
+    };
+    if guesses > 0 {
+        summary.push_str(&format!(
+            " {guesses} more {} a fix that is a guess: `cairn check` shows {}, to choose.",
+            if guesses == 1 { "has" } else { "have" },
+            if guesses == 1 { "it" } else { "them" }
+        ));
+    }
+    if errors > 0 {
+        summary.push_str(&format!(
+            " {errors} error{} left.",
+            if errors == 1 { "" } else { "s" }
+        ));
+    }
+    Outcome::ok(format!("{report}{summary}\n"))
 }
 
 /// `cairn check --emit interface [--public] [file or folder]...`: what the project's
@@ -1861,5 +1996,36 @@ mod tests {
         assert!(check(&args(&["missing.crn"]), &fake_fs)
             .stderr
             .contains("can't read"));
+    }
+
+    #[test]
+    fn fix_applies_the_certain_fixes_and_leaves_the_guesses() {
+        let src = "let x: int? = null;\nlet xs = [1, 2];\nlet n = xs.Length;\nlet m = xs.Cuont;\nlet c = 'a';\n";
+        let path = temp_program("fix.crn", src);
+        let p = path.to_string_lossy().to_string();
+        // A dry run says what it would do and changes nothing.
+        let out = run(&args(&["fix", "--dry-run", &p]));
+        assert!(out.success, "{}", out.stderr);
+        assert!(out.stdout.contains("Would fix 3 problems in 1 file"), "{}", out.stdout);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), src);
+        let out = run(&args(&["fix", &p]));
+        assert!(out.stdout.contains("Fixed 3 problems"), "{}", out.stdout);
+        // The nearest spelling is a guess: offered by `check`, never applied.
+        assert!(out.stdout.contains("1 more has a fix that is a guess"), "{}", out.stdout);
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "let x: int? = None;\nlet xs = [1, 2];\nlet n = xs.Count;\nlet m = xs.Cuont;\nlet c = \"a\";\n"
+        );
+        // Once applied, nothing is left to fix.
+        let out = run(&args(&["fix", &p]));
+        assert!(out.stdout.starts_with("Nothing to fix"), "{}", out.stdout);
+    }
+
+    #[test]
+    fn check_json_says_which_fixes_are_certain() {
+        let path = temp_program("certain.crn", "let x: int? = null;\nlet xs = [1];\nlet m = xs.Cuont;\n");
+        let out = run(&args(&["check", "--format", "json", &path.to_string_lossy()]));
+        assert!(out.stdout.contains("\"message\":\"use `None`\",\"certain\":true"), "{}", out.stdout);
+        assert!(out.stdout.contains("\"certain\":false"), "{}", out.stdout);
     }
 }

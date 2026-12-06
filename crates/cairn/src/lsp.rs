@@ -626,7 +626,8 @@ impl Server {
                             ("title", capitalise(&fix.message).into()),
                             ("kind", "quickfix".into()),
                             ("diagnostics", vec![diagnostic(d, &text)].into()),
-                            ("isPreferred", (i == 0).into()),
+                            // A certain fix is the one an editor may apply by itself.
+                            ("isPreferred", (fix.certain || (i == 0 && !d.fixes.iter().any(|f| f.certain))).into()),
                             ("edit", changes(edits)),
                         ]));
                     }

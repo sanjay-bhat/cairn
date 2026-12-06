@@ -1873,7 +1873,7 @@ impl Checker<'_> {
                 );
             }
             (_, Ty::Option(inner)) if self.assignable(found, inner) => {
-                d = d.with_fix(
+                d = d.with_certain_fix(
                     "wrap it in `Some(...)`",
                     vec![
                         Edit {
@@ -2189,7 +2189,7 @@ impl Checker<'_> {
                             format!("a constructor must be named after its type, `{owner}`"),
                             ctor.name.span,
                         )
-                        .with_fix(
+                        .with_certain_fix(
                             format!("rename it to `{owner}`"),
                             vec![Edit {
                                 span: ctor.name.span,
@@ -4184,15 +4184,20 @@ impl Checker<'_> {
                 let near = (name.name != "Remove")
                     .then(|| suggest(&name.name, members.iter().map(|(n, _)| *n)))
                     .flatten();
-                let suggestion = alias.or(near);
-                if let Some(s) = suggestion {
-                    d = d.with_fix(
-                        format!("change it to `{s}`"),
-                        vec![Edit {
-                            span: name.span,
-                            replacement: s,
-                        }],
-                    );
+                // Another language's name for the member is certain; the nearest spelling is
+                // a guess.
+                let certain = alias.is_some();
+                if let Some(s) = alias.or(near) {
+                    let edits = vec![Edit {
+                        span: name.span,
+                        replacement: s.clone(),
+                    }];
+                    let message = format!("change it to `{s}`");
+                    d = if certain {
+                        d.with_certain_fix(message, edits)
+                    } else {
+                        d.with_fix(message, edits)
+                    };
                 }
                 self.err(d);
                 Ty::Unknown
@@ -4348,7 +4353,7 @@ impl Checker<'_> {
                                 lhs.span,
                             )
                             .with_label("never `None`")
-                            .with_fix(
+                            .with_certain_fix(
                                 "remove the `??` part",
                                 vec![Edit {
                                     span: Span::at(lhs.span.end).to(rhs.span),
@@ -6053,7 +6058,7 @@ impl Checker<'_> {
                 format!("`?.` needs an optional value, but this is `{t}`"),
                 op,
             )
-            .with_fix(
+            .with_certain_fix(
                 "use `.`",
                 vec![Edit {
                     span: op,
@@ -6142,7 +6147,7 @@ impl Checker<'_> {
                                         ),
                                         span,
                                     )
-                                    .with_fix(
+                                    .with_certain_fix(
                                         "remove the parentheses",
                                         vec![Edit {
                                             span: Span::new(
@@ -7260,7 +7265,7 @@ impl Checker<'_> {
                             ),
                             id.span,
                         )
-                        .with_fix(
+                        .with_certain_fix(
                             "add the fields",
                             vec![Edit {
                                 span: Span::at(id.span.end),
@@ -7796,7 +7801,7 @@ fn with_conversion(d: Diagnostic, lhs: &Expr, l: &Ty, rhs: &Expr, r: &Ty) -> Dia
         (rhs, l, r)
     };
     d.with_note("Cairn never converts numbers by itself")
-        .with_fix(
+        .with_certain_fix(
             format!("convert the `{from}` side: `{wide}(...)`"),
             vec![
                 Edit {

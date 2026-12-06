@@ -660,7 +660,7 @@ impl Names {
                 };
                 d.with_label("in a namespace this file doesn't open")
                     .with_note(format!("the namespace `{namespace}` has a `{name}`"))
-                    .with_fix(
+                    .with_certain_fix(
                         format!("add `using {namespace};`"),
                         vec![Edit {
                             span: place,

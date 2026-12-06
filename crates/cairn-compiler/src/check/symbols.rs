@@ -696,7 +696,7 @@ pub fn collect_in(
                         .with_note("a constant's type is written unless its value is one number, one string, `true` or `false`: as in `let Timeout: int = MaxRetries * 500;`")
                 };
                 if let Some(kind) = literal {
-                    d = d.with_fix(
+                    d = d.with_certain_fix(
                         format!("write `: {kind}`"),
                         vec![Edit {
                             span: at,

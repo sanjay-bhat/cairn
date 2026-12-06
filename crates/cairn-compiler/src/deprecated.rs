@@ -120,14 +120,17 @@ fn with_doc(src: &str, span: Span) -> Span {
 }
 
 /// Reads one `[Deprecated(...)]`: its message and its `use:`, or why it can't be read.
-fn read(a: &Attribute) -> Result<(Option<String>, Option<(String, Span)>), Diagnostic> {
+/// What a `[Deprecated]` says: its message, and the name `use:` gives with where it is.
+type Read = (Option<String>, Option<(String, Span)>);
+
+fn read(a: &Attribute) -> Result<Read, Box<Diagnostic>> {
     let mut message = None;
     let mut replacement = None;
     for (i, arg) in a.args.iter().enumerate() {
         let bad = |why: &str| {
-            Diagnostic::error("C0254", format!("this `[Deprecated]` can't be read: {why}"), arg.value.span)
+            Box::new(Diagnostic::error("C0254", format!("this `[Deprecated]` can't be read: {why}"), arg.value.span)
                 .with_label("not a string, or not one it takes")
-                .with_note("write `[Deprecated]`, `[Deprecated(\"why, and what to use instead\")]`, or add `use: \"NewName\"` to name what replaces it")
+                .with_note("write `[Deprecated]`, `[Deprecated(\"why, and what to use instead\")]`, or add `use: \"NewName\"` to name what replaces it"))
         };
         match &arg.name {
             None if i == 0 => {
@@ -207,7 +210,7 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
         let (message, wanted) = match read(a) {
             Ok(read) => read,
             Err(d) => {
-                diags.push(d);
+                diags.push(*d);
                 return;
             }
         };

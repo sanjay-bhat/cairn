@@ -494,7 +494,7 @@ footer .wordmark { color: var(--fg); }
           <tr><td>"No answer" is</td><td><code>null</code></td><td><code>None</code>, and the compiler makes you handle it</td><td class="crn"><code>None</code>, and the compiler makes you handle it. There is no <code>null</code></td></tr>
           <tr><td>Memory</td><td>Garbage collected (.NET runtime)</td><td>Ownership and borrowing</td><td class="crn">Garbage collected by the host's Wasm GC, so there's no runtime to download</td></tr>
           <tr><td>Tests</td><td>A separate package (xUnit)</td><td>Built in: <code>#[test]</code></td><td class="crn">Built in: <code>test "name" { ... }</code> next to the code</td></tr>
-          <tr><td>Compiles to</td><td>.NET IL</td><td>Native code, or Wasm</td><td class="crn">WebAssembly with GC: browsers, Node, Deno, Bun, edge workers</td></tr>
+          <tr><td>Compiles to</td><td>.NET IL</td><td>Native code, or Wasm</td><td class="crn">WebAssembly with GC: browsers, Node, Deno, edge workers</td></tr>
           <tr><td>Errors for tools</td><td>Text, and SARIF</td><td>Text, and JSON</td><td class="crn">Text, or JSON where every fix is data a tool can apply (below)</td></tr>
         </tbody>
       </table>

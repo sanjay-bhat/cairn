@@ -473,12 +473,36 @@ Two of the ten were mistakes caught early, not new toys. The spec described how 
 
 None of this is built. It is on the map, each piece in the phase where it belongs.
 
+## Day seven, the small hours: four doors to the outside (decisions 46 to 49)
+
+*5 December.*
+
+Until now a Cairn program has been a clever hermit. It can think, sort, count and print, but it can't fetch a web page, wait for anything, or be used from another language. Milestones 5 to 7 change that, and before building them the maintainer was asked seven questions and picked an answer to each. Four records came out of it.
+
+**Where it runs (decision 46).** A *host* is whatever runs the program: a browser, or a server program such as Node or Deno. The decision is to promise only JavaScript hosts for the first real release, and here's the part worth stealing: **a host goes on the list only when the project's own robots run a program on it, every time the code changes.** The record lists which versions other people say work, and labels them as hearsay. Trust, but verify; then only write down the verify. The same record gives programs a way to answer web requests, where the program never chooses the port it listens on. The host does. What a program can't name, it can't misuse.
+
+**How it waits (decision 47).** Fetching a page takes time, and a program shouldn't freeze the world while it waits. In JavaScript, a *promise* is an IOU for a value that will turn up later. Browsers recently learned a new trick: pausing a WebAssembly program in the middle of what it's doing until a promise pays out. Cairn will use that trick and nothing else. The other way, having the compiler rewrite every waiting function into a little machine that remembers where it was, is the biggest feature the spec ever asked for, and it would have existed only for old browsers. The price is honest and written down: a program that waits won't run on a browser that can't pause. It is told so the moment it starts, not halfway through.
+
+**Who is allowed to do what (decision 48).** Since Phase 1, a Cairn function has been able to write `uses Net` to say "I talk to the network". Nobody checked. (Nobody needed to: programs couldn't reach the network anyway.) From milestone 6 the compiler checks, and writing the rule down turned up a puzzle. This perfectly ordinary line hands a network-using function to `Select`, a library function that says it uses nothing:
+
+```cairn
+names.Select(n => Load(n))
+```
+
+The answer chosen: a function you pass to another function is *borrowed*. It gets called and handed back, never kept, and **whoever wrote the line pays for what it does**. If the function is going to be kept for later, its type has to say what it uses, in writing, like a library card. The same record covers *bindings*, the declarations that let Cairn call JavaScript. A binding must always say what it uses, because the compiler can't see inside JavaScript and won't take "trust me" for an answer.
+
+Then a fresh reviewer, one who hadn't seen any of the work, went through all four records and found seventeen problems, seven of them serious. The first draft of the borrowing rule listed what you *couldn't* do with a borrowed function, and the reviewer found things the list forgot. The fix was to flip it: list the three things you *can* do, and everything else is off the table. A fence with a list of gaps is still a fence with gaps. The reviewer also found two sneaky ways for JavaScript to get round the permission rules, and both doors are now shut.
+
+**Getting along with TypeScript (decision 49).** *npm* is where JavaScript and TypeScript programmers get their tools. Cairn's compiler will be there as a single WebAssembly file: nothing extra to download, and nothing that runs on your machine just because you installed it. A TypeScript file will be able to import a Cairn file directly. Values that cross over are copied into ordinary objects, and values coming back in are checked at the door: hand Cairn a string where it expects a number and you get an error naming the exact spot, before any Cairn code runs.
+
+None of the four is built. They are the blueprints; the bricks come with milestones 5, 6 and 7.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.
@@ -501,6 +525,7 @@ The cheat sheet. No jokes in here: you came for answers.
 |---|---|
 | Agent | An AI model that can run tools and work through a task in steps |
 | Benchmark | A timed test of how fast something runs |
+| Binding | A declaration that lets Cairn call a function written in JavaScript |
 | Branch | A separate line of work in git that doesn't disturb the main copy |
 | Checker | The part of a compiler that finds mistakes before a program runs |
 | CI | A computer that builds the project and runs its tests on every change |
@@ -516,12 +541,14 @@ The cheat sheet. No jokes in here: you came for answers.
 | Framework | A ready-made skeleton for one kind of program, with a fixed place for each part |
 | Fuzzer | A program that generates huge numbers of odd inputs to find bugs |
 | Garbage collector | A helper that frees memory a program no longer uses |
+| Host | Whatever runs a compiled program: a browser, or a server program such as Node or Deno |
 | Interface | A summary of what a file offers to other files, with the working parts left out |
 | Language server | The helper program that gives an editor error squiggles, types and rename |
 | Lexer | The part of a compiler that cuts text into words and symbols |
 | MCP | A standard way for an AI agent to call tools |
 | Milestone | A checkpoint inside a phase, with a clear "done when" |
 | Namespace | A named group of code. In Cairn, each folder of a project is one |
+| npm | The place JavaScript and TypeScript programmers get their tools and libraries from |
 | Opaque type | A type only its own file can make or look inside |
 | Option | An answer that might be empty: `Some(value)` or `None` |
 | Panic | A program stopping itself because of a bug |
@@ -529,6 +556,7 @@ The cheat sheet. No jokes in here: you came for answers.
 | Permission | A declared right to touch something outside the program, such as the network |
 | Phase | One big stage of the project's plan |
 | Project | A folder of Cairn files that make one program, marked by a `cairn.toml` file |
+| Promise | In JavaScript, a stand-in for a value that will arrive later, such as the reply to a request |
 | Pull request | A proposal to merge a branch's changes, which someone else approves |
 | Release | A numbered version people can download |
 | Repository | The project's folder of code and its history |

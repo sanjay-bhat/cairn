@@ -1447,3 +1447,73 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   reports' own evidence. If a source doesn't hold, a later record amends it.
 - **Noted while copying.** Report A cites an "E22" that its own list of sources doesn't
   have.
+
+## 2026-12-05: the second round of Phase 4's design, four records
+
+- **Attempt.** Design what milestones 5 to 7 build before building any of it: hosts,
+  `async`, the `uses` rule with the first bindings, and npm with TypeScript.
+- **Read first.** Chapters 3, 4 and 7, and the code. Two facts shaped everything: the
+  checker has never enforced a `uses` clause, and every `async` function is C0301. The
+  spec's plan for `await` still said JSPI with compiler-made state machines as the
+  fallback, "decision pending browser support".
+- **Checked outside.** Web searches on 5 December 2026, mostly secondary sources: JSPI
+  reported on by default in Chrome 137, Firefox 153, Safari 27, Node 24.20 and Deno 2.4;
+  nothing confirming Bun; one project's report for Cloudflare's `workerd`; Wasmtime
+  reported with GC on by default and WASI 0.3. None of it was run here, so decision 0046
+  calls the versions reported and makes CI the test of a host.
+- **Put to the maintainer, four choices.** JSPI only for `await`; JavaScript hosts only
+  for v0.1; the npm package carries the compiler as WebAssembly; values reach TypeScript
+  copied to plain objects. All four as recommended.
+- **Found while writing decision 0048.** Chapter 3 put "a function that uses whatever
+  its argument uses" under "not in v0". With `uses` enforced that makes
+  `names.Select(n => Load(n))` an error, and `Http.Serve(handler)` too, which decision
+  0046 had just written. Three more choices went to the maintainer: how a function
+  passed as an argument is charged, whether serving is `Net`, and what an `extern` may
+  claim. Chosen: borrowed and the caller pays; `Serve` on its own; an `extern` always
+  has a `uses` clause.
+- **Decided along the way, not asked.** A program reaches only the JavaScript modules
+  its host hands over. One random generator, the host's secure one. `Fs` and `Env` wait
+  for Phase 5. Names cross to TypeScript as written. The permission errors get codes
+  C0260 to C0269, since chapter 3's example used C0301, which the compiler has since
+  given to "not built yet".
+- **A slip caught.** The first two records were dated 6 December; the machine's clock
+  said the 5th. Corrected before anything was committed.
+- **Written.** Decisions 0046 to 0049; chapters 1, 3, 4, 6 and 7; the phase plan's rows
+  for milestones 5 to 7; the roadmap; the three histories. The home page's list of
+  hosts lost Bun, to match what is promised.
+- **The independent review** (a fresh agent, read-only) returned seventeen findings,
+  seven of them High. What it broke, and what changed:
+  - **The borrowed rule was a list of what is forbidden, and had gaps**: a generic
+    parameter (`Id(f)`), a wrapper (`Some(f)`), a constructor. It is now a list of the
+    three things that are allowed. The first draft also read "kept" from each body,
+    which doesn't fit a check made against other files' interfaces and would let a
+    library's API change with no change to a signature. Dead end. Borrowed is now read
+    from the signature alone, and a kept function that uses nothing is written
+    `uses Nothing`, the one addition to what can be written.
+  - **Two ways round `uses` through JavaScript**: an `extern` naming a global
+    (`fetch` under a claim of `Clock`), and a JavaScript function coming back with a
+    bare type. Outside the standard library an `extern` now names a module or declares
+    `Ffi`, and a function from JavaScript carries `uses` on its type. The Vite plugin
+    would have resolved any installed module; the build's configuration now lists them.
+  - **`Http.Serve(handler);` as a statement broke two of the records' own rules.** It is
+    `await Http.Serve(...)`, which lasts as long as the host serves. Events from the
+    page became streams, so the standard library hands the host nothing to keep.
+  - **`Task.All(names.Select(n => Load(n)))`, decision 0048's headline example, was
+    cancelled by decision 0047's own rule**: the tasks belonged to `Select`, which
+    isn't `async` and returns a list. The owner is now the nearest `async` call.
+  - **Cancellation "ending as a panic does" contradicted chapter 2**, where a panic
+    can't be caught, and would have skipped `using` blocks. Cancellation now unwinds as
+    `return` does; a panic still ends the program, and the record says what that costs
+    a server.
+  - **An agent's `tools:` list fits neither rule.** Not settled here: Phase 6 designs
+    it, and whatever it is allows more than milestone 6 does, so nothing that passes
+    then stops passing.
+  - **Browsers were marked promised with no CI job.** They now wait for one like every
+    other host, Safari on a macOS runner.
+  - Smaller: `null` coming in from TypeScript is `None`; a map with record keys crosses
+    as pairs; the seed is drawn at the first map, not at start; the records now say
+    which earlier ones they amend (0005, 0010, 0043, 0045).
+- **Checked by the reviewer against vendors' own notices**: Firefox 153, WebKit's fix,
+  and Wasmtime 47 from its release notes. Cited from memory and not opened: Chrome 137.
+  Not traced: Safari's version number, Node 24.20 (another source says all of Node 24),
+  Deno 2.4. Decision 0046 now sorts them that way.

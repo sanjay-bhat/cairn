@@ -14,11 +14,14 @@ int Add(int a, int b) => a + b;   // no clause: pure
 
 A function without a `uses` clause can compute, allocate, and call other functions without a `uses` clause. It can't do I/O, read the time, or draw random numbers.
 
+The clauses have been read since Phase 1. `cairn check` enforces the rules below from Phase 4's milestone 6, before the first binding that does I/O ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md)).
+
 ## Capabilities
 
 | Capability | Grants |
 |---|---|
 | `Net` | Outbound HTTP and WebSocket connections |
+| `Serve` | Answering HTTP requests the host hands the program ([chapter 7](07-runtime.md#serving-http)). Being reached is a different risk from reaching out, so neither includes the other |
 | `Llm` | Model calls through the host's configured providers |
 | `Fs` | Files: a host-chosen directory on servers, OPFS in browsers |
 | `Env` | Environment variables and secrets |
@@ -34,8 +37,8 @@ A function without a `uses` clause can compute, allocate, and call other functio
 ## Checking rules
 
 1. **Calls:** calling a function that uses capability *C* requires the caller to declare *C*.
-2. **Lambdas** infer their capabilities from their bodies, and the enclosing function must declare them when it calls the lambda.
-3. **Function types** carry capabilities: `Func<string, Task<Order>> uses Net`. A function value with more capabilities than its type allows is a compile error.
+2. **Lambdas** infer their capabilities from their bodies. Calling one needs them, as calling any function does.
+3. **Function types** carry capabilities: `Func<string, Task<Order>> uses Net`. A function value with more capabilities than its type allows is a compile error, except for a borrowed parameter (below).
 4. **Interface methods** declare capabilities in their signatures. An implementation may use fewer, never more.
 5. **Top-level statements** get the capabilities declared by a `uses` line at the top of the entry file:
 
@@ -46,14 +49,53 @@ A function without a `uses` clause can compute, allocate, and call other functio
    ```
 
    A `Main` function declares them in its own clause instead.
-6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and `Net`, `Fs` and `Ffi` refused unless a test opts in with an attribute such as `[Allow(Net)]`.
+6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and `Net`, `Serve`, `Dom`, `Fs` and `Ffi` refused unless a test opts in with an attribute such as `[Allow(Net)]`.
+
+Three smaller rules:
+
+- A `uses` clause names capabilities that exist; an unknown name is an error.
+- A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round.
+- Declaring a capability the body doesn't use is a warning, with a fix that removes it. An interface's method, an `extern` and a function with a hole in it are left alone.
+
+## Functions passed as arguments
+
+```cairn
+async List<Repo> LoadAll(List<string> names) uses Net {
+    return await Task.All(names.Select(n => Load(n)));   // Select declares nothing
+}
+```
+
+- **A parameter of a function or a method, whose type is a function type with no `uses` clause, is borrowed.** The function it is given may use anything, and the call needs of its caller whatever that function uses. `LoadAll` needs `Net` because the lambda it gives `Select` does.
+- **Only three things can be done with a borrowed function**: call it; pass it, as it is, to another borrowed parameter; mention it in a lambda that is itself used only in these three ways. Anything else keeps it and is an error with a fix: storing it in a field, a `let` or a collection, returning it, wrapping it (`Some(f)`, a tuple, a record), or passing it to a parameter that isn't borrowed, a parameter of a generic type `T` included.
+- **Borrowed is read from the signature alone**, never from a body, so it is part of what other files are checked against (chapter 6) and can't change without the signature changing.
+- **A function type anywhere else means exactly what it says**, by rule 3: in a field, a `let`, an element or a result. The fields of a record and a class, and of an enum's case, are never borrowed, so what a constructor is given is kept:
+
+  ```cairn
+  class Cache {
+      Func<string, Task<Repo>> uses Net loader;    // whoever calls it needs Net
+  }
+  ```
+
+- **To keep a function it is given, a function writes what that function uses on the parameter's type**, and the type is then exact: the argument may use that or less, and calling it needs that of whoever calls it. For a function that uses nothing the clause is `uses Nothing`, a name only a function type's clause takes:
+
+  ```cairn
+  SortedList<T> Sorted<T>(Func<T, T, int> uses Nothing compare) => SortedList(compare);
+  ```
+
+- An interface's method is read the same way, and so is every body that implements it, a default body included.
+- For an `async` function the call lasts as long as its task or its stream (chapter 4).
+- A function handed to JavaScript through a binding is borrowed in the same way, and the loader holds JavaScript to it ([chapter 7](07-runtime.md#javascript-interop)).
+
+So every piece of I/O happens under a function that declared it, or in work such a function started. A function without `uses` starts no I/O of its own; given no function, task or stream that uses something, it is pure. A `Task` and a `Stream` are work somebody holding the capability already asked for: waiting for one, or taking a stream's next item, needs nothing, and chapter 4 keeps each inside the scope of the function that asked.
+
+A list of functions isn't borrowed, nor an optional one. How a value that holds functions is charged, such as an agent's `tools:` (chapter 5), is designed in Phase 6.
 
 ## Error messages
 
 Missing capabilities are errors with a fix:
 
 ```text
-error[C0301]: `Summarize` calls `Llm.Ask`, which uses Llm
+error[C0260]: `Summarize` calls `Llm.Ask`, which uses Llm
   --> src/summary.crn:12:18
    |
 12 |     return await Llm.Ask<Summary>(prompt);
@@ -111,5 +153,5 @@ A package's manifest lists the capabilities its public API uses. The lockfile re
 ## Not in v0
 
 - Scoped capabilities: `Net("api.example.com")`, `Fs("./data")`. The syntax is reserved, and is designed with budgets in Phase 5.
-- Capability polymorphism: a higher-order function that uses "whatever its argument uses".
+- Named capability variables (`Func<T, U> uses C f ... uses C`). Borrowed parameters cover a function that is called and not kept; one that is kept names what it uses.
 - Capabilities a package declares, each a narrower one of the language's (`public capability Stripe.Refund : Net;`), so that a grant can allow a client's reads and refuse its refunds. Designed with scoped capabilities in Phase 5 ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)).

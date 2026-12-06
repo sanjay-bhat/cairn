@@ -208,7 +208,8 @@ file        = { using | fileUses } { item | statement } ;   (* at most one fileU
 using       = "using" path ";" ;
 fileUses    = "uses" capList ";" ;
 item        = { attribute } [ "public" ] [ "static" ] ( function | record | class | enum | interface | extend | extern | test | eval ) ;
-extern      = "extern" type ident "(" [ params ] ")" [ usesClause ] ";" ;
+extern      = [ "async" ] "extern" type ident "(" [ params ] ")" [ usesClause ] ";"
+            | "extern" "class" ident ";" ;                (* chapter 7; `async extern` and `extern class` from Phase 4 *)
 attribute   = "[" path [ "(" args ")" ] "]" ;
 
 function    = [ "async" ] type ident [ typeParams ] "(" [ params ] ")" [ usesClause ] [ whereClause ]

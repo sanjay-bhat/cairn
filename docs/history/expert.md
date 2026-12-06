@@ -705,12 +705,56 @@ Record: [0044](../decisions/0044-a-framework-for-ai-services.md).
 
 Record: [0045](../decisions/0045-ten-features-from-two-researches.md).
 
+### 0046: hosts
+
+**Context.** Milestones 5 to 7 needed to know which hosts are promised. Three earlier records (0003, 0013, 0022) had left standalone runtimes open, the phase's plan wanted a hash an attacker can't predict before a server reads from the network, and decision 0044 had found that no phase built a way to serve HTTP.
+
+**Chosen.** JavaScript hosts for v0.1: browsers, Node, Deno and edge workers, with Bun when it can wait on a promise. **A host is promised only when CI runs a program on it**, browsers included; the record sorts the versions it lists into those traced to a vendor's notice (one, Firefox's) and those only reported, as of 5 December 2026. One loader, the same on every host, which checks at start that the host has what the module says it needs and refuses with the reason. Each instance hashes with a seed drawn from the host; since maps keep insertion order (0020) the seed never shows. Serving HTTP is built in milestone 6: a program hands the host a function from a request to a response with `await Http.Serve(...)`, which lasts as long as the host serves, and the host decides where it listens. Amends 0010 and 0043 where they promised Bun.
+
+**Rejected.** Wasmtime in v0.1: a second representation of strings, a runtime library that isn't JavaScript, every binding twice, and `async` without JSPI. After v0.1 it is reached by building a component, each capability an import of a WASI interface.
+
+Record: [0046](../decisions/0046-hosts.md). Spec: [chapter 7](../../spec/07-runtime.md#hosts).
+
+### 0047: async
+
+**Context.** Chapter 4 had described `async` since Phase 0 and the checker had checked it since Phase 1; nothing compiled it. Chapter 7 planned JSPI "where the host supports it" and compiler-generated state machines elsewhere, pending browser support. By December 2026 that support was reported in three engines and two runtimes.
+
+**Chosen.** JSPI only. An `async` function compiles to an ordinary function; `await F(x)` is a plain call; a call that isn't awaited at once starts on its own stack and gives back a task, which is the host's promise; `await task` pauses the stack. A task can't outlive its owner, the nearest `async` call running when it starts: one left unused is a compile error, and the owner doesn't finish until its tasks have stopped. This amends 0045's item 4, which had the compiler catch every case; it can't follow a task into a list or a lambda. Cancellation unwinds as `return` does, releasing `using` buffers, and is not a panic; a panic still ends the program, so one in a request handler ends the instance. Streams are pulled, an `async Stream<T>` function produces with `yield`, and leaving `await foreach` early cancels the producer.
+
+**Rejected.** State machines as a fallback (the largest compiler feature the spec called for, kept only for hosts without JSPI, with two paths to test) and state machines alone (slower, larger, and traces that stop at each `await`).
+
+**What it cost.** A program that waits doesn't run on a host without JSPI; the loader refuses it at start. A program that doesn't wait runs where it did.
+
+Record: [0047](../decisions/0047-async.md). Spec: [chapter 4](../../spec/04-async.md#how-it-runs).
+
+### 0048: uses checked, and the first bindings
+
+**Context.** The parser had read every `uses` clause since Phase 1 and the checker had enforced none, because no program could do I/O. Writing the rule for a checker showed that chapter 3 made `names.Select(n => Load(n))` an error: it had put "a function that uses whatever its argument uses" under "not in v0".
+
+**Chosen.** The rule is checked from the start of milestone 6. **A function passed as an argument is borrowed**: it may use anything, the call needs of its caller whatever it uses, and the function that receives it may call it and pass it on, never keep it. Only three things can be done with a borrowed function (call it, pass it on as borrowed, mention it in a lambda used the same way), and borrowed is read from the signature alone. A function that is kept says what it uses in its type, `uses Nothing` for none. `Serve` is a capability apart from `Net`. An `extern` always has a `uses` clause and, outside the standard library, names a module the host hands over or declares `Ffi`; values are checked as they cross, a function handed to JavaScript is refused once its call is over, and one that comes from JavaScript carries `uses` on its type. Events arrive as streams, so the standard library hands the host no function to keep. The first bindings: `Std.Http`, `Std.Time`, `Std.Random` (the host's cryptographic generator, and no weaker one), `Std.Dom`, the keyless parts of `Std.Crypto`, and `JsValue`. `Fs` and `Env` wait for Phase 5. For `Std.Db` (0043), Cairn ships no driver: the engine or the client comes from the host.
+
+**Rejected.** No pass-through (library functions taking only pure functions); named capability variables on every higher-order signature; `Ffi` on every `extern`; an `extern` believed pure when it says nothing.
+
+**Changed in review.** The first draft read which parameters are kept from each body and listed what a borrowed function may not do. The independent review showed the list had gaps (a generic parameter, a wrapper, a constructor) and that reading bodies doesn't fit a check made against other files' interfaces. It also found two ways round `uses` through JavaScript (a global under another name, a function coming back with a bare type), and that an agent's `tools:` list (chapter 5, example 09) fits neither rule; that last is left to Phase 6, and the record says so. Amends 0005 and 0045.
+
+Record: [0048](../decisions/0048-uses-checked-and-the-first-bindings.md). Spec: [chapter 3](../../spec/03-permissions.md#functions-passed-as-arguments), [chapter 7](../../spec/07-runtime.md#javascript-interop).
+
+### 0049: npm and TypeScript
+
+**Context.** Milestone 7 puts Cairn inside TypeScript projects, ahead of decision 0008's `cairn publish --npm`. The compiler already built to WebAssembly for the playground, about 360 KB compressed.
+
+**Chosen.** `cairn-lang` on npm carries the compiler as one WebAssembly file: no dependencies, no install script, no file access beyond what its wrapper hands it, published by the release workflow with no stored token. `cairn build` writes a `.d.ts`; a plugin for Vite and Rollup builds a `.crn` file when it is imported. Values are copied to plain objects going out and checked against their types coming in; an `opaque` type and a `class` cross as handles; `Bytes` and `Buffer` cross with no copy. Capabilities and JavaScript modules are granted in the build's configuration, and one that isn't granted fails the build. A map whose keys aren't plain values crosses as a list of pairs, since JavaScript's `Map` finds an object only by identity. Names are as written in Cairn.
+
+**Rejected.** A native binary for each platform (several packages to build, sign and keep in step; added only if the measured speed says so), and handles with getters for every value (every field access a call into WebAssembly, and nothing that prints or serialises).
+
+Record: [0049](../decisions/0049-npm-and-typescript.md). Spec: [chapter 7](../../spec/07-runtime.md#from-typescript).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
 
 - **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
-- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built and released; databases and a framework are designed ([0043](#0043-databases), [0044](#0044-a-framework-for-ai-services)); so is M2, what a module shows and the tools across files ([M2](#m2-what-a-module-shows-built)); next is M3, the standard library written down. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
+- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built and released; databases and a framework are designed ([0043](#0043-databases), [0044](#0044-a-framework-for-ai-services)); so is M2, what a module shows and the tools across files ([M2](#m2-what-a-module-shows-built)); the second round of design, for hosts, `async`, bindings and npm, is done ([0046](#0046-hosts) to [0049](#0049-npm-and-typescript)); next is M3, the standard library written down. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
 - **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 
@@ -784,3 +828,7 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0043](../decisions/0043-databases.md) | 5 Dec | 4 | SQLite and Postgres; SQL checked against the migrations | [0043](#0043-databases) |
 | [0044](../decisions/0044-a-framework-for-ai-services.md) | 5 Dec | 4 | A framework for AI services, after v0.1 | [0044](#0044-a-framework-for-ai-services) |
 | [0045](../decisions/0045-ten-features-from-two-researches.md) | 5 Dec | 4 | Ten features from two researches | [0045](#0045-ten-features-from-two-researches) |
+| [0046](../decisions/0046-hosts.md) | 5 Dec | 4 | JavaScript hosts for v0.1, each promised when CI runs on it | [0046](#0046-hosts) |
+| [0047](../decisions/0047-async.md) | 5 Dec | 4 | `await` pauses the stack; no state machines | [0047](#0047-async) |
+| [0048](../decisions/0048-uses-checked-and-the-first-bindings.md) | 5 Dec | 4 | `uses` checked; borrowed functions; the first bindings | [0048](#0048-uses-checked-and-the-first-bindings) |
+| [0049](../decisions/0049-npm-and-typescript.md) | 5 Dec | 4 | The compiler on npm as WebAssembly; plain objects in TypeScript | [0049](#0049-npm-and-typescript) |

@@ -8,7 +8,7 @@ Status: v0 draft.
 - Generic code is instantiated per type and deduplicated. Unused code is removed.
 - Binaryen's `wasm-opt` then optimises the module with its Wasm GC passes: the highest level for release builds, a fast one for development (decision 0011).
 - From Phase 3, CI tracks benchmarks against TypeScript, Kotlin/Wasm and Rust, next to the size budget.
-- The module carries a custom section with the program's capabilities (chapter 3). A development build also carries `cairn.lines`, a table of which line each instruction came from, so a panic's stack names the file, line and column of every frame (decision 0034); a release build leaves it out.
+- The module carries a custom section with the program's capabilities (chapter 3), and from Phase 4 which host features it needs and which JavaScript modules its `extern` declarations name (below). A development build also carries `cairn.lines`, a table of which line each instruction came from, so a panic's stack names the file, line and column of every frame (decision 0034); a release build leaves it out.
 
 ## Mapping to WebAssembly
 
@@ -30,16 +30,44 @@ All struct types of a module are in one recursive type group, so they can refer 
 
 | Host | v0.1 | Notes |
 |---|---|---|
-| Browsers | Yes | Chrome/Edge 119+, Firefox 120+, Safari 18.2+ (Wasm GC) |
-| Node, Deno, Bun | Yes | V8 or JavaScriptCore with Wasm GC |
-| Edge workers (for example Cloudflare Workers) | Yes | V8-based |
-| Wasmtime and other standalone runtimes | To be checked | Depends on Wasm GC maturity there (roadmap Phase 4) |
+| Browsers | Yes, for a program that doesn't wait. One that waits: when CI runs it in each browser | Chrome/Edge 119+, Firefox 120+, Safari 18.2+ (Wasm GC). Waiting needs newer ones: Firefox 153 by Mozilla's notice; Chrome 137 and Safari 27 are reported |
+| Node | Yes, for a program that doesn't wait. One that waits: when CI runs it | Node 22 and later; waiting needs a release with JSPI on, reported as 24.20 |
+| Deno | When CI runs on it | Reported to have what a program that waits needs from 2.4 |
+| Edge workers (Cloudflare Workers first) | When CI runs on it | Under `workerd` |
+| Bun | When it can wait on a promise, and CI runs on it | Its engine is Safari's |
+| Wasmtime and other standalone runtimes | After v0.1 | As a component (`cairn build --component`), each capability an import of the matching WASI interface |
 | iOS and Android, web view | Yes | A web app, or an app that wraps a web view (Capacitor) |
 | iOS and Android, native apps | Phase 13 | A Cairn module inside a SwiftUI or Compose app, run by an embedded Wasm runtime (decision 0010) |
 | Smart TVs | Device-dependent | Tizen, webOS and Android TV web apps, where the browser engine supports Wasm GC |
 | Apple TV, smart watches | Not planned | No Wasm GC engine available to apps |
 
 A host provides the imports for the capabilities it grants, chooses model providers for `Llm` and a directory for `Fs`, and refuses to load a program that declares capabilities it won't grant.
+
+**A host is promised only when CI runs a program on it** ([decision 0046](../docs/decisions/0046-hosts.md)): one with an `await` and a stream in it, unchanged on each: headless Chrome and Firefox, Safari itself on a macOS runner, Node, Deno and `workerd`. The versions in the table are what was reported, and CI's are what count once milestone 5 has them.
+
+## The loader
+
+- `cairn build` writes one module and one loader, and the loader is the same on every host: it finds out where it is and takes what it needs from there. No flag chooses a host.
+- It holds only the host functions the module imports. A program without `Net` has a loader with no `fetch` in it.
+- **It checks once, when the program starts, that the host has every feature the module says it needs**, and refuses with a message naming the feature and the versions that have it. Nothing fails halfway through a run for want of one. A binding a host doesn't have (the page, outside a browser) is refused the same way.
+- It takes the module as bytes or already compiled, for hosts that don't compile at run time.
+
+## Hashing
+
+Each instance of a program hashes `Map` and `Set` keys with a seed it draws from the host the first time it makes one, so keys that arrive in a request can't be chosen to collide. The seed never shows: maps and sets keep the order their keys were added (decision 0020), so no output, test or recording depends on it, and it needs no capability. Built in milestone 5.
+
+## Serving HTTP
+
+```cairn
+uses Serve;
+
+await Http.Serve(async request => Response.Text($"hello from {request.Path}"));
+```
+
+- A program serves by handing the host a function from a request to a response. It needs `Serve`, and whatever its handler uses (chapter 3).
+- `Http.Serve` is `async` and finishes when the host stops serving. The handler is borrowed for that long, each request is a task the call owns, and stopping cancels the requests in flight (chapter 4).
+- **The host decides where it listens.** The program names no port and no address: on an edge worker the platform calls the handler, and elsewhere the loader listens where the host's configuration says.
+- Built in milestone 6.
 
 ## Cryptography
 
@@ -53,18 +81,31 @@ Designed, not built: the parts that hold no key arrive with `async` in Phase 4, 
 
 ## Feature detection
 
-The loader checks once at start-up and picks code paths:
+The loader checks once at start-up:
 
-| Feature | Used for | Fallback |
+| Feature | Used for | Without it |
 |---|---|---|
-| JS String Builtins | Zero-copy strings | GC `i16` array, copied at the boundary |
-| JSPI | `await` without rewriting functions | Compiler-generated state machines |
+| JS String Builtins | Zero-copy strings | The same operations through the loader's own functions; only speed differs |
+| JSPI | `await` ([chapter 4](04-async.md#how-it-runs)) | A program that waits is refused at start. One that doesn't is unaffected |
 
-Both paths are always compiled in for JS targets, so a program behaves the same everywhere. Only speed differs.
+There is no second way of compiling `await` ([decision 0047](../docs/decisions/0047-async.md)).
 
 ## JavaScript interop
 
-- **Typed bindings** for the DOM, `fetch`, canvas and timers ship with the standard library. Each binding declares its capability (`Dom`, `Net`, `Clock`).
+Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md)).
+
+- **Typed bindings** ship with the standard library, each declaring its capability:
+
+  | Namespace | What | Capability |
+  |---|---|---|
+  | `Std.Http` | Requests over the host's `fetch`; a body as text, a typed value, `Bytes` or a `Stream<Bytes>`; cancelling a task aborts its request | `Net` |
+  | `Std.Http` | `Http.Serve` | `Serve` |
+  | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, a stream of ticks, `WithTimeout` | `Clock` |
+  | `Std.Random` | Numbers and bytes from the host's cryptographic generator; there is no weaker one | `Random` |
+  | `Std.Dom` | The page and canvas, in a browser. Events arrive as streams (`await foreach (click in button.Clicks())`), so the standard library hands the host no function to keep | `Dom` |
+  | `Std.Crypto` | Hashing, and verifying a signature | none |
+
+  `Fs` and `Env` wait for Phase 5, with scoped grants and `Secret<T>`.
 - **`extern` declarations** bind other JS functions with a Cairn signature and a `uses` clause:
 
   ```cairn
@@ -72,8 +113,55 @@ Both paths are always compiled in for JS targets, so a program behaves the same 
   extern void Confetti(ConfettiOptions options) uses Dom;
   ```
 
-- **`JsValue`** is the untyped escape hatch, and needs `Ffi`.
+- **An `extern` always has a `uses` clause**: code the compiler can't see can't claim to be pure. Only the standard library binds a function with no capability, where its arguments fix what it does.
+- **Outside the standard library, an `extern` names a module, or declares `Ffi`.** A name with no module is a global of the host, which can be anything, so only `Ffi` reaches one.
+- **A program reaches only the modules it is handed.** A module an `extern` names is an import the host fills in, `instantiate({ modules: { "canvas-confetti": confetti } })`. The module lists them, with what the bindings to each claim to use, and one the host doesn't supply is refused when the program loads. A host that hands a module over vouches for what its bindings claim.
+- **`async extern`** binds a function that returns a promise. With `signal: true` in its attribute it is handed, as its last argument, the host's signal that the task was cancelled.
+- **What crosses is checked where it lands**: a value from JavaScript is copied into the Cairn type the binding declares (the table under [From TypeScript](#from-typescript)), and a value of the wrong shape never reaches Cairn code. If the binding's result is a `Result` whose error can be made from a `JsError`, an exception or a wrong shape is its `Err`; if not, either is a panic.
+- **A function handed to JavaScript is borrowed** (chapter 3), and the loader holds JavaScript to it: called after the binding's call has finished, or after an `async extern`'s promise has settled, it throws. A binding whose JavaScript keeps a function writes `uses` on the parameter's type, and handing one over then needs those capabilities of the caller.
+- **A function that comes from JavaScript has a `uses` clause on its type** that covers at least the binding's own. One with none, in what an `extern` returns or passes to a callback, is an error.
+- **A host object is an `extern class`**, with no fields: a handle Cairn code can hold, pass and compare. Its members are `extern` functions that take it first, with `method: true` in the attribute for a JavaScript method on it, and `get: true` or `set: true` for a property.
+- **`JsValue`** is the untyped escape hatch. Holding one needs nothing; reading it, calling it or turning it into a Cairn value needs `Ffi`.
 - A `.d.ts` importer that generates `extern` declarations for a subset of TypeScript comes after v0.1 (decision 0033). Until then `extern` declarations are written by hand, and a tool checks them against the `.d.ts`.
+
+## From TypeScript
+
+Built in milestone 7 ([decision 0049](../docs/decisions/0049-npm-and-typescript.md)).
+
+```ts
+import { Price, type Order } from "./pricing.crn";
+
+const total = Price({ Items: items, Coupon: undefined });
+```
+
+- **`cairn-lang` on npm** carries the compiler as WebAssembly: no dependencies, no install script, and no file access of the compiler's own (the small JavaScript wrapper reads the project's folder and hands it text). `npx cairn-lang check`.
+- **`cairn build` writes a `.d.ts`** beside the module and the loader, for the `public` functions the host sees (chapter 6) and the types they mention. `cairn types` writes one beside a source file, and `cairn types --check` fails when it is out of date. A plugin for Vite and Rollup (`cairn-lang/vite`) builds a `.crn` file's project when it is imported.
+- **Capabilities and modules are granted in the build's configuration**, `cairn({ grant: ["Net"], modules: ["canvas-confetti"] })`. A file that uses a capability that isn't granted, or an `extern` that names a module that isn't listed, fails the build.
+- The module is ready when the import finishes, which rests on `await` at the top of an ES module; a project that can't use that calls the loader's `instantiate()` itself.
+- Names are as written in Cairn. A function or a type below the root namespace is under its namespace's name, `Orders.Find`, `Orders.Order`.
+
+| Cairn | TypeScript |
+|---|---|
+| `int`, `byte`, `float`, `double` | `number` |
+| `long` | `bigint` |
+| `bool`, `string` | `boolean`, `string` |
+| `T?` | Going out, `T \| undefined`; on a record, a property that may be left out. Coming in, `undefined`, `null` and a missing property are all `None` |
+| `List<T>`, a tuple | `T[]`, `[A, B]` |
+| `Map<K, V>`, `Set<T>`, where the key is a string, a number, a bool or an enum with no data | `Map<K, V>`, `Set<T>`, in the order of the Cairn value |
+| `Map<K, V>`, `Set<T>` with any other key | `[K, V][]`, `T[]` |
+| `record` | An object with the record's fields |
+| `enum`, none of whose cases has data | A union of its cases' names as strings |
+| `enum`, any of whose cases has data | A union of objects, each with `kind: "Case"` and the case's fields; a case with no data is `{ kind: "Case" }` |
+| `Result<T, E>` | `{ ok: true, value: T } \| { ok: false, error: E }` |
+| `Bytes`, `Buffer<T>` | A typed array on the module's memory, shared and not copied (decisions 0022 and 0023) |
+| An `opaque` type, a `class` | A handle: TypeScript can hold it and hand it back, and can't read or make one |
+| `Task<T>`, `Stream<T>` | `Promise<T>`, `AsyncIterable<T>` |
+| `void` | `void` |
+| `JsValue`, an `extern class` | The JavaScript value itself, typed `unknown` |
+
+- **Going out, a value is copied** into plain objects. **Coming in, it is checked against its type as it is copied**, before any Cairn code runs; a wrong value throws a `TypeError` naming the path.
+- A function type in an exported signature is a compile error in v0.1.
+- A panic in an exported function is thrown as an `Error` with the Cairn stack. The instance is then finished: a later call into it throws.
 
 ## Size
 

@@ -1,0 +1,7 @@
+error[C0229]: `Sort` needs values that can be put in order, and `Film` can't
+  --> errors/C0229-field-that-cannot-sort.crn:12:7
+   |
+12 | films.Sort();
+   |       ^^^^ needs numbers, strings, or tuples, records and enums made of them
+   = note: `Film` can't be put in order: its field `Art` is a `Poster`
+

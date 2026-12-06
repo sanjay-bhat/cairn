@@ -1570,3 +1570,41 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **A test that leaned on the gap.** `cairn test`'s test for "a gap this phase brings"
   used `foreach` over a string; it now uses `await`. An `async` function nothing calls
   is left out of the build and raises no gap, so the test awaits one.
+
+## 2026-12-06: records, tuples and enums that sort (decision 0050)
+
+- **Decided.** Chosen by the maintainer from three: automatic, field by field, like
+  equality. Opt-in with `: Ordered` (as Rust's derive and C++'s `= default` are) and
+  tuples only were the others.
+- **Built.** The checker's question "can this be put in order?" became "why not?", so
+  C0229 and C0204 can name the field in the way: "`Film` can't be put in order: its
+  field `Art` is a `Poster`". The code generator makes one compare function per type,
+  as it does for `==`, and `Sort`, `Min`, `Max`, `<` and `CompareTo` all use it.
+- **`Some` before `None`, by the rule, not as an exception.** `Option` declares `Some`
+  first, so a sorted list of `int?` ends with its `None`s, which is where Postgres puts
+  `NULL` when sorting up. Rust puts `None` first; a special case for one type was the
+  price of matching it.
+- **A small inconsistency found and closed.** `CompareTo` on a `double` and a sort
+  disagreed about NaN: a sort counted it as the largest, `CompareTo` as equal to
+  everything. Both now use the sort's order.
+- **Two error programs' examples stopped being errors.** The corpus used a record and
+  `bool` as things that can't sort; both now do. Rewritten with a class, which still
+  can't.
+
+## 2026-12-06: the members models expect, and the library brought to its rule
+
+- **Built.** On lists: `GroupBy`, `CountBy`, `Distinct`, `Zip`, `SelectMany`, `Chunk`,
+  `Partition`, and `Get(i)`. On `Option` and `Result`: `Map`, `AndThen` and `OrElse`,
+  typed through the same inference the list members use, so a lambda's parameter is
+  known from what it is called on.
+- **Decision 0041's changes.** `Insert` is `InsertAt`, and `Insert` gets a fix to it;
+  `TryGetValue` and `ElementAt` get fixes to `Get`. `"ab".Repeat(-1)` is `""`, and
+  `Bytes(-1)` an empty buffer. A sort whose key function changes the list now sorts a
+  copy of what the list held when it began, instead of panicking.
+- **Two shapes chosen here, for the list's record to confirm.** `CopyFrom` given a longer
+  buffer copies what fits and returns how many it copied: a harmless answer, so not a
+  question after all. `Chunk(0)` counts as `Chunk(1)`: every element is kept, nothing
+  panics. The record had left both open.
+- **`ElementAt(i)` gets a fix to `Get(i)`, not to `[i]`.** The record asked for `[i]`, but
+  a fix that rewrites a call into brackets needs the whole call, and this check sees
+  only the name. `Get` is the safe one of the two.

@@ -83,7 +83,7 @@ Every API that can find nothing returns an Option: `List.First()`, `Map.Get(key)
 
 ```csharp
 let primes = [2, 3, 5];
-primes.Add(7);                              // also Insert(i, x), RemoveAt(i), Clear(), Reverse()
+primes.Add(7);                              // also InsertAt(i, x), RemoveAt(i), Clear(), Reverse()
 let n = primes.Count;                       // also IsEmpty
 let third = primes[2];                      // panics when out of range; primes[2] = 6 assigns
 let firstTwo = primes[..2];                 // a new list; the same as primes.Slice(0..2)
@@ -120,8 +120,20 @@ let adults = people.Where(p => p.Age >= 18).Select(p => p.Name);
 let oldest = people.MaxBy(p => p.Age);          // Person?; also MinBy, Find, FindIndex
 let total = prices.Fold(0.0, (sum, p) => sum + p);   // or prices.Sum()
 if (people.Any(p => p.Age > 100)) { }           // also All, CountWhere, ForEach
-people.SortBy(p => p.Name);                     // in place and stable; Sort() for numbers and strings
+people.SortBy(p => p.Name);                     // in place and stable; Sort() orders by the values
 ```
+
+**What sorts** ([decision 0050](../docs/decisions/0050-values-that-sort.md)). Numbers, strings and `bool` (`false` first); tuples, records and enums whose fields all sort, `Option` and `Result` among them; and any type that declares `CompareTo`, which is then its order. A tuple or a record compares its first field, then on a tie the next, in the order they are declared. An enum compares by case first, in the order the cases are declared, so a sorted list of `int?` ends with its `None`s; two values of one case go by their fields. A NaN counts as the largest number. A class, a list, a map and a function have no order unless they declare `CompareTo`.
+
+```cairn
+record Pick(double Score, string Title);
+picks.Sort();                     // by Score, then Title
+let best = picks.Max();           // Pick?
+(2, "b") < (2, "c")               // true: `<` works on any type that sorts
+Pick(1.0, "x").CompareTo(Pick(1.0, "w"))   // positive
+```
+
+Moving a record's fields changes how it sorts; it changes the printed interface too (chapter 6), so the change shows where it is reviewed.
 
 `Math` has `PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Abs`, `Min` and `Max`. `int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)` return an Option, `None` when the text isn't a number of that type ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)).
 
@@ -213,7 +225,7 @@ A fifth belongs to no line: running out of stack or memory. Nothing else in the 
 
 `x[k]` promises; `x.Get(k)` asks. A panic with a reason is `value ?? panic("why it must be there")`.
 
-*Not built yet:* the library is brought to this rule in Phase 4. Until then `Get` is on `Map` only; a list's `InsertAt(i, x)` is still called `Insert`; and four things still panic that won't: `Repeat` with a negative count, `Bytes(n)` and `Buffer<T>(n)` with a negative length, a sort whose key function changes the list, and a buffer's `CopyFrom` given a longer one.
+`Get` is on a list, a string, a map, `Bytes` and a `Buffer`. A sort whose key function changes the list sorts what the list held when it began. A buffer's `CopyFrom` copies as much as fits and returns how many elements that was.
 
 ## Pattern matching
 

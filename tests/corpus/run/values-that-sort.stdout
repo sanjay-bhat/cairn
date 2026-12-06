@@ -1,0 +1,11 @@
+[Pick(Score: 3, Title: "z"), Pick(Score: 4.5, Title: "a"), Pick(Score: 4.5, Title: "b")]
+Some(Pick(Score: 4.5, Title: "b"))
+true
+1
+[Dot, Circle(R: 1), Circle(R: 2), Square(Side: 1)]
+[Some(1), Some(3), None, None]
+[(false, 9), (true, 1), (true, 2)]
+true
+[Pick(Score: 1, Title: "o"), Pick(Score: NaN, Title: "n")]
+Some(Pick(Score: 4.5, Title: "a"))
+Pick(Score: 4.5, Title: "b")

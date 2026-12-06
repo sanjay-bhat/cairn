@@ -105,10 +105,8 @@ const stringMethods = {
   str_trim_start: (s) => s.trimStart(),
   str_trim_end: (s) => s.trimEnd(),
   str_replace: (s, from, to) => (from === "" ? s : s.replaceAll(from, () => to)),
-  str_repeat: (s, n) => {
-    if (n < 0) throw new CairnPanic(`can't repeat a string ${n} times`);
-    return tooLong(() => s.repeat(n));
-  },
+  // A negative count is none (decision 0041).
+  str_repeat: (s, n) => (n <= 0 ? "" : tooLong(() => s.repeat(n))),
   str_pad_left: (s, n) => tooLong(() => s.padStart(n, " ")),
   str_pad_right: (s, n) => tooLong(() => s.padEnd(n, " ")),
   str_slice: (s, start, end) => {

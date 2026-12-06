@@ -1,0 +1,12 @@
+// A record sorts when its fields all do (decision 0050). A class has no order unless it
+// declares `CompareTo`, so a record holding one can't be sorted, and the message says which
+// field is in the way.
+
+class Poster {
+    int Width = 0;
+}
+
+record Film(string Title, Poster Art);
+
+var films = [Film("Up", Poster())];
+films.Sort();

@@ -4170,6 +4170,10 @@ impl Checker<'_> {
                     (Ty::List(_), "Push" | "Append") => Some("Add".to_string()),
                     (Ty::List(_), "Pop") => Some("RemoveLast".to_string()),
                     (Ty::List(_), "Len" | "Lenght") => Some("Count".to_string()),
+                    // A name ending in `At` is a promise of position (decision 0041).
+                    (Ty::List(_), "Insert") => Some("InsertAt".to_string()),
+                    (Ty::Map(..), "TryGetValue") => Some("Get".to_string()),
+                    (Ty::List(_) | Ty::Str | Ty::Buffer(_), "ElementAt") => Some("Get".to_string()),
                     (Ty::Str, "ToUpperCase") => Some("ToUpper".to_string()),
                     (Ty::Str, "ToLowerCase") => Some("ToLower".to_string()),
                     (Ty::Str, "Substring") => Some("Slice".to_string()),
@@ -4401,8 +4405,11 @@ impl Checker<'_> {
             BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => {
                 let (l, r) = self.operands(lhs, rhs, None);
                 let ok = |t: &Ty| t.is_numeric() || t.is_vague() || *t == Ty::Str;
-                if !ok(&l) || !ok(&r) || (!self.assignable(&r, &l) && !self.assignable(&l, &r)) {
-                    let d = Diagnostic::error(
+                let same = self.assignable(&r, &l) || self.assignable(&l, &r);
+                // Tuples, records and enums that sort compare with `<` too (decision 0050).
+                let ordered = same && !l.is_numeric() && self.can_order(&l) && self.can_order(&r);
+                if !ordered && (!ok(&l) || !ok(&r) || !same) {
+                    let mut d = Diagnostic::error(
                         "C0204",
                         format!("can't order `{l}` and `{r}`"),
                         lhs.span.to(rhs.span),
@@ -4410,8 +4417,13 @@ impl Checker<'_> {
                     .with_label(if l.is_numeric() && r.is_numeric() {
                         "two different number types"
                     } else {
-                        "needs two numbers or two strings"
+                        "needs two values of one type that sorts"
                     });
+                    if same {
+                        if let Some(note) = self.order_note(&l) {
+                            d = d.with_note(note);
+                        }
+                    }
                     self.err(with_conversion(d, lhs, &l, rhs, &r));
                 }
                 Ty::Bool
@@ -4867,16 +4879,98 @@ impl Checker<'_> {
 
     /// Whether values of `t` have an order: numbers, strings, and types with a `CompareTo`.
     fn can_order(&self, t: &Ty) -> bool {
+        self.order_blocker(t, &mut Vec::new()).is_none()
+    }
+
+    /// Why values of type `t` can't be put in order, or `None` if they can (decision
+    /// 0050): numbers, strings and `bool`; tuples, records and enums whose fields all can,
+    /// `Option` and `Result` among them; and any type that declares `CompareTo`.
+    fn order_blocker(&self, t: &Ty, seen: &mut Vec<String>) -> Option<String> {
+        if t.is_numeric() || matches!(t, Ty::Str | Ty::Bool) || t.has_unknown() {
+            return None;
+        }
         match t {
-            Ty::Named(n, _) => self.method_of(n, "CompareTo").is_some(),
             // A generic parameter can, if its bound says so.
-            Ty::Param(p) => self.ctx.bounds.iter().any(|(n, bs)| {
-                n == p
-                    && bs.iter().any(
-                        |b| matches!(b, Ty::Opaque(i, _) | Ty::Named(i, _) if i == "Comparable"),
-                    )
+            Ty::Param(p) => {
+                let bound = self.ctx.bounds.iter().any(|(n, bs)| {
+                    n == p
+                        && bs.iter().any(
+                            |b| matches!(b, Ty::Opaque(i, _) | Ty::Named(i, _) if i == "Comparable"),
+                        )
+                });
+                (!bound).then(|| format!("`{p}` has no `Comparable` bound"))
+            }
+            Ty::Tuple(parts) => parts.iter().enumerate().find_map(|(i, p)| {
+                self.order_blocker(p, seen)
+                    .map(|_| format!("its part {} is a `{p}`", i + 1))
             }),
-            t => t.is_numeric() || *t == Ty::Str || t.has_unknown(),
+            Ty::Option(inner) => self
+                .order_blocker(inner, seen)
+                .map(|_| format!("what it may hold is a `{inner}`")),
+            Ty::Result(ok, err) => [ok, err].into_iter().find_map(|x| {
+                self.order_blocker(x, seen)
+                    .map(|_| format!("it may hold a `{x}`"))
+            }),
+            Ty::Named(n, args) => {
+                if self.method_of(n, "CompareTo").is_some() || seen.contains(n) {
+                    return None;
+                }
+                let def = self.def(n)?;
+                let subst: Vec<(String, Ty)> =
+                    def.generics.iter().cloned().zip(args.iter().cloned()).collect();
+                match def.kind {
+                    DefKind::Record => {
+                        seen.push(n.clone());
+                        let why = def.fields.iter().find_map(|f| {
+                            let ft = f.ty.subst(&subst);
+                            self.order_blocker(&ft, seen)
+                                .map(|_| format!("its field `{}` is a `{ft}`", f.name))
+                        });
+                        seen.pop();
+                        why
+                    }
+                    DefKind::Enum => {
+                        seen.push(n.clone());
+                        let why = def.cases.iter().find_map(|c| {
+                            c.fields.iter().flatten().find_map(|f| {
+                                let ft = f.ty.subst(&subst);
+                                self.order_blocker(&ft, seen).map(|_| {
+                                    format!("its case `{}` holds `{}`, a `{ft}`", c.name, f.name)
+                                })
+                            })
+                        });
+                        seen.pop();
+                        why
+                    }
+                    DefKind::Class => Some(format!(
+                        "`{}` is a class, which has no order unless it declares `CompareTo`",
+                        crate::project::short(n)
+                    )),
+                    DefKind::Interface => Some(format!(
+                        "`{}` is an interface",
+                        crate::project::short(n)
+                    )),
+                }
+            }
+            Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => {
+                Some(format!("a `{t}` has no order"))
+            }
+            Ty::Func(..) => Some("a function has no order".into()),
+            _ => Some(format!("a `{t}` has no order")),
+        }
+    }
+
+    /// The note that says which part of `t` has no order, for C0229 and C0204.
+    fn order_note(&self, t: &Ty) -> Option<String> {
+        let why = self.order_blocker(t, &mut Vec::new())?;
+        match t {
+            // A class's or an interface's reason names it already.
+            Ty::Named(..) if why.starts_with('`') => Some(why),
+            Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) => {
+                Some(format!("`{t}` can't be put in order: {why}"))
+            }
+            // A list's, a map's or a function's: the message says it.
+            _ => None,
         }
     }
 
@@ -5960,9 +6054,17 @@ impl Checker<'_> {
         if scalar && name.name == "ToString" && args.is_empty() {
             return Ty::Str;
         }
-        // Numbers and strings are `Comparable` to their own type.
-        if (bt.is_numeric() || bt == Ty::Str) && name.name == "CompareTo" {
-            return self.compare_to(&bt, args, span);
+        // Numbers and strings are `Comparable` to their own type, and so are tuples, records
+        // and enums made of them (decision 0050).
+        if name.name == "CompareTo" {
+            let own = matches!(&bt, Ty::Named(n, _) if self.method_of(n, "CompareTo").is_some());
+            let structural = matches!(
+                bt,
+                Ty::Bool | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::Named(..)
+            );
+            if bt.is_numeric() || bt == Ty::Str || (structural && !own && self.can_order(&bt)) {
+                return self.compare_to(&bt, args, span);
+            }
         }
         match &bt {
             Ty::TypeName(tn) => {
@@ -6101,15 +6203,25 @@ impl Checker<'_> {
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
             }
-            Ty::Option(_) | Ty::Result(..) => {
+            Ty::Option(_) | Ty::Result(..)
+                if stdlib::option_method(&bt, &name.name).is_none() =>
+            {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
                 }
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
             }
-            // The standard library's own types (`check/stdlib.rs`).
-            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => {
+            // The standard library's own types (`check/stdlib.rs`), and `Map`, `AndThen` and
+            // `OrElse` of an Option or a Result.
+            Ty::List(_)
+            | Ty::Str
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_)
+            | Ty::Buffer(_)
+            | Ty::Option(_)
+            | Ty::Result(..) => {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
                 }
@@ -6118,11 +6230,17 @@ impl Checker<'_> {
                     self.expect_int_range(args[0].value.span, &at);
                     return bt;
                 }
-                if let (Ty::List(e), Some(Ty::Func(ps, ret))) =
-                    (&bt, stdlib::member(&bt, &name.name))
+                let method = stdlib::member(&bt, &name.name)
+                    .or_else(|| stdlib::option_method(&bt, &name.name));
+                if let (Ty::List(_) | Ty::Option(_) | Ty::Result(..), Some(Ty::Func(ps, ret))) =
+                    (&bt, method)
                 {
+                    let e = match &bt {
+                        Ty::List(e) => (**e).clone(),
+                        _ => Ty::Unknown,
+                    };
                     // `Select<U>`, `SortBy<K>`: work the type out from the arguments.
-                    let generics: Vec<String> = stdlib::generics(&name.name)
+                    let generics: Vec<String> = stdlib::generics(&bt, &name.name)
                         .iter()
                         .map(|g| g.to_string())
                         .collect();
@@ -6140,21 +6258,25 @@ impl Checker<'_> {
                     if stdlib::needs_order(&name.name) {
                         let ordered = match inferred.first() {
                             Some((_, k)) => k.clone(),
-                            None if generics.is_empty() => (**e).clone(),
+                            None if generics.is_empty() => e.clone(),
                             None => Ty::Unknown,
                         };
                         if !self.can_order(&ordered) {
-                            self.err(
-                                Diagnostic::error(
-                                    "C0229",
-                                    format!(
-                                        "`{}` needs values that can be put in order, and `{ordered}` can't",
-                                        name.name
-                                    ),
-                                    name.span,
-                                )
-                                .with_label("needs numbers, strings or a type with `CompareTo`"),
+                            let mut d = Diagnostic::error(
+                                "C0229",
+                                format!(
+                                    "`{}` needs values that can be put in order, and `{ordered}` can't",
+                                    name.name
+                                ),
+                                name.span,
+                            )
+                            .with_label(
+                                "needs numbers, strings, or tuples, records and enums made of them",
                             );
+                            if let Some(note) = self.order_note(&ordered) {
+                                d = d.with_note(note);
+                            }
+                            self.err(d);
                         }
                     }
                     // Only the method's own `U` or `K` can be left over: a `T` here belongs to
@@ -6211,6 +6333,10 @@ impl Checker<'_> {
                         }
                     }
                     self.check_keys(&made, name.span);
+                    // `Distinct` keeps one of each, so its elements are compared by value.
+                    if name.name == "Distinct" {
+                        self.check_keys(&Ty::Set(Box::new(e.clone())), name.span);
+                    }
                     return made;
                 }
                 let mt = self.member(&bt, name);
@@ -6529,9 +6655,9 @@ impl Checker<'_> {
                     (Ty::Named(..), _) => false,
                     // The standard `Comparable`: numbers, strings, and types that say so.
                     (Ty::Opaque(i, _), Ty::Named(n, _)) if i == "Comparable" => {
-                        self.def(n).is_none() || self.implements(n, i)
+                        self.def(n).is_none() || self.implements(n, i) || self.can_order(&arg)
                     }
-                    (Ty::Opaque(i, _), t) if i == "Comparable" => t.is_numeric() || *t == Ty::Str,
+                    (Ty::Opaque(i, _), t) if i == "Comparable" => self.can_order(t),
                     // Other standard interfaces have no signatures yet.
                     _ => true,
                 };

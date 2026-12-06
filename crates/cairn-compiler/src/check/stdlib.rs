@@ -19,12 +19,45 @@ fn k() -> Ty {
     Ty::Param("$K".into())
 }
 
-/// The generic parameters of a list method: `Select<U>`, `SortBy<K>`.
-pub fn generics(name: &str) -> &'static [&'static str] {
-    match name {
-        "Select" | "Fold" => &["$U"],
-        "MinBy" | "MaxBy" | "SortBy" => &["$K"],
+fn f() -> Ty {
+    Ty::Param("$F".into())
+}
+
+/// The generic parameters of a method of `t`: `Select<U>`, `SortBy<K>`, `Option.Map<U>`.
+pub fn generics(t: &Ty, name: &str) -> &'static [&'static str] {
+    match (t, name) {
+        (Ty::List(_), "Select" | "Fold" | "Zip" | "SelectMany") => &["$U"],
+        (Ty::List(_), "MinBy" | "MaxBy" | "SortBy" | "GroupBy" | "CountBy") => &["$K"],
+        (Ty::Option(_) | Ty::Result(..), "Map" | "AndThen") => &["$U"],
+        (Ty::Result(..), "OrElse") => &["$F"],
         _ => &[],
+    }
+}
+
+/// `Map`, `AndThen` and `OrElse` of an `Option` or a `Result` (decision 0041's list), with
+/// the value's types filled in.
+pub fn option_method(t: &Ty, name: &str) -> Option<Ty> {
+    match t {
+        Ty::Option(v) => {
+            let v = || (**v).clone();
+            Some(match name {
+                "Map" => func(vec![func(vec![v()], u())], opt(u())),
+                "AndThen" => func(vec![func(vec![v()], opt(u()))], opt(u())),
+                "OrElse" => func(vec![func(vec![], opt(v()))], opt(v())),
+                _ => return None,
+            })
+        }
+        Ty::Result(v, e) => {
+            let (v, e) = (|| (**v).clone(), || (**e).clone());
+            let res = |a: Ty, b: Ty| Ty::Result(Box::new(a), Box::new(b));
+            Some(match name {
+                "Map" => func(vec![func(vec![v()], u())], res(u(), e())),
+                "AndThen" => func(vec![func(vec![v()], res(u(), e()))], res(u(), e())),
+                "OrElse" => func(vec![func(vec![e()], res(v(), f()))], res(v(), f())),
+                _ => return None,
+            })
+        }
+        _ => None,
     }
 }
 
@@ -61,7 +94,8 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("Count", Ty::Int),
         ("IsEmpty", Ty::Bool),
         ("Add", func(vec![e()], Ty::Void)),
-        ("Insert", func(vec![Ty::Int, e()], Ty::Void)),
+        ("InsertAt", func(vec![Ty::Int, e()], Ty::Void)),
+        ("Get", func(vec![Ty::Int], opt(e()))),
         ("RemoveAt", func(vec![Ty::Int], e())),
         ("RemoveLast", func(vec![], opt(e()))),
         ("Clear", func(vec![], Ty::Void)),
@@ -86,6 +120,32 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("CountWhere", func(vec![func(vec![e()], Ty::Bool)], Ty::Int)),
         ("ForEach", func(vec![func(vec![e()], Ty::Void)], Ty::Void)),
         ("Fold", func(vec![u(), func(vec![u(), e()], u())], u())),
+        // The members models expect (decision 0041's list).
+        (
+            "GroupBy",
+            func(
+                vec![func(vec![e()], k())],
+                Ty::Map(Box::new(k()), Box::new(list(e()))),
+            ),
+        ),
+        (
+            "CountBy",
+            func(vec![func(vec![e()], k())], Ty::Map(Box::new(k()), Box::new(Ty::Int))),
+        ),
+        (
+            "Zip",
+            func(vec![list(u())], list(Ty::Tuple(vec![e(), u()]))),
+        ),
+        ("SelectMany", func(vec![func(vec![e()], list(u()))], list(u()))),
+        ("Distinct", func(vec![], list(e()))),
+        ("Chunk", func(vec![Ty::Int], list(list(e())))),
+        (
+            "Partition",
+            func(
+                vec![func(vec![e()], Ty::Bool)],
+                Ty::Tuple(vec![list(e()), list(e())]),
+            ),
+        ),
         ("MinBy", func(vec![func(vec![e()], k())], opt(e()))),
         ("MaxBy", func(vec![func(vec![e()], k())], opt(e()))),
         ("SortBy", func(vec![func(vec![e()], k())], Ty::Void)),
@@ -198,7 +258,8 @@ fn buffer_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("IsEmpty", Ty::Bool),
         ("Fill", func(vec![e.clone()], Ty::Void)),
         ("Slice", func(vec![range()], buf())),
-        ("CopyFrom", func(vec![buf()], Ty::Void)),
+        ("CopyFrom", func(vec![buf()], Ty::Int)),
+        ("Get", func(vec![Ty::Int], opt(e.clone()))),
         ("ToList", func(vec![], list(e.clone()))),
         ("Free", func(vec![], Ty::Void)),
     ];

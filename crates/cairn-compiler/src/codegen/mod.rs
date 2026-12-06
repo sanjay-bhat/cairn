@@ -2972,6 +2972,21 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn compare(&mut self, op: BinOp, t: &Ty, span: Span) -> R {
         use Instruction as I;
+        // `<` between tuples, records and enums that sort (decision 0050): their order,
+        // against zero.
+        if matches!(op, BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge)
+            && matches!(t, Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..))
+        {
+            self.order(t)?;
+            self.emit(I::I32Const(0));
+            self.emit(match op {
+                BinOp::Lt => I::I32LtS,
+                BinOp::Gt => I::I32GtS,
+                BinOp::Le => I::I32LeS,
+                _ => I::I32GeS,
+            });
+            return Ok(());
+        }
         if matches!(
             t,
             Ty::Named(..)
@@ -3414,9 +3429,21 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 {
                     return self.unwrap(base, &bt, span);
                 }
+                if ["Map", "AndThen", "OrElse"].contains(&name.name.as_str())
+                    && matches!(bt, Ty::Option(_) | Ty::Result(..))
+                {
+                    return self.option_method(base, &bt, &name.name, args, span);
+                }
                 let own_method = self.m.method_sig(&bt, &name.name).is_some();
-                // Numbers and strings are `Comparable`: negative, zero or positive.
-                if name.name == "CompareTo" && args.len() == 1 && (bt.is_numeric() || bt == Ty::Str)
+                // Numbers and strings are `Comparable`: negative, zero or positive. So are
+                // tuples, records and enums made of them (decision 0050).
+                let structural = matches!(
+                    bt,
+                    Ty::Bool | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::Named(..)
+                );
+                if name.name == "CompareTo"
+                    && args.len() == 1
+                    && (bt.is_numeric() || bt == Ty::Str || (structural && !own_method))
                 {
                     return self.compare_to(base, &args[0].value, &bt);
                 }
@@ -3539,30 +3566,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(ret.subst(&subst))
     }
 
-    /// `a.CompareTo(b)` on numbers or strings: -1, 0 or 1.
+    /// `a.CompareTo(b)` on any type that sorts: negative, zero or positive.
     fn compare_to(&mut self, a: &Expr, b: &Expr, t: &Ty) -> R<Ty> {
-        use Instruction as I;
-        let Some(vt) = self.valtype(t, a.span)? else {
+        if self.valtype(t, a.span)?.is_none() {
             return Err(());
-        };
+        }
         for e in [a, b] {
             if self.expr_as(e, t)? == Ty::Never {
                 return Ok(Ty::Never);
             }
         }
-        if *t == Ty::Str {
-            self.import(Import::Compare);
-            return Ok(Ty::Int);
-        }
-        let (x, y) = (self.new_local(vt), self.new_local(vt));
-        self.emit(I::LocalSet(y));
-        self.emit(I::LocalSet(x));
-        for op in [BinOp::Gt, BinOp::Lt] {
-            self.emit(I::LocalGet(x));
-            self.emit(I::LocalGet(y));
-            self.compare(op, t, a.span)?;
-        }
-        self.emit(I::I32Sub);
+        // The same order as a sort's, NaN included (decision 0050).
+        self.order(t)?;
         Ok(Ty::Int)
     }
 

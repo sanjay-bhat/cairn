@@ -168,6 +168,13 @@ let area = match shape {
     Empty => 0.0,
 };
 
+// `let ... else` binds what a pattern matched, or leaves (decision 0056). The `else` has
+// to leave: `return`, `break`, `continue`, or a call that never returns (C0256).
+let Some(user) = users.Get(id) else {
+    return Err(NotFound(id));
+};
+Send(user);
+
 // `is` tests a pattern and binds its variables in the code it guards.
 if (map.Get(key) is Some(value)) { Console.Print(value); }
 while (queue.PopFront() is Some(item)) { ... }
@@ -245,7 +252,8 @@ test        = "test" string block ;
 eval        = "eval" string "foreach" "(" ident "in" expr ")" block ;
 
 type        = path [ "<" types ">" ] [ usesClause ] [ "?" ] | "(" types ")" ;   (* `uses` on a function type: chapter 3 *)
-pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns ")" ;
+pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns ")" | "[" [ listItem { "," listItem } ] "]" ;
+listItem    = pattern | ".." ;   (* ".." at most once, binding nothing *)
 ```
 
 ## Differences from C#
@@ -261,4 +269,6 @@ pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns "
 | Class inheritance | Interfaces and composition | Simpler model, Wasm GC-friendly |
 | `foreach (var x in xs)` | `foreach (x in xs)` | The binding is always immutable |
 | `x++` as an expression | Statement only | No order-of-evaluation puzzles |
+| `if (x is not Some(v)) return ...;`, then `v` | `let Some(v) = x else { return ...; };` | Rust's form: the names a guard binds are declared where they start, and the `else` must leave (decision 0056) |
+| `[first, .. var rest]` | `[first, ..]`, then `xs[1..]` | `..` binds nothing: the copy a slice makes is written where it happens (decision 0056) |
 | `Assert.Equal` from a test library | Built in: `test` blocks and `Assert` | Tests ship with the language; `cairn test` gives each one a fresh copy of the program ([decision 0024](../docs/decisions/0024-tests.md)) |

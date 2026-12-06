@@ -1899,3 +1899,26 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   empty, and everything looked new. The script treats an unreadable report as empty on
   purpose (a path new in the pull request has none), so the test now builds its fixtures
   as objects.
+
+## 2026-12-06: `let ... else`, list patterns, and the second batch of research
+
+- **Chosen against the recommendations.** The maintainer picked Rust's `let ... else` over
+  C#'s `is not`, and a `..` that binds nothing over C#'s copy. Both choices remove
+  something hidden: a name declared inside a negated test, and a copy made at every step
+  of a recursion.
+- **Exhaustiveness without new machinery.** The usefulness algorithm works on
+  constructors, and a list has as many shapes as lengths. A list became two constructors,
+  empty or "a first item and the rest", which follows `[]`, `[a, b]` and `[first, ..]`
+  exactly. Items after `..` count from the end, which that chain can't follow: when they
+  can't fail they ask only for that many more items, and when they can, the pattern
+  counts as covering nothing for certain. Sound, if sometimes it asks for one arm more.
+- **The note that was wrong.** My first note for C0125 told people to write
+  `xs.Slice(1)`; `Slice` takes a range. The test program hit the same mistake first,
+  which is how it was caught: the note now says `xs[1..]`.
+- **Every walker.** `let ... else` puts a block where only an expression used to be, so
+  every pass that walks a `let`'s value (rename's uses, the field rule, what never
+  finishes, the open types, `break` detection) now walks the `else` too. The editors'
+  tests parse the new run-corpus program with the regenerated tree-sitter grammar.
+- **Batch two.** Fourteen proposals read against their sources: seven adopted, the
+  debugger not, two deferred to milestone 6's design, two rules. Two sources didn't say
+  what was claimed for them. Twenty-nine proposals remain before Phase 4 ends.

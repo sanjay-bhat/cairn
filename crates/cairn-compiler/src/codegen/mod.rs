@@ -1727,6 +1727,20 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 ty,
                 init,
                 mutable,
+                otherwise: Some(b),
+                ..
+            } => {
+                let saved = std::mem::replace(&mut self.let_mutable, *mutable);
+                let top = self.is_main && self.scopes.len() == 1 && self.labels.is_empty();
+                let r = self.let_else(pat, ty.as_ref(), init.as_ref(), b, top);
+                self.let_mutable = saved;
+                r
+            }
+            StmtKind::Let {
+                pat,
+                ty,
+                init,
+                mutable,
                 scoped,
                 ..
             } => {
@@ -3749,7 +3763,9 @@ fn dotted(e: &Expr) -> Option<String> {
 fn pattern_names(p: &Pattern, out: &mut Vec<String>) {
     match &p.kind {
         PatternKind::Name(id) if !is_case_name(&id.name) => out.push(id.name.clone()),
-        PatternKind::Tuple(ps) => ps.iter().for_each(|p| pattern_names(p, out)),
+        PatternKind::Tuple(ps) | PatternKind::List { items: ps, .. } => {
+            ps.iter().for_each(|p| pattern_names(p, out))
+        }
         PatternKind::Case { args: Some(ps), .. } => ps.iter().for_each(|p| pattern_names(p, out)),
         _ => {}
     }

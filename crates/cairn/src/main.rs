@@ -179,10 +179,12 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 Some("names") => o.names = true,
                 Some("interface") => o.interface = true,
                 Some("reach") => o.reach = true,
-                other => return Outcome::fail(format!(
+                other => {
+                    return Outcome::fail(format!(
                     "error: `--emit` takes `outline`, `names`, `interface` or `reach`, not `{}`",
                     other.unwrap_or("")
-                )),
+                ))
+                }
             },
             "--watch" => o.watch = true,
             "--public" => o.public = true,

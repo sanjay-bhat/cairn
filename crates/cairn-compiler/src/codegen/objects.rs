@@ -379,6 +379,13 @@ impl<'a> Gen<'a> {
                 };
                 sub(args.as_deref().unwrap_or_default(), tys, out);
             }
+            PatternKind::List { items, .. } => {
+                let e = match t {
+                    Ty::List(e) => (**e).clone(),
+                    _ => Ty::Unknown,
+                };
+                sub(items, vec![e; items.len()], out);
+            }
             PatternKind::Wild | PatternKind::Lit(_) => {}
         }
     }
@@ -2396,6 +2403,58 @@ impl FnGen<'_, '_> {
         Ok(true)
     }
 
+    /// `let Some(user) = Find(id) else { return ...; };` (decision 0056): the pattern's tests
+    /// leave for the `else`, which the checker proved never finishes.
+    pub(super) fn let_else(
+        &mut self,
+        pat: &Pattern,
+        ty: Option<&Type>,
+        init: Option<&Expr>,
+        otherwise: &Block,
+        top: bool,
+    ) -> R<bool> {
+        let Some(e) = init else {
+            return self.unsupported("a `let` without a value", 2, pat.span);
+        };
+        let t = match ty {
+            Some(t) => self.written(t),
+            None => self.ty(e),
+        };
+        let Some(vt) = self.valtype(&t, e.span)? else {
+            return self.unsupported("destructuring a `void` value", 2, e.span);
+        };
+        if self.expr_as(e, &t)? == Ty::Never {
+            return Ok(false);
+        }
+        let v = self.new_local(vt);
+        self.emit(I::LocalSet(v));
+        self.emit(I::Block(BlockType::Empty));
+        self.labels.push(Label::Plain);
+        self.emit(I::Block(BlockType::Empty));
+        self.labels.push(Label::Plain);
+        let fail = self.labels.len() - 1;
+        let mut binds = Vec::new();
+        self.pattern(pat, v, &t, Some(fail), &mut binds)?;
+        self.emit(I::Br(1));
+        self.labels.pop();
+        self.emit(I::End);
+        self.block(otherwise, &Ty::Void)?;
+        self.emit(I::Unreachable);
+        self.labels.pop();
+        self.emit(I::End);
+        for (name, l, bt) in binds {
+            if top {
+                let gi = self.top_global(&name);
+                let gv = self.m.global(super::GlobalKey::User(gi));
+                self.emit(I::LocalGet(l));
+                self.emit(I::GlobalSet(gv));
+            } else {
+                self.declare(&name, l, bt, pat.span)?;
+            }
+        }
+        Ok(true)
+    }
+
     /// `match`: each arm is a block that its pattern's tests and its guard leave early when
     /// they fail, falling through to the next arm.
     pub(super) fn match_expr(
@@ -2568,6 +2627,53 @@ impl FnGen<'_, '_> {
                     }
                     _ => self.unsupported("this pattern", 2, p.span),
                 }
+            }
+            // Decision 0056: the count first, then each item, those after `..` counted
+            // from the end. `[..]` needs no test.
+            PatternKind::List { items, rest } => {
+                let (lt, e) = self.list_parts(t, p.span)?;
+                let n = items.len() as i32;
+                let c = self.new_local(ValType::I32);
+                self.count(lt, v);
+                self.emit(I::LocalSet(c));
+                let mut tests = 0;
+                if rest.is_none() || n > 0 {
+                    let Some(fail) = fail else {
+                        return self.unsupported("a pattern that can fail here", 2, p.span);
+                    };
+                    self.emit(I::LocalGet(c));
+                    self.emit(I::I32Const(n));
+                    self.emit(if rest.is_some() { I::I32LtU } else { I::I32Ne });
+                    let d = self.depth(fail);
+                    self.emit(I::BrIf(d));
+                    tests += 1;
+                }
+                if items.iter().all(|i| matches!(i.kind, PatternKind::Wild)) {
+                    return Ok(tests);
+                }
+                let Some(vt) = self.valtype(&e, p.span)? else {
+                    return self.unsupported("matching on a `void` value", 2, p.span);
+                };
+                for (i, item) in items.iter().enumerate() {
+                    if matches!(item.kind, PatternKind::Wild) {
+                        continue;
+                    }
+                    self.arr(lt, v);
+                    match rest {
+                        // After `..`: this many from the end.
+                        Some(at) if i >= *at => {
+                            self.emit(I::LocalGet(c));
+                            self.emit(I::I32Const(n - i as i32));
+                            self.emit(I::I32Sub);
+                        }
+                        _ => self.emit(I::I32Const(i as i32)),
+                    }
+                    self.emit(I::ArrayGet(lt.array));
+                    let l = self.new_local(vt);
+                    self.emit(I::LocalSet(l));
+                    tests += self.pattern(item, l, &e, fail, binds)?;
+                }
+                Ok(tests)
             }
         }
     }

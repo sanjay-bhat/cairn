@@ -236,7 +236,8 @@ fn bound(pat: &Pattern, names: &mut Vec<(&'static str, String)>) {
         PatternKind::Case {
             args: Some(args), ..
         }
-        | PatternKind::Tuple(args) => {
+        | PatternKind::Tuple(args)
+        | PatternKind::List { items: args, .. } => {
             for a in args {
                 bound(a, names);
             }
@@ -503,7 +504,21 @@ fn pattern_str(p: &Pattern) -> String {
             "({})",
             ps.iter().map(pattern_str).collect::<Vec<_>>().join(", ")
         ),
+        PatternKind::List { items, rest } => list_pattern_str(items, *rest, pattern_str),
     }
+}
+
+/// A list pattern written out, with `..` where it stands: `[first, .., last]`.
+pub fn list_pattern_str(
+    items: &[Pattern],
+    rest: Option<usize>,
+    each: impl Fn(&Pattern) -> String,
+) -> String {
+    let mut parts: Vec<String> = items.iter().map(each).collect();
+    if let Some(at) = rest {
+        parts.insert(at.min(parts.len()), "..".into());
+    }
+    format!("[{}]", parts.join(", "))
 }
 
 fn expr_kind_name(k: &ExprKind) -> &'static str {

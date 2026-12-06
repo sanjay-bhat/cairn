@@ -1483,6 +1483,13 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
+        // `let Some(user) = Find(id) else { return ...; };` (decision 0056).
+        let otherwise = if init.is_some() && needs_semi && self.at_kw(Kw::Else) {
+            self.bump();
+            Some(Box::new(self.block()?))
+        } else {
+            None
+        };
         if needs_semi {
             self.semi();
         }
@@ -1495,6 +1502,7 @@ impl<'a> Parser<'a> {
                 pat,
                 ty,
                 init,
+                otherwise,
             },
             span: self.since(start),
         })
@@ -2551,6 +2559,68 @@ impl<'a> Parser<'a> {
                     }
                     PatternKind::Tuple(elems)
                 }
+            }
+            // A list's shape (decision 0056): `[]`, `[first, ..]`, `[.., last]`, `[a, b]`.
+            TokenKind::Punct(P::LBracket) => {
+                self.bump();
+                let mut items = Vec::new();
+                let mut rest = None;
+                while !self.at(P::RBracket) {
+                    if self.at(P::DotDot) {
+                        let dots = self.span();
+                        self.bump();
+                        if rest.is_some() {
+                            self.diags.push(
+                                Diagnostic::error(
+                                    "C0124",
+                                    "a list pattern has one `..` at most: what would each one match?",
+                                    dots,
+                                )
+                                .with_label("a second `..`"),
+                            );
+                        }
+                        rest = Some(items.len());
+                        // `..rest` (Rust's and C# 11's way to bind the rest) or `.. var rest`.
+                        let named = match self.peek().clone() {
+                            TokenKind::Ident(n) if n != "_" => Some(n),
+                            TokenKind::Kw(Kw::Var | Kw::Let) => {
+                                match self.toks.get(self.pos + 1).map(|t| t.kind.clone()) {
+                                    Some(TokenKind::Ident(n)) => {
+                                        self.bump();
+                                        Some(n)
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        };
+                        if let Some(name) = named {
+                            let at = self.span();
+                            self.bump();
+                            let whole = Span {
+                                start: dots.start,
+                                end: at.end,
+                            };
+                            self.diags.push(
+                                Diagnostic::error(
+                                    "C0125",
+                                    format!("`..` binds nothing in Cairn, so `{name}` would never get a value"),
+                                    whole,
+                                )
+                                .with_label("the rest of the list isn't bound")
+                                .with_note("write `..`, and take the rest of the list with a slice: after `[first, ..]`, `xs[1..]` is everything but the first, a copy you can see")
+                                .with_fix("write `..`", vec![Edit { span: whole, replacement: "..".into() }]),
+                            );
+                        }
+                    } else {
+                        items.push(self.pattern()?);
+                    }
+                    if !self.eat(P::Comma) {
+                        break;
+                    }
+                }
+                self.expect(P::RBracket)?;
+                PatternKind::List { items, rest }
             }
             TokenKind::Ident(_) => {
                 let path = self.path()?;

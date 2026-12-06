@@ -28,6 +28,8 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0121 | `pair.0`, a tuple's part by number: Cairn has no `.0`. Take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach` | | [Statements](../spec/01-syntax.md#statements) |
 | C0122 | Single quotes: `'a'`, a C# character, or `'hello'`, a JavaScript or Python string. Cairn has no character type, and writes every string in double quotes; a character is a string of one (decision 0042) | Write it in double quotes | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0123 | An emoji's name in a string that GitHub's list doesn't have (`"\:frogg:"`), or one with no closing `:` (decision 0053). The nearest names are offered as fixes | Use the nearest name | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
+| C0124 | A list pattern with two `..`: `[.., x, ..]` doesn't say how many items each takes (decision 0056) | | [Pattern matching](../spec/02-types.md#pattern-matching) |
+| C0125 | A name after a list pattern's `..` (`[first, ..rest]`, Rust's, or `[first, .. var rest]`, C#'s): `..` binds nothing, so the rest is taken with a slice, `xs[1..]`, where its copy can be seen (decision 0056) | Write `..` | [Pattern matching](../spec/02-types.md#pattern-matching) |
 
 ## Names and types (C02xx)
 
@@ -40,7 +42,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0205 | Wrong number of arguments, fields or pattern parts, including `int(...)` with other than one number. Also the wrong number of type arguments for one of the language's own types (`List` alone, `Map<int>`), and type arguments on something that takes none | Add `(_)` to a case that carries data | [Expressions](../spec/01-syntax.md#expressions) |
 | C0206 | Unknown or repeated named argument | The closest parameter name | [Declarations](../spec/01-syntax.md#declarations) |
 | C0207 | Calling something that can't be called, such as `string(x)`. Also a module, a type, or a name that has to be called, used where a value goes: `let c = Console;`, `Console("a")`, `F(double)`, `Console.Print` with no call, a bare `Some`, `panic.Print(x)` | Remove `()` from a case without data | [Expressions](../spec/01-syntax.md#expressions) |
-| C0209 | `match` doesn't handle every case | Insert the missing cases (a catch-all `_` when more than 12 are missing) | [Pattern matching](../spec/02-types.md#pattern-matching) |
+| C0209 | `match` doesn't handle every case, a list's lengths included (`[_, _, ..]`) | Insert the missing cases (a catch-all `_` when more than 12 are missing) | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0210 | Assigning to a `let` binding | Declare it with `var` | [Statements](../spec/01-syntax.md#statements) |
 | C0211 | Declared twice, including a second constructor, and two members of one type with the same name, whatever their kinds (a field and a method, two properties). In a project: a constant, a function and a type of one namespace can't share a name, the message names the file the other is in, and a `private` declaration and one without the word can't share a name in one file (decision 0039) | | [Declarations](../spec/01-syntax.md#declarations) |
 | C0212 | Assignment or `++`/`--` used as a value | | [Operators, highest precedence first](../spec/01-syntax.md#operators-highest-precedence-first) |
@@ -55,7 +57,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0223 | `foreach` over something that isn't a collection: a number, a tuple, an Option or a Result, or a call that returns nothing (`xs.Sort()`) | | [Statements](../spec/01-syntax.md#statements) |
 | C0224 | `with` on something that isn't a record | | [Records, classes and enums](../spec/02-types.md#records-classes-and-enums) |
 | C0225 | Static method called on a value, or instance method on the type | | [Declarations](../spec/01-syntax.md#declarations) |
-| C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value | | [Pattern matching](../spec/02-types.md#pattern-matching) |
+| C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value. A `let` can take one that may fail with an `else` that leaves (decision 0056) | | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0227 | A number literal that doesn't fit its type, including a floating-point literal too large for it | Add `L` to make it a `long` | [Built-in types](../spec/02-types.md#built-in-types) |
 | C0228 | **Warning:** a `match` arm that can never match | | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; a generic argument that doesn't implement its `where` bound; a `Map` key or `Set` element that isn't compared by value (a class, a list, a function: decision 0020); `Sort`, `Min`, `Max` and the `By` methods on values with no order: a class, a list, a function, or a tuple, record or enum with one of those in it, which the note names (decisions 0019 and 0050); or a `Buffer` of something that isn't a number (decision 0022) | | [Interfaces](../spec/02-types.md#interfaces) |
@@ -85,6 +87,8 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0253 | **Warning:** a use of a declaration marked `[Deprecated]`, with its message. Uses inside a declaration that is marked too, or in its doc comment, aren't warned about (decision 0055) | The name `use:` gives, in place of the old one: certain when it takes and returns the same types and is no less visible, a guess otherwise | [Deprecated](../spec/01-syntax.md#deprecated) |
 | C0254 | A `[Deprecated]` that can't be read: arguments other than an optional message and `use:`, written as strings with nothing in braces; a `use:` naming nothing beside the declaration (in its namespace, or on its type for a member), or naming the declaration itself; or the attribute on something other than a function, a method, a type, a field or a property (decision 0055) | | [Deprecated](../spec/01-syntax.md#deprecated) |
 | C0255 | `[Obsolete]`, C#'s word, or `[deprecated]`: Cairn's attribute is `[Deprecated]` (decision 0055) | Write `Deprecated` | [Deprecated](../spec/01-syntax.md#deprecated) |
+| C0256 | The `else` of a `let ... else` can reach its end: it has to leave, with `return`, `break`, `continue` or a call that never returns, or the names after it would have no value (decision 0056) | | [Statements](../spec/01-syntax.md#statements) |
+| C0257 | **Warning:** a `let ... else` whose pattern matches every value, so the `else` never runs (decision 0056) | Remove the `else` | [Statements](../spec/01-syntax.md#statements) |
 
 ## Code generation (C03xx)
 

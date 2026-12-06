@@ -128,9 +128,15 @@ pub fn children<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
 
 pub fn stmt_children<'a>(s: &'a Stmt, f: &mut dyn FnMut(&'a Expr)) {
     match &s.kind {
-        StmtKind::Let { init, .. } => {
+        StmtKind::Let {
+            init, otherwise, ..
+        } => {
             if let Some(e) = init {
                 f(e);
+            }
+            // `let ... else { ... }`: what runs when the pattern doesn't match.
+            if let Some(b) = otherwise {
+                block_children(b, f);
             }
         }
         StmtKind::Expr { expr, .. } => f(expr),

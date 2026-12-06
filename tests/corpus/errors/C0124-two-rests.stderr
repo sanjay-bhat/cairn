@@ -1,0 +1,6 @@
+error[C0124]: a list pattern has one `..` at most: what would each one match?
+  --> errors/C0124-two-rests.crn:3:13
+   |
+ 3 |     [.., x, ..] => x,
+   |             ^^ a second `..`
+

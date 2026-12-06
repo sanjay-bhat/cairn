@@ -1,0 +1,8 @@
+// A `match` on a list must cover every length: here, lists of two or more.
+string Size(List<int> xs) => match xs {
+    [] => "empty",
+    [_] => "one",
+    [_, _, ..] => panic("not handled yet"),
+};
+
+Console.Print(Size([1, 2]));

@@ -1,0 +1,50 @@
+// Decision 0056: `let ... else` binds what a pattern matched, or leaves; list patterns
+// test a list's shape, with `..` for any number of items in between.
+record User(string Name);
+
+Result<string, string> Greet(Map<int, User> users, int id) {
+    let Some(user) = users.Get(id) else {
+        return Err($"no user {id}");
+    };
+    return Ok($"hello {user.Name}");
+}
+
+int Sum(List<int> xs) => match xs {
+    [] => 0,
+    [only] => only,
+    [first, second, ..] => first + second + Sum(xs[2..]),
+};
+
+string Shape(List<string> xs) => match xs {
+    [] => "empty",
+    ["a", ..] => "starts with a",
+    [.., "z"] => "ends with z",
+    [first, .., last] => $"{first} to {last}",
+    [_] => "one",
+};
+
+int FirstOr(List<int> xs, int fallback) {
+    let [first, ..] = xs else {
+        return fallback;
+    };
+    return first;
+}
+
+var users: Map<int, User> = [:];
+users[1] = User("Ada");
+Console.Print(Greet(users, 1));
+Console.Print(Greet(users, 2));
+Console.Print(Sum([1, 2, 3, 4, 5]));
+Console.Print(Shape([]));
+Console.Print(Shape(["a", "b"]));
+Console.Print(Shape(["x", "z"]));
+Console.Print(Shape(["x", "y", "w"]));
+Console.Print(Shape(["q"]));
+Console.Print(FirstOr([], 9));
+Console.Print(FirstOr([4, 5], 9));
+foreach (i in 0..3) {
+    let Some(n) = [10, 20].Get(i) else {
+        continue;
+    };
+    Console.Print(n);
+}

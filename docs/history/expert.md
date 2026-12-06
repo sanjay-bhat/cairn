@@ -797,6 +797,18 @@ Record: [0054](../decisions/0054-context-is-a-budget.md).
 
 Record: [0055](../decisions/0055-deprecated.md).
 
+### 0056: `let ... else` and list patterns
+
+**Chosen** by the maintainer against both recommendations: Rust's `let Some(user) = users.Get(id) else { return ...; };` over C# 9's `is not` (the name is declared where it starts to exist, not inside a negated test), and list patterns whose `..` binds nothing, over a copy bound as C# 11 does (a recursive `[first, ..rest]` would copy the list at every step without saying so; the rest is `xs[1..]`, in plain sight). The `else` must leave (C0256); a pattern that can't fail makes it dead (C0257, fixed). `..` twice is C0124, and a name after it, Rust's or C#'s, is C0125 with a fix. Exhaustiveness reduces a list to empty or "first, then the rest", exact for `[]`, `[a, b]` and `[first, ..]`; items after `..` count as covering only when they can't fail. Both grammars and the formatter took the new syntax; the TextMate grammar needed nothing.
+
+Record: [0056](../decisions/0056-let-else-and-list-patterns.md).
+
+### 0057: the second fourteen research proposals
+
+**Sources read**, two not saying what was claimed for them: the LangSmith page cited for a concurrency limit covers fallbacks, and the evidence for `cairn init --agent` is about out-of-date APIs. **Adopted** by the maintainer: the primer and `llms.txt` (Phase 4), `Task.All(calls, max:)` (M5), `cairn init --agent` (M7), a step budget and capability fakes in tests (Phase 5), tests and evals cached by hash (Phase 7), a `[lints]` profile (Phase 8). **Not adopted**: a debugger. **Deferred** to M6's design: a warning for an unneeded capability, and holes that respect `uses`. Two rules: other agent protocols are packages, and code stays in text files. Twenty-nine proposals remain.
+
+Record: [0057](../decisions/0057-research-batch-two.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
@@ -886,3 +898,5 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0053](../decisions/0053-emoji-shortcodes.md) | 6 Dec | 4 | Emojis by name in a string, `"\:frog:"` | [0053](#0053-emojis-by-name) |
 | [0054](../decisions/0054-context-is-a-budget.md) | 6 Dec | 4 | Context is a budget: `context` for coding agents; a context budget, caches and cut results for agents in Cairn | [0054](#0054-context-is-a-budget) |
 | [0055](../decisions/0055-deprecated.md) | 6 Dec | 4 | `[Deprecated]`, with `use:` for the fix | [0055](#0055-deprecated) |
+| [0056](../decisions/0056-let-else-and-list-patterns.md) | 6 Dec | 4 | `let ... else`, and list patterns whose `..` binds nothing | [0056](#0056-let--else-and-list-patterns) |
+| [0057](../decisions/0057-research-batch-two.md) | 6 Dec | 4 | Fourteen research proposals validated, seven adopted | [0057](#0057-the-second-fourteen-research-proposals) |

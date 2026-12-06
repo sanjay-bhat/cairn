@@ -404,6 +404,25 @@ fn specialize(rows: &[Vec<Pat>], c: &Ctor) -> Vec<Vec<Pat>> {
 pub fn render(p: &Pat, top: bool) -> String {
     match p {
         Pat::Wild | Pat::Lit(_) | Pat::Partial | Pat::Lenient => "_".into(),
+        // A list, from its chain of first items and rests: `[_, _, ..]`, `[x]`.
+        Pat::Ctor(c, _) if c.name == "[..]" => {
+            let mut items = Vec::new();
+            let mut at = p;
+            let open = loop {
+                match at {
+                    Pat::Ctor(c, args) if c.name == "[..]" && args.len() == 2 => {
+                        items.push(render(&args[0], false));
+                        at = &args[1];
+                    }
+                    Pat::Ctor(c, _) if c.name == "[]" => break false,
+                    _ => break true,
+                }
+            };
+            if open {
+                items.push("..".into());
+            }
+            format!("[{}]", items.join(", "))
+        }
         Pat::Ctor(c, args) => {
             if c.name == "()" {
                 let inner: Vec<String> = args.iter().map(|a| render(a, false)).collect();

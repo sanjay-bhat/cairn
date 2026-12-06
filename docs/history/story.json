@@ -3020,6 +3020,68 @@
           "sources": [
             "decision:0055"
           ]
+        },
+        {
+          "id": "d0056-let-else",
+          "title": "Let there be a user, or else",
+          "scene": "code",
+          "caption": "A guard that binds, in Rust's words, and a list taken apart by its shape.",
+          "file": "decision 0056",
+          "lines": [
+            "let Some(user) = users.Get(id) else {",
+            "    return Err($\"no user {id}\");",
+            "};",
+            "[first, ..] => first + Sum(xs[1..]),"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "The `else` has to leave. `..` binds nothing."
+            }
+          ],
+          "sources": [
+            "decision:0056"
+          ]
+        },
+        {
+          "id": "d0057-homework",
+          "title": "Homework, second stack",
+          "scene": "ledger",
+          "caption": "Fourteen more research proposals read against their sources: seven adopted, one shelved, two waiting for milestone 6.",
+          "file": "decision 0057",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "Two sources didn't say what was claimed for them."
+            }
+          ],
+          "sources": [
+            "decision:0057"
+          ],
+          "rows": [
+            [
+              "checked",
+              "14"
+            ],
+            [
+              "adopted",
+              "7"
+            ],
+            [
+              "not now",
+              "1"
+            ],
+            [
+              "deferred to milestone 6",
+              "2"
+            ],
+            [
+              "still owed",
+              "29"
+            ]
+          ]
         }
       ]
     },

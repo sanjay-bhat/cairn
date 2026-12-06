@@ -21,7 +21,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 31 of 46 from report A, 12 of 37 from report B.
+Open now: 25 of 46 from report A, 4 of 37 from report B.
 
 ## Report A: builders
 
@@ -31,15 +31,15 @@ Open now: 31 of 46 from report A, 12 of 37 from report B.
 | A-S2 | `cairn check --emit tools`, and a `surface` tool | Phase 4 | To validate |
 | A-S3 | Recordings that know when they are stale | Phase 4 | To validate |
 | A-S4 | Pinned models, in a lockfile | Phase 4 | To validate |
-| A-S5 | A warning for a capability nothing needs, and a `reach` query | Phase 4 | To validate (the chain of calls is in 0045, item 8; the warning isn't) |
+| A-S5 | A warning for a capability nothing needs, and a `reach` query | Phase 4 | Query adopted and built in M4 (`cairn why`, `--emit reach`); the warning deferred to M6 ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S6 | A diff of what an agent can do, on each pull request | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
 | A-S7 | MCP tool definitions pinned by hash | Phase 4 | To validate |
 | A-S8 | `ModelError` with `Truncated` and `Filtered` | Phase 4 | To validate |
 | A-S9 | `Money` and `Tokens` types for budgets | Phase 4 | To validate |
-| A-S10 | A limit on concurrent calls | Phase 4 | To validate |
-| A-S11 | The `run` tool reports what was refused | Phase 4 | To validate |
-| A-S12 | `cairn init --agent` brought forward to M4 | Phase 4 | To validate |
-| A-S13 | Docs that match the versions in use | Phase 4 | To validate |
+| A-S10 | A limit on concurrent calls | Phase 4 | Adopted for M5: `Task.All(calls, max:)`; the source covers fallbacks, not concurrency ([0057](../decisions/0057-research-batch-two.md)) |
+| A-S11 | The `run` tool reports what was refused | Phase 4 | Adopted, built in M4: capabilities refused before a snippet runs ([0057](../decisions/0057-research-batch-two.md)) |
+| A-S12 | `cairn init --agent` brought forward to M4 | Phase 4 | Adopted for M7; the evidence is about outdated APIs ([0057](../decisions/0057-research-batch-two.md)) |
+| A-S13 | Docs that match the versions in use | Phase 4 | Deferred to Phase 8, with locked versions ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S14 | Diagnostics for habits from AI libraries | Phase 4 | To validate |
 | A-S15 | Opaque types in schemas, through their own `Parse` | Phase 4 | To validate |
 | A-S16 | A scripted model for unit tests | Phase 4 | To validate |
@@ -72,7 +72,7 @@ Open now: 31 of 46 from report A, 12 of 37 from report B.
 | A-N2 | Not: a provider's features in the syntax | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | A-N3 | Not: static taint on every string | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
 | A-N4 | Not: hosted services of Cairn's own | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
-| A-N5 | Not: every agent protocol in the language, nor a retrieval or memory framework in the library | Phase 4 | To validate (the second half is a rule in 0045; the first isn't recorded) |
+| A-N5 | Not: every agent protocol in the language, nor a retrieval or memory framework in the library | Phase 4 | Adopted as a rule ([0057](../decisions/0057-research-batch-two.md)) |
 
 ## Report B: languages
 
@@ -80,30 +80,30 @@ Open now: 31 of 46 from report A, 12 of 37 from report B.
 |---|---|---|---|
 | B-S1 | Power asserts | Phase 4 | Adopted for M4 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-S2 | `dbg(expr)`, which `publish` refuses | Phase 4 | Adopted for Phase 8 ([0052](../decisions/0052-research-batch-one.md)); the source says Gleam warns, not refuses |
-| B-S3 | `is not` binding after an early exit | Phase 4 | Adopted: a record before M5 ([0052](../decisions/0052-research-batch-one.md)) |
-| B-S4 | List patterns | Phase 4 | Adopted: a record before M5 ([0052](../decisions/0052-research-batch-one.md)) |
+| B-S3 | `is not` binding after an early exit | Phase 4 | Adopted and built in M4 as `let ... else`, chosen over `is not` ([0056](../decisions/0056-let-else-and-list-patterns.md)) |
+| B-S4 | List patterns | Phase 4 | Adopted and built in M4; `..` binds nothing ([0056](../decisions/0056-let-else-and-list-patterns.md)) |
 | B-S5 | Other languages' library names as certain fixes | Phase 4 | Adopted in part, built in M3 ([0052](../decisions/0052-research-batch-one.md)); the papers' figures weren't confirmed |
-| B-S6 | Holes that respect `uses` | Phase 4 | To validate |
+| B-S6 | Holes that respect `uses` | Phase 4 | Deferred to M6, with the `uses` rule ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S7 | `cairn why Net` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
-| B-S8 | A strict lint profile for production code | Phase 4 | To validate |
+| B-S8 | A strict lint profile for production code | Phase 4 | Adopted for Phase 8 ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S9 | Prompt templates with checked placeholders | Phase 4 | To validate |
-| B-S10 | `llms.txt` and the primer published in Phase 4 | Phase 4 | To validate |
+| B-S10 | `llms.txt` and the primer published in Phase 4 | Phase 4 | Adopted for Phase 4: the primer and `llms.txt` on the site ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S11 | No code runs at install or build | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-S12 | Error bars on evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
 | B-M1 | Schemas lowered for each provider | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 3 |
 | B-M2 | Capabilities that libraries declare | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 6 |
-| B-M3 | Capability fakes written in Cairn, for tests only | Phase 4 | To validate |
+| B-M3 | Capability fakes written in Cairn, for tests only | Phase 4 | Adopted for Phase 5, tests only; the evidence is one blog post ([0057](../decisions/0057-research-batch-two.md)) |
 | B-M4 | Structured concurrency | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 4 |
 | B-M5 | Deterministic simulation testing | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
-| B-M6 | A step budget, counted deterministically | Phase 4 | To validate |
+| B-M6 | A step budget, counted deterministically | Phase 4 | Adopted for Phase 5 ([0057](../decisions/0057-research-batch-two.md)) |
 | B-M7 | OpenTelemetry from the capability layer | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
-| B-M8 | Tests and evals cached by what they depend on | Phase 4 | To validate |
+| B-M8 | Tests and evals cached by what they depend on | Phase 4 | Adopted for Phase 7 ([0057](../decisions/0057-research-batch-two.md)) |
 | B-M9 | A review summary for agent-written pull requests | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
 | B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | To validate |
 | B-M11 | Grammars for local models | Phase 4 | To validate |
 | B-M12 | A `decimal` type | Phase 4 | Adopted: decided before the payments client ([0052](../decisions/0052-research-batch-one.md)) |
 | B-M13 | JSON decoding with paths in its errors | Phase 4 | Adopted by 0049 ([0052](../decisions/0052-research-batch-one.md)) |
-| B-M14 | A debugger, with stepping backwards | Phase 4 | To validate |
+| B-M14 | A debugger, with stepping backwards | Phase 4 | Not adopted: stays with 0033's trace viewer, after v0.1 ([0057](../decisions/0057-research-batch-two.md)) |
 | B-M15 | A translated, test-checked corpus | Phase 4 | To validate |
 | B-M16 | Cairn records as real JavaScript objects | Phase 4 | Declined for v0.1 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-L1 | `Untrusted<T>`: provenance in the type system | Done | Decided otherwise: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 (tags kept by the host; no wrapper type) |
@@ -113,5 +113,5 @@ Open now: 31 of 46 from report A, 12 of 37 from report B.
 | B-N1 | Not: `any` or `dynamic`, or a friendlier `JsValue` | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-N2 | Not: user-level effect handlers | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-N3 | Not: a promise that type-constrained generation works | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
-| B-N4 | Not: a codebase without text files | Phase 4 | To validate |
+| B-N4 | Not: a codebase without text files | Phase 4 | Adopted as a rule ([0057](../decisions/0057-research-batch-two.md)) |
 | B-N5 | Not: JSPI or shared threads without fallbacks | Phase 4 | Declined for JSPI, kept for threads ([0052](../decisions/0052-research-batch-one.md)) |

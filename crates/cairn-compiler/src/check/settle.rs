@@ -146,7 +146,19 @@ impl<'a> Settle<'a> {
     /// Does the statement never finish?
     fn stmt(&mut self, s: &Stmt) -> bool {
         match &s.kind {
-            StmtKind::Let { init: Some(e), .. } => self.expr(e),
+            // The `else` of a `let ... else` never finishes, so the statement finishes
+            // whenever its value arrives.
+            StmtKind::Let {
+                init: Some(e),
+                otherwise,
+                ..
+            } => {
+                let ends = self.expr(e);
+                if let Some(b) = otherwise {
+                    self.block(b);
+                }
+                ends
+            }
             StmtKind::Let { init: None, .. } => false,
             StmtKind::Expr { expr, .. } => self.expr(expr),
             StmtKind::Item(item) => {
@@ -328,6 +340,15 @@ impl<'a> Settle<'a> {
     /// Returns false if nothing after the statement runs.
     fn open_stmt(&mut self, s: &Stmt) -> bool {
         match &s.kind {
+            StmtKind::Let {
+                init: Some(e),
+                otherwise: Some(b),
+                ..
+            } => {
+                self.open_expr(e, None);
+                self.open_block(b, None);
+                !self.known(e)
+            }
             StmtKind::Let { init: Some(e), .. } | StmtKind::Expr { expr: e, .. } => {
                 self.open_expr(e, None);
                 !self.known(e)

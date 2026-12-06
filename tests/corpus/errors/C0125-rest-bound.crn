@@ -1,0 +1,13 @@
+// `..` binds nothing in Cairn: Rust's `..rest` and C#'s `.. var rest` would name a copy of
+// the rest of the list, made without a word. Take it with a slice, where it can be seen.
+int Sum(List<int> xs) => match xs {
+    [] => 0,
+    [first, ..rest] => first + Sum(xs[1..]),
+};
+
+int Count(List<int> xs) => match xs {
+    [] => 0,
+    [_, .. var tail] => 1 + Count(xs[1..]),
+};
+
+Console.Print(Sum([1, 2, 3]) + Count([4, 5]));

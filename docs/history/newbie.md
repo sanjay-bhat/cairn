@@ -537,12 +537,22 @@ Code changes its mind. A function called `Total` turns out to need tax added, so
 
 C# programmers will reach for the word `[Obsolete]`, because that's what C# calls it. Cairn gently tells them it's `[Deprecated]` here, and fixes it.
 
+## Day eight, still: guards and shapes (decisions 56 and 57)
+
+*6 December.*
+
+Two small bits of grammar. The first is for a pattern every programmer writes a hundred times a day: look something up, and give up early if it isn't there. Cairn now says it like this: `let Some(user) = users.Get(id) else { return Err(...); };`. Read it aloud and it says what it does: "let there be a user, or else leave". The `else` has to actually leave (return, stop the loop, crash on purpose), and the compiler checks that it does, so `user` always has a value afterwards. The maintainer picked this, Rust's way, over C#'s way of writing the same thing, because here the name appears exactly where it starts to exist.
+
+The second is for taking lists apart by their shape: `[]` is an empty list, `[first, ..]` is "at least one, and call the first one `first`", `[.., last]` grabs the last. The two dots mean "any number of things here", and they deliberately don't give the leftovers a name. Naming them would quietly copy the list every time, which in a function that calls itself turns a quick job into a slow one without anyone noticing. If you want the rest, you write `xs[1..]`, and the copy is right there where you can see it.
+
+And another stack of the research homework got marked: fourteen more ideas checked, seven adopted, one (a debugger) put back on the shelf for later.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54), and a polite way to retire a name (decision 55). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54), a polite way to retire a name (decision 55), and guards and list shapes (decision 56). The fourth milestone, small tools for agents, is built. One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

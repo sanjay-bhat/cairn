@@ -1807,3 +1807,22 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   `budget` (default 8,000 tokens) and say `notShown`. The test needed a bigger project
   than `12-shop`, whose whole interface is 185 tokens, under the smallest budget allowed;
   the film recommender's is about 800.
+
+## 2026-12-06: a `run` tool that grants nothing
+
+- **Built.** `run` in `cairn mcp`, from Ruby's `irb`: an agent sends a program as text
+  and gets back what it printed, how it ended (an exit code, a time-out, or a panic with
+  its message and frames) and how long it took, without writing a file. A program with
+  errors comes back as `check` would give it, unrun.
+- **What "refused" means today.** Research row A-S11 asked that `run` report the capability
+  calls a snippet tried and was refused. No capability can be called yet (bindings are
+  milestone 6), so a program's only effect is printing. `run` grants nothing and refuses,
+  before running, anything that declares a capability or an `extern`, naming each and
+  what declares it: the load-time refusal chapter 3 promises when a host grants less
+  than a program declares.
+- **A bug found by trying it.** A program that filled its 256 MB heap came back as
+  "timed out" after two seconds of a thirty-second limit: Node is killed by a signal
+  when it runs out of memory, which leaves no exit code, and no exit code had been read
+  as the time limit. The two are told apart now, and it says it ran out of memory.
+- **Not capped yet.** Memory a `Buffer` takes lives outside the heap Node limits; only
+  the time limit stops a snippet that allocates one too large. Said so in the guide.

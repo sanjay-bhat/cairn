@@ -17,6 +17,7 @@ mod json;
 mod lsp;
 mod mcp;
 mod project;
+mod snippet;
 mod sourcemap;
 mod stuck;
 mod test_cmd;
@@ -273,9 +274,10 @@ fn fix_command(args: &[String]) -> Outcome {
                 };
                 // Two fixes that touch one place wait for the next round.
                 let overlaps = fix.edits.iter().any(|e| {
-                    edits
-                        .iter()
-                        .any(|f| e.span.start < f.span.end.max(f.span.start + 1) && f.span.start < e.span.end.max(e.span.start + 1))
+                    edits.iter().any(|f| {
+                        e.span.start < f.span.end.max(f.span.start + 1)
+                            && f.span.start < e.span.end.max(e.span.start + 1)
+                    })
                 });
                 let fits = fix
                     .edits
@@ -2006,12 +2008,20 @@ mod tests {
         // A dry run says what it would do and changes nothing.
         let out = run(&args(&["fix", "--dry-run", &p]));
         assert!(out.success, "{}", out.stderr);
-        assert!(out.stdout.contains("Would fix 3 problems in 1 file"), "{}", out.stdout);
+        assert!(
+            out.stdout.contains("Would fix 3 problems in 1 file"),
+            "{}",
+            out.stdout
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), src);
         let out = run(&args(&["fix", &p]));
         assert!(out.stdout.contains("Fixed 3 problems"), "{}", out.stdout);
         // The nearest spelling is a guess: offered by `check`, never applied.
-        assert!(out.stdout.contains("1 more has a fix that is a guess"), "{}", out.stdout);
+        assert!(
+            out.stdout.contains("1 more has a fix that is a guess"),
+            "{}",
+            out.stdout
+        );
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "let x: int? = None;\nlet xs = [1, 2];\nlet n = xs.Count;\nlet m = xs.Cuont;\nlet c = \"a\";\n"
@@ -2023,9 +2033,22 @@ mod tests {
 
     #[test]
     fn check_json_says_which_fixes_are_certain() {
-        let path = temp_program("certain.crn", "let x: int? = null;\nlet xs = [1];\nlet m = xs.Cuont;\n");
-        let out = run(&args(&["check", "--format", "json", &path.to_string_lossy()]));
-        assert!(out.stdout.contains("\"message\":\"use `None`\",\"certain\":true"), "{}", out.stdout);
+        let path = temp_program(
+            "certain.crn",
+            "let x: int? = null;\nlet xs = [1];\nlet m = xs.Cuont;\n",
+        );
+        let out = run(&args(&[
+            "check",
+            "--format",
+            "json",
+            &path.to_string_lossy(),
+        ]));
+        assert!(
+            out.stdout
+                .contains("\"message\":\"use `None`\",\"certain\":true"),
+            "{}",
+            out.stdout
+        );
         assert!(out.stdout.contains("\"certain\":false"), "{}", out.stdout);
     }
 }

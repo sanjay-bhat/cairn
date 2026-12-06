@@ -444,7 +444,11 @@ impl FnGen<'_, '_> {
             [one] => one,
             all => all.get(e.span.file())?,
         };
-        let local = if self.m.sources.len() == 1 { e.span } else { e.span.local() };
+        let local = if self.m.sources.len() == 1 {
+            e.span
+        } else {
+            e.span.local()
+        };
         let text = source.text.get(local.start as usize..local.end as usize)?;
         Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
     }
@@ -459,7 +463,10 @@ impl FnGen<'_, '_> {
         let ExprKind::Binary { op, lhs, rhs } = &cond.kind else {
             return Ok(None);
         };
-        if !matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge) {
+        if !matches!(
+            op,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge
+        ) {
             return Ok(None);
         }
         let mut t = self.ty(lhs);

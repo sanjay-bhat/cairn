@@ -107,6 +107,8 @@ Write `todo()` wherever code isn't written yet: `check` then returns, for each o
 If `check` marks an error `stuck`, three edits near it haven't fixed it: call `manager` with the same `file` (and the same `text`, if you sent one), which hands over what the error means, a program that causes it, the compiler's fix tried on your file, and the section of the spec the rule comes from. \
 Lines and columns start at 1 and columns count characters, as in the compiler's own messages. \
 A tool that takes a position accepts `name` instead of `column`: the name as written on that line. \
+To try an idea without writing a file, `run` it: it runs with no permissions and a time limit. \
+To change one function, ask `context` for it in place of reading the files around it. \
 Every tool reads the file from disk; pass `text` to ask about text that isn't saved.";
 
 fn response(id: &Value, result: Value) -> Value {
@@ -236,6 +238,18 @@ const TOOLS: &[Tool] = &[
         read_only: false,
     },
     Tool {
+        name: "run",
+        title: "Run a snippet",
+        description: "Runs a small Cairn program given as `code`, with no permissions and a time limit, and returns what it printed: for trying an idea without writing a file. The program is one file on its own (top-level statements, or a `Main` function) and can't use a project's namespaces. Nothing is granted: a program that declares a capability (`uses`) or an `extern` isn't run, and `refused` names each one and where it is declared. A program with errors isn't run either, and its diagnostics come back as `check` gives them. A panic comes back with its message and frames; output past 4,000 characters is cut.",
+        on_file: false,
+        at_position: false,
+        extra: &[
+            ("code", "string", "The program: one file of Cairn.", true),
+            ("timeoutSeconds", "number", "Stop it after this long (default 10, at most 60).", false),
+        ],
+        read_only: true,
+    },
+    Tool {
         name: "explain",
         title: "Explain an error code",
         description: "What an error or warning code means, with a small program that produces it, what the compiler says about that program, the program after the compiler's fix where that fix leaves a program with no errors, and the section of the spec the rule comes from.",
@@ -284,6 +298,188 @@ const TOOLS: &[Tool] = &[
         read_only: true,
     },
 ];
+
+/// How long `run` lets a snippet run when not told, and at most.
+const RUN_SECONDS: f64 = 10.0;
+const RUN_SECONDS_MOST: f64 = 60.0;
+/// The longest snippet `run` takes.
+const RUN_BYTES_MOST: usize = 100 * 1024;
+
+/// What a file declares it needs from its host: each capability in a `uses` (the file's
+/// own, a function's, a method's) and each `extern`, with what declares it. `run` grants
+/// none of them.
+fn declared_needs(file: &cairn_compiler::syntax::ast::File) -> Vec<(String, String, Span)> {
+    use cairn_compiler::syntax::ast::{Item, ItemKind, TopDecl};
+    fn item(it: &Item, out: &mut Vec<(String, String, Span)>) {
+        match &it.kind {
+            ItemKind::Function(f) => {
+                for u in &f.uses {
+                    out.push((u.name.clone(), f.name.name.clone(), u.span));
+                }
+            }
+            ItemKind::Extern(f) => {
+                out.push(("an extern".into(), f.name.name.clone(), f.name.span));
+                for u in &f.uses {
+                    out.push((u.name.clone(), f.name.name.clone(), u.span));
+                }
+            }
+            ItemKind::Record(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Class(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Enum(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Interface(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Extend(d) => d.members.iter().for_each(|m| item(m, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for d in &file.decls {
+        match d {
+            TopDecl::Uses(caps, _) => {
+                for u in caps {
+                    out.push((u.name.clone(), "the file".into(), u.span));
+                }
+            }
+            TopDecl::Item(it) => item(it, &mut out),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `run`: a snippet checked, refused if it needs anything, else built and run with nothing
+/// granted (Phase 4 milestone 4, from Ruby's `irb`).
+fn run_snippet(args: &Value) -> Answer {
+    let Some(code) = args.get("code").as_str() else {
+        return Err("`code` is needed: the program to run, as text".into());
+    };
+    if code.len() > RUN_BYTES_MOST {
+        return Err(format!(
+            "`code` is {} bytes; `run` takes at most {RUN_BYTES_MOST}. Write it to a file and use `test`",
+            code.len()
+        ));
+    }
+    let seconds = match args.get("timeoutSeconds") {
+        Value::Null => RUN_SECONDS,
+        Value::Num(n) if *n > 0.0 && *n <= RUN_SECONDS_MOST => *n,
+        _ => {
+            return Err(format!(
+                "`timeoutSeconds` must be more than 0 and at most {RUN_SECONDS_MOST}"
+            ))
+        }
+    };
+    let path = "snippet.crn";
+    let asked = Asked {
+        path: path.to_string(),
+        source: SourceFile::new(path.to_string(), code.to_string()),
+    };
+    let mut db = Database::new();
+    db.set_file(path, code);
+    let diags = db.diagnostics(path);
+    let errors = diags.iter().filter(|d| d.is_error()).count();
+    if errors > 0 {
+        let none = vec![0; diags.len()];
+        let checked = check_json(&asked, &diags, &none);
+        return Ok(with(checked, vec![("ran", false.into())]));
+    }
+    let needs = declared_needs(&db.parse(path).file);
+    if !needs.is_empty() {
+        let refused: Vec<Value> = needs
+            .iter()
+            .map(|(what, by, span)| {
+                obj([
+                    ("capability", what.as_str().into()),
+                    ("declaredBy", by.as_str().into()),
+                    ("line", asked.source.line_col(span.start).0.into()),
+                ])
+            })
+            .collect();
+        return Ok(obj([
+            ("ran", false.into()),
+            ("refused", refused.into()),
+            ("message", "`run` grants no capabilities, so a program that declares one isn't run: loading it would fail, as it does in a host that grants fewer than a program declares. Try the part that needs nothing, or run it with `cairn run` yourself.".into()),
+        ]));
+    }
+    let wasm = match db.build(path) {
+        Ok(wasm) => wasm,
+        Err(diags) => {
+            let none = vec![0; diags.len()];
+            let checked = check_json(&asked, &diags, &none);
+            return Ok(with(checked, vec![("ran", false.into())]));
+        }
+    };
+    if !cairn_compiler::codegen::has_entry(&wasm) {
+        return Err(
+            "this program has nothing to run: add top-level statements or a `Main` function".into(),
+        );
+    }
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    if let Some(problem) = crate::node_problem(&node) {
+        return Err(problem
+            .trim()
+            .trim_start_matches("error: ")
+            .replace("`cairn run`", "`run`"));
+    }
+    let limit = std::time::Duration::from_secs_f64(seconds);
+    let ran = crate::snippet::run(&node, &wasm, limit)?;
+    let mut fields = vec![("ran", Value::from(true))];
+    let shown: String = ran.stdout.chars().take(OUTPUT_MOST).collect();
+    let cut = shown.len() < ran.stdout_bytes;
+    fields.push((
+        "output",
+        if cut {
+            format!(
+                "{shown}\n... (it printed {} bytes; the first {OUTPUT_MOST} characters are shown)",
+                ran.stdout_bytes
+            )
+        } else {
+            shown
+        }
+        .into(),
+    ));
+    // Stopped by the time limit, or by a signal (Node out of memory): no exit code.
+    if ran.timed_out {
+        fields.push(("timedOut", true.into()));
+    } else if let Some(code) = ran.code {
+        fields.push(("exitCode", code.into()));
+    }
+    let all: Vec<&str> = ran.stderr.lines().collect();
+    if let Some(at) = all.iter().position(|l| l.starts_with("panic: ")) {
+        let message = all[at].trim_start_matches("panic: ");
+        let frames: Vec<Value> = all[at + 1..]
+            .iter()
+            .map(|l| l.trim())
+            .take_while(|l| !l.is_empty())
+            .map(|l| Value::from(l.trim_start_matches("at ")))
+            .collect();
+        fields.push((
+            "panic",
+            obj([("message", message.into()), ("frames", frames.into())]),
+        ));
+    } else if ran.timed_out {
+        fields.push((
+            "message",
+            format!("stopped after {seconds} seconds without finishing").into(),
+        ));
+    } else if ran.code != Some(0) && ran.stderr.contains("heap out of memory") {
+        fields.push((
+            "message",
+            format!(
+                "stopped: its objects took more than {} MB of memory",
+                crate::snippet::HEAP_MB
+            )
+            .into(),
+        ));
+    } else if ran.code != Some(0) && !ran.stderr.trim().is_empty() {
+        let said: String = ran.stderr.trim().chars().take(MESSAGE_MOST).collect();
+        fields.push(("message", said.into()));
+    }
+    let warnings = diags.len();
+    if warnings > 0 {
+        fields.push(("warnings", warnings.into()));
+    }
+    fields.push(("ms", (ran.ms as usize).into()));
+    Ok(with(obj([]), fields))
+}
 
 /// How many estimated tokens `context` gives when not told.
 const CONTEXT_BUDGET: usize = 2000;
@@ -348,7 +544,10 @@ fn cut_noted(v: Value, left: usize, budget: usize) -> Value {
     if left == 0 {
         return v;
     }
-    with(v, vec![("notShown", left.into()), ("budget", budget.into())])
+    with(
+        v,
+        vec![("notShown", left.into()), ("budget", budget.into())],
+    )
 }
 
 /// The symbol whose name is at `span`, with the symbol it is a member of.
@@ -1110,7 +1309,10 @@ impl Server {
                 .view(&path)
                 .ide()
                 .definition(offset)
-                .map(|span| cairn_compiler::db::Place { path: path.clone(), span })
+                .map(|span| cairn_compiler::db::Place {
+                    path: path.clone(),
+                    span,
+                })
         };
         let Some(declared) = declared else {
             return Err(format!("nothing declared in {path} is named at that place: point at a function, a type or a member, or at a use of one"));
@@ -1144,10 +1346,12 @@ impl Server {
             let there = if self.db.in_project(&declared.path) {
                 self.db.definition(&declared.path, at)
             } else {
-                view.ide().definition(at).map(|span| cairn_compiler::db::Place {
-                    path: declared.path.clone(),
-                    span,
-                })
+                view.ide()
+                    .definition(at)
+                    .map(|span| cairn_compiler::db::Place {
+                        path: declared.path.clone(),
+                        span,
+                    })
             };
             let Some(there) = there else { continue };
             let inside = there.path == declared.path
@@ -1191,12 +1395,16 @@ impl Server {
         }
         // What uses it: the places, the tests apart.
         let places = if across {
-            self.db.references(&declared.path, declared.span.start, false)
+            self.db
+                .references(&declared.path, declared.span.start, false)
         } else {
             view.ide()
                 .references(declared.span.start, false)
                 .into_iter()
-                .map(|span| cairn_compiler::db::Place { path: declared.path.clone(), span })
+                .map(|span| cairn_compiler::db::Place {
+                    path: declared.path.clone(),
+                    span,
+                })
                 .collect()
         };
         let (mut used_by, mut tests) = (Vec::new(), Vec::new());
@@ -1260,6 +1468,7 @@ impl Server {
     fn call(&mut self, tool: &str, args: &Value) -> Answer {
         match tool {
             "test" => return run_tests(args, &self.root),
+            "run" => return run_snippet(args),
             "explain" => return explain(args),
             "manager" => return self.manager(args),
             "interface" => return self.interface(args),
@@ -1652,7 +1861,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     let clears = left.iter().filter(same).count() < diags.iter().filter(same).count();
     obj([
         ("message", clip_message(&fix.message).into()),
-            ("certain", fix.certain.into()),
+        ("certain", fix.certain.into()),
         ("applies", true.into()),
         ("line", first.into()),
         ("before", before.into()),
@@ -2300,8 +2509,8 @@ mod tests {
             .iter()
             .map(|t| t.get("name").as_str().unwrap())
             .collect();
-        // The eight tools of decision 0016, decision 0038's manager, context
-        // (Phase 4 milestone 4), and decision 0040's interface.
+        // The eight tools of decision 0016, run and context (Phase 4 milestone 4),
+        // decision 0038's manager, and decision 0040's interface.
         assert_eq!(
             names,
             [
@@ -2312,6 +2521,7 @@ mod tests {
                 "outline",
                 "docs",
                 "test",
+                "run",
                 "explain",
                 "manager",
                 "context",
@@ -2689,9 +2899,18 @@ mod tests {
         let d = c.get("declaration");
         assert_eq!(d.get("line").as_u32(), Some(4));
         assert_eq!(d.get("kind").as_str(), Some("function"));
-        assert!(d.get("code").as_str().unwrap().starts_with("List<Cell> Around(Cell c)"));
+        assert!(d
+            .get("code")
+            .as_str()
+            .unwrap()
+            .starts_with("List<Cell> Around(Cell c)"));
         // What it uses, declared outside it: `Cell`, once, with no local of its own.
-        let uses: Vec<&str> = c.get("uses").as_array().iter().map(|u| u.get("code").as_str().unwrap()).collect();
+        let uses: Vec<&str> = c
+            .get("uses")
+            .as_array()
+            .iter()
+            .map(|u| u.get("code").as_str().unwrap())
+            .collect();
         assert_eq!(uses, ["record Cell(int Row, int Col)"]);
         // What uses it: `Steps`, and the test apart.
         let by = c.get("usedBy").as_array();
@@ -2702,12 +2921,123 @@ mod tests {
         assert_eq!(tests[0].get("line").as_u32(), Some(12));
         assert!(c.get("tokens").as_u32().unwrap() <= 2000);
         // A small budget keeps the declaration and counts what it leaves out.
-        let small = call(&mut s, "context", &on(src, r#""line":4,"name":"Around","budget":200"#)).unwrap();
+        let small = call(
+            &mut s,
+            "context",
+            &on(src, r#""line":4,"name":"Around","budget":200"#),
+        )
+        .unwrap();
         assert!(small.get("tokens").as_u32().unwrap() <= 200);
         // A local gives the function it is in.
         let local = call(&mut s, "context", &on(src, r#""line":7,"name":"near""#)).unwrap();
-        assert!(local.get("declaration").get("code").as_str().unwrap().starts_with("int Steps"));
-        assert!(call(&mut s, "context", &on(src, r#""line":4,"name":"Around","budget":5"#)).is_err());
+        assert!(local
+            .get("declaration")
+            .get("code")
+            .as_str()
+            .unwrap()
+            .starts_with("int Steps"));
+        assert!(call(
+            &mut s,
+            "context",
+            &on(src, r#""line":4,"name":"Around","budget":5"#)
+        )
+        .is_err());
+    }
+
+    fn code(program: &str, more: &str) -> String {
+        let comma = if more.is_empty() { "" } else { "," };
+        format!(
+            r#"{{"code":{}{comma}{more}}}"#,
+            Value::from(program).to_json()
+        )
+    }
+
+    /// `run` (Phase 4 milestone 4): a snippet runs with nothing granted and says what it
+    /// printed, how it ended, and what it was refused.
+    #[test]
+    fn run_tries_a_snippet_with_nothing_granted() {
+        let mut s = Server::new();
+        // Refused before anything runs: each capability, and what declares it.
+        let refused = call(
+            &mut s,
+            "run",
+            &code("int Fetch(string url) uses Net {\n    return 1;\n}\nConsole.Print(Fetch(\"x\"));\n", ""),
+        )
+        .unwrap();
+        assert_eq!(refused.get("ran"), &Value::Bool(false));
+        let first = &refused.get("refused").as_array()[0];
+        assert_eq!(first.get("capability").as_str(), Some("Net"));
+        assert_eq!(first.get("declaredBy").as_str(), Some("Fetch"));
+        assert_eq!(first.get("line").as_u32(), Some(1));
+        // A program with errors isn't run: its diagnostics come back as `check` gives them.
+        let broken = call(&mut s, "run", &code("Console.Print(nope);\n", "")).unwrap();
+        assert_eq!(broken.get("ran"), &Value::Bool(false));
+        assert_eq!(broken.get("errors").as_u32(), Some(1));
+        assert_eq!(
+            broken.get("diagnostics").as_array()[0].get("code").as_str(),
+            Some("C0202")
+        );
+        assert!(call(&mut s, "run", r#"{"code":"","timeoutSeconds":0}"#)
+            .unwrap_err()
+            .contains("timeoutSeconds"));
+        if crate::node_problem("node").is_some() {
+            return;
+        }
+        let ok = call(
+            &mut s,
+            "run",
+            &code("var xs = [3, 1, 2];\nxs.Sort();\nConsole.Print(xs);\n", ""),
+        )
+        .unwrap();
+        assert_eq!(ok.get("ran"), &Value::Bool(true));
+        assert_eq!(ok.get("output").as_str(), Some("[1, 2, 3]\n"));
+        assert_eq!(ok.get("exitCode").as_u32(), Some(0));
+        let panicked = call(
+            &mut s,
+            "run",
+            &code(
+                "let xs: List<int> = [1, 2];\nConsole.Print(\"before\");\nConsole.Print(xs[5]);\n",
+                "",
+            ),
+        )
+        .unwrap();
+        assert_eq!(panicked.get("output").as_str(), Some("before\n"));
+        assert_eq!(panicked.get("exitCode").as_u32(), Some(101));
+        let panic = panicked.get("panic");
+        assert_eq!(
+            panic.get("message").as_str(),
+            Some("index 5 is out of range for a list of 2")
+        );
+        assert_eq!(
+            panic.get("frames").as_array()[0].as_str(),
+            Some("main (snippet.crn:3:15)")
+        );
+        let forever = call(
+            &mut s,
+            "run",
+            &code(
+                "var n = 0;\nwhile (true) {\n    n += 1;\n}\n",
+                r#""timeoutSeconds":1"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(forever.get("timedOut"), &Value::Bool(true));
+        assert!(!forever.has("exitCode"));
+        let loud = call(
+            &mut s,
+            "run",
+            &code(
+                "for (var i = 0; i < 100000; i += 1) {\n    Console.Print(\"0123456789\");\n}\n",
+                "",
+            ),
+        )
+        .unwrap();
+        let output = loud.get("output").as_str().unwrap();
+        assert!(
+            output.ends_with("(it printed 1100000 bytes; the first 4000 characters are shown)"),
+            "{}",
+            &output[output.len() - 100..]
+        );
     }
 
     /// Decision 0054: an answer that grows with the project stops at its budget and says
@@ -2731,7 +3061,12 @@ mod tests {
         assert_eq!(refs.get("notShown").as_u32(), Some(121 - shown));
         assert_eq!(refs.get("budget").as_u32(), Some(200));
         // Within the default, nothing is cut and nothing is said.
-        let all = call(&mut s, "references", &on(&program, r#""line":1,"name":"One""#)).unwrap();
+        let all = call(
+            &mut s,
+            "references",
+            &on(&program, r#""line":1,"name":"One""#),
+        )
+        .unwrap();
         assert_eq!(all.get("references").as_array().len(), 121);
         assert!(!all.has("notShown"));
         let outline = call(&mut s, "outline", &on(&program, r#""budget":200"#)).unwrap();
@@ -2743,7 +3078,10 @@ mod tests {
         let cut = call(&mut s, "interface", films).unwrap();
         let text = cut.get("interface").as_str().unwrap();
         assert!(text.len() / 4 <= 200, "{}", text.len());
-        assert!(text.ends_with("\n\n") && text.starts_with("namespace "), "{text}");
+        assert!(
+            text.ends_with("\n\n") && text.starts_with("namespace "),
+            "{text}"
+        );
         assert!(cut.get("notShown").as_u32().unwrap() > 0);
         let whole = call(&mut s, "interface", r#"{"path":"../../apps/films"}"#).unwrap();
         assert!(!whole.has("notShown"));

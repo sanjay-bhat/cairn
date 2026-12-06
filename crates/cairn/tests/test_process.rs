@@ -139,9 +139,11 @@ fn a_test_that_leaves_a_buffer_fails_and_says_where_it_was_made() {
     );
     assert_eq!(code, 1, "{printed}");
     assert!(printed.contains("FAIL  keeps it"), "{printed}");
-    assert!(printed.contains("leaves 1 buffer (16 bytes) allocated"), "{printed}");
+    assert!(
+        printed.contains("leaves 1 buffer (16 bytes) allocated"),
+        "{printed}"
+    );
     assert!(printed.contains("in Zeros (leaks.crn:1:"), "{printed}");
     assert!(printed.contains("ok    frees it"), "{printed}");
     assert!(printed.contains("ok    its own"), "{printed}");
 }
-

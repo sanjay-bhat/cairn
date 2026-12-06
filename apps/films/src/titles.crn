@@ -1,0 +1,60 @@
+// Titles that are nearly the same: a sequel, or a title typed with a slip.
+
+/// How alike two titles are, from 0 to 100: one minus their edit distance over the longer
+/// one's length in UTF-8 bytes, as the Rust version counts it.
+public int FuzzyRatio(string a, string b) {
+    let al = a.ToLower();
+    let bl = b.ToLower();
+    let maxLen = Math.Max(Utf8Length(al), Utf8Length(bl));
+    if (maxLen == 0) return 100;
+    let dist = Levenshtein(al.Runes(), bl.Runes());
+    return int(double(maxLen - dist) / double(maxLen) * 100.0);
+}
+
+/// Two titles so alike that one is likely a sequel of the other.
+public bool IsSequel(string a, string b) => FuzzyRatio(a, b) > 50;
+
+/// The fewest single-character edits that turn `a` into `b`.
+int Levenshtein(List<string> a, List<string> b) {
+    var prev: List<int> = [];
+    foreach (j in 0..(b.Count + 1)) prev.Add(j);
+    foreach (i in 1..(a.Count + 1)) {
+        var cur: List<int> = [i];
+        foreach (j in 1..(b.Count + 1)) {
+            let cost = if (a[i - 1] == b[j - 1]) 0 else 1;
+            cur.Add(Math.Min(Math.Min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + cost));
+        }
+        prev = cur;
+    }
+    return prev[b.Count];
+}
+
+/// The length of `s` in UTF-8 bytes.
+int Utf8Length(string s) {
+    var n = 0;
+    foreach (i in 0..s.Length) {
+        let c = s.CodeAt(i);
+        // A surrogate pair is four bytes, two to each half.
+        n += if (c < 0x80) 1 else if (c < 0x800) 2 else if (c >= 0xd800 && c <= 0xdfff) 2 else 3;
+    }
+    return n;
+}
+
+/// The film a title names: the first whose title is the same, ignoring case and spaces at
+/// the ends, or else the most alike, if it is alike enough.
+public int? FindByTitle(List<Film> films, string query) {
+    let q = query.Trim().ToLower();
+    foreach ((i, f) in films.Indexed()) {
+        if (f.Title.Trim().ToLower() == q) return Some(i);
+    }
+    var best = -1;
+    var bestScore = 0;
+    foreach ((i, f) in films.Indexed()) {
+        let score = FuzzyRatio(q, f.Title.ToLower());
+        if (score > bestScore) {
+            bestScore = score;
+            best = i;
+        }
+    }
+    return if (bestScore >= 60) Some(best) else None;
+}

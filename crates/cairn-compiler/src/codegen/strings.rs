@@ -572,7 +572,7 @@ impl FnGen<'_, '_> {
         use crate::syntax::ast::BinOp;
         let on_double = matches!(
             name.name.as_str(),
-            "Sqrt" | "Floor" | "Ceil" | "Round" | "Pow"
+            "Sqrt" | "Floor" | "Ceil" | "Round" | "Pow" | "Log" | "Exp"
         );
         let t = if on_double { Ty::Double } else { t.clone() };
         let Some(vt) = self.valtype(&t, span)? else {
@@ -593,6 +593,9 @@ impl FnGen<'_, '_> {
             // To the nearest whole number, and a half goes to the even one, as in C#.
             ("Round", _) => self.emit(I::F64Nearest),
             ("Pow", _) => self.import(Import::Pow),
+            // The natural logarithm and its inverse, by the host's own functions.
+            ("Log", _) => self.import(Import::Log),
+            ("Exp", _) => self.import(Import::Exp),
             ("Abs", Ty::Double) => self.emit(I::F64Abs),
             ("Abs", Ty::Float) => self.emit(I::F32Abs),
             ("Min", Ty::Double) => self.emit(I::F64Min),

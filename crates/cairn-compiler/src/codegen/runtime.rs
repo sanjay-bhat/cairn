@@ -48,6 +48,8 @@ pub(super) enum Import {
     /// `(s) -> int`: a hash of a string, for map keys.
     StrHash,
     Pow,
+    Log,
+    Exp,
     /// `(text, kind) -> bool`: whether the text is an `int` (0), a `long` (1) or a
     /// `double` (2).
     ParseOk,
@@ -124,6 +126,8 @@ impl Import {
             Import::FormatLong => ("cairn", "format_long"),
             Import::StrHash => ("cairn", "str_hash"),
             Import::Pow => ("cairn", "pow"),
+            Import::Log => ("cairn", "log"),
+            Import::Exp => ("cairn", "exp"),
             Import::ParseOk => ("cairn", "parse_ok"),
             Import::ParseLong => ("cairn", "parse_long"),
             Import::ParseDouble => ("cairn", "parse_double"),
@@ -192,6 +196,7 @@ impl Import {
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),
             Import::Fmod | Import::Pow => (vec![ValType::F64, ValType::F64], vec![ValType::F64]),
+            Import::Log | Import::Exp => (vec![ValType::F64], vec![ValType::F64]),
             Import::Concat => (vec![s, s], vec![string_type(false)]),
             Import::Equals | Import::Compare => (vec![s, s], vec![ValType::I32]),
             Import::Length => (vec![s], vec![ValType::I32]),

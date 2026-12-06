@@ -238,6 +238,8 @@ export async function instantiate(options = {}) {
     double_to_string: (n) => String(n),
     fmod: (a, b) => a % b,
     pow: Math.pow,
+    log: Math.log,
+    exp: Math.exp,
     // Whole numbers: digits with an optional sign. Decimals: as Cairn writes them.
     parse_ok: (s, kind) => {
       // A number too big for a `double` doesn't fit the type, so it isn't one.

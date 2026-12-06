@@ -1,7 +1,5 @@
 // Shortest path on a grid with breadth-first search: records, a queue, sets and Option.
 
-using Std.Collections;
-
 record Cell(int Row, int Col) {
     public List<Cell> Neighbours() => [
         Cell(Row - 1, Col), Cell(Row + 1, Col),

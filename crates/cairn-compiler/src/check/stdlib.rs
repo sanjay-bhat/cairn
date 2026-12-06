@@ -79,7 +79,7 @@ pub const ASSERT: &[&str] = &["Equal", "NotEqual", "True", "False", "Near", "Fai
 
 /// The members of `Math`.
 pub const MATH: &[&str] = &[
-    "PI", "E", "Sqrt", "Floor", "Ceil", "Round", "Pow", "Abs", "Min", "Max",
+    "PI", "E", "Sqrt", "Floor", "Ceil", "Round", "Pow", "Log", "Exp", "Abs", "Min", "Max",
 ];
 
 /// `a..b` over `int`: what `Slice` takes.
@@ -315,3 +315,107 @@ pub fn check_format(spec: &str, t: &Ty) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Which of decision 0041's kinds a panic is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanicKind {
+    /// `x[i]`, `x[a..b]`, a name ending in `At`, `Slice`.
+    Position,
+    /// Whole-number arithmetic, conversions, `Sum`, `Math.Abs`.
+    Arithmetic,
+    /// `Unwrap()`.
+    Unwrap,
+    /// `Assert`, `panic`, `todo`.
+    SayingSo,
+    /// Out of stack or memory, or a string or buffer too large to make.
+    RunningOut,
+}
+
+/// One panic the generated code or the loader can raise: its kind, how its message begins,
+/// and what a program writes to reach it.
+pub struct Panic {
+    pub kind: PanicKind,
+    pub message: &'static str,
+    pub reached_by: &'static [&'static str],
+}
+
+/// Every panic the compiled code and the loader can raise (decision 0041). Nothing else in
+/// the standard library panics: `tests/stdlib.rs` reads the code generator and the loader
+/// and fails on a panic this doesn't list, and calls every member at its edges.
+pub const PANICS: &[Panic] = &[
+    Panic {
+        kind: PanicKind::Position,
+        message: "index ",
+        reached_by: &["[i]", "RemoveAt", "InsertAt", "CodeAt"],
+    },
+    Panic {
+        kind: PanicKind::Position,
+        message: "slice ",
+        reached_by: &["[a..b]", "Slice"],
+    },
+    Panic {
+        kind: PanicKind::Position,
+        message: "key not found: ",
+        reached_by: &["[k]"],
+    },
+    Panic {
+        kind: PanicKind::Position,
+        message: "this buffer was freed",
+        reached_by: &["[i]", "[a..b]", "Slice"],
+    },
+    Panic {
+        kind: PanicKind::Arithmetic,
+        message: "integer overflow",
+        reached_by: &["+", "-", "*", "/", "Sum", "Math.Abs", "int(x)"],
+    },
+    Panic {
+        kind: PanicKind::Arithmetic,
+        message: "number out of range for the conversion",
+        reached_by: &["int(x)"],
+    },
+    Panic {
+        kind: PanicKind::Arithmetic,
+        message: "division by zero",
+        reached_by: &["/", "%"],
+    },
+    Panic {
+        kind: PanicKind::Unwrap,
+        message: "`Unwrap()` on",
+        reached_by: &["Unwrap"],
+    },
+    Panic {
+        kind: PanicKind::SayingSo,
+        message: "Assert.",
+        reached_by: &["Assert"],
+    },
+    Panic {
+        kind: PanicKind::SayingSo,
+        message: "panic",
+        reached_by: &["panic"],
+    },
+    Panic {
+        kind: PanicKind::SayingSo,
+        message: "not written yet",
+        reached_by: &["todo"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "the string would be too long",
+        reached_by: &["+", "Repeat", "PadLeft", "PadRight", "Replace", "Join"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "a buffer can't be larger than 4 GB",
+        reached_by: &["Bytes(n)", "ToBytes", "ToBuffer"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "out of memory for buffers",
+        reached_by: &["Bytes(n)", "ToBytes", "ToBuffer", "Slice"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "stack overflow",
+        reached_by: &["a call"],
+    },
+];

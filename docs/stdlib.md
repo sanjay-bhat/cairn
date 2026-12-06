@@ -1,0 +1,224 @@
+# The standard library, written down
+
+The v0.1 standard library's list ([decision 0041](decisions/0041-questions-and-promises.md)), set by what the film recommender in `apps/films/` reaches for, by what the model benchmark's failed answers reached for, and by the members accepted onto the roadmap. A member that isn't here isn't added in passing: the list changes by changing this page, in a decision record.
+
+## The rule
+
+A **question** returns an `Option` or a `Result` and never panics. A **promise** panics when it is broken, and is one of four kinds a programmer writes, each visible where it is written:
+
+| Kind | Written as |
+|---|---|
+| position | `x[i]`, `x[a..b]`, a name ending in `At`, `Slice` |
+| arithmetic | `+` `-` `*` `/` `%` on whole numbers, a conversion such as `int(x)`, `Sum`, `Math.Abs` |
+| Unwrap | `Unwrap()` |
+| saying so | `Assert`, `panic`, `todo` |
+
+A fifth belongs to no line: **running out** of stack or memory, or a string or buffer too large to make. Nothing else panics. A bad argument with a harmless answer gets it (`"ab".Repeat(-1)` is `""`); one with none makes the member a question.
+
+Three tests hold the compiler to this page (`crates/cairn-compiler/tests/stdlib.rs`): every panic the generated code and the loader can raise is in the compiler's table of panics (`check/stdlib.rs`, `PANICS`); every member is called at its edges and panics only as that table allows; and the tables below name exactly the members the checker knows, each with the kind the table of panics gives it.
+
+In the tables, **Kind** is `question`, a kind of promise, or `—` for a member with nothing to fail; **Status** is `built`, or the phase that brings it.
+
+## List<T>
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Count` | `int` | — | built |
+| `IsEmpty` | `bool` | — | built |
+| `Add` | `void Add(T item)` | — | built |
+| `InsertAt` | `void InsertAt(int index, T item)` | position | built |
+| `Get` | `T? Get(int index)` | question | built |
+| `RemoveAt` | `T RemoveAt(int index)` | position | built |
+| `RemoveLast` | `T? RemoveLast()` | question | built |
+| `Clear` | `void Clear()` | — | built |
+| `First` | `T? First()` | question | built |
+| `Last` | `T? Last()` | question | built |
+| `Contains` | `bool Contains(T item)` | — | built |
+| `IndexOf` | `int? IndexOf(T item)` | question | built |
+| `Slice` | `List<T> Slice(Range range)` | position | built |
+| `Reverse` | `void Reverse()` | — | built |
+| `Indexed` | `List<(int, T)> Indexed()` | — | built |
+| `ToSet` | `Set<T> ToSet()` | — | built |
+| `Where` | `List<T> Where(Func<T, bool> test)` | — | built |
+| `Select` | `List<U> Select<U>(Func<T, U> f)` | — | built |
+| `SelectMany` | `List<U> SelectMany<U>(Func<T, List<U>> f)` | — | built |
+| `Any` | `bool Any(Func<T, bool> test)` | — | built |
+| `All` | `bool All(Func<T, bool> test)` | — | built |
+| `Find` | `T? Find(Func<T, bool> test)` | question | built |
+| `FindIndex` | `int? FindIndex(Func<T, bool> test)` | question | built |
+| `CountWhere` | `int CountWhere(Func<T, bool> test)` | — | built |
+| `ForEach` | `void ForEach(Func<T, void> f)` | — | built |
+| `Fold` | `U Fold<U>(U start, Func<U, T, U> f)` | — | built |
+| `GroupBy` | `Map<K, List<T>> GroupBy<K>(Func<T, K> key)` | — | built |
+| `CountBy` | `Map<K, int> CountBy<K>(Func<T, K> key)` | — | built |
+| `Zip` | `List<(T, U)> Zip<U>(List<U> other)`: as many pairs as the shorter has | — | built |
+| `Distinct` | `List<T> Distinct()`: the first of each, in order | — | built |
+| `Chunk` | `List<List<T>> Chunk(int size)`: a size below 1 counts as 1 | — | built |
+| `Partition` | `(List<T>, List<T>) Partition(Func<T, bool> test)` | — | built |
+| `MinBy` | `T? MinBy<K>(Func<T, K> key)` | question | built |
+| `MaxBy` | `T? MaxBy<K>(Func<T, K> key)` | question | built |
+| `SortBy` | `void SortBy<K>(Func<T, K> key)`: stable, and sorts what the list held when it began | — | built |
+| `Min` | `T? Min()` | question | built |
+| `Max` | `T? Max()` | question | built |
+| `Sort` | `void Sort()`: stable ([decision 0050](decisions/0050-values-that-sort.md) says what sorts) | — | built |
+| `Sum` | `T Sum()`, on numbers | arithmetic | built |
+| `Join` | `string Join(string separator)`, on strings | — | built |
+| `ToBuffer` | `Buffer<T> ToBuffer()`, on numbers | — | built |
+| `[i]`, `[a..b]` | the element, a copy of a range | position | built |
+
+## string
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Length` | `int`, in UTF-16 units ([decision 0042](decisions/0042-a-character-is-a-string.md)) | — | built |
+| `IsEmpty` | `bool` | — | built |
+| `Contains` | `bool Contains(string part)` | — | built |
+| `StartsWith` | `bool StartsWith(string part)` | — | built |
+| `EndsWith` | `bool EndsWith(string part)` | — | built |
+| `IndexOf` | `int? IndexOf(string part)` | question | built |
+| `Slice` | `string Slice(Range range)` | position | built |
+| `ToUpper` | `string ToUpper()` | — | built |
+| `ToLower` | `string ToLower()` | — | built |
+| `Trim` | `string Trim()` | — | built |
+| `TrimStart` | `string TrimStart()` | — | built |
+| `TrimEnd` | `string TrimEnd()` | — | built |
+| `Replace` | `string Replace(string from, string to)` | — | built |
+| `Repeat` | `string Repeat(int count)`: a negative count is none | — | built |
+| `PadLeft` | `string PadLeft(int width)` | — | built |
+| `PadRight` | `string PadRight(int width)` | — | built |
+| `Split` | `List<string> Split(string separator)`; `""` splits between units | — | built |
+| `Get` | `string? Get(int index)` | question | built |
+| `CodeAt` | `int CodeAt(int index)`: the unit, 0 to 65,535 | position | built |
+| `Runes` | `List<string> Runes()`: whole characters, each one or two units | — | built |
+| `ToBytes` | `Bytes ToBytes()`: UTF-8 | — | built |
+| `string.FromCode` | `string? FromCode(int code)` | question | built |
+| `[i]`, `[a..b]` | one unit, as a string; a slice | position | built |
+
+## Map<K, V>
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Count` | `int` | — | built |
+| `IsEmpty` | `bool` | — | built |
+| `Keys` | `List<K>`, in the order they were added | — | built |
+| `Values` | `List<V>` | — | built |
+| `Get` | `V? Get(K key)` | question | built |
+| `ContainsKey` | `bool ContainsKey(K key)` | — | built |
+| `Remove` | `bool Remove(K key)`: whether it was there | — | built |
+| `Clear` | `void Clear()` | — | built |
+| `[k]` | the value; `map[k] = v` adds or replaces | position | built |
+
+## Set<T>
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Count` | `int` | — | built |
+| `IsEmpty` | `bool` | — | built |
+| `Add` | `bool Add(T item)`: whether it was new | — | built |
+| `Remove` | `bool Remove(T item)` | — | built |
+| `Contains` | `bool Contains(T item)` | — | built |
+| `Clear` | `void Clear()` | — | built |
+| `ToList` | `List<T> ToList()` | — | built |
+
+## Deque<T>
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Count` | `int` | — | built |
+| `IsEmpty` | `bool` | — | built |
+| `PushBack` | `void PushBack(T item)` | — | built |
+| `PushFront` | `void PushFront(T item)` | — | built |
+| `PopFront` | `T? PopFront()` | question | built |
+| `PopBack` | `T? PopBack()` | question | built |
+| `PeekFront` | `T? PeekFront()` | question | built |
+| `PeekBack` | `T? PeekBack()` | question | built |
+| `Clear` | `void Clear()` | — | built |
+| `ToList` | `List<T> ToList()` | — | built |
+
+## Buffer<T> and Bytes
+
+`Bytes` is `Buffer<byte>` ([decision 0022](decisions/0022-buffers.md)).
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Bytes(n)`, `Buffer<T>(n)` | `n` zeros; a negative `n` is none | running out past 4 GB | built |
+| `Count` | `int` | — | built |
+| `IsEmpty` | `bool` | — | built |
+| `Fill` | `void Fill(T value)` | — | built |
+| `Slice` | `Buffer<T> Slice(Range range)`: a copy | position | built |
+| `CopyFrom` | `int CopyFrom(Buffer<T> other)`: copies what fits, and says how many | — | built |
+| `ToList` | `List<T> ToList()` | — | built |
+| `Free` | `void Free()`: released now; a freed buffer is empty | — | built |
+| `Get` | `T? Get(int index)` | question | built |
+| `ToText` | `string? ToText()`, on `Bytes`: `None` if it isn't UTF-8 | question | built |
+| `[i]`, `[a..b]` | the element; a copy of a range | position | built |
+
+## Option<T> and Result<T, E>
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Unwrap` | `T Unwrap()` | Unwrap | built |
+| `Map` | `U? Map<U>(Func<T, U> f)`; on a `Result`, `Result<U, E>` | — | built |
+| `AndThen` | `U? AndThen<U>(Func<T, U?> f)`; on a `Result`, `Result<U, E> AndThen<U>(Func<T, Result<U, E>> f)` | — | built |
+| `OrElse` | `T? OrElse(Func<T?> f)`; on a `Result`, `Result<T, F> OrElse<F>(Func<E, Result<T, F>> f)` | — | built |
+
+The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
+
+## Numbers
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `int.Parse`, `long.Parse`, `double.Parse` | `int? Parse(string text)` | question | built |
+| `int(x)`, `long(x)`, `byte(x)`, `float(x)`, `double(x)` | a conversion | arithmetic | built |
+| `CompareTo` | `int CompareTo(T other)`, on any type that sorts | — | built |
+| `Math.PI`, `Math.E` | `double` | — | built |
+| `Math.Sqrt`, `Math.Floor`, `Math.Ceil`, `Math.Round` | `double F(double x)`; `Round` takes a half to the even one | — | built |
+| `Math.Pow` | `double Pow(double x, double y)` | — | built |
+| `Math.Log`, `Math.Exp` | `double F(double x)`: the natural logarithm and its inverse | — | built |
+| `Math.Abs` | `T Abs(T x)`, on any number | arithmetic | built |
+| `Math.Min`, `Math.Max` | `T F(T a, T b)`, on any number | — | built |
+
+## Console and Assert
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Console.Print` | `void Print(T value)`: its text and a line break | — | built |
+| `Console.Write` | `void Write(T value)`: its text alone | — | built |
+| `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
+| `panic`, `todo` | | saying so | built |
+
+## Namespaces under Std
+
+What is above needs no `using`. The rest of the standard library is in namespaces, each brought in by the phase named, and each one's capability in brackets:
+
+| Namespace | What | Status |
+|---|---|---|
+| `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 |
+| `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, ticks, `WithTimeout` (`Clock`) | Phase 4, milestone 6 |
+| `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | Phase 4, milestone 6 |
+| `Std.Dom` | The page, canvas and events, in a browser (`Dom`) | Phase 4, milestone 6 |
+| `Std.Crypto` | Below | Phase 4, milestone 6 (no key); Phase 5 (keys) |
+| `Std.Json` | Typed values to and from JSON text | Phase 6 |
+| `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`) | Phase 6 |
+| `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | Phase 5 |
+
+There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
+
+### Std.Crypto's names
+
+From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every call a host call, every one `async`:
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Crypto.Sha256(Bytes)`, `Crypto.Sha512(Bytes)` | A hash | nothing | Phase 4, milestone 6 |
+| `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ | nothing | Phase 4, milestone 6 |
+| `PublicKey.Verify(Bytes message, Bytes signature)` | An Ed25519 signature checked: a `bool` | nothing | Phase 4, milestone 6 |
+| `Crypto.RandomBytes(int)`, `Crypto.RandomId()` | From the host's generator | `Random` | Phase 4, milestone 6 |
+| `AeadKey.Generate()`, `key.Seal(Bytes, context:)`, `key.Open(Bytes, context:)` | AES-256-GCM; `Open` is a question | `Random` to make or seal | Phase 5 |
+| `AeadKey.Import(Secret<string>)`, `key.Export()` | A key in and out, as a `Secret` | | Phase 5 |
+| `Hmac.Sign`, `Hmac.Verify`, `Hkdf.Derive` | With a key | | Phase 5 |
+| `SigningKey.Generate()`, `key.Sign(Bytes)`, `key.Public` | Ed25519 | `Random` to make | Phase 5 |
+| `KeyPair.Generate()`, `publicKey.SealTo(Bytes)`, `pair.Open(Bytes)` | HPKE, to someone's public key | `Random` to make or seal | Phase 5 |
+| `Password.Hash(string)`, `Password.Verify(string, string)` | PBKDF2 until Argon2id | `Random` to hash | Phase 5 |
+
+The question decision 0036 left, whether hashing may be called from a function that isn't `async`, is answered by decision 0047: it can't, since hashing is a host call and every host call that may wait is `async`.

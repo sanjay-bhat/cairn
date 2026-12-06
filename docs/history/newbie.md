@@ -499,12 +499,26 @@ So a second fresh reviewer checked the repairs, and found one more gap in the br
 
 None of the four is built. They are the blueprints; the bricks come with milestones 5, 6 and 7.
 
+## Day eight: a language that can spell (decisions 50 to 52)
+
+*6 December.*
+
+Until today you couldn't ask a Cairn string for its third letter. You had to slice out a piece one letter long, like cutting a single grape off the bunch with garden shears. Now `text[2]` works, the way it does in nearly every language anyone learned, and it got faster too: a test program that reads text one letter at a time went from about two and a half times slower than TypeScript to about one and a half.
+
+**Sorting got smarter (decision 50).** Cairn could already tell whether two records were equal by looking at every field. Now it can put them in order the same way: first field first, then the next to break a tie. A list of films can just be told to sort itself.
+
+**The library got written down (decision 51).** Every function the standard library offers is now in one list, each marked as a *question* (it can come back empty, and the type says so) or a *promise* (it can crash, and you can see that where it is written: brackets, a name ending in `At`, `Unwrap`). Three tests check that the compiler and the list agree, so the list can't quietly go out of date. It's a dull list. Dull is the point: nobody likes surprises from a library.
+
+The list was set by a real program, not a wish list: the maintainer's film recommender, rewritten in Cairn. And here's the twist. To check the Cairn version, it had to give the same answers as an existing version written in Rust. Copying over the Rust version's data showed that the *Rust* version had been broken all along: it never read a single genre, keyword or actor, only each film's director. So the Rust version got fixed first, and the Cairn version now matches the fixed one on all 601 films tried. Porting a program is a great way to find out what it actually does.
+
+**Homework marked (decision 52).** Back on day seven, two AIs proposed about seventy-five ideas, and every one is owed a check of its sources before this phase ends. The first ten were checked. Two had shaky evidence: one quoted numbers its own sources didn't contain, and one was simply out of date. Four ideas made the cut anyway, because their core held up.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

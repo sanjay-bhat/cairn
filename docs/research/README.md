@@ -78,11 +78,11 @@ Open now: 33 of 46 from report A, 23 of 37 from report B.
 
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
-| B-S1 | Power asserts | Phase 4 | To validate |
-| B-S2 | `dbg(expr)`, which `publish` refuses | Phase 4 | To validate |
-| B-S3 | `is not` binding after an early exit | Phase 4 | To validate |
-| B-S4 | List patterns | Phase 4 | To validate |
-| B-S5 | Other languages' library names as certain fixes | Phase 4 | To validate |
+| B-S1 | Power asserts | Phase 4 | Adopted for M4 ([0052](../decisions/0052-research-batch-one.md)) |
+| B-S2 | `dbg(expr)`, which `publish` refuses | Phase 4 | Adopted for Phase 8 ([0052](../decisions/0052-research-batch-one.md)); the source says Gleam warns, not refuses |
+| B-S3 | `is not` binding after an early exit | Phase 4 | Adopted: a record before M5 ([0052](../decisions/0052-research-batch-one.md)) |
+| B-S4 | List patterns | Phase 4 | Adopted: a record before M5 ([0052](../decisions/0052-research-batch-one.md)) |
+| B-S5 | Other languages' library names as certain fixes | Phase 4 | Adopted in part, built in M3 ([0052](../decisions/0052-research-batch-one.md)); the papers' figures weren't confirmed |
 | B-S6 | Holes that respect `uses` | Phase 4 | To validate |
 | B-S7 | `cairn why Net` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
 | B-S8 | A strict lint profile for production code | Phase 4 | To validate |
@@ -101,17 +101,17 @@ Open now: 33 of 46 from report A, 23 of 37 from report B.
 | B-M9 | A review summary for agent-written pull requests | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
 | B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | To validate |
 | B-M11 | Grammars for local models | Phase 4 | To validate |
-| B-M12 | A `decimal` type | Phase 4 | To validate |
-| B-M13 | JSON decoding with paths in its errors | Phase 4 | To validate |
+| B-M12 | A `decimal` type | Phase 4 | Adopted: decided before the payments client ([0052](../decisions/0052-research-batch-one.md)) |
+| B-M13 | JSON decoding with paths in its errors | Phase 4 | Adopted by 0049 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-M14 | A debugger, with stepping backwards | Phase 4 | To validate |
 | B-M15 | A translated, test-checked corpus | Phase 4 | To validate |
-| B-M16 | Cairn records as real JavaScript objects | Phase 4 | To validate |
+| B-M16 | Cairn records as real JavaScript objects | Phase 4 | Declined for v0.1 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-L1 | `Untrusted<T>`: provenance in the type system | Done | Decided otherwise: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 (tags kept by the host; no wrapper type) |
 | B-L2 | Code mode as Phase 6's demonstration | Phase 4 | To validate |
 | B-L3 | Durable runs | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 1 |
-| B-L4 | Component Model and WASI 0.3 output | Phase 4 | To validate |
+| B-L4 | Component Model and WASI 0.3 output | Phase 4 | Adopted by 0046, after v0.1 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-N1 | Not: `any` or `dynamic`, or a friendlier `JsValue` | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-N2 | Not: user-level effect handlers | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-N3 | Not: a promise that type-constrained generation works | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-N4 | Not: a codebase without text files | Phase 4 | To validate |
-| B-N5 | Not: JSPI or shared threads without fallbacks | Phase 4 | To validate |
+| B-N5 | Not: JSPI or shared threads without fallbacks | Phase 4 | Declined for JSPI, kept for threads ([0052](../decisions/0052-research-batch-one.md)) |

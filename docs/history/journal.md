@@ -1608,3 +1608,70 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **`ElementAt(i)` gets a fix to `Get(i)`, not to `[i]`.** The record asked for `[i]`, but
   a fix that rewrites a call into brackets needs the whole call, and this check sees
   only the name. `Get` is the safe one of the two.
+
+## 2026-12-06: the film recommender in Cairn, and a bug in the Rust version
+
+- **Attempt.** Port the Rust version of the film recommender, the one with no stemmer
+  and no fuzzy-matching library, and give the same answers on the same films. Cairn
+  can't read a file before Phase 5, so the films are compiled in: `tools/export.rs`
+  reuses the Rust version's own loading code, so the Cairn version sees exactly what
+  the Rust version does, and writes 930 KB of Cairn string literals, 60 KB at most each.
+- **What happened.** The first export had a director for every film and nothing else:
+  no genre, no keyword, no actor. The Rust version's JSON reader waits for a closing
+  quote after `"id": 28` that never comes, so it never reads another key in that entry,
+  and genres, keywords and cast all start with a number. It also drops every escape
+  (`Léa` came out `L00e9a`). The Rust version had been recommending on the
+  director alone, and mostly on which films come first in the file.
+- **Put to the maintainer**, since the choice of reference rested on a claim of mine
+  that turned out wrong: match the bug, fix the Rust version first, or install Go and
+  match that. Chosen: fix it. Go, .NET and Python's `nltk` weren't installed, so none of
+  the other three versions could run here.
+- **Fixed in the film repository**, pull request 100: the end of a pair ends its value,
+  and escapes are decoded. Checked against Python's `json` on all 4,803 films: every
+  genre, keyword, director and first three cast names agree. The project's app may read
+  that repository but not open pull requests there, so it was opened from the
+  maintainer's account.
+- **Then the port.** Nine files checked with no errors at the first try. The five
+  well-known titles matched at once; then every eighth film, 601 of them, all identical
+  to the fixed Rust version. Cairn took 20 seconds for all 601; the Rust version took ten
+  minutes, nearly all of it reading the CSV again for each run.
+- **Needed and not there:** `Math.Log` and `Math.Exp`, for TF-IDF and the score by year.
+  Added. The Rust version's fuzzy ratio counts a title's length in UTF-8 bytes and its
+  edits in characters, so the port does both (`Runes()` and a byte count).
+- **The Rust version walks hash sets**, whose order changes from run to run, so the tool
+  that records its answers runs it twice on each film and leaves out any film whose
+  answers differ.
+
+## 2026-12-06: the list written down, and held by tests
+
+- **`docs/stdlib.md`**: every member, its signature, question or promise, and status;
+  the namespaces under `Std`; `Std.Crypto`'s names. Accepted by the maintainer as the
+  v0.1 list (decision 0051).
+- **Three tests, `tests/stdlib.rs`.** One reads the code generator and the loader for
+  every panic they raise and fails on one the compiler's new table, `PANICS`, doesn't
+  list. One calls every member at its edges. One compares the page with the checker's
+  table, member by member and kind by kind; a fourth fails when the recommender calls a
+  member the page doesn't list.
+- **The readers were wrong twice before they were right.** The panic reader took the
+  first `string_const` before a call to `panic`, which in `objects.rs` was a `(` from
+  printing a record; the message is the last one. The member reader took `0..Math.Min`
+  for a member called `Math`. Then, to see that the tests can fail, the old `Repeat`
+  panic was put back: both caught it.
+- **Example 04 wrote `using Std.Collections;`**, which isn't a namespace; any `using` under
+  `Std` passes unchecked today. The line is gone from the example, and checking such a
+  `using` waits for milestone 6.
+- **The JSON benchmark** takes its characters with brackets now, as the TypeScript one
+  does: from 2.37 to 1.47 times TypeScript's time.
+
+## 2026-12-06: the first ten research proposals validated
+
+- **Sources opened** by an agent fetching each page, with a question for each.
+- **Two didn't hold as cited.** The two papers behind "other languages' names as certain
+  fixes" don't state the figures quoted, in their abstracts, and their full text couldn't
+  be read here (no PDF reader installed). Report B's advice to keep a fallback for JSPI
+  was out of date: JSPI is at phase 5, standardised, on the WebAssembly proposals list.
+- **One held only in part.** Gleam's `echo` warns when a package is published with one
+  left in; the report said it refuses.
+- **Adopted by the maintainer:** power asserts (milestone 4), `is not` binding and list
+  patterns (a record before milestone 5), `dbg` (Phase 8), and a decision on `decimal`
+  before the payments client. 46 rows remain.

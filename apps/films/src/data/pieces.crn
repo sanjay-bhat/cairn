@@ -1,0 +1,5 @@
+// Made by apps/films/tools/export.rs: don't edit by hand.
+
+/// Every film, one to a line, its fields between tabs, in the pieces a string literal can
+/// hold.
+List<string> Pieces() => [Part00, Part01, Part02, Part03, Part04, Part05, Part06, Part07, Part08, Part09, Part10, Part11, Part12, Part13, Part14, Part15];

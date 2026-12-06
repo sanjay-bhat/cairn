@@ -1153,7 +1153,7 @@ impl Checker<'_> {
     /// number type and give the same type back; the others are on `double`.
     fn math_call(&mut self, name: &Ident, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
         let (count, same_type) = match name.name.as_str() {
-            "Sqrt" | "Floor" | "Ceil" | "Round" => (1, false),
+            "Sqrt" | "Floor" | "Ceil" | "Round" | "Log" | "Exp" => (1, false),
             "Pow" => (2, false),
             "Abs" => (1, true),
             "Min" | "Max" => (2, true),

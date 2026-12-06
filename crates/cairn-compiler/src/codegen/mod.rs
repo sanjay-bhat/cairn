@@ -3272,7 +3272,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         match &callee.kind {
             ExprKind::Name(id) if self.lookup(&id.name).is_none() => {
-                // Inside a method, the type's own methods come first, as in the checker.
+                // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases before anything
+                // a type declares, as the checker has it (`builtin_ctor`): a method named
+                // `Err` is reached as `this.Err(...)`.
+                if matches!(id.name.as_str(), "Some" | "Ok" | "Err") {
+                    let case = match (id.name.as_str(), &here) {
+                        ("Some", Ty::Option(_)) | ("Ok", Ty::Result(..)) => Some(0),
+                        ("Err", Ty::Result(..)) => Some(1),
+                        _ => None,
+                    };
+                    if let Some(k) = case {
+                        return self.case_value(&here, k, Some(args), span);
+                    }
+                    let what = format!("a `{}` whose type isn't known", id.name);
+                    return self.unsupported(&what, 2, callee.span);
+                }
+                // Inside a method, the type's own methods come next, as in the checker.
                 let mine = !self.not_the_interfaces(&id.name);
                 if let (Some(this), Some(owner), true) = (self.this, self.owner.clone(), mine) {
                     if let Some(sig) = self.m.method_sig(&owner, &id.name) {
@@ -3328,20 +3343,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if PRIMITIVE_NAMES.contains(&id.name.as_str()) && args.len() == 1 {
                     return self.convert(&id.name, &args[0].value, span);
                 }
-                // `Some(x)`, `Ok(x)` and `Err(e)`, of the type the call makes.
-                let case = match (id.name.as_str(), &here) {
-                    ("Some", Ty::Option(_)) | ("Ok", Ty::Result(..)) => Some(0),
-                    ("Err", Ty::Result(..)) => Some(1),
-                    _ => None,
-                };
-                if let Some(k) = case {
-                    return self.case_value(&here, k, Some(args), span);
-                }
-                let what = match id.name.as_str() {
-                    "Some" | "Ok" | "Err" => format!("a `{}` whose type isn't known", id.name),
-                    _ => format!("`{}`", id.name),
-                };
-                self.unsupported(&what, 2, callee.span)
+                self.unsupported(&format!("`{}`", id.name), 2, callee.span)
             }
             ExprKind::Field { base, name } => {
                 if let Some(full) = self.written_in_full(callee) {

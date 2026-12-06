@@ -1973,3 +1973,24 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Left.** Checking a downloaded release's provenance in the Action with
   `gh attestation verify`, rather than only its checksum from the same release: worth
   doing, untested here, so it is noted on the pull request rather than shipped blind.
+
+## 2026-12-06: the release that didn't start, and two fuzzer breaks
+
+- **The release.** Pull request #49 merged, and the release failed before any job ran:
+  "a workflow file issue". The `reach` job had been added to `ci.yml` with
+  `pull-requests: write`, and the release calls `ci.yml` with nothing but
+  `contents: read`, on purpose, so no job that builds holds a token that could publish. A
+  called workflow can't ask for more than its caller grants, so GitHub refused the whole
+  run. `reach` is now a workflow of its own, on pull requests only; the release stays as
+  strict as it was. Nothing on the pull request showed it: the release runs only on `main`.
+- **The daily fuzz job** had gone red on the commit before milestone 4: seed 3 at its full
+  60,000 programs. My runs that morning used 18,000 a seed and missed it. Reproduced on its
+  own commit in a separate worktree, it was a method named `Err` (and one named `Some`):
+  inside the class, the checker read a bare `Err("...")` as `Result`'s case, as it always
+  has, and the code generator called the method. The code generator now builds `Some`,
+  `Ok` and `Err` before looking at a type's methods, as the checker does.
+- **On today's code** the same seed found something else: an arm `Err($"{text.Slice(i..i + 1)}")`
+  of a `match` used as a statement, whose `Ok` type nothing says, checked clean and failed
+  to build. The range in `Slice(0..1)` has no type of its own on record, and the check for
+  open types took that for a part from a later phase and excused the whole value. It now
+  looks inside a range instead.

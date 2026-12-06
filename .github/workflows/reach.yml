@@ -1,0 +1,43 @@
+name: reach
+
+# The GitHub Action (action/) on this repository's own pull requests: the film recommender
+# and the shop example, each problem on the diff, and what the change does to what the code
+# can reach, as one comment kept up to date (decision 0045, item 8).
+#
+# A workflow of its own, not a job of ci.yml: the release calls ci.yml with nothing but
+# `contents: read`, and a called workflow can't ask for more than its caller grants, so a job
+# there wanting `pull-requests: write` stops the release from starting. A fork's pull request
+# can't post with its read-only token, and gets the summary on the run's page.
+on:
+  pull_request:
+
+concurrency:
+  group: reach-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  reach:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        path: [apps/films, examples/12-shop]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --locked -p cairn
+      - uses: ./action
+        with:
+          path: ${{ matrix.path }}
+          cairn: target/debug/cairn

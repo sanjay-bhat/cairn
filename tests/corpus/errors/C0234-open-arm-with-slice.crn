@@ -1,0 +1,15 @@
+// An arm of a `match` used as a statement makes a value nothing gives a full type to:
+// `Err(...)` says its error but not what `Ok` would hold. A slice of a string inside it,
+// `text.Slice(i..i + 1)`, once hid that (its range has no type of its own to record), and
+// the program then failed to build. The fuzzer found it, from bench/models/tasks/030-roman.
+Result<int, string> Check(string text) {
+    foreach (i in 0..text.Length) {
+        match text.Slice(i..i + 1) {
+            "I" => {},
+            _ => Err($"`{text.Slice(i..i + 1)}` isn't a Roman numeral"),
+        }
+    }
+    return Ok(text.Length);
+}
+
+Console.Print(Check("II"));

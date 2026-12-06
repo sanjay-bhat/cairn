@@ -76,34 +76,6 @@ jobs:
       - name: The GitHub Action's annotations and summary
         run: node scripts/test-action.mjs
 
-  # The GitHub Action (action/) on this repository's own pull requests: the film
-  # recommender and the shop example, each problem on the diff, and what the change does to
-  # what the code can reach, as one comment kept up to date. A fork's pull request can't
-  # post, and gets the summary on the run's page.
-  reach:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    strategy:
-      fail-fast: false
-      matrix:
-        path: [apps/films, examples/12-shop]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo build --locked -p cairn
-      - uses: ./action
-        with:
-          path: ${{ matrix.path }}
-          cairn: target/debug/cairn
-
   # Decision 0011: the same programs in Cairn, TypeScript and Rust, and a guard against
   # Cairn getting slower. The new compiler and the newest release's build the benchmarks,
   # and the two results run side by side on this machine, so its speed doesn't matter.

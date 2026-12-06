@@ -2016,3 +2016,9 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   compiled; such a module uses the string imports in place of the engine's built-ins.
 - **Only Node is installed here.** The other hosts are tested in CI, which is the only
   place a host counts as promised anyway.
+- **Six hosts on the first try.** With Deno 2.9.6, Bun 1.4.5, `workerd` and Playwright's
+  Chromium 159 and Firefox 159 installed (pinned in `tests/hosts/`, their install scripts
+  left off: the binaries come as packages of their own), seven programs from the run
+  corpus printed exactly what the corpus expects on Node, Deno, Bun, `workerd`, Chromium
+  and Firefox. Safari needs its automation switched on with `sudo`, which only the
+  maintainer can do here, so it is tested on a macOS runner in CI, where the job can.

@@ -1,0 +1,12 @@
+{
+  "name": "cairn-host-tests",
+  "private": true,
+  "description": "The JavaScript hosts a Cairn program is tested on (decision 0046), pinned. Nothing here is shipped.",
+  "type": "module",
+  "devDependencies": {
+    "bun": "1.4.5",
+    "deno": "2.9.6",
+    "playwright-core": "1.65.2",
+    "workerd": "1.20261203.1"
+  }
+}

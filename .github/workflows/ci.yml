@@ -76,6 +76,39 @@ jobs:
       - name: The GitHub Action's annotations and summary
         run: node scripts/test-action.mjs
 
+  # Decision 0046: a host is promised only when CI runs a program on it. The same programs
+  # run on each, through the one loader, and must print what the run corpus says. The
+  # runtimes and browsers are pinned in tests/hosts/, installed with their scripts off.
+  hosts:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 24, hosts: "node,deno,bun,workerd,chromium,firefox" }
+          - { os: ubuntu-latest, node: 22, hosts: "node" }
+          - { os: macos-latest, node: 24, hosts: "safari" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --locked -p cairn
+      - name: Install the pinned runtimes
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        working-directory: tests/hosts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx playwright-core install --with-deps chromium firefox
+      - name: Let WebDriver drive Safari
+        if: matrix.hosts == 'safari'
+        run: sudo safaridriver --enable
+      - name: The programs print the same on each host
+        run: node scripts/test-hosts.mjs --cairn target/debug/cairn --hosts "${{ matrix.hosts }}"
+
   # Decision 0011: the same programs in Cairn, TypeScript and Rust, and a guard against
   # Cairn getting slower. The new compiler and the newest release's build the benchmarks,
   # and the two results run side by side on this machine, so its speed doesn't matter.

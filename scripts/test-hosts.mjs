@@ -1,0 +1,251 @@
+// Runs Cairn programs on every JavaScript host decision 0046 names, and checks each prints
+// what the run corpus says it should. A host is promised only when this runs on it in CI.
+//
+//   node scripts/test-hosts.mjs --cairn target/debug/cairn [--hosts node,deno,...]
+//
+// Node runs with the `node` that runs this script. Deno, Bun, workerd and the browsers
+// (through Playwright) come from tests/hosts/, pinned: `npm ci` there first, and
+// `npx playwright-core install chromium firefox`. Safari runs through `safaridriver`,
+// which macOS has but which has to be switched on once (`sudo safaridriver --enable`).
+// A host that isn't installed is skipped and said so, unless `--hosts` named it.
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, extname, join, resolve } from "node:path";
+
+const args = process.argv.slice(2);
+const opt = (name) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+};
+const cairn = resolve(opt("--cairn") ?? "target/debug/cairn");
+const asked = opt("--hosts")?.split(",");
+const bin = (name) => resolve("tests/hosts/node_modules/.bin", name);
+
+// Programs that print and finish: strings, maps, records, closures, buffers and the newest
+// syntax, so each host is asked for everything the loader hands a program today.
+const PROGRAMS = ["hello", "json-parser", "bfs-grid", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes"];
+
+const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));
+const built = PROGRAMS.map((name) => {
+  const src = resolve("tests/corpus/run", `${name}.crn`);
+  execFileSync(cairn, ["build", src, "-o", join(dir, `${name}.wasm`)], { stdio: "pipe" });
+  return { name, expected: readFileSync(resolve("tests/corpus/run", `${name}.stdout`), "utf8") };
+});
+
+const run = (cmd, argv, opts = {}) =>
+  new Promise((done) => {
+    const p = spawn(cmd, argv, { cwd: dir, ...opts });
+    let out = "", err = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (err += d));
+    const timer = setTimeout(() => p.kill(), 60_000);
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      done({ out, err, code });
+    });
+    p.on("error", (e) => done({ out, err: String(e), code: -1 }));
+  });
+
+// What a page or a worker runs: the program's own loader, given somewhere to print.
+const harness = (name) => `
+  const lines = [];
+  const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
+  const { instantiate } = await import("./${name}.mjs");
+  const { exports } = await instantiate({ output });
+  exports.main();
+  return lines.join("");`;
+
+// A static server for the browsers, on a free port.
+async function serve() {
+  const types = { ".mjs": "text/javascript", ".wasm": "application/wasm", ".html": "text/html" };
+  const server = createServer((req, res) => {
+    const file = join(dir, basename(new URL(req.url, "http://x").pathname) || "index.html");
+    if (!existsSync(file)) return res.writeHead(404).end();
+    res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
+    res.end(readFileSync(file));
+  });
+  writeFileSync(join(dir, "index.html"), "<!doctype html><title>cairn</title>");
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  return { server, origin: `http://127.0.0.1:${server.address().port}` };
+}
+
+const HOSTS = {
+  node: { have: () => true, run: (p) => run(process.execPath, [`${p}.mjs`]) },
+  deno: { have: () => existsSync(bin("deno")), run: (p) => run(bin("deno"), ["run", "--allow-read", `${p}.mjs`]) },
+  bun: { have: () => existsSync(bin("bun")), run: (p) => run(bin("bun"), [`${p}.mjs`]) },
+  workerd: {
+    have: () => existsSync(bin("workerd")),
+    // A worker imports the module already compiled, and hands it to the loader.
+    run: async (p) => {
+      writeFileSync(join(dir, `${p}.worker.mjs`), `
+        import compiled from "./${p}.wasm";
+        import { instantiate } from "./${p}.mjs";
+        export default {
+          async fetch() {
+            const lines = [];
+            const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
+            try {
+              const { exports } = await instantiate({ module: compiled, output });
+              exports.main();
+              return new Response(lines.join(""));
+            } catch (e) {
+              return new Response(String(e && e.stack || e), { status: 500 });
+            }
+          },
+        };`);
+      const port = 20000 + Math.floor(Math.random() * 20000);
+      writeFileSync(join(dir, `${p}.capnp`), `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [(name = "main", worker = .w)],
+  sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
+);
+const w :Workerd.Worker = (
+  modules = [
+    (name = "worker.mjs", esModule = embed "${p}.worker.mjs"),
+    (name = "./${p}.mjs", esModule = embed "${p}.mjs"),
+    (name = "./${p}.wasm", wasm = embed "${p}.wasm"),
+  ],
+  compatibilityDate = "2026-12-01",
+);
+`);
+      const proc = spawn(bin("workerd"), ["serve", `${p}.capnp`], { cwd: dir });
+      let err = "";
+      proc.stderr.on("data", (d) => (err += d));
+      try {
+        for (let i = 0; i < 100; i++) {
+          try {
+            const r = await fetch(`http://127.0.0.1:${port}/`);
+            const out = await r.text();
+            return { out: r.ok ? out : "", err: r.ok ? "" : out, code: r.ok ? 0 : 1 };
+          } catch {
+            await new Promise((ok) => setTimeout(ok, 100));
+          }
+        }
+        return { out: "", err: err || "workerd didn't answer", code: 1 };
+      } finally {
+        proc.kill();
+      }
+    },
+  },
+  chromium: { browser: "chromium" },
+  firefox: { browser: "firefox" },
+  safari: {
+    have: () => process.platform === "darwin" && existsSync("/usr/bin/safaridriver"),
+    run: (p) => safari(p),
+  },
+};
+
+// Chromium and Firefox through Playwright: one page, each program imported there.
+let playwright;
+for (const [name, h] of Object.entries(HOSTS)) {
+  if (!h.browser) continue;
+  h.have = () => existsSync(bin("playwright-core"));
+  h.run = async (p) => {
+    playwright ??= await import(resolve("tests/hosts/node_modules/playwright-core/index.mjs"));
+    h.open ??= (async () => {
+      const { server, origin } = await serve();
+      const browser = await playwright[name].launch();
+      const page = await browser.newPage();
+      await page.goto(`${origin}/index.html`);
+      return { server, browser, page };
+    })();
+    const { page } = await h.open;
+    try {
+      const out = await page.evaluate(`(async () => { ${harness(p)} })()`);
+      return { out, err: "", code: 0 };
+    } catch (e) {
+      return { out: "", err: String(e.message || e), code: 1 };
+    }
+  };
+  h.close = async () => {
+    if (!h.open) return;
+    const { server, browser } = await h.open;
+    await browser.close();
+    server.close();
+  };
+}
+
+// Safari itself, through its WebDriver: macOS's own `safaridriver`.
+let safariSession, safariRefused;
+async function safari(p) {
+  if (safariRefused) return safariRefused;
+  if (!safariSession) {
+    const { server, origin } = await serve();
+    const port = 40000 + Math.floor(Math.random() * 10000);
+    const driver = spawn("/usr/bin/safaridriver", ["-p", String(port)]);
+    const wd = `http://127.0.0.1:${port}`;
+    let id;
+    for (let i = 0; i < 50 && !id; i++) {
+      try {
+        const r = await fetch(`${wd}/session`, {
+          method: "POST",
+          body: JSON.stringify({ capabilities: { alwaysMatch: { browserName: "safari" } } }),
+        });
+        const j = await r.json();
+        id = j.value?.sessionId;
+        if (!id) throw new Error(JSON.stringify(j.value));
+      } catch (e) {
+        if (i === 49) {
+          driver.kill();
+          server.close();
+          safariRefused = { out: "", err: `safaridriver: ${e.message} (run \`sudo safaridriver --enable\` once)`, code: 1, off: true };
+          return safariRefused;
+        }
+        await new Promise((ok) => setTimeout(ok, 200));
+      }
+    }
+    await fetch(`${wd}/session/${id}/url`, { method: "POST", body: JSON.stringify({ url: `${origin}/index.html` }) });
+    safariSession = { server, driver, wd, id };
+  }
+  const { wd, id } = safariSession;
+  const script = `const done = arguments[arguments.length - 1];
+    (async () => { ${harness(p)} })().then((out) => done({ out }), (e) => done({ err: String(e && e.message || e) }));`;
+  const r = await fetch(`${wd}/session/${id}/execute/async`, { method: "POST", body: JSON.stringify({ script, args: [] }) });
+  const v = (await r.json()).value ?? {};
+  return v.err ? { out: "", err: v.err, code: 1 } : { out: v.out ?? "", err: "", code: 0 };
+}
+
+let failed = 0;
+const names = asked ?? Object.keys(HOSTS);
+for (const host of names) {
+  const h = HOSTS[host];
+  if (!h) {
+    console.log(`${host}: no such host (${Object.keys(HOSTS).join(", ")})`);
+    failed++;
+    continue;
+  }
+  if (!h.have()) {
+    console.log(`${host}: skipped, not installed`);
+    if (asked) failed++;
+    continue;
+  }
+  const bad = [];
+  let off = false;
+  for (const p of built) {
+    const r = await h.run(p.name);
+    // Safari's automation switched off on this machine: skipped, unless it was asked for.
+    if (r.off && !asked) {
+      off = true;
+      break;
+    }
+    if (r.code !== 0 || r.out !== p.expected) {
+      bad.push(`${p.name}: ${r.code !== 0 ? `exit ${r.code}: ${r.err.trim().split("\n").slice(0, 4).join(" | ")}` : "printed something else"}`);
+    }
+  }
+  await h.close?.();
+  if (off) {
+    console.log(`${host}: skipped, its automation is off here (\`sudo safaridriver --enable\`)`);
+    continue;
+  }
+  console.log(bad.length ? `${host}: FAILED\n  ${bad.join("\n  ")}` : `${host}: ${built.length} programs, all as expected`);
+  failed += bad.length ? 1 : 0;
+}
+if (safariSession) {
+  await fetch(`${safariSession.wd}/session/${safariSession.id}`, { method: "DELETE" }).catch(() => {});
+  safariSession.driver.kill();
+  safariSession.server.close();
+}
+rmSync(dir, { recursive: true, force: true });
+process.exit(failed ? 1 : 0);

@@ -1675,3 +1675,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Adopted by the maintainer:** power asserts (milestone 4), `is not` binding and list
   patterns (a record before milestone 5), `dbg` (Phase 8), and a decision on `decimal`
   before the payments client. 46 rows remain.
+- **Recorded.** Run twice on each of the 601 films, the Rust version gave different
+  answers on two (films 1784 and 2704), so `tests/answers.crn` holds the Cairn version to
+  the other 599. The Cairn version had matched one run of the Rust version on those two
+  as well.
+

@@ -7,7 +7,7 @@
 
 Decision 0041 said how the v0.1 standard library's list is set: an application built in Cairn first, then what it reaches for written down, with what the model benchmark's failed answers reached for and the members already accepted onto the roadmap, then the whole reviewed as one surface and accepted in a record of its own. Milestone 3 of Phase 4 did each step:
 
-- **The application**: the plain film recommender, in `apps/films/`, gives the same five films as the Rust version on every one of 601 films compared (every eighth of the 4,803), and its tests hold it to those answers.
+- **The application**: the plain film recommender, in `apps/films/`, gives the same five films as a run of the Rust version on every one of 601 films compared (every eighth of the 4,803). On two of them the Rust version's own answers change from run to run, as it walks hash sets, so its tests hold it to the other 599.
 - **The list**: `docs/stdlib.md`, every member with its signature, whether it is a question or a promise, and its status; the namespaces under `Std`; and `Std.Crypto`'s names.
 - **The tests**: `crates/cairn-compiler/tests/stdlib.rs` reads the code generator and the loader and fails on a panic the compiler's table doesn't list; calls every member at its edges and fails on a panic the table doesn't allow; and fails when the page and the checker's table disagree on a member or its kind, or when the recommender calls a member the page doesn't list.
 

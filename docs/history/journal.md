@@ -2108,7 +2108,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   the optimiser drops it, and CI builds a waiting program all three ways.
 - **Hosts.** Node 24, Deno 2.9.6, Bun 1.4.5, `workerd`, Chromium 159 and Firefox 159 ran
   both waiting programs here. Bun and `workerd` were the two decision 0046 could not
-  confirm, and neither needed a setting. Safari, and Node 22's refusal, are CI's to say.
+  confirm, and neither needed a setting. In CI, Safari on GitHub's macOS runner ran both
+  as well, and Node 22 refused both at start, as it should.
 - **The fuzzer, on a seed it had never run**, found nothing in `await` and one break left
   from milestone 4: `let b = panic("x") else { ... };` passed the checker and the builder
   refused it as "destructuring a `void` value". A value that never arrives now ends the

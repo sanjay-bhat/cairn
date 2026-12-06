@@ -1,0 +1,34 @@
+warning[C0253]: `Basket` is deprecated: Use Cart.
+  --> errors/C0253-deprecated.crn:28:8
+   |
+28 | let b: Basket = Basket(3);
+   |        ^^^^^^ deprecated
+
+warning[C0253]: `Basket` is deprecated: Use Cart.
+  --> errors/C0253-deprecated.crn:28:17
+   |
+28 | let b: Basket = Basket(3);
+   |                 ^^^^^^ deprecated
+
+warning[C0253]: `Total` is deprecated: Totals now include tax.
+  --> errors/C0253-deprecated.crn:29:15
+   |
+29 | Console.Print(Total(100) + Cart(2).Size() + b.Items + Add(1, 2));
+   |               ^^^^^ deprecated
+help: use `TotalWithTax`
+
+warning[C0253]: `Size` is deprecated
+  --> errors/C0253-deprecated.crn:29:36
+   |
+29 | Console.Print(Total(100) + Cart(2).Size() + b.Items + Add(1, 2));
+   |                                    ^^^^ deprecated
+help: use `Count`
+
+warning[C0253]: `Add` is deprecated
+  --> errors/C0253-deprecated.crn:29:55
+   |
+29 | Console.Print(Total(100) + Cart(2).Size() + b.Items + Add(1, 2));
+   |                                                       ^^^ deprecated
+   = note: `Sum` doesn't take the same parameters as `Add`, return the same type and use the same capabilities, or is less visible: check the call after switching
+help: use `Sum`
+

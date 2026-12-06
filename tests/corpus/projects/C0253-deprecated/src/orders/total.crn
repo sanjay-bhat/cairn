@@ -1,0 +1,6 @@
+// A declaration on its way out, used from other files of the project: each use is
+// warned about where it is, and `use:` may name a declaration in another file of the
+// same namespace.
+/// What an order comes to.
+[Deprecated("Totals now include tax.", use: "TotalWithTax")]
+public int Total(int cents) => cents;

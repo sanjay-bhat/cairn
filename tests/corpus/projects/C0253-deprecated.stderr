@@ -1,0 +1,22 @@
+warning[C0253]: `Total` is deprecated: Totals now include tax.
+  --> src/main.crn:3:15
+   |
+ 3 | Console.Print(Total(100));
+   |               ^^^^^ deprecated
+help: use `TotalWithTax`
+
+warning[C0253]: `Total` is deprecated: Totals now include tax.
+  --> src/main.crn:4:27
+   |
+ 4 | Console.Print(Acme.Orders.Total(200));
+   |                           ^^^^^ deprecated
+help: use `TotalWithTax`
+
+warning[C0253]: `Total` is deprecated: Totals now include tax.
+  --> tests/orders/total.crn:2:18
+   |
+ 2 |     Assert.Equal(Total(100), 100);
+   |                  ^^^^^ deprecated
+help: use `TotalWithTax`
+
+Checked 4 files: no errors, 3 warnings.

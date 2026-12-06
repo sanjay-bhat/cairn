@@ -1,0 +1,14 @@
+// A pattern that matches every value makes the `else` dead.
+(int, int) Pair() => (1, 2);
+
+int First() {
+    let (a, _) = Pair();
+    return a;
+}
+
+int Second() {
+    let b = 2;
+    return b;
+}
+
+Console.Print(First() + Second());

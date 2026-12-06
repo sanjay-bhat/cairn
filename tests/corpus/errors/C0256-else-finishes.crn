@@ -1,0 +1,13 @@
+// The `else` of a `let ... else` has to leave: if it could finish, the names after it would
+// have no value.
+record User(string Name);
+
+string Name(Map<int, User> users, int id) {
+    let Some(user) = users.Get(id) else {
+        Console.Print($"no user {id}");
+    };
+    return user.Name;
+}
+
+let users: Map<int, User> = [:];
+Console.Print(Name(users, 1));

@@ -108,6 +108,22 @@ public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a 
 
 **Visibility:** declarations are visible within their package by default. `public` exports them from the package.
 
+### Deprecated
+
+```cairn
+/// What the customer pays.
+[Deprecated("Totals now include tax.", use: "TotalWithTax")]
+public Money Total(Order order) => Subtotal(order);
+```
+
+`[Deprecated]` marks a function, a method, a type, a field or a property as on its way out (decision 0055). Every use of it is warning C0253, with the message if there is one. Uses inside a declaration that is itself marked, and in its own doc comment, aren't warned about: code on its way out may use what goes with it.
+
+- **`use:` names what replaces it:** a declaration beside it, in the same namespace for a function or a type, or a member of the same type for a member. Each warning then has a fix that writes the new name in place of the old. The fix is certain, so `cairn fix` applies it, only when switching can't change what the call means: the same parameter types and names with no defaults, the same result, type parameters and capabilities, no less visible, and nothing else by that name declared in the caller's file. Otherwise it is a guess. A `use:` that names nothing beside it is error C0254.
+- **The arguments are literals:** an optional message, then `use:`, both strings written out. Anything else, or `[Deprecated]` on a parameter, a constructor, a test or a case, is C0254.
+- **It is always a warning.** The next step is removing the declaration.
+- **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
+- A module's interface (chapter 6) shows the attribute whole, message and `use:` included.
+
 ## Statements
 
 ```cairn
@@ -151,6 +167,13 @@ let area = match shape {
     Rect(w, h) => w * h,
     Empty => 0.0,
 };
+
+// `let ... else` binds what a pattern matched, or leaves (decision 0056). The `else` has
+// to leave: `return`, `break`, `continue`, or a call that never returns (C0256).
+let Some(user) = users.Get(id) else {
+    return Err(NotFound(id));
+};
+Send(user);
 
 // `is` tests a pattern and binds its variables in the code it guards.
 if (map.Get(key) is Some(value)) { Console.Print(value); }
@@ -229,7 +252,8 @@ test        = "test" string block ;
 eval        = "eval" string "foreach" "(" ident "in" expr ")" block ;
 
 type        = path [ "<" types ">" ] [ usesClause ] [ "?" ] | "(" types ")" ;   (* `uses` on a function type: chapter 3 *)
-pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns ")" ;
+pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns ")" | "[" [ listItem { "," listItem } ] "]" ;
+listItem    = pattern | ".." ;   (* ".." at most once, binding nothing *)
 ```
 
 ## Differences from C#
@@ -245,4 +269,6 @@ pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns "
 | Class inheritance | Interfaces and composition | Simpler model, Wasm GC-friendly |
 | `foreach (var x in xs)` | `foreach (x in xs)` | The binding is always immutable |
 | `x++` as an expression | Statement only | No order-of-evaluation puzzles |
+| `if (x is not Some(v)) return ...;`, then `v` | `let Some(v) = x else { return ...; };` | Rust's form: the names a guard binds are declared where they start, and the `else` must leave (decision 0056) |
+| `[first, .. var rest]` | `[first, ..]`, then `xs[1..]` | `..` binds nothing: the copy a slice makes is written where it happens (decision 0056) |
 | `Assert.Equal` from a test library | Built in: `test` blocks and `Assert` | Tests ship with the language; `cairn test` gives each one a fresh copy of the program ([decision 0024](../docs/decisions/0024-tests.md)) |

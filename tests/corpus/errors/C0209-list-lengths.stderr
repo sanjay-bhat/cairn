@@ -1,0 +1,8 @@
+error[C0209]: `match` doesn't handle `[_, _, ..]`
+  --> errors/C0209-list-lengths.crn:2:30
+   |
+ 2 | string Size(List<int> xs) => match xs {
+   |                              ^^^^^ missing cases
+   = note: add the missing cases, or `_ => ...` to handle everything else
+help: add the missing case
+

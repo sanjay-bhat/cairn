@@ -1,0 +1,16 @@
+error[C0125]: `..` binds nothing in Cairn, so `rest` would never get a value
+  --> errors/C0125-rest-bound.crn:5:13
+   |
+ 5 |     [first, ..rest] => first + Sum(xs[1..]),
+   |             ^^^^^^ the rest of the list isn't bound
+   = note: write `..`, and take the rest of the list with a slice: after `[first, ..]`, `xs[1..]` is everything but the first, a copy you can see
+help: write `..`
+
+error[C0125]: `..` binds nothing in Cairn, so `tail` would never get a value
+  --> errors/C0125-rest-bound.crn:10:9
+   |
+10 |     [_, .. var tail] => 1 + Count(xs[1..]),
+   |         ^^^^^^^^^^^ the rest of the list isn't bound
+   = note: write `..`, and take the rest of the list with a slice: after `[first, ..]`, `xs[1..]` is everything but the first, a copy you can see
+help: write `..`
+

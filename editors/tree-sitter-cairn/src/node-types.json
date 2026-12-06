@@ -192,6 +192,10 @@
         "named": true
       },
       {
+        "type": "list_pattern",
+        "named": true
+      },
+      {
         "type": "negative_number",
         "named": true
       },
@@ -1364,6 +1368,16 @@
     "type": "let_statement",
     "named": true,
     "fields": {
+      "else": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
       "pattern": {
         "multiple": false,
         "required": true,
@@ -1416,6 +1430,25 @@
       "types": [
         {
           "type": "_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "list_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "_pattern",
+          "named": true
+        },
+        {
+          "type": "rest_pattern",
           "named": true
         }
       ]
@@ -1859,6 +1892,11 @@
         }
       ]
     }
+  },
+  {
+    "type": "rest_pattern",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "return_expression",

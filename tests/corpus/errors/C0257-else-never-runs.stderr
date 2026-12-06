@@ -1,0 +1,14 @@
+warning[C0257]: this pattern matches every value, so the `else` never runs
+  --> errors/C0257-else-never-runs.crn:5:30
+   |
+ 5 |     let (a, _) = Pair() else {
+   |                              ^ never runs
+help: remove the `else`
+
+warning[C0257]: this pattern matches every value, so the `else` never runs
+  --> errors/C0257-else-never-runs.crn:12:20
+   |
+12 |     let b = 2 else {
+   |                    ^ never runs
+help: remove the `else`
+

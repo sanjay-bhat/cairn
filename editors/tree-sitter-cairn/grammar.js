@@ -240,6 +240,8 @@ export default grammar({
         field("pattern", $._pattern),
         optional(seq(":", field("type", $._type))),
         optional(seq("=", field("value", $._expression))),
+        // `let Some(user) = Find(id) else { return ...; };` (decision 0056).
+        optional(seq("else", field("else", $.block))),
         ";",
       ),
     expression_statement: ($) =>
@@ -424,7 +426,7 @@ export default grammar({
     // --------------------------------------------------------------------- patterns
 
     _pattern: ($) =>
-      choice($.wildcard, $.identifier, $.number, $.negative_number, $.string, $.boolean, $.case_pattern, $.tuple_pattern, $.parenthesized_pattern, $.unit),
+      choice($.wildcard, $.identifier, $.number, $.negative_number, $.string, $.boolean, $.case_pattern, $.tuple_pattern, $.list_pattern, $.parenthesized_pattern, $.unit),
     parenthesized_pattern: ($) => seq("(", $._pattern, ")"),
     wildcard: (_) => "_",
     negative_number: ($) => seq("-", $.number),
@@ -436,6 +438,9 @@ export default grammar({
         field("name", $.qualified_name),
       ),
     tuple_pattern: ($) => seq("(", $._pattern, ",", commaSep($._pattern), ")"),
+    // `[]`, `[first, ..]`, `[.., last]` (decision 0056): `..` binds nothing.
+    list_pattern: ($) => seq("[", commaSep(choice($._pattern, $.rest_pattern)), "]"),
+    rest_pattern: (_) => "..",
 
     // --------------------------------------------------------------------- literals
 

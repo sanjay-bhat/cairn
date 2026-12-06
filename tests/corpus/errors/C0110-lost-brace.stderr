@@ -1,0 +1,8 @@
+error[C0110]: this `{` is never closed
+  --> errors/C0110-lost-brace.crn:6:23
+   |
+ 6 |     foreach (x in xs) {
+   |                       ^ opened here
+   = note: the code goes back to this line's indentation at line 9 without a `}`
+help: close it after its last line
+

@@ -1,0 +1,169 @@
+// The Cairn GitHub Action's two reports (decision 0045, item 8):
+//   annotate <check.json>                     each problem `cairn check` found, as an
+//                                             annotation on the diff, with its fix, and
+//                                             `errors=N` in the step's output.
+//   summary <path> <base.json> <head.json> <check.json>
+//                                             what the pull request changes in what the
+//                                             code can reach, as Markdown.
+// Both read only what `cairn check --format json` and `cairn check --emit reach` print.
+import { appendFileSync, readFileSync } from "node:fs";
+
+/** A message as a workflow command carries it: `%`, CR and LF escaped. */
+export function escapeData(s) {
+  return String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+
+/** A property as a workflow command carries it: also `:` and `,`. */
+export function escapeProperty(s) {
+  return escapeData(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
+}
+
+/** The workflow commands that put each diagnostic on the diff, and the number of errors.
+ * `exitCode` is `cairn check`'s: 0 or 1 with a report is an answer; anything else, or no
+ * report, means the check didn't run, which is never a pass. */
+export function annotations(check, exitCode = 0) {
+  const lines = [];
+  let errors = 0;
+  if (!Array.isArray(check.diagnostics) || ![0, 1].includes(Number(exitCode))) {
+    lines.push(`::error title=Cairn::cairn check didn't run (exit code ${escapeData(exitCode)}, ${Array.isArray(check.diagnostics) ? "with" : "no"} report): check the path and the run's log.`);
+    return { lines, errors: 1, failed: true };
+  }
+  for (const d of check.diagnostics ?? []) {
+    const level = d.severity === "error" ? "error" : "warning";
+    if (level === "error") errors++;
+    const s = d.span ?? {};
+    const props = [
+      `file=${escapeProperty(d.file ?? "")}`,
+      `line=${s.line ?? 1}`,
+      `col=${s.column ?? 1}`,
+      `endLine=${s.endLine ?? s.line ?? 1}`,
+      `endColumn=${s.endColumn ?? s.column ?? 1}`,
+      `title=${escapeProperty(`Cairn ${d.code}`)}`,
+    ];
+    let text = d.message;
+    for (const n of d.notes ?? []) text += `\nnote: ${n}`;
+    const fix = (d.fixes ?? [])[0];
+    if (fix) text += `\nfix (${fix.certain ? "certain: cairn fix applies it" : "a guess"}): ${fix.message}`;
+    lines.push(`::${level} ${props.join(",")}::${escapeData(text)}`);
+  }
+  return { lines, errors };
+}
+
+/** Code from the pull request, safe inside Markdown's backticks: one line, no backticks, cut. */
+export function code(s) {
+  const one = String(s ?? "").replace(/[`\r\n]/g, " ").trim();
+  return one.length > 100 ? one.slice(0, 97) + "..." : one;
+}
+
+/** The members of `a` not in `b`, counted as multisets: `key` says what makes two equal. */
+function added(a, b, key) {
+  const left = new Map();
+  for (const x of b) left.set(key(x), (left.get(key(x)) ?? 0) + 1);
+  const out = [];
+  for (const x of a) {
+    const k = key(x);
+    if (left.get(k)) left.set(k, left.get(k) - 1);
+    else out.push(x);
+  }
+  return out;
+}
+
+const MOST = 15;
+
+function listed(items, show) {
+  const lines = items.slice(0, MOST).map(show);
+  if (items.length > MOST) lines.push(`- and ${items.length - MOST} more`);
+  return lines;
+}
+
+/** What the pull request changes in what the code can reach, as Markdown. */
+export function summary(path, base, head, check) {
+  const out = [`### Cairn: \`${code(path)}\``, ""];
+  const errors = (check.diagnostics ?? []).filter((d) => d.severity === "error").length;
+  const warnings = (check.diagnostics ?? []).length - errors;
+  out.push(`**Check:** ${errors} error${errors === 1 ? "" : "s"}, ${warnings} warning${warnings === 1 ? "" : "s"}${errors ? ", each on the diff with its fix" : ""}.`, "");
+  let changed = false;
+
+  // Capabilities: what needs each, and where the chains of calls to it start.
+  const caps = (r) => r.capabilities ?? {};
+  const before = caps(base);
+  const after = caps(head);
+  const capLines = [];
+  for (const [cap, needs] of Object.entries(after)) {
+    const was = before[cap] ?? [];
+    const fresh = added(needs, was, (n) => n.name);
+    if (!fresh.length) continue;
+    const label = was.length ? `**${cap}**, now also needed by` : `**${cap}**, new: needed by`;
+    for (const n of fresh) {
+      // Everything from the pull request goes inside code spans: a file named
+      // `@someone [a](link)` is text there, not a mention or a link.
+      const from = (n.reachedFrom ?? []).map((r) => `\`${code(r)}\``).join(", ") || "nothing yet";
+      capLines.push(`- ${label} \`${code(n.name)}\` (\`${code(n.file)}:${Number(n.line) || 0}\`), reached from ${from}`);
+    }
+  }
+  for (const [cap, needs] of Object.entries(before)) {
+    const gone = added(needs, after[cap] ?? [], (n) => n.name);
+    if (!(cap in after)) capLines.push(`- **${cap}** is no longer needed`);
+    else for (const n of gone) capLines.push(`- **${cap}** is no longer needed by \`${code(n.name)}\``);
+  }
+  if (capLines.length) {
+    changed = true;
+    out.push("**What the code may do** (each capability a function declares with `uses`):", ...listed(capLines, (l) => l), "");
+  }
+
+  // The interface: what other files and packages can use.
+  const lines = (r) => String(r.interface ?? "").split("\n").filter((l) => l.trim() && !l.startsWith("namespace "));
+  const plus = added(lines(head), lines(base), (l) => l.trim());
+  const minus = added(lines(base), lines(head), (l) => l.trim());
+  if (plus.length || minus.length) {
+    changed = true;
+    const diff = [...minus.map((l) => `- ${l}`), ...plus.map((l) => `+ ${l}`)];
+    const shown = diff.slice(0, 40);
+    if (diff.length > 40) shown.push(`  ... and ${diff.length - 40} more lines`);
+    out.push("**The interface** (what other files and packages can use):", "", "```diff", ...shown.map((l) => l.replace(/```/g, "'''")), "```", "");
+  }
+
+  // Places that can stop the program, and holes left to fill.
+  const key = (s) => `${s.kind ?? ""}\u0000${s.file}\u0000${s.code}`;
+  const newSites = added(head.sites ?? [], base.sites ?? [], key);
+  const goneSites = added(base.sites ?? [], head.sites ?? [], key);
+  if (newSites.length || goneSites.length) {
+    changed = true;
+    const kinds = {};
+    for (const s of newSites) kinds[s.kind] = (kinds[s.kind] ?? 0) + 1;
+    const by = Object.entries(kinds).map(([k, n]) => `\`${k}\` +${n}`).join(", ");
+    out.push(`**Places that can stop the program** (\`Unwrap\`, \`[]\`, \`panic\`, outside tests): ${newSites.length} new${by ? ` (${by})` : ""}, ${goneSites.length} gone.`);
+    out.push(...listed(newSites, (s) => `- \`${code(s.file)}:${Number(s.line) || 0}\`: \`${code(s.code)}\``), "");
+  }
+  const newHoles = added(head.holes ?? [], base.holes ?? [], (h) => `${h.file}\u0000${h.code}`);
+  if (newHoles.length) {
+    changed = true;
+    out.push(`**Holes left** (\`todo()\`): ${newHoles.length} new.`, ...listed(newHoles, (h) => `- \`${code(h.file)}:${Number(h.line) || 0}\`: \`${code(h.code)}\``), "");
+  }
+  if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, or its holes.", "");
+  out.push("<sub>Read from the code by `cairn check --emit reach`, without running it.</sub>");
+  return out.join("\n") + "\n";
+}
+
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+const [, , command, ...rest] = process.argv;
+if (command === "annotate") {
+  // Workflow commands are read from standard output; the count goes to the step's output.
+  const { lines, errors, failed } = annotations(readJson(rest[0]), rest[1] ?? 0);
+  for (const l of lines) process.stdout.write(l + "\n");
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `errors=${errors}\n`);
+  if (failed) process.exit(1);
+} else if (command === "summary") {
+  const [path, base, head, check] = rest;
+  process.stdout.write(summary(path, readJson(base), readJson(head), readJson(check)));
+} else if (command !== undefined) {
+  process.stderr.write("usage: cairn-action.mjs annotate <check.json> | summary <path> <base.json> <head.json> <check.json>\n");
+  process.exit(2);
+}

@@ -1,0 +1,110 @@
+// Tests the GitHub Action's reports (action/cairn-action.mjs) with no GitHub: the
+// annotations made from `cairn check --format json`, and the summary made from two
+// `cairn check --emit reach` reports. Run by scripts/check.sh and CI.
+import assert from "node:assert/strict";
+import { annotations, code, escapeData, escapeProperty, summary } from "../action/cairn-action.mjs";
+
+// Workflow commands: a message can't end the command early or forge another one.
+assert.equal(escapeData("50%\nnext"), "50%25%0Anext");
+assert.equal(escapeProperty("a:b,c"), "a%3Ab%2Cc");
+
+const check = {
+  diagnostics: [
+    {
+      code: "C0204",
+      severity: "error",
+      message: "can't add `string` and `int`",
+      file: "src/a,b.crn",
+      span: { line: 3, column: 5, endLine: 3, endColumn: 9 },
+      notes: ["convert one side"],
+      fixes: [{ message: "write `n.ToString()`", certain: true, edits: [] }],
+    },
+    {
+      code: "C0253",
+      severity: "warning",
+      message: "`Total` is deprecated\n::error::forged",
+      file: "src/main.crn",
+      span: { line: 1, column: 1, endLine: 1, endColumn: 6 },
+      fixes: [{ message: "use `Paid`", certain: false, edits: [] }],
+    },
+  ],
+};
+const { lines, errors } = annotations(check);
+assert.equal(errors, 1);
+assert.equal(lines.length, 2);
+assert.equal(
+  lines[0],
+  "::error file=src/a%2Cb.crn,line=3,col=5,endLine=3,endColumn=9,title=Cairn C0204::can't add `string` and `int`%0Anote%3A convert one side%0Afix (certain%3A cairn fix applies it)%3A write `n.ToString()`".replace(/%3A/g, ":"),
+);
+assert.ok(lines[1].startsWith("::warning file=src/main.crn,"), lines[1]);
+assert.ok(!lines[1].includes("\n") && lines[1].includes("%0A::error::forged"), lines[1]);
+assert.ok(lines[1].endsWith("fix (a guess): use `Paid`"), lines[1]);
+
+// A check that didn't run is never a pass: no report, or an exit code that isn't 0 or 1.
+assert.equal(annotations({}, 1).failed, true);
+assert.equal(annotations({ diagnostics: [] }, 2).failed, true);
+assert.equal(annotations({ diagnostics: [] }, 1).errors, 0);
+assert.ok(annotations({}, 101).lines[0].startsWith("::error title=Cairn::cairn check didn't run (exit code 101, no report)"));
+
+// Code from a pull request can't break out of its backticks or run on.
+assert.equal(code("a`b\nc"), "a b c");
+assert.equal(code("x".repeat(150)).length, 100);
+
+const base = {
+  capabilities: {
+    Net: [{ name: "Load", file: "src/catalog.crn", line: 3, reachedFrom: ["the program"] }],
+    Fs: [{ name: "Save", file: "src/save.crn", line: 1, reachedFrom: [] }],
+  },
+  sites: [
+    { kind: "[]", file: "src/main.crn", line: 4, code: "Console.Print(films[0]);" },
+    { kind: "Unwrap", file: "src/main.crn", line: 9, code: "let n = one.Unwrap();" },
+  ],
+  holes: [],
+  interface: "namespace Acme\n\npublic List<string> Load() uses Net;\npublic record Client(string Base) {\n    public string Get(string path);\n}\n",
+};
+const head = {
+  capabilities: {
+    Net: [
+      { name: "Load", file: "src/catalog.crn", line: 5, reachedFrom: ["the program"] },
+      { name: "Fetch", file: "src/net.crn", line: 2, reachedFrom: ["the program", 'test "loads"'] },
+    ],
+    Llm: [{ name: "Ask", file: "src/ai.crn", line: 1, reachedFrom: [] }],
+  },
+  // The same `[]` moved two lines down isn't new; a second `Unwrap` of the same text is.
+  sites: [
+    { kind: "[]", file: "src/main.crn", line: 6, code: "Console.Print(films[0]);" },
+    { kind: "Unwrap", file: "src/main.crn", line: 11, code: "let n = one.Unwrap();" },
+    { kind: "Unwrap", file: "src/main.crn", line: 12, code: "let n = one.Unwrap();" },
+    { kind: "panic", file: "src/main.crn", line: 14, code: "panic(\"`boom`\");" },
+  ],
+  holes: [{ file: "src/ai.crn", line: 2, code: "let reply: string = todo();" }],
+  interface: "namespace Acme\n\npublic List<string> Load() uses Net;\npublic record Client(string Base) {\n    public string Get(string path) uses Net;\n}\npublic string Fetch(string url) uses Net;\n",
+};
+const md = summary("examples/12-shop", base, head, check);
+assert.ok(md.startsWith("### Cairn: `examples/12-shop`\n"), md);
+assert.ok(md.includes("**Check:** 1 error, 1 warning, each on the diff with its fix."), md);
+assert.ok(md.includes("- **Net**, now also needed by `Fetch` (`src/net.crn:2`), reached from `the program`, `test \"loads\"`"), md);
+assert.ok(!md.includes("needed by `Load`"), md);
+assert.ok(md.includes("- **Llm**, new: needed by `Ask` (`src/ai.crn:1`), reached from nothing yet"), md);
+assert.ok(md.includes("- **Fs** is no longer needed"), md);
+assert.ok(md.includes("```diff\n-     public string Get(string path);\n+     public string Get(string path) uses Net;\n+ public string Fetch(string url) uses Net;\n```"), md);
+assert.ok(md.includes("2 new (`Unwrap` +1, `panic` +1), 0 gone."), md);
+assert.ok(md.includes("- `src/main.crn:14`: `panic(\" boom \");`"), md);
+assert.ok(md.includes("**Holes left** (`todo()`): 1 new."), md);
+
+// A hostile file name stays text: inside a code span, with no backtick to close it early.
+const hostile = { ...head, capabilities: { Net: [{ name: "F", file: "src/@sanjay <b>[click](https:evil.example) `x`.crn", line: 1, reachedFrom: ["@someone [a](b)"] }] } };
+const evil = summary(".", base, hostile, { diagnostics: [] });
+for (const line of evil.split("\n").filter((l) => l.includes("evil.example") || l.includes("@someone"))) {
+  const outside = line.split("`").filter((_, i) => i % 2 === 0).join("");
+  assert.ok(!/@|<b>|\]\(/.test(outside), `outside a code span: ${line}`);
+}
+
+// Nothing changed: said so in one line.
+const same = summary(".", head, head, { diagnostics: [] });
+assert.ok(same.includes("No change to what the code may do, its interface, the places that can stop it, or its holes."), same);
+assert.ok(same.includes("**Check:** 0 errors, 0 warnings."), same);
+// A base with no report (the path is new in this pull request) counts everything as new.
+assert.ok(summary(".", {}, head, { diagnostics: [] }).includes("**Net**, new: needed by `Load`"));
+
+console.log("action: annotations and summary ok");

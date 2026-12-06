@@ -272,6 +272,9 @@ pub enum StmtKind {
         pat: Pattern,
         ty: Option<Type>,
         init: Option<Expr>,
+        /// `let Some(user) = Find(id) else { return ...; };`: what runs when the pattern
+        /// doesn't match, which has to leave (decision 0056).
+        otherwise: Option<Box<Block>>,
     },
     /// An expression used as a statement. `semi` records whether it ended with `;`.
     Expr {
@@ -511,4 +514,11 @@ pub enum PatternKind {
         args: Option<Vec<Pattern>>,
     },
     Tuple(Vec<Pattern>),
+    /// `[]`, `[first, ..]`, `[.., last]`, `[a, b]`: a list of exactly these, or with `..`
+    /// (at `rest`, the number of patterns before it) at least these, first and last
+    /// (decision 0056). `..` binds nothing.
+    List {
+        items: Vec<Pattern>,
+        rest: Option<usize>,
+    },
 }

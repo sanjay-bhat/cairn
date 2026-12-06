@@ -381,7 +381,8 @@ await test("the index is current: every decision record in the repository is in 
   let journal = null;
   try { journal = readFileSync("docs/history/journal.md", "utf8"); } catch { /* this branch has none yet */ }
   if (journal) {
-    const last = [...journal.matchAll(/^## (.+)$/gm)].pop()[1].replace(/^[^:]*: /, "");
+    // As the index writes a title: the heading's text, without the backticks of its code.
+    const last = [...journal.matchAll(/^## (.+)$/gm)].pop()[1].replace(/^[^:]*: /, "").replace(/`/g, "");
     assert.ok(index.entries.some((e) => e.kind === "journal" && e.title.includes(last)), `the journal entry "${last}" isn't in the search index`);
     assert.ok(readFileSync(resolve(folder, "journal/index.html"), "utf8").length > 0, "the journal has no page");
   }

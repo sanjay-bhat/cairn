@@ -1373,9 +1373,14 @@ impl Found<'_> {
 
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
-            StmtKind::Let { init, .. } => {
+            StmtKind::Let {
+                init, otherwise, ..
+            } => {
                 if let Some(e) = init {
                     self.expr(e);
+                }
+                if let Some(b) = otherwise {
+                    self.block(b);
                 }
             }
             StmtKind::Expr { expr, .. } => self.expr(expr),

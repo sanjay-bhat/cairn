@@ -107,6 +107,8 @@ Write `todo()` wherever code isn't written yet: `check` then returns, for each o
 If `check` marks an error `stuck`, three edits near it haven't fixed it: call `manager` with the same `file` (and the same `text`, if you sent one), which hands over what the error means, a program that causes it, the compiler's fix tried on your file, and the section of the spec the rule comes from. \
 Lines and columns start at 1 and columns count characters, as in the compiler's own messages. \
 A tool that takes a position accepts `name` instead of `column`: the name as written on that line. \
+To try an idea without writing a file, `run` it: it runs with no permissions and a time limit. \
+To change one function, ask `context` for it in place of reading the files around it. \
 Every tool reads the file from disk; pass `text` to ask about text that isn't saved.";
 
 fn response(id: &Value, result: Value) -> Value {
@@ -196,19 +198,22 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "references",
         title: "Find uses of a name",
-        description: "Every place the name at a position is used, with the line of code at each. The declaration is included unless `declaration` is false.",
+        description: "Every place the name at a position is used, with the line of code at each. The declaration is included unless `declaration` is false. `count` is all of them; past `budget` (estimated tokens, default 8000) the rest are left out and `notShown` says how many.",
         on_file: true,
         at_position: true,
-        extra: &[("declaration", "boolean", "Include the declaration itself (default true).", false)],
+        extra: &[
+            ("declaration", "boolean", "Include the declaration itself (default true).", false),
+            ("budget", "integer", BUDGET_HELP, false),
+        ],
         read_only: true,
     },
     Tool {
         name: "outline",
         title: "Outline a file",
-        description: "A file's declarations: functions, types and their members, tests, and top-level `let`s, each with its signature and line.",
+        description: "A file's declarations: functions, types and their members, tests, and top-level `let`s, each with its signature and line. Past `budget` (estimated tokens, default 8000) the rest are left out and `notShown` says how many.",
         on_file: true,
         at_position: false,
-        extra: &[],
+        extra: &[("budget", "integer", BUDGET_HELP, false)],
         read_only: true,
     },
     Tool {
@@ -233,6 +238,18 @@ const TOOLS: &[Tool] = &[
         read_only: false,
     },
     Tool {
+        name: "run",
+        title: "Run a snippet",
+        description: "Runs a small Cairn program given as `code`, with no permissions and a time limit, and returns what it printed: for trying an idea without writing a file. The program is one file on its own (top-level statements, or a `Main` function) and can't use a project's namespaces. Nothing is granted: a program that declares a capability (`uses`) or an `extern` isn't run, and `refused` names each one and where it is declared. A program with errors isn't run either, and its diagnostics come back as `check` gives them. A panic comes back with its message and frames; output past 4,000 characters is cut.",
+        on_file: false,
+        at_position: false,
+        extra: &[
+            ("code", "string", "The program: one file of Cairn.", true),
+            ("timeoutSeconds", "number", "Stop it after this long (default 10, at most 60).", false),
+        ],
+        read_only: true,
+    },
+    Tool {
         name: "explain",
         title: "Explain an error code",
         description: "What an error or warning code means, with a small program that produces it, what the compiler says about that program, the program after the compiler's fix where that fix leaves a program with no errors, and the section of the spec the rule comes from.",
@@ -254,18 +271,397 @@ const TOOLS: &[Tool] = &[
         read_only: true,
     },
     Tool {
+        name: "context",
+        title: "Get what changing a declaration needs",
+        description: "Everything needed to change one function, type or member, in one answer sized to a token budget, in place of reading the files around it: its text and doc comment; the signature and doc comment of each declaration of the project it uses (not their bodies); and every place that uses it, the tests apart. Point at the declaration's name or at a use of it; a local gives the function it is in. Filled in that order until `budget` (estimated tokens, default 2000) is spent; `notShown` counts what didn't fit, and a declaration too large on its own is cut to whole lines. `references`, `docs` or a larger budget reach the rest.",
+        on_file: true,
+        at_position: true,
+        extra: &[(
+            "budget",
+            "integer",
+            "Roughly how many tokens the answer may take: 200 to 20000, default 2000.",
+            false,
+        )],
+        read_only: true,
+    },
+    Tool {
         name: "interface",
         title: "See what a namespace offers",
-        description: "What a project's namespaces offer other files, as Cairn declarations without bodies: every function's signature, every type with its members, every constant with its type, and the first paragraph of each doc comment. Nothing private is shown, nor what an opaque type is made of. Read this in place of a namespace's files before using it. `path` is a file or a folder of a project (its `src/orders`, or the project's own folder for all of it).",
+        description: "What a project's namespaces offer other files, as Cairn declarations without bodies: every function's signature, every type with its members, every constant with its type, and the first paragraph of each doc comment. Nothing private is shown, nor what an opaque type is made of. Read this in place of a namespace's files before using it. `path` is a file or a folder of a project (its `src/orders`, or the project's own folder for all of it). Past `budget` (estimated tokens, default 8000) the rest is left out and `notShown` says how many declarations: ask for one folder at a time.",
         on_file: false,
         at_position: false,
         extra: &[
             ("path", "string", "A folder or a .crn file of a project.", true),
             ("public", "boolean", "Only what other packages see.", false),
+            ("budget", "integer", BUDGET_HELP, false),
         ],
         read_only: true,
     },
 ];
+
+/// How long `run` lets a snippet run when not told, and at most.
+const RUN_SECONDS: f64 = 10.0;
+const RUN_SECONDS_MOST: f64 = 60.0;
+/// The longest snippet `run` takes.
+const RUN_BYTES_MOST: usize = 100 * 1024;
+
+/// What a file declares it needs from its host: each capability in a `uses` (the file's
+/// own, a function's, a method's) and each `extern`, with what declares it. `run` grants
+/// none of them.
+fn declared_needs(file: &cairn_compiler::syntax::ast::File) -> Vec<(String, String, Span)> {
+    use cairn_compiler::syntax::ast::{Item, ItemKind, TopDecl};
+    fn item(it: &Item, out: &mut Vec<(String, String, Span)>) {
+        match &it.kind {
+            ItemKind::Function(f) => {
+                for u in &f.uses {
+                    out.push((u.name.clone(), f.name.name.clone(), u.span));
+                }
+            }
+            ItemKind::Extern(f) => {
+                out.push(("an extern".into(), f.name.name.clone(), f.name.span));
+                for u in &f.uses {
+                    out.push((u.name.clone(), f.name.name.clone(), u.span));
+                }
+            }
+            ItemKind::Record(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Class(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Enum(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Interface(d) => d.members.iter().for_each(|m| item(m, out)),
+            ItemKind::Extend(d) => d.members.iter().for_each(|m| item(m, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for d in &file.decls {
+        match d {
+            TopDecl::Uses(caps, _) => {
+                for u in caps {
+                    out.push((u.name.clone(), "the file".into(), u.span));
+                }
+            }
+            TopDecl::Item(it) => item(it, &mut out),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `run`: a snippet checked, refused if it needs anything, else built and run with nothing
+/// granted (Phase 4 milestone 4, from Ruby's `irb`).
+fn run_snippet(args: &Value) -> Answer {
+    let Some(code) = args.get("code").as_str() else {
+        return Err("`code` is needed: the program to run, as text".into());
+    };
+    if code.len() > RUN_BYTES_MOST {
+        return Err(format!(
+            "`code` is {} bytes; `run` takes at most {RUN_BYTES_MOST}. Write it to a file and use `test`",
+            code.len()
+        ));
+    }
+    let seconds = match args.get("timeoutSeconds") {
+        Value::Null => RUN_SECONDS,
+        Value::Num(n) if *n > 0.0 && *n <= RUN_SECONDS_MOST => *n,
+        _ => {
+            return Err(format!(
+                "`timeoutSeconds` must be more than 0 and at most {RUN_SECONDS_MOST}"
+            ))
+        }
+    };
+    let path = "snippet.crn";
+    let asked = Asked {
+        path: path.to_string(),
+        source: SourceFile::new(path.to_string(), code.to_string()),
+    };
+    let mut db = Database::new();
+    db.set_file(path, code);
+    let diags = db.diagnostics(path);
+    let errors = diags.iter().filter(|d| d.is_error()).count();
+    if errors > 0 {
+        let none = vec![0; diags.len()];
+        let checked = check_json(&asked, &diags, &none);
+        return Ok(with(checked, vec![("ran", false.into())]));
+    }
+    let needs = declared_needs(&db.parse(path).file);
+    if !needs.is_empty() {
+        let refused: Vec<Value> = needs
+            .iter()
+            .map(|(what, by, span)| {
+                obj([
+                    ("capability", what.as_str().into()),
+                    ("declaredBy", by.as_str().into()),
+                    ("line", asked.source.line_col(span.start).0.into()),
+                ])
+            })
+            .collect();
+        return Ok(obj([
+            ("ran", false.into()),
+            ("refused", refused.into()),
+            ("message", "`run` grants no capabilities, so a program that declares one isn't run: loading it would fail, as it does in a host that grants fewer than a program declares. Try the part that needs nothing, or run it with `cairn run` yourself.".into()),
+        ]));
+    }
+    let wasm = match db.build(path) {
+        Ok(wasm) => wasm,
+        Err(diags) => {
+            let none = vec![0; diags.len()];
+            let checked = check_json(&asked, &diags, &none);
+            return Ok(with(checked, vec![("ran", false.into())]));
+        }
+    };
+    if !cairn_compiler::codegen::has_entry(&wasm) {
+        return Err(
+            "this program has nothing to run: add top-level statements or a `Main` function".into(),
+        );
+    }
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    if let Some(problem) = crate::node_problem(&node) {
+        return Err(problem
+            .trim()
+            .trim_start_matches("error: ")
+            .replace("`cairn run`", "`run`"));
+    }
+    let limit = std::time::Duration::from_secs_f64(seconds);
+    let ran = crate::snippet::run(&node, &wasm, limit)?;
+    let mut fields = vec![("ran", Value::from(true))];
+    let shown: String = ran.stdout.chars().take(OUTPUT_MOST).collect();
+    let cut = shown.len() < ran.stdout_bytes;
+    fields.push((
+        "output",
+        if cut {
+            format!(
+                "{shown}\n... (it printed {} bytes; the first {OUTPUT_MOST} characters are shown)",
+                ran.stdout_bytes
+            )
+        } else {
+            shown
+        }
+        .into(),
+    ));
+    // Stopped by the time limit, or by a signal (Node out of memory): no exit code.
+    if ran.timed_out {
+        fields.push(("timedOut", true.into()));
+    } else if let Some(code) = ran.code {
+        fields.push(("exitCode", code.into()));
+    }
+    let all: Vec<&str> = ran.stderr.lines().collect();
+    if let Some(at) = all.iter().position(|l| l.starts_with("panic: ")) {
+        let message = all[at].trim_start_matches("panic: ");
+        let frames: Vec<Value> = all[at + 1..]
+            .iter()
+            .map(|l| l.trim())
+            .take_while(|l| !l.is_empty())
+            .map(|l| Value::from(l.trim_start_matches("at ")))
+            .collect();
+        fields.push((
+            "panic",
+            obj([("message", message.into()), ("frames", frames.into())]),
+        ));
+    } else if ran.timed_out {
+        fields.push((
+            "message",
+            format!("stopped after {seconds} seconds without finishing").into(),
+        ));
+    } else if ran.code != Some(0) && ran.stderr.contains("heap out of memory") {
+        fields.push((
+            "message",
+            format!(
+                "stopped: its objects took more than {} MB of memory",
+                crate::snippet::HEAP_MB
+            )
+            .into(),
+        ));
+    } else if ran.code != Some(0) && !ran.stderr.trim().is_empty() {
+        let said: String = ran.stderr.trim().chars().take(MESSAGE_MOST).collect();
+        fields.push(("message", said.into()));
+    }
+    let warnings = diags.len();
+    if warnings > 0 {
+        fields.push(("warnings", warnings.into()));
+    }
+    fields.push(("ms", (ran.ms as usize).into()));
+    Ok(with(obj([]), fields))
+}
+
+/// How many estimated tokens `context` gives when not told.
+const CONTEXT_BUDGET: usize = 2000;
+
+/// How many `references`, `outline` and `interface` give when not told: most answers
+/// whole, and a stop for the ones that grow with the project (decision 0054).
+const LIST_BUDGET: usize = 8000;
+
+const BUDGET_HELP: &str = "Roughly how many tokens the answer may take: 200 to 20000.";
+
+/// The `budget` argument, in estimated tokens (four characters to one).
+fn budget_arg(args: &Value, default: usize) -> Result<usize, String> {
+    match args.get("budget") {
+        Value::Null => Ok(default),
+        v => match v.as_u32() {
+            Some(n) if (200..=20000).contains(&n) => Ok(n as usize),
+            _ => Err("`budget` is a number of tokens from 200 to 20000".into()),
+        },
+    }
+}
+
+/// Estimated tokens in `text`: four characters to one, rounded up.
+fn tokens(text: &str) -> usize {
+    text.chars().count().div_ceil(4)
+}
+
+/// `text` cut to the whole lines that fit in `budget` estimated tokens as it is sent, in a
+/// JSON string (the first line at least, itself cut if it must be), and how many lines were
+/// left out.
+fn cut_lines(text: &str, budget: usize) -> (String, usize) {
+    // Characters as sent: a newline, a quote or a backslash is written as two.
+    let sent = |t: &str| {
+        t.chars()
+            .map(|c| if matches!(c, '\n' | '"' | '\\') { 2 } else { 1 })
+            .sum::<usize>()
+    };
+    let room = budget * 4;
+    if sent(text) <= room {
+        return (text.to_string(), 0);
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut kept = String::new();
+    let (mut used, mut chars) = (0, 0);
+    for line in &lines {
+        let more = sent(line) + if used == 0 { 0 } else { 2 };
+        if used > 0 && chars + more > room {
+            break;
+        }
+        if used > 0 {
+            kept.push('\n');
+        }
+        kept.push_str(line);
+        chars += more;
+        used += 1;
+    }
+    if chars > room {
+        kept = kept.chars().take(room.max(4) / 2).collect();
+    }
+    (kept, lines.len() - used)
+}
+
+/// The files one answer reads, each one's text and symbols made once however often it is
+/// asked about: a declaration of a thousand names mustn't make a thousand outlines.
+struct Files<'d> {
+    db: &'d Database,
+    read: HashMap<String, Asked>,
+    symbols: HashMap<String, Vec<Symbol>>,
+}
+
+impl<'d> Files<'d> {
+    fn new(db: &'d Database) -> Self {
+        Files {
+            db,
+            read: HashMap::new(),
+            symbols: HashMap::new(),
+        }
+    }
+
+    fn at(&mut self, path: &str) -> &Asked {
+        let db = self.db;
+        self.read.entry(path.to_string()).or_insert_with(|| Asked {
+            path: path.to_string(),
+            source: SourceFile::new(path.to_string(), db.text(path).to_string()),
+        })
+    }
+
+    fn symbols(&mut self, path: &str) -> &[Symbol] {
+        let db = self.db;
+        self.symbols
+            .entry(path.to_string())
+            .or_insert_with(|| db.view(path).ide().symbols())
+    }
+}
+
+/// The entries of `all` that fit in `budget` estimated tokens, in order, skipping any that
+/// doesn't, and how many were skipped.
+fn within(all: Vec<Value>, budget: usize) -> (Vec<Value>, usize) {
+    let total = all.len();
+    let mut spent = 0;
+    let mut kept = Vec::new();
+    for v in all {
+        let cost = tokens(&v.to_json()) + 1;
+        if spent + cost > budget {
+            continue;
+        }
+        spent += cost;
+        kept.push(v);
+    }
+    let left = total - kept.len();
+    (kept, left)
+}
+
+/// `interface`'s text cut after the last declaration that fits in `budget` estimated tokens,
+/// and how many declarations were left out. Declarations are apart by a blank line.
+fn cut_interface(text: &str, budget: usize) -> (String, usize) {
+    if tokens(text) <= budget {
+        return (text.to_string(), 0);
+    }
+    let blocks: Vec<&str> = text.split("\n\n").collect();
+    let mut kept = String::new();
+    let mut at = 0;
+    while at < blocks.len() && tokens(&kept) + tokens(blocks[at]) < budget {
+        kept.push_str(blocks[at]);
+        kept.push_str("\n\n");
+        at += 1;
+    }
+    let left = blocks[at..]
+        .iter()
+        .filter(|b| !b.trim().is_empty() && !b.trim_start().starts_with("namespace "))
+        .count();
+    (kept, left)
+}
+
+/// An answer with what didn't fit its budget said, if anything didn't: `notShown` counts
+/// the entries of `what` left out, as `context`'s counts each part's.
+fn cut_noted(v: Value, what: &str, left: usize, budget: usize) -> Value {
+    if left == 0 {
+        return v;
+    }
+    with(
+        v,
+        vec![
+            ("notShown", obj([(what, left.into())])),
+            ("budget", budget.into()),
+        ],
+    )
+}
+
+/// The symbol whose name is at `span`, with the symbol it is a member of.
+fn symbol_named_at<'s>(
+    symbols: &'s [Symbol],
+    span: Span,
+    parent: Option<&'s Symbol>,
+) -> Option<(&'s Symbol, Option<&'s Symbol>)> {
+    for s in symbols {
+        if s.name_span == span {
+            return Some((s, parent));
+        }
+        if s.span.start <= span.start && span.end <= s.span.end {
+            if let Some(found) = symbol_named_at(&s.children, span, Some(s)) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// The innermost function, type or member whose span holds `span`.
+fn enclosing(symbols: &[Symbol], span: Span) -> Option<&Symbol> {
+    let mut best = None;
+    for s in symbols {
+        if s.span.start <= span.start && span.end <= s.span.end {
+            best = enclosing(&s.children, span)
+                .filter(|c| c.kind != "variable" && c.kind != "case" && c.kind != "field")
+                .or(Some(s));
+            if s.kind == "variable" {
+                best = None;
+            }
+        }
+    }
+    best
+}
 
 fn tool_json(t: &Tool) -> Value {
     let prop = |ty: &str, description: &str| {
@@ -932,6 +1328,7 @@ impl Server {
             Value::Bool(b) => *b,
             _ => return Err("`public` must be true or false".into()),
         };
+        let budget = budget_arg(args, LIST_BUDGET)?;
         let real = std::fs::canonicalize(path).map_err(|e| format!("can't read {path}: {e}"))?;
         if !inside(&self.root, &real) {
             return Err(format!(
@@ -961,11 +1358,221 @@ impl Server {
         let text = crate::project::interface_text(&found, &under, public, &|p| {
             std::fs::read_to_string(p).ok()
         })?;
-        Ok(obj([
-            ("path", path.into()),
-            ("public", public.into()),
-            ("interface", text.into()),
-        ]))
+        let (text, left) = cut_interface(&text, budget);
+        Ok(cut_noted(
+            obj([
+                ("path", path.into()),
+                ("public", public.into()),
+                ("interface", text.into()),
+            ]),
+            "declarations",
+            left,
+            budget,
+        ))
+    }
+
+    /// `context`: a declaration's text, what it uses, and what uses it, within a budget of
+    /// estimated tokens (decision 0054). Every part is measured as the JSON it is sent as.
+    fn context(&mut self, args: &Value) -> Answer {
+        use cairn_compiler::db::Place;
+        let budget = budget_arg(args, CONTEXT_BUDGET)?;
+        let asked = self.open(args)?;
+        let offset = asked.offset(args)?;
+        let path = asked.path.clone();
+        let across = self.db.in_project(&path);
+        let db = &self.db;
+        // The declaration: where the name at that place is declared.
+        let definition = |path: &str, at: u32| -> Option<Place> {
+            if across {
+                db.definition(path, at)
+            } else {
+                db.view(path).ide().definition(at).map(|span| Place {
+                    path: path.to_string(),
+                    span,
+                })
+            }
+        };
+        let Some(declared) = definition(&path, offset) else {
+            return Err(format!("nothing declared in {path} is named at that place: point at a function, a type or a member, or at a use of one"));
+        };
+        let mut files = Files::new(db);
+        let Some(target) = enclosing(files.symbols(&declared.path), declared.span).cloned() else {
+            return Err("that name is declared, but not as a function, type or member: `context` is about one of those".into());
+        };
+        let text = db.text(&declared.path).to_string();
+        let whole = text
+            .get(target.span.start as usize..target.span.end as usize)
+            .unwrap_or("");
+        // The answer's own keys and `notShown`, counted before anything goes in.
+        let mut spent = 60;
+        let mut not_shown: Vec<(&str, Value)> = Vec::new();
+        let line = files
+            .at(&declared.path)
+            .source
+            .line_col(target.span.start)
+            .0;
+        let mut declaration = vec![
+            ("file", Value::from(declared.path.as_str())),
+            ("line", line.into()),
+            ("kind", target.kind.into()),
+        ];
+        if let Some(doc) = db
+            .hover(&declared.path, target.name_span.start)
+            .and_then(|h| h.doc)
+        {
+            declaration.push(("docs", doc.into()));
+        }
+        // A declaration over the budget on its own is cut to whole lines.
+        let room =
+            budget.saturating_sub(spent + tokens(&with(obj([]), declaration.clone()).to_json()));
+        let (code, lines_cut) = cut_lines(whole, room);
+        declaration.push(("code", code.into()));
+        let declaration = with(obj([]), declaration);
+        spent += tokens(&declaration.to_json());
+        if lines_cut > 0 {
+            not_shown.push(("declarationLines", lines_cut.into()));
+        }
+        // What it uses: each declaration a name in it stands for, once, outside it. The
+        // file's own view answers for its own names; only a name declared in another file
+        // asks the project, which searches every file.
+        let view = db.view(&declared.path);
+        let ide = view.ide();
+        let resolve = |at: u32| -> Option<Place> {
+            match ide.definition(at) {
+                Some(span) => Some(Place {
+                    path: declared.path.clone(),
+                    span,
+                }),
+                None if across => db.definition(&declared.path, at),
+                None => None,
+            }
+        };
+        let (lexed, _) = cairn_compiler::syntax::lexer::lex(&text);
+        let mut seen: Vec<(String, u32)> = Vec::new();
+        let mut shown: Vec<(String, u32)> = Vec::new();
+        let mut uses = Vec::new();
+        let mut uses_left = 0;
+        for t in &lexed {
+            if !matches!(t.kind, cairn_compiler::syntax::lexer::TokenKind::Ident(_))
+                || t.span.start < target.span.start
+                || t.span.end > target.span.end
+            {
+                continue;
+            }
+            let Some(there) = resolve(t.span.start) else {
+                continue;
+            };
+            let inside = there.path == declared.path
+                && there.span.start >= target.span.start
+                && there.span.end <= target.span.end;
+            let key = (there.path.clone(), there.span.start);
+            if inside || seen.contains(&key) {
+                continue;
+            }
+            seen.push(key.clone());
+            // A field of a type already shown is in that type's signature.
+            if let Some((field, Some(owner))) =
+                symbol_named_at(files.symbols(&there.path), there.span, None)
+            {
+                if field.kind == "field"
+                    && shown.contains(&(there.path.clone(), owner.name_span.start))
+                {
+                    continue;
+                }
+            }
+            if spent >= budget {
+                uses_left += 1;
+                continue;
+            }
+            let Some(hover) = db.hover(&declared.path, t.span.start) else {
+                continue;
+            };
+            let mut fields = vec![("code", Value::from(hover.code.as_str()))];
+            if let Some(doc) = &hover.doc {
+                fields.push(("docs", doc.as_str().into()));
+            }
+            let (line, _) = files.at(&there.path).source.line_col(there.span.start);
+            fields.push(("file", there.path.as_str().into()));
+            fields.push(("line", line.into()));
+            let entry = with(obj([]), fields);
+            let cost = tokens(&entry.to_json()) + 1;
+            if spent + cost > budget {
+                uses_left += 1;
+                continue;
+            }
+            spent += cost;
+            shown.push(key);
+            uses.push(entry);
+        }
+        if uses_left > 0 {
+            not_shown.push(("uses", Value::from(uses_left)));
+        }
+        // What uses it: the places, the tests apart.
+        let places = if across {
+            db.references(&declared.path, declared.span.start, false)
+        } else {
+            db.view(&declared.path)
+                .ide()
+                .references(declared.span.start, false)
+                .into_iter()
+                .map(|span| Place {
+                    path: declared.path.clone(),
+                    span,
+                })
+                .collect()
+        };
+        let tests_of_project: Vec<&str> = self.project.as_ref().map_or(Vec::new(), |p| {
+            p.layout
+                .members
+                .iter()
+                .filter(|m| m.role == cairn_compiler::project::Role::Test)
+                .map(|m| m.path.as_str())
+                .collect()
+        });
+        let (mut used_by, mut tests) = (Vec::new(), Vec::new());
+        let (mut used_left, mut tests_left) = (0, 0);
+        for place in &places {
+            let in_test = tests_of_project.contains(&place.path.as_str())
+                || enclosing(files.symbols(&place.path), place.span)
+                    .is_some_and(|s| s.kind == "test");
+            let (list, left) = if in_test {
+                (&mut tests, &mut tests_left)
+            } else {
+                (&mut used_by, &mut used_left)
+            };
+            if spent >= budget {
+                *left += 1;
+                continue;
+            }
+            let found = files.at(&place.path).location(place.span);
+            let cost = tokens(&found.to_json()) + 1;
+            if spent + cost > budget {
+                *left += 1;
+                continue;
+            }
+            spent += cost;
+            list.push(found);
+        }
+        if used_left > 0 {
+            not_shown.push(("usedBy", Value::from(used_left)));
+        }
+        if tests_left > 0 {
+            not_shown.push(("tests", Value::from(tests_left)));
+        }
+        let mut fields = vec![
+            ("declaration", declaration),
+            ("uses", uses.into()),
+            ("usedBy", used_by.into()),
+            ("tests", tests.into()),
+            ("budget", budget.into()),
+        ];
+        if !not_shown.is_empty() {
+            fields.push(("notShown", with(obj([]), not_shown)));
+        }
+        // What the answer takes, measured on it as sent.
+        let answer = with(obj([]), fields);
+        let took = tokens(&answer.to_json()) + 8;
+        Ok(with(answer, vec![("tokens", took.into())]))
     }
 
     /// A place in a file of the project that isn't the one asked about.
@@ -980,9 +1587,11 @@ impl Server {
     fn call(&mut self, tool: &str, args: &Value) -> Answer {
         match tool {
             "test" => return run_tests(args, &self.root),
+            "run" => return run_snippet(args),
             "explain" => return explain(args),
             "manager" => return self.manager(args),
             "interface" => return self.interface(args),
+            "context" => return self.context(args),
             _ => {}
         }
         let asked = self.open(args)?;
@@ -1064,20 +1673,26 @@ impl Server {
                     Value::Bool(b) => *b,
                     _ => return Err("`declaration` must be true or false".into()),
                 };
+                let budget = budget_arg(args, LIST_BUDGET)?;
                 if across {
                     if self.db.definition(path, offset).is_none() {
                         return Err("nothing declared in this project is named at that place: it may be a keyword, a literal, or part of the standard library".into());
                     }
+                    let mut files = Files::new(&self.db);
                     let found: Vec<Value> = self
                         .db
                         .references(path, offset, with_declaration)
                         .iter()
-                        .map(|p| self.elsewhere(p))
+                        .map(|p| files.at(&p.path).location(p.span))
                         .collect();
-                    return Ok(noted(obj([
-                        ("count", found.len().into()),
-                        ("references", found.into()),
-                    ])));
+                    let count = found.len();
+                    let (found, left) = within(found, budget);
+                    return Ok(noted(cut_noted(
+                        obj([("count", count.into()), ("references", found.into())]),
+                        "references",
+                        left,
+                        budget,
+                    )));
                 }
                 if ide.definition(offset).is_none() {
                     return Err(format!(
@@ -1089,10 +1704,14 @@ impl Server {
                     .into_iter()
                     .map(|s| asked.location(s))
                     .collect();
-                Ok(noted(obj([
-                    ("count", found.len().into()),
-                    ("references", found.into()),
-                ])))
+                let count = found.len();
+                let (found, left) = within(found, budget);
+                Ok(noted(cut_noted(
+                    obj([("count", count.into()), ("references", found.into())]),
+                    "references",
+                    left,
+                    budget,
+                )))
             }
             "outline" => {
                 fn entry(s: &Symbol, asked: &Asked) -> Value {
@@ -1117,11 +1736,62 @@ impl Server {
                     }
                     with(obj([]), fields)
                 }
-                let symbols: Vec<Value> = ide.symbols().iter().map(|s| entry(s, &asked)).collect();
-                Ok(noted(obj([
-                    ("file", path.into()),
-                    ("declarations", symbols.into()),
-                ])))
+                let budget = budget_arg(args, LIST_BUDGET)?;
+                let symbols = ide.symbols();
+                // Whole declarations first, in order, skipping any that doesn't fit...
+                let mut spent = 0;
+                let mut slots: Vec<Option<Value>> = symbols
+                    .iter()
+                    .map(|s| {
+                        let whole = entry(s, &asked);
+                        let cost = tokens(&whole.to_json()) + 1;
+                        (spent + cost <= budget).then(|| {
+                            spent += cost;
+                            whole
+                        })
+                    })
+                    .collect();
+                // ...then a type too large for what was left, with the members that fit.
+                for (s, slot) in symbols.iter().zip(slots.iter_mut()) {
+                    if slot.is_some() || s.children.is_empty() {
+                        continue;
+                    }
+                    let bare = Symbol {
+                        children: Vec::new(),
+                        ..s.clone()
+                    };
+                    let mut cost = tokens(&entry(&bare, &asked).to_json()) + 30;
+                    if spent + cost > budget {
+                        continue;
+                    }
+                    let mut members = Vec::new();
+                    for c in &s.children {
+                        let e = entry(c, &asked);
+                        let more = tokens(&e.to_json()) + 1;
+                        if spent + cost + more > budget {
+                            break;
+                        }
+                        cost += more;
+                        members.push(e);
+                    }
+                    let unshown = s.children.len() - members.len();
+                    spent += cost;
+                    *slot = Some(with(
+                        entry(&bare, &asked),
+                        vec![
+                            ("members", members.into()),
+                            ("membersNotShown", unshown.into()),
+                        ],
+                    ));
+                }
+                let left = slots.iter().filter(|s| s.is_none()).count();
+                let kept: Vec<Value> = slots.into_iter().flatten().collect();
+                Ok(noted(cut_noted(
+                    obj([("file", path.into()), ("declarations", kept.into())]),
+                    "declarations",
+                    left,
+                    budget,
+                )))
             }
             "docs" => {
                 let Some(name) = args.get("name").as_str() else {
@@ -1332,6 +2002,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
         // Never expected from the compiler: say so rather than apply something broken.
         return obj([
             ("message", clip_message(&fix.message).into()),
+            ("certain", fix.certain.into()),
             ("applies", false.into()),
         ]);
     }
@@ -1340,6 +2011,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     if text.len() > TRY_BYTES_MOST {
         return obj([
             ("message", clip_message(&fix.message).into()),
+            ("certain", fix.certain.into()),
             ("applies", true.into()),
             ("line", first.into()),
             ("before", before.into()),
@@ -1359,6 +2031,7 @@ fn tried_fix(asked: &Asked, diags: &[Diagnostic], d: &Diagnostic, fix: &Fix) -> 
     let clears = left.iter().filter(same).count() < diags.iter().filter(same).count();
     obj([
         ("message", clip_message(&fix.message).into()),
+        ("certain", fix.certain.into()),
         ("applies", true.into()),
         ("line", first.into()),
         ("before", before.into()),
@@ -2006,8 +2679,8 @@ mod tests {
             .iter()
             .map(|t| t.get("name").as_str().unwrap())
             .collect();
-        // The eight tools of decision 0016, decision 0038's manager, and decision
-        // 0040's interface.
+        // The eight tools of decision 0016, run and context (Phase 4 milestone 4),
+        // decision 0038's manager, and decision 0040's interface.
         assert_eq!(
             names,
             [
@@ -2018,8 +2691,10 @@ mod tests {
                 "outline",
                 "docs",
                 "test",
+                "run",
                 "explain",
                 "manager",
+                "context",
                 "interface",
             ]
         );
@@ -2383,6 +3058,285 @@ mod tests {
             (n.get("column").as_u32(), n.get("endColumn").as_u32()),
             (Some(18), Some(19))
         );
+    }
+
+    #[test]
+    fn context_gives_a_declaration_what_it_uses_and_what_uses_it() {
+        let mut s = Server::new();
+        // Asked at a use of `Around`: the answer is about its declaration.
+        let src = "record Cell(int Row, int Col);\n\n/// The cells next to `c`.\nList<Cell> Around(Cell c) => [Cell(c.Row + 1, c.Col)];\n\nint Steps(Cell start) {\n    let near = Around(start);\n    return near.Count;\n}\n\ntest \"one around\" {\n    Assert.Equal(1, Around(Cell(0, 0)).Count);\n}\n";
+        let c = call(&mut s, "context", &on(src, r#""line":7,"name":"Around""#)).unwrap();
+        let d = c.get("declaration");
+        assert_eq!(d.get("line").as_u32(), Some(4));
+        assert_eq!(d.get("kind").as_str(), Some("function"));
+        assert!(d
+            .get("code")
+            .as_str()
+            .unwrap()
+            .starts_with("List<Cell> Around(Cell c)"));
+        // What it uses, declared outside it: `Cell`, once, with no local of its own.
+        let uses: Vec<&str> = c
+            .get("uses")
+            .as_array()
+            .iter()
+            .map(|u| u.get("code").as_str().unwrap())
+            .collect();
+        assert_eq!(uses, ["record Cell(int Row, int Col)"]);
+        // What uses it: `Steps`, and the test apart.
+        let by = c.get("usedBy").as_array();
+        assert_eq!(by.len(), 1);
+        assert_eq!(by[0].get("line").as_u32(), Some(7));
+        let tests = c.get("tests").as_array();
+        assert_eq!(tests.len(), 1);
+        assert_eq!(tests[0].get("line").as_u32(), Some(12));
+        assert!(c.get("tokens").as_u32().unwrap() <= 2000);
+        // Its doc comment comes with it.
+        assert_eq!(d.get("docs").as_str(), Some("The cells next to `c`."));
+        // The whole answer is measured, and stays inside its budget.
+        let sent = tokens(&c.to_json()) as u32;
+        assert!(c.get("tokens").as_u32().unwrap() >= sent, "{sent}");
+        // A declaration larger than the budget on its own is cut to whole lines, and the
+        // rest of the answer is counted, not sent.
+        let mut big = String::from("int Big() {\n    var n = 0;\n");
+        for i in 0..400 {
+            big.push_str(&format!("    n += Around(Cell({i}, 0)).Count;\n"));
+        }
+        big.push_str("    return n;\n}\n\nint UsesBig() => Big();\n");
+        let big = format!("{src}\n{big}");
+        let cut = call(
+            &mut s,
+            "context",
+            &on(&big, r#""line":15,"name":"Big","budget":200"#),
+        )
+        .unwrap();
+        assert!(
+            cut.get("tokens").as_u32().unwrap() <= 200,
+            "{}",
+            cut.to_json()
+        );
+        let code = cut.get("declaration").get("code").as_str().unwrap();
+        assert!(code.starts_with("int Big() {\n    var n = 0;"), "{code}");
+        let lines_cut = cut
+            .get("notShown")
+            .get("declarationLines")
+            .as_u32()
+            .unwrap();
+        assert_eq!(code.lines().count() as u32 + lines_cut, 404);
+        assert_eq!(cut.get("notShown").get("usedBy").as_u32(), Some(1));
+        // Nothing left out, nothing said.
+        assert!(!c.has("notShown"));
+        // A local gives the function it is in.
+        let local = call(&mut s, "context", &on(src, r#""line":7,"name":"near""#)).unwrap();
+        assert!(local
+            .get("declaration")
+            .get("code")
+            .as_str()
+            .unwrap()
+            .starts_with("int Steps"));
+        assert!(call(
+            &mut s,
+            "context",
+            &on(src, r#""line":4,"name":"Around","budget":5"#)
+        )
+        .is_err());
+    }
+
+    fn code(program: &str, more: &str) -> String {
+        let comma = if more.is_empty() { "" } else { "," };
+        format!(
+            r#"{{"code":{}{comma}{more}}}"#,
+            Value::from(program).to_json()
+        )
+    }
+
+    /// `run` (Phase 4 milestone 4): a snippet runs with nothing granted and says what it
+    /// printed, how it ended, and what it was refused.
+    #[test]
+    fn run_tries_a_snippet_with_nothing_granted() {
+        let mut s = Server::new();
+        // Refused before anything runs: each capability, and what declares it.
+        let refused = call(
+            &mut s,
+            "run",
+            &code("int Fetch(string url) uses Net {\n    return 1;\n}\nConsole.Print(Fetch(\"x\"));\n", ""),
+        )
+        .unwrap();
+        assert_eq!(refused.get("ran"), &Value::Bool(false));
+        let first = &refused.get("refused").as_array()[0];
+        assert_eq!(first.get("capability").as_str(), Some("Net"));
+        assert_eq!(first.get("declaredBy").as_str(), Some("Fetch"));
+        assert_eq!(first.get("line").as_u32(), Some(1));
+        // A program with errors isn't run: its diagnostics come back as `check` gives them.
+        let broken = call(&mut s, "run", &code("Console.Print(nope);\n", "")).unwrap();
+        assert_eq!(broken.get("ran"), &Value::Bool(false));
+        assert_eq!(broken.get("errors").as_u32(), Some(1));
+        assert_eq!(
+            broken.get("diagnostics").as_array()[0].get("code").as_str(),
+            Some("C0202")
+        );
+        assert!(call(&mut s, "run", r#"{"code":"","timeoutSeconds":0}"#)
+            .unwrap_err()
+            .contains("timeoutSeconds"));
+        if crate::node_problem("node").is_some() {
+            return;
+        }
+        let ok = call(
+            &mut s,
+            "run",
+            &code("var xs = [3, 1, 2];\nxs.Sort();\nConsole.Print(xs);\n", ""),
+        )
+        .unwrap();
+        assert_eq!(ok.get("ran"), &Value::Bool(true));
+        assert_eq!(ok.get("output").as_str(), Some("[1, 2, 3]\n"));
+        assert_eq!(ok.get("exitCode").as_u32(), Some(0));
+        let panicked = call(
+            &mut s,
+            "run",
+            &code(
+                "let xs: List<int> = [1, 2];\nConsole.Print(\"before\");\nConsole.Print(xs[5]);\n",
+                "",
+            ),
+        )
+        .unwrap();
+        assert_eq!(panicked.get("output").as_str(), Some("before\n"));
+        assert_eq!(panicked.get("exitCode").as_u32(), Some(101));
+        let panic = panicked.get("panic");
+        assert_eq!(
+            panic.get("message").as_str(),
+            Some("index 5 is out of range for a list of 2")
+        );
+        assert_eq!(
+            panic.get("frames").as_array()[0].as_str(),
+            Some("main (snippet.crn:3:15)")
+        );
+        let forever = call(
+            &mut s,
+            "run",
+            &code(
+                "var n = 0;\nwhile (true) {\n    n += 1;\n}\n",
+                r#""timeoutSeconds":1"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(forever.get("timedOut"), &Value::Bool(true));
+        assert!(!forever.has("exitCode"));
+        let loud = call(
+            &mut s,
+            "run",
+            &code(
+                "for (var i = 0; i < 100000; i += 1) {\n    Console.Print(\"0123456789\");\n}\n",
+                "",
+            ),
+        )
+        .unwrap();
+        let output = loud.get("output").as_str().unwrap();
+        assert!(
+            output.ends_with("(it printed 1100000 bytes; the first 4000 characters are shown)"),
+            "{}",
+            &output[output.len() - 100..]
+        );
+    }
+
+    /// Decision 0054: an answer that grows with the project stops at its budget and says
+    /// how much it left out; one that fits says nothing about it.
+    #[test]
+    fn answers_that_grow_stop_at_their_budget() {
+        let mut s = Server::new();
+        let mut program = String::from("int One() => 1;\n\n");
+        for i in 0..120 {
+            program.push_str(&format!("int F{i}() => One() + {i};\n\n"));
+        }
+        let refs = call(
+            &mut s,
+            "references",
+            &on(&program, r#""line":1,"name":"One","budget":200"#),
+        )
+        .unwrap();
+        assert_eq!(refs.get("count").as_u32(), Some(121));
+        let shown = refs.get("references").as_array().len() as u32;
+        assert!(shown > 0 && shown < 121, "{shown}");
+        assert_eq!(
+            refs.get("notShown").get("references").as_u32(),
+            Some(121 - shown)
+        );
+        assert_eq!(refs.get("budget").as_u32(), Some(200));
+        // Within the default, nothing is cut and nothing is said.
+        let all = call(
+            &mut s,
+            "references",
+            &on(&program, r#""line":1,"name":"One""#),
+        )
+        .unwrap();
+        assert_eq!(all.get("references").as_array().len(), 121);
+        assert!(!all.has("notShown"));
+        let outline = call(&mut s, "outline", &on(&program, r#""budget":200"#)).unwrap();
+        let shown = outline.get("declarations").as_array().len() as u32;
+        assert!(shown > 0 && shown < 121, "{shown}");
+        assert_eq!(
+            outline.get("notShown").get("declarations").as_u32(),
+            Some(121 - shown)
+        );
+        // A type larger than the whole budget is shown with the members that fit, and the
+        // declarations after it still come.
+        let mut wide = String::from("record Wide(int A) {\n");
+        for i in 0..300 {
+            wide.push_str(&format!("    public int M{i}() => A + {i};\n"));
+        }
+        wide.push_str("}\n\nint After() => 1;\n");
+        let o = call(&mut s, "outline", &on(&wide, r#""budget":400"#)).unwrap();
+        let decls = o.get("declarations").as_array();
+        assert_eq!(decls.len(), 2, "{}", o.to_json());
+        let members = decls[0].get("members").as_array().len() as u32;
+        assert!(members > 0 && members < 300);
+        assert_eq!(
+            decls[0].get("membersNotShown").as_u32(),
+            Some(301 - members)
+        );
+        assert_eq!(decls[1].get("name").as_str(), Some("After"));
+        assert!(!o.has("notShown"));
+        // `interface` keeps whole declarations.
+        let films = r#"{"path":"../../apps/films","budget":200}"#;
+        let cut = call(&mut s, "interface", films).unwrap();
+        let text = cut.get("interface").as_str().unwrap();
+        assert!(text.len() / 4 <= 200, "{}", text.len());
+        assert!(
+            text.ends_with("\n\n") && text.starts_with("namespace "),
+            "{text}"
+        );
+        assert!(cut.get("notShown").get("declarations").as_u32().unwrap() > 0);
+        let whole = call(&mut s, "interface", r#"{"path":"../../apps/films"}"#).unwrap();
+        assert!(!whole.has("notShown"));
+        assert!(whole.get("interface").as_str().unwrap().starts_with(text));
+        // In a project, a use in a test file is a test's, whatever its folder is called.
+        let shop = "../../examples/12-shop";
+        let total = call(
+            &mut s,
+            "context",
+            &format!(r#"{{"file":"{shop}/src/orders/order.crn","line":22,"name":"Total"}}"#),
+        )
+        .unwrap();
+        let in_tests: Vec<&str> = total
+            .get("tests")
+            .as_array()
+            .iter()
+            .map(|t| t.get("file").as_str().unwrap())
+            .collect();
+        assert!(
+            !in_tests.is_empty() && in_tests.iter().all(|f| f.contains("/tests/")),
+            "{in_tests:?}"
+        );
+        assert!(total.get("usedBy").as_array().iter().all(|u| !u
+            .get("file")
+            .as_str()
+            .unwrap()
+            .contains("/tests/")));
+        assert_eq!(
+            total.get("declaration").get("docs").as_str(),
+            Some("What the customer pays.")
+        );
+        assert!(call(&mut s, "outline", &on(&program, r#""budget":10"#))
+            .unwrap_err()
+            .contains("200 to 20000"));
     }
 
     #[test]

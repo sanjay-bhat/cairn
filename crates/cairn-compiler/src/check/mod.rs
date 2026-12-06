@@ -1873,7 +1873,7 @@ impl Checker<'_> {
                 );
             }
             (_, Ty::Option(inner)) if self.assignable(found, inner) => {
-                d = d.with_fix(
+                d = d.with_certain_fix(
                     "wrap it in `Some(...)`",
                     vec![
                         Edit {
@@ -2189,7 +2189,7 @@ impl Checker<'_> {
                             format!("a constructor must be named after its type, `{owner}`"),
                             ctor.name.span,
                         )
-                        .with_fix(
+                        .with_certain_fix(
                             format!("rename it to `{owner}`"),
                             vec![Edit {
                                 span: ctor.name.span,
@@ -2643,8 +2643,26 @@ impl Checker<'_> {
                 pat,
                 ty,
                 init,
+                otherwise,
                 ..
             } => {
+                // `let ... else`: the `else` is checked before the pattern's names exist,
+                // and has to leave (decision 0056).
+                if let Some(b) = otherwise {
+                    // Nothing is wanted of its value: an `if` or `match` whose every branch
+                    // leaves is a block that leaves.
+                    if self.block(b, None) != Ty::Never {
+                        self.err(
+                            Diagnostic::error(
+                                "C0256",
+                                "the `else` of a `let ... else` can finish, and then the names it guards would have no value",
+                                b.span,
+                            )
+                            .with_label("can reach its end")
+                            .with_note("end it with `return`, `break`, `continue`, or a call that never returns, such as `panic(...)`"),
+                        );
+                    }
+                }
                 let declared = ty.as_ref().map(|t| self.resolve(t));
                 if let (Some(d), Some(written)) = (&declared, ty) {
                     if holds_void(d) {
@@ -2692,6 +2710,12 @@ impl Checker<'_> {
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
                 }
+                // `let x = 5 else { ... };`: a name matches every value.
+                if let (Some(b), PatternKind::Name(id)) = (otherwise, &pat.kind) {
+                    if !self.is_case_name(&id.name, &ty) {
+                        self.dead_else(s, b);
+                    }
+                }
                 match &pat.kind {
                     PatternKind::Name(id) if !self.is_case_name(&id.name, &ty) => {
                         let kind = if *mutable {
@@ -2704,6 +2728,9 @@ impl Checker<'_> {
                         };
                         let local = self.declare(&id.name, id.span, ty, kind, None);
                         self.bind(&id.name, local);
+                    }
+                    _ if otherwise.is_some() => {
+                        self.guarded_pattern(pat, &ty, *mutable, s, otherwise.as_deref())
                     }
                     _ => self.binding_pattern(pat, &ty, *mutable),
                 }
@@ -2765,6 +2792,61 @@ impl Checker<'_> {
     }
 
     /// A pattern in `let`, `foreach` or `eval` must match every value.
+    /// The pattern of a `let ... else`: it may fail, since the `else` leaves when it does,
+    /// but a pattern that can't fail makes the `else` dead (warning C0257, with a fix that
+    /// removes it).
+    fn guarded_pattern(
+        &mut self,
+        pat: &Pattern,
+        ty: &Ty,
+        mutable: bool,
+        s: &Stmt,
+        otherwise: Option<&Block>,
+    ) {
+        let before = self.diags.len();
+        let saved = std::mem::replace(&mut self.bind_mutable, mutable);
+        let p = self.pattern(pat, ty);
+        self.bind_mutable = saved;
+        if self.diags.len() > before {
+            return;
+        }
+        let missing = exhaust::missing_patterns(std::slice::from_ref(&p), ty, self, 1);
+        if self.matches_too_large(pat.span) || !missing.patterns.is_empty() {
+            return;
+        }
+        if let Some(b) = otherwise {
+            self.dead_else(s, b);
+        }
+    }
+
+    /// Warning C0257: a `let ... else` whose pattern can't fail, with a fix that removes the
+    /// `else`, from the end of the value to the end of the block.
+    fn dead_else(&mut self, s: &Stmt, b: &Block) {
+        let start = match &s.kind {
+            StmtKind::Let { init: Some(e), .. } => e.span.end,
+            _ => b.span.start,
+        };
+        let dead = Span {
+            start,
+            end: b.span.end,
+        };
+        self.diags.push(
+            Diagnostic::warning(
+                "C0257",
+                "this pattern matches every value, so the `else` never runs",
+                b.span,
+            )
+            .with_label("never runs")
+            .with_certain_fix(
+                "remove the `else`",
+                vec![Edit {
+                    span: dead,
+                    replacement: String::new(),
+                }],
+            ),
+        );
+    }
+
     fn binding_pattern(&mut self, pat: &Pattern, ty: &Ty, mutable: bool) {
         let before = self.diags.len();
         let saved = std::mem::replace(&mut self.bind_mutable, mutable);
@@ -2787,7 +2869,7 @@ impl Checker<'_> {
                     ),
                     pat.span,
                 )
-                .with_note("use `if (x is Pattern)` or `match` for patterns that can fail"),
+                .with_note("for a pattern that can fail, add an `else` that leaves (`let Some(x) = value else { return ...; };`), or use `if (x is Pattern)` or `match`"),
             );
         }
     }
@@ -4184,15 +4266,20 @@ impl Checker<'_> {
                 let near = (name.name != "Remove")
                     .then(|| suggest(&name.name, members.iter().map(|(n, _)| *n)))
                     .flatten();
-                let suggestion = alias.or(near);
-                if let Some(s) = suggestion {
-                    d = d.with_fix(
-                        format!("change it to `{s}`"),
-                        vec![Edit {
-                            span: name.span,
-                            replacement: s,
-                        }],
-                    );
+                // Another language's name for the member is certain; the nearest spelling is
+                // a guess.
+                let certain = alias.is_some();
+                if let Some(s) = alias.or(near) {
+                    let edits = vec![Edit {
+                        span: name.span,
+                        replacement: s.clone(),
+                    }];
+                    let message = format!("change it to `{s}`");
+                    d = if certain {
+                        d.with_certain_fix(message, edits)
+                    } else {
+                        d.with_fix(message, edits)
+                    };
                 }
                 self.err(d);
                 Ty::Unknown
@@ -4348,7 +4435,7 @@ impl Checker<'_> {
                                 lhs.span,
                             )
                             .with_label("never `None`")
-                            .with_fix(
+                            .with_certain_fix(
                                 "remove the `??` part",
                                 vec![Edit {
                                     span: Span::at(lhs.span.end).to(rhs.span),
@@ -6053,7 +6140,7 @@ impl Checker<'_> {
                 format!("`?.` needs an optional value, but this is `{t}`"),
                 op,
             )
-            .with_fix(
+            .with_certain_fix(
                 "use `.`",
                 vec![Edit {
                     span: op,
@@ -6142,7 +6229,7 @@ impl Checker<'_> {
                                         ),
                                         span,
                                     )
-                                    .with_fix(
+                                    .with_certain_fix(
                                         "remove the parentheses",
                                         vec![Edit {
                                             span: Span::new(
@@ -7260,7 +7347,7 @@ impl Checker<'_> {
                             ),
                             id.span,
                         )
-                        .with_fix(
+                        .with_certain_fix(
                             "add the fields",
                             vec![Edit {
                                 span: Span::at(id.span.end),
@@ -7332,6 +7419,28 @@ impl Checker<'_> {
                 Pat::Ctor(tuple_ctor(ps.len()), args)
             }
             PatternKind::Case { path, args } => self.case_pattern(p, path, args.as_deref(), ty),
+            PatternKind::List { items, rest } => {
+                let elem = match ty {
+                    Ty::List(e) => (**e).clone(),
+                    t if t.is_vague() => Ty::Unknown,
+                    t => {
+                        self.err(
+                            Diagnostic::error(
+                                "C0204",
+                                format!("a list pattern can't match `{t}`"),
+                                p.span,
+                            )
+                            .with_label("not a list"),
+                        );
+                        for part in items {
+                            self.pattern(part, &Ty::Unknown);
+                        }
+                        return Pat::Partial;
+                    }
+                };
+                let pats: Vec<Pat> = items.iter().map(|q| self.pattern(q, &elem)).collect();
+                list_pat(pats, *rest)
+            }
         }
     }
 
@@ -7625,6 +7734,11 @@ impl Ctors for Checker<'_> {
                 Some(vec![(ok, vec![(**t).clone()]), (err, vec![(**e).clone()])])
             }
             Ty::Tuple(ts) => Some(vec![(tuple_ctor(ts.len()), ts.clone())]),
+            // A list is empty, or a first item and the rest: what list patterns need.
+            Ty::List(t) => Some(vec![
+                (nil_ctor(), vec![]),
+                (cons_ctor(), vec![(**t).clone(), Ty::List(t.clone())]),
+            ]),
             Ty::Named(n, args) => {
                 let def = self.def(n)?;
                 let subst = self.type_subst(n, args);
@@ -7796,7 +7910,7 @@ fn with_conversion(d: Diagnostic, lhs: &Expr, l: &Ty, rhs: &Expr, r: &Ty) -> Dia
         (rhs, l, r)
     };
     d.with_note("Cairn never converts numbers by itself")
-        .with_fix(
+        .with_certain_fix(
             format!("convert the `{from}` side: `{wide}(...)`"),
             vec![
                 Edit {
@@ -7903,7 +8017,14 @@ fn if_without_else(e: &Expr) -> bool {
 fn breaks_out(e: &Expr) -> bool {
     fn stmt(s: &Stmt) -> bool {
         match &s.kind {
-            StmtKind::Let { init, .. } => init.as_ref().is_some_and(breaks_out),
+            StmtKind::Let {
+                init, otherwise, ..
+            } => {
+                init.as_ref().is_some_and(breaks_out)
+                    || otherwise.as_ref().is_some_and(|b| {
+                        b.stmts.iter().any(stmt) || b.tail.as_deref().is_some_and(breaks_out)
+                    })
+            }
             StmtKind::Expr { expr, .. } => breaks_out(expr),
             StmtKind::Item(_) => false,
         }
@@ -8005,6 +8126,70 @@ fn result_ctors() -> (Ctor, Ctor) {
     )
 }
 
+/// Whether a reduced pattern matches every value: `_` and names, and tuples and records made
+/// of such. An enum's case (which carries its enum's name), `Some`, `Ok`, a `bool` or a
+/// list's shape can fail.
+fn irrefutable(p: &Pat) -> bool {
+    match p {
+        Pat::Wild => true,
+        Pat::Ctor(c, args) => {
+            let one_shape = c.name == "()"
+                || (c.qualifier.is_none()
+                    && !["Some", "None", "Ok", "Err", "true", "false", "[]", "[..]"]
+                        .contains(&c.name.as_str()));
+            one_shape && args.iter().all(irrefutable)
+        }
+        _ => false,
+    }
+}
+
+/// The empty list, for exhaustiveness (decision 0056).
+fn nil_ctor() -> Ctor {
+    Ctor {
+        name: "[]".into(),
+        qualifier: None,
+        arity: 0,
+        unit: true,
+    }
+}
+
+/// A list's first item and the rest of it, for exhaustiveness.
+fn cons_ctor() -> Ctor {
+    Ctor {
+        name: "[..]".into(),
+        qualifier: None,
+        arity: 2,
+        unit: false,
+    }
+}
+
+/// A list pattern as exhaustiveness sees it: a chain of first items and rests. `[a, b]` is
+/// `a` then `b` then the empty list; `[a, ..]` is `a` then anything. The items after a `..`
+/// are counted from the end, which this chain can't follow: when they can't fail, they only
+/// ask for that many more items; when they can, the pattern covers nothing for certain.
+fn list_pat(items: Vec<Pat>, rest: Option<usize>) -> Pat {
+    let (prefix, suffix) = match rest {
+        None => (items, Vec::new()),
+        Some(at) => {
+            let mut prefix = items;
+            let suffix = prefix.split_off(at.min(prefix.len()));
+            (prefix, suffix)
+        }
+    };
+    let mut tail = match rest {
+        None => Pat::Ctor(nil_ctor(), Vec::new()),
+        Some(_) if suffix.iter().all(irrefutable) => Pat::Wild,
+        Some(_) => return Pat::Partial,
+    };
+    for _ in &suffix {
+        tail = Pat::Ctor(cons_ctor(), vec![Pat::Wild, tail]);
+    }
+    for p in prefix.into_iter().rev() {
+        tail = Pat::Ctor(cons_ctor(), vec![p, tail]);
+    }
+    tail
+}
+
 fn tuple_ctor(n: usize) -> Ctor {
     Ctor {
         name: "()".into(),
@@ -8057,7 +8242,9 @@ fn pattern_name_spans(p: &Pattern, out: &mut Vec<(u32, u32)>) {
         PatternKind::Case {
             args: Some(args), ..
         } => args.iter().for_each(|a| pattern_name_spans(a, out)),
-        PatternKind::Tuple(parts) => parts.iter().for_each(|a| pattern_name_spans(a, out)),
+        PatternKind::Tuple(parts) | PatternKind::List { items: parts, .. } => {
+            parts.iter().for_each(|a| pattern_name_spans(a, out))
+        }
         _ => {}
     }
 }

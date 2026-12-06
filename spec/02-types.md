@@ -243,7 +243,16 @@ let description = match value {
 ```
 
 - Inside `match`, case names can be written without the enum name when the scrutinee's type is known: `Number(n)` instead of `Json.Number(n)`.
-- Patterns: `_`, literals, bindings, enum cases with sub-patterns, tuples `(a, b)`, and record deconstruction `Point(x, 0.0)`.
+- Patterns: `_`, literals, bindings, enum cases with sub-patterns, tuples `(a, b)`, record deconstruction `Point(x, 0.0)`, and lists.
+- **List patterns** (decision 0056) test a list's shape: `[]` is empty, `[a, b]` has exactly two items, `[first, ..]` at least one, `[.., last]` at least one counted from the end, `[first, .., last]` at least two. Each item is a pattern. `..` stands for any number of items, at most once (C0124), and binds nothing (C0125): the rest is a slice, `xs[1..]`, where the copy it makes can be seen.
+
+```cairn
+int Sum(List<int> xs) => match xs {
+    [] => 0,
+    [first, ..] => first + Sum(xs[1..]),
+};
+```
+
 - `when` adds a guard.
 - A missing case is a compile error that names every missing case and can insert them (Phase 1 diagnostics).
 

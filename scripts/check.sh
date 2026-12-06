@@ -27,6 +27,9 @@ step "The website builds (scripts/build-site.py)"
 cargo build --quiet --locked -p cairn
 python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
 
+step "The home page keeps to its word budget (scripts/check-words.py)"
+python3 scripts/check-words.py target/site/index.html
+
 step "The playground's compiler works (scripts/test-playground.mjs)"
 if command -v node >/dev/null; then
   node scripts/test-playground.mjs target/site
@@ -57,6 +60,13 @@ python3 scripts/test-models-site.py
 step "The model benchmark's tasks and harness (scripts/test-bench-models.mjs)"
 if command -v node >/dev/null; then
   node scripts/test-bench-models.mjs --cairn target/debug/cairn | tail -1
+else
+  echo "skipped: Node isn't installed"
+fi
+
+step "The GitHub Action's reports (scripts/test-action.mjs)"
+if command -v node >/dev/null; then
+  node scripts/test-action.mjs
 else
   echo "skipped: Node isn't installed"
 fi

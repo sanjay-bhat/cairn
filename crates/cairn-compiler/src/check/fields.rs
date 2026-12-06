@@ -430,7 +430,23 @@ impl<'a> Walk<'a> {
 
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
-            StmtKind::Let { init: Some(e), .. } => self.expr(e),
+            StmtKind::Let {
+                init: Some(e),
+                otherwise,
+                ..
+            } => {
+                self.expr(e);
+                if let Some(b) = otherwise {
+                    self.nested(Inside::Block, |w| {
+                        for s in &b.stmts {
+                            w.stmt(s);
+                        }
+                        if let Some(t) = &b.tail {
+                            w.expr(t);
+                        }
+                    });
+                }
+            }
             StmtKind::Let { init: None, .. } => {}
             StmtKind::Expr { expr, .. } => self.expr(expr),
             // A local function can't see fields or `this` (the checker reports it).

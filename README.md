@@ -135,10 +135,12 @@ That bold one matters. Today `uses` is written down and read, and that's all: no
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | Runs `test` blocks and the examples in doc comments, each on a fresh copy of the program |
 | `cairn fmt` | One style, no options, no arguments about tabs |
+| `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses for you |
+| `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it |
 | `cairn lsp` | The language server: errors with quick fixes, hover, rename, completion ([editors](editors/README.md)) |
 | `cairn mcp` | The same answers for coding agents, over the Model Context Protocol ([connect one](docs/agents.md)) |
 
-A panic names the file, line and column of every frame. Code the compiler can't build yet gets an error that says so, and names the phase that brings it when one does.
+A [GitHub Action](action/README.md) puts each problem on a pull request's diff with its fix, and says what the change does to what the code can reach. A panic names the file, line and column of every frame. Code the compiler can't build yet gets an error that says so, and names the phase that brings it when one does.
 
 ## Roadmap
 

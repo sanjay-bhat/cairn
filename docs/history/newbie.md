@@ -519,12 +519,50 @@ The list was set by a real program, not a wish list: the maintainer's film recom
 
 Two requests from the maintainer, both for fun. First, emojis by name: write `"\:frog:"` in a string and you get 🐸, `"\:rocket:"` gets 🚀, using the same names GitHub and Slack use. Misspell one (`\:frogg:`) and the compiler suggests the three nearest. Second, every commit now starts with `🐸 Kermitted` by default, a little frog stamped on the project's history. Anyone can change it or switch it off, and the tool that numbers releases simply reads past it. Not every decision has to be serious.
 
+## Day eight, later still: paying by the word (decision 54)
+
+*6 December.*
+
+An AI model doesn't read your code the way you do. Everything it looks at goes into its *context*, the text it is shown with each request, and you pay for every word of it, every time. An agent that reads three whole files to change one function pays for all three, and then pays again on the next request. The maintainer asked whether Cairn could do something about that.
+
+Two things came of it. For AI agents writing Cairn, there's a new tool, `context`: point it at a function and it hands back just what changing that function needs (the function itself, the one-line descriptions of what it calls, and the places that call it), in about three hundred words for a typical function rather than a few thousand. Think of it as the difference between asking a librarian for the page you need and being handed the whole shelf.
+
+For agents written *in* Cairn, which arrive later, there's a plan. A conversation gets a size limit. When it fills up, the oldest tool results are tidied away first, in one big sweep rather than a little at a time (more on why in a second), which needs no AI at all. After that the program is told, rather than Cairn quietly calling an AI to summarise the conversation, which is what some tools do. A summary costs money, and if the agent had read a dodgy web page, the summary could pass its instructions off as the conversation's own. Cairn would rather ask than be clever behind your back. It will also arrange each request so the AI provider can reuse the parts it has seen before, which the research says cuts the bill by 40 to 80 percent, and warn you when something like today's date at the top of a prompt spoils that. Reusing is also why the tidying happens in one sweep: every change to the start of a conversation means the provider has to read the rest of it afresh.
+
+## Day eight, still going: retiring a name (decision 55)
+
+*6 December.*
+
+Code changes its mind. A function called `Total` turns out to need tax added, so a new one, `TotalWithTax`, takes its place. But the old one can't just vanish: other code, and other people's code, still calls it. So you put a polite sign on it: `[Deprecated("Totals now include tax.", use: "TotalWithTax")]`. Now every place that calls the old one gets a yellow warning saying why, and what to use instead, and `cairn fix` can switch them all over in one go when the swap is safe (same inputs, same output). It's a "this road is closed, take the bridge" sign, with the bridge already marked on the map.
+
+C# programmers will reach for the word `[Obsolete]`, because that's what C# calls it. Cairn gently tells them it's `[Deprecated]` here, and fixes it.
+
+## Day eight, still: guards and shapes (decisions 56 and 57)
+
+*6 December.*
+
+Two small bits of grammar. The first is for a pattern every programmer writes a hundred times a day: look something up, and give up early if it isn't there. Cairn now says it like this: `let Some(user) = users.Get(id) else { return Err(...); };`. Read it aloud and it says what it does: "let there be a user, or else leave". The `else` has to actually leave (return, stop the loop, crash on purpose), and the compiler checks that it does, so `user` always has a value afterwards. The maintainer picked this, Rust's way, over C#'s way of writing the same thing, because here the name appears exactly where it starts to exist.
+
+The second is for taking lists apart by their shape: `[]` is an empty list, `[first, ..]` is "at least one, and call the first one `first`", `[.., last]` grabs the last. The two dots mean "any number of things here", and they deliberately don't give the leftovers a name. Naming them would quietly copy the list every time, which in a function that calls itself turns a quick job into a slow one without anyone noticing. If you want the rest, you write `xs[1..]`, and the copy is right there where you can see it.
+
+And another stack of the research homework got marked: fourteen more ideas checked, seven adopted, one (a debugger) put back on the shelf for later.
+
+## Day eight, last thing: fewer words (decision 58)
+
+*6 December.*
+
+The maintainer looked at the website and said it was "waaay too verbose, like it's a task trying to go through it". Fair. It had about 1,370 words on the front page, and the best part, the little mountain scene with its stack of stones, was hidden below all that text.
+
+So the page got a haircut. The mountains are now the first thing you see. Each section says one thing, with one heading and one line, and shows it working; the rest is behind a click if you want it. Three new toys: the roadmap is now a climb up a ridge with a flag at "you are here", the claims are pebbles you can flip over to see the proof, and at the bottom there's a summit register that notes what you did on the way down the page (stones stacked, errors made and fixed). It's kept in your own browser and never sent anywhere.
+
+And to stop the page growing back, a robot now counts its words on every change: 350 at most for the whole page. Right now it has 312.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54), a polite way to retire a name (decision 55), guards and list shapes (decision 56), and a shorter website (decision 58). The fourth milestone, small tools for agents, is built. One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

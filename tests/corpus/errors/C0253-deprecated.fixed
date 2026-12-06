@@ -1,0 +1,29 @@
+// A use of a declaration on its way out is a warning, with what replaces it when `use:`
+// names it. The fix is certain when the replacement takes and returns the same types.
+/// What an order comes to.
+[Deprecated("Totals now include tax.", use: "TotalWithTax")]
+int Total(int cents) => cents;
+
+int TotalWithTax(int cents) => cents * 108 / 100;
+
+/// `Sum` takes `long`s where `Add` took `int`s: switching is a guess.
+[Deprecated(use: "Sum")]
+int Add(int a, int b) => a + b;
+
+long Sum(long a, long b) => a + b;
+
+[Deprecated("Use Cart.")]
+record Basket(int Items);
+
+record Cart(int Items) {
+    [Deprecated(use: "Count")]
+    public int Size() => Items;
+    public int Count() => Items;
+}
+
+// Code on its way out may use what goes with it: no warning here.
+[Deprecated]
+int OldWay() => Total(1) + Add(1, 2);
+
+let b: Basket = Basket(3);
+Console.Print(TotalWithTax(100) + Cart(2).Count() + b.Items + Sum(1, 2));

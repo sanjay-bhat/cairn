@@ -1,0 +1,3 @@
+test "the old total" {
+    Assert.Equal(Total(100), 100);
+}

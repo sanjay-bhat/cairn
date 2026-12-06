@@ -1,0 +1,7 @@
+error[C0256]: the `else` of a `let ... else` can finish, and then the names it guards would have no value
+  --> errors/C0256-else-finishes.crn:6:41
+   |
+ 6 |     let Some(user) = users.Get(id) else {
+   |                                         ^ can reach its end
+   = note: end it with `return`, `break`, `continue`, or a call that never returns, such as `panic(...)`
+

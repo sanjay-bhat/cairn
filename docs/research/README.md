@@ -21,7 +21,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 33 of 46 from report A, 13 of 37 from report B.
+Open now: 31 of 46 from report A, 12 of 37 from report B.
 
 ## Report A: builders
 
@@ -48,8 +48,8 @@ Open now: 33 of 46 from report A, 13 of 37 from report B.
 | A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | To validate |
 | A-M2 | Streaming typed partial output | Phase 4 | To validate |
 | A-M3 | Prompts as checked templates | Phase 4 | To validate |
-| A-M4 | Cache-aware prompts | Phase 4 | To validate |
-| A-M5 | A token budget for context, and compaction | Phase 4 | To validate |
+| A-M4 | Cache-aware prompts | Phase 4 | Adopted for Phase 6: markers placed by the adapter, a warning when a run-time value breaks the cache ([0054](../decisions/0054-context-is-a-budget.md)) |
+| A-M5 | A token budget for context, and compaction | Phase 4 | Adopted for Phase 6: old tool results cleared, then a typed error; compaction only when asked; results cut by type ([0054](../decisions/0054-context-is-a-budget.md)) |
 | A-M6 | Fallback chains and retries in the host | Phase 4 | To validate |
 | A-M7 | Record invariants as output checks | Phase 4 | To validate |
 | A-M8 | Traces exported to OpenTelemetry | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
@@ -107,7 +107,7 @@ Open now: 33 of 46 from report A, 13 of 37 from report B.
 | B-M15 | A translated, test-checked corpus | Phase 4 | To validate |
 | B-M16 | Cairn records as real JavaScript objects | Phase 4 | Declined for v0.1 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-L1 | `Untrusted<T>`: provenance in the type system | Done | Decided otherwise: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 (tags kept by the host; no wrapper type) |
-| B-L2 | Code mode as Phase 6's demonstration | Phase 4 | To validate |
+| B-L2 | Code mode as Phase 6's demonstration | Phase 4 | Adopted: moved into Phase 6 ([0054](../decisions/0054-context-is-a-budget.md)); the post isn't marked experimental, and its 99.9% measures tool definitions |
 | B-L3 | Durable runs | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 1 |
 | B-L4 | Component Model and WASI 0.3 output | Phase 4 | Adopted by 0046, after v0.1 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-N1 | Not: `any` or `dynamic`, or a friendlier `JsValue` | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |

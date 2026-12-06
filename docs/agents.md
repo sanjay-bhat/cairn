@@ -106,16 +106,18 @@ A position is a `line` with either a `column` or a `name`: `{"line": 3, "name": 
 | `check` | `file` | `errors`, `warnings`, `holes`, `stuck` (counts), `stuckAdvice` when something is stuck, and `diagnostics`: each with its code, message, span, notes, fixes as exact edits, `hole` for a `todo()`, and `stuck` for an error three edits near it haven't fixed |
 | `type_at` | `file`, a position | `text`, `type`, and for a name its `declaration` and `docs` |
 | `definition` | `file`, a position | `line`, `column` and the `code` on that line |
-| `references` | `file`, a position, `declaration` (default true) | `count` and `references`, each with its line of code |
-| `outline` | `file` | `declarations`: name, kind, signature, lines, and `members` for a type |
+| `references` | `file`, a position, `declaration` (default true), `budget` | `count` and `references`, each with its line of code |
+| `outline` | `file`, `budget` | `declarations`: name, kind, signature, lines, and `members` for a type |
 | `docs` | `file`, `name` (`Parse` or `Cell.Row`) | The declaration and its `///` documentation |
 | `test` | `path` (a file or folder), `timeoutSeconds` for each file (default 60) | Each test's result: passed or failed, the two values of a failed `Assert`, the stack, and the first 4,000 characters of what it printed |
 | `explain` | `code` (`C0204`) | What the code means, a program that produces it, what the compiler says about it, the program after the compiler's fix where that leaves no errors, and the section of the spec it comes from |
 | `manager` | `file`, and `line` or `code` to choose | `errors`, each with its place, line of code, notes, edits survived and its fixes tried on the file; `codes`, each as `explain` gives it; `notShown` past five |
 | `context` | `file`, a position (a declaration's name or a use of it), `budget` in tokens (default 2000, 200 to 20,000) | `declaration`: the whole text of the function, type or member; `uses`: the signature and doc comment of each declaration of the project it uses, without their bodies; `usedBy` and `tests`: each place that uses it, with its line of code. Filled in that order until the budget is spent (four characters count as a token); `tokens` says what it took and `notShown` what didn't fit. A local gives the function it is in |
-| `interface` | `path` (a folder or a file of a project), `public` (default false) | `interface`: what the namespaces there offer other files, as Cairn declarations without bodies, with the first paragraph of each doc comment. Nothing private, and nothing an opaque type is made of |
+| `interface` | `path` (a folder or a file of a project), `public` (default false), `budget` | `interface`: what the namespaces there offer other files, as Cairn declarations without bodies, with the first paragraph of each doc comment. Nothing private, and nothing an opaque type is made of |
 
 When a tool can't answer (no such file, nothing at that position), it says why in words, and the result is marked as an error.
+
+**Answers that grow with the project have a budget** (decision 0054). `references`, `outline` and `interface` stop at `budget` estimated tokens (four characters to one; default 8,000, from 200 to 20,000), keeping whole entries, and then say `notShown`: how many were left out. `references` still gives the full `count`. An answer that fits says nothing about it. Ask `interface` for one folder at a time when a project's is too large.
 
 ## What it doesn't do
 

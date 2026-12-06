@@ -785,6 +785,12 @@ Record: [0052](../decisions/0052-research-batch-one.md).
 
 Record: [0053](../decisions/0053-emoji-shortcodes.md).
 
+### 0054: context is a budget
+
+**Asked** by the maintainer: context matters to an agent and it is expensive; can Cairn do something about it? **Built at once** for coding agents: `context` in `cairn mcp`, one declaration's text, the signatures of what it uses and what uses it, in a token budget (about 200 tokens for `Total` in `12-shop`), and a `budget` on every answer that grows with the project. **Chosen** by the maintainer for agents written in Cairn (Phase 6), each from three or four: a conversation's `context:` budget that clears old tool results, then fails with a typed `ContextTooLong` unless compaction was asked for, since a summary nobody asked for costs money and can launder fetched text into trusted history; cache markers placed by each adapter, with a warning when a run-time value breaks the cache and a `cache:` override; tool results cut by their type, so what the model reads still parses; and code mode moved into Phase 6. **Sources read**: the caching studies' 41–80% held; Cloudflare's code-mode post isn't marked experimental, as the research said, and its 99.9% measures tool definitions. **Rejected**: compaction by default as Claude Code does it, and markers written by hand.
+
+Record: [0054](../decisions/0054-context-is-a-budget.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
@@ -872,3 +878,4 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0051](../decisions/0051-the-standard-library-list.md) | 6 Dec | 4 | `docs/stdlib.md` is the v0.1 list | [0051](#0051-the-standard-librarys-list) |
 | [0052](../decisions/0052-research-batch-one.md) | 6 Dec | 4 | Ten research proposals validated, four adopted | [0052](#0052-the-first-ten-research-proposals) |
 | [0053](../decisions/0053-emoji-shortcodes.md) | 6 Dec | 4 | Emojis by name in a string, `"\:frog:"` | [0053](#0053-emojis-by-name) |
+| [0054](../decisions/0054-context-is-a-budget.md) | 6 Dec | 4 | Context is a budget: `context` for coding agents; a context budget, caches and cut results for agents in Cairn | [0054](#0054-context-is-a-budget) |

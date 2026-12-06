@@ -519,12 +519,22 @@ The list was set by a real program, not a wish list: the maintainer's film recom
 
 Two requests from the maintainer, both for fun. First, emojis by name: write `"\:frog:"` in a string and you get 🐸, `"\:rocket:"` gets 🚀, using the same names GitHub and Slack use. Misspell one (`\:frogg:`) and the compiler suggests the three nearest. Second, every commit now starts with `🐸 Kermitted` by default, a little frog stamped on the project's history. Anyone can change it or switch it off, and the tool that numbers releases simply reads past it. Not every decision has to be serious.
 
+## Day eight, later still: paying by the word (decision 54)
+
+*6 December.*
+
+An AI model doesn't read your code the way you do. Everything it looks at goes into its *context*, the text it is shown with each request, and you pay for every word of it, every time. An agent that reads three whole files to change one function pays for all three, and then pays again on the next request. The maintainer asked whether Cairn could do something about that.
+
+Two things came of it. For AI agents writing Cairn, there's a new tool, `context`: point it at a function and it hands back just what changing that function needs (the function itself, the one-line descriptions of what it calls, and the places that call it), in about two hundred words for a typical function rather than a few thousand. Think of it as the difference between asking a librarian for the page you need and being handed the whole shelf.
+
+For agents written *in* Cairn, which arrive later, there's a plan. A conversation gets a size limit. When it fills up, the oldest tool results are tidied away first, which costs nothing. After that the program is told, rather than Cairn quietly calling an AI to summarise the conversation, which is what some tools do. A summary costs money, and if the agent had read a dodgy web page, the summary could pass its instructions off as the conversation's own. Cairn would rather ask than be clever behind your back. It will also arrange each request so the AI provider can reuse the parts it has seen before, which the research says cuts the bill by 40 to 80 percent, and warn you when something like today's date at the top of a prompt spoils that.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

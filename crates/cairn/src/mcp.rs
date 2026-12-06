@@ -196,19 +196,22 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "references",
         title: "Find uses of a name",
-        description: "Every place the name at a position is used, with the line of code at each. The declaration is included unless `declaration` is false.",
+        description: "Every place the name at a position is used, with the line of code at each. The declaration is included unless `declaration` is false. `count` is all of them; past `budget` (estimated tokens, default 8000) the rest are left out and `notShown` says how many.",
         on_file: true,
         at_position: true,
-        extra: &[("declaration", "boolean", "Include the declaration itself (default true).", false)],
+        extra: &[
+            ("declaration", "boolean", "Include the declaration itself (default true).", false),
+            ("budget", "integer", BUDGET_HELP, false),
+        ],
         read_only: true,
     },
     Tool {
         name: "outline",
         title: "Outline a file",
-        description: "A file's declarations: functions, types and their members, tests, and top-level `let`s, each with its signature and line.",
+        description: "A file's declarations: functions, types and their members, tests, and top-level `let`s, each with its signature and line. Past `budget` (estimated tokens, default 8000) the rest are left out and `notShown` says how many.",
         on_file: true,
         at_position: false,
-        extra: &[],
+        extra: &[("budget", "integer", BUDGET_HELP, false)],
         read_only: true,
     },
     Tool {
@@ -270,12 +273,13 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "interface",
         title: "See what a namespace offers",
-        description: "What a project's namespaces offer other files, as Cairn declarations without bodies: every function's signature, every type with its members, every constant with its type, and the first paragraph of each doc comment. Nothing private is shown, nor what an opaque type is made of. Read this in place of a namespace's files before using it. `path` is a file or a folder of a project (its `src/orders`, or the project's own folder for all of it).",
+        description: "What a project's namespaces offer other files, as Cairn declarations without bodies: every function's signature, every type with its members, every constant with its type, and the first paragraph of each doc comment. Nothing private is shown, nor what an opaque type is made of. Read this in place of a namespace's files before using it. `path` is a file or a folder of a project (its `src/orders`, or the project's own folder for all of it). Past `budget` (estimated tokens, default 8000) the rest is left out and `notShown` says how many declarations: ask for one folder at a time.",
         on_file: false,
         at_position: false,
         extra: &[
             ("path", "string", "A folder or a .crn file of a project.", true),
             ("public", "boolean", "Only what other packages see.", false),
+            ("budget", "integer", BUDGET_HELP, false),
         ],
         read_only: true,
     },
@@ -283,6 +287,69 @@ const TOOLS: &[Tool] = &[
 
 /// How many estimated tokens `context` gives when not told.
 const CONTEXT_BUDGET: usize = 2000;
+
+/// How many `references`, `outline` and `interface` give when not told: most answers
+/// whole, and a stop for the ones that grow with the project (decision 0054).
+const LIST_BUDGET: usize = 8000;
+
+const BUDGET_HELP: &str = "Roughly how many tokens the answer may take: 200 to 20000.";
+
+/// The `budget` argument, in estimated tokens (four characters to one).
+fn budget_arg(args: &Value, default: usize) -> Result<usize, String> {
+    match args.get("budget") {
+        Value::Null => Ok(default),
+        v => match v.as_u32() {
+            Some(n) if (200..=20000).contains(&n) => Ok(n as usize),
+            _ => Err("`budget` is a number of tokens from 200 to 20000".into()),
+        },
+    }
+}
+
+/// The first of `all` that fit in `budget` estimated tokens, and how many didn't.
+fn within(all: Vec<Value>, budget: usize) -> (Vec<Value>, usize) {
+    let total = all.len();
+    let mut spent = 0;
+    let mut kept = Vec::new();
+    for v in all {
+        let cost = v.to_json().len() / 4 + 1;
+        if spent + cost > budget {
+            break;
+        }
+        spent += cost;
+        kept.push(v);
+    }
+    let left = total - kept.len();
+    (kept, left)
+}
+
+/// `interface`'s text cut after the last declaration that fits in `budget` estimated tokens,
+/// and how many declarations were left out. Declarations are apart by a blank line.
+fn cut_interface(text: &str, budget: usize) -> (String, usize) {
+    if text.len() / 4 <= budget {
+        return (text.to_string(), 0);
+    }
+    let blocks: Vec<&str> = text.split("\n\n").collect();
+    let mut kept = String::new();
+    let mut at = 0;
+    while at < blocks.len() && (kept.len() + blocks[at].len() + 2) / 4 <= budget {
+        kept.push_str(blocks[at]);
+        kept.push_str("\n\n");
+        at += 1;
+    }
+    let left = blocks[at..]
+        .iter()
+        .filter(|b| !b.trim().is_empty() && !b.trim_start().starts_with("namespace "))
+        .count();
+    (kept, left)
+}
+
+/// An answer with what didn't fit its budget said, if anything didn't.
+fn cut_noted(v: Value, left: usize, budget: usize) -> Value {
+    if left == 0 {
+        return v;
+    }
+    with(v, vec![("notShown", left.into()), ("budget", budget.into())])
+}
 
 /// The symbol whose name is at `span`, with the symbol it is a member of.
 fn symbol_named_at<'s>(
@@ -984,6 +1051,7 @@ impl Server {
             Value::Bool(b) => *b,
             _ => return Err("`public` must be true or false".into()),
         };
+        let budget = budget_arg(args, LIST_BUDGET)?;
         let real = std::fs::canonicalize(path).map_err(|e| format!("can't read {path}: {e}"))?;
         if !inside(&self.root, &real) {
             return Err(format!(
@@ -1013,24 +1081,23 @@ impl Server {
         let text = crate::project::interface_text(&found, &under, public, &|p| {
             std::fs::read_to_string(p).ok()
         })?;
-        Ok(obj([
-            ("path", path.into()),
-            ("public", public.into()),
-            ("interface", text.into()),
-        ]))
+        let (text, left) = cut_interface(&text, budget);
+        Ok(cut_noted(
+            obj([
+                ("path", path.into()),
+                ("public", public.into()),
+                ("interface", text.into()),
+            ]),
+            left,
+            budget,
+        ))
     }
 
     /// A place in a file of the project that isn't the one asked about.
     /// `context`: a declaration's text, what it uses, and what uses it, within a budget of
     /// estimated tokens (four characters to a token).
     fn context(&mut self, args: &Value) -> Answer {
-        let budget = match args.get("budget") {
-            Value::Null => CONTEXT_BUDGET,
-            v => match v.as_u32() {
-                Some(n) if (200..=20000).contains(&n) => n as usize,
-                _ => return Err("`budget` is a number of tokens from 200 to 20000".into()),
-            },
-        };
+        let budget = budget_arg(args, CONTEXT_BUDGET)?;
         let asked = self.open(args)?;
         let offset = asked.offset(args)?;
         let path = asked.path.clone();
@@ -1278,6 +1345,7 @@ impl Server {
                     Value::Bool(b) => *b,
                     _ => return Err("`declaration` must be true or false".into()),
                 };
+                let budget = budget_arg(args, LIST_BUDGET)?;
                 if across {
                     if self.db.definition(path, offset).is_none() {
                         return Err("nothing declared in this project is named at that place: it may be a keyword, a literal, or part of the standard library".into());
@@ -1288,10 +1356,13 @@ impl Server {
                         .iter()
                         .map(|p| self.elsewhere(p))
                         .collect();
-                    return Ok(noted(obj([
-                        ("count", found.len().into()),
-                        ("references", found.into()),
-                    ])));
+                    let count = found.len();
+                    let (found, left) = within(found, budget);
+                    return Ok(noted(cut_noted(
+                        obj([("count", count.into()), ("references", found.into())]),
+                        left,
+                        budget,
+                    )));
                 }
                 if ide.definition(offset).is_none() {
                     return Err(format!(
@@ -1303,10 +1374,13 @@ impl Server {
                     .into_iter()
                     .map(|s| asked.location(s))
                     .collect();
-                Ok(noted(obj([
-                    ("count", found.len().into()),
-                    ("references", found.into()),
-                ])))
+                let count = found.len();
+                let (found, left) = within(found, budget);
+                Ok(noted(cut_noted(
+                    obj([("count", count.into()), ("references", found.into())]),
+                    left,
+                    budget,
+                )))
             }
             "outline" => {
                 fn entry(s: &Symbol, asked: &Asked) -> Value {
@@ -1331,11 +1405,14 @@ impl Server {
                     }
                     with(obj([]), fields)
                 }
+                let budget = budget_arg(args, LIST_BUDGET)?;
                 let symbols: Vec<Value> = ide.symbols().iter().map(|s| entry(s, &asked)).collect();
-                Ok(noted(obj([
-                    ("file", path.into()),
-                    ("declarations", symbols.into()),
-                ])))
+                let (symbols, left) = within(symbols, budget);
+                Ok(noted(cut_noted(
+                    obj([("file", path.into()), ("declarations", symbols.into())]),
+                    left,
+                    budget,
+                )))
             }
             "docs" => {
                 let Some(name) = args.get("name").as_str() else {
@@ -2631,6 +2708,49 @@ mod tests {
         let local = call(&mut s, "context", &on(src, r#""line":7,"name":"near""#)).unwrap();
         assert!(local.get("declaration").get("code").as_str().unwrap().starts_with("int Steps"));
         assert!(call(&mut s, "context", &on(src, r#""line":4,"name":"Around","budget":5"#)).is_err());
+    }
+
+    /// Decision 0054: an answer that grows with the project stops at its budget and says
+    /// how much it left out; one that fits says nothing about it.
+    #[test]
+    fn answers_that_grow_stop_at_their_budget() {
+        let mut s = Server::new();
+        let mut program = String::from("int One() => 1;\n\n");
+        for i in 0..120 {
+            program.push_str(&format!("int F{i}() => One() + {i};\n\n"));
+        }
+        let refs = call(
+            &mut s,
+            "references",
+            &on(&program, r#""line":1,"name":"One","budget":200"#),
+        )
+        .unwrap();
+        assert_eq!(refs.get("count").as_u32(), Some(121));
+        let shown = refs.get("references").as_array().len() as u32;
+        assert!(shown > 0 && shown < 121, "{shown}");
+        assert_eq!(refs.get("notShown").as_u32(), Some(121 - shown));
+        assert_eq!(refs.get("budget").as_u32(), Some(200));
+        // Within the default, nothing is cut and nothing is said.
+        let all = call(&mut s, "references", &on(&program, r#""line":1,"name":"One""#)).unwrap();
+        assert_eq!(all.get("references").as_array().len(), 121);
+        assert!(!all.has("notShown"));
+        let outline = call(&mut s, "outline", &on(&program, r#""budget":200"#)).unwrap();
+        let shown = outline.get("declarations").as_array().len() as u32;
+        assert!(shown > 0 && shown < 121, "{shown}");
+        assert_eq!(outline.get("notShown").as_u32(), Some(121 - shown));
+        // `interface` keeps whole declarations.
+        let films = r#"{"path":"../../apps/films","budget":200}"#;
+        let cut = call(&mut s, "interface", films).unwrap();
+        let text = cut.get("interface").as_str().unwrap();
+        assert!(text.len() / 4 <= 200, "{}", text.len());
+        assert!(text.ends_with("\n\n") && text.starts_with("namespace "), "{text}");
+        assert!(cut.get("notShown").as_u32().unwrap() > 0);
+        let whole = call(&mut s, "interface", r#"{"path":"../../apps/films"}"#).unwrap();
+        assert!(!whole.has("notShown"));
+        assert!(whole.get("interface").as_str().unwrap().starts_with(text));
+        assert!(call(&mut s, "outline", &on(&program, r#""budget":10"#))
+            .unwrap_err()
+            .contains("200 to 20000"));
     }
 
     #[test]

@@ -1786,3 +1786,24 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   itself, so a field is now skipped when its record is already there. Pointing at a local
   was meant to be an error; it gives the function it is in instead, which is what an agent
   editing that function wants.
+
+## 2026-12-06: context is a budget (decision 0054)
+
+- **Asked.** The second half of the maintainer's question: what Cairn does for agents
+  written in it, whose every call resends the whole conversation.
+- **Sources read.** The caching study and LangChain's account held (41–80% and 49–80%).
+  Anthropic's caching docs gave the mechanics: four markers, a minimum length, a write
+  that costs more than a read, so a misplaced marker is worse than none. Cloudflare's
+  code-mode post wasn't marked experimental, as the research said, and its 99.9%
+  measures tool definitions, not whole tasks.
+- **The maintainer asked why, twice**, before choosing: why a typed error rather than
+  Claude Code's automatic compaction, and why markers placed for you rather than by
+  hand. The answer to the first was the product running with nobody watching: a summary
+  nobody wrote costs money and can pass fetched text off as history. A middle option
+  (compact, but keep the summary's trust tag) was added and not chosen. Both
+  recommendations were then taken, with tool results cut by type and code mode moved
+  into Phase 6.
+- **Built.** The record's first part: `references`, `outline` and `interface` take a
+  `budget` (default 8,000 tokens) and say `notShown`. The test needed a bigger project
+  than `12-shop`, whose whole interface is 185 tokens, under the smallest budget allowed;
+  the film recommender's is about 800.

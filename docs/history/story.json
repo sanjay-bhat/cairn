@@ -2975,6 +2975,29 @@
           "sources": [
             "decision:0053"
           ]
+        },
+        {
+          "id": "d0054-context",
+          "title": "Paying by the word",
+          "scene": "code",
+          "caption": "An agent asks for one function's context in place of whole files; a conversation that outgrows its budget says so instead of summarising itself.",
+          "file": "decision 0054",
+          "lines": [
+            "{\"file\": \"src/orders/order.crn\", \"line\": 22, \"name\": \"Total\"}",
+            "// context: Total, 5 uses, 1 caller, 1 test, ~200 tokens",
+            "let agent = Agent(instructions: ..., context: 50_000);",
+            "// full? old tool results cleared, then Err(ContextTooLong)"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "No model is called to save room unless the code asks."
+            }
+          ],
+          "sources": [
+            "decision:0054"
+          ]
         }
       ]
     },

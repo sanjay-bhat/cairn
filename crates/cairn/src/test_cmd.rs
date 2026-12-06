@@ -51,23 +51,44 @@ for (const [setup, name] of tests) {
     flush: () => {},
   };
   let row = ["ok", "", "", "", "", ""];
+  // Every buffer the test makes, until it is freed.
+  const buffers = new Map();
   try {
     // A fresh copy of the program for each test: no test sees another's changes.
-    const { exports } = await instantiate({ output });
+    const { exports } = await instantiate({ output, buffers });
     if (setup !== null) exports[setup]?.();
+    // What the file's own `let`s made is theirs, not the test's.
+    buffers.clear();
     exports[name]();
+    // A buffer still held when the test ends was left to the collector: a test frees what
+    // it makes, with `Free()` or `using` (decision 0023), as Zig's testing allocator asks.
+    if (buffers.size > 0) {
+      const left = [...buffers.values()];
+      const bytes = left.reduce((n, b) => n + b.bytes, 0);
+      const n = left.length;
+      row = [
+        "fail",
+        `the test leaves ${n} buffer${n === 1 ? "" : "s"} (${bytes} byte${bytes === 1 ? "" : "s"}) allocated: free ${n === 1 ? "it" : "each"} with \`Free()\`, or make ${n === 1 ? "it" : "them"} with \`using\`. The first was made here:`,
+        "",
+        "",
+        "",
+        cairnFrames(left[0].made).filter((f) => !f.startsWith("test ") || f.includes("(")).join("\n"),
+      ];
+    }
   } catch (error) {
     const panic = asPanic(error);
     const a = panic?.assert;
+    // `True` and `False` say each side of a comparison in the message (power asserts).
+    const sides = a && (a.name === "True" || a.name === "False");
     const message = a
-      ? a.name === "Fail" ? `Assert.Fail: ${a.left}` : `Assert.${a.name} failed`
+      ? a.name === "Fail" ? `Assert.Fail: ${a.left}` : sides ? panic.message : `Assert.${a.name} failed`
       : panic ? panic.message : `${error?.name ?? "Error"}: ${error?.message ?? error}`;
     row = [
       "fail",
       message,
       a ? String(a.offset) : "",
-      a && a.name !== "Fail" ? a.left : "",
-      a && a.name !== "Fail" ? a.right : "",
+      a && a.name !== "Fail" && !sides ? a.left : "",
+      a && a.name !== "Fail" && !sides ? a.right : "",
       // The test's own frame is worth showing only for its line: which call in the test
       // led here. Without lines it says nothing the test's name doesn't.
       panic ? cairnFrames(panic).filter((f) => !f.startsWith("test ") || f.includes("(")).join("\n") : "",

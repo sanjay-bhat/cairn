@@ -255,8 +255,13 @@ export async function instantiate(options = {}) {
     parse_long: (s) => BigInt(s),
     assert_fail: (kind, left, right, offset) => {
       const name = ASSERTS[kind] ?? "Assert";
+      // `True` and `False` bring the values of a comparison's sides, one to a line.
       const lines =
-        kind === 5 ? [left] : kind >= 2 && kind <= 3 ? [] : [`  left:  ${left}`, `  right: ${right}`];
+        kind === 5
+          ? [left]
+          : kind >= 2 && kind <= 3
+            ? left.split("\n").filter(Boolean).map((l) => `  ${l}`)
+            : [`  left:  ${left}`, `  right: ${right}`];
       const panic = new CairnPanic(
         kind === 5 ? `Assert.Fail: ${left}` : [`Assert.${name} failed`, ...lines].join("\n"),
         { module },
@@ -268,8 +273,18 @@ export async function instantiate(options = {}) {
     // Buffers: their numbers are in the module's memory, outside the collector's reach, so
     // each buffer is registered here and its block released when the buffer is collected.
     // (Addresses arrive as signed 32-bit numbers; `>>> 0` makes them offsets again.)
-    track: (buffer, ptr, bytes) => registry?.register(buffer, { ptr: ptr >>> 0, bytes }, buffer),
-    untrack: (buffer) => registry?.unregister(buffer),
+    // `options.buffers`, a Map, hears of every buffer made and forgets each one freed, with
+    // where it was made: `cairn test` fails a test that leaves one behind (from Zig's
+    // testing allocator).
+    track: (buffer, ptr, bytes) => {
+      // Where it was made: a stack, read with the module's lines as a panic's is.
+      options.buffers?.set(buffer, { bytes: bytes >>> 0, made: new Error() });
+      registry?.register(buffer, { ptr: ptr >>> 0, bytes }, buffer);
+    },
+    untrack: (buffer) => {
+      options.buffers?.delete(buffer);
+      registry?.unregister(buffer);
+    },
     utf8_length: (s) => utf8.encode(s).length,
     utf8_write: (s, ptr) => {
       // (A plain buffer here: `encodeInto` doesn't take a resizable one in every engine.)

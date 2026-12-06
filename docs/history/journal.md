@@ -1753,3 +1753,21 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **`cairn fix [--dry-run] [file or folder]`** applies the first certain fix of every
   problem, round after round until none is left (at most ten), and says what it changed
   and how many guesses remain for someone to choose.
+
+## 2026-12-06: a lost `}`, power asserts, and buffers a test leaves behind
+
+- **A lost `}` is found where it was lost.** The parser still gives up at the end of the
+  file; then the indentation is read, as Ruby's `syntax_suggest` does: the first line that
+  starts no deeper than a line with an open `{`, and isn't its `}`, ends that block. The
+  error points at the `{`, with a fix (a guess) after the block's last line. A file that
+  doesn't show its blocks by indentation keeps the old error, since nothing can be read
+  from it.
+- **Power asserts.** A failed `Assert.True(cart.Total() <= limit)` shows
+  `cart.Total() = 120` and `limit = 100`, each side once, in order, as written; a literal
+  side is left out. It reads the source the line table already carries, so it works
+  across a project's files, and a corpus project's report gained a line.
+- **A test that leaves a buffer fails**, naming where it was made. The first try caught
+  nothing, which turned out to be right: the compiler already frees a buffer that never
+  leaves its block. Only one handed back and kept is caught, which is why none of the
+  repository's 54 tests fails the new check. The stack is taken with a plain `Error`, not
+  a `CairnPanic`, since it isn't one and the rule's tests count every `CairnPanic`.

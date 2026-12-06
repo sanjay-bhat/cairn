@@ -437,6 +437,85 @@ impl FnGen<'_, '_> {
         self.emit(I::Unreachable);
     }
 
+    /// The text of `e` as written, when the source is at hand.
+    fn source_of(&self, e: &Expr) -> Option<String> {
+        let source = match self.m.sources {
+            [] => return None,
+            [one] => one,
+            all => all.get(e.span.file())?,
+        };
+        let local = if self.m.sources.len() == 1 { e.span } else { e.span.local() };
+        let text = source.text.get(local.start as usize..local.end as usize)?;
+        Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
+    /// `Assert.True(a <= b)`: when it fails, says what each side was, in the words the test
+    /// wrote it in: `cart.Total() = 120`, `limit = 100` (decision 0052, from Kotlin's power
+    /// asserts). Each side is worked out once, in order. A side that is a literal says
+    /// nothing a reader can't see, and is left out. `None` when `cond` isn't a comparison
+    /// of two values that print, or the source isn't at hand: the plain assert then.
+    fn power_assert(&mut self, cond: &Expr, want: bool, span: Span) -> R<Option<Ty>> {
+        use crate::syntax::ast::BinOp;
+        let ExprKind::Binary { op, lhs, rhs } = &cond.kind else {
+            return Ok(None);
+        };
+        if !matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge) {
+            return Ok(None);
+        }
+        let mut t = self.ty(lhs);
+        if !super::objects::is_concrete(&t) || t == Ty::Never {
+            t = self.ty(rhs);
+        }
+        let shown: Vec<(&Expr, String)> = [lhs, rhs]
+            .into_iter()
+            .filter(|e| !matches!(e.kind, ExprKind::Lit(_)))
+            .filter_map(|e| self.source_of(e).map(|w| (&**e, w)))
+            .collect();
+        let printable = super::objects::is_concrete(&t)
+            && t != Ty::Never
+            && t != Ty::Void
+            && self.ty(lhs) == self.ty(rhs);
+        if shown.is_empty() || !printable {
+            return Ok(None);
+        }
+        let Some(vt) = self.valtype(&t, cond.span)? else {
+            return Ok(None);
+        };
+        let (x, y) = (self.new_local(vt), self.new_local(vt));
+        if self.expr_as(lhs, &t)? == Ty::Never {
+            return Ok(Some(Ty::Never));
+        }
+        self.emit(I::LocalSet(x));
+        if self.expr_as(rhs, &t)? == Ty::Never {
+            return Ok(Some(Ty::Never));
+        }
+        self.emit(I::LocalSet(y));
+        self.emit(I::LocalGet(x));
+        self.emit(I::LocalGet(y));
+        self.compare(*op, &t, cond.span)?;
+        if want {
+            self.emit(I::I32Eqz);
+        }
+        self.emit(I::If(BlockType::Empty));
+        // "lhs = value\nrhs = value": the loader puts each on a line of the message.
+        let mut first = true;
+        for (e, words) in &shown {
+            let local = if std::ptr::eq(*e, &**lhs) { x } else { y };
+            self.string_const(&format!("{}{words} = ", if first { "" } else { "\n" }));
+            self.emit(I::LocalGet(local));
+            self.stringify_inside(&t)?;
+            self.import(Import::Concat);
+            if !first {
+                self.import(Import::Concat);
+            }
+            first = false;
+        }
+        self.string_const("");
+        self.assert_fail(if want { 2 } else { 3 }, span);
+        self.emit(I::End);
+        Ok(Some(Ty::Void))
+    }
+
     /// `Assert.Equal(a, b)` and the rest (decision 0024). A failure is a panic that says
     /// what the two values were.
     pub(super) fn assert_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> R<Ty> {
@@ -478,6 +557,10 @@ impl FnGen<'_, '_> {
                 self.emit(I::End);
             }
             "True" | "False" => {
+                // A comparison shows each side's value when it fails (power asserts).
+                if let Some(t) = self.power_assert(arg(0)?, name.name == "True", span)? {
+                    return Ok(t);
+                }
                 if self.expr_as(arg(0)?, &Ty::Bool)? == Ty::Never {
                     return Ok(Ty::Never);
                 }

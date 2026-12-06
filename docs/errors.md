@@ -14,7 +14,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0104 | Block comment never closed | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0105 | Unknown escape in a string | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0106 | Interpolation `{` never closed | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
-| C0110 | Expected something else here | Insert a missing `;`, `)` or `,` | [Grammar sketch](../spec/01-syntax.md#grammar-sketch) |
+| C0110 | Expected something else here; and a `{` never closed, found by the indentation where its block ends, not at the end of the file | Insert a missing `;`, `)` or `,`; close a lost `{` after its block's last line | [Grammar sketch](../spec/01-syntax.md#grammar-sketch) |
 | C0111 | Reserved word used as a name, or a function or type called `Some`, `None`, `Ok`, `Err` or `panic`, which are the language's own | | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 | C0112 | `new` (Cairn has none) | Remove it | [Differences from C#](../spec/01-syntax.md#differences-from-c) |
 | C0113 | `null` (Cairn has none) | Use `None` | [No null: Option](../spec/02-types.md#no-null-option) |

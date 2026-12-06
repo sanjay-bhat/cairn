@@ -11,6 +11,7 @@
 ./tests/orders/failing.crn
   FAIL  an assert in another file
         Assert.True failed at ./src/orders/line.crn:17:5
+          lines.Count = 0
           in Checked (src/orders/line.crn:17:5)
           in test "an assert in another file" (tests/orders/failing.crn:5:5)
         it printed:

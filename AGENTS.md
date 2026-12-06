@@ -42,7 +42,7 @@ The language your model writes and your product can safely run (decision 0032): 
 - Current phase: **Phase 4** (runs everywhere: modules across files first, then hosts, `async`, bindings and npm), on the `phase-4` branch; milestones and their status are in `docs/phase-4.md` (earlier phases: `docs/phase-1.md`, `docs/phase-2.md`, `docs/phase-3.md`). Its first four decisions are 0039 to 0042: modules, what a module shows, how a library function fails, and indexing a string. The second round of design is decisions 0046 to 0049: hosts, `async`, `uses` with the first bindings, and npm with TypeScript; milestones 5 to 7 build them. Error codes are in `docs/errors.md`. Don't start work from a later phase without saying so.
 - Cairn code uses C# conventions: `PascalCase` types and methods, `camelCase` locals, `Assert.Equal` in tests, no `new`, no `null`, no exceptions.
 - Every function that does I/O declares `uses`. Pure functions have no clause.
-- Commit subjects use `spec:`, `feat:`, `fix:`, `docs:`, `chore:` prefixes; they decide the release version (CONTRIBUTING.md).
+- Commit subjects use `spec:`, `feat:`, `fix:`, `docs:`, `chore:` prefixes; they decide the release version (CONTRIBUTING.md). Since 6 December 2026 the subject starts with a header before the type, `🐸 Kermitted` by default (`🐸 Kermitted feat: ...`): the `prepare-commit-msg` hook in `.githooks/` adds it, so write `feat: ...` and don't add it yourself. You may change or leave it out; the release script reads past any header.
 - Skills: `.claude/skills/cairn-code` for writing Cairn, `.claude/skills/cairn-spec` for changing the language.
 
 ## Workflow

@@ -21,11 +21,10 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Whether a message the sources raise is one the table lists: one begins with the other.
+/// Whether a message the sources raise is one the table lists: it begins with one of the
+/// table's. An empty one, a message the reader couldn't find, never is.
 fn listed(message: &str) -> bool {
-    PANICS
-        .iter()
-        .any(|p| message.starts_with(p.message) || p.message.starts_with(message))
+    !message.is_empty() && PANICS.iter().any(|p| message.starts_with(p.message))
 }
 
 /// The string literals inside the last `string_const(...)` of `text`: the first piece of
@@ -83,7 +82,12 @@ fn raised() -> Vec<(String, String)> {
                 let window = &text[from..at];
                 // Only `panic_if` itself makes no message here.
                 if !window.contains("fn panic_if") {
-                    for message in last_const_literals(window) {
+                    let found = last_const_literals(window);
+                    if found.is_empty() {
+                        // A message the reader can't see is one the rule can't vouch for.
+                        out.push((format!("{name}: panic with no message written out"), String::new()));
+                    }
+                    for message in found {
                         out.push((format!("{name}: panic"), message));
                     }
                 }
@@ -99,13 +103,28 @@ fn raised() -> Vec<(String, String)> {
                     let end = body.find(quote).unwrap_or(body.len());
                     let message = body[..end].split("${").next().unwrap();
                     out.push((format!("{name}: CairnPanic"), message.to_string()));
+                } else if arg.starts_with("message,") || arg.starts_with("message)") {
+                    // The `panic` import's: a message the compiled code made, which the
+                    // reading of the Rust sources above checks.
+                } else if let Some(rest) = arg.strip_prefix("TRAPS[code] ??") {
+                    // A trap's words, from `TRAPS`, read below; and the fallback after `??`.
+                    let rest = rest.trim_start().trim_start_matches('`');
+                    out.push((
+                        format!("{name}: CairnPanic"),
+                        rest.split("${").next().unwrap().to_string(),
+                    ));
                 } else if let Some(cond) = arg.split_once('?') {
                     // `kind === 5 ? `Assert.Fail: ...` : [...]`.
                     let rest = cond.1.trim_start();
-                    if let Some(body) = rest.strip_prefix('`') {
-                        let message = body.split("${").next().unwrap();
-                        out.push((format!("{name}: CairnPanic"), message.to_string()));
-                    }
+                    let message = rest
+                        .strip_prefix('`')
+                        .map(|b| b.split("${").next().unwrap().to_string())
+                        .unwrap_or_default();
+                    out.push((format!("{name}: CairnPanic"), message));
+                } else {
+                    // Any other message comes from somewhere the rule can't vouch for.
+                    let what: String = arg.chars().take(40).collect();
+                    out.push((format!("{name}: CairnPanic({what}...)"), String::new()));
                 }
             }
             // The traps' words.
@@ -154,8 +173,17 @@ fn a_promise_of_position_is_written_as_one() {
 // ---------------------------------------------------------------------------------------
 // docs/stdlib.md against the checker.
 
-/// The members `docs/stdlib.md` lists under the section `heading`, by name, with their kind.
+/// The members `docs/stdlib.md` lists under the section `heading`, by name, with their kind,
+/// leaving out brackets, constructors and names with a dot.
 fn documented(heading: &str) -> HashMap<String, String> {
+    documented_all(heading)
+        .into_iter()
+        .filter(|(n, _)| !n.starts_with('[') && !n.contains('(') && !n.contains('.'))
+        .collect()
+}
+
+/// Every name `docs/stdlib.md` lists under the section `heading`, with its kind.
+fn documented_all(heading: &str) -> HashMap<String, String> {
     let text = std::fs::read_to_string(root().join("docs/stdlib.md")).unwrap();
     let start = text
         .find(&format!("\n## {heading}\n"))
@@ -168,12 +196,7 @@ fn documented(heading: &str) -> HashMap<String, String> {
         let names = cells[0].trim_start_matches("| ");
         let kind = cells.get(2).copied().unwrap_or("").to_string();
         for name in names.split(", ") {
-            let name = name.trim_matches('`');
-            // Brackets, constructors and static members are checked by the other tests.
-            if name.starts_with('[') || name.contains('(') || name.contains('.') {
-                continue;
-            }
-            out.insert(name.to_string(), kind.clone());
+            out.insert(name.trim_matches('`').to_string(), kind.clone());
         }
     }
     out
@@ -189,7 +212,12 @@ fn returns_a_question(t: &Ty) -> bool {
 fn promise_kind(name: &str) -> Option<PanicKind> {
     PANICS
         .iter()
-        .filter(|p| matches!(p.kind, PanicKind::Position | PanicKind::Arithmetic))
+        .filter(|p| {
+            matches!(
+                p.kind,
+                PanicKind::Position | PanicKind::Arithmetic | PanicKind::Unwrap
+            )
+        })
         .find(|p| p.reached_by.contains(&name))
         .map(|p| p.kind)
 }
@@ -255,14 +283,29 @@ fn the_written_list_and_the_compiler_agree() {
         assert!(stdlib::option_method(&opt, name).is_some(), "{name}");
     }
     assert_eq!(doc.get("Unwrap").map(String::as_str), Some("Unwrap"));
-    let text = std::fs::read_to_string(root().join("docs/stdlib.md")).unwrap();
+    let numbers = documented_all("Numbers");
     for name in stdlib::MATH {
-        assert!(
-            text.contains(&format!("Math.{name}")),
-            "docs/stdlib.md lacks `Math.{name}`"
-        );
+        let full = format!("Math.{name}");
+        let kind = numbers
+            .get(&full)
+            .unwrap_or_else(|| panic!("docs/stdlib.md's `## Numbers` lacks `{full}`"));
+        let want = if promise_kind(&full) == Some(PanicKind::Arithmetic) {
+            "arithmetic"
+        } else {
+            "—"
+        };
+        assert_eq!(kind, want, "`{full}`");
     }
-    for name in ["string.FromCode", "int.Parse", "Console.Print", "Assert.Equal"] {
+    for name in ["int.Parse", "long.Parse", "double.Parse"] {
+        assert_eq!(numbers.get(name).map(String::as_str), Some("question"), "{name}");
+    }
+    let strings = documented_all("string");
+    assert_eq!(
+        strings.get("string.FromCode").map(String::as_str),
+        Some("question")
+    );
+    let text = std::fs::read_to_string(root().join("docs/stdlib.md")).unwrap();
+    for name in ["Console.Print", "Assert.Equal"] {
         assert!(text.contains(name), "docs/stdlib.md lacks `{name}`");
     }
 }
@@ -316,7 +359,19 @@ fn declared(code: &str) -> BTreeSet<String> {
 /// Every member the film recommender calls is on the list: decision 0041's first source.
 #[test]
 fn the_recommender_uses_only_what_is_written_down() {
+    // The names the page's tables list as members, up to the namespaces (Std.Crypto's
+    // names aren't members of anything built).
     let text = std::fs::read_to_string(root().join("docs/stdlib.md")).unwrap();
+    let tables = &text[..text.find("\n## Namespaces under Std").unwrap()];
+    let mut members = BTreeSet::new();
+    for line in tables.lines().filter(|l| l.starts_with("| `")) {
+        let first = line.trim_start_matches("| ").split(" | ").next().unwrap();
+        for name in first.split(", ") {
+            let name = name.trim_matches('`');
+            let name = name.rsplit('.').next().unwrap();
+            members.insert(name.split('(').next().unwrap().to_string());
+        }
+    }
     let src = root().join("apps/films/src");
     let mut own = BTreeSet::new();
     let mut called = BTreeSet::new();
@@ -341,10 +396,17 @@ fn the_recommender_uses_only_what_is_written_down() {
         }
     }
     assert!(called.len() > 20, "found too few calls to be reading the app: {called:?}");
+    // The app's own name is its own only when no member of the library has it.
+    let stdlib_names: BTreeSet<String> = ["List", "string", "Map", "Set", "Deque", "Buffer"]
+        .iter()
+        .flat_map(|k| type_of(k))
+        .flat_map(|t| stdlib::members(&t).unwrap())
+        .map(|(n, _)| n.to_string())
+        .collect();
     let missing: Vec<&String> = called
         .iter()
-        .filter(|n| !own.contains(*n))
-        .filter(|n| !text.contains(&format!("`{n}`")) && !text.contains(&format!(".{n}")))
+        .filter(|n| !(own.contains(*n) && !stdlib_names.contains(*n)))
+        .filter(|n| !members.contains(*n))
         .collect();
     assert!(
         missing.is_empty(),
@@ -514,9 +576,29 @@ const EDGES: &[(&str, &str, &[&str])] = &[
     ("Buffer", "Free", &["Bytes(0).Free()"]),
     ("Buffer", "Get", &["Bytes(0).Get(0)", "Bytes(2).Get(-1)"]),
     ("Buffer", "ToText", &["Bytes(0).ToText()"]),
+    ("Option", "Map", &["O.Map(x => x + 1)", "R.Map(x => x + 1)"]),
+    ("Option", "AndThen", &["O.AndThen(x => Some(x))", "R.AndThen(x => Ok(x))"]),
+    ("Option", "OrElse", &["O.OrElse(() => None)", "R.OrElse(e => Err(e))"]),
+    ("Option", "Unwrap", &["O.Unwrap()", "R.Unwrap()"]),
+    ("Math", "Math.PI", &["Math.PI"]),
+    ("Math", "Math.E", &["Math.E"]),
+    ("Math", "Math.Sqrt", &["Math.Sqrt(-1.0)"]),
+    ("Math", "Math.Floor", &["Math.Floor(-0.5)"]),
+    ("Math", "Math.Ceil", &["Math.Ceil(1e308)"]),
+    ("Math", "Math.Round", &["Math.Round(2.5)"]),
+    ("Math", "Math.Pow", &["Math.Pow(0.0, -1.0)"]),
+    ("Math", "Math.Log", &["Math.Log(0.0)", "Math.Log(-1.0)"]),
+    ("Math", "Math.Exp", &["Math.Exp(1000.0)"]),
+    ("Math", "Math.Abs", &["Math.Abs(-2147483647 - 1)", "Math.Abs(-0.0)"]),
+    ("Math", "Math.Min", &["Math.Min(-2147483647 - 1, 0)"]),
+    ("Math", "Math.Max", &["Math.Max(0.0 / 0.0, 1.0)"]),
+    ("static", "string.FromCode", &["string.FromCode(-1)", "string.FromCode(70000)"]),
+    ("static", "int.Parse", &["int.Parse(\"\")", "int.Parse(\"99999999999\")"]),
+    ("static", "long.Parse", &["long.Parse(\"x\")"]),
+    ("static", "double.Parse", &["double.Parse(\"1e999\")"]),
 ];
 
-const PRELUDE: &str = "let E: List<int> = [];\nlet S: List<string> = [];\nList<int> L() => [1, 2, 3];\nMap<string, int> M() => [:];\n";
+const PRELUDE: &str = "let E: List<int> = [];\nlet S: List<string> = [];\nList<int> L() => [1, 2, 3];\nMap<string, int> M() => [:];\nlet O: int? = None;\nlet R: Result<int, string> = Err(\"e\");\n";
 
 /// `call` as a statement: printed if it gives a value, so that it is used.
 fn stmt(kind: &str, name: &str, call: &str) -> String {
@@ -543,6 +625,16 @@ fn type_of(name: &str) -> Vec<Ty> {
 
 #[test]
 fn every_member_has_its_edges_written_down() {
+    let has = |kind: &str, name: &str| EDGES.iter().any(|(k, n, _)| *k == kind && *n == name);
+    for name in ["Map", "AndThen", "OrElse", "Unwrap"] {
+        assert!(has("Option", name), "`Option.{name}` has no calls at its edges");
+    }
+    for name in stdlib::MATH {
+        assert!(has("Math", &format!("Math.{name}")), "`Math.{name}` has no calls at its edges");
+    }
+    for name in ["string.FromCode", "int.Parse", "long.Parse", "double.Parse"] {
+        assert!(has("static", name), "`{name}` has no calls at its edges");
+    }
     for kind in ["List", "string", "Map", "Set", "Deque", "Buffer"] {
         for t in type_of(kind) {
             for (name, _) in stdlib::members(&t).unwrap() {

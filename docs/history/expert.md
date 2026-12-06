@@ -777,6 +777,14 @@ Record: [0051](../decisions/0051-the-standard-library-list.md).
 
 Record: [0052](../decisions/0052-research-batch-one.md).
 
+### 0053: emojis by name
+
+**Asked for** by the maintainer: native support for emojis. Four readings were put to them, and they chose shortcodes in strings, with GitHub's gemoji names: `"\:frog:"` is 🐸, and an unknown name is C0123 with the nearest names as fixes. **Rejected**: `:frog:` with no backslash, which would change every string with two colons in it, and `\e{frog}`, since C# 13's `\e` is the escape character. gemoji's list (MIT) was downloaded once with the maintainer's approval, and the compiler carries a table made from it.
+
+**Also asked for, the same day:** every commit's subject starts with a header, `🐸 Kermitted feat: ...`, by default. A `prepare-commit-msg` hook adds it, `git config cairn.header` changes or drops it, and the release script reads past any header to the type, so versions and release notes are as before.
+
+Record: [0053](../decisions/0053-emoji-shortcodes.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
@@ -863,3 +871,4 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0050](../decisions/0050-values-that-sort.md) | 6 Dec | 4 | Tuples, records and enums sort field by field | [0050](#0050-values-that-sort) |
 | [0051](../decisions/0051-the-standard-library-list.md) | 6 Dec | 4 | `docs/stdlib.md` is the v0.1 list | [0051](#0051-the-standard-librarys-list) |
 | [0052](../decisions/0052-research-batch-one.md) | 6 Dec | 4 | Ten research proposals validated, four adopted | [0052](#0052-the-first-ten-research-proposals) |
+| [0053](../decisions/0053-emoji-shortcodes.md) | 6 Dec | 4 | Emojis by name in a string, `"\:frog:"` | [0053](#0053-emojis-by-name) |

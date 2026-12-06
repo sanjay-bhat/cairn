@@ -1680,3 +1680,51 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   the other 599. The Cairn version had matched one run of the Rust version on those two
   as well.
 
+
+## 2026-12-06: milestone 3's review
+
+- **One High.** A `CompareTo` of the wrong shape (returning a `string`, taking another
+  type, or static) made a type sortable, and the build then emitted invalid WebAssembly
+  (C0399). A class with such a `CompareTo` already crashed `Sort()` before this
+  milestone; `<` on records and records holding such a type widened it. Now only
+  `public int CompareTo(T other)`, with `T` the type itself, is an order; any other is
+  C0229 or C0204 with a note naming the shape wanted. A corpus program shows both.
+- **The new tests had holes.** A message counted as listed if a table entry began with
+  it, so `""` or `"i"` passed; a panic whose message wasn't written out as a literal was
+  never seen; and the loader passed an engine's own words through for any trap it didn't
+  know. Now a message must begin with a table entry, one the reader can't see fails, and
+  an unknown trap says "a bug in the compiler", a kind of its own in the table. Planting
+  a `CairnPanic(m)` in the loader made the test fail, as it should. `Option`, `Result`,
+  `Math` and the static members gained their calls at the edges, and the check of the
+  recommender reads only the page's tables.
+- **Smaller.** Two halves written next to each other (`"\u{d83d}\u{de00}"`) are now the one
+  character they make, so a project's constant can hold an escaped emoji and a `match`
+  sees it as the same arm as `"😀"`. A string literal is keyed by its UTF-16 units, which
+  removed a false "this arm can never match". `"".Split("")` is `[]`, as `foreach` visits
+  nothing. `OrElse` to a `Result` whose error is `void` is no longer refused.
+- **Docs that overstated.** "601 of 601" had already been corrected to 599 held and 2 left
+  out. The spec and decision 0050 now say where a NaN counts as largest (a sort, `Min`,
+  `Max`, inside a structure) and where it doesn't (`<` on two numbers).
+- **Left as known gaps.** `Distinct()` in a generic function on a type that can't be a
+  key passes the checker and fails to build with no place, as `ToSet()` already did.
+  Rust and C# round an exact half differently when formatting; no film's rating meets it.
+
+## 2026-12-06: a fuzzer break, emojis by name, and 🐸 Kermitted
+
+- **The fuzzer on a new seed (13)** found an old break, there before milestone 3: in
+  `if (c) Maybe.Nothing else Maybe.Just(panic("x"))` the open `T` of one branch was filled
+  from the other's `never`, giving `Maybe<never>`, which can't be built. `Option` already
+  refused the same shape. Now a `never` part fills nothing, and the value is C0234 like
+  `Option`'s. A corpus program keeps it.
+- **Two requests from the maintainer, for fun.** "Native support for emojis" had four
+  readings; the maintainer chose shortcodes in strings, with GitHub's gemoji names
+  (decision 0053). gemoji's list (413 KB, MIT) was downloaded once, with the maintainer's
+  approval, and a script makes the compiler's table from it. `\:` and not `\e{}`, since
+  C# 13's `\e` is the escape character.
+- **`🐸 Kermitted` before every commit's type**, by default, on every branch. The first
+  line has to keep its type for the release script, so three places were put to the
+  maintainer: a trailer, the first line, or the body. Chosen: the first line, before the
+  type. A `prepare-commit-msg` hook adds it; `git config cairn.header` changes or drops
+  it; `scripts/next-version.sh` reads past any header to the type. Tried in a scratch
+  repository: a plain commit, one with its own header, an amend, the header off, and
+  another header.

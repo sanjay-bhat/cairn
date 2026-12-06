@@ -1,0 +1,10 @@
+// Emojis by their GitHub names (decision 0053): `\:frog:` in a string is 🐸, in a plain
+// string or an interpolated one. A raw string keeps it as written, as it keeps every escape.
+
+let who = "Kermit";
+Console.Print("\:frog:");
+Console.Print($"\:frog: {who} says hi \:tada:");
+Console.Print("Ship it \:rocket: \:+1: \:100:");
+Console.Print("\:frog:" == "🐸");
+Console.Print("\:jp:".Runes().Count);
+Console.Print("""raw \:frog: stays""");

@@ -463,7 +463,7 @@ export default grammar({
     _text_in_holes: (_) => token.immediate(prec(1, /[^"\\{}\n]+/)),
     _raw_text: (_) => token.immediate(prec(1, /[^"]+|"[^"]|""[^"]/)),
     _raw_text_in_holes: (_) => token.immediate(prec(1, /[^"{}]+|"[^"{}]|""[^"{}]/)),
-    escape: (_) => token.immediate(/\\([nrt0\\"'{}]|u\{[0-9a-fA-F]{1,6}\})/),
+    escape: (_) => token.immediate(/\\([nrt0\\"'{}]|u\{[0-9a-fA-F]{1,6}\}|:[a-z0-9_+\-]+:)/),
     brace_escape: (_) => token.immediate(prec(2, choice("{{", "}}"))),
     interpolation: ($) => seq(token.immediate(prec(1, "{")), $._expression, optional($.format), "}"),
     format: (_) => token(seq(":", /[A-Za-z][A-Za-z0-9]*/)),

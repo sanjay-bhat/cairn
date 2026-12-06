@@ -576,6 +576,12 @@ impl<'a> Lexer<'a> {
             }
             if !raw && c == '\\' {
                 if let Some(half) = self.escape(&mut text) {
+                    // `\u{d83d}\u{de00}`: two halves written next to each other are the one
+                    // character they make, as in JSON.
+                    if let Some(whole) = self.low_half_after(half) {
+                        text.push(whole);
+                        continue;
+                    }
                     if !text.is_empty() {
                         parts.push(StrPart::Text(std::mem::take(&mut text)));
                     }
@@ -712,6 +718,62 @@ impl<'a> Lexer<'a> {
         true
     }
 
+    /// `\:name:` with a name gemoji doesn't have, or with no closing `:`: C0123, with the
+    /// nearest names as fixes.
+    fn unknown_emoji(&mut self, name: &str, closed: bool, start: usize) {
+        let span = self.span(start, self.pos);
+        if !closed {
+            self.error(
+                "C0123",
+                "an emoji's name ends with `:`, as in `\\:frog:`",
+                span,
+            );
+            return;
+        }
+        let mut near: Vec<(usize, &str)> = crate::syntax::emoji::EMOJI
+            .iter()
+            .map(|(n, _)| (edit_distance(name, n), *n))
+            .filter(|(d, n)| *d <= 2 + name.len() / 4 || n.contains(name))
+            .collect();
+        near.sort();
+        let mut d = Diagnostic::error("C0123", format!("`{name}` isn't an emoji's name"), span)
+            .with_label("not in GitHub's list of emoji names");
+        for (_, n) in near.iter().take(3) {
+            d = d.with_fix(
+                format!("use `\\:{n}:`"),
+                vec![Edit {
+                    span,
+                    replacement: format!("\\:{n}:"),
+                }],
+            );
+        }
+        if near.is_empty() {
+            d = d.with_note("the names are GitHub's, as in `\\:tada:`, `\\:rocket:` and `\\:+1:`");
+        }
+        self.diags.push(d);
+    }
+
+    /// After the first half of a pair, `high`: if the next escape is its second half, reads
+    /// it and returns the character the two make. Otherwise reads nothing.
+    fn low_half_after(&mut self, high: u16) -> Option<char> {
+        if !(0xd800..=0xdbff).contains(&high) || !self.rest().starts_with("\\u{") {
+            return None;
+        }
+        let (save, said) = (self.pos, self.diags.len());
+        let mut scratch = String::new();
+        match self.escape(&mut scratch) {
+            Some(low @ 0xdc00..=0xdfff) => {
+                let code = 0x10000 + ((u32::from(high) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+                char::from_u32(code)
+            }
+            _ => {
+                self.pos = save;
+                self.diags.truncate(said);
+                None
+            }
+        }
+    }
+
     /// Reads one escape into `out`, or returns the half of a surrogate pair it names.
     fn escape(&mut self, out: &mut String) -> Option<u16> {
         let start = self.pos;
@@ -727,6 +789,23 @@ impl<'a> Lexer<'a> {
             '\'' => out.push('\''),
             '{' => out.push('{'),
             '}' => out.push('}'),
+            // `\:frog:`: an emoji by its GitHub name (decision 0053).
+            ':' => {
+                let name_start = self.pos;
+                while matches!(self.peek(), Some(c) if c.is_ascii_alphanumeric() || "_+-".contains(c))
+                {
+                    self.bump();
+                }
+                let name = &self.src[name_start..self.pos];
+                let closed = self.peek() == Some(':');
+                if closed {
+                    self.bump();
+                }
+                match crate::syntax::emoji::lookup(name) {
+                    Some(emoji) if closed => out.push_str(emoji),
+                    _ => self.unknown_emoji(name, closed, start),
+                }
+            }
             'u' if self.peek() == Some('{') => {
                 self.bump();
                 let hex_start = self.pos;
@@ -1066,4 +1145,18 @@ mod tests {
         let (_, d) = lex("12abc");
         assert_eq!(d[0].code, "C0103");
     }
+}
+
+/// The fewest single-byte edits that turn `a` into `b`: how near an unknown emoji name is.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, y) in b.iter().enumerate() {
+            cur.push((prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + usize::from(x != y)));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
 }

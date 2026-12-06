@@ -86,7 +86,7 @@ In the tables, **Kind** is `question`, a kind of promise, or `—` for a member 
 | `Repeat` | `string Repeat(int count)`: a negative count is none | — | built |
 | `PadLeft` | `string PadLeft(int width)` | — | built |
 | `PadRight` | `string PadRight(int width)` | — | built |
-| `Split` | `List<string> Split(string separator)`; `""` splits between units | — | built |
+| `Split` | `List<string> Split(string separator)`; `""` splits between units, and `"".Split("")` is `[]` | — | built |
 | `Get` | `string? Get(int index)` | question | built |
 | `CodeAt` | `int CodeAt(int index)`: the unit, 0 to 65,535 | position | built |
 | `Runes` | `List<string> Runes()`: whole characters, each one or two units | — | built |
@@ -141,7 +141,7 @@ In the tables, **Kind** is `question`, a kind of promise, or `—` for a member 
 
 | Member | Signature | Kind | Status |
 |---|---|---|---|
-| `Bytes(n)`, `Buffer<T>(n)` | `n` zeros; a negative `n` is none | running out past 4 GB | built |
+| `Bytes(n)`, `Buffer<T>(n)` | `n` zeros; a negative `n` is none; past 4 GB it runs out | — | built |
 | `Count` | `int` | — | built |
 | `IsEmpty` | `bool` | — | built |
 | `Fill` | `void Fill(T value)` | — | built |

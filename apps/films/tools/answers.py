@@ -36,6 +36,13 @@ def quote(s: str) -> str:
 
 def main() -> None:
     rust, data = sys.argv[1], sys.argv[2]
+    # The Rust version prefers the expanded files and adds factors when it finds them: a
+    # different recommender. The plain one reads the two TMDb 5000 files and nothing else.
+    others = [f for f in ("movies_expanded.csv", "credits_expanded.csv", "item_factors.csv",
+                          "genome_factors.csv", "plot_factors.csv") if (Path(data) / f).exists()]
+    if others:
+        sys.exit(f"{data} also has {', '.join(others)}: give a folder with only the two "
+                 "TMDb 5000 files, or the answers are another recommender's")
     count = sum(1 for _ in open(Path(data) / "tmdb_5000_movies.csv", encoding="utf-8")) - 1
     cases, unstable = [], []
     for i in range(0, count, STEP):

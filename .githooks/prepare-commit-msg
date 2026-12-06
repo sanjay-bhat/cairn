@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Starts each commit's subject with a header, "🐸 Kermitted" unless it is changed, before
+# its type: "🐸 Kermitted feat: strings you can index". scripts/next-version.sh reads past
+# any header to the type, so releases are numbered and described as before.
+#
+# Enable once per clone (with the pre-push hook):  git config core.hooksPath .githooks
+# Another header for this clone:                   git config cairn.header "🦄 Unicorned"
+# No header for this clone:                        git config cairn.header ""
+# One commit without it: write your own text before the type, or edit it out in the editor.
+set -euo pipefail
+
+msg=$1
+source=${2:-}
+# A merge, a squash, or an amended or reused message keeps what it has.
+case "$source" in merge | squash | commit) exit 0 ;; esac
+
+if header=$(git config --get cairn.header); then :; else header="🐸 Kermitted"; fi
+[ -z "$header" ] && exit 0
+
+first=$(head -n 1 "$msg")
+if [ -z "$first" ]; then
+  # The editor is about to open: start the first line with the header.
+  { printf '%s ' "$header"; cat "$msg"; } > "$msg.kermit" && mv "$msg.kermit" "$msg"
+elif printf '%s\n' "$first" | grep -qE '^[a-z]+(\([^)]*\))?!?:'; then
+  # A subject that starts with its type: put the header before it.
+  { printf '%s %s\n' "$header" "$first"; tail -n +2 "$msg"; } > "$msg.kermit" && mv "$msg.kermit" "$msg"
+fi
+# Anything else (its own header, `fixup!`, a merge's words) is left as written.

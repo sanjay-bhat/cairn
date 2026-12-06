@@ -1,0 +1,17 @@
+// A type that declares `CompareTo` is ordered by it, but only by the one an order can call:
+// `public int CompareTo(T other)`, with `T` the type itself. Any other shape is no order at
+// all, so neither sorting nor `<` accepts the type (decision 0050).
+
+record Wrong(int N) {
+    public string CompareTo(int other) => "x";
+}
+
+record Right(int N) {
+    public int CompareTo(Right other) => other.N - N;
+}
+
+var ws = [Wrong(2), Wrong(1)];
+ws.Sort();
+let less = Wrong(1) < Wrong(2);
+let fine = [Right(1), Right(2)];
+fine.Sort();

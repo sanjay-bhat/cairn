@@ -329,6 +329,9 @@ pub enum PanicKind {
     SayingSo,
     /// Out of stack or memory, or a string or buffer too large to make.
     RunningOut,
+    /// No promise at all: a trap the compiled code should never reach is the compiler's bug,
+    /// as C0399 is when compiling.
+    CompilerBug,
 }
 
 /// One panic the generated code or the loader can raise: its kind, how its message begins,
@@ -417,5 +420,10 @@ pub const PANICS: &[Panic] = &[
         kind: PanicKind::RunningOut,
         message: "stack overflow",
         reached_by: &["a call"],
+    },
+    Panic {
+        kind: PanicKind::CompilerBug,
+        message: "a bug in the compiler: ",
+        reached_by: &[],
     },
 ];

@@ -31,6 +31,17 @@ impl Gen<'_> {
         g.emit(I::I32Const(0));
         g.emit(I::StructNew(list_idx));
         g.emit(I::LocalSet(out));
+        // `"".Split("")` has no units to split between: no pieces, as `foreach` visits none.
+        g.emit(I::LocalGet(0));
+        g.import(Import::Length);
+        g.emit(I::LocalGet(1));
+        g.import(Import::Length);
+        g.emit(I::I32Or);
+        g.emit(I::I32Eqz);
+        g.emit(I::If(BlockType::Empty));
+        g.emit(I::LocalGet(out));
+        g.emit(I::Return);
+        g.emit(I::End);
         g.emit(I::Block(BlockType::Empty));
         g.emit(I::Loop(BlockType::Empty));
         g.emit(I::LocalGet(0));

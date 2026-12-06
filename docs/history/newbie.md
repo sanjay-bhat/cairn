@@ -513,12 +513,18 @@ The list was set by a real program, not a wish list: the maintainer's film recom
 
 **Homework marked (decision 52).** Back on day seven, two AIs proposed about seventy-five ideas, and every one is owed a check of its sources before this phase ends. The first ten were checked. Two had shaky evidence: one quoted numbers its own sources didn't contain, and one was simply out of date. Four ideas made the cut anyway, because their core held up.
 
+## Day eight, later: frogs (decision 53)
+
+*6 December.*
+
+Two requests from the maintainer, both for fun. First, emojis by name: write `"\:frog:"` in a string and you get 🐸, `"\:rocket:"` gets 🚀, using the same names GitHub and Slack use. Misspell one (`\:frogg:`) and the compiler suggests the three nearest. Second, every commit now starts with `🐸 Kermitted` by default, a little frog stamped on the project's history. Anyone can change it or switch it off, and the tool that numbers releases simply reads past it. Not every decision has to be serious.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53). One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

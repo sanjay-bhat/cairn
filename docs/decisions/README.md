@@ -56,5 +56,6 @@ Each record states one design decision, the options that were considered and why
 | [0050](0050-values-that-sort.md) | Tuples, records and enums whose fields all sort can be sorted, compared with `<` and used in `Min` and `Max`, field by field in the order they are declared, and an enum by its cases first; a type that declares `CompareTo` is ordered by it | Accepted (v0) |
 | [0051](0051-the-standard-library-list.md) | `docs/stdlib.md` is the v0.1 standard library's list, set by the film recommender in `apps/films/` and held to decision 0041's rule by three tests; `CopyFrom` copies what fits, `Chunk` below 1 counts as 1, `Math.Log` and `Math.Exp` join | Accepted (v0) |
 | [0052](0052-research-batch-one.md) | The first ten research proposals validated: power asserts (M4), `is not` binding and list patterns (a record before M5), `dbg` (Phase 8) and `decimal` (before the payments client) adopted; records as JavaScript objects declined for v0.1; JSPI without a fallback kept | Accepted (v0) |
+| [0053](0053-emoji-shortcodes.md) | Emojis by name in a string, `"\:frog:"`, with GitHub's gemoji names (MIT); an unknown name is C0123 with the nearest names as fixes | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

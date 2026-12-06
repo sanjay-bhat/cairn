@@ -230,7 +230,7 @@ export async function instantiate(options = {}) {
       throw new CairnPanic(message, { module });
     },
     trap: (code) => {
-      throw new CairnPanic(TRAPS[code] ?? "trap", { module });
+      throw new CairnPanic(TRAPS[code] ?? `a bug in the compiler: trap ${code}`, { module });
     },
     int_to_string: (n) => String(n),
     long_to_string: (n) => String(n),
@@ -383,7 +383,8 @@ export function asPanic(error) {
   for (const [pattern, message] of ENGINE_TRAPS) {
     if (pattern.test(error.message)) return new CairnPanic(message, { cause: error });
   }
-  return new CairnPanic(error.message, { cause: error });
+  // Any other trap is invalid code the compiler made: its bug, never the program's.
+  return new CairnPanic(`a bug in the compiler: ${error.message}`, { cause: error });
 }
 
 // The module last instantiated, and each module's table of lines once a panic has needed it.

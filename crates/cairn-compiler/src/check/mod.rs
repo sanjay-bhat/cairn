@@ -4912,8 +4912,13 @@ impl Checker<'_> {
                     .map(|_| format!("it may hold a `{x}`"))
             }),
             Ty::Named(n, args) => {
-                if self.method_of(n, "CompareTo").is_some() || seen.contains(n) {
-                    return None;
+                // A type that declares `CompareTo` is ordered by it, if it is the one a sort
+                // can call: `int CompareTo(T other)` on the value, with `T` the type itself.
+                match self.own_compare_to(n) {
+                    Some(Ok(())) => return None,
+                    Some(Err(why)) => return Some(why),
+                    None if seen.contains(n) => return None,
+                    None => {}
                 }
                 let def = self.def(n)?;
                 let subst: Vec<(String, Ty)> =
@@ -4958,6 +4963,28 @@ impl Checker<'_> {
             Ty::Func(..) => Some("a function has no order".into()),
             _ => Some(format!("a `{t}` has no order")),
         }
+    }
+
+    /// Whether the type `n` declares a `CompareTo` (`None` if not), and if so whether it is
+    /// the one an order needs: `int CompareTo(T other)`, not static, not `async`, with `T`
+    /// the type itself. `Err` says what is wrong with it.
+    fn own_compare_to(&self, n: &str) -> Option<Result<(), String>> {
+        let m = self.method_of(n, "CompareTo")?;
+        let def = self.def(n)?;
+        let me = def.self_ty();
+        let short = crate::project::short(n);
+        let ok = !m.is_static
+            && !m.is_async
+            && m.ret == Ty::Int
+            && m.params.len() == 1
+            && m.params[0].ty == me;
+        Some(if ok {
+            Ok(())
+        } else {
+            Err(format!(
+                "its `CompareTo` isn't the one an order calls, `public int CompareTo({short} other)`"
+            ))
+        })
     }
 
     /// The note that says which part of `t` has no order, for C0229 and C0204.
@@ -6283,9 +6310,10 @@ impl Checker<'_> {
                     // the function this code is in.
                     let unknown: Vec<(String, Ty)> =
                         generics.iter().map(|g| (g.clone(), Ty::Unknown)).collect();
+                    // `$F`, a `Result`'s new error type, may be `void`: `Err(())` is a value.
                     if let Some((_, t)) = inferred
                         .iter()
-                        .find(|(_, t)| *t == Ty::Void || t.has_never())
+                        .find(|(n, t)| (*t == Ty::Void && n != "$F") || t.has_never())
                     {
                         let why = if *t == Ty::Void {
                             "gives nothing back"
@@ -6654,6 +6682,8 @@ impl Checker<'_> {
                     }
                     (Ty::Named(..), _) => false,
                     // The standard `Comparable`: numbers, strings, and types that say so.
+                    // A type that says it is `Comparable<X>` (to another type, too), or one with
+                    // an order of its own (decision 0050).
                     (Ty::Opaque(i, _), Ty::Named(n, _)) if i == "Comparable" => {
                         self.def(n).is_none() || self.implements(n, i) || self.can_order(&arg)
                     }
@@ -7706,14 +7736,19 @@ fn lit_key(lit: &Lit) -> Option<String> {
         }
         Lit::Float { text, .. } => Some(format!("f{}", text.replace('_', ""))),
         Lit::Str(segments) => {
-            let mut out = String::from("s");
+            // By its UTF-16 units, so half a character and text can never be taken for each
+            // other, and two ways of writing one string are one key.
+            let mut units: Vec<u16> = Vec::new();
             for seg in segments {
                 match seg {
-                    StrSegment::Text(t) => out.push_str(t),
-                    // No text holds a `\0` followed by this, so no two keys meet.
-                    StrSegment::Half(u) => out.push_str(&format!("\0{u:x}\0")),
+                    StrSegment::Text(t) => units.extend(t.encode_utf16()),
+                    StrSegment::Half(u) => units.push(*u),
                     StrSegment::Expr { .. } => return None,
                 }
+            }
+            let mut out = String::from("s");
+            for u in units {
+                out.push_str(&format!("{u:04x}"));
             }
             Some(out)
         }

@@ -123,7 +123,7 @@ if (people.Any(p => p.Age > 100)) { }           // also All, CountWhere, ForEach
 people.SortBy(p => p.Name);                     // in place and stable; Sort() orders by the values
 ```
 
-**What sorts** ([decision 0050](../docs/decisions/0050-values-that-sort.md)). Numbers, strings and `bool` (`false` first); tuples, records and enums whose fields all sort, `Option` and `Result` among them; and any type that declares `CompareTo`, which is then its order. A tuple or a record compares its first field, then on a tie the next, in the order they are declared. An enum compares by case first, in the order the cases are declared, so a sorted list of `int?` ends with its `None`s; two values of one case go by their fields. A NaN counts as the largest number. A class, a list, a map and a function have no order unless they declare `CompareTo`.
+**What sorts** ([decision 0050](../docs/decisions/0050-values-that-sort.md)). Numbers, strings and `bool` (`false` first); tuples, records and enums whose fields all sort, `Option` and `Result` among them; and any type that declares `CompareTo`, which is then its order. A tuple or a record compares its first field, then on a tie the next, in the order they are declared. An enum compares by case first, in the order the cases are declared, so a sorted list of `int?` ends with its `None`s; two values of one case go by their fields. In a sort, in `Min` and `Max`, and inside a tuple, record or enum, a NaN counts as the largest number and equal to itself; between two numbers on their own, `<` is the machine's, where a NaN is neither smaller nor larger than anything. A class, a list, a map and a function have no order unless they declare `CompareTo`.
 
 ```cairn
 record Pick(double Score, string Title);
@@ -135,7 +135,7 @@ Pick(1.0, "x").CompareTo(Pick(1.0, "w"))   // positive
 
 Moving a record's fields changes how it sorts; it changes the printed interface too (chapter 6), so the change shows where it is reviewed.
 
-`Math` has `PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Abs`, `Min` and `Max`. `int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)` return an Option, `None` when the text isn't a number of that type ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)).
+`Math` has `PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Log`, `Exp`, `Abs`, `Min` and `Max`. `int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)` return an Option, `None` when the text isn't a number of that type ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)).
 
 ## Maps, sets and deques
 

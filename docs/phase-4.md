@@ -201,10 +201,19 @@ The fourth slice: **the list, and the application.**
 - **The film recommender**, `apps/films/`: the Rust version ported, its data compiled in (Cairn can't read a file until Phase 5) by `tools/export.rs`, which reuses the Rust version's own loading code. Porting it found two bugs in the Rust version's JSON reader, which read no genre, keyword or cast name for any film; they are fixed in [sanjay-bhat/film_recommendation_engine#100](https://github.com/sanjay-bhat/film_recommendation_engine/pull/100), and the Cairn version matches the fixed one. On every eighth film, 601 in all, the two give the same five films in one run of each. On two of them (1784 and 2704) the Rust version's answers change from run to run, so `tests/answers.crn` holds the Cairn version to the other 599.
 - **The first research batch** ([decision 0052](decisions/0052-research-batch-one.md)): ten proposals validated, four adopted.
 
+**The review.** An independent agent reviewed and tested the milestone: one High finding, two Medium, and seven lower. All are fixed, or kept as gaps below:
+
+- *A `CompareTo` of the wrong shape made a type sortable*, and the build emitted invalid WebAssembly. Only `public int CompareTo(T other)` is an order now; any other is C0229 or C0204 naming the shape (`C0229-compare-to-of-the-wrong-shape`).
+- *The rule's tests could be passed by a panic they couldn't read*: a message the reader found no literal for, a prefix taken the wrong way round, an engine's raw words in the loader. Each now fails the test, and an unknown trap is "a bug in the compiler".
+- *The docs said 601 films were held where the test holds 599*: two of them change from run to run in the Rust version itself.
+- Two escaped halves next to each other are one character; a literal is keyed by its UTF-16 units in a `match`; `"".Split("")` is `[]`; `OrElse` to a `void` error is allowed.
+
 **Known gaps after M3's build:**
 
-- A constant can't hold half a character.
+- A constant can't hold half a character on its own (an escaped pair is fine).
 - A `using` of a name under `Std` isn't checked (milestone 6).
+- `Distinct()` and `ToSet()` in a generic function, on a type that can't be a key, pass the checker and fail to build with no place.
+- A type that says `: Comparable<T>` isn't checked to have the `CompareTo` it promises; a wrong one is refused only when building (C0301), as before this milestone.
 
 ## After the phase
 

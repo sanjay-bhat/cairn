@@ -35,7 +35,7 @@ A class, a list, a map, a set, a buffer, an interface's value and a function don
 
 - **A tuple or record**: its first field, then on a tie its second, and so on, in the order they are declared.
 - **An enum**: the case that comes first in the declaration comes first; two values of one case go by their fields. `Some(x)` comes before `None` and `Ok(x)` before `Err(e)`, because that is the order they are declared in: a list of `int?` sorted ascending ends with its `None`s, as Postgres puts `NULL` last.
-- **Numbers** as today: a NaN counts as the largest, and equal to itself; `-0.0` and `0.0` are equal. **Strings** by their UTF-16 units (decision 0042), which is the host's own order.
+- **Numbers** as a sort already ordered them: a NaN counts as the largest, and equal to itself; `-0.0` and `0.0` are equal. That is the order of a sort, of `Min` and `Max`, of `CompareTo`, and of a number inside a tuple, record or enum. `<` between two numbers on their own stays the machine's, where a NaN is neither smaller nor larger. **Strings** by their UTF-16 units (decision 0042), which is the host's own order.
 - **A type that declares `CompareTo`** is ordered by it wherever it is a field.
 
 The order agrees with `==`: two values compare as equal exactly when they are equal, NaN apart.

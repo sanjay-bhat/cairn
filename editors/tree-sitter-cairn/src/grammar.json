@@ -4331,7 +4331,7 @@
       "type": "IMMEDIATE_TOKEN",
       "content": {
         "type": "PATTERN",
-        "value": "\\\\([nrt0\\\\\"'{}]|u\\{[0-9a-fA-F]{1,6}\\})"
+        "value": "\\\\([nrt0\\\\\"'{}]|u\\{[0-9a-fA-F]{1,6}\\}|:[a-z0-9_+\\-]+:)"
       }
     },
     "brace_escape": {

@@ -167,6 +167,9 @@ impl Ty {
         let f = |a: &Ty, b: &Ty| Box::new(a.fill_unknown(b));
         let all = |a: &[Ty], b: &[Ty]| a.iter().zip(b).map(|(x, y)| x.fill_unknown(y)).collect();
         match (self, from) {
+            // A part that never finishes (`Just(panic("x"))`) says nothing about the type:
+            // what is open stays open, and is said as such where the value is made (C0234).
+            (Ty::Unknown, Ty::Never) => Ty::Unknown,
             (Ty::Unknown, _) => from.clone(),
             (Ty::Option(a), Ty::Option(b)) => Ty::Option(f(a, b)),
             (Ty::List(a), Ty::List(b)) => Ty::List(f(a, b)),

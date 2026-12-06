@@ -27,6 +27,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0120 | More than 200 errors and warnings in one file: the rest are counted, not listed | | — |
 | C0121 | `pair.0`, a tuple's part by number: Cairn has no `.0`. Take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach` | | [Statements](../spec/01-syntax.md#statements) |
 | C0122 | Single quotes: `'a'`, a C# character, or `'hello'`, a JavaScript or Python string. Cairn has no character type, and writes every string in double quotes; a character is a string of one (decision 0042) | Write it in double quotes | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
+| C0123 | An emoji's name in a string that GitHub's list doesn't have (`"\:frogg:"`), or one with no closing `:` (decision 0053). The nearest names are offered as fixes | Use the nearest name | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 
 ## Names and types (C02xx)
 
@@ -88,6 +89,6 @@ Reported by `cairn build` and `cairn run`, after checking succeeds.
 
 | Code | Meaning | Fix offered | Spec |
 |---|---|---|---|
-| C0301 | Code that `cairn check` accepts but `cairn build` can't compile yet, such as indexing a string or an `async` method. The message names the phase that brings it, when one has it on its list | | — |
+| C0301 | Code that `cairn check` accepts but `cairn build` can't compile yet, such as an `async` method or a function declared inside a block. The message names the phase that brings it, when one has it on its list | | — |
 | C0302 | A `Main` function with parameters, or that returns something other than `void` or `int` | | [Source files](../spec/01-syntax.md#source-files) |
 | C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled, or `cairn fmt` would have changed a file's code (it leaves the file as it was). Please report it | | — |

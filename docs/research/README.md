@@ -21,7 +21,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 33 of 46 from report A, 23 of 37 from report B.
+Open now: 33 of 46 from report A, 13 of 37 from report B.
 
 ## Report A: builders
 

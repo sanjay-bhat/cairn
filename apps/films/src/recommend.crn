@@ -73,6 +73,9 @@ void Fill(List<Pick> selected, List<Pick> candidates) {
 }
 
 /// The recommendations for the film at `target`, printed as the Rust version prints them.
+/// One difference no film of the data meets: `{x:F1}` rounds an exact half up, where Rust's
+/// `{:.1}` rounds it to even (7.25 is "7.3" here, "7.2" there). TMDb's averages have one
+/// decimal.
 public void Show(List<Film> films, int target, Map<string, double> idf) {
     let film = films[target];
     Console.Print($"Recommendations for: {film.Title} ({film.Year})");

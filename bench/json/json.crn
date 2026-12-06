@@ -1,5 +1,6 @@
 // Benchmark: build a JSON text, parse it by hand into a tree, and add the tree up.
-// Measures strings, recursion and enums (decision 0011).
+// Measures strings, recursion and enums (decision 0011), and taking a string apart one
+// character at a time, as every parser does (decision 0042).
 
 enum Json {
     Null,
@@ -10,30 +11,30 @@ enum Json {
     Obj(Map<string, Json> Fields),
 }
 
-bool IsDigit(string c) => "0123456789".Contains(c);
+bool IsDigit(string c) => c >= "0" && c <= "9";
 
 /// The text between the quote at `at - 1` and the next one, and where to read on.
 (string, int) ParseString(string s, int at) {
     var end = at;
-    while (s.Slice(end..end + 1) != "\"") { end += 1; }
+    while (s[end] != "\"") { end += 1; }
     return (s.Slice(at..end), end + 1);
 }
 
 (Json, int) ParseArray(string s, int at) {
     let items: List<Json> = [];
-    if (s.Slice(at..at + 1) == "]") return (Json.Arr(items), at + 1);
+    if (s[at] == "]") return (Json.Arr(items), at + 1);
     var pos = at;
     while (true) {
         let (item, next) = ParseValue(s, pos);
         items.Add(item);
         pos = next + 1;
-        if (s.Slice(next..next + 1) == "]") return (Json.Arr(items), pos);
+        if (s[next] == "]") return (Json.Arr(items), pos);
     }
 }
 
 (Json, int) ParseObject(string s, int at) {
     var fields: Map<string, Json> = [:];
-    if (s.Slice(at..at + 1) == "}") return (Json.Obj(fields), at + 1);
+    if (s[at] == "}") return (Json.Obj(fields), at + 1);
     var pos = at;
     while (true) {
         // A key in quotes, a colon, a value, then `,` or `}`.
@@ -41,13 +42,13 @@ bool IsDigit(string c) => "0123456789".Contains(c);
         let (value, next) = ParseValue(s, afterKey + 1);
         fields[key] = value;
         pos = next + 1;
-        if (s.Slice(next..next + 1) == "}") return (Json.Obj(fields), pos);
+        if (s[next] == "}") return (Json.Obj(fields), pos);
     }
 }
 
 /// The value that starts at `at`, and where to read on.
 (Json, int) ParseValue(string s, int at) {
-    let c = s.Slice(at..at + 1);
+    let c = s[at];
     if (c == "{") return ParseObject(s, at + 1);
     if (c == "[") return ParseArray(s, at + 1);
     if (c == "\"") {
@@ -58,7 +59,7 @@ bool IsDigit(string c) => "0123456789".Contains(c);
     if (c == "f") return (Json.Bool(false), at + 5);
     if (c == "n") return (Json.Null, at + 4);
     var end = at;
-    while (end < s.Length && IsDigit(s.Slice(end..end + 1))) { end += 1; }
+    while (end < s.Length && IsDigit(s[end])) { end += 1; }
     return (Json.Num(int.Parse(s.Slice(at..end)).Unwrap()), end);
 }
 

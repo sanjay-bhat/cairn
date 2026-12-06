@@ -1,0 +1,87 @@
+// Five films for someone who liked one: the nearest films, ranked by how well they were
+// rated, how many voted, and how close in time they are, with sequels kept out.
+
+/// A film that could be recommended, and how highly.
+public record Pick(string Title, int Year, double Score, int Votes, int Index, double RankScore);
+
+/// How much the collaborative score counts. The plain recommender has no collaborative
+/// factors, so that score is always 0.
+let CollabWeight = 0.4;
+
+double Gaussian(double x, double y, double sigma) {
+    if (sigma == 0.0) return 0.0;
+    let d = x - y;
+    return Math.Exp(-(d * d) / (2.0 * sigma * sigma));
+}
+
+/// Up to five films for someone who liked the one at `target`.
+public List<Pick> Recommend(List<Film> films, int target, bool dedupSequels, Map<string, double> idf) {
+    var merged = Set<int>();
+    foreach (i in Neighbors(films, target, 31, idf)) merged.Add(i);
+    merged.Remove(target);
+
+    var maxVotes = 0;
+    foreach (i in merged) {
+        if (films[i].VoteCount > maxVotes) maxVotes = films[i].VoteCount;
+    }
+    let main = films[target];
+    let mainYear = double(main.Year);
+    var candidates: List<Pick> = [];
+    foreach (i in merged) {
+        let f = films[i];
+        var rank = 0.0;
+        if (!IsSequel(main.Title, f.Title)) {
+            let fact1 = if (mainYear > 0.0 && f.Year > 0) Gaussian(mainYear, double(f.Year), 20.0) else 1.0;
+            let fact2 = if (maxVotes > 0) {
+                Gaussian(double(f.VoteCount), double(maxVotes), double(maxVotes))
+            } else {
+                0.0
+            };
+            let content = f.VoteAverage * f.VoteAverage * fact1 * fact2;
+            let collab = 0.0 * fact1 * fact2;
+            rank = (1.0 - CollabWeight) * content + CollabWeight * collab;
+        }
+        candidates.Add(Pick(f.Title, f.Year, f.VoteAverage, f.VoteCount, i, rank));
+    }
+    // Highest first; a stable sort keeps ties in the order they came.
+    candidates.SortBy(c => -c.RankScore);
+
+    var selected: List<Pick> = [];
+    Fill(selected, candidates);
+    if (dedupSequels) {
+        var remove = Set<string>();
+        foreach (i in 0..selected.Count) {
+            foreach (j in (i + 1)..selected.Count) {
+                if (IsSequel(selected[i].Title, selected[j].Title)) {
+                    remove.Add(if (selected[i].Year < selected[j].Year) selected[j].Title else selected[i].Title);
+                }
+            }
+        }
+        selected = selected.Where(s => !remove.Contains(s.Title));
+        Fill(selected, candidates);
+    }
+    return selected.Slice(0..Math.Min(5, selected.Count));
+}
+
+/// Adds the best candidates to `selected` until it has five, skipping one with a title
+/// already there or a sequel of one.
+void Fill(List<Pick> selected, List<Pick> candidates) {
+    foreach (c in candidates) {
+        if (selected.Count >= 5) break;
+        if (!selected.Any(s => s.Title == c.Title || IsSequel(c.Title, s.Title))) selected.Add(c);
+    }
+}
+
+/// The recommendations for the film at `target`, printed as the Rust version prints them.
+/// One difference no film of the data meets: `{x:F1}` rounds an exact half up, where Rust's
+/// `{:.1}` rounds it to even (7.25 is "7.3" here, "7.2" there). TMDb's averages have one
+/// decimal.
+public void Show(List<Film> films, int target, Map<string, double> idf) {
+    let film = films[target];
+    Console.Print($"Recommendations for: {film.Title} ({film.Year})");
+    Console.Print("=".Repeat(60));
+    foreach ((i, r) in Recommend(films, target, true, idf).Indexed()) {
+        let year = if (r.Year > 0) $"{r.Year}" else "?";
+        Console.Print($"  {i + 1}. {r.Title} ({year}) — IMDB: {r.Score:F1}");
+    }
+}

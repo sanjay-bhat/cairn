@@ -1,0 +1,5 @@
+// An emoji's name that GitHub's list doesn't have: the nearest names are offered as fixes,
+// the first applied (decision 0053).
+
+let greeting = "hello \:frogg:";
+Console.Print(greeting);

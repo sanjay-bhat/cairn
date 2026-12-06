@@ -1,0 +1,6 @@
+// A C# character in single quotes, and a JavaScript or Python string in them: Cairn writes
+// both in double quotes, and a character is a string of one (decision 0042).
+
+let open = "(";
+let greeting = "it's \"here\"";
+Console.Print(open + greeting);

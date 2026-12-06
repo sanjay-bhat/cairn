@@ -45,8 +45,10 @@ const ESCAPES = { "\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t
 
 /** A string as a Cairn literal, for printing it inside a value (decision 0015). */
 function quoteString(s) {
+  // Half a surrogate pair with no partner prints as the escape that writes it (decision
+  // 0042).
   const body = s.replace(
-    /[\\"\x00-\x1f\x7f]/g,
+    /[\\"\x00-\x1f\x7f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
     (c) => ESCAPES[c] ?? `\\u{${c.charCodeAt(0).toString(16)}}`,
   );
   return '"' + body + '"';
@@ -103,10 +105,8 @@ const stringMethods = {
   str_trim_start: (s) => s.trimStart(),
   str_trim_end: (s) => s.trimEnd(),
   str_replace: (s, from, to) => (from === "" ? s : s.replaceAll(from, () => to)),
-  str_repeat: (s, n) => {
-    if (n < 0) throw new CairnPanic(`can't repeat a string ${n} times`);
-    return tooLong(() => s.repeat(n));
-  },
+  // A negative count is none (decision 0041).
+  str_repeat: (s, n) => (n <= 0 ? "" : tooLong(() => s.repeat(n))),
   str_pad_left: (s, n) => tooLong(() => s.padStart(n, " ")),
   str_pad_right: (s, n) => tooLong(() => s.padEnd(n, " ")),
   str_slice: (s, start, end) => {
@@ -117,12 +117,25 @@ const stringMethods = {
     }
     return s.substring(start, end);
   },
-  // An empty separator splits between characters.
+  // An empty separator splits between UTF-16 units, as `text[i]` counts (decision 0042).
   str_split_next: (s, sep, from) => {
     if (sep !== "") return s.indexOf(sep, from);
-    if (from >= s.length) return -1;
-    const next = from + (s.codePointAt(from) > 0xffff ? 2 : 1);
+    const next = from + 1;
     return next >= s.length ? -1 : next;
+  },
+  str_index_panic: (i, length) => {
+    throw new CairnPanic(`index ${i} is out of range for a string of length ${length}`);
+  },
+  // Where the whole character starting at `from` ends: a surrogate pair is one, and half a
+  // pair with no partner is one of its own (decision 0042).
+  str_rune_next: (s, from) => {
+    if (from >= s.length) return -1;
+    const c = s.charCodeAt(from);
+    if (c >= 0xd800 && c <= 0xdbff && from + 1 < s.length) {
+      const d = s.charCodeAt(from + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) return from + 2;
+    }
+    return from + 1;
   },
   // FNV-1a over the string's UTF-16 units: equal strings hash the same.
   str_hash: (s) => {
@@ -142,6 +155,9 @@ const jsString = {
   equals: (a, b) => (a === b ? 1 : 0),
   compare: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
   length: (s) => s.length,
+  charCodeAt: (s, i) => s.charCodeAt(i),
+  substring: (s, start, end) => s.substring(start, end),
+  fromCharCode: (c) => String.fromCharCode(c),
 };
 
 function makeOutput() {
@@ -214,7 +230,7 @@ export async function instantiate(options = {}) {
       throw new CairnPanic(message, { module });
     },
     trap: (code) => {
-      throw new CairnPanic(TRAPS[code] ?? "trap", { module });
+      throw new CairnPanic(TRAPS[code] ?? `a bug in the compiler: trap ${code}`, { module });
     },
     int_to_string: (n) => String(n),
     long_to_string: (n) => String(n),
@@ -222,6 +238,8 @@ export async function instantiate(options = {}) {
     double_to_string: (n) => String(n),
     fmod: (a, b) => a % b,
     pow: Math.pow,
+    log: Math.log,
+    exp: Math.exp,
     // Whole numbers: digits with an optional sign. Decimals: as Cairn writes them.
     parse_ok: (s, kind) => {
       // A number too big for a `double` doesn't fit the type, so it isn't one.
@@ -365,7 +383,8 @@ export function asPanic(error) {
   for (const [pattern, message] of ENGINE_TRAPS) {
     if (pattern.test(error.message)) return new CairnPanic(message, { cause: error });
   }
-  return new CairnPanic(error.message, { cause: error });
+  // Any other trap is invalid code the compiler made: its bug, never the program's.
+  return new CairnPanic(`a bug in the compiler: ${error.message}`, { cause: error });
 }
 
 // The module last instantiated, and each module's table of lines once a panic has needed it.

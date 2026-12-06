@@ -1,0 +1,32 @@
+// Finding a film by its title, and telling a sequel from another film, as the Rust version
+// does: an edit distance over the longer title's length in UTF-8 bytes.
+
+let films = Load();
+
+test "a title is found whatever its case and the spaces around it" {
+    let i = FindByTitle(films, "  the dark knight RISES ") ?? -1;
+    Assert.Equal("The Dark Knight Rises", films[i].Title);
+}
+
+test "a title typed with a slip finds the film it is nearest to" {
+    let i = FindByTitle(films, "Incepton") ?? -1;
+    Assert.Equal("Inception", films[i].Title);
+}
+
+test "a title like none of them finds nothing" {
+    Assert.Equal(None, FindByTitle(films, "qqqqqqqqqqqqqqqqqqqq"));
+}
+
+test "how alike two titles are" {
+    // 11 bytes, two edits apart: 9 / 11 of 100 is 81.8, and the ratio truncates.
+    Assert.Equal(81, FuzzyRatio("Toy Story", "Toy Story 2"));
+    Assert.Equal(83, FuzzyRatio("Alien", "Aliens"));
+    Assert.Equal(100, FuzzyRatio("", ""));
+    // `é` is two bytes in UTF-8 and one character: one edit over seven bytes.
+    Assert.Equal(85, FuzzyRatio("Amélie", "Amelie"));
+}
+
+test "a sequel is more than half alike" {
+    Assert.True(IsSequel("Toy Story", "Toy Story 2"));
+    Assert.False(IsSequel("Alien", "Heat"));
+}

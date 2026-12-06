@@ -2,7 +2,7 @@ error[C0229]: `SortBy` needs values that can be put in order, and `never` can't
   --> errors/C0229-sort-by-never-index.crn:3:11
    |
  3 |     words.SortBy(w => -panic("x")[w]);
-   |           ^^^^^^ needs numbers, strings or a type with `CompareTo`
+   |           ^^^^^^ needs numbers, strings, or tuples, records and enums made of them
 
 error[C0204]: `SortBy` needs a function that gives a value, and this one never returns
   --> errors/C0229-sort-by-never-index.crn:3:18

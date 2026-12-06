@@ -13,6 +13,7 @@
 ; A string's quotes and its text; what's inside `{...}` is code and keeps its own colours.
 (string ["\"" "$\"" "\"\"\"" "$\"\"\""] @string)
 (text) @string
+(single_quoted) @string
 (escape) @string.escape
 (brace_escape) @string.escape
 (format) @string.special

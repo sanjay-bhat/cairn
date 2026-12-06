@@ -83,7 +83,7 @@ Every API that can find nothing returns an Option: `List.First()`, `Map.Get(key)
 
 ```csharp
 let primes = [2, 3, 5];
-primes.Add(7);                              // also Insert(i, x), RemoveAt(i), Clear(), Reverse()
+primes.Add(7);                              // also InsertAt(i, x), RemoveAt(i), Clear(), Reverse()
 let n = primes.Count;                       // also IsEmpty
 let third = primes[2];                      // panics when out of range; primes[2] = 6 assigns
 let firstTwo = primes[..2];                 // a new list; the same as primes.Slice(0..2)
@@ -101,9 +101,17 @@ let price = $"{19.989:F2} {1234567:N0} {7:D3} {255:X}";   // 19.99 1,234,567 007
 
 Two lists are equal when their elements are, in order, and a list prints as `[2, 3, 5]`.
 
-**A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.Split("")` gives the same one-unit pieces. `text.CodeAt(i)` is that unit as an `int`, `string.FromCode(n)` goes back (a `string?`), and `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
+**A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.Split("")` gives the same one-unit pieces. `text.Get(i)` is the question beside the brackets, a `string?`. `text.CodeAt(i)` is that unit as an `int` from 0 to 65,535, and `string.FromCode(n)` goes back (a `string?`, `None` past 65,535). `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
 
-*Not built yet:* `text[i]`, `foreach` over a string, `CodeAt`, `FromCode` and `Runes` arrive in Phase 4. Until then `cairn build` answers them with C0301, one character is `text.Slice(i..i + 1)`, and `Split("")` gives whole characters.
+```cairn
+let text = "a(b)😀";
+text[1] == "("              // true: two numbers compared, no string made
+text.Get(99)                // None
+text.Runes().Count          // 5; text.Length is 6
+foreach (c in text) { ... } // six one-unit strings, with no list made first
+```
+
+**Half a character is still a string.** `text[4]` above is half of the emoji's pair. It compares and hashes by its units like any string, can be written as `"\u{d83d}"`, and prints inside a value as that escape. Where text leaves for something that wants UTF-8 (the terminal, `ToBytes()`), a half on its own becomes U+FFFD. A top-level `let` can't hold a literal with a half in it yet: the half is put together when the program runs, so the `let` isn't a constant (C0241).
 
 Lists also have the methods that take a function ([decision 0019](../docs/decisions/0019-closures.md)):
 
@@ -112,10 +120,22 @@ let adults = people.Where(p => p.Age >= 18).Select(p => p.Name);
 let oldest = people.MaxBy(p => p.Age);          // Person?; also MinBy, Find, FindIndex
 let total = prices.Fold(0.0, (sum, p) => sum + p);   // or prices.Sum()
 if (people.Any(p => p.Age > 100)) { }           // also All, CountWhere, ForEach
-people.SortBy(p => p.Name);                     // in place and stable; Sort() for numbers and strings
+people.SortBy(p => p.Name);                     // in place and stable; Sort() orders by the values
 ```
 
-`Math` has `PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Abs`, `Min` and `Max`. `int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)` return an Option, `None` when the text isn't a number of that type ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)).
+**What sorts** ([decision 0050](../docs/decisions/0050-values-that-sort.md)). Numbers, strings and `bool` (`false` first); tuples, records and enums whose fields all sort, `Option` and `Result` among them; and any type that declares `CompareTo`, which is then its order. A tuple or a record compares its first field, then on a tie the next, in the order they are declared. An enum compares by case first, in the order the cases are declared, so a sorted list of `int?` ends with its `None`s; two values of one case go by their fields. In a sort, in `Min` and `Max`, and inside a tuple, record or enum, a NaN counts as the largest number and equal to itself; between two numbers on their own, `<` is the machine's, where a NaN is neither smaller nor larger than anything. A class, a list, a map and a function have no order unless they declare `CompareTo`.
+
+```cairn
+record Pick(double Score, string Title);
+picks.Sort();                     // by Score, then Title
+let best = picks.Max();           // Pick?
+(2, "b") < (2, "c")               // true: `<` works on any type that sorts
+Pick(1.0, "x").CompareTo(Pick(1.0, "w"))   // positive
+```
+
+Moving a record's fields changes how it sorts; it changes the printed interface too (chapter 6), so the change shows where it is reviewed.
+
+`Math` has `PI`, `E`, `Sqrt`, `Floor`, `Ceil`, `Round`, `Pow`, `Log`, `Exp`, `Abs`, `Min` and `Max`. `int.Parse(text)`, `long.Parse(text)` and `double.Parse(text)` return an Option, `None` when the text isn't a number of that type ([decision 0021](../docs/decisions/0021-math-parsing-and-main.md)).
 
 ## Maps, sets and deques
 
@@ -205,7 +225,7 @@ A fifth belongs to no line: running out of stack or memory. Nothing else in the 
 
 `x[k]` promises; `x.Get(k)` asks. A panic with a reason is `value ?? panic("why it must be there")`.
 
-*Not built yet:* the library is brought to this rule in Phase 4. Until then `Get` is on `Map` only; a list's `InsertAt(i, x)` is still called `Insert`; and four things still panic that won't: `Repeat` with a negative count, `Bytes(n)` and `Buffer<T>(n)` with a negative length, a sort whose key function changes the list, and a buffer's `CopyFrom` given a longer one.
+`Get` is on a list, a string, a map, `Bytes` and a `Buffer`. A sort whose key function changes the list sorts what the list held when it began. A buffer's `CopyFrom` copies as much as fits and returns how many elements that was.
 
 ## Pattern matching
 

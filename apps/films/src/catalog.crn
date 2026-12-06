@@ -1,0 +1,42 @@
+// The films, read from the data `tools/export.rs` writes into `src/data/`: what the Rust
+// version of the recommender reads from TMDb's CSV files, one film to a line.
+
+using Films.Data;
+
+/// One film, with the fields the recommender reads.
+public record Film(
+    int TmdbId,
+    string Title,
+    string Genres,
+    string PlotKeywords,
+    string Director,
+    string Actor1,
+    string Actor2,
+    string Actor3,
+    int Year,
+    double VoteAverage,
+    int VoteCount);
+
+/// Every film, in the order of the data file.
+public List<Film> Load() {
+    var films: List<Film> = [];
+    foreach (piece in Pieces()) {
+        foreach (line in piece.Split("\n")) {
+            if (line.IsEmpty) continue;
+            let f = line.Split("\t");
+            films.Add(Film(
+                int.Parse(f[0]) ?? 0,
+                f[1],
+                f[2],
+                f[3],
+                f[4],
+                f[5],
+                f[6],
+                f[7],
+                int.Parse(f[8]) ?? 0,
+                double.Parse(f[9]) ?? 0.0,
+                int.Parse(f[10]) ?? 0));
+        }
+    }
+    return films;
+}

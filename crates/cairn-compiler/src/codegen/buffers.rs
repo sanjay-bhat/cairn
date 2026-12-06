@@ -441,10 +441,14 @@ impl Gen<'_> {
                 g.nparams = 1;
                 let (ptr, bytes) = (g.new_local(i32), g.new_local(i32));
                 let s = g.new_local(bv);
+                // A negative length is none: an empty buffer (decision 0041).
                 g.emit(I::LocalGet(0));
                 g.emit(I::I32Const(0));
-                g.emit(I::I32LtS);
-                g.panic_if("a buffer's length can't be negative");
+                g.emit(I::LocalGet(0));
+                g.emit(I::I32Const(0));
+                g.emit(I::I32GtS);
+                g.emit(I::Select);
+                g.emit(I::LocalSet(0));
                 g.emit(I::LocalGet(0));
                 g.emit(I::I32Const((MAX_BYTES >> shift) as i32));
                 g.emit(I::I32GtU);
@@ -584,34 +588,30 @@ impl Gen<'_> {
                 g.emit(I::LocalGet(out));
                 (vec![bv, i32, i32], vec![bv])
             }
+            // Copies what fits, and says how many that was: an argument with a harmless
+            // answer gets it (decision 0041).
             BufFn::CopyFrom => {
                 let (_, shift, _) = kind(&elem?)?;
                 g.nparams = 2;
+                let n = g.new_local(i32);
                 g.field(b, 1, LEN);
                 g.field(b, 0, LEN);
-                g.emit(I::I32GtU);
-                g.emit(I::If(BlockType::Empty));
-                g.string_const("can't copy ");
                 g.field(b, 1, LEN);
-                g.import(Import::IntToString);
-                g.import(Import::Concat);
-                g.append(" elements into a buffer of ");
                 g.field(b, 0, LEN);
-                g.import(Import::IntToString);
-                g.import(Import::Concat);
-                g.import(Import::Panic);
-                g.emit(I::Unreachable);
-                g.emit(I::End);
+                g.emit(I::I32LtU);
+                g.emit(I::Select);
+                g.emit(I::LocalSet(n));
                 g.field(b, 0, PTR);
                 g.field(b, 1, PTR);
-                g.field(b, 1, LEN);
+                g.emit(I::LocalGet(n));
                 g.emit(I::I32Const(shift as i32));
                 g.emit(I::I32Shl);
                 g.emit(I::MemoryCopy {
                     src_mem: 0,
                     dst_mem: 0,
                 });
-                (vec![bv, bv], vec![])
+                g.emit(I::LocalGet(n));
+                (vec![bv, bv], vec![i32])
             }
             BufFn::ToList => {
                 let e = elem?;
@@ -947,7 +947,8 @@ impl FnGen<'_, '_> {
         let (b, e) = self.buffer_parts(bt, base.span)?;
         let (f, params, ret): (BufFn, Vec<Ty>, Ty) = match name.name.as_str() {
             "Fill" => (BufFn::Fill, vec![e.clone()], Ty::Void),
-            "CopyFrom" => (BufFn::CopyFrom, vec![bt.clone()], Ty::Void),
+            "CopyFrom" => (BufFn::CopyFrom, vec![bt.clone()], Ty::Int),
+            "Get" if args.len() == 1 => return self.buffer_get_opt(base, &args[0].value, span),
             "ToList" => (BufFn::ToList, vec![], Ty::List(Box::new(e.clone()))),
             "Free" => (BufFn::Free, vec![], Ty::Void),
             "ToText" if e == Ty::Byte => (BufFn::ToText, vec![], Ty::Option(Box::new(Ty::Str))),
@@ -1040,6 +1041,28 @@ impl FnGen<'_, '_> {
             },
             e,
         ))
+    }
+
+    /// `buffer.Get(i)`: the element, or `None` out of range (decision 0041).
+    fn buffer_get_opt(&mut self, base: &Expr, index: &Expr, span: Span) -> R<Ty> {
+        let bt = self.ty(base);
+        let (_, e) = self.buffer_parts(&bt, base.span)?;
+        let opt = Ty::Option(Box::new(e.clone()));
+        let Some(ovt) = self.valtype(&opt, span)? else {
+            return Err(());
+        };
+        let (b, e, buf, i) = self.buffer_place(base, index)?;
+        self.emit(I::LocalGet(i));
+        self.field(b, buf, LEN);
+        self.emit(I::I32LtU);
+        self.emit(I::If(BlockType::Result(ovt)));
+        self.address(b, buf, i, &e);
+        self.load(&e);
+        self.some(&opt, span)?;
+        self.emit(I::Else);
+        self.none(&opt);
+        self.emit(I::End);
+        Ok(opt)
     }
 
     pub(super) fn buffer_get(&mut self, b: u32, buf: u32, i: u32, e: &Ty) {

@@ -108,6 +108,11 @@
               "include": "#escapes"
             }
           ]
+        },
+        {
+          "comment": "Single quotes are error C0122 (decision 0042): shown as the string they should be.",
+          "name": "string.quoted.single.cairn",
+          "match": "'(?:[^'\\\\\\n]|\\\\.)*'"
         }
       ]
     },
@@ -115,7 +120,7 @@
       "patterns": [
         {
           "name": "constant.character.escape.cairn",
-          "match": "\\\\(?:[nrt0\\\\\"'{}]|u\\{[0-9a-fA-F]{1,6}\\})"
+          "match": "\\\\(?:[nrt0\\\\\"'{}]|u\\{[0-9a-fA-F]{1,6}\\}|:[a-z0-9_+\\-]+:)"
         },
         {
           "name": "invalid.illegal.escape.cairn",

@@ -26,6 +26,8 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0119 | A source file of more than 2 MB | | — |
 | C0120 | More than 200 errors and warnings in one file: the rest are counted, not listed | | — |
 | C0121 | `pair.0`, a tuple's part by number: Cairn has no `.0`. Take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach` | | [Statements](../spec/01-syntax.md#statements) |
+| C0122 | Single quotes: `'a'`, a C# character, or `'hello'`, a JavaScript or Python string. Cairn has no character type, and writes every string in double quotes; a character is a string of one (decision 0042) | Write it in double quotes | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
+| C0123 | An emoji's name in a string that GitHub's list doesn't have (`"\:frogg:"`), or one with no closing `:` (decision 0053). The nearest names are offered as fixes | Use the nearest name | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 
 ## Names and types (C02xx)
 
@@ -56,7 +58,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value | | [Pattern matching](../spec/02-types.md#pattern-matching) |
 | C0227 | A number literal that doesn't fit its type, including a floating-point literal too large for it | Add `L` to make it a `long` | [Built-in types](../spec/02-types.md#built-in-types) |
 | C0228 | **Warning:** a `match` arm that can never match | | [Pattern matching](../spec/02-types.md#pattern-matching) |
-| C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; a generic argument that doesn't implement its `where` bound; a `Map` key or `Set` element that isn't compared by value (a class, a list, a function: decision 0020); `Sort`, `Min`, `Max` and the `By` methods on values with no order (decision 0019); or a `Buffer` of something that isn't a number (decision 0022) | | [Interfaces](../spec/02-types.md#interfaces) |
+| C0229 | A type that implements an interface but lacks one of its methods or has one with a different signature; a generic argument that doesn't implement its `where` bound; a `Map` key or `Set` element that isn't compared by value (a class, a list, a function: decision 0020); `Sort`, `Min`, `Max` and the `By` methods on values with no order: a class, a list, a function, or a tuple, record or enum with one of those in it, which the note names (decisions 0019 and 0050); or a `Buffer` of something that isn't a number (decision 0022) | | [Interfaces](../spec/02-types.md#interfaces) |
 | C0230 | `break` or `continue` outside a loop, or in a loop's condition, step or range (even inside another loop), or in a lambda | | [Statements](../spec/01-syntax.md#statements) |
 | C0231 | **Warning:** code not written yet: a `todo()` or `todo("why")`. It fits anywhere and says what would fit there: the type it needs, the names in scope that have it, what is one step from them (`item.Price`, `Some(item)`) and the functions that return it; in JSON these are the `hole` field. The program builds, and stops with `panic: not written yet` if it reaches the hole (decisions 0016 and 0031) | | [For coding agents](../spec/05-ai.md#for-coding-agents) |
 | C0232 | A field that may be read before it's set: a class field with no initialiser and no direct assignment in the constructor's body; `this` used (a method, a property, a field not yet set, or `this` itself) or a `return` before every field is set; an initialiser that reads a later field, a method or `this`; a `static` field; or a field without an initialiser in a record or enum (decision 0017) | | [Declarations](../spec/01-syntax.md#declarations) |
@@ -87,6 +89,6 @@ Reported by `cairn build` and `cairn run`, after checking succeeds.
 
 | Code | Meaning | Fix offered | Spec |
 |---|---|---|---|
-| C0301 | Code that `cairn check` accepts but `cairn build` can't compile yet, such as indexing a string or an `async` method. The message names the phase that brings it, when one has it on its list | | — |
+| C0301 | Code that `cairn check` accepts but `cairn build` can't compile yet, such as an `async` method or a function declared inside a block. The message names the phase that brings it, when one has it on its list | | — |
 | C0302 | A `Main` function with parameters, or that returns something other than `void` or `int` | | [Source files](../spec/01-syntax.md#source-files) |
 | C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled, or `cairn fmt` would have changed a file's code (it leaves the file as it was). Please report it | | — |

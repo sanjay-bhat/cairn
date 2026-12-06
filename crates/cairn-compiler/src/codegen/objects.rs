@@ -114,12 +114,17 @@ pub(super) enum Member {
     Ctor(Ty),
     /// `==` for a record, enum or tuple.
     Eq(Ty),
+    /// The order of a tuple, record or enum (decision 0050): `(a, b) -> int`, negative, zero
+    /// or positive.
+    Order(Ty),
     /// A value's text (decision 0015).
     Str(Ty),
     /// A function of a list type (`codegen/lists.rs`).
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
     Split,
+    /// `string.Runes`.
+    Runes,
     /// A function of the buffer runtime, for one buffer type or (with `void`) for all.
     Buf(super::buffers::BufFn, Ty),
     /// A `test` block, by its position among the file's tests.
@@ -836,9 +841,11 @@ impl<'a> Gen<'a> {
             Member::PropFrom(t, iface, name) => self.prop_body(&t, &name, Some(iface)),
             Member::Ctor(t) => self.ctor_body(&t),
             Member::Eq(t) => self.eq_body(&t),
+            Member::Order(t) => self.order_body(&t),
             Member::Str(t) => self.str_body(&t),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
+            Member::Runes => self.runes_body(),
             // Generated where the lambda is written, while its surroundings are known.
             Member::Lambda(_) => None,
             Member::FnValue(i) => self.fn_value_body(i),
@@ -1278,6 +1285,85 @@ impl<'a> Gen<'a> {
         }
         g.emit(I::End);
         Some(g.finish((vec![vt, vt], vec![ValType::I32]), format!("cairn.eq.{t}")))
+    }
+
+    /// `(a, b) -> int`: the order of two tuples, records or enums, field by field in the
+    /// order they are declared, and for an enum by case first (decision 0050).
+    fn order_body(&mut self, t: &Ty) -> Option<Body> {
+        let mut g = FnGen::new(self, Ty::Int, false);
+        let vt = g.vt(t)?;
+        g.nparams = 2;
+        match t {
+            Ty::Tuple(ts) => {
+                let s = g.m.struct_index(t);
+                for (i, ft) in ts.iter().enumerate() {
+                    g.fields_order(0, 1, s, i as u32, ft).ok()?;
+                }
+            }
+            Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => {
+                let def = g.m.def_of(t)?;
+                match def.kind {
+                    DefKind::Record => {
+                        let s = g.m.struct_index(t);
+                        for (i, f) in def.fields.iter().enumerate() {
+                            g.fields_order(0, 1, s, i as u32, &f.ty).ok()?;
+                        }
+                    }
+                    DefKind::Enum => {
+                        let base = g.m.struct_index(t);
+                        let (ta, tb) = (g.new_local(ValType::I32), g.new_local(ValType::I32));
+                        for (obj, tag) in [(0, ta), (1, tb)] {
+                            g.emit(I::LocalGet(obj));
+                            g.emit(I::StructGet {
+                                struct_type_index: base,
+                                field_index: 0,
+                            });
+                            g.emit(I::LocalSet(tag));
+                        }
+                        // Different cases: the one declared first comes first.
+                        g.emit(I::LocalGet(ta));
+                        g.emit(I::LocalGet(tb));
+                        g.emit(I::I32Ne);
+                        g.emit(I::If(BlockType::Empty));
+                        g.emit(I::LocalGet(ta));
+                        g.emit(I::LocalGet(tb));
+                        g.emit(I::I32GtS);
+                        g.emit(I::LocalGet(ta));
+                        g.emit(I::LocalGet(tb));
+                        g.emit(I::I32LtS);
+                        g.emit(I::I32Sub);
+                        g.emit(I::Return);
+                        g.emit(I::End);
+                        for (k, case) in def.cases.iter().enumerate() {
+                            let Some(fields) = &case.fields else { continue };
+                            if fields.is_empty() {
+                                continue;
+                            }
+                            let cs = g.case_struct(t, k, def.span).ok()?;
+                            g.emit(I::LocalGet(ta));
+                            g.emit(I::I32Const(k as i32));
+                            g.emit(I::I32Eq);
+                            g.emit(I::If(BlockType::Empty));
+                            let a = g.cast_local(0, cs);
+                            let b = g.cast_local(1, cs);
+                            for (i, f) in fields.iter().enumerate() {
+                                g.fields_order(a, b, cs, i as u32 + 1, &f.ty).ok()?;
+                            }
+                            g.emit(I::End);
+                        }
+                    }
+                    // The checker lets only types that sort through (decision 0050).
+                    DefKind::Class | DefKind::Interface => return None,
+                }
+            }
+            _ => return None,
+        }
+        g.emit(I::I32Const(0));
+        g.emit(I::End);
+        Some(g.finish(
+            (vec![vt, vt], vec![ValType::I32]),
+            format!("cairn.order.{t}"),
+        ))
     }
 
     /// `(value) -> string`: the code that would make the value (decision 0015).
@@ -1758,6 +1844,108 @@ impl FnGen<'_, '_> {
         Ok(field.ty.clone())
     }
 
+    /// With a value on the stack: wraps it as case `k` of the `Option` or `Result` type `t`.
+    fn wrap_case(&mut self, t: &Ty, k: usize, inner: &Ty, span: Span) -> R {
+        let vt = self.vt(inner).ok_or(())?;
+        let tmp = self.new_local(vt);
+        self.emit(I::LocalSet(tmp));
+        let cs = self.case_struct(t, k, span)?;
+        self.emit(I::I32Const(k as i32));
+        self.emit(I::LocalGet(tmp));
+        self.emit(I::StructNew(cs));
+        Ok(())
+    }
+
+    /// `x.Map(f)`, `x.AndThen(f)` and `x.OrElse(f)` on an `Option` or a `Result`
+    /// (decision 0041's list): `f` runs only on the case it is for.
+    pub(super) fn option_method(
+        &mut self,
+        base: &Expr,
+        t: &Ty,
+        name: &str,
+        args: &[Arg],
+        span: Span,
+    ) -> R<Ty> {
+        let ret = self.ty_at(span);
+        let [arg] = args else { return Err(()) };
+        let fty = self.ty(&arg.value);
+        let holds_nothing = match t {
+            Ty::Option(v) | Ty::Result(v, _) => **v == Ty::Void,
+            _ => true,
+        };
+        if !is_concrete(&ret) || !is_concrete(&fty) || holds_nothing {
+            return self.unsupported(&format!("`{name}` on this (here `{t}`)"), 2, span);
+        }
+        let Some(vt) = self.valtype(t, base.span)? else {
+            return Err(());
+        };
+        let Some(rvt) = self.valtype(&ret, span)? else {
+            return Err(());
+        };
+        let Some(fvt) = self.valtype(&fty, arg.value.span)? else {
+            return Err(());
+        };
+        let closure = self.m.closure_type(&fty).map_err(|_| ())?;
+        if self.expr_as(base, t)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let v = self.new_local(vt);
+        self.emit(I::LocalSet(v));
+        if self.expr_as(&arg.value, &fty)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let f = self.new_local(fvt);
+        self.emit(I::LocalSet(f));
+        let is_option = matches!(t, Ty::Option(_));
+        let u = match (&ret, name) {
+            (Ty::Option(u) | Ty::Result(u, _), _) => (**u).clone(),
+            _ => return Err(()),
+        };
+        self.has_value(t, v);
+        self.emit(I::If(BlockType::Result(rvt)));
+        // `Some` or `Ok`.
+        match name {
+            "Map" => {
+                self.emit(I::LocalGet(f));
+                self.held(t, v, 0, span)?;
+                self.call_local(closure, f);
+                if is_option {
+                    self.some(&ret, span)?;
+                } else {
+                    self.wrap_case(&ret, 0, &u, span)?;
+                }
+            }
+            "AndThen" => {
+                self.emit(I::LocalGet(f));
+                self.held(t, v, 0, span)?;
+                self.call_local(closure, f);
+            }
+            _ if is_option => self.emit(I::LocalGet(v)),
+            _ => {
+                let held = self.held(t, v, 0, span)?;
+                self.wrap_case(&ret, 0, &held, span)?;
+            }
+        }
+        self.emit(I::Else);
+        // `None` or `Err`.
+        match name {
+            "OrElse" => {
+                self.emit(I::LocalGet(f));
+                if !is_option {
+                    self.held(t, v, 1, span)?;
+                }
+                self.call_local(closure, f);
+            }
+            _ if is_option => self.none(&ret),
+            _ => {
+                let held = self.held(t, v, 1, span)?;
+                self.wrap_case(&ret, 1, &held, span)?;
+            }
+        }
+        self.emit(I::End);
+        Ok(ret)
+    }
+
     /// `opt.Unwrap()`: the value inside, or a panic if there isn't one.
     pub(super) fn unwrap(&mut self, base: &Expr, t: &Ty, span: Span) -> R<Ty> {
         let Some(vt) = self.valtype(t, base.span)? else {
@@ -2060,6 +2248,26 @@ impl FnGen<'_, '_> {
         self.equal(ft, Span::new(0, 0))?;
         self.emit(I::I32Eqz);
         self.return_false_if();
+        Ok(())
+    }
+
+    /// Compares field `field` of the structs in locals `a` and `b`, and returns from the
+    /// function with the answer if they differ.
+    fn fields_order(&mut self, a: u32, b: u32, s: u32, field: u32, ft: &Ty) -> R {
+        for obj in [a, b] {
+            self.emit(I::LocalGet(obj));
+            self.emit(I::StructGet {
+                struct_type_index: s,
+                field_index: field,
+            });
+        }
+        self.order(ft)?;
+        let c = self.new_local(ValType::I32);
+        self.emit(I::LocalTee(c));
+        self.emit(I::If(BlockType::Empty));
+        self.emit(I::LocalGet(c));
+        self.emit(I::Return);
+        self.emit(I::End);
         Ok(())
     }
 

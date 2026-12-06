@@ -1,0 +1,31 @@
+// Tuples, records and enums sort themselves, field by field in the order they are declared,
+// and an enum by its cases first (decision 0050).
+
+record Pick(double Score, string Title);
+enum Shape { Dot, Circle(double R), Square(double Side) }
+enum Tree { Leaf, Node(Tree Left, int Value, Tree Right) }
+class Box { int N = 0; }
+record Holds(int A, Box B);
+
+var picks = [Pick(4.5, "b"), Pick(3.0, "z"), Pick(4.5, "a")];
+picks.Sort();
+Console.Print(picks);
+Console.Print(picks.Max());
+Console.Print((2, "b") < (2, "c"));
+Console.Print(Pick(1.0, "x").CompareTo(Pick(1.0, "w")));
+var shapes = [Shape.Square(1.0), Shape.Circle(2.0), Shape.Dot, Shape.Circle(1.0)];
+shapes.Sort();
+Console.Print(shapes);
+var maybe: List<int?> = [None, Some(3), Some(1), None];
+maybe.Sort();
+Console.Print(maybe);
+var pairs = [(true, 2), (false, 9), (true, 1)];
+pairs.Sort();
+Console.Print(pairs);
+Console.Print(Tree.Node(Tree.Leaf, 2, Tree.Leaf) > Tree.Leaf);
+var nan = [Pick(0.0 / 0.0, "n"), Pick(1.0, "o")];
+nan.Sort();
+Console.Print(nan);
+Console.Print(picks.MinBy(p => (p.Title, p.Score)));
+T Biggest<T>(List<T> xs) where T : Comparable => xs.Max() ?? xs[0];
+Console.Print(Biggest(picks));

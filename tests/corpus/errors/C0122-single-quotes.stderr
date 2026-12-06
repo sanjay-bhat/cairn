@@ -1,0 +1,14 @@
+error[C0122]: Cairn has no character literals
+  --> errors/C0122-single-quotes.crn:4:12
+   |
+ 4 | let open = '(';
+   |            ^^^ a character is a string of one
+help: write it as a string: `"("`
+
+error[C0122]: Cairn's strings are written in double quotes
+  --> errors/C0122-single-quotes.crn:5:16
+   |
+ 5 | let greeting = 'it\'s "here"';
+   |                ^^^^^^^^^^^^^^ single quotes
+help: write it as a string: `"it's \"here\""`
+

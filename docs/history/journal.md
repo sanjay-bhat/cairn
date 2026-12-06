@@ -1547,3 +1547,195 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   these fixes, which are sentences and not a redesign. No third review was run; the
   tests of milestone 6 are where the rule is next attacked.
 
+
+## 2026-12-06: milestone 3 begins, with strings you can index
+
+- **Asked first.** Four choices before building: tuples, records and enums sort
+  automatically, field by field; all 4,803 films go into the repository as data, since a
+  program can't read a file before Phase 5; the Cairn recommender matches the Rust
+  version, the one with no stemmer and no fuzzy-matching library; it lives in
+  `apps/films/`. All four as recommended.
+- **Built: decision 0042.** `text[i]`, `text.Get(i)`, `CodeAt`, `string.FromCode`,
+  `Runes`, and `foreach` over a string, on the host's own `charCodeAt`, `substring` and
+  `fromCharCode` builtins after Cairn's own bounds check. `text[i] == "("` compares two
+  numbers. `Split("")` now splits between units, as the record says.
+- **Half a character.** A Rust `String` can't hold `\u{d83d}`, so the lexer gives it a
+  segment of its own (`StrSegment::Half`), built from its number when the program runs.
+  The record's other idea, keeping every literal as UTF-16 units, would have touched
+  every use of a literal for the sake of one rare value. One cost: a constant can't hold
+  a half, and says why (C0241).
+- **Single quotes are C0122**, with a fix to double quotes. Widened while writing it: a
+  model is as likely to write a JavaScript `'hello'` as a C# `'a'`, so both get the
+  error, each with its own message. Both editor grammars read single quotes as a string.
+- **A test that leaned on the gap.** `cairn test`'s test for "a gap this phase brings"
+  used `foreach` over a string; it now uses `await`. An `async` function nothing calls
+  is left out of the build and raises no gap, so the test awaits one.
+
+## 2026-12-06: records, tuples and enums that sort (decision 0050)
+
+- **Decided.** Chosen by the maintainer from three: automatic, field by field, like
+  equality. Opt-in with `: Ordered` (as Rust's derive and C++'s `= default` are) and
+  tuples only were the others.
+- **Built.** The checker's question "can this be put in order?" became "why not?", so
+  C0229 and C0204 can name the field in the way: "`Film` can't be put in order: its
+  field `Art` is a `Poster`". The code generator makes one compare function per type,
+  as it does for `==`, and `Sort`, `Min`, `Max`, `<` and `CompareTo` all use it.
+- **`Some` before `None`, by the rule, not as an exception.** `Option` declares `Some`
+  first, so a sorted list of `int?` ends with its `None`s, which is where Postgres puts
+  `NULL` when sorting up. Rust puts `None` first; a special case for one type was the
+  price of matching it.
+- **A small inconsistency found and closed.** `CompareTo` on a `double` and a sort
+  disagreed about NaN: a sort counted it as the largest, `CompareTo` as equal to
+  everything. Both now use the sort's order.
+- **Two error programs' examples stopped being errors.** The corpus used a record and
+  `bool` as things that can't sort; both now do. Rewritten with a class, which still
+  can't.
+
+## 2026-12-06: the members models expect, and the library brought to its rule
+
+- **Built.** On lists: `GroupBy`, `CountBy`, `Distinct`, `Zip`, `SelectMany`, `Chunk`,
+  `Partition`, and `Get(i)`. On `Option` and `Result`: `Map`, `AndThen` and `OrElse`,
+  typed through the same inference the list members use, so a lambda's parameter is
+  known from what it is called on.
+- **Decision 0041's changes.** `Insert` is `InsertAt`, and `Insert` gets a fix to it;
+  `TryGetValue` and `ElementAt` get fixes to `Get`. `"ab".Repeat(-1)` is `""`, and
+  `Bytes(-1)` an empty buffer. A sort whose key function changes the list now sorts a
+  copy of what the list held when it began, instead of panicking.
+- **Two shapes chosen here, for the list's record to confirm.** `CopyFrom` given a longer
+  buffer copies what fits and returns how many it copied: a harmless answer, so not a
+  question after all. `Chunk(0)` counts as `Chunk(1)`: every element is kept, nothing
+  panics. The record had left both open.
+- **`ElementAt(i)` gets a fix to `Get(i)`, not to `[i]`.** The record asked for `[i]`, but
+  a fix that rewrites a call into brackets needs the whole call, and this check sees
+  only the name. `Get` is the safe one of the two.
+
+## 2026-12-06: the film recommender in Cairn, and a bug in the Rust version
+
+- **Attempt.** Port the Rust version of the film recommender, the one with no stemmer
+  and no fuzzy-matching library, and give the same answers on the same films. Cairn
+  can't read a file before Phase 5, so the films are compiled in: `tools/export.rs`
+  reuses the Rust version's own loading code, so the Cairn version sees exactly what
+  the Rust version does, and writes 930 KB of Cairn string literals, 60 KB at most each.
+- **What happened.** The first export had a director for every film and nothing else:
+  no genre, no keyword, no actor. The Rust version's JSON reader waits for a closing
+  quote after `"id": 28` that never comes, so it never reads another key in that entry,
+  and genres, keywords and cast all start with a number. It also drops every escape
+  (`Léa` came out `L00e9a`). The Rust version had been recommending on the
+  director alone, and mostly on which films come first in the file.
+- **Put to the maintainer**, since the choice of reference rested on a claim of mine
+  that turned out wrong: match the bug, fix the Rust version first, or install Go and
+  match that. Chosen: fix it. Go, .NET and Python's `nltk` weren't installed, so none of
+  the other three versions could run here.
+- **Fixed in the film repository**, pull request 100: the end of a pair ends its value,
+  and escapes are decoded. Checked against Python's `json` on all 4,803 films: every
+  genre, keyword, director and first three cast names agree. The project's app may read
+  that repository but not open pull requests there, so it was opened from the
+  maintainer's account.
+- **Then the port.** Nine files checked with no errors at the first try. The five
+  well-known titles matched at once; then every eighth film, 601 of them, all identical
+  to the fixed Rust version. Cairn took 20 seconds for all 601; the Rust version took ten
+  minutes, nearly all of it reading the CSV again for each run.
+- **Needed and not there:** `Math.Log` and `Math.Exp`, for TF-IDF and the score by year.
+  Added. The Rust version's fuzzy ratio counts a title's length in UTF-8 bytes and its
+  edits in characters, so the port does both (`Runes()` and a byte count).
+- **The Rust version walks hash sets**, whose order changes from run to run, so the tool
+  that records its answers runs it twice on each film and leaves out any film whose
+  answers differ.
+
+## 2026-12-06: the list written down, and held by tests
+
+- **`docs/stdlib.md`**: every member, its signature, question or promise, and status;
+  the namespaces under `Std`; `Std.Crypto`'s names. Accepted by the maintainer as the
+  v0.1 list (decision 0051).
+- **Three tests, `tests/stdlib.rs`.** One reads the code generator and the loader for
+  every panic they raise and fails on one the compiler's new table, `PANICS`, doesn't
+  list. One calls every member at its edges. One compares the page with the checker's
+  table, member by member and kind by kind; a fourth fails when the recommender calls a
+  member the page doesn't list.
+- **The readers were wrong twice before they were right.** The panic reader took the
+  first `string_const` before a call to `panic`, which in `objects.rs` was a `(` from
+  printing a record; the message is the last one. The member reader took `0..Math.Min`
+  for a member called `Math`. Then, to see that the tests can fail, the old `Repeat`
+  panic was put back: both caught it.
+- **Example 04 wrote `using Std.Collections;`**, which isn't a namespace; any `using` under
+  `Std` passes unchecked today. The line is gone from the example, and checking such a
+  `using` waits for milestone 6.
+- **The JSON benchmark** takes its characters with brackets now, as the TypeScript one
+  does: from 2.37 to 1.47 times TypeScript's time.
+
+## 2026-12-06: the first ten research proposals validated
+
+- **Sources opened** by an agent fetching each page, with a question for each.
+- **Two didn't hold as cited.** The two papers behind "other languages' names as certain
+  fixes" don't state the figures quoted, in their abstracts, and their full text couldn't
+  be read here (no PDF reader installed). Report B's advice to keep a fallback for JSPI
+  was out of date: JSPI is at phase 5, standardised, on the WebAssembly proposals list.
+- **One held only in part.** Gleam's `echo` warns when a package is published with one
+  left in; the report said it refuses.
+- **Adopted by the maintainer:** power asserts (milestone 4), `is not` binding and list
+  patterns (a record before milestone 5), `dbg` (Phase 8), and a decision on `decimal`
+  before the payments client. 46 rows remain.
+- **Recorded.** Run twice on each of the 601 films, the Rust version gave different
+  answers on two (films 1784 and 2704), so `tests/answers.crn` holds the Cairn version to
+  the other 599. The Cairn version had matched one run of the Rust version on those two
+  as well.
+
+
+## 2026-12-06: milestone 3's review
+
+- **One High.** A `CompareTo` of the wrong shape (returning a `string`, taking another
+  type, or static) made a type sortable, and the build then emitted invalid WebAssembly
+  (C0399). A class with such a `CompareTo` already crashed `Sort()` before this
+  milestone; `<` on records and records holding such a type widened it. Now only
+  `public int CompareTo(T other)`, with `T` the type itself, is an order; any other is
+  C0229 or C0204 with a note naming the shape wanted. A corpus program shows both.
+- **The new tests had holes.** A message counted as listed if a table entry began with
+  it, so `""` or `"i"` passed; a panic whose message wasn't written out as a literal was
+  never seen; and the loader passed an engine's own words through for any trap it didn't
+  know. Now a message must begin with a table entry, one the reader can't see fails, and
+  an unknown trap says "a bug in the compiler", a kind of its own in the table. Planting
+  a `CairnPanic(m)` in the loader made the test fail, as it should. `Option`, `Result`,
+  `Math` and the static members gained their calls at the edges, and the check of the
+  recommender reads only the page's tables.
+- **Smaller.** Two halves written next to each other (`"\u{d83d}\u{de00}"`) are now the one
+  character they make, so a project's constant can hold an escaped emoji and a `match`
+  sees it as the same arm as `"😀"`. A string literal is keyed by its UTF-16 units, which
+  removed a false "this arm can never match". `"".Split("")` is `[]`, as `foreach` visits
+  nothing. `OrElse` to a `Result` whose error is `void` is no longer refused.
+- **Docs that overstated.** "601 of 601" had already been corrected to 599 held and 2 left
+  out. The spec and decision 0050 now say where a NaN counts as largest (a sort, `Min`,
+  `Max`, inside a structure) and where it doesn't (`<` on two numbers).
+- **Left as known gaps.** `Distinct()` in a generic function on a type that can't be a
+  key passes the checker and fails to build with no place, as `ToSet()` already did.
+  Rust and C# round an exact half differently when formatting; no film's rating meets it.
+
+## 2026-12-06: a fuzzer break, emojis by name, and 🐸 Kermitted
+
+- **The fuzzer on a new seed (13)** found an old break, there before milestone 3: in
+  `if (c) Maybe.Nothing else Maybe.Just(panic("x"))` the open `T` of one branch was filled
+  from the other's `never`, giving `Maybe<never>`, which can't be built. `Option` already
+  refused the same shape. Now a `never` part fills nothing, and the value is C0234 like
+  `Option`'s. A corpus program keeps it.
+- **Two requests from the maintainer, for fun.** "Native support for emojis" had four
+  readings; the maintainer chose shortcodes in strings, with GitHub's gemoji names
+  (decision 0053). gemoji's list (413 KB, MIT) was downloaded once, with the maintainer's
+  approval, and a script makes the compiler's table from it. `\:` and not `\e{}`, since
+  C# 13's `\e` is the escape character.
+- **`🐸 Kermitted` before every commit's type**, by default, on every branch. The first
+  line has to keep its type for the release script, so three places were put to the
+  maintainer: a trailer, the first line, or the body. Chosen: the first line, before the
+  type. A `prepare-commit-msg` hook adds it; `git config cairn.header` changes or drops
+  it; `scripts/next-version.sh` reads past any header to the type. Tried in a scratch
+  repository: a plain commit, one with its own header, an amend, the header off, and
+  another header.
+
+## 2026-12-06: the benchmark guard, tripped by its own benchmark
+
+- **What happened.** CI's `bench` job failed on milestone 3's pull request. The JSON
+  benchmark now takes characters with `text[i]`, and the job builds every benchmark with
+  the last release's compiler too, to compare; that compiler answers `text[i]` with
+  C0301, so there was nothing to compare against. The local check doesn't run the
+  comparison, which is why it passed here.
+- **Decided.** The script's own way out: a `Bench-slower(json):` line in a commit
+  message, which lets one benchmark go unchecked until the next release can build it.
+  The guard is back for JSON from the release this pull request cuts.

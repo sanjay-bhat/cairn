@@ -1,0 +1,17 @@
+a
+true
+(b
+Some(")")
+None
+None
+3
+6
+Some("A")
+None
+["a", "(", "b", ")", "😀"]
+6
+5
+["\u{d83d}"]
+true
+true
+["\u{d83d}x"]

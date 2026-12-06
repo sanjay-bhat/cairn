@@ -168,7 +168,7 @@ pub fn literal_kind(value: &Expr) -> Option<&'static str> {
         Lit::Bool(_) => Some("bool"),
         Lit::Str(segments) => segments
             .iter()
-            .all(|s| matches!(s, StrSegment::Text(_)))
+            .all(|s| matches!(s, StrSegment::Text(_) | StrSegment::Half(_)))
             .then_some("string"),
         Lit::Unit => None,
     }

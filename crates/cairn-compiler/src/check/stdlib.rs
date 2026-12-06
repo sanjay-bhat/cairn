@@ -19,12 +19,45 @@ fn k() -> Ty {
     Ty::Param("$K".into())
 }
 
-/// The generic parameters of a list method: `Select<U>`, `SortBy<K>`.
-pub fn generics(name: &str) -> &'static [&'static str] {
-    match name {
-        "Select" | "Fold" => &["$U"],
-        "MinBy" | "MaxBy" | "SortBy" => &["$K"],
+fn f() -> Ty {
+    Ty::Param("$F".into())
+}
+
+/// The generic parameters of a method of `t`: `Select<U>`, `SortBy<K>`, `Option.Map<U>`.
+pub fn generics(t: &Ty, name: &str) -> &'static [&'static str] {
+    match (t, name) {
+        (Ty::List(_), "Select" | "Fold" | "Zip" | "SelectMany") => &["$U"],
+        (Ty::List(_), "MinBy" | "MaxBy" | "SortBy" | "GroupBy" | "CountBy") => &["$K"],
+        (Ty::Option(_) | Ty::Result(..), "Map" | "AndThen") => &["$U"],
+        (Ty::Result(..), "OrElse") => &["$F"],
         _ => &[],
+    }
+}
+
+/// `Map`, `AndThen` and `OrElse` of an `Option` or a `Result` (decision 0041's list), with
+/// the value's types filled in.
+pub fn option_method(t: &Ty, name: &str) -> Option<Ty> {
+    match t {
+        Ty::Option(v) => {
+            let v = || (**v).clone();
+            Some(match name {
+                "Map" => func(vec![func(vec![v()], u())], opt(u())),
+                "AndThen" => func(vec![func(vec![v()], opt(u()))], opt(u())),
+                "OrElse" => func(vec![func(vec![], opt(v()))], opt(v())),
+                _ => return None,
+            })
+        }
+        Ty::Result(v, e) => {
+            let (v, e) = (|| (**v).clone(), || (**e).clone());
+            let res = |a: Ty, b: Ty| Ty::Result(Box::new(a), Box::new(b));
+            Some(match name {
+                "Map" => func(vec![func(vec![v()], u())], res(u(), e())),
+                "AndThen" => func(vec![func(vec![v()], res(u(), e()))], res(u(), e())),
+                "OrElse" => func(vec![func(vec![e()], res(v(), f()))], res(v(), f())),
+                _ => return None,
+            })
+        }
+        _ => None,
     }
 }
 
@@ -46,7 +79,7 @@ pub const ASSERT: &[&str] = &["Equal", "NotEqual", "True", "False", "Near", "Fai
 
 /// The members of `Math`.
 pub const MATH: &[&str] = &[
-    "PI", "E", "Sqrt", "Floor", "Ceil", "Round", "Pow", "Abs", "Min", "Max",
+    "PI", "E", "Sqrt", "Floor", "Ceil", "Round", "Pow", "Log", "Exp", "Abs", "Min", "Max",
 ];
 
 /// `a..b` over `int`: what `Slice` takes.
@@ -61,7 +94,8 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("Count", Ty::Int),
         ("IsEmpty", Ty::Bool),
         ("Add", func(vec![e()], Ty::Void)),
-        ("Insert", func(vec![Ty::Int, e()], Ty::Void)),
+        ("InsertAt", func(vec![Ty::Int, e()], Ty::Void)),
+        ("Get", func(vec![Ty::Int], opt(e()))),
         ("RemoveAt", func(vec![Ty::Int], e())),
         ("RemoveLast", func(vec![], opt(e()))),
         ("Clear", func(vec![], Ty::Void)),
@@ -86,6 +120,38 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("CountWhere", func(vec![func(vec![e()], Ty::Bool)], Ty::Int)),
         ("ForEach", func(vec![func(vec![e()], Ty::Void)], Ty::Void)),
         ("Fold", func(vec![u(), func(vec![u(), e()], u())], u())),
+        // The members models expect (decision 0041's list).
+        (
+            "GroupBy",
+            func(
+                vec![func(vec![e()], k())],
+                Ty::Map(Box::new(k()), Box::new(list(e()))),
+            ),
+        ),
+        (
+            "CountBy",
+            func(
+                vec![func(vec![e()], k())],
+                Ty::Map(Box::new(k()), Box::new(Ty::Int)),
+            ),
+        ),
+        (
+            "Zip",
+            func(vec![list(u())], list(Ty::Tuple(vec![e(), u()]))),
+        ),
+        (
+            "SelectMany",
+            func(vec![func(vec![e()], list(u()))], list(u())),
+        ),
+        ("Distinct", func(vec![], list(e()))),
+        ("Chunk", func(vec![Ty::Int], list(list(e())))),
+        (
+            "Partition",
+            func(
+                vec![func(vec![e()], Ty::Bool)],
+                Ty::Tuple(vec![list(e()), list(e())]),
+            ),
+        ),
         ("MinBy", func(vec![func(vec![e()], k())], opt(e()))),
         ("MaxBy", func(vec![func(vec![e()], k())], opt(e()))),
         ("SortBy", func(vec![func(vec![e()], k())], Ty::Void)),
@@ -126,6 +192,9 @@ fn string_members() -> Vec<(&'static str, Ty)> {
         ("PadLeft", func(vec![Ty::Int], s())),
         ("PadRight", func(vec![Ty::Int], s())),
         ("Split", func(vec![s()], list(s()))),
+        ("Get", func(vec![Ty::Int], opt(s()))),
+        ("CodeAt", func(vec![Ty::Int], Ty::Int)),
+        ("Runes", func(vec![], list(s()))),
         ("ToBytes", func(vec![], Ty::Buffer(Box::new(Ty::Byte)))),
     ]
 }
@@ -195,7 +264,8 @@ fn buffer_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ("IsEmpty", Ty::Bool),
         ("Fill", func(vec![e.clone()], Ty::Void)),
         ("Slice", func(vec![range()], buf())),
-        ("CopyFrom", func(vec![buf()], Ty::Void)),
+        ("CopyFrom", func(vec![buf()], Ty::Int)),
+        ("Get", func(vec![Ty::Int], opt(e.clone()))),
         ("ToList", func(vec![], list(e.clone()))),
         ("Free", func(vec![], Ty::Void)),
     ];
@@ -251,3 +321,115 @@ pub fn check_format(spec: &str, t: &Ty) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Which of decision 0041's kinds a panic is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanicKind {
+    /// `x[i]`, `x[a..b]`, a name ending in `At`, `Slice`.
+    Position,
+    /// Whole-number arithmetic, conversions, `Sum`, `Math.Abs`.
+    Arithmetic,
+    /// `Unwrap()`.
+    Unwrap,
+    /// `Assert`, `panic`, `todo`.
+    SayingSo,
+    /// Out of stack or memory, or a string or buffer too large to make.
+    RunningOut,
+    /// No promise at all: a trap the compiled code should never reach is the compiler's bug,
+    /// as C0399 is when compiling.
+    CompilerBug,
+}
+
+/// One panic the generated code or the loader can raise: its kind, how its message begins,
+/// and what a program writes to reach it.
+pub struct Panic {
+    pub kind: PanicKind,
+    pub message: &'static str,
+    pub reached_by: &'static [&'static str],
+}
+
+/// Every panic the compiled code and the loader can raise (decision 0041). Nothing else in
+/// the standard library panics: `tests/stdlib.rs` reads the code generator and the loader
+/// and fails on a panic this doesn't list, and calls every member at its edges.
+pub const PANICS: &[Panic] = &[
+    Panic {
+        kind: PanicKind::Position,
+        message: "index ",
+        reached_by: &["[i]", "RemoveAt", "InsertAt", "CodeAt"],
+    },
+    Panic {
+        kind: PanicKind::Position,
+        message: "slice ",
+        reached_by: &["[a..b]", "Slice"],
+    },
+    Panic {
+        kind: PanicKind::Position,
+        message: "key not found: ",
+        reached_by: &["[k]"],
+    },
+    Panic {
+        kind: PanicKind::Position,
+        message: "this buffer was freed",
+        reached_by: &["[i]", "[a..b]", "Slice"],
+    },
+    Panic {
+        kind: PanicKind::Arithmetic,
+        message: "integer overflow",
+        reached_by: &["+", "-", "*", "/", "Sum", "Math.Abs", "int(x)"],
+    },
+    Panic {
+        kind: PanicKind::Arithmetic,
+        message: "number out of range for the conversion",
+        reached_by: &["int(x)"],
+    },
+    Panic {
+        kind: PanicKind::Arithmetic,
+        message: "division by zero",
+        reached_by: &["/", "%"],
+    },
+    Panic {
+        kind: PanicKind::Unwrap,
+        message: "`Unwrap()` on",
+        reached_by: &["Unwrap"],
+    },
+    Panic {
+        kind: PanicKind::SayingSo,
+        message: "Assert.",
+        reached_by: &["Assert"],
+    },
+    Panic {
+        kind: PanicKind::SayingSo,
+        message: "panic",
+        reached_by: &["panic"],
+    },
+    Panic {
+        kind: PanicKind::SayingSo,
+        message: "not written yet",
+        reached_by: &["todo"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "the string would be too long",
+        reached_by: &["+", "Repeat", "PadLeft", "PadRight", "Replace", "Join"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "a buffer can't be larger than 4 GB",
+        reached_by: &["Bytes(n)", "ToBytes", "ToBuffer"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "out of memory for buffers",
+        reached_by: &["Bytes(n)", "ToBytes", "ToBuffer", "Slice"],
+    },
+    Panic {
+        kind: PanicKind::RunningOut,
+        message: "stack overflow",
+        reached_by: &["a call"],
+    },
+    Panic {
+        kind: PanicKind::CompilerBug,
+        message: "a bug in the compiler: ",
+        reached_by: &[],
+    },
+];

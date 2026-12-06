@@ -2864,6 +2864,121 @@
       ]
     },
     {
+      "id": "spelled-out",
+      "title": "Spelled out",
+      "when": "6 December 2026",
+      "intro": "A string you can index, a list written down, and a bug found in another language.",
+      "panels": [
+        {
+          "id": "d0050-sorting",
+          "title": "First field first",
+          "scene": "code",
+          "caption": "Tuples, records and enums now sort themselves, field by field in the order they are declared, as they were already compared.",
+          "file": "decision 0050",
+          "lines": [
+            "record Pick(double Score, string Title);",
+            "picks.Sort();            // by Score, then Title",
+            "(2, \"b\") < (2, \"c\")     // true"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "It is what `==` already does."
+            }
+          ],
+          "sources": [
+            "decision:0050"
+          ]
+        },
+        {
+          "id": "d0051-the-list",
+          "title": "The list",
+          "scene": "ledger",
+          "caption": "Every member of the standard library written down, each a question or a promise, and three tests that hold the compiler to it.",
+          "file": "docs/stdlib.md",
+          "rows": [
+            [
+              "Questions",
+              "return an Option or a Result"
+            ],
+            [
+              "Promises",
+              "brackets, `At`, `Unwrap`, arithmetic"
+            ],
+            [
+              "Running out",
+              "no line can warn of it"
+            ],
+            [
+              "The application",
+              "the film recommender"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The application kept the list honest."
+            }
+          ],
+          "sources": [
+            "decision:0051",
+            "doc:docs/stdlib.md"
+          ]
+        },
+        {
+          "id": "d0052-batch-one",
+          "title": "Sources read",
+          "scene": "fork",
+          "caption": "Ten of the researches' proposals had their sources opened. Two cited evidence that didn't hold as quoted; four were adopted anyway, for what did.",
+          "options": [
+            {
+              "label": "Take the reports' word"
+            },
+            {
+              "label": "Decline what wobbles"
+            },
+            {
+              "label": "Read, then weigh",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Read, then weigh."
+            }
+          ],
+          "sources": [
+            "decision:0052",
+            "doc:docs/research/README.md"
+          ]
+        },
+        {
+          "id": "d0053-frogs",
+          "title": "A frog by name",
+          "scene": "code",
+          "caption": "An emoji written by its GitHub name, and every commit stamped with a frog by default.",
+          "file": "decision 0053",
+          "lines": [
+            "Console.Print(\"\\\\:frog: Kermitted\");",
+            "// 🐸 Kermitted",
+            "let oops = \"\\\\:frogg:\";   // C0123: use \\\\:frog:"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A backslash, because it is an escape."
+            }
+          ],
+          "sources": [
+            "decision:0053"
+          ]
+        }
+      ]
+    },
+    {
       "id": "today",
       "title": "Today",
       "when": "4 December 2026",
@@ -2882,7 +2997,7 @@
             ],
             [
               "Phase 4",
-              "2 of 8 milestones built, 5 to 7 designed"
+              "3 of 8 milestones built, 5 to 7 designed"
             ],
             [
               "Newest release",
@@ -2894,7 +3009,7 @@
             ],
             [
               "Next",
-              "the standard library, written down"
+              "small tools for agents"
             ]
           ],
           "says": [
@@ -2915,8 +3030,8 @@
           "scene": "stone",
           "caption": "Every decision is still on the record, with the options it turned down. None has been rewritten.",
           "count": 9,
-          "label": "49 decisions",
-          "sub": "the newest: npm and TypeScript",
+          "label": "53 decisions",
+          "sub": "the newest: emojis by name",
           "says": [
             {
               "who": "record",

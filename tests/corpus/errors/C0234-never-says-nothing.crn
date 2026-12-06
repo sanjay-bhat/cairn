@@ -1,0 +1,10 @@
+// A branch that never finishes says nothing about a value's type. `Maybe.Just(panic("x"))`
+// doesn't say what `T` is, any more than `Some(panic("x"))` does, so the other branch's
+// `Maybe.Nothing` leaves it open, and the value needs its type written. Found by the
+// fuzzer (seed 13), where the type had been taken as `never` and couldn't be built.
+
+enum Maybe<T> { Nothing, Just(T Value) }
+
+let xs = [1];
+let e = if (xs.IsEmpty) Maybe.Nothing else Maybe.Just(panic("x"));
+Console.Print($"{e}");

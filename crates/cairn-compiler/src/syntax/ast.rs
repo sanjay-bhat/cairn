@@ -306,6 +306,8 @@ pub enum Lit {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StrSegment {
     Text(String),
+    /// Half of a surrogate pair, written `\u{d83d}` (decision 0042).
+    Half(u16),
     Expr {
         expr: Box<Expr>,
         format: Option<String>,

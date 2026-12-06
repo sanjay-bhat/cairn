@@ -1,0 +1,79 @@
+// Films like a given one: each film is a vector over the target's features and every
+// genre, weighted by TF-IDF for plot keywords, and the nearest by Euclidean distance win.
+
+/// A film's features: its director, its first three actors, its plot keywords and its
+/// genres, in that order, leaving out the empty ones.
+public List<string> Features(Film film) {
+    var features: List<string> = [];
+    if (!film.Director.IsEmpty) features.Add(film.Director);
+    foreach (a in [film.Actor1, film.Actor2, film.Actor3]) {
+        if (!a.IsEmpty) features.Add(a);
+    }
+    if (!film.PlotKeywords.IsEmpty) {
+        foreach (kw in film.PlotKeywords.Split("|")) {
+            if (!kw.IsEmpty) features.Add(kw);
+        }
+    }
+    if (!film.Genres.IsEmpty) {
+        foreach (g in film.Genres.Split("|")) {
+            if (!g.IsEmpty) features.Add(g);
+        }
+    }
+    return features;
+}
+
+/// How rare each plot keyword is: the log of how many films there are over how many
+/// have it.
+public Map<string, double> Idf(List<Film> films) {
+    let nDocs = double(films.Count);
+    var docFreq: Map<string, int> = [:];
+    foreach (f in films) {
+        if (f.PlotKeywords.IsEmpty) continue;
+        var seen = Set<string>();
+        foreach (kw in f.PlotKeywords.Split("|")) {
+            if (!kw.IsEmpty && seen.Add(kw)) docFreq[kw] = (docFreq.Get(kw) ?? 0) + 1;
+        }
+    }
+    var idf: Map<string, double> = [:];
+    foreach ((token, df) in docFreq) {
+        idf[token] = Math.Log(nDocs / double(df));
+    }
+    return idf;
+}
+
+/// A film's weight for each feature: 0 if it hasn't got it, a keyword's IDF if it is one,
+/// and 1 for anything else.
+List<double> Weights(Film film, List<string> featureList, Map<string, double> idf) {
+    let has = Features(film).ToSet();
+    return featureList.Select(f => if (!has.Contains(f)) 0.0 else idf.Get(f) ?? 1.0);
+}
+
+record Near(int Index, double Distance);
+
+/// The `n` films nearest to the one at `target`, nearest first; the target is one of them.
+public List<int> Neighbors(List<Film> films, int target, int n, Map<string, double> idf) {
+    var allGenres = Set<string>();
+    foreach (f in films) {
+        if (!f.Genres.IsEmpty) {
+            foreach (g in f.Genres.Split("|")) allGenres.Add(g);
+        }
+    }
+    var featureSet = Set<string>();
+    foreach (x in Features(films[target])) featureSet.Add(x);
+    foreach (g in allGenres) featureSet.Add(g);
+    let featureList = featureSet.ToList();
+
+    let targetVec = Weights(films[target], featureList, idf);
+    var dists: List<Near> = [];
+    foreach ((i, f) in films.Indexed()) {
+        let v = Weights(f, featureList, idf);
+        var sum = 0.0;
+        foreach (k in 0..v.Count) {
+            let d = targetVec[k] - v[k];
+            sum += d * d;
+        }
+        dists.Add(Near(i, Math.Sqrt(sum)));
+    }
+    dists.SortBy(d => d.Distance);
+    return dists.Slice(0..Math.Min(n, dists.Count)).Select(d => d.Index);
+}

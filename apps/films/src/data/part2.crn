@@ -1,0 +1,1197 @@
+// Made by apps/films/tools/export.rs from TMDb's data: don't edit by hand.
+// This product uses the TMDb API but is not endorsed or certified by TMDb.
+
+let Part12 = """
+9900	Grandma's Boy	Comedy	video game|grandmother grandson relationship|man child|stoner|game tester	Nicholaus Goossen	Linda Cardellini	Allen Covert	Peter Dante	2006	6.6	220
+14662	Slums of Beverly Hills	Comedy|Drama	sex|independent film|moving|beverly hills|woman director|nursing school|nomad	Tamara Jenkins	Natasha Lyonne	Alan Arkin	Marisa Tomei	1998	6.5	44
+335	Once Upon a Time in the West	Western	showdown|bounty|bounty hunter|loss of brother|sadness|blackmail|harmonica|anti hero|auction|dying and death|peasant|insanity|spaghetti western	Sergio Leone	Henry Fonda	Claudia Cardinale	Jason Robards	1968	8.1	1128
+15745	Made	Action|Comedy|Thriller		Jon Favreau	Vince Vaughn	Jon Favreau	Sean Combs	2001	6.3	55
+17431	Moon	Science Fiction|Drama	moon|artificial intelligence|clone|isolation|future|dystopia|space|cloning|moon base	Duncan Jones	Sam Rockwell	Kevin Spacey	Dominique McElligott	2009	7.6	1794
+21014	Keeping Up with the Steins	Comedy	bar mitvah|party|independent film	Scott Marshall	Daryl Sabara	Jami Gertz	Jeremy Piven	2006	5.2	18
+78394	Sea Rex 3D: Journey to a Prehistoric World	Documentary	prehistoric|dinosaur|imax|underwater scene|3d|short	Ronan Chapalain	Guillaume Denaiffe	Norbert Ferrer	Chloe Hollings	2010	5.9	11
+10217	The Sweet Hereafter	Drama	canada|suffering|village|paralysis|independent film|lawyer|school bus|vehicular accident	Atom Egoyan	Ian Holm	Caerthan Banks	Sarah Polley	1997	6.8	103
+46332	Of Gods and Men	Drama|History	monk|sunrise|medicine|hostage|evacuation|koran|protection|french|community|peace|faith|based on true story|religion|terrorism	Xavier Beauvois	Lambert Wilson	Michael Lonsdale	Olivier Rabourdin	2010	6.5	91
+13996	Bottle Shock	Comedy|Drama	wine garden|wine|winzer	Randall Miller	Alan Rickman	Chris Pine	Bill Pullman	2008	6.6	60
+3028	Jekyll and Hyde ... Together Again	Comedy|Horror|Science Fiction	double life|musical|jekyll and hyde	Jerry Belson	Mark Blankfield	Bess Armstrong	Krista Errickson	1982	4.6	5
+1024	Heavenly Creatures	Drama|Fantasy	mother|sex|secret|obsession|literature|nudity|fantasy|passion|love|friends|murder|independent film|lesbian|true|relationship	Peter Jackson	Melanie Lynskey	Kate Winslet	Sarah Peirse	1994	7	294
+343795	90 Minutes in Heaven	Drama	hospital|church	Michael Polish	Kate Bosworth	Hayden Christensen	Hudson Meek	2015	5.4	40
+45658	Everything Must Go	Comedy|Drama|Romance	alcohol|arizona|beer|playboy|independent film|salesman|pregnant|repo man	Dan Rush	Rebecca Hall	Will Ferrell	Glenn Howerton	2010	6	208
+16148	Zero Effect	Comedy|Crime|Mystery|Thriller	detective|blackmail|independent film	Jake Kasdan	Bill Pullman	Ben Stiller	Ryan O'Neal	1998	6	55
+4553	The Machinist	Thriller|Drama	factory|insomnia|post it|machinist|cleaning bathroom tile|osha|taunting|manhole|one armed man|torment|department of motor vehicles|mother's day|losing weight|old photograph|dostoevsky	Brad Anderson	Christian Bale	Jennifer Jason Leigh	Aitana Sánchez-Gijón	2004	7.3	1247
+36351	Light Sleeper	Drama|Crime	suicide|drug dealer|redemption|addict|existentialism	Paul Schrader	Willem Dafoe	Susan Sarandon	Dana Delany	1992	5.7	15
+245916	Kill the Messenger	Thriller|Crime|Drama|Mystery	biography	Michael Cuesta	Jeremy Renner	Mary Elizabeth Winstead	Michael Sheen	2014	6.6	355
+27585	Rabbit Hole	Drama	loss of son|trauma|toy|marriage|grief|memory|crying|parking lot|therapy|car seat	John Cameron Mitchell	Nicole Kidman	Aaron Eckhart	Dianne Wiest	2010	6.9	165
+1415	Party Monster	Comedy|Drama|Crime	new york|hotel|based on novel|birthday|bath|nightclub|donut|hallucination|costume|injection|death of a friend|arrest|police|party|friends|independent film|man man relationship|money|drug	Fenton Bailey	Seth Green	Macaulay Culkin	Chloë Sevigny	2003	5.9	58
+313922	Green Room	Horror|Crime|Thriller	skinhead|heroin|music|cover-up|murder|suspense|gore|duct tape|swastika|pitbull|witness to murder|meat cleaver|bitten in the neck|neo nazi|punk band|fire extinguisher|mumblegore|killer dog|mauling|box cutter|feedback|mic stand	Jeremy Saulnier	Anton Yelchin	Imogen Poots	Alia Shawkat	2016	6.7	683
+14474	The Oh in Ohio	Comedy|Drama|Romance	sex|adultery|depression|infidelity|nightclub|nudity|orgasm|promise|bikini|guru|love|lesbian|lust|drug|therapy|pleasure	Billy Kent	Parker Posey	Danny DeVito	Paul Rudd	2006	5.8	27
+199933	Atlas Shrugged Part III: Who is John Galt?	Drama|Science Fiction|Mystery	trilogy|ayn rand	James Manera	Eric Allan Kramer	Rob Morrow	Stephen Tobolowsky	2014	3.9	15
+13685	Bottle Rocket	Comedy|Crime|Drama	brother brother relationship|robbery|burglar|language barrier|motel|independent film|psychiatric hospital|maid|theft|nervous breakdown|escapade|laundry room	Wes Anderson	Luke Wilson	Owen Wilson	Lumi Cavazos	1996	6.8	281
+8744	Albino Alligator	Crime|Drama|Thriller	brother brother relationship|bar|gun|hostage|siege|police|suspense	Kevin Spacey	Matt Dillon	Faye Dunaway	Gary Sinise	1996	5.6	45
+38428	Gandhi, My Father	Drama|Foreign|History	biography|mahatma gandhi|tragedy	Feroz Abbas Khan	Darshan Jariwala	Akshaye Khanna	Bhumika Chawla	2007	6	2
+8847	Standard Operating Procedure	Documentary	prison|prisoner|jail guard|prison cell|bagdad|iraq|photography|detention camp|torture|soldier|humiliation	Errol Morris	Javal Davis	Ken Davis	Tony Diaz	2008	6.6	14
+39269	Out of the Blue	Drama	punk|independent film|coming of age|teenage girl|alcoholic father	Dennis Hopper	Dennis Hopper	Raymond Burr	Sharon Farrell	1980	6.5	17
+46838	Tucker and Dale vs Evil	Comedy|Horror	cabin|chainsaw|hillbilly|body in chipper|cut off jeans	Eli Craig	Alan Tudyk	Tyler Labine	Katrina Bowden	2010	7.3	847
+51384	Lovely, Still	Drama|Romance	independent film	Nicholas Fackler	Martin Landau	Ellen Burstyn	Adam Scott	2008	6.2	13
+56930	Tycoon	Action|Drama|Romance	mountains|engineer|railroad|ethics	Richard Wallace	John Wayne	Laraine Day	Cedric Hardwicke	1947	6.6	4
+41730	Desert Blue	Comedy|Drama	bomb|fire|fbi|quarantine|independent film|water park|bonfire|explosives|four-wheelers|soda|aqueduct|beer bong|giant ice cream cone	Morgan J. Freeman	Casey Affleck	Kate Hudson	Brendan Sexton III	1999	5.5	9
+18442	Decoys	Horror|Science Fiction|Thriller		Matthew Hastings	Kim Poirier	Stefanie von Pfetten	Elias Toufexis	2004	4.7	33
+298312	The Visit	Horror|Thriller	rap music|pennsylvania|brother sister relationship|farm|grandparents|murder|children|independent film|farmhouse|single mother|violence|oven|found footage|hide and seek|diaper	M. Night Shyamalan	Olivia DeJonge	Ed Oxenbould	Kathryn Hahn	2015	6	1360
+11600	Redacted	Drama|War	iraq|iraq war	Brian De Palma	Izzy Diaz	Rob Devaney	Ty Jones	2007	6.2	37
+71547	Fascination	Romance|Thriller	beach|murder	Klaus Menzel	Jacqueline Bisset	Adam Garcia	James Naughton	2004	3.8	4
+57876	Area 51	Horror|Thriller|Science Fiction	found footage|area 51	Oren Peli	Reid Warner	Darrin Bragg	Ben Rovner	2015	4.2	151
+77495	Sleep Tight	Thriller	barcelona spain|blackmail|concierge|caretaker|stalking|apartment building|peep hole|chloroform	Jaume Balagueró	Luis Tosar	Marta Etura 	Alberto San Juan	2011	7	202
+13849	The Cottage	Horror|Comedy|Crime|Thriller	ransom|hostage|hostage drama	Paul Andrew Williams	Andy Serkis	Reece Shearsmith	Jennifer Ellison	2008	6.3	80
+14849	Dead Like Me: Life After Death	Drama|Fantasy|Comedy	suicide|life and death|coma|afterlife	Stephen Herek	Ellen Muth	Jasmine Guy	Callum Blue	2009	5.8	65
+12486	Farce of the Penguins	Comedy|Documentary	penguin|balzen|antarctic	Bob Saget	Samuel L. Jackson	Jim Belushi	Whoopi Goldberg	2006	3.2	13
+19615	Flying By	Drama			Billy Ray Cyrus	Heather Locklear	Ahnaise Christmas	2009	7	2
+244403	Rudderless	Music|Drama|Comedy	father son relationship|rock band|grieving father	William H. Macy	Billy Crudup	Anton Yelchin	Felicity Huffman	2014	7.4	105
+292481	Henry & Me	Family|Animation	baseball|surrealism|children|new york yankees	Barrett Esposito	Richard Gere	Luis Guzmán	Chazz Palminteri	2014	3	3
+340816	Christmas Eve	Romance|Comedy	photographer|surgeon|orchestra|doctor|car accident|power outage|stuck in elevator|elevator|christmas	Mitch Davis	Patrick Stewart	Cheryl Hines	Gary Cole	2015	6.1	24
+78814	We Have Your Husband	TV Movie|Crime|Drama|Thriller		Eric Bross	Teri Polo	Esai Morales	Nicholas Gonzalez	2011	5	3
+297596	Dying of the Light	Thriller|Drama	cia|retirement|espionage|terrorism	Paul Schrader	Nicolas Cage	Anton Yelchin	Alexander Karim	2014	4.5	118
+299552	Born Of War	Action|Thriller|War	gun|oil|secret service|woman director|mina	Vicky Jewson	James Frain	Sofia Black-D'Elia	Lydia Leonard	2013	4.1	7
+11935	Capricorn One	Drama|Action|Thriller|Science Fiction	helicopter|nasa|texas|spacecraft|beguilement|crop duster|conspiracy|escape|astronaut|desert|mission to mars|investigative reporter|launchpad	Peter Hyams	Elliott Gould	James Brolin	Brenda Vaccaro	1977	6.4	131
+113406	Should've Been Romeo	Comedy|Drama		Marcia Bennett	Paul Ben-Victor	Ed Asner	Jordenn Thompson	2012	0	0
+447027	Running Forever	Family						2015	0	0
+290825	Yoga Hosers	Comedy|Fantasy|Horror|Thriller	canada|nazis|sequel|spin off|ancient evil	Kevin Smith	Lily-Rose Depp	Harley Quinn Smith	Justin Long	2016	4.7	102
+361159	Navy Seals vs. Zombies	Horror|Action	louisiana|navy seal|zombie|violence|infected|walking dead|baton rouge	Stanton Barrett	Ed Quinn	Michael Dudikoff	Rick Fox	2015	3.5	36
+12555	I Served the King of England	Comedy|Drama	expensive restaurant|luxury|adolf hitler|prague|sudetendeutsch|little boy|nazi germany	Jiří Menzel	Ivan Barnev	Oldřich Kaiser	Julia Jentsch	2006	7	22
+31175	Soul Kitchen	Drama|Comedy		Fatih Akin	Adam Bousdoukos	Birol Ünel	Moritz Bleibtreu	2009	7.1	116
+12498	Sling Blade	Drama	independent film|repair shop|southern|death threat|story|religious art|father figure	Billy Bob Thornton	Billy Bob Thornton	Dwight Yoakam	J. T. Walsh	1996	7.4	231
+77949	The Awakening	Horror|Thriller	suicide|england|classroom|investigation|supernatural|murder|children|haunting|teacher|author|fear|estate|con|discovery|ghost|governess	Nick Murphy 	Rebecca Hall	Dominic West	Imelda Staunton	2011	6.3	458
+1690	Hostel	Horror	bathroom|sex|amsterdam|europe|brothel|slovakia|backpacker|horror|gore|blood|torture|business card|doberman|hostel|surgery|elite club|fingers	Eli Roth	Jay Hernandez	Derek Richardson	Eythor Gudjonsson	2005	5.7	887
+8435	A Cock and Bull Story	Comedy|Drama	adaptation|film in a film	Michael Winterbottom	Steve Coogan	Rob Brydon	Keeley Hawes	2005	6.2	43
+64720	Take Shelter	Thriller|Drama	shelter|end of the world|sanity|apocalypse	Jeff Nichols	Michael Shannon	Jessica Chastain	Katy Mixon	2011	7.1	471
+49365	Lady in White	Horror|Thriller	small town|boy|murder|maniac|ghost|the sixties	Frank LaLoggia	Lukas Haas	Len Cariou	Alex Rocco	1988	6.3	25
+11404	Driving Lessons	Drama|Comedy	auto|autoritian education|independent film|teacher	Jeremy Brock	Laura Linney	Rupert Grint	Julie Walters	2006	6.3	47
+300706	Let's Kill Ward's Wife	Comedy	wife murder|murder plot	Scott Foley	Patrick Wilson	Scott Foley	Amy Acker	2014	5.5	76
+16337	The Texas Chainsaw Massacre 2	Horror	hammer|gore|slasher|chainsaw|b horror	Tobe Hooper	Dennis Hopper	Caroline Williams	Jim Siedow	1986	5.9	139
+11577	Pat Garrett & Billy the Kid	Western	sheriff|aging|billy the kid|lawlessness|gun battle|gore|breast|old friends|flogging|man slaps a woman|pat garrett|manhunt	Sam Peckinpah	James Coburn	Kris Kristofferson	Richard Jaeckel	1973	7.2	65
+77987	Only God Forgives	Drama|Thriller|Crime	bangkok|suicidal|arthouse|neo-noir|drug trafficker|very little dialogue|emasculation	Nicolas Winding Refn	Ryan Gosling	Kristin Scott Thomas	Gordon Brown	2013	5.6	862
+40185	Camping Sauvage	Drama|Romance		Christophe Ali	Denis Lavant	Isild Le Besco	Pascal Bongard	2005	4.8	4
+68202	Without Men	Comedy|Romance	woman director	Gabriela Tagliavini	Eva Longoria	Christian Slater	Oscar Nunez	2011	4.6	8
+8981	Dear Frankie	Drama|Family	scotland|father son relationship|single parent|loss of father|violent father|letter|ship|father|little boy|independent film|deaf|woman director	Shona Auerbach	Gerard Butler	Emily Mortimer	Jack McElhone	2004	7	46
+10914	All Hat	Action|Comedy|Drama|Western	indian territory|horse|ranch|stetson|urbanisierung|best friend	Leonard Farlinger	Rachael Leigh Cook	Luke Kirby	Keith Carradine	2007	1	1
+50848	The Names of Love	Drama|Comedy|Romance	female nudity|political|voting results	Michel Leclerc	Jacques Gamblin	Sara Forestier	Zinedine Soualem	2010	7.3	93
+166624	Treading Water	Drama|Comedy	fish|boy|parenting|first love|troubled childhood|child psychologist|woman director|synchronized swimming|self acceptance|parental advisor	Analeine Cal y Mayor	Douglas Smith	Zoë Kravitz	Ariadna Gil	2013	5.6	6
+10822	Savage Grace	Drama	mother|sex|adultery|nudity|scandal|son|love|murder|true|teenager|gay man|incest|socialite	Tom Kalin	Julianne Moore	Stephen Dillane	Eddie Redmayne	2007	5.7	60
+10844	Out of the Blue	Drama	new zealand|gun rampage|police|independent film|neighbor|person running amok	Robert Sarkies	Karl Urban	Tandi Wright	Simon Ferry	2006	5.9	18
+9336	Police Academy	Comedy|Crime	trainer|recruit|shenanigan|police academy	Hugh Wilson	Steve Guttenberg	Kim Cattrall	G. W. Bailey	1984	6.5	602
+5689	The Blue Lagoon	Romance|Adventure|Drama	sexual identity|shipwreck|lovers|stranded|marooned|pacific island|teenager|deserted island|tropical island|lost at sea	Randal Kleiser	Brooke Shields	Christopher Atkins	Leo McKern	1980	5.8	408
+712	Four Weddings and a Funeral	Comedy|Drama|Romance	upper class|love at first sight|wedding vows|marriage proposal|yuppie|love of one's life|lone wolf|snob|witness|bride|bridegroom|bridesmaid|funeral|clumsy fellow|friendship|wedding|gay couple	Mike Newell	Hugh Grant	Andie MacDowell	James Fleet	1994	6.6	632
+13342	Fast Times at Ridgemont High	Comedy	sex|based on novel|nudity|friendship|high school|shopping mall|bikini|bong|teacher|coming of age|marijuana|loss of virginity|drug humor|teen movie|rock 'n' roll|stoner|irreverence|teen comedy|dream sequence|convenience store|teenage pregnancy|woman director|abortion|surfer dude	Amy Heckerling	Sean Penn	Jennifer Jason Leigh	Judge Reinhold	1982	7	322
+10339	Moby Dick	Adventure|Drama	based on novel|captain|boat|obsession|shipwreck|stroke of fate|whale|walrus|revenge	John Huston	Gregory Peck	Richard Basehart	Leo Genn	1956	6.9	89
+1429	25th Hour	Crime|Drama	prison|prisoner|dream|drug dealer|nightclub|american dream|male friendship|melancholy|girlfriend|friendship|aftercreditsstinger	Spike Lee	Edward Norton	Philip Seymour Hoffman	Barry Pepper	2002	7.2	629
+9303	Bound	Crime|Drama|Romance|Thriller	prison|women's prison|suspense|mafia|lesbian|gangster|ex-con|woman director	Lilly Wachowski	Jennifer Tilly	Gina Gershon	Joe Pantoliano	1996	6.9	198
+641	Requiem for a Dream	Crime|Drama	drug addiction|junkie|heroin|speed|diet|unsociability|illegal prostitution	Darren Aronofsky	Ellen Burstyn	Jared Leto	Jennifer Connelly	2000	7.9	2443
+27686	State Fair	Music|Romance	state fair	Walter Lang	Jeanne Crain	Dana Andrews	Dick Haymes	1945	6.2	19
+65749	Tango	Drama|Foreign|Romance	dancer|tango|musical|love	Carlos Saura	Miguel Ángel Solá	Cecilia Narova	Mía Maestro	1998	6.8	6
+6106	Salvador	Drama	civil war|dictator|journalist|guerrilla|loss of lover|revolution|war correspondent|civil rights movement |picture journalist|el salvador|dictatorship	Oliver Stone	James Woods	Jim Belushi	Michael Murphy	1986	7	71
+252680	Moms' Night Out	Comedy	wife husband relationship|stress|children|mother daughter relationship|parenthood|parenting|parent child relationship|duringcreditsstinger	Jon Erwin	Sarah Drew	Sean Astin	Patricia Heaton	2014	5.5	121
+141	Donnie Darko	Fantasy|Drama|Mystery	parents kids relationship|airplane|time travel|school presentation|school performance|suburbia|vision|morality|teenager	Richard Kelly	Jake Gyllenhaal	Jena Malone	Patrick Swayze	2001	7.7	3452
+66607	Saving Private Perez	Action|Comedy|Foreign		Beto Gómez	Joaquín Cosio	Gerardo Taracena	Jaime Camil	2011	6.1	18
+17139	Character	Drama|Foreign|History	law and ethics	Mike van Diem	Jan Decleir	Fedja van Huêt	Betty Schuurman	1997	7.7	25
+12079	Spun	Comedy|Crime|Drama	independent film|speed freak|junky cop|boy toy|porn magazine|dope selling|crank|handcuffed to a bed|cctv|veterinary clinic|needlepoint|needle|older woman younger woman relationship|telephone sex	Jonas Åkerlund	Jason Schwartzman	Mickey Rourke	Brittany Murphy	2002	6.6	132
+39800	Life During Wartime	Comedy|Drama	dark comedy|independent film	Todd Solondz	Ally Sheedy	Paul Reubens	Shirley Henderson	2009	6.3	30
+4550	Sympathy for Lady Vengeance	Drama|Thriller	independent film	Park Chan-wook	Choi Min-sik	Lee Young-ae	Kwon Yea-young	2005	7.4	356
+62116	Mozart's Sister	Drama	royal court|overbearing father|harpsichord|18th century	René Féret	Marie Féret	Marc Barbé	Delphine Chuillot	2010	6.2	13
+9991	Mean Machine	Comedy|Drama	prison|sport|amateur soccer|soccer coach	Barry Skolnick	Vinnie Jones	David Kelly	David Hemmings	2001	6	157
+13807	Exiled	Action|Crime|Thriller		Johnnie To	Anthony Wong	Francis Ng	Simon Yam	2006	7	46
+68818	Blackthorn	Adventure|Action|Western	robbery|miner|treachery|sundance kid|native peoples|butch cassidy	Mateo Gil	Sam Shepard	Magaly Solier	Eduardo Noriega	2011	6.6	73
+12093	Lilya 4-ever	Crime|Drama	suicide|sex|sweden|underground|nightclub|nudity|escape|poverty|prostitution|violence|disturbing	Lukas Moodysson	Oksana Akinshina	Artyom Bogucharsky	Lyubov Agapova	2002	7.7	139
+36419	After.Life	Drama|Horror|Mystery|Thriller	wheelchair|nightmare|funeral|injection|crying|casket|shovel|lily|argument|crucifix|woman director	Agnieszka Wojtowicz-Vosloo	Liam Neeson	Justin Long	Christina Ricci	2010	5.4	251
+281730	Fugly	Comedy|Drama|Thriller		Kabir Sadanand	Jimmy Shergill	Mohit Marwah	Kiara Advani	2014	5.3	2
+510	One Flew Over the Cuckoo's Nest	Drama	individual|rebel|self-destruction|wheelchair|lunatic asylum|dying and death|rage and hate|freedom|insanity|basic rights and human rights|psychiatrist	Miloš Forman	Jack Nicholson	Louise Fletcher	Danny DeVito	1975	8.2	2919
+362105	R.L. Stine's Monsterville: The Cabinet of Souls	Comedy|Horror		Peter DeLuise	Dove Cameron	Katherine McNamara	Ryan McCartan	2015	6.9	35
+10970	Silent Movie	Comedy	screenplay|stuntman|slapstick|mime|hollywood|silent film	Mel Brooks	Mel Brooks	Marty Feldman	Dom DeLuise	1976	6.7	78
+375290	Airlift	Thriller|Action|Drama|History	evacuation|war|based on true story|iraq war	Raja Menon	Akshay Kumar	Nimrat Kaur	Feryna Wazheir	2016	7.3	57
+17663	Anne of Green Gables	Drama|Family	based on novel|brother sister relationship|canada|village|love|school|miniseries|best friend|orphan|historical|kids|redhead girl	Kevin Sullivan	Megan Follows	Colleen Dewhurst	Richard Farnsworth	1985	8.2	68
+270938	Falcon Rising	Adventure|Action	yakuza|marine|fighting	Ernie Barbarash	Michael Jai White	Neal McDonough	Lateef Crowder	2014	5.5	71
+116613	The Sweeney	Action|Drama|Crime	british|based on tv series	Nick Love	Ray Winstone	Ben Drew	Hayley Atwell	2012	5.7	109
+11826	Sexy Beast	Crime|Drama|Thriller	spain|sex|nudity|psychopath|murder|heist|money|gangster|violence|criminal|retired|hunting|safecracker|brutal|leisure	Jonathan Glazer	Ray Winstone	Ben Kingsley	Ian McShane	2000	7	217
+29920	Easy Money	Drama|Thriller|Crime	consignment	Daniel Espinosa	Joel Kinnaman	Matias Varela	Dragomir Mrsic	2010	6.5	63
+1088	Whale Rider	Drama|Family	ocean|loss of mother|tradition|loss of brother|becoming an adult|role of women|empowerment|new zealand|maori tradition|chief|grandfather granddaughter relationship|modern society|whale|patriarch|stick fighting|canoe|patriarchy|loss of wife|woman director	Niki Caro	Keisha Castle-Hughes	Rawiri Paratene	Vicky Haughton	2003	7.1	111
+26379	Paa	Drama|Family|Foreign			Amitabh Bachchan	Abhishek Bachchan	Vidya Balan	2009	6.6	19
+34069	Cargo	Thriller|Mystery|Science Fiction	space colony|space travel|simulated reality |spaceship|suspense|cargo ship|suspended animation|loneliness in space	Ivan Engler	Martin Rapold	Anna-Katharina Schwabroh	Regula Grauwiller	2009	5.9	140
+10947	High School Musical	Comedy|Drama|Family|Music|TV Movie	becoming an adult|musical|music|high school|school performance|high school sports|jock|teenager|clique|theater|peer pressure|teenage romance	Kenny Ortega	Zac Efron	Vanessa Hudgens	Ashley Tisdale	2006	6.1	1000
+47452	Love and Death on Long Island	Drama|Romance|Foreign	obsession|love|obsessive love|actor	Richard Kwietniowski	John Hurt	Jason Priestley	Sheila Hancock	1997	6.9	11
+3040	Night Watch	Fantasy|Action|Thriller	witch|subway|fight|airplane|owl|todfeind|guard|blood|moscow	Timur Bekmambetov	Konstantin Khabenskiy	Vladimir Menshov	Galina Tyunina	2004	6.3	210
+11386	The Crying Game	Romance|Crime|Drama|Thriller	transvestism|gay|hostage|love of one's life|northern ireland|homosexuality|gay interest|teenage crush|soldier|political unrest	Neil Jordan	Stephen Rea	Jaye Davidson	Miranda Richardson	1992	6.9	176
+10246	Porky's	Comedy	male nudity|female nudity|sex|florida|virgin|nudity|stripper|redneck|school|loss of virginity|hijinks|racism|teenager|lust|mischief|peeping tom|teaching|misadventure|duringcreditsstinger|voyeur|canuxploitation|virginity	Bob Clark	Dan Monahan	Mark Herrier	Wyatt Knight	1981	6.1	183
+29426	Survival of the Dead	Horror|Science Fiction	zombie	George A. Romero	Alan van Sprang	Kenneth Welsh	Kathleen Munroe	2010	4.6	116
+10331	Night of the Living Dead	Horror	brother sister relationship|cemetery|gun|gas station|loss of father|cellar|house|barricade|zombie|trapped|bitten	George A. Romero	Duane Jones	Judith O'Dea	Karl Hardman	1968	7.5	580
+153	Lost in Translation	Drama	upper class|hotel room|age difference|commercial|karaoke|homesickness|culture clash|jet lag|pop star|unsociability|aftercreditsstinger|woman director	Sofia Coppola	Bill Murray	Scarlett Johansson	Anna Faris	2003	7.3	1895
+703	Annie Hall	Comedy|Drama|Romance	narration|neurosis|comedian|job interview|love|singer|jewish|breaking the fourth wall|talking to the audience|volkswagen beetle	Woody Allen	Woody Allen	Diane Keaton	Tony Roberts	1977	7.8	1010
+27191	The Greatest Show on Earth	Action|Drama|Romance	circus|travelling circus	Cecil B. DeMille	Betty Hutton	Cornel Wilde	Charlton Heston	1952	6.6	50
+1365	Monster's Ball	Drama|Romance	southern usa|waitress|parents kids relationship|overweight child|loss of child|new love|unsociability|ethnic stereotype|independent film|electric chair|xenophobia	Marc Forster	Halle Berry	Billy Bob Thornton	Heath Ledger	2001	6.5	250
+287424	Maggie	Horror	post-apocalyptic|dystopia|zombie	Henry Hobson	Arnold Schwarzenegger	Abigail Breslin	Joely Richardson	2015	5.2	593
+451	Leaving Las Vegas	Drama|Romance	individual|prostitute|alcohol|casino|love at first sight|lovesickness|film producer|screenwriter|hotel room|dying and death|rage and hate|unsociability|alcoholism|los angeles|alcohol abuse|attempted suicide	Mike Figgis	Nicolas Cage	Elisabeth Shue	Julian Sands	1995	7.1	360
+165864	Hansel and Gretel Get Baked	Horror|Comedy	witch|marijuana|succubus|power company|cannibalism	Duane Journey	Molly C. Quinn	Michael Welch	Lara Flynn Boyle	2013	4.8	67
+987	The Front Page	Romance|Drama|Comedy	chicago|journalist|newspaper|marriage proposal|stress|father-in-law|newspaper man	Billy Wilder	Jack Lemmon	Walter Matthau	Susan Sarandon	1974	6.9	68
+241251	The Boy Next Door	Thriller	male nudity|female nudity|sex|adultery|infidelity|obsession|blackmail|villain|hidden camera|blind date|death of a friend|insanity|high school|stalker|sociopath|unrequited love|neighbor|unfaithfulness|los angeles|principal|car accident|violence|sex scene|extramarital affair|tied up|car explosion|high school teacher|fatal attraction|mother son relationship|older woman younger man relationship|critically bashed|loss of friend|woman in jeopardy|crying woman|damsel in distress|erotic thriller|muscular	Rob Cohen	Jennifer Lopez	Ryan Guzman	Ian Nelson	2015	4.1	1022
+40494	Trapeze	Drama	circus|trapeze artist	Carol Reed	Burt Lancaster	Tony Curtis	Gina Lollobrigida	1956	6.4	22
+39781	The Kids Are All Right	Comedy|Drama	lesbian relationship|lesbian|dinner|motorcycle|argument|biological father|artificial insemination|control freak|vegetable garden|woman director|lgbt family	Lisa Cholodenko	Julianne Moore	Annette Bening	Mark Ruffalo	2010	6.5	506
+8337	They Live	Action|Horror|Science Fiction|Thriller	dystopia|social commentary|alien invasion|sunglasses|brawl	John Carpenter	Roddy Piper	Keith David	Meg Foster	1988	7.1	550
+5925	The Great Escape	Adventure|Drama|History|Thriller|War	based on novel|optimism|switzerland|baseball|famous score|prisoner|shower|world war ii|prisoners of war|claustrophobia|nazis|machinegun|attempt to escape|uniform|freedom|based on true story|prison guard|escape|swastika|barbed wire|solitary confinement|motorcycle|motorcycle jump|alps	John Sturges	Steve McQueen	James Garner	Richard Attenborough	1963	7.8	717
+8357	What the #$*! Do We (K)now!?	Documentary	alternate dimension|new age|parallel world|pseudoscience|theology|consciousness|quantum mysticism|fantasy docudrama|woman director	William Arntz	Marlee Matlin	Elaine Hendrix	Robert Blanche	2004	5.8	34
+146203	The Last Exorcism Part II	Horror|Thriller	found footage	Ed Gass-Donnelly	Ashley Bell	Julia Garner	Andrew Sensenig	2013	4.4	203
+85350	Boyhood	Drama	daily life|family's daily life|urban life|growing up|domestic abuse|coming of age|parenting|divorce|family|divorced parents|abusive husband	Richard Linklater	Ellar Coltrane	Patricia Arquette	Ethan Hawke	2014	7.5	1971
+512	Scoop	Comedy|Mystery	upper class|prostitute|journalist|drowning|newspaper|magic|tarot cards|magic show|lordship|suspicion of murder|headline|funeral|investigation|daughter|music instrument|afterlife|swimming pool|murder|wealth|american|united kingdom	Woody Allen	Scarlett Johansson	Hugh Jackman	Woody Allen	2006	6.4	420
+13408	The Wash	Action|Comedy	sex|fight|music|illegal drug|black american stereotype|cashier|disgruntled worker|low rider|caller id|duringcreditsstinger	DJ Pooh	Dr. Dre	Snoop Dogg	DJ Pooh	2001	5.3	26
+47816	3 Strikes	Action|Comedy|Romance	sport	DJ Pooh	Brian Hooks	N'Bushe Wright	Faizon Love	2000	5.9	15
+10744	The Cooler	Drama|Romance	casino|jinx|bad luck	Wayne Kramer	William H. Macy	Alec Baldwin	Maria Bello	2003	6.7	89
+11536	The Misfits	Drama|Action|Romance	decision|reno|mustang|falling in love|divorce	John Huston	Clark Gable	Marilyn Monroe	Montgomery Clift	1961	6.8	72
+9782	The Night Listener	Drama|Thriller	radio station|radio presenter|radio transmission|independent film	Patrick Stettner	Toni Collette	Robin Williams	Joe Morton	2006	5.5	57
+18713	The Jerky Boys	Comedy|Crime	new york|telephone joke|gangster	James Melkonian	John G. Brennan	Kamal Ahmed	Alan Arkin	1995	4.8	10
+6537	The Orphanage	Horror|Drama|Thriller	schizophrenia|suppressed past|wife	Juan Antonio Bayona	Belén Rueda	Fernando Cayo	Roger Príncep	2007	7.1	633
+184345	A Haunted House 2	Comedy|Horror	haunted house	Michael Tiddes	Marlon Wayans	Jaime Pressly	Essence Atkins	2014	5.4	346
+1809	The Rules of Attraction	Comedy|Drama|Romance	love triangle|independent film|multiple storylines	Roger Avary	James Van Der Beek	Shannyn Sossamon	Ian Somerhalder	2002	6.3	168
+2370	Topaz	Action|Drama|Mystery|Thriller	new york|cia|cuba|cold war|suspense	Alfred Hitchcock	Frederick Stafford	Dany Robin	Claude Jade	1969	6.1	77
+9809	Let's Go to Prison	Comedy|Crime	loss of father|condom|vulgar|parole board|alcohol abuse	Bob Odenkirk	Dax Shepard	Will Arnett	Chi McBride	2006	5.5	69
+5	Four Rooms	Crime|Comedy	hotel|new year's eve|witch|bet|hotel room|sperm|los angeles|hoodlum|woman director|episode film	Allison Anders	Tim Roth	Antonio Banderas	Jennifer Beals	1995	6.5	530
+11013	Secretary	Comedy|Drama|Romance	suicide|clerk|fetish|sadomasochism|lawyer|hospital|secretary|masturbation|typewriter|kinky|cutting|pantyhose|bdsm|workplace romance	Steven Shainberg	James Spader	Maggie Gyllenhaal	Jeremy Davies	2002	6.7	376
+19153	The Real Cancun	Documentary	independent film	Rick de Oliveira	Laura Ramsey			2003	3.3	8
+10132	Talk Radio	Drama	anonymity|radio presenter|success|dangerous|radio transmission|independent film	Oliver Stone	Eric Bogosian	Ellen Greene	Leslie Hope	1988	6.7	46
+16448	Waiting for Guffman	Music|Comedy	missouri|independent film|mechanic|in the closet|mockumentary|improvisation|whispering|travel agent|amateur theater|dairy queen|alien contact|fake documentary|city council|wagon train|chinese restaurant|product licensing|hidden character	Christopher Guest	Christopher Guest	Eugene Levy	Fred Willard	1996	7.3	63
+15122	Love Stinks	Comedy|Romance	behind the scenes|spa|planetarium|art imitates life	Jeff Franklin	French Stewart	Bridgette Wilson	Bill Bellamy	1999	5.4	11
+8141	You Kill Me	Comedy|Crime|Thriller|Romance	new york|san francisco|alcoholism|serial killer|alcoholic	John Dahl	Ben Kingsley	Téa Leoni	Luke Wilson	2007	6.2	80
+1546	Thumbsucker	Comedy|Drama	becoming an adult|thumb|first time|hypnosis|thumb sucking|attention deficit hyperactivity disorder (adhd)|elocution|high school|independent film|teenage crush|youth|family	Mike Mills	Lou Taylor Pucci	Tilda Swinton	Vincent D'Onofrio	2005	6.1	67
+48572	Red State	Horror|Action|Thriller	christianity|homophobia|pastor|protest|christian|sign|gay interest|social commentary|religious fundamentalism|aftercreditsstinger|duringcreditsstinger	Kevin Smith	Michael Parks	John Goodman	Melissa Leo	2011	5.9	316
+14517	Mirrormask	Fantasy	fictional place|dream|fantasy	Dave McKean	Stephanie Leonidas	Jason Barry	Rob Brydon	2005	6.6	102
+89708	Samsara	Drama|Documentary	eating|around the world|fast motion scene|balance|skyline|sunset|modern life|moonrise	Ron Fricke	Marcos Luna	Putu Dinda Pratika	Puti Sri Candra Dewi	2011	8	167
+27551	The Barbarians	Fantasy|Adventure	dragon|barbarian	Ruggero Deodato	Peter Paul	David Paul	Richard Lynch	1987	5.1	8
+64678	The Art of Getting By	Drama|Romance	philosophy|mentor|artist|painting|friendship|teen movie|teenager|sketching|rebellious youth	Gavin Wiesen	Freddie Highmore	Emma Roberts	Michael Angarano	2011	6.5	415
+309503	Zipper	Thriller|Drama	woman director	Mora Stephens	Patrick Wilson	Lena Headey	Richard Dreyfuss	2015	5.5	58
+14293	Poolhall Junkies	Comedy|Drama|Thriller	hustler|independent film|pool	Mars Callahan	Ricky Schroder	Chazz Palminteri	Rod Steiger	2002	6.5	25
+15059	The Loss of Sexual Innocence	Drama		Mike Figgis	Julian Sands	Saffron Burrows	Justin Chadwick	1999	5.2	9
+103328	Holy Motors	Drama|Fantasy	limousine|multiple identities|wig|penis|talking car|sewer of paris|traveling through a sewer|multiple roles	Leos Carax	Eva Mendes	Kylie Minogue	Michel Piccoli	2012	6.9	228
+157847	Joe	Drama	child abuse|prostitute|bar|brothel|snake|rain|pedophilia|bridge|beer|police|wine|fellatio|truck|woods|murder|dogfight|cigar smoking|underage drinking|teenager|facial scar|alcoholic|ex-con|cigarette lighter|grocery store|shot|search for dog|trees|dirt road|assaulting an officer|gallon of water	David Gordon Green	Nicolas Cage	Tye Sheridan	Ronnie Gene Blevins	2014	6.5	338
+25719	Shooting Fish	Crime|Comedy|Romance	london england|nightclub|chase|fraud|liar|love|thief|wealth|money|scam|hospital|secretary|business|wedding|parole|con|dishonesty	Stefan Schwartz	Dan Futterman	Stuart Townsend	Kate Beckinsale	1997	7	23
+48309	Prison	Crime|Drama|Horror|Thriller	prison|prisoner|revenge|haunting|electric chair	Renny Harlin	Viggo Mortensen	Chelsea Field	Lane Smith	1988	6.7	27
+27723	Psycho Beach Party	Comedy	gay|dancing|detective|confession|beach|surfer|satire|party|malibu|friends|revenge|murder|based on play|independent film|diner|spoof|summer|killer|drag	Robert Lee King	Lauren Ambrose	Nicholas Brendon	Amy Adams	2000	6	26
+20468	The Big Tease	Comedy|Foreign	hairdresser|hairstylist	Kevin Allen	Craig Ferguson	David Rasche	Mary McCormack	1999	5.8	6
+242575	Guten Tag, Ramón	Drama	germany|mexican	Jorge Ramírez Suárez	Adriana Barraza	Rüdiger Evers	Hector Kotsifakis	2013	8.1	18
+44945	Trust	Crime|Drama|Thriller	rape|obsession|lie|job|independent film|teenage girl|school|internet|best friend|counselor|internet chat|duringcreditsstinger|online chat|catfishing|online hookup|online predator	David Schwimmer	Clive Owen	Catherine Keener	Liana Liberato	2010	6.6	307
+29122	An Everlasting Piece	Comedy|Crime	toupee|scalper	Barry Levinson	Barry McEvoy	Brían F. O'Byrne	Anna Friel	2000	6	1
+125123	Among Giants	Comedy|Romance	yorkshire|love|friends	Sam Miller	Pete Postlethwaite	Rachel Griffiths	Andy Serkis	1998	4.5	2
+111190	Adore	Drama	lovers|woman director	Anne Fontaine	Naomi Watts	Robin Wright	Xavier Samuel	2013	6.1	291
+133575	The Velocity of Gary	Drama|Romance		Dan Ireland	Vincent D'Onofrio	Salma Hayek	Thomas Jane	1999	4.2	5
+54580	Mondays in the Sun	Drama	spain|bar|ship|drama|friends|shipyard|peseta	Fernando León de Aranoa	Javier Bardem	Luis Tosar	Nieve de Medina	2002	7.1	36
+52015	Stake Land	Drama|Horror|Action|Thriller|Science Fiction	male nudity|canada|vampire	Jim Mickle	Danielle Harris	Kelly McGillis	Nick Damici	2010	6.2	285
+34941	The Last Time I Committed Suicide	Drama	independent film	Stephen T. Kay	Thomas Jane	Keanu Reeves	Claire Forlani	1997	6.7	7
+227975	Futuro Beach	Drama	germany|gay|portugal|drowning|nudity|travel|brothers	Karim Aïnouz	Wagner Moura	Clemens Schick	Jesuíta Barbosa	2014	6.4	31
+60422	Another Happy Day	Comedy|Drama		Sam Levinson	Ellen Barkin	Ezra Miller	Kate Bosworth	2011	6.2	37
+81390	A Lonely Place to Die	Adventure|Action|Thriller|Crime	terror|scotland|kidnapping|nudity|wilderness|mountaineer|hiking|climbing|torture	Julian Gilbey	Melissa George	Ed Speleers	Eamonn Walker	2011	6.2	157
+10981	Nothing	Comedy|Fantasy|Science Fiction	loser|bullying|leere|independent film|best friend|cowardliness	Vincenzo Natali	David Hewlett	Andrew Miller	Gordon Pinsent	2003	5.8	38
+225235	The Geographer Drank His Globe Away	Drama	alcohol|adultery|river|camping|province|russia|wife|canoe|daughter|friendship|alcoholism|school|teaching|schoolboy|geography|kama|perm	Aleksandr Veledinskiy	Konstantin Khabenskiy	Elena Lyadova	Aleksandr Robak	2013	7.3	23
+14902	1776	Drama|Comedy|History|Music	usa|congress|musical	Peter H. Hunt	William Daniels	Howard Da Silva	Ken Howard	1972	7.1	20
+121676	Inescapable	Thriller|Romance	woman director	Ruba Nadda	Alexander Siddig	Joshua Jackson	Marisa Tomei	2012	5.2	13
+22301	Hell's Angels	Action|Drama|History	world war i|zeppelin|royal air force|royal flying corps|dogfight|airship	James Whale	Ben Lyon	James Hall	Jean Harlow	1930	6.1	19
+20065	Purple Violets	Comedy|Drama|Romance	independent film	Edward Burns	Selma Blair	Patrick Wilson	Edward Burns	2007	5.7	9
+257087	The Veil	Horror	cult	Phil Joanou	Jessica Alba	Thomas Jane	Lily Rabe	2016	4.5	118
+46420	The Loved Ones	Horror	killing|high school|female killer|revenge|prom|escape|teenager	Sean Byrne	Xavier Samuel	Jessica McNamee	Robin McLeavy	2009	6.6	207
+114635	The Helpers	Horror		Chris Stokes	Kristen Quintrall	Denyce Lawton	JoJo Wright	2012	4.1	8
+158150	How to Fall in Love	Comedy|Romance|TV Movie		Mark Griffiths	Brooke D'Orsay	Eric Mabius	Jody Thompson	2012	5.2	20
+251979	The Perfect Wave	Romance|Adventure|Drama	biography|christian|romance	Bruce MacDonald	Scott Eastwood	Cheryl Ladd	Patrick Lyster	2014	4.4	21
+874	A Man for All Seasons	Drama|History	england|pope|beheading|death penalty|thomas more|protestant church|thomas cromwell|oath|henry viii	Fred Zinnemann	Paul Scofield	Wendy Hiller	Leo McKern	1966	7.5	89
+10774	Network	Drama	corruption|sex|adultery|television|profit|nudity|power|tv ratings|murder|corporate|reporter|co-worker|meeting|news|fired|network|anchor|structure|rant	Sidney Lumet	Faye Dunaway	William Holden	Peter Finch	1976	7.7	381
+770	Gone with the Wind	Drama|Romance|War	life and death|civil war|southern usa|loss of child|marriage proposal|atlanta|luxury|plantation|typhus|business woman|marriage crisis	Victor Fleming	Vivien Leigh	Clark Gable	Olivia de Havilland	1939	7.7	970
+266102	Desert Dancer	Drama	dance|ban from profession|biography|iran|oppression|tehran iran	Richard Raymond	Freida Pinto	Reece Ritchie	Tom Cullen	2014	6.5	18
+29715	Major Dundee	War|Western	mexico|prisoners of war|apache|raid|confederate	Sam Peckinpah	Charlton Heston	Richard Harris	Jim Hutton	1965	6.2	38
+25209	Annie Get Your Gun	Action|Comedy|Music|Romance|Western	musical|annie oakley|sharpshooter	George Sidney	Betty Hutton	Howard Keel	Louis Calhern	1950	7.3	22
+37495	Four Lions	Comedy|Crime|Drama	terrorism|british farce	Chris Morris	Riz Ahmed	Nigel Lindsay	Kayvan Novak	2010	7	423
+29262	The House of Sand	Drama	brazil|desert|1910s	Andrucha Waddington	Fernanda Montenegro	Ruy Guerra	Fernanda Torres	2005	6.7	9
+34769	Defendor	Drama|Action|Comedy|Crime	crime fighter|delusion|superhero	Peter Stebbings	Woody Harrelson	Kat Dennings	Elias Koteas	2009	6.5	195
+35032	The Pirate	Music|Romance	musical|pirate	Vincente Minnelli	Judy Garland	Gene Kelly	Walter Slezak	1948	6.6	17
+5178	The Good Heart	Drama|Comedy|Romance	san francisco|homeless person|bar|suicide attempt|heart attack|friendship|hospital	Dagur Kári	Brian Cox	Paul Dano	Stephanie Szostak	2009	6	21
+8618	The History Boys	Comedy|Drama	gay|becoming an adult|education|exam|scholarship|oxford|cambridge|history|based on play|student|boys' school|teachers and students|1980s	Nicholas Hytner	Samuel Anderson	Dominic Cooper	James Corden	2006	6.6	66
+3116	Midnight Cowboy	Drama	shower	John Schlesinger	Dustin Hoffman	Jon Voight	Sylvia Miles	1969	7.4	299
+9427	The Full Monty	Comedy	suicide attempt|striptease|steel worker|repossession|male stripper	Peter Cattaneo	Robert Carlyle	Mark Addy	William Snape	1997	6.8	363
+813	Airplane!	Comedy	chicago|alcohol|cataclysm|guitar|medicine|taxi driver|passenger|saxophone|stewardess|pilot|airplane|fear of flying|air controller|landing|autopilot|kiss|spoof|los angeles|alcohol abuse|aftercreditsstinger|anarchic comedy	Jerry Zucker	Robert Hays	Julie Hagerty	Kareem Abdul-Jabbar	1980	7.1	1074
+352978	Chain of Command	Thriller|Adventure|Action	brother brother relationship|corruption|revenge|government conspiracy	Kevin Carraway	Michael Jai White	Steve Austin	Max Ryan	2015	5.3	11
+10634	Friday	Comedy	rap music|parents kids relationship|rapper|job	F. Gary Gray	Ice Cube	Chris Tucker	Nia Long	1995	7	503
+9516	Menace II Society	Drama|Action|Crime	black people|drug dealer|ghetto|weapon|delinquency|los angeles	Albert Hughes	Tyrin Turner	Larenz Tate	Glenn Plummer	1993	7.2	173
+16288	Creepshow 2	Horror	lake|anthology|revenge|murder|blob|gore|hitchhiker|zombie|hit and run|horror anthology	Michael Gornick	George Kennedy	Dorothy Lamour	Lois Chiles	1987	5.9	129
+23330	The Ballad of Cable Hogue	Action|Comedy|Western	prostitute|homeless person|stagecoach|reverend|way station	Sam Peckinpah	Jason Robards	Stella Stevens	David Warner	1970	6.9	47
+18900	In Cold Blood	Crime|Drama	murder|true crime|farmer	Richard Brooks	Robert Blake	Scott Wilson	John Forsythe	1967	7.4	82
+27029	The Nun's Story	Drama	nurse|missionary|nun|belgium|sanitarium|female protagonist|hospital|tuberculosis|congo|convent|thinness|obedience	Fred Zinnemann	Audrey Hepburn	Peter Finch	Peggy Ashcroft	1959	7.4	46
+26268	Harper	Action|Drama|Thriller|Crime|Mystery	private eye|lew harper	Jack Smight	Paul Newman	Lauren Bacall	Julie Harris	1966	6.2	35
+573	Frenzy	Crime|Drama|Mystery|Thriller	london england|rape|police|suspense|serial killer	Alfred Hitchcock	Jon Finch	Alec McCowen	Barry Foster	1972	7.1	158
+310131	The Witch	Mystery|Horror	witch|new england|17th century	Robert Eggers	Anya Taylor-Joy	Ralph Ineson	Kate Dickie	2016	6.3	1434
+40505	I Got the Hook Up	Action|Comedy		Michael Martin	Master P	Anthony Johnson	Ice Cube	1998	5.4	8
+11363	She's the One	Comedy|Romance	brother brother relationship|taxi|ex-girlfriend|love of one's life|bride|broker|independent film|wedding	Edward Burns	Edward Burns	Michael McGlone	Cameron Diaz	1996	5.7	70
+3033	Gods and Monsters	Drama	gay|film director|dying and death|biography|homosexuality|author|lgbt elderly	Bill Condon	Ian McKellen	Brendan Fraser	Lynn Redgrave	1998	6.8	81
+25376	The Secret in Their Eyes	Crime|Drama|Mystery|Romance	rape|secret|writing|homicide|kidnapping|passion|suspect|investigation|police|partner|murder|tension|argentina|justice|eyes	Juan José Campanella	Ricardo Darín	Soledad Villamil	Pablo Rago	2009	7.8	626
+22007	Train	Horror|Thriller		Gideon Raff	Thora Birch	Gideon Emery	Gloria Votsis	2008	4.8	36
+765	Evil Dead II	Horror|Comedy|Fantasy	deer|blood splatter|tape recorder|chainsaw|spirit|violence|over the top|shot in the arm|book of the dead|evil dead|eyeball|necronomicon|tarmac|meat cleaver|shot through a wall	Sam Raimi	Bruce Campbell	Sarah Berry	Dan Hicks	1987	7.6	742
+10615	Pootie Tang	Action|Comedy	ladykiller|musical|belt|police officer|drug lord	Louis C.K.	Jennifer Coolidge	Lance Crouther	J.B. Smoove	2001	5.4	43
+205321	Sharknado	TV Movie|Horror	california|helicopter|beach|tornado|hurricane|attack|blood|chainsaw|storm|explosion|danger|shark|tv movie|flood	Anthony C. Ferrante	Ian Ziering	Tara Reid	Cassandra Scerbo	2013	3.8	476
+89540	The Other Conquest	Drama|Foreign	female nudity|pagan|aztec indian	Salvador Carrasco	Damián Delgado	José Carlos Rodríguez	Elpidia Carrillo	1999	5.4	4
+46146	Troll Hunter	Fantasy|Horror	hunter|mountains|wilderness|adventure|forest|secret government organization|hunting trip|wildlife|conspiracy|troll|mockumentary|found footage|aftercreditsstinger	André Øvredal	Otto Jespersen	Hans Morten Hansen	Tomas Alf Larsen	2010	6.7	583
+38007	Ira & Abby	Comedy|Romance	independent film	Robert Cary	Chris Messina	Jennifer Westfeldt	David Margulies	2006	5.8	9
+14256	Winter Passing	Comedy|Drama	independent film|book editor	Adam Rapp	Zooey Deschanel	Will Ferrell	Ed Harris	2006	6.7	28
+540	D.E.B.S.	Action	coming out|covert operation|lesbian|female protagonist|in the closet|based on short film|lgbt|metrosexual|subversion|female agent|schoolgirl uniform|punk rocker|lip synching|plaid|thesis|german girl|french girl|woman director|spy spoof	Angela Robinson	Sara Foster	Meagan Good	Jordana Brewster	2004	5.6	90
+370464	The Masked Saint	Crime|Action	pastor|based on true story|wrestler	Warren P. Sonoda	Brett Granstaff	Lara Jean Chorostecki	T.J. McGibbon	2016	2.9	7
+20055	The Betrayed	Crime|Drama|Mystery|Thriller	kidnapping|revelation|murder|theft|trust|criminal|warehouse|psycho|flashback	Amanda Gusack	Melissa George	Oded Fehr	Christian Campbell	2008	5.2	10
+224569	Taxman	Action|Crime|Comedy|Thriller	machinegun|tax inspector|wedding party	Avi Nesher	Joe Pantoliano	Wade Dominguez	Elizabeth Berkley	1999	2	1
+395766	The Secret	Drama	miniseries	Nick Murphy 	James Nesbitt	Genevieve O'Reilly	Jason Watkins	2016	0	0
+39303	2:13	Horror|Thriller|Mystery	thriller|forensic	Charles Adelman	Mark Thompson	Mark Pellegrino	Teri Polo	2009	4.6	10
+142061	Batman: The Dark Knight Returns, Part 2	Action|Animation	dc comics|future|joker|robin|based on graphic novel|dystopic future|super powers	Jay Oliva	Peter Weller	Ariel Winter	David Selby	2013	7.9	419
+370662	Time to Choose	Documentary	climate change|documentary	Charles Ferguson	Oscar Isaac	Jane Goodall	Jerry Brown	2015	0	0
+252360	In the Name of the King III	Action|Adventure|Drama|Fantasy	based on video game	Uwe Boll	Dominic Purcell	Ralitsa Paskaleva	Bashar Rahal	2013	3.3	19
+256740	Wicked Blood	Action|Drama|Thriller		Mark Young	Abigail Breslin	James Purefoy	Sean Bean	2014	5.3	37
+299145	Stranded	Drama	revenge|murder|u.s. marine	Daniel Petrie, Jr.	Scott Eastwood	Rita Wilson	Jeff Fahey	2015	5	11
+241766	Lords of London	Crime|Mystery|Thriller	wife husband relationship|gangster|mysterious killer	Antonio Simoncini	Glen Murphy	Ray Winstone	Giovanni Capalbo	2014	3.6	6
+12535	High Anxiety	Comedy|Music	industrialist|vertigo|hitman|lighthouse|spoof|hitchcockian	Mel Brooks	Mel Brooks	Madeline Kahn	Cloris Leachman	1977	6.5	84
+1667	March of the Penguins	Documentary|Family	parents kids relationship|penguin|brood|autonomy|egg|survival|snow|antarctic	Luc Jacquet	Morgan Freeman	Charles Berling	Romane Bohringer	2005	6.9	358
+50839	Margin Call	Thriller|Drama	capitalism|brokerage|wall street|downsizing|financial crisis|stock market|stock market crash|21st century|investment	J.C. Chandor	Kevin Spacey	Paul Bettany	Jeremy Irons	2011	6.7	524
+86549	August	Drama	drama|romance|gay relationship	Eldar Rapaport	Murray Bartlett	Daniel Dugan	Adrian Gonzalez	2011	6.2	15
+13973	Choke	Comedy|Drama	strip club|alzheimer|sex addiction	Clark Gregg	Sam Rockwell	Anjelica Huston	Kelly Macdonald	2008	6	127
+244786	Whiplash	Drama	jazz|obsession|conservatory|music teacher|new york city|violence|montage|drummer|public humiliation|jazz band|young adult|music school	Damien Chazelle	Miles Teller	J.K. Simmons	Melissa Benoist	2014	8.3	4254
+598	City of God	Drama|Crime	male nudity|street gang|brazilian|photographer|1970s|puberty|ghetto|gang war|coming of age|woman director|1980s	Fernando Meirelles	Alexandre Rodrigues	Leandro Firmino	Phellipe Haagensen	2002	8.1	1814
+11129	Human Traffic	Comedy|Drama	sex|salesclerk|fast food restaurant|boredom|relationship problems|party|relationship|drug|alcohol abuse|fashion|group of friends	Justin Kerrigan	John Simm	Danny Dyer	Lorraine Pilkington	1999	6.8	97
+75861	To Write Love on Her Arms	Drama|Music	depression|biography|drug	Nathan Frankowski	Kat Dennings	Chad Michael Murray	Rupert Friend	2015	6.8	47
+13551	The Dead Girl	Mystery|Drama|Crime|Thriller	prostitute|fire|newspaper|independent film|woman director	Karen Moncrieff	Brittany Murphy	Toni Collette	Rose Byrne	2006	6.4	66
+103663	The Hunt	Drama	father son relationship|denmark|lie|pedophilia|kindergarten|father|deer|children|teacher|school|pedophile|divorce|hunting	Thomas Vinterberg	Mads Mikkelsen	Alexandra Rapaport	Thomas Bo Larsen	2012	7.9	927
+850	A Christmas Story	Comedy|Family	holiday|nostalgia|young boy|bb gun|essay|christmas tree dealer|mall santa|christmas|1940s	Bob Clark	Melinda Dillon	Darren McGavin	Peter Billingsley	1983	7.4	344
+12586	Bella	Drama|Romance	waitress|beach|independent film|soccer|girl|chance meeting|flashback	Alejandro Monteverde	Tammy Blanchard	Angélica Aragón	Ali Landry	2006	6.7	37
+11564	Class of 1984	Action|Drama|Horror|Crime|Thriller	usa|female nudity|detective|music teacher|nudity|punk|high school|vigilante|violence in schools|murder|independent film|teacher|gang|lesbian|gang rape|juvenile delinquent|punk band|canuxploitation	Mark L. Lester	Perry King	Merrie Lynn Ross	Tim Van Patten	1982	6.2	66
+301748	The Opposite Sex	Comedy	bet|divorce|gender|battle of the sexes|life competition	Jonathan Silverman	Mena Suvari	Eric Roberts	Kristin Chenoweth	2014	4.1	9
+108346	Dreaming of Joseph Lees	Romance|Drama	lust|love crime	Eric Styles	Rupert Graves	Samantha Morton	Nicholas Woodeson	1999	8	1
+8841	The Class	Drama	paris|socially deprived family|literature|illegal immigration|immigrant|education|boredom|class society|violence in schools|republicanism|diversity|teacher|school|school life|teachers and students	Laurent Cantet	François Bégaudeau	Franck Keïta	Esmeralda Ouertani	2008	6.8	174
+805	Rosemary's Baby	Horror|Drama|Mystery	anti-christ|contemporary setting|laundry|occult|demonic possession|satanic cult|lucky charm|woman in jeopardy|eating disorder|catholic priest	Roman Polanski	Mia Farrow	John Cassavetes	Ruth Gordon	1968	7.5	863
+11697	The Man Who Shot Liberty Valance	Western	gunslinger|showdown|funeral|legend|to shoot dead|outlaw|lawyer|pistol|rancher|stagecoach|cowboy	John Ford	John Wayne	James Stewart	Vera Miles	1962	7.4	265
+22051	Adam	Drama|Romance	children's book|asperger's syndrome|electrical engineer|asperger's	Max Mayer	Hugh Dancy	Rose Byrne	Peter Gallagher	2009	6.9	150
+436	Maria Full of Grace	Drama|Thriller|Crime	individual|new york|adolescence|colombia|drug traffic|cocaine|drug crime|illegal immigration|maquiladora|airplane|bravery|teacher|pregnancy|self esteem	Joshua Marston	Catalina Sandino Moreno	Guilied Lopez	Yenny Paola Vega	2004	6.9	101
+55347	Beginners	Drama|Romance|Comedy	gay|loss of mother|secret|coming out|loss of father|cancer|lgbt elderly	Mike Mills	Ewan McGregor	Christopher Plummer	Mélanie Laurent	2010	6.8	347
+10070	Feast	Action|Comedy|Horror	monster|pub|duringcreditsstinger	John Gulager	Balthazar Getty	Henry Rollins	Navi Rawat	2005	6.1	160
+8469	Animal House	Comedy	sex|nudity|college|fraternity|gross out comedy|dean|fraternity house|probation|1960s|college freshman|anarchic comedy	John Landis	John Belushi	Tim Matheson	John Vernon	1978	7	418
+658	Goldfinger	Adventure|Action|Thriller	secret organization|secret intelligence service|nuclear radiation|fort knox|aston martin|secret lab|kentucky|gas attack|airplane|british secret service|duringcreditsstinger	Guy Hamilton	Sean Connery	Honor Blackman	Gert Fröbe	1964	7.2	987
+125490	Antiviral	Science Fiction|Horror	injection|celebrity|satire|near future|metamorphosis|tech noir|virus|body horror	Brandon Cronenberg	Caleb Landry Jones	Sarah Gadon	Malcolm McDowell	2012	5.7	112
+1585	It's a Wonderful Life	Drama|Family|Fantasy	holiday|angel|based on novel|bank|suicide attempt|small town|christmas tree|great depression|christmas eve|feel-good ending|guardian angel|christmas	Frank Capra	James Stewart	Donna Reed	Lionel Barrymore	1946	8	1076
+627	Trainspotting	Drama|Crime	london england|alcohol|sex|based on novel|drug addiction|drug dealer|nightclub|junkie|heroin|cold turkey|modern society|hallucination|friendship|surrealism|dark comedy|stealing|monologue|cult film|recovering drug addict|illegal drugs|drug deal|drug rehabilitation|drug culture|antihero	Danny Boyle	Ewan McGregor	Ewen Bremner	Jonny Lee Miller	1996	7.8	2655
+23618	The Original Kings of Comedy	Comedy		Spike Lee	Steve Harvey	D. L. Hughley	Cedric the Entertainer	2000	6.3	15
+41436	Paranormal Activity 2	Horror|Thriller	ouija board|haunting|demonic possession|found footage|duringcreditsstinger	Tod Williams	Katie Featherston	David Bierend	Brian Boland	2010	5.7	722
+10162	Waking Ned	Comedy|Romance	false identity|beguilement|lottery|village|jackpot|independent film|ireland	Kirk Jones	Ian Bannen	David Kelly	Fionnula Flanagan	1998	7.4	54
+1430	Bowling for Columbine	Documentary	usa|canada|gun|homicide|to shoot dead|checks and balances|columbine|oklahoma city bombing|gun violence|person running amok	Michael Moore	Michael Moore	George H. W. Bush	George W. Bush	2002	7.3	453
+259943	Coming Home	Drama	arranged marriage|labor camp	Zhang Yimou	Gong Li	Chen Dao-Ming	Guo Tao	2014	6.9	49
+10014	A Nightmare on Elm Street Part 2: Freddy's Revenge	Horror	gay|dancing|fire|diary|nightmare|haunted house|transformation|supernatural|high school|party|possession|premonition|spontaneous combustion|bdsm|school bus|disfigurement|sleepwalking|dreams	Jack Sholder	Robert Englund	Mark Patton	Kim Myers	1985	5.7	361
+11257	A Room with a View	Drama|Romance	kiss|bed and breakfast place|florence	James Ivory	Maggie Smith	Helena Bonham Carter	Denholm Elliott	1985	6.9	156
+158015	The Purge	Science Fiction|Horror|Thriller	dystopia|barricade|home invasion|constitutional convention|legalized murder|social allegory	James DeMonaco	Lena Headey	Ethan Hawke	Max Burkholder	2013	6	2428
+82507	Sinister	Horror|Thriller|Mystery	drowning|pennsylvania|child murderer|car set on fire|murder|bag over head|massacre|power outage|hanged man|held captive|hanging|death|attic|no opening credits|super-8|ghost child|filmed killing|crime novelist	Scott Derrickson	Ethan Hawke	Juliet Rylance	Vincent D'Onofrio	2012	6.7	1573
+20337	Martin Lawrence Live: Runteldat	Comedy	daily life|scandal|growing up|divorce	Martin Lawrence	Martin Lawrence			2002	5	1
+261	Cat on a Hot Tin Roof	Drama|Romance	individual|suicide|southern usa|adultery|mississippi|depression|jealousy|wife husband relationship|dying and death|alcoholic	Richard Brooks	Elizabeth Taylor	Paul Newman	Burl Ives	1958	7.6	165
+1685	Beneath the Planet of the Apes	Adventure|Science Fiction|Mystery	mutant|dystopia|survivor|astronaut|ape|science|worship	Ted Post	James Franciscus	Kim Hunter	Maurice Evans	1970	6.2	361
+20737	Air Bud	Comedy|Family|Drama	clown|golden retriever|dog actor	Charles Martin Smith	Kevin Zegers	Wendy Makkena	Michael Jeter	1997	5.3	106
+10991	Pokémon: Spell of the Unknown	Adventure|Fantasy|Animation|Action|Family	mountains|mountain village|friendship|based on tv series|young boy|pokémon|best friend|fighting|based on video game|pikachu|anime	Michael Haigney	Veronica Taylor	Rachael Lillis	Eric Stuart	2000	5.9	137
+10225	Friday the 13th Part VI: Jason Lives	Horror|Mystery|Thriller	lightning|cemetery|mask|slasher|jason vorhees	Tom McLoughlin	Thom Mathews	Jennifer Cooke	David Kagen	1986	5.7	216
+826	The Bridge on the River Kwai	Drama|History|War	japan|resistance|japanese|river|prisoners of war|thailand|bridge|officer	David Lean	William Holden	Alec Guinness	Jack Hawkins	1957	7.7	542
+34086	Spaced Invaders	Comedy|Family|Science Fiction	alien|martian|misunderstanding|greedy developer	Patrick Read Johnson	Ariana Richards	Douglas Barr	Royal Dano	1990	4.7	25
+5854	Family Plot	Comedy|Crime|Thriller	fortune teller|kidnapping|false identity|heir|spiritualist	Alfred Hitchcock	Barbara Harris	Bruce Dern	Karen Black	1976	6.7	86
+284	The Apartment	Comedy|Drama|Romance	new york|new year's eve|lovesickness|age difference|suicide attempt|office|flat|spaghetti|christmas party|winter|clerk|tennis racket|romantic comedy|extramarital affair	Billy Wilder	Jack Lemmon	Shirley MacLaine	Fred MacMurray	1960	8.1	483
+10285	Jason Goes to Hell: The Final Friday	Fantasy|Horror|Thriller	male nudity|female nudity|waitress|camping|nudity|psychopath|sequel|murder|independent film|serial killer|diner|slasher|series of murders|violence|hockey mask|jason vorhees|madman	Adam Marcus	Kane Hodder	John D. LeMay	Kari Keegan	1993	4.2	193
+5780	Torn Curtain	Mystery|Thriller	cold war|east germany	Alfred Hitchcock	Paul Newman	Julie Andrews	Lila Kedrova	1966	6.4	120
+292	Dave Chappelle's Block Party	Comedy|Documentary|Music	black people|hip-hop|block party|megaphone|classroom|brass band|stage	Michel Gondry	Dave Chappelle	Erykah Badu	Common	2005	6.4	28
+223485	Slow West	Romance|Thriller|Western	fire|bounty hunter|shotgun|horseback riding|horse|cabin|frontier|outlaw|rifle|unrequited love|death of father|native american|shootout|search|pistol|death by accident|violence|ireland|drinking|pursuit|shot through a wall|flaming arrow|dream sequence|flashback|shot in the heart	John Maclean	Michael Fassbender	Kodi Smit-McPhee	Ben Mendelsohn	2015	6.6	367
+29463	Krush Groove	Drama|Music|Romance		Michael Schultz	Blair Underwood	Joseph Simmons	Darryl McDaniels	1985	7	11
+18065	Next Day Air	Action|Comedy|Crime	duringcreditsstinger	Benny Boom	Donald Faison	Mike Epps	Wood Harris	2009	5.3	36
+22013	Elmer Gantry	Drama	evangelist|revivalism	Richard Brooks	Burt Lancaster	Jean Simmons	Arthur Kennedy	1960	7.3	41
+821	Judgment at Nuremberg	Drama|History	judge|concentration camp|world war ii|nazis|court case|national socialism|national socialist party|nuremberg trials|right and justice|trial	Stanley Kramer	Spencer Tracy	Burt Lancaster	Richard Widmark	1961	7.6	155
+53862	Trippin'	Comedy|Romance	high school|prom	David Raynr	Deon Richmond	Donald Faison	Guy Torry	1999	4.5	4
+3089	Red River	Western	texas|dangerous|kansas|cattle drive|revenge|cattle|adopted child|cattle empire	Howard Hawks	John Wayne	Montgomery Clift	Joanne Dru	1948	7.3	82
+30139	Phat Girlz	Comedy|Romance	woman director	Nnegest Likké	Mo'Nique	Jimmy Jean-Louis	Godfrey	2006	3.7	10
+132344	Before Midnight	Romance|Drama	hotel|airport|hotel room|greece|dream|greek|friends|author|writer|summer vacation|twins	Richard Linklater	Ethan Hawke	Julie Delpy	Seamus Davey-Fitzpatrick	2013	7.4	568
+15582	Teen Wolf Too	Comedy|Fantasy|Family	werewolf|teenager	Christopher Leitch	Jason Bateman	Kim Darby	John Astin	1987	3.8	46
+15158	Phantasm II	Action|Horror|Science Fiction|Thriller	portal|undertaker|evil|tall man|sentinals	Don Coscarelli	James Le Gros	Reggie Bannister	Angus Scrimm	1988	6.3	94
+44634	Woman Thou Art Loosed	Drama	independent film	Michael Schultz	Kimberly Elise	Loretta Devine	Debbi Morgan	2004	5	3
+30309	Real Women Have Curves	Comedy|Drama	independent film|woman director	Patricia Cardoso	America Ferrera	Lupe Ontiveros	Ingrid Oliu	2002	5.8	19
+7509	Water	Drama|Foreign|Romance	site of pilgrimage|widow|varanasi|hinduism|child bride|mahatma gandhi|woman director	Deepa Mehta	Lisa Ray	Sarala	John Abraham	2005	6.8	34
+10557	East Is East	Comedy	islam|hippie|father son relationship|muslim|jealousy|tradition|culture clash|religious education|modern society|pakistani|daughter|faith|integration|cultural difference	Damien O'Donnell	Om Puri	Linda Bassett	Ian Aspinall	1999	6.5	59
+23531	Whipped	Comedy|Romance	independent film|diner|dating|masturbation	Peter M. Cohen	Amanda Peet	Brian Van Holt	Jonathan Abrahams	2000	3.1	11
+28005	Kama Sutra - A Tale of Love	Drama|History|Romance	poetry|eroticism|woman director	Mira Nair	Indira Varma	Sarita Choudhury	Ramon Tikaram	1996	5.7	35
+40247	Please Give	Comedy|Drama	suicide|new york|infidelity|cancer|independent film|neighbor|apartment|woman director	Nicole Holofcener	Rebecca Hall	Catherine Keener	Amanda Peet	2010	6	57
+252	Willy Wonka & the Chocolate Factory	Family|Fantasy	chocolate|factory worker|based on novel|candy|tv addicted person|overweight child|grandfather grandson relationship|factory|musical|single|teacher	Mel Stuart	Gene Wilder	Jack Albertson	Peter Ostrum	1971	7.4	798
+24126	Warlock: The Armageddon	Fantasy|Horror|Science Fiction	armageddon|warlock	Anthony Hickox	Julian Sands	Chris Young	Paula Marshall	1993	5.2	38
+13982	8 Heads in a Duffel Bag	Comedy|Crime	mexico|vacation|murder|head	Tom Schulman	Joe Pesci	Kristy Swanson	George Hamilton	1997	5.4	39
+16642	Days of Heaven	Drama|Romance	love triangle|chicago|wife husband relationship|texas|field|farm|marriage|love|poverty|class differences|farmer|jealous husband|boyfriend girlfriend relationship|harvest	Terrence Malick	Richard Gere	Brooke Adams	Linda Manz	1978	7.6	234
+17734	Thirteen Conversations About One Thing	Drama	independent film|woman director	Jill Sprecher	John Turturro	Clea DuVall	Matthew McConaughey	2001	6.4	25
+18892	Jawbreaker	Comedy	confession|jealousy|nightmare|ambition|groupie|high school|cafeteria|revenge|prom|dead body|dating|fashion|rock band|fantasy sequence|slow motion|multiple identities|pop music|makeover|polaroid camera|public humiliation|social outcast|sidekick|prank gone wrong|cliques|social climbing|back stabbing|dead teenager|goth girls	Darren Stein	Rose McGowan	Julie Benz	Rebecca Gayheart	1999	5.9	90
+549	Basquiat	Drama|History	new york|sex|drug abuse|homeless person|new love|drug addiction|overdose|graffiti|street art|vernissage|exhibit|friendship|independent film|drug|celebration	Julian Schnabel	Jeffrey Wright	David Bowie	Dennis Hopper	1996	6.6	94
+121986	Frances Ha	Comedy|Drama	friendship|loneliness|black and white|responsibility|late coming of age	Noah Baumbach	Greta Gerwig	Mickey Sumner	Adam Driver	2013	7.2	345
+868	Tsotsi	Crime|Drama	slum|baby|fight|nudity|leader|johannesburg|police|love|friends|murder|gang|teenager|violence|criminal|hijack	Gavin Hood	Presley Chweneyagae	Jerry Mofokeng	Terry Pheto	2005	6.9	94
+10683	Happiness	Comedy|Drama	rape|sister sister relationship|lover (female)|pedophilia|sister|partnership|stalker|secret love|independent film|relationship|extramarital affair|family conflict|unhappiness	Todd Solondz	Jane Adams	Jon Lovitz	Philip Seymour Hoffman	1998	7.4	194
+17995	DysFunktional Family	Comedy|Documentary		George Gallo	Eddie Griffin	Joe Howard	Matthew Brent	2003	6.1	4
+246403	Tusk	Comedy|Horror	canada|obsession|walrus|deception|search|disfigurement|experimental surgery|abduction	Kevin Smith	Michael Parks	Justin Long	Haley Joel Osment	2014	5.1	366
+670	Oldboy	Drama|Thriller|Mystery|Action	sushi restaurant|rage and hate|notebook|daughter|hostility|sin|revenge|loneliness|urination|anger|catholic|incest|south hypnosis	Park Chan-wook	Choi Min-sik	Yoo Ji-tae	Kang Hye-jung	2003	8	1945
+35691	Letters to God	Action|Drama|Family|Thriller	letter|hope|postman|god|cancer|independent film|aftercreditsstinger	David Nixon	Robyn Lively	Jeffrey Johnson	Bailee Madison	2010	6.5	37
+49010	Hobo with a Shotgun	Action|Comedy|Thriller	female nudity|prostitute|shotgun|pimp|underwear|dystopia|vigilante|blood|massacre|brutality|violence|spitting blood|white suit|genocide|body mutilation|extreme sadism|child killer|sawed off shotgun|flamethrower|attempted robbery|intestines|disembowelment|attempted rape|shot repeatedly	Jason Eisener	Rutger Hauer	Gregory Smith	Robb Wells	2011	5.7	211
+317930	Compadres	Action|Comedy		Enrique Begné	Omar Chaparro	Joey Morgan	Aislinn Derbez	2016	5.2	17
+11229	Freeway	Comedy|Drama|Thriller	prison|attempt to escape|step father|independent film|hitchhiker	Matthew Bright	Kiefer Sutherland	Reese Witherspoon	Wolfgang Bodison	1996	6.5	95
+22488	Love's Abiding Joy	TV Movie|Action|Drama|Family		Michael Landon Jr.	Erin Cottrell	Logan Bartholomew	William Morgan Sheppard	2006	5.8	12
+24469	Fish Tank	Drama	dancing|mother|alcohol|sex|adultery|fight|nudity|sister|friendship|party|independent film|school|essex|teenager|theft|violence|apartment|estate|boyfriend|teenage rebellion|voyeur|woman director|aggressive	Andrea Arnold	Katie Jarvis	Michael Fassbender	Kierston Wareing	2009	6.9	250
+82533	Damsels in Distress	Comedy|Romance	college|female friendship|young adult	Whit Stillman	Greta Gerwig	Carrie MacLemore	Megalyn Echikunwoke	2012	5.6	67
+50942	Creature	Horror|Science Fiction|Thriller		Stuart Gillard	Craig T. Nelson	Kim Cattrall	Colm Feore	1998	4	21
+84174	Bachelorette	Comedy|Romance	bridesmaid|strip club|female friendship|reunion|drug use|wedding|wedding dress|childhood friends|woman director|bachelorette party|bitch|fat woman	Leslye Headland	Kirsten Dunst	Isla Fisher	Lizzy Caplan	2012	5.3	444
+34099	Brave New Girl	Drama|Music|Family	tv movie	Bobby Roth	Virginia Madsen	Lindsey Haun	Barbara Mamabolo	2004	3.7	3
+79940	Tim and Eric's Billion Dollar Movie	Comedy	restaurant|wolf|shopping mall|filmmaker|billion dollars|fake commercial	Tim Heidecker	Eric Wareheim	Tim Heidecker	John C. Reilly	2012	5.2	34
+""";
+
+let Part13 = """
+342	Summer Storm	Comedy|Drama	holiday|gay|male nudity|competition|sexual identity|sex|lovesickness|heterosexual|coming out|row|lake|camping|tent|summer camp|friendship|sport|crush|teenage crush|summer|youth|lgbt	Marco Kreuzpaintner	Robert Stadlober	Kostja Ullmann	Alicja Bachleda-Curuś	2004	6.7	59
+281230	Fort McCoy	War|Drama|History	woman director	Michael Worth	Eric Stoltz	Kate Connor	Lyndsy Fonseca	2014	6.3	2
+38033	Chain Letter	Horror|Thriller	killing|friendship|teenager|maniac|mysterious letter|text message|threat	Deon Taylor	Nikki Reed	Keith David	Brad Dourif	2010	3.9	37
+100975	Just Looking	Drama|Comedy	new york|nurse|sex|infidelity|nudity|romance|independent film|neighbor|teenager|voyeurism|curious	Jason Alexander	Gretchen Mol	Patti LuPone	Peter Onorati	1999	5.8	5
+38541	The Divide	Science Fiction	basement|violence|septic tank|town in panic|welding|gunshot	Xavier Gens	Lauren German	Michael Biehn	Milo Ventimiglia	2011	5.7	197
+39563	The Eclipse	Drama|Horror|Romance		Conor McPherson	Ciarán Hinds	Aidan Quinn	Iben Hjejle	2009	6.1	15
+234212	Demonic	Thriller|Horror	detective|haunted house|investigation|anti-christ|possession|car crash|trance|video camera|demon|seance|infra red|missing	Will Canon	Maria Bello	Frank Grillo	Cody Horn	2015	4.9	148
+27404	My Big Fat Independent Movie	Comedy	independent film	Philip Zlotorynski	Paget Brewster	Neil Barton	Eric Hoffman	2005	3	5
+170480	The Deported	Comedy|Family		Lance Kawas	Nicholas Turturro	Talia Shire	Paul Rodríguez	2010	0	0
+71866	Tanner Hall	Drama	boarding school|woman director	Francesca Gregorini	Rooney Mara	Georgia King	Brie Larson	2009	5.4	32
+192210	Open Road	Action|Drama|Thriller	drug dealer|police|killer|illegal drugs|dealer	Márcio Garcia	Camilla Belle	Andy García	Colin Egglesfield	2013	5.2	18
+180296	They Came Together	Comedy		David Wain	Paul Rudd	Amy Poehler	Bill Hader	2014	5.3	171
+157058	30 Nights of Paranormal Activity With the Devil Inside the Girl With the Dragon Tattoo	Comedy	parody|horror comedy	Craig Moss	Kathryn Fiore	Flip Schultz	Olivia Alexander	2013	2.9	28
+70006	Never Back Down 2: The Beatdown	Drama|Action	male nudity|cage|kiss|fistfight|sport|cage fighting|kickboxer|martial arts tournament|beefcake|martial arts training	Michael Jai White	Stacey Asaro	Gralen Bryant Banks	Rus Blackwell	2011	5.8	136
+26039	Point Blank	Action|Crime|Drama|Thriller	alcatraz|revenge|organized crime	John Boorman	Lee Marvin	Angie Dickinson	Keenan Wynn	1967	7.1	95
+79587	Four Single Fathers	Drama|Comedy		Paolo Monico	Alessandro Gassman	Francesco Quinn	Joe Urla	2009	0	0
+176077	Enter the Dangerous Mind	Thriller	composer|obsession	Youssef Delara	Jake Hoffman	Nikki Reed	Thomas Dekker	2013	4.8	14
+260947	Something Wicked	Mystery|Thriller	obsession|oregon|independent film	Darin Scott	Shantel VanSanten	John Robinson	James Patrick Stuart	2014	4.6	16
+342502	AWOL-72	Thriller	russian|getaway|lapd|awol|special ops	Christian Sesma	Luke Goss	RZA	Bokeem Woodbine	2015	2.8	10
+191229	Iguana			Monte Hellman	Everett McGill	Fabio Testi	Michael Madsen	1988	6	1
+43213	Chicago Overcoat	Action|Crime|Thriller		Brian Caunter	Frank Vincent	Kathrine Narducci	Mike Starr	2009	6.1	5
+44594	Barry Munday	Comedy|Drama|Romance	based on novel|letter|paternity|castration|doctor|pregnancy|lamborghini|testicles|air guitar|genital mutilation	Chris D'Arienzo	Patrick Wilson	Malcolm McDowell	Judy Greer	2010	6.3	22
+666	Central Station	Drama	brazilian|brazil|rio de janeiro|letter|wilderness|teacher|alcoholic|railroad|missing father|long lost relative|realism	Walter Salles	Fernanda Montenegro	Marília Pêra	Vinícius de Oliveira	1998	7.6	126
+248	Pocketful of Miracles	Comedy|Drama	dude|prohibition|deception|new york city|apple|luck|dowager|high society|1930s	Frank Capra	Glenn Ford	Bette Davis	Hope Lange	1961	7.3	25
+325173	Close Range	Crime|Action		Isaac Florentine	Scott Adkins	Nick Chinlund	Caitlin Keats	2015	4.9	54
+55831	Boynton Beach Club	Comedy|Drama|Romance	independent film		Brenda Vaccaro	Dyan Cannon	Joseph Bologna	2005	6.8	3
+351043	Amnesiac	Thriller|Mystery|Drama|Horror		Michael Polish	Kate Bosworth	Wes Bentley	Shashawnee Hall	2015	4.1	52
+43942	Freakonomics	Documentary	female nudity|corruption|cheating|experiment|limousine|high school|independent film|student|economics|real estate|woman director	Heidi Ewing	Zoe Sloane	Jade Viggiano	Amancaya Aguilar	2010	6.6	36
+10226	High Tension	Horror|Thriller|Mystery	mass murder|insanity|gore|survival|farmhouse|extreme violence|maniac|home invasion|bound and gagged|circular saw|new french extremism	Alexandre Aja	Cécile de France	Maïwenn	Philippe Nahon	2003	6.6	271
+66942	Griff the Invisible	Romance|Comedy|Drama	love|superhero|independent film|comedy	Leon Ford	Ryan Kwanten	Maeve Dermody	Marshall Napier	2011	6.1	34
+356483	Unnatural	Thriller|Action|Horror	climate change|polar bear	Hank Braxtan	James Remar	Sherilyn Fenn	Ron Carlson	2015	4.3	12
+10476	Hustle & Flow	Drama	rap music|hip-hop|baby|midlife crisis|drug dealer|career|musical|rapper|independent film	Craig Brewer	Terrence Howard	Anthony Anderson	Taryn Manning	2005	6.9	99
+239	Some Like It Hot	Comedy|Romance	chicago|witness|musician|mafia|cross dressing|band|spats|all girl band|st. valentine's day massacre|sugar|valentine's day|dressing	Billy Wilder	Marilyn Monroe	Tony Curtis	Jack Lemmon	1959	8	808
+10281	Friday the 13th Part VII: The New Blood	Horror|Thriller	lake|mask|telekinesis|psychopath|slasher|teenager|psychiatrist|jason vorhees	John Carl Buechler	Kane Hodder	Lar Park Lincoln	Susan Jennifer Sullivan	1988	5.3	192
+630	The Wizard of Oz	Adventure|Family|Fantasy	witch|adolescence|based on novel|secret identity|clock|dream|lion|tornado|scarecrow|musical|crow|music|kansas|classic|imaginary land|cowardliness|sepia color	Victor Fleming	Judy Garland	Frank Morgan	Ray Bolger	1939	7.4	1642
+3034	Young Frankenstein	Comedy|Science Fiction	experiment|castle|assistant|bride|frankenstein|laboratory|mad scientist|mobster|spoof|horror spoof|scientist|frankenstein's monster	Mel Brooks	Gene Wilder	Peter Boyle	Marty Feldman	1974	7.7	854
+13025	Diary of the Dead	Horror|Action|Science Fiction	zombie|found footage	George A. Romero	Michelle Morgan	Joshua Close	Shawn Roberts	2007	5.4	190
+21461	Lage Raho Munna Bhai	Comedy|Drama|Romance	historical figure|comedy|bollywood|india	Rajkumar Hirani	Sanjay Dutt	Arshad Warsi	Dilip Prabhavalkar	2006	7.6	44
+55306	Ulee's Gold	Drama	father son relationship|florida|stolen money|dysfunctional family|independent film|stabbing|bank robbery|father-in-law daughter-in-law relationship|beekeeper|orlando florida	Victor Nunez	Peter Fonda	Patricia Richardson	Christine Dunford	1997	6.5	19
+17264	The Black Stallion	Adventure|Family	poker|horse|barn|training|sport|rescue|survival|deserted island|stallion	Carroll Ballard	Kelly Reno	Mickey Rooney	Teri Garr	1979	7	59
+346081	Sardaarji			Rohit Jugraj				2015	9.5	2
+16016	Journey to Saturn	Action|Adventure|Animation|Comedy|Science Fiction		Kresten Vestbjerg Andersen	Casper Christensen	Frank Hvam	Ali Kazim	2008	4.9	10
+15875	Donovan's Reef	Adventure|Comedy|Romance	birthday|half-brother|priest|mission clinic|polynesia|bar brawl|christmas|piano|half sister|navy veterans|tiki culture	John Ford	John Wayne	Elizabeth Allen	Lee Marvin	1963	6	30
+5900	The Dress	Comedy|Drama	calamity	Alex van Warmerdam	Henri Garcin	Ingeborg Elzevier	Khaldoun Elmecky	1996	7	3
+43306	A Guy Named Joe	Drama|Romance|War	pilot|airplane|ghost	Victor Fleming	Spencer Tracy	Irene Dunne	Van Johnson	1944	6	8
+11072	Blazing Saddles	Western|Comedy	gun|saloon|governor|marching band|comedy|western|spoof|interrupted hanging|railroad|cowboy|western town|western spoof|ceremony|frontier town|looking at the camera|saloon girl|movie reality crossover|nietzsche|coot|self-referential|female singer|anarchic comedy	Mel Brooks	Cleavon Little	Gene Wilder	Harvey Korman	1974	7.2	609
+9730	Friday the 13th: The Final Chapter	Horror|Thriller	lake|resurrection|morgue|serial killer|jason vorhees|hitchhike	Joseph Zito	Kimberly Beck	Erich Anderson	Corey Feldman	1984	5.9	237
+209274	Ida	Drama	nun|mine|jew|jewish|poland	Paweł Pawlikowski	Agata Trzebuchowska	Agata Kulesza	Joanna Kulig	2013	7.1	260
+26371	Maurice	Drama|Romance	gay|coming out|british|gay relationship|coming of age|lgbt child|lgbt|best friends in love	James Ivory	James Wilby	Hugh Grant	Rupert Graves	1987	7.1	61
+14137	Beer League	Comedy	baseball|sport	Frank Sebastiano	Artie Lange	Ralph Macchio	Anthony DeSando	2006	5.3	22
+291	Riding Giants	Documentary	ocean|california|sea|beach|surfer|hawaii|wave|sun|surfboard|lifestyle|extremsport	Stacy Peralta	Jeff Clark	Darrick Doerner	Laird Hamilton	2004	7.6	23
+14139	Timecrimes	Science Fiction|Thriller	scissors|radio|nudity|time|woods|surrealism|travel|independent film|scientist|machine|nonlinear timeline|binoculars|injury|voyeur|loop	Nacho Vigalondo	Karra Elejalde	Candela Fernández	Bárbara Goenaga	2007	7	308
+33106	Silver Medalist	Action|Adventure|Comedy|Drama|Foreign		Ning Hao	Huang Bo	Kong Jiu	Shaohua Ma	2009	7.4	13
+8875	Timber Falls	Horror|Thriller	fanatic|forest|west virginia|suspense	Tony Giglio	Josh Randall	Nick Searcy	Beth Broderick	2007	5.2	38
+872	Singin' in the Rain	Comedy|Music|Romance	fan|morning|musical|talkie|partner|movie in movie|broadway|audience|chorus girl|diction coach|pearl necklace|flapper	Stanley Donen	Gene Kelly	Donald O'Connor	Debbie Reynolds	1952	7.8	727
+72914	Fat, Sick & Nearly Dead	Documentary	diet|fasting|vegetable juice|australian man	Joe Cross	Joe Cross	Phil Riverstone	Amy Badberg	2010	7.1	47
+139038	A Haunted House	Comedy|Horror	horror spoof|found footage|duringcreditsstinger	Michael Tiddes	Marlon Wayans	Essence Atkins	Nick Swardson	2013	5.4	516
+126509	2016: Obama's America	Documentary		John Sullivan				2012	4.6	19
+9591	That Thing You Do!	Comedy|Drama	pop star|musical|record label|music|music band	Tom Hanks	Tom Everett Scott	Johnathon Schaech	Tom Hanks	1996	6.8	225
+10676	Halloween III: Season of the Witch	Horror|Mystery|Science Fiction	commercial|factory|gas station|curfew|mask|halloween|hospital|doctor|death|surveillance camera|stonehenge	Tommy Lee Wallace	Tom Atkins	Stacey Nelkin	Dan O'Herlihy	1982	5	229
+1687	Escape from the Planet of the Apes	Action|Science Fiction	spacecraft|pacifism|human being|cage|dystopia|politician|chimpanzee|tease|caving	Don Taylor	Roddy McDowall	Kim Hunter	Bradford Dillman	1971	6.3	264
+24748	Hud	Action|Drama|Western	alcoholism|ranchers|rancher|rebellious youth	Martin Ritt	Paul Newman	Melvyn Douglas	Patricia Neal	1963	7.5	66
+181330	Kevin Hart: Let Me Explain	Comedy|Documentary	stand-up comedy|manhattan, new york city|madison square garden|duringcreditsstinger	Leslie Small	Kevin Hart	David Terrell	David Jason Perez	2013	7.1	95
+468	My Own Private Idaho	Drama|Romance	individual|gay|father son relationship|rome|robbery|treasure|portland|cocaine|generations confilct|idaho|hustler|german|seattle|narkolepsy|pink bathrobe|prostitution|gay sex|incest|lgbt|road movie	Gus Van Sant	River Phoenix	Keanu Reeves	James Russo	1991	7.1	212
+401	Garden State	Comedy|Drama|Romance	new jersey|paraplegic|loss of mother|expensive restaurant|pop culture|ecstasy|strangeness|epilepsy|lethargy|answering machine|difficult childhood|unsociability|single|marijuana|los angeles|psychiatrist|grave digger	Zach Braff	Zach Braff	Natalie Portman	Ian Holm	2004	7.1	618
+76	Before Sunrise	Drama|Romance	dialogue|sunrise|talking|soulmates|walking|austria|traveller|danube|bittersweet|romantic|vienna	Richard Linklater	Ethan Hawke	Julie Delpy	Andrea Eckert	1995	7.7	959
+50538	Evil Words	Horror|Mystery|Thriller	suspense|psychopathic killer|hopital	Éric Tessier	Patrick Huard	Michel Côté	Catherine Florent	2003	6.9	8
+25636	Jesus' Son	Comedy|Drama|Romance	drug abuse|magic mushroom|dark comedy|independent film|drug|psychedelics|heroin addict|woman director	Alison Maclean	Billy Crudup	Denis Leary	Jack Black	1999	6.7	22
+19316	Saving Face	Comedy|Romance	lesbian relationship|lgbt|woman director	Alice Wu	Michelle Krusiec	Joan Chen	Lynn Chen	2004	6.8	32
+21074	Brick Lane	Drama	arranged marriage|independent film|bangladesh|september 11 2001|woman director	Sarah Gavron	Tannishtha Chatterjee	Satish Kaushik	Christopher Simpson	2007	5.2	15
+84329	Robot & Frank	Science Fiction|Comedy|Drama|Crime	friendship|robot|senior citizen|cat thief	Jake Schreier	Frank Langella	Liv Tyler	James Marsden	2012	6.8	450
+20	My Life Without Me	Drama|Romance	farewell|responsability|dying and death|night shift|daughter|secret love|mother daughter relationship|woman director	Isabel Coixet	Sarah Polley	Amanda Plummer	Scott Speedman	2003	7.2	77
+157386	The Spectacular Now	Comedy|Drama|Romance	alcoholism|coming of age|teenager|high school student|based on young adult novel	James Ponsoldt	Miles Teller	Shailene Woodley	Brie Larson	2013	6.8	1048
+13007	Religulous	Comedy|Documentary	muslim|museum|jew|evidence|rabbi|interview|christian|faith|atheist|chapel|religious|catholic|evolution|trucker|mormon|skeptic|creationism|aftercreditsstinger	Larry Charles	Bill Maher	Jose Luis De Jesus Miranda	Andrew Newberg	2008	7.2	197
+13518	Fuel	Documentary|Drama	energy policy|consumption|automobile industry|independent film|nature	Joshua Tickell	Joshua Tickell	Barbara Boxer	Richard Branson	2008	7	3
+116584	Valley of the Heart's Delight	Drama		Tim Boxell	Pete Postlethwaite	Gabriel Mann	Emily Harrison	2006	7	1
+46849	Eye of the Dolphin	Drama	dolphin|island|research|tourist|town	Michael D. Sellers	Carly Schroeder	Adrian Dunbar	George Harris	2007	7.1	7
+40428	8: The Mormon Proposition	Documentary	independent film	Reed Cowan	Rocky Mayor Anderson	Matt Aune	Tyler Barrick	2010	5.5	6
+17334	The Other End of the Line	Comedy|Romance	indian lead|call center|romantic comedy	James Dodson	Jesse Metcalfe	Austin Basis	Larry Miller	2008	6.1	50
+1698	Anatomy	Horror|Thriller	butterfly|dissection|scalpel|medical school	Stefan Ruzowitzky	Franka Potente	Benno Fürmann	Anna Loos	2000	6.1	61
+20764	Sleep Dealer	Drama|Science Fiction|Thriller	virtual reality|dystopia|moral conflict|computer|loneliness|water shortage|teacher	Alex Rivera	Leonor Varela	Jacob Vargas	Luis Fernando Peña	2008	6	40
+45132	Super	Comedy|Action|Drama	bomb|gun|drug dealer|costume|comic book|party|superhero|dark comedy|gore|blood|comic book shop|comic book collector|dinner|violence|police officer|cosplay|duringcreditsstinger	James Gunn	Rainn Wilson	Ellen Page	Liv Tyler	2010	6.6	441
+76706	Christmas Mail	Comedy|Family		John Murlowski	Ashley Scott	A.J. Buckley	Rolanda Watts	2010	5	15
+254472	Stung	Comedy|Horror	giant insect	Benni Diez	Matt O'Leary	Jessica Cook	Lance Henriksen	2015	4.9	63
+332285	Antibirth	Horror	drug abuse|experiment|television|conspiracy|alien abduction|prostitution|pregnancy|new species of human|side effects|narcotic abuse	Danny Perez	Natasha Lyonne	Chloë Sevigny	Meg Tilly	2016	4.8	40
+49471	Get on the Bus	Drama	washington d.c.|bus|march	Spike Lee	Ossie Davis	Charles S. Dutton	Andre Braugher	1996	7	11
+13569	Thr3e	Drama|Horror|Thriller		Robby Henson	Marc Blucas	Justine Waddell	Bill Moseley	2006	4.8	21
+7512	Idiocracy	Adventure|Comedy|Science Fiction	prostitute|capitalism|usa president|arena|congress|future|human experimentation|dystopia|army|stupidity|hibernation|dark comedy|social satire|brainwashing|surveillance|u.s. congress|dystopic future|mass media	Mike Judge	Luke Wilson	Maya Rudolph	Dax Shepard	2006	6.3	664
+356216	The Rise of the Krays	Crime		Zackary Adler	Kevin Leslie	Simon Cotton	Phil Dunster	2015	4.5	19
+11798	This Is England	Drama|Crime	holiday|skinhead|england|vandalism|independent film|gang|racism|summer|youth|violence|drug|unemployment|xenophobia|culture	Shane Meadows	Thomas Turgoose	Stephen Graham	Jo Hartley	2006	7.4	363
+146631	U.F.O.	Action|Adventure|Science Fiction	impostor|alien invasion|military|partying	Dominic Burns	Bianca Bree	Sean Brosnan	Simon Phillips	2012	3.1	47
+43546	Bathing Beauty	Comedy|Music	musical|girls' boarding school|swimming pool|romantic comedy	George Sidney	Red Skelton	Esther Williams	Basil Rathbone	1944	7	4
+61038	Go for It!	Drama|Family	dancing|chicago|woman director	Carmen Marron	Aimee Garcia	Al Bandiero	Jossara Jinaro	2011	4.6	5
+78373	Dancer, Texas Pop. 81	Comedy|Drama|Family	small town|texas	Tim McCanlies	Breckin Meyer	Peter Facinelli	Eddie Mills	1998	10	1
+17820	Show Boat	Music|Romance	musical|grandmother granddaughter relationship|interracial relationship|reconciliation|riverboat|showboat|miscegenation|paddlewheel boat	George Sidney	Howard Keel	Kathryn Grayson	Ava Gardner	1951	6.9	18
+74457	Redemption Road	Drama		Mario Van Peebles	Michael Clarke Duncan	Morgan Simpson	Kiele Sanchez	2011	4.7	6
+283384	The Calling	Thriller	series of murders	Jason Stone	Susan Sarandon	Gil Bellows	Ellen Burstyn	2014	5.6	88
+19933	The Brave Little Toaster	Fantasy|Adventure|Animation|Comedy|Family|Music	growing up|coming of age|lost|journey|personification|inanimate objects coming to life|toaster	Jerry Rees	Jon Lovitz	Timothy Stack	Phil Hartman	1987	6.7	93
+756	Fantasia	Animation|Family|Music	orchestra|classical music|musical segments	David Hand	Deems Taylor	Walt Disney	Julietta Novis	1940	7.2	808
+433715	8 Days	Thriller|Drama	christian film|sex trafficking	Jaco Booyens	Nicole Smolen	Kim Baldwin	Ariana Stephens	2014	0	0
+9728	Friday the 13th Part III	Horror|Thriller	lake|summer camp|murder|serial killer|slasher|summer|jason voorhees|one by one|friday the thirteenth	Steve Miner	Dana Kimmell	Paul Kratka	Tracie Savage	1982	5.7	254
+9731	Friday the 13th: A New Beginning	Horror|Thriller	mask|psychology|serial killer|hospital|teenager|series of murders	Danny Steinmann	Melanie Kinnaman	John Shepherd	Shavar Ross	1985	5.1	196
+9916	The Last Sin Eater	Drama	christianity|appalachia|conversion|independent film	Michael Landon Jr.	Louise Fletcher	Henry Thomas	Soren Fulton	2007	6.2	11
+309425	Do You Believe?	Fantasy|Drama	christian	Jon Gunn	Mira Sorvino	Sean Astin	Alexa PenaVega	2015	6.6	48
+14156	Impact Point	Thriller|Romance		Hayley Cloake	Brian Austin Green	Melissa Keller	Linden Ashby	2008	5.7	5
+43610	The Valley of Decision	Drama		Tay Garnett	Greer Garson	Gregory Peck	Donald Crisp	1945	5.8	4
+360339	Eden	Thriller|Drama	island|airplane|survival|soccer|crash|team	Shyam Madiraju	Jessica Lowndes	Ethan Peck	Diego Boneta	2015	5.6	19
+31163	Chicken Tikka Masala	Comedy|Romance|Foreign	coming out|arranged marriage|gay relationship	Harmage Singh Kalirai	Chris Bisson	Saeed Jaffrey	Sally Bankes	2005	3.5	5
+297621	There's Always Woodstock	Romance|Comedy|Music	woman director	Rita Merson	Allison Miller	James Wolk	Katey Sagal	2014	5.4	12
+16205	Jack Brooks: Monster Slayer	Action|Comedy|Horror	camping|vomit|demon|science	Jon Knautz	Robert Englund	Trevor Matthews	Daniel Kash	2007	5.7	59
+887	The Best Years of Our Lives	Drama|History|Romance	usa|post traumatic stress  disorder|war veteran|world war ii|rehabilitation|bodily disabled person	William Wyler	Fredric March	Myrna Loy	Dana Andrews	1946	7.6	143
+9517	Bully	Crime|Drama	florida|striptease|homosexuality|independent film|best friend|falling in love|group of friends	Larry Clark	Brad Renfro	Bijou Phillips	Nick Stahl	2001	6.7	125
+6007	Elling	Comedy|Drama	mentally disabled	Petter Næss	Per Christian Ellefsen	Sven Nordin	Jørgen Langhelle	2001	7	51
+364083	Mi America	Drama|Crime	new york state|hate crime	Robert Fontaine	Robert Fontaine	Michael Brainard	Grant Boyd	2015	0	0
+8329	[REC]	Horror|Mystery	terror|obsession|camcorder|firemen|religion and supernatural|reality tv|bite|cinematographer|attempt to escape|lodger|live-reportage|found footage	Jaume Balagueró	Manuela Velasco	Ferran Terraza	Martha Carbonell	2007	7.1	934
+69640	Lies in Plain Sight	Drama|Mystery|Thriller	suicide|family secrets|blind|woman director	Patricia Cardoso	Martha Higareda	Chad Michael Murray	Yul Vazquez	2010	4.5	4
+371085	Sharkskin							2015	0	0
+347548	Containment	Thriller|Horror|Science Fiction		Neil Mcenery-West	Louise Brealey	Lee Ross	Sheila Reid	2015	5.1	36
+322443	The Timber	Adventure|Drama|Western		Anthony O'Brien	James Ransone	Elisa Lasowski	Josh Peck	2015	4.1	15
+657	From Russia with Love	Action|Thriller|Adventure	venice|london england|terror|england|assassination|spy|assassin|istanbul|russia|secret mission|secret organization|secret intelligence service|kgb|orient express|zagreb|gondola|phantom|villain|duringcreditsstinger	Terence Young	Sean Connery	Daniela Bianchi	Pedro Armendáriz	1963	6.9	760
+28165	The Toxic Avenger Part II	Comedy|Horror|Action	japan|new jersey|sequel|superhero|gore|spoof|cult film	Lloyd Kaufman	Ron Fazio	John Altamura	Phoebe Legere	1989	5.3	39
+11561	Sleeper	Comedy|Romance|Science Fiction	sex|revolution|future|dystopia|government|control|satire|independent film|robot|tyranny|cyrogenics|anarchic comedy	Woody Allen	Woody Allen	Diane Keaton	John Beck	1973	7	200
+270303	It Follows	Horror|Thriller	chase|supernatural|friends|vision|school|young adult|followed	David Robert Mitchell	Maika Monroe	Keir Gilchrist	Daniel Zovatto	2015	6.6	1832
+11624	Everything You Always Wanted to Know About Sex *But Were Afraid to Ask	Comedy	transsexuality|perversity|sperm|orgasm|sodomy|sexology|homosexuality|aphrodisiac|anarchic comedy	Woody Allen	Woody Allen	John Carradine	Lou Jacobi	1972	6.6	215
+595	To Kill a Mockingbird	Crime|Drama	black people|based on novel|brother sister relationship|becoming an adult|isolation|arbitrary law|socially deprived family|tree house|wrong accusal|farm worker|intolerance|exclusion|court case|defence|right and justice|court|child	Robert Mulligan	Gregory Peck	Brock Peters	James Anderson	1962	8	657
+8810	Mad Max 2: The Road Warrior	Adventure|Action|Thriller|Science Fiction	explosive|boomerang|pilot|chase|post-apocalyptic|dystopia|deal|survivor|feral child|australia|community|ex-cop|truck|sequel|independent film|oil|wasteland|gang rape|violence|dog|desolate|oil refinery|disfigurement mask|music box|oil tanker|wanderer|ozploitation|motorcycle gangs	George Miller	Mel Gibson	Bruce Spence	Michael Preston	1981	7.3	957
+12207	The Legend of Drunken Master	Action|Comedy	father son relationship|martial arts|showdown|fistfight|friendship|duel	Liu Chia-Liang	Jackie Chan	Anita Mui	Ti Lung	1994	7.2	242
+226	Boys Don't Cry	Crime|Drama	rape|sex|identity|small town|love|friends|murder|romance|true|transgender|anger|woman director|nebraska|small town murder|transphobia|gender identity	Kimberly Peirce	Hilary Swank	Chloë Sevigny	Peter Sarsgaard	1999	7.2	353
+92182	Silent House	Horror|Mystery	supernatural|remake|suspense|beer bottle|real time|candelabra|reference to facebook|padlock|woman director	Chris Kentis	Elizabeth Olsen	Adam Trese	Eric Sheffer Stevens	2011	5.2	125
+582	The Lives of Others	Drama|Thriller	germany|berlin|suicide|berlin wall|corruption|german democratic republic|stasi|blackmail|cold war|soviet union|nudity|propaganda|freedom of speech|house search|artists' life|spying|arts|government|interrogation|surveillance|minister for education|heartbreak|east germany|communism|mfs	Florian Henckel von Donnersmarck	Martina Gedeck	Ulrich Mühe	Sebastian Koch	2006	7.9	958
+72213	Courageous	Drama	father|faith	Alex Kendrick	Alex Kendrick	Ken Bevel	Ben Davies	2011	6.8	77
+990	The Hustler	Drama	suicide|gambling|manager|alcohol|based on novel|bar|billard|hustler|sport|party|pool|money|game|drunk|player	Robert Rossen	Paul Newman	Jackie Gleason	Piper Laurie	1961	7.6	240
+55604	Boom Town	Adventure|Drama|Romance	partnership|oil|oil tycoon|wildcatter|oil field	Jack Conway	Clark Gable	Spencer Tracy	Claudette Colbert	1940	6.5	8
+9662	The Triplets of Belleville	Adventure|Animation|Comedy|Drama	france|kidnapping|boy|biker|tour de france|mafia|dog|triplet|band singer|silent film|old woman	Sylvain Chomet	Béatrice Bonifassi	Lina Boudreau	Michèle Caucheteux	2003	7.3	231
+20862	Smoke Signals	Drama|Comedy		Chris Eyre	Adam Beach	Evan Adams	Irene Bedard	1998	6.6	24
+2771	American Splendor	Comedy|Drama	biography|independent film|v.a. hospital|junk sale|jellybean|greeting card|file clerk|garage sale|comic book art|neurotic|woman director	Shari Springer Berman	Paul Giamatti	Hope Davis	Judah Friedlander	2003	7.1	120
+80	Before Sunset	Drama|Romance	paris|journalist|dialogue|talking|soulmates|walking|bookshop|love of one's life|author	Richard Linklater	Ethan Hawke	Julie Delpy	Vernon Dobtcheff	2004	7.6	718
+55	Amores perros	Drama|Thriller	homeless person|mexico city|daughter|secret love|dogfight|money|dog|nonlinear timeline|multiple storylines|new mexican cinema	Alejandro González Iñárritu	Gael García Bernal	Vanessa Bauche	Goya Toledo	2000	7.6	521
+11023	Thirteen	Crime|Drama	cheating|dysfunctional family|teen angst|underage drinking|domestic violence|makeover|drug overdose|teacher student relationship|street life|movie theater|razor blade|tattoo shop|peer pressure|shoe store|overachiever|reference to jack black|flunking out of school|promiscuous mother|glue sniffing|woman director	Catherine Hardwicke	Evan Rachel Wood	Nikki Reed	Vanessa Hudgens	2003	6.7	339
+33667	Gentleman's Agreement	Drama|Romance	anti semitism|soldier	Elia Kazan	Gregory Peck	Dorothy McGuire	John Garfield	1947	6.8	47
+39013	Winter's Bone	Drama	father|court|bail|drug trade|girl|aftercreditsstinger|duringcreditsstinger|woman director	Debra Granik	Jennifer Lawrence	John Hawkes	Kevin Breznahan	2010	6.8	565
+11194	Touching the Void	Documentary|Action|Adventure	wound|mountaineer|peru|sport|glacier|climbing|rescue|snow|cordillera huayhuash	Kevin Macdonald	Brendan Mackey	Nicholas Aaron	Richard Hawking	2003	7.6	138
+43839	Alexander's Ragtime Band	Drama|Music|Romance	dance|ragtime|concert tour	Henry King	Tyrone Power	Alice Faye	Don Ameche	1938	4.8	6
+1382	Me and You and Everyone We Know	Comedy|Drama	brother brother relationship|playground|independent film|sex talk|art gallery|separation|self mutilation|shoe salesman|chat session|female artist|meeting on the internet|hope chest|woman director	Miranda July	Miranda July	John Hawkes	Brandon Ratcliff	2005	7	107
+44639	Inside Job	Documentary	corruption|capitalism|globalization|bank|banker|fraud|wall street|finances|global economy|banking|crisis|money|economics|financial crisis|stock market|corporation	Charles Ferguson	Matt Damon	William Ackman	Barack Obama	2010	7.7	286
+301351	We Are Your Friends	Drama|Music|Romance	dj	Max Joseph	Zac Efron	Emily Ratajkowski	Wes Bentley	2015	6.3	658
+4816	Ghost Dog: The Way of the Samurai	Crime|Drama	deportation|hitman|mission of murder|book|code|telescope|beating|mafia|park|pigeon|hagakure|ice cream|haitian|cd player|rouge|arm sling|racial slur	Jim Jarmusch	Forest Whitaker	Cliff Gorman	Tricia Vessey	1999	7.2	298
+7873	Harsh Times	Crime|Drama|Thriller|Action	watching a movie|playing pool|vinegar	David Ayer	Christian Bale	Freddy Rodríguez	Eva Longoria	2005	6.3	197
+331190	Captive	Crime|Drama|Thriller	hostage|based on true story|murder|independent film|single mother|drug|drug addict|recovering drug addict|auto theft|based on true events	Jerry Jameson	Kate Mara	David Oyelowo	Michael Kenneth Williams	2015	5.6	92
+15186	Full Frontal	Comedy|Drama|Romance	independent film	Steven Soderbergh	David Duchovny	Nicky Katt	Catherine Keener	2002	4.8	26
+17994	Witchboard	Horror	ax|possession|psychic power|ouija|ouija board|evil spirit	Kevin Tenney	Stephen Nichols	Tawny Kitaen	Todd Allen	1986	5.9	58
+1378	Shortbus	Romance|Drama|Comedy	gay|new york|free love|swinger club|transsexuality|sex|heterosexual|suicide attempt|eroticism|group sex|orgasm|sex therapy|video|dominatrix|homosexuality|unsimulated sex	John Cameron Mitchell	Sook-Yin Lee	Paul Dawson	PJ DeBoy	2006	6.3	140
+8885	Waltz with Bashir	Drama|Animation|War	israel|palestine|middle east|lebanon|nightmare|middle east conflict	Ari Folman	Ari Folman	Ron Ben-Yishai	Dror Harazi	2008	7.8	291
+48382	The Book of Mormon Movie, Volume 1: The Journey				Kirby Heyborne	Michael Flynn		2003	5	2
+12901	No End in Sight	Documentary	white house|occupying power|independent film|incompetence|irak|superpower|warfare	Charles Ferguson	Campbell Scott	Gerald Burke	Ali Fadhil	2007	7.2	23
+250124	The Diary of a Teenage Girl	Drama|Romance	1970s|teenage girl|older man younger woman relationship|based on graphic novel|teenage sexuality|woman director	Marielle Heller	Bel Powley	Kristen Wiig	Alexander Skarsgård	2015	6.8	279
+14284	In the Shadow of the Moon	Documentary	nasa|space mission|rocket|moon landing|space|astronaut|apollo s	David Sington	Buzz Aldrin	Michael Collins	Alan Bean	2007	7.6	31
+57120	Meek's Cutoff	Drama|Western	gold|oregon|thirst|tree|settler|family relationships|native american|salt lake city|pioneer|woman director	Kelly Reichardt	Michelle Williams	Bruce Greenwood	Will Patton	2010	6.5	77
+12228	Inside Deep Throat	History|Documentary	usa|1970s|sexual revolution|unsimulated sex	Fenton Bailey	Dennis Hopper	Peter Bart	Warren Beatty	2005	6.8	31
+22617	Dinner Rush	Drama|Action|Thriller		Bob Giraldi	Danny Aiello	John Rothman	Frank Bongiorno	2000	7.1	19
+55561	Clockwatchers	Comedy|Drama	independent film|woman director	Jill Sprecher	Toni Collette	Parker Posey	Lisa Kudrow	1997	5.6	13
+42889	The Virginity Hit	Comedy	loss of virginity|teenage boy|teen comedy|teenage sexuality|found footage|sex comedy|virginity	Huck Botko	Matt Bennett	Zack Pearlman	Jacob Davich	2010	4.6	19
+10656	Subway	Action|Thriller	paris|culture clash|subway|metropolis|blackmail|document|criminal|socialite|punk band	Luc Besson	Isabelle Adjani	Christopher Lambert	Richard Bohringer	1985	6.3	86
+24363	House of D	Comedy|Drama	self-discovery|friendship	David Duchovny	Robin Williams	David Duchovny	Anton Yelchin	2005	6.1	23
+13121	Teeth	Comedy|Horror		Mitchell Lichtenstein	Jess Weixler	John Hensley	Josh Pais	2007	5.2	210
+24746	Six-String Samurai	Action|Adventure|Science Fiction	independent film	Lance Mungia	Jeffrey Falcon	Justin McGuire	Kim De Angelo	1998	5.8	36
+325140	Hum To Mohabbat Karega							2000	0	0
+12109	It's All Gone Pete Tong	Drama|Comedy|Music	disc jockey|loss of family|cocaine|comeback|recording studio|british|ibiza|based on true story|disabled	Michael Dowse	Paul Kaye	Kate Magowan	Neil Maskell	2004	7.1	52
+27023	Saint John of Las Vegas	Comedy	independent film|aftercreditsstinger	Hue Rhodes	Steve Buscemi	Romany Malco	Tim Blake Nelson	2009	5.9	18
+22913	24 7: Twenty Four Seven	Comedy|Drama|Romance	transporter|sport|friends|nottingham	Shane Meadows	Bob Hoskins	Danny Nussbaum	Bruce Jones	1997	6.3	10
+273899	Stonewall	Drama	stonewall riot	Roland Emmerich	Jeremy Irvine	Jonny Beauchamp	Jonathan Rhys Meyers	2015	5.2	32
+20653	Roadside Romeo	Animation|Family|Foreign			Saif Ali Khan	Kareena Kapoor	Javed Jaffrey	2008	6.7	3
+67373	This Thing of Ours	Drama|Action|Thriller	heist mafia internet	Danny Provenzano	James Caan	James Caan	Frank Vincent	2005	5	1
+171759	The Lost Medallion: The Adventures of Billy Stone	Adventure|Family		Bill Muir	William Brent	Sammi Hanratty	James Hong	2013	5.6	13
+206296	The Last Five Years	Comedy|Drama|Music|Romance	wife|musical|marriage|divorce	Richard LaGravenese	Anna Kendrick	Jeremy Jordan	Natalie Knepp	2014	5.5	143
+35219	The Missing Person	Comedy|Drama|Mystery|Thriller	detective|independent film|train|alcoholic|missing person	Noah Buschel	Michael Shannon	Amy Ryan	Frank Wood	2009	6.4	9
+28260	Return of the Living Dead 3	Comedy|Science Fiction|Romance|Horror	gang|zombie	Brian Yuzna	Melinda Clarke	J. Trevor Edmond	Kent McCord	1993	5.9	88
+7515	London	Drama|Action|Romance	new york|celebration	Hunter Richards	Chris Evans	Jessica Biel	Joy Bryant	2005	6.1	96
+13075	Sherrybaby	Drama	independent film|mother daughter relationship|woman director	Laurie Collyer	Maggie Gyllenhaal	Michelle Hurst	Sandra Rodríguez	2006	6.3	41
+335866	Circle	Horror|Science Fiction	survival|execution|stranger|no memory	Aaron Hann	Julie Benz	Carter Jenkins	Cesar Garcia	2015	6	333
+13510	Eden Lake	Horror|Thriller	beach|wife husband relationship|lake|camping|rottweiler|sadism|forest|revenge|survival|fear|violence|couple|gang violence|teenage killer	James Watkins	Kelly Reilly	Michael Fassbender	Tara Ellis	2008	6.7	406
+215881	Plush	Thriller	woman director	Catherine Hardwicke	Emily Browning	Xavier Samuel	Cam Gigandet	2013	5.4	40
+18238	Lesbian Vampire Killers	Horror|Comedy	female nudity|horror|dark comedy|female homosexuality|female vampire	Phil Claydon	James Corden	Mathew Horne	Paul McGann	2009	5.3	124
+22600	Gangster's Paradise: Jerusalema	Drama|Action|Crime|Foreign	hearing|gang of thieves|organized crime	Ralph Ziman	Daniel Buckland	Robert Hobbs	Rapulana Seiphemo	2008	6.8	16
+12612	Freeze Frame	Thriller|Drama|Crime	loss of family|camcorder|alibi|suspect|murder	John Simpson	Lee Evans	Sean McGinley	Ian McNeice	2004	6.9	18
+50698	Grave Encounters	Thriller|Horror	camcorder|reality|insane asylum|paranormal|haunting|psychiatric hospital|ghost hunting|paranormal investigation|labyrinth|mental asylum|found footage	Colin Minihan	Sean Rogerson	Juan Riedinger	Ashleigh Gryzko	2011	6.1	381
+115210	Stitches	Horror	slapstick|teen angst|slaughter|dark comedy|supernatural being|killer clown|revenge killing	Conor McMahon	Ross Noble	Tommy Knight	Gemma-Leah Devereux	2012	5.5	92
+34335	Nine Dead	Crime|Drama|Horror|Thriller	kidnapping|murder|suspense	Chris Shadley	Melissa Joan Hart	John Terry	Chip Bent	2010	5.2	84
+459488	To Be Frank, Sinatra at 100	Documentary	music|actors|legendary perfomer|classic hollywood|frank sinatra|singers	Simon Napier-Bell	Tony Oppedisano			2015	0	0
+11302	Bananas	Comedy	revolution|political activism|loser	Woody Allen	Woody Allen	Louise Lasser	Carlos Montalbán	1971	6.7	165
+119458	Supercapitalist	Thriller		Simon Yin	Linus Roache	Derek Ting	Richard Ng	2012	3.5	2
+20406	Rockaway	Action|Adventure|Drama		Jeff Crook	Nicholas Gonzalez	Mario Cimarro	Oleg Taktarov	2007	5.8	2
+3766	The Lady from Shanghai	Crime|Drama|Mystery	new york|san francisco|aquarium|shanghai|yacht|romantic rivalry|insurance fraud|court|blonde|suspense|classic noir|film noir	Orson Welles	Rita Hayworth	Orson Welles	Everett Sloane	1947	7.2	102
+18616	No Man's Land: The Rise of Reeker	Horror|Thriller	sheriff|robber|burned alive|gore|serial killer|grim reaper|desert|held at gunpoint|death|taser|hit by a car|exploding gasoline station|flashback	Dave Payne	Stephen Martines	Valerie Cruz	Mircea Monroe	2008	4.4	27
+18808	Highway	Action|Adventure|Drama	road movie	James Cox	Jake Gyllenhaal	Selma Blair	Jared Leto	2002	5.6	37
+95755	Small Apartments	Comedy|Crime		Jonas Åkerlund	Matt Lucas	Juno Temple	James Caan	2012	5.7	50
+198062	Coffee Town	Comedy	coffee shop|slacker|thirty something|carefree	Brad Copeland	Glenn Howerton	Steve Little	Ben Schwartz	2013	6.7	45
+188652	The Ghastly Love of Johnny X	Comedy|Fantasy|Music		Paul Bunnell	Will Keenan	Creed Bratton	De Anna Joy Brooks	2013	6.6	8
+174311	All Is Bright	Comedy|Drama	christmas tree|salesman|french canadian	Phil Morrison	Paul Rudd	Paul Giamatti	Sally Hawkins	2013	5.3	36
+12602	The Torture Chamber of Dr. Sadism	Mystery|Horror|History	snake|cut-off arm|pit|revitalization|descendant|count|surrealism	Harald Reinl	Lex Barker	Christopher Lee	Karin Dor	1967	6.3	12
+153795	Straight A's	Comedy|Drama	brother brother relationship|drug addiction|sister-in-law	James Cox	Anna Paquin	Ryan Phillippe	Luke Wilson	2013	5.2	46
+17768	A Funny Thing Happened on the Way to the Forum	Comedy|Music	virgin|ancient rome|freedom|sondheim|slave|based on stage musical|slave owner	Richard Lester	Zero Mostel	Phil Silvers	Buster Keaton	1966	6.1	24
+13516	Slacker Uprising	Documentary	presidential elections	Michael Moore	Michael Moore	Eddie Vedder	Robert Ellis Orrall	2007	5.9	10
+98549	The Legend of Hell's Gate: An American Conspiracy	Action|Adventure|History|Western	based on real events	Tanner Beard	Eric Balfour	Lou Taylor Pucci	Henry Thomas	2011	3.9	8
+312793	The Walking Deceased	Science Fiction|Comedy	spoof|zombie	Scott Dow	Tim Ogletree	Troy Ogletree	Dave Sheridan	2015	4.2	35
+309919	The Curse of Downers Grove	Thriller|Mystery|Horror|Drama	self-defense|car mechanic|graduation|high school|shooting|party|murder|curse|blood|teenager|attempted rape|aftercreditsstinger	Derick Martini	Bella Heathcote	Lucas Till	Helen Slater	2015	4.4	24
+299553	Shark Lake	Thriller	lake|shark attack	Jerry Dugan	Dolph Lundgren	James Chalke	Sara Malakul Lane	2015	4.4	19
+21309	River's Edge	Crime|Drama	sex|police|friends|murder	Tim Hunter	Crispin Glover	Keanu Reeves	Ione Skye	1986	6.7	59
+32235	Northfork	Fantasy|Drama|Science Fiction		Michael Polish	James Woods	Nick Nolte	Claire Forlani	2003	6.7	24
+329540	The Marine 4: Moving Target	Thriller|Action		William Kaufman	Mike Mizanin	Melissa Roxburgh	Josh Blacker	2015	5.8	49
+26388	Buried	Drama|Thriller|Mystery	isolation|coffin|race against time|buried alive|survival|terrorism|danger|cell phone|desert|psychological|aftercreditsstinger|captivity|chases and races|mind and soul|confined	Rodrigo Cortés	Ryan Reynolds	José Luis García Pérez	Robert Paterson	2010	6.6	827
+49020	Submarine	Drama|Comedy|Romance	beach|wales|friendship|bullying|teenage girl|loss of virginity	Richard Ayoade	Craig Roberts	Sally Hawkins	Paddy Considine	2011	7.4	443
+159037	The Square	Documentary|Drama|History	woman director	Jehane Noujaim	Khalid Abdalla	Dina Abdullah	Dina Amer	2013	7.8	55
+12838	One to Another	Drama	france|musician|investigation|sadomasochism|independent film|relationship|incest|bisexual	Jean-Marc Barr	Lizzie Brocheré	Arthur Dupont	Guillaume Baché	2006	5.8	12
+157293	ABCD (Any Body Can Dance)	Drama|Music	underdog|competition|dance|musical|drama	Remo D'Souza	Prabhu Deva	Ganesh Acharya	Kay Kay Menon	2013	5.6	10
+14048	Man on Wire	Thriller|Documentary|Crime|History	judge|juggler|passion|reality|street artist|jail|independent film|fame|hiding|tower	James Marsh	Philippe Petit	Jean François Heckel	Jean-Louis Blondeau	2008	7.5	275
+356987	Abandoned	Drama|Thriller	supervivencia	John Laing	Dominic Purcell	Peter Feeney	Owen Black	2015	5.8	27
+295886	Brotherly Love	Drama		Jamal Hill	Keke Palmer	Cory Hardrict	Eric D. Hill Jr.	2015	6.9	21
+38358	The Last Exorcism	Horror|Drama|Thriller	exorcism|fraud|evil spirit|human sacrifice|mockumentary|preacher|satanic ritual|found footage|satanic cult	Daniel Stamm	Ashley Bell	Patrick Fabian	Iris Bahr	2010	5.6	328
+33511	Nowhere Boy	Drama	musician|musical|biography|teenager|dark past|hit by a car|new brighton england|woman director|1950s|aspiring musician	Sam Taylor-Johnson	Aaron Taylor-Johnson	Anne-Marie Duff	Kristin Scott Thomas	2009	7.2	244
+702	A Streetcar Named Desire	Drama	southern usa|rape|sister sister relationship|loss of sense of reality|brother-in-law|violent husband|new orleans|middle aged woman|brother-in-law sister-in-law relationship|light bulb|expectant father|off screen rape	Elia Kazan	Vivien Leigh	Marlon Brando	Kim Hunter	1951	7.6	281
+935	Dr. Strangelove or: How I Learned to Stop Worrying and Love the Bomb	Drama|Comedy|War	usa president|general|cold war|strategic air command|nuclear missile|war room|bomber pilot|nuclear weapons|ex nazi|doomsday device|absurdism	Stanley Kubrick	Peter Sellers	George C. Scott	Sterling Hayden	1964	8	1442
+542	The Crime of Padre Amaro	Drama|Romance	heart attack|drug traffic|drug crime|mexican province|celibacy|priest|pregnancy|catholicism|new mexican cinema	Carlos Carrera	Gael García Bernal	Ana Claudia Talancón	Sancho Gracia	2002	6.2	36
+84175	Beasts of the Southern Wild	Drama|Fantasy	refugee camp|hurricane|fantasy|flooding|global warming|drama|bayou|crab|storm|celebration|auroch|tough love|defrost|levee|prehistoric creature|lost mother|melting ice caps|shrimp|salt water|explosives|crawfish|shrimping|submerged|grits|african american child|wild man	Benh Zeitlin	Quvenzhané Wallis	Dwight Henry	Levy Easterly	2012	6.8	403
+1705	Battle for the Planet of the Apes	Action|Science Fiction	post-apocalyptic|dystopia|ape	J. Lee Thompson	Roddy McDowall	Natalie Trundy	Austin Stoker	1973	5.5	215
+62677	Songcatcher	Drama|Music	musical|independent film|woman director	Maggie Greenwald	Janet McTeer	Michael Davis	Michael Goodwin	2001	5.6	9
+50875	Higher Ground	Drama|Thriller	baby|wife husband relationship|christian|faith|independent film|evangelical christianity|woman director	Vera Farmiga	Vera Farmiga	Donna Murphy	Dagmara Domińczyk	2011	5.3	14
+260778	Vaalu	Comedy|Romance	teenage love	Vijay Chandar	Silambarasan	Hansika Motwani	Santhanam	2015	6.7	5
+58492	The Greatest Movie Ever Sold	Comedy|Documentary	comedian|comedy|duringcreditsstinger	Morgan Spurlock	Morgan Spurlock	Peter Berg	Paul Brennan	2011	6.4	88
+44562	Ed and His Dead Mother	Comedy	chainsaw|macabre|uncle nephew relationship	Jonathan Wacks	Eric Christmas	Harper Roisman	Steve Buscemi	1993	5.5	12
+37232	Travellers and Magicians	Adventure|Drama|Foreign	illusion|independent film|bhutan|story in story|weaver|storytelling	Khyentse Norbu	Tshewang Dendup	Sonam Lhamo	Lhakpa Dorji	2003	6.8	9
+4929	Hang 'em High	Western	prison|judge|marshal|death penalty|oklahoma|widow|cattle drive|hanging|law man|lynching|search party	Ted Post	Clint Eastwood	Inger Stevens	Ed Begley	1968	6.7	192
+36334	Deadline - U.S.A.	Crime|Drama		Richard Brooks	Humphrey Bogart	Ethel Barrymore	Kim Hunter	1952	6.9	17
+9783	Sublime	Horror|Thriller	nurse|psychology|suspense|blood|hospital	Tony Krantz	Tom Cavanagh	Jeffrey Anderson-Gunter	Cas Anvar	2007	5.3	33
+386826	A Beginner's Guide to Snuff	Thriller|Comedy|Horror	snuff	Mitchell Altieri	Joey Kern	Luke Edwards	Bree Williamson	2016	0	0
+205126	Independence Daysaster	Action|Science Fiction	ufo|extraterrestrial|spaceship|alien	W.D. Hogan	Casey Dubois	Iain Belcher	Andrea Brooks	2013	4.2	22
+98557	Dysfunctional Friends	Comedy|Romance		Corey Grant	Stacey Dash	Reagan Gomez-Preston	Wesley Jonathan	2012	5	4
+104	Run Lola Run	Action|Drama|Thriller	berlin|casino|nun|red hair|running|homeless person|supermarket|ambulance|subway|daughter|money|fate	Tom Tykwer	Franka Potente	Moritz Bleibtreu	Herbert Knaup	1998	7.2	664
+10894	May	Drama|Horror|Thriller|Romance	difficult childhood|psychoterror|murder|loneliness|artificial	Lucky McKee	Angela Bettis	Jeremy Sisto	Anna Faris	2002	6.3	152
+246449	Against the Wild	Adventure|Family	cave|plane wreck|salmon|bears|northern canada|wolves|alaskan malamute|dove "family-approved"	Richard Boddington	Natasha Henstridge	CJ Adams	Erin Pitt	2013	4.9	19
+32579	Under the Same Moon	Drama	independent film|woman director	Patricia Riggen	Kate del Castillo	Adrián Alonso Barona	Eugenio Derbez	2008	7	28
+1688	Conquest of the Planet of the Apes	Action|Science Fiction	circus|pet|human being|dystopia|insurrection|army|ape	J. Lee Thompson	Roddy McDowall	Don Murray	Ricardo Montalban	1972	6.1	236
+1999	In the Bedroom	Drama|Thriller	age difference|fishing|arbitrary law|conductor|ex husband|single|independent film	Todd Field	Tom Wilkinson	Sissy Spacek	Nick Stahl	2001	6.4	89
+43947	I Spit on Your Grave	Thriller|Crime|Horror	rape|fondling|revenge|writer|strangulation|female writer|garden shears|rape and revenge	Steven R. Monroe	Sarah Butler	Daniel Franzese	Chad Lindberg	2010	6.3	519
+24066	Happy, Texas	Comedy|Crime	small town|texas|con man|fraud|independent film|mistaken identity|in the closet|fish out of water|escaped convict|stolen identity|small town sheriff|ruse|beauty pageant|confidence man|small town thieves|gender stereotypes|gay couple	Mark Illsley	Steve Zahn	William H. Macy	Jeremy Northam	1999	5.5	39
+9709	My Summer of Love	Drama|Thriller|Romance	england|brother sister relationship|becoming an adult|northern england|female friendship|moped|lesbian relationship|homosexuality|summer|tomboy|lgbt	Paweł Pawlikowski	Natalie Press	Emily Blunt	Paddy Considine	2004	6	59
+191714	The Lunchbox	Drama|Romance		Ritesh Batra	Irrfan Khan	Nimrat Kaur	Nawazuddin Siddiqui	2013	7.3	221
+25312	Yes	Drama|Romance	woman director	Sally Potter	Joan Allen	Simon Abkarian	Sam Neill	2005	5.9	7
+34106	You Can't Take It With You	Comedy|Romance	monopoly|tycoon|house|love|friends|eccentric|secretary|free spirit|rich snob|stenographer	Frank Capra	Jean Arthur	Lionel Barrymore	James Stewart	1938	7.2	79
+11426	From Here to Eternity	War|Drama|Romance	hawaii|harassment|pearl harbor|bombing|military life|army base	Fred Zinnemann	Burt Lancaster	Montgomery Clift	Deborah Kerr	1953	7.2	133
+13909	She Wore a Yellow Ribbon	Western	captain|fort|retirement|attack|cavalry	John Ford	John Wayne	Joanne Dru	John Agar	1949	7.1	61
+206284	Grace Unplugged	Drama|Music	christian	Brad J. Silverman	AJ Michalka	James Denton	Kevin Pollak	2013	6	24
+27455	Foolish	Comedy|Drama	independent film|sexual humor|drug humor	Dave Meyers	Eddie Griffin	Master P	Amie Petersen	1999	6.3	3
+66468	N-Secure	Drama|Crime|Thriller		David M. Matthews	Cordell Moore	Essence Atkins	Denise Boutte	2010	4.3	4
+7973	Caramel	Drama|Comedy|Romance	women|hairdresser|sister sister relationship|new love|unexpected happiness|virgin|beauty|dressmaker|cosmetics and hygiene|strafzettel|wedding|police officer|existence|woman director	Nadine Labaki	Nadine Labaki	Yasmine Al Massri	Joanna Moukarzel	2007	6.8	52
+283686	Out of the Dark	Thriller|Horror		Lluís Quílez	Julia Stiles	Scott Speedman	Stephen Rea	2014	4.6	55
+15976	The Bubble	Drama|Romance	gay	Eytan Fox	Ohad Knoller	Yousef Sweid	Daniella Wircer	2006	7.6	20
+592	The Conversation	Crime|Drama|Mystery	san francisco|paranoia|audio tape|wiretap|shadowing	Francis Ford Coppola	Gene Hackman	John Cazale	Frederic Forrest	1974	7.5	372
+74084	Dil Jo Bhi Kahey...	Romance		Romesh Sharma	Amitabh Bachchan	Revathi	Karan Sharma	2006	0	0
+1651	Mississippi Mermaid	Crime|Drama|Romance	exotic island|secret|love of one's life|plantation|marriage|mail order bride|french noir	François Truffaut	Jean-Paul Belmondo	Catherine Deneuve	Michel Bouquet	1969	6.7	32
+25428	I Love Your Work	Drama|Mystery		Adam Goldberg	Marisa Coughlan	Judy Greer	Shalom Harlow	2003	6.5	2
+298584	Cabin Fever	Horror	vacation|remake|woods|burned alive|murder|gore|marijuana|blood|teenager|cabin in the woods|disease|dog|flesh eating|virus	Travis Zariwny	Matthew Daddario	Samuel Davis	Dustin Ingram	2016	4.4	111
+10758	Waitress	Comedy	waitress|unwillingly pregnant|woman director	Adrienne Shelly	Keri Russell	Nathan Fillion	Andy Griffith	2007	6.7	129
+11690	Bloodsport	Action	martial arts|biography|sport|sensei|mixed martial arts|hong kong	Newt Arnold	Jean-Claude Van Damme	Bolo Yeung	Roy Chiao	1988	6.6	363
+3083	Mr. Smith Goes to Washington	Comedy|Drama	corruption|washington d.c.|senate|senator|governor|politician|camp|conservative|usa politics|political drama	Frank Capra	James Stewart	Jean Arthur	Claude Rains	1939	7.9	241
+9344	Kids	Drama|Crime	puberty|first time	Larry Clark	Leo Fitzpatrick	Rosario Dawson	Chloë Sevigny	1995	6.8	279
+10707	The Squid and the Whale	Comedy|Drama	childhood memory|uniform|independent film|private|tryst	Noah Baumbach	Jeff Daniels	Laura Linney	Jesse Eisenberg	2005	6.9	226
+15647	Kissing Jessica Stein	Comedy	jew|based on play|independent film|gay relationship|lesbian|bisexual|bisexual woman	Charles Herman-Wurmfeld	Jennifer Westfeldt	Tovah Feldshuh	Esther Wurmfeld	2001	5.9	48
+308529	Kickboxer: Vengeance	Action|Drama	martial arts|kickboxing|martial arts tournament|reboot|thai boxing	John Stockwell	Alain Moussi	Dave Bautista	Sara Malakul Lane	2016	4.5	99
+4174	Spellbound	Drama|Mystery|Thriller	amnesia|insane asylum|suspense	Alfred Hitchcock	Ingrid Bergman	Gregory Peck	Michael Chekhov	1945	7.3	160
+20156	Exotica	Drama|Mystery	secret|nightclub|pet shop|independent film|unhappiness	Atom Egoyan	Bruce Greenwood	Mia Kirshner	Elias Koteas	1994	6.5	64
+9464	Buffalo '66	Romance|Comedy|Crime|Drama	prison|gambling|compulsive gambling	Vincent Gallo	Vincent Gallo	Christina Ricci	Ben Gazzara	1998	7.1	166
+49018	Insidious	Horror|Thriller	medium|evil spirit|house warming|aftercreditsstinger	James Wan	Patrick Wilson	Rose Byrne	Ty Simpkins	2010	6.8	1737
+13820	Repo Man	Comedy|Crime|Science Fiction|Thriller	california|cocaine|future|punk|theory|music|police|cult|rocker|ufo|surrealism|alien|independent film|conspiracy|torture|scientist|violence|killer|cult film|repossession	Alex Cox	Harry Dean Stanton	Emilio Estevez	Tracey Walter	1984	6.7	144
+18079	Nine Queens	Crime|Drama|Thriller	hotel|con man|stamp|police|partner|money|scam|grifter|convenience store|swindle|rare stamps	Fabián Bielinsky	Ricardo Darín	Gastón Pauls	Leticia Brédice	2000	7.4	153
+127918	The Gatekeepers	Documentary	israel|army|intelligence agency|shin bet	Dror Moreh	Ami Ayalon	Avraham Shalom	Yaakov Peri	2012	6.5	39
+17113	The Ballad of Jack and Rose	Drama	female nudity|runaway|commune|egg|independent film|arson|incest|illness|environmentalism|diabetic|face slap|peeping tom|scythe|woman director	Rebecca Miller	Daniel Day-Lewis	Camilla Belle	Catherine Keener	2005	6.5	43
+129139	The To Do List	Comedy|Romance	sex|sexuality|irony|sarcasm|naivety|black humor|swimming pool|teenage girl|sexual humor|summer|love interest|summer vacation|father daughter relationship|attraction|high school student|teenage sexuality|clumsiness|lifeguard|immaturity|awkwardness|list|woman director|public pool|female sexuality|virginity|1990s	Maggie Carey	Aubrey Plaza	Johnny Simmons	Bill Hader	2013	5.5	342
+507	Killing Zoe	Action|Crime|Drama|Thriller	paris|prostitute|robbery|drug abuse|aids|bank|jazz|hostage|night life|kidnapping|vault|junkie|bank robber|heroin|friendship|murder|independent film|pistol|violence|drug|bank robbery|illegal prostitution|hoodlum	Roger Avary	Eric Stoltz	Julie Delpy	Jean-Hugues Anglade	1993	6.1	111
+4012	The Believer	Drama	bomb|jewry|world war ii|jewish life|jew|synagogue|anti semitism|independent film|bomb planting	Henry Bean	Ryan Gosling	Summer Phoenix	Theresa Russell	2001	6.8	151
+14054	Snow Angels	Drama|Romance	suicide|depression|small town|family relationships|young love	David Gordon Green	Kate Beckinsale	Sam Rockwell	Michael Angarano	2008	6.5	48
+323271	Unsullied	Thriller|Action|Horror		Simeon Rice	Rusty Joiner	Murray Gray	James Gaudioso	2015	3	1
+10972	Session 9	Horror|Mystery	schizophrenia|lunatic asylum|psychology|relation|coin|tape recorder|pot smoking|cell phone|walkie talkie|security guard|asbestos|multiple personality|tunnel|lobotomy|hazmat suit	Brad Anderson	Peter Mullan	David Caruso	Stephen Gevedon	2001	6.2	251
+13066	I Want Someone to Eat Cheese With	Comedy|Romance	independent film	Jeff Garlin	Jeff Garlin	Sarah Silverman	Bonnie Hunt	2006	5.7	12
+66025	Mooz-lum	Drama	independent film	Qasim Basir	Nia Long	Danny Glover	Evan Ross	2011	4.5	3
+11908	Hatchet	Comedy|Horror	new orleans|alligator|male friendship|ax|swampf|serial killer	Adam Green	Joel David Moore	Tamara Feldman	Deon Richmond	2006	5.7	159
+3082	Modern Times	Drama|Comedy	factory|ambulance|invention|tramp|great depression|industrial revolution|slapstick|machine|pardon|guilty	Charlie Chaplin	Charlie Chaplin	Paulette Goddard	Henry Bergman	1936	8.1	856
+39541	Stolen Summer	Drama|Family|Comedy		Pete Jones	Aidan Quinn	Bonnie Hunt	Kevin Pollak	2002	6.4	9
+1961	My Name Is Bruce	Comedy|Horror	parody|parallel world	Bruce Campbell	Bruce Campbell	Grace Thorsen	Ted Raimi	2007	5.9	107
+51820	The Salon	Comedy	independent film	Mark Brown	Dondre Whitfield	Kym Whitley	Monica Calhoun	2005	3.5	1
+291362	Road Hard	Comedy	road trip|stand-up comedy|romantic comedy|travel	Adam Carolla	Adam Carolla	Diane Farr	Larry Miller	2015	6.6	8
+30082	Forty Shades of Blue	Drama|Romance	independent film	Ira Sachs	Dina Korzun	Rip Torn	Darren E. Burrows	2005	6	2
+72913	Amigo	Drama|History|War	ambush|rebel|rain|village|arrest|friendship|gun battle|soldier|american	John Sayles	Chris Cooper	DJ Qualls	Garret Dillahunt	2010	6	2
+23963	Pontypool	Horror|Mystery|Science Fiction	disc jockey|radio station|winter|survival|zombie|fear|ontario canada|radio broadcast|talk radio|zombie apocalypse|trapped in building	Bruce McDonald	Stephen McHattie	Lisa Houle	Georgina Reilly	2009	6.6	183
+29406	Trucker	Drama	california|sex|bar|motel|highway|reunion|cancer|independent film|violence|anger|divorcee|drunk|trucker|americana|traffic	James Mottern	Michelle Monaghan	Nathan Fillion	Joey Lauren Adams	2008	6.8	16
+361505	Me You and Five Bucks	Romance|Comedy|Drama						2015	10	2
+104755	The Lords of Salem	Horror|Thriller	witch|coven|salem massachusetts|satanic	Rob Zombie	Sheri Moon Zombie	Bruce Davison	Jeff Daniel Phillips	2012	5.1	242
+253306	Housebound	Horror|Comedy|Thriller	haunted house|father-in-law|superstition|house arrest|basement|mystery|plot twist|exploding head|security guard|garden shears|dentures|home detention	Gerard Johnstone	Morgana O'Reilly	Rima Te Wiata	Glen-Paul Waru	2014	6.5	358
+29595	Wal-Mart: The High Cost of Low Price	Documentary	usa|capitalism|department store|protest|community|middle class|big business|retail trade|consumerism|business|economics|corporation|walmart	Robert Greenwald	Lee Scott	Don Hunter	Jon Hunter	2005	6.9	24
+46729	Fetching Cody	Comedy|Drama|Fantasy|Romance|Science Fiction	independent film	David Ray	Jay Baruchel	Sarah Lind	Jim Byrnes	2005	6.8	6
+294600	Last I Heard	Drama|Comedy		David Rodriguez	Paul Sorvino	Chazz Palminteri	Michael Rapaport	2013	6	1
+137347	Closer to the Moon	Comedy|Drama	bank robbery	Nae Caranfil	Vera Farmiga	Mark Strong	Harry Lloyd	2013	6.4	13
+290370	Mutant World	Science Fiction	winter|mutant|post-apocalyptic|dystopia|meteor|politics of scarcity	David Winning	Kim Coates	Holly Deveaux	Ashanti	2014	2.6	9
+426469	Growing Up Smith	Comedy|Family|Drama		Frank Lotito	Roni Akurati	Brighton Sharbino	Jason Lee	2017	7.4	7
+356841	Checkmate	Thriller|Action|Crime		Timothy Woodward Jr.	Danny Glover	Sean Astin	Vinnie Jones	2015	4.2	13
+301325	#Horror	Drama|Mystery|Horror|Thriller		Tara Subkoff	Taryn Manning	Natasha Lyonne	Chloë Sevigny	2015	3.3	52
+347755	Wind Walkers	Action|Horror|Thriller		Russell Friedenberg	Zane Holtz	Glen Powell	Kiowa Gordon	2016	7.5	6
+408	Snow White and the Seven Dwarfs	Fantasy|Animation|Family	poison|witch|becoming an adult|sadness|queen|attempted murder|dying and death|appearance|princess|candlelight vigil|snow white	David Hand	Adriana Caselotti	Lucille La Verne	Harry Stockwell	1937	6.9	1914
+44413	The Holy Girl	Drama|Foreign	hotel|teenage girl|doctor|woman director|spanish movie	Lucrecia Martel	María Alché	Mercedes Morán	Carlos Belloso	2004	6.8	10
+39209	Shalako	Western	native american|gunfighter|hunting party	Edward Dmytryk	Sean Connery	Brigitte Bardot	Jack Hawkins	1968	5.4	12
+48463	Incident at Loch Ness	Adventure|Comedy|Horror		Zak Penn	Werner Herzog	Kitana Baker	Gabriel Beistain	2004	5.9	18
+394047	The Dog Lover	Drama	undercover|dog|animal welfare|animal rights organization|puppy mill|animal rescues|college intern	Alex Ranarivelo	Allison Paige	James Remar	Lea Thompson	2016	5.3	6
+312791	GirlHouse	Horror|Thriller	female nudity|sex|shower|sauna|nudity|security camera|house|webcam|website|murder|lesbian|masked killer|slasher|undressing|violence|home invasion|masked man|internet chat|sex scene|internet porn|security guard|disfigured face|porn actress|skirt|college student|rubber mask	Jon Knautz	Ali Cobrin	Erin Agostino	James Thomas	2014	5.2	97
+266034	The Blue Room	Drama|Crime|Thriller	murder|suspense|love affair|police interrogation|murder trial	Mathieu Amalric	Mathieu Amalric	Léa Drucker	Stéphanie Cléau	2014	6.2	32
+280381	House at the End of the Drive	Thriller|Horror	ghost story	David Worth	James Oliver	Jonathan Mangum	Alison Raimondi	2014	0	0
+2661	Batman	Family|Adventure|Comedy|Science Fiction|Crime	submarine|dc comics|missile|shark attack|rescue|shark|shark repelent|black cat|super powers	Leslie H. Martinson	Adam West	Burt Ward	Lee Meriwether	1966	6.1	203
+100	Lock, Stock and Two Smoking Barrels	Comedy|Crime	ambush|alcohol|shotgun|tea|joint|machismo|cocktail|rifle|marijuana|cockney accent|pot smoking|hatchet|antique|cardsharp|anger|carjacking|piano|strip show|high stakes	Guy Ritchie	Jason Flemyng	Dexter Fletcher	Nick Moran	1998	7.5	1648
+218500	The Ballad of Gregorio Cortez	Western		Robert M. Young	Edward James Olmos	James Gammon	Tom Bower	1983	0	0
+309	The Celebration	Drama	suicide|father son relationship|child abuse|sexual abuse|depression|parents kids relationship|secret|birthday|twin sister|hotelier|country house|daughter|dogme 95|family reunion|lecture|child	Thomas Vinterberg	Ulrich Thomsen	Henning Moritzen	Thomas Bo Larsen	1998	7.7	207
+27845	Trees Lounge	Comedy|Drama	bar|alcoholism|independent film|drinking	Steve Buscemi	Steve Buscemi	Chloë Sevigny	Carol Kane	1996	6.7	51
+25784	Journey from the Fall	Drama	vietnam|independent film	Ham Tran	Kiều Chinh	Long Nguyen	Diem Lien	2006	5	1
+52790	The Basket	Drama		Rich Cowan	Peter Coyote	Karen Allen	Robert Burke	2000	6.5	6
+100275	Eddie: The Sleepwalking Cannibal	Horror|Comedy	cannibal|sleepwalking|art teacher	Boris Rodriguez	Thure Lindhardt	Dylan Smith	Georgina Reilly	2012	6.1	30
+295914	Queen of the Mountains	Drama|Action	biography	Sadyk Sher-Niyaz	Elina Abai Kyzy	Aziz Muradillayev	Nasira Mambetov	2014	0	0
+42033	Def-Con 4	Science Fiction	post-apocalyptic|dystopia|canuxploitation	Paul Donovan	Lenore Zann	Maury Chaykin	Kate Lynch	1985	2.8	10
+19187	The Hebrew Hammer	Action|Comedy	independent film	Jonathan Kesselman	Adam Goldberg	Judy Greer	Andy Dick	2003	5.9	18
+46415	Neal 'n' Nikki	Comedy|Romance	musical	Arjun Sablok	Uday Chopra	Tanisha Mukherjee	Abhishek Bachchan	2005	2.3	4
+38570	The 41–Year–Old Virgin Who Knocked Up Sarah Marshall and Felt Superbad About It	Comedy	duringcreditsstinger	Craig Moss	Bryan Callen	Noureen DeWulf	Mircea Monroe	2010	3.2	34
+27588	Forget Me Not	Drama|Horror|Romance	independent film	Tyler Oliver	Carly Schroeder	Cody Linley	Brie Gabrielle	2009	5	66
+223	Rebecca	Drama|Mystery	monte carlo|based on novel|age difference|secret|obsession|bride|cornwall|love|suspense|rural setting|devotion|housekeeper|death|estate|costume party|film noir|second wife	Alfred Hitchcock	Laurence Olivier	Joan Fontaine	George Sanders	1940	7.7	336
+9725	Friday the 13th Part 2	Horror|Thriller	camping|summer camp|gore|slasher|b horror|brisbane queensland	Steve Miner	Amy Steel	John Furey	Adrienne King	1981	6	315
+28580	The Lost Weekend	Drama	desperation|weekend|delirium|addiction|alcoholism|writer|alcoholic|bats|suicidal thoughts|low self esteem|film noir|paranoid	Billy Wilder	Ray Milland	Jane Wyman	Phillip Terry	1945	7.4	112
+23730	C.H.U.D.	Horror|Science Fiction	monster|mutant|shower|police|blood splatter|toxic|independent film|gore|decapitation|blood|zombie|new york city|cannibal|police detective|flamethrower|bum|sewer|police investigation|nuclear waste|hobo	Douglas Cheek	John Heard	Daniel Stern	Christopher Curry	1984	5.3	62
+84197	Filly Brown	Drama		Michael D. Olmos	Resmine Atis	Baby Bash	David Bianchi	2013	5.9	10
+46256	The Lion of Judah	Adventure|Animation|Comedy|Family	palm sunday|jerusalem judah|bethlehem judah	Deryck Broom	Georgina Cordova	Ernest Borgnine	Michael Madsen	2011	5.8	2
+19997	Niagara	Crime|Drama|Thriller	clock tower|infidelity|self-defense|waterfall|delirium|murder|morgue|tour guide|fear|pursuit|hitchcockian|screaming|unconsciousness|film noir|adultress	Henry Hathaway	Marilyn Monroe	Joseph Cotten	Jean Peters	1953	6.7	79
+43266	How Green Was My Valley	Drama	wales|rural setting|coal mining	John Ford	Walter Pidgeon	Maureen O'Hara	Roddy McDowall	1941	6.8	72
+278316	Da Sweet Blood of Jesus	Thriller|Comedy|Romance		Spike Lee	Felicia Pearson	Zaraah Abrahams	Elvis Nolasco	2014	4.1	13
+1412	Sex, Lies, and Videotape	Drama	sexual obsession|sex|sexuality|camcorder|spanner|orgasm|videoband|longing|safe sex|interview|voyeurism	Steven Soderbergh	Andie MacDowell	Peter Gallagher	James Spader	1989	6.7	185
+176	Saw	Horror|Mystery|Crime	shotgun|based on short film|sadist|pistol|chained|bludgeoning|game of death	James Wan	Cary Elwes	Danny Glover	Monica Potter	2004	7.2	2184
+39939	Super Troopers	Comedy|Crime|Mystery	alcohol|radio|police chief|highway|cops|broken lizard|marijuana|drug humor|police corruption|aftercreditsstinger|duringcreditsstinger|shenanigans	Jay Chandrasekhar	Jay Chandrasekhar	Steve Lemme	Kevin Heffernan	2001	6.6	362
+357834	The Algerian			Giovanni Zelko	Ben Youcef	Candice Coke	Harry Lennix	2015	0	0
+215924	The Amazing Catfish	Comedy|Drama	woman director	Claudia Sainte-Luce	Lisa Owen	Ximena Ayala	Sonia Franco	2013	5.7	17
+480	Monsoon Wedding	Comedy|Drama|Romance	child abuse|adultery|arranged marriage|bollywood|wedding|woman director|wedding arranger|class system	Mira Nair	Naseeruddin Shah	Lillete Dubey	Vijay Raaz	2001	6.8	57
+14295	You Can Count on Me	Drama|Romance	independent film	Kenneth Lonergan	Laura Linney	Mark Ruffalo	Matthew Broderick	2000	6.8	88
+11219	The Trouble with Harry	Comedy|Mystery|Thriller	small town|chase|wife|leave|murder|suspense|female corpse	Alfred Hitchcock	Edmund Gwenn	John Forsythe	Shirley MacLaine	1955	6.9	149
+20770	But I'm a Cheerleader	Comedy	coming out|cheerleader|homosexuality|independent film|lesbian|lesbian interest|woman director	Jamie Babbit	Natasha Lyonne	Brandt Wille	Bud Cort	1999	6.5	101
+176124	Home Run	Drama	baseball	David Boyd	Scott Elrod	Dorian Brown	Charles Henry Wyson	2013	6.3	24
+500	Reservoir Dogs	Crime|Thriller	traitor|jewelry|psychopath|thief|heist|betrayal|mystery|escape|gang|plan gone wrong|warehouse|ensemble cast|all male cast|told in flashback|heist gone wrong|foreshadowing|rendezvous|iconic|set in one room|uneasy alliance|rag tag group	Quentin Tarantino	Harvey Keitel	Tim Roth	Michael Madsen	1992	8	3697
+60400	The Blue Bird	Drama|Family|Fantasy	bird	Walter Lang	Shirley Temple	Spring Byington	Nigel Bruce	1940	6.4	8
+429	The Good, the Bad and the Ugly	Western	bounty hunter|refugee|gold|anti hero|gallows|hitman|army|outlaw|shootout|moral ambiguity|spaghetti western	Sergio Leone	Eli Wallach	Clint Eastwood	Lee Van Cleef	1966	8.1	2311
+310569	The Second Mother	Drama	brazilian|brazil|pool|mother daughter relationship|architecture|class differences|housekeeper|woman director	Anna Muylaert	Regina Casé	Michel Joelsas	Camila Márdila	2015	7.8	165
+98369	Blue Like Jazz	Drama|Comedy	book store	Steve Taylor	Marshall Allman	Claire Holt	Tania Raymonde	2012	5.8	25
+114065	Down & Out With The Dolls	Comedy|Music						2003	0	0
+""";
+
+let Part14 = """
+89750	Pink Ribbons, Inc.	Documentary	marketing|breast cancer|corporatism|woman director	Léa Pool	Samantha King	Barbara Brenner	Barbara Ehrenreich	2011	6.8	6
+49951	Certifiably Jonathan	Comedy		James David Pasternak	Jonathan Winters	Robin Williams	Sarah Silverman	2007	0	0
+86331	Desire	Drama|Romance	france|female nudity|sex|sexuality|love|sexual fantasy|romance|unfaithfulness|unsimulated sex|prostitution|female homosexuality|couple|desire|lesbian sex|explicit sex|economic crisis|sexual disorder|erotic movie	Laurent Bouhnik	Déborah Révy	Hélène Zimmer	Gowan Didi	2011	4.1	140
+355629	The Blade of Don Juan	Drama|Comedy	peru	Tom Sanchez	Juan Carlos Montoya	Rodrigo Viaggio	Irma Maury	2013	0	0
+16433	Grand Theft Parsons	Crime|Comedy|Drama|Adventure	1970s|rock star|chase|musician|independent film	David Caffrey	Johnny Knoxville	Christina Applegate	Gabriel Macht	2003	6	11
+15544	Extreme Movie	Comedy		Adam Jay Epstein	Patrick J. Adams	Ryan Pinkston	Denise Boutte	2008	3.9	44
+43884	The Charge of the Light Brigade	Action|Adventure|Drama|War	ambush|british army|fort|invasion|attack|heroism|massacre|india|cavalry|tragic death|epic battle|crimea|fiancée|brothers|brothers love same woman|the light brigade|horses|british lancers|society ball	Michael Curtiz	Errol Flynn	Olivia de Havilland	Patric Knowles	1936	6.8	18
+107315	Below Zero	Thriller|Horror	screenwriter	Justin Thomas Ostensen	Edward Furlong	Michael Berryman	Kristin Booth	2011	4.4	12
+137955	Crowsnest							2012	4.8	12
+13064	Airborne	Action|Adventure|Comedy	sport|rollerblade	Rob Bowman	Shane McDermott	Seth Green	Brittney Powell	1993	6.1	20
+59917	Cotton Comes to Harlem	Action|Adventure	blaxploitation	Ossie Davis	Godfrey Cambridge	Raymond St. Jacques	Calvin Lockhart	1970	6.7	13
+157422	The Wicked Within	Horror		Jay Alaimo	Sienna Guillory	Gianni Capaldi	Enzo Cilenti	2015	4.2	26
+310933	Bleeding Hearts	Horror		Dylan Bank	Robert Loggia	Charles Durning	Tony Todd	2013	2	1
+7553	Waiting...	Comedy	decision|waiter|hostess|trainee|gross out|employer employee relationship|speaking german|glass pipe|screaming	Rob McKittrick	Ryan Reynolds	Anna Faris	Justin Long	2005	6.2	237
+12877	Dead Man's Shoes	Drama|Thriller|Crime	rage and hate|brother|revenge|punishment|home movie footage	Shane Meadows	Paddy Considine	Gary Stretch	Toby Kebbell	2004	7.2	151
+39895	From a Whisper to a Scream	Comedy|Horror	civil war|narration|voodoo|necrophilia|anthology|librarian|freak show	Jeff Burr	Vincent Price	Clu Gulager	Terry Kiser	1987	6.8	15
+102840	Sex With Strangers	Documentary						2002	5	1
+55616	Dracula: Pages from a Virgin's Diary	Horror	dracula|independent film	Guy Maddin	Wei-Qiang Zhang	Tara Birtwhistle	David Moroni	2002	6.9	8
+29697	Faith Like Potatoes	Drama	christian film|food	Regardt van den Bergh	Frank Rautenbach	Jeanne Neilson	Hamilton Dlamini	2006	6	9
+50037	Beyond the Black Rainbow	Fantasy|Science Fiction|Horror	commune|suspense|mad doctor|captive|drugged|aftercreditsstinger	Panos Cosmatos	Michael Rogers	Scott Hylands	Marilyn Norry	2010	5.7	77
+94329	The Raid	Action|Thriller|Crime	crime boss|tenement|high rise|monitor|tower block|jakarta indonesia|swat|swat team	Gareth Evans	Iko Uwais	Joe Taslim	Donny Alamsyah	2011	7.3	1055
+53502	The Dead Undead	Horror|Science Fiction|Action	vampire|zombie|vanity project|mad cow disease	Matthew R. Anderson	Luke Goss	Joshua Alba	Matthew R. Anderson	2010	3.1	6
+202604	The Vatican Exorcisms	Horror|Documentary|Mystery	exorcism	Joe Marino	Joe Marino			2013	4.4	11
+289	Casablanca	Drama|Romance	love triangle|corruption|spy|resistance|casablanca|emigration|visa|patriotism|nationalism|concentration camp|nazis|war|melodrama|film noir	Michael Curtiz	Humphrey Bogart	Ingrid Bergman	Paul Henreid	1942	7.9	1422
+27374	Lake Mungo	Horror|Thriller	supernatural|drama	Joel Anderson	Talia Zucker	Rosie Traynor	David Pledger	2008	6.1	90
+26815	Rocket Singh: Salesman of the Year	Drama|Comedy|Romance	ambition|bollywood|business|india|struggling career	Shimit Amin	Ranbir Kapoor	Sumeet Darshan Dobhal	Gauhar Khan	2009	7	27
+811	Silent Running	Adventure|Drama|Science Fiction	space marine|sunlight|plants|space travel|saturn|biotope|greenhouse|dystopia|space|food|robot|space station	Douglas Trumbull	Bruce Dern	Cliff Potts	Ron Rifkin	1972	6.3	177
+1366	Rocky	Drama	underdog|philadelphia|transporter|italo-american|fight|love of one's life|publicity|boxer|independence|boxing match|training|lovers|surprise|world champion|amateur|victory	John G. Avildsen	Sylvester Stallone	Talia Shire	Burt Young	1976	7.5	1791
+244776	The Sleepwalker	Drama	woman director|young couple|secluded|family estate	Mona Lerche	Christopher Abbott	Brady Corbet	Stephanie Ellis	2014	4.1	7
+5769	Tom Jones	Adventure|Comedy|History|Romance	from rags to riches|tutor|squire	Tony Richardson	Albert Finney	Susannah York	Hugh Griffith	1963	6.1	39
+277685	Unfriended	Horror|Thriller	computer|bullying|revenge|internet|teenager|violence|internet chat|humiliation|death|extramarital affair|vengeful ghost|computer screen|ghost|one night|found footage|skype|facebook|blender	Levan Gabriadze	Shelley Hennig	Moses Jacob Storm	Renee Olstead	2015	5.5	1047
+103	Taxi Driver	Crime|Drama	vietnam veteran|taxi|obsession|drug dealer|night shift|vigilante|alienation|misanthrope|shot to death|illegal prostitution|loner	Martin Scorsese	Robert De Niro	Cybill Shepherd	Harvey Keitel	1976	8	2535
+11298	The Howling	Drama|Horror	insane asylum|werewolf|newswoman	Joe Dante	Patrick Macnee	Dennis Dugan	Christopher Stone	1981	6.4	161
+646	Dr. No	Adventure|Action|Thriller	london england|england|assassination|spy|casino|exotic island|card game|space marine|intelligence|jamaica|secret base|secret mission|baccarat|secret organization|secret intelligence service|nuclear radiation|villain|secret agent|atomic reactor	Terence Young	Sean Connery	Ursula Andress	Joseph Wiseman	1962	6.9	940
+93856	Chernobyl Diaries	Horror|Thriller	radiation|ukraine|nuclear radiation|tourist|nuclear power plant|stranded|deserted town|pripyat	Bradley Parker	Jesse McCartney	Jonathan Sadowski	Olivia Taylor Dudley	2012	4.9	483
+9003	Hellraiser	Horror	underworld|seduction|supernatural|pinhead|revenge|undead|demon|puzzle box|attic|cenobites|body horror	Clive Barker	Andrew Robinson	Clare Higgins	Ashley Laurence	1987	6.9	449
+347126	God's Not Dead 2	Drama	christian	Harold Cronk	Hayley Orrantia	Melissa Joan Hart	Jesse Metcalfe	2016	5.7	72
+10092	Cry_Wolf	Horror|Thriller	murder|serial killer|student|rumor	Jeff Wadlow	Julian Morris	Lindy Booth	Jared Padalecki	2005	5.6	126
+10643	Godzilla 2000	Adventure|Horror|Action|Science Fiction	japan|monster|flying saucer|godzilla|city|kaiju	Takao Okawara	Takehiro Murata	Naomi Nishida	Mayu Suzuki	1999	5.9	43
+46705	Blue Valentine	Drama|Romance	dancing|nurse|depression|classroom|bridge|marriage|truck|love|dysfunctional family|children	Derek Cianfrance	Ryan Gosling	Michelle Williams	Mike Vogel	2010	6.9	890
+546	Transamerica	Drama	individual|gay|new york|usa|missionary|father son relationship|sexual identity|transsexuality|runaway|sexual abuse|waitress|parents kids relationship|drug addiction|cocaine|women's sexual identity|hustler|new identity|motel|therapist|porn actor|road trip|independent film|los angeles|transgender|stolen cars|hitchhike	Duncan Tucker	Felicity Huffman	Kevin Zegers	Elizabeth Peña	2005	6.9	144
+76487	The Devil Inside	Thriller|Horror	rome|exorcism|death|demonic possession|found footage	William Brent Bell	Fernanda Andrade	Simon Quarterman	Evan Helmuth	2012	4.6	262
+5722	Beyond the Valley of the Dolls	Comedy|Drama|Thriller	pop|pop star|musical	Russ Meyer	Dolly Read	Cynthia Myers	Marcia McBroom	1970	6.6	53
+39833	Love Me Tender	Drama|Action|Western|Music|Romance	civil war	Robert D. Webb	Richard Egan	Debra Paget	Elvis Presley	1956	5.5	21
+1781	An Inconvenient Truth	Documentary	climate change|greenhouse effect|climate|earth|global warming|politics|truth|crisis|nature|environment|science|audience	Davis Guggenheim	Al Gore	Billy West	Ronald Reagan	2006	6.7	251
+18712	Sands of Iwo Jima	Action|Drama|History|War	sergeant|iwo jima	Allan Dwan	John Wayne	John Agar	Adele Mara	1949	6.2	33
+7944	Shine a Light	Documentary|Music	new york|film director|legend|song|public|rolling stones|rock|guest|music video|music|concert|theatre milieu|performance	Martin Scorsese	Mick Jagger	Keith Richards	Charlie Watts	2008	7.2	44
+171424	The Green Inferno	Action|Adventure|Horror|Thriller	chile|gore|jungle|extreme violence|cannibal|south america	Eli Roth	Lorenza Izzo	Ariel Levy	Sky Ferreira	2014	5	349
+361475	Departure	Drama|Romance|Family	gay	Andrew Steggall	Juliet Stevenson	Alex Lawther	Phénix Brossard	2016	7.5	12
+113947	The Sessions	Drama|Romance|Comedy	cat|virgin|narration|wheelchair|graduation|sexual arousal|judaism|power outage|intimate|catholic church|sexual awakening|male virgin|woman crying|sponge bath|catholic priest|jealous husband|iron lung|sex surrogate|polio|crying woman|polio victim|jewish man|true life character|gurney|sexual pleasure|pity sex|jewish convert|handicap sex|sexual exploration|naked woman|thrift store	Ben Lewin	John Hawkes	Helen Hunt	William H. Macy	2012	6.6	179
+18570	Food, Inc.	Documentary	food industry|monsanto|organic food|sustainable|griculture|corn	Robert Kenner	Michael Pollan	Eric Schlosser	Richard Lobb	2008	7.4	217
+83860	October Baby	Drama	adoption|college	Andrew Erwin	Rachel Hendrix 	Jason Burkey	Robert Amaya 	2011	6.8	35
+41469	Next Stop Wonderland	Comedy|Drama|Romance	independent film	Brad Anderson	Hope Davis	Philip Seymour Hoffman	Holland Taylor	1998	6	20
+244772	The Skeleton Twins	Drama	new york|adultery|confession|brother sister relationship|infidelity|bisexuality|rejection|cowardice|reunion|death of father|mother daughter relationship|lesbian|in the closet|teacher student relationship|mother son relationship|lgbt|gay lead character|gay brother|estrangement|fraternal twins|new ager|twin synchronization	Craig Johnson	Kristen Wiig	Bill Hader	Luke Wilson	2014	6.7	292
+50837	Martha Marcy May Marlene	Drama|Thriller	sexual abuse|cult|boundary violations|mumblegore	Sean Durkin	Elizabeth Olsen	Hugh Dancy	John Hawkes	2011	6.7	277
+248774	Obvious Child	Comedy|Romance	independent film|woman director	Gillian Robespierre	Jenny Slate	Jake Lacy	Gaby Hoffmann	2014	6.7	187
+10183	Frozen River	Drama	human trafficking|woman director	Courtney Hunt	Melissa Leo	Misty Upham	Charlie McDermott	2008	6.7	99
+159014	20 Feet from Stardom	Documentary|Music		Morgan Neville	Bette Midler	Mick Jagger	Sting	2013	7.4	85
+32456	Two Girls and a Guy	Drama|Romance	love|revenge|loft|analingus|actor	James Toback	Robert Downey Jr.	Natasha Gregson Wagner	Heather Graham	1997	5.4	24
+49963	Walking and Talking	Comedy|Drama|Romance	independent film|woman director	Nicole Holofcener	Catherine Keener	Anne Heche	Liev Schreiber	1996	6.6	7
+13508	Who Killed the Electric Car?	Documentary	energy supply|automobile industry|independent film	Chris Paine	Martin Sheen	Mel Gibson	Tom Hanks	2006	7.2	59
+22597	The Broken Hearts Club: A Romantic Comedy	Comedy|Drama|Romance	gay|roommate|male friendship|in vitro fertilisation|romantic comedy|lesbian relationship|gay relationship|gay interest	Greg Berlanti	Ben Weber	Timothy Olyphant	Matt McGrath	2000	6.3	25
+9707	Bubba Ho-tep	Comedy|Horror|Thriller|Mystery|Fantasy	john f. kennedy|elvis presley	Don Coscarelli	Bruce Campbell	Ossie Davis	Ella Joyce	2002	6.7	191
+37532	Slam	Drama	independent film	Marc Levin	Saul Williams	Sonja Sohn	Bonz Malone	1998	6.7	7
+26791	Brigham City	Crime|Drama|Mystery|Thriller		Richard Dutcher	Richard Dutcher	Matthew A. Brown	Wilford Brimley	2001	7.3	4
+56666	Fiza	Drama|Foreign|Romance	suicide|loss of brother|laughing|jihad|love|racial tension	Khalid Mohammed	Hrithik Roshan	Karisma Kapoor	Jaya Bachchan	2000	6.1	7
+8675	Orgazmo	Comedy	pornography|sex|secret|fight|star|superhero|independent film|wedding|crime|mormon|woman director|sidekick|henchmen	Trey Parker	Trey Parker	Dian Bachar	Matt Stone	1997	6.2	115
+13132	All the Real Girls	Drama|Romance	southern usa|small town|virgin|independent film|best friend	David Gordon Green	Paul Schneider	Zooey Deschanel	Danny McBride	2003	5.9	30
+47686	Dream with the Fishes	Comedy	independent film		David Arquette	Brad Hunt	Kathryn Erbe	1997	7.7	10
+46989	Blue Car	Drama	independent film|woman director	Karen Moncrieff	Margaret Colin	Agnes Bruckner	David Strathairn	2002	6.7	13
+192132	Palo Alto	Drama	high school|soccer|teenager|older man younger woman relationship|teenage sexuality|woman director	Gia Coppola	Emma Roberts	Jack Kilmer	Nat Wolff	2014	6.4	348
+24424	Ajami	Crime|Drama		Scandar Copti	Fouad Habash	Nisrine Rihan	Elias Saba	2009	6.8	27
+13198	Wristcutters: A Love Story	Comedy|Drama|Fantasy|Romance	independent film|break-up|ex-boyfriend ex-girlfriend relationship|rolling a cigarette|autocide|record player|hypodermic needle|missing pet|head in oven|grocery store|arm in cast|gun in mouth|toast|listening to music	Goran Dukic	Patrick Fugit	Shannyn Sossamon	Shea Whigham	2006	6.7	160
+244267	I Origins	Science Fiction|Drama	independent film|eyes|molecular biologist	Mike Cahill	Michael Pitt	Brit Marling	Astrid Bergès-Frisbey	2014	7.5	1063
+21413	The Battle of Shaker Heights	Comedy|Drama|Romance	fantasy|enemy|sister|high school|battlefield|bully|teenager|strategy|addict	Kyle Rankin	Shia LaBeouf	Elden Henson	Amy Smart	2003	5.6	17
+123678	The Act of Killing	Documentary	corruption|war|indonesia	Joshua Oppenheimer	Anwar Congo	Herman Koto	Syamsul Arifin	2012	7.5	210
+13362	Taxi to the Dark Side	Documentary	taxi|afghanistan|guantanamo bay|torture chamber	Alex Gibney	Brian Keith Allen	Moazzam Begg	Christopher Beiring	2007	6.6	53
+39183	Once in a Lifetime: The Extraordinary Story of the New York Cosmos	Documentary	new york|beckenbauer|pele	Paul Crowder	Pelé	Franz Beckenbauer	Carlos Alberto	2006	4.7	3
+62402	Guiana 1838	Drama	guyana|19th century	Rohit Jagessar	Aasheekaa Bathija	Thomas Garvey	Kumar Gaurav	2004	2.8	3
+206412	Lisa Picard Is Famous			Griffin Dunne	Laura Kirk	Nat DeWolf	Griffin Dunne	2000	4	1
+201132	Antarctica: A Year on Ice	Drama|Adventure|Documentary	biography|antarctica	Anthony Powell	Genevieve Bachman	William Brotman	Michael Christiansen	2013	7.2	29
+251471	A LEGO Brickumentary	Documentary	pop culture|fan culture|documentary|toys	Kief Davidson	Jason Bateman	Matthias Klie		2015	6.4	55
+112456	Hardflip	Drama|Action	skateboarding|forgiveness|sport|family relationships|aftercreditsstinger	Johnny Remo	Randy Wayne	John Schneider	Rosanna Arquette	2012	4.7	5
+20296	Chocolate: Deep Dark Secrets	Thriller		Vivek Agnihotri	Anil Kapoor	Sunil Shetty	Arshad Warsi	2005	3.4	6
+25983	The House of the Devil	Mystery|Horror	ritual|cult|independent film|human sacrifice|eclipse|satanic ritual|mumblegore	Ti West	Jocelin Donahue	Mary Woronov	Greta Gerwig	2009	6	197
+66195	The Perfect Host	Comedy|Thriller|Crime	swimming pool|tea kettle|conga line|spit in the face|convenience store robbery	Nick Tomnay	David Hyde Pierce	Clayne Crawford	Nathaniel Parker	2010	6.2	135
+16155	Safe Men	Comedy|Crime	robbery|organized crime|gangster|safecracker|rosh hashanah	John Hamburg	Sam Rockwell	Steve Zahn	Paul Giamatti	1998	6.3	16
+46727	Speedway Junky	Romance|Drama|Crime	racing car|growing up|scam|male prostitute	Nickolas Perry	Jesse Bradford	Jordan Brower	Jonathan Taylor Thomas	1999	5.2	7
+55180	The Last Big Thing	Comedy|Drama	magazine|independent film|counter-culture|model|arrogance	Dan Zukovic	Dan Zukovic	Mark Ruffalo	Sibel Ergener	1998	6	3
+29015	The Specials	Action|Comedy	superhero	Craig Mazin	Jordan Ladd	Rob Lowe	Jamie Kennedy	2000	5.5	11
+91122	16 to Life	Comedy|Romance	affection|woman director	Becky Smith	Hallee Hirsh	Theresa Russell	Shiloh Fernandez	2009	4.4	5
+18206	Alone With Her	Crime|Drama|Romance|Thriller	obsession|hidden camera|stalker|independent film|invasion of privacy|voyeurism	Eric Nicholas	Colin Hanks	Ana Claudia Talancón	Jordana Spiro	2006	6.2	20
+320146	Creative Control	Drama|Science Fiction	virtual reality|black and white	Benjamin Dickinson	Benjamin Dickinson	Nora Zehetner	Dan Gill	2016	5.4	25
+13856	Special	Drama|Fantasy|Science Fiction	hallucination|superhero|independent film	Hal Haberman	Michael Rapaport	Josh Peck	Robert Baker	2006	6.6	32
+219716	Sparkler			Darren Stein	Park Overall	Veronica Cartwright	Freddie Prinze Jr.	1999	0	1
+43630	The Helix... Loaded	Action|Comedy|Science Fiction						2005	4.8	2
+56491	In Her Line of Fire	Drama|Action|Thriller	rebel|usa president|hostage|airplane	Brian Trenchard-Smith	Mariel Hemingway	David Keith	David Millbern	2006	3.3	9
+99826	The Jimmy Show	Comedy|Drama	stand-up comedy	Frank Whaley	Frank Whaley	Carla Gugino	Ethan Hawke	2002	8	1
+186935	Heli	Crime|Drama	drug cartel|extreme violence	Amat Escalante	Armando Espitia	Andrea Vergara	Linda Gonzalez	2013	6.2	32
+357441	Karachi se Lahore	Family|Comedy			Shehzad Sheikh	Ayesha Omar	Yasir Hussain	2015	8	1
+19344	Loving Annabelle	Drama|Romance	bisexuality|australia|twin brother|friends|melbourne|teacher|lesbian|lgbt|woman director	Katherine Brooks	Erin Kelly	Diane Gaidry	Laura Breckenridge	2006	6.4	55
+242083	Hits	Drama|Comedy	talent|delusion|fame|teenager|viral video	David Cross	Meredith Hagner	Matt Walsh	James Adomian	2014	4.9	23
+18869	Jimmy and Judy	Action|Crime|Drama|Thriller	police|revenge|independent film|video camera|on the run	Randall Rubin	Edward Furlong	Rachael Bella	William Sadler	2006	5.4	8
+26673	Frat Party	Comedy|Romance	sport	Robert Bennett	Randy Wayne	Caroline D'Amore	Jareb Dauplaise	2009	3.5	4
+41830	The Party's Over	Drama	london england|beatnik	Guy Hamilton	Oliver Reed	Clifford David	Ann Lynn	1965	6.1	6
+37694	Proud	Drama	woman director	Mary Pat Kelly	Vernel Bagneris	Marcus Chait	Michael Ciesla	2004	5.5	3
+63287	The Poker House	Drama	rape|drug abuse|independent film	Lori Petty	Jennifer Lawrence	Selma Blair	Bokeem Woodbine	2008	6.1	47
+335874	Childless			Charlie Levi	Barbara Hershey	Joe Mantegna	Diane Venora	2015	4.5	2
+34592	ZMD: Zombies of Mass Destruction	Horror	racist|religion	Kevin Hamedani	Janette Armand	Doug Fahl	Cooper Hopkins	2009	4.7	31
+92635	Snow White: A Deadly Summer	Horror|Thriller		David DeCoteau	Shanley Caswell	Maureen McCormick	Eric Roberts	2012	4.8	11
+258755	Hidden Away	Romance|Drama		Mikel Rueda	Germán Alcarazu	Adil Koukouh	Ana Wagener	2014	7.6	26
+96534	My Last Day Without You	Comedy|Drama|Romance		Stefan C. Schaefer	Ken Duken	Nicole Beharie	Reg E. Cathey	2011	5.7	3
+21283	Steppin: The Movie	Comedy|Romance		Michael Taliferro	Wesley Jonathan	Chrystee Pharris	Anthony Anderson	2009	5	4
+272724	Doc Holliday's Revenge	Western		David DeCoteau	Tom Berenger	Ashley Hayes	Eric Roberts	2014	3.2	3
+84178	Black Rock	Thriller|Horror	friends|remote island|woman director	Katie Aselton	Kate Bosworth	Lake Bell	Jay Paulson	2012	4.9	78
+101179	Truth or Dare	Horror|Thriller|Mystery		Robert Heath	Liam Boyle	Jack Gordon	Florence Hall	2012	5.7	117
+52462	The Pet	Drama|Thriller	independent film	D. Stevens	Pierre Dulat	Andrea Edmondson	Summer Nguyen	2006	5.3	3
+269057	Bang Bang Baby	Science Fiction|Drama|Music	small town|rock star|musical|idol|teenager|1960s|chemical leak|mutations	Jeffrey St. Jules	Jane Levy	Peter Stormare	Justin Chatwin	2014	6.6	8
+287524	Fear Clinic	Horror	phobia|doctor|fear	Robert Hall	Thomas Dekker	Robert Englund	Cleopatra Coleman	2014	4	42
+206213	Zombie Hunter	Comedy|Action|Science Fiction|Thriller	mutant|post-apocalyptic|zombie	Kevin King	Martin Copping	Danny Trejo	Clare Niederpruem	2013	3.5	34
+248402	A Fine Step	Drama		Jonathan Meyers	Luke Perry	Anna Claire Sneed	Leonor Varela	2014	4.1	7
+29146	Charly	Drama|Romance|Science Fiction	experiment|mouse|intelligence test|genius	Ralph Nelson	Cliff Robertson	Claire Bloom	Lilia Skala	1968	6.6	28
+207769	Banshee Chapter	Horror|Thriller	lsd|government|conspiracy|tension|video camera|drug use|writer|desert|radio broadcast|mind bender|number stations|lovecraftian|mk ultra|experimental drug	Blair Erickson	Ted Levine	Katia Winter	Michael McMillian	2013	5.7	92
+271185	Ask Me Anything	Drama|Mystery|Thriller	college|blog|dark secrets	Allison Burnett	Britt Robertson	Christian Slater	Justin Long	2014	5.5	155
+29731	And Then Came Love	Comedy|Romance		Richard Schenkman	Kevin Daniels	Michael Boatman	Jeremy Gumbs	2007	5	1
+292539	Food Chains	Documentary		Sanjay Rawal				2014	7.4	8
+654	On the Waterfront	Crime|Drama	murder|suspense|union|dock|longshoreman|pigeon	Elia Kazan	Marlon Brando	Karl Malden	Lee J. Cobb	1954	8	357
+91070	L!fe Happens	Comedy	baby|roommate|friendship|single|los angeles|dating|pregnancy|woman director	Kat Coiro	Krysten Ritter	Kate Bosworth	Rachel Bilson	2011	5.3	66
+2009	4 Months, 3 Weeks and 2 Days	Drama	rape|hotel room|totalitarian regime|cohabitant|female friendship|dormitory|best friend|contraception|romanian new wave	Cristian Mungiu	Anamaria Marinca	Laura Vasiliu	Vlad Ivanov	2007	7.3	156
+323270	The Horror Network Vol. 1	Horror	anthology	Joseph Graham	Nick Frangione	Artem Mishin	Jan Cornet	2015	5	2
+2652	Hard Candy	Drama|Thriller	suicide|rape|age difference|photographer|ice|shower|menace|lie|pedophilia|manipulation|bedroom|sadism|electric shock|coffee shop|castration|insanity|vigilante|sociopath|deception|neighbor|teenage girl|crying|torture|sadist|pedophile|cruelty|older man younger woman relationship|one day|justice|drinking|rooftop|held captive|mental illness|threat|sexual torture|screaming|electrical torture|childhood sexual abuse|photo studio|verbal abuse	David Slade	Patrick Wilson	Ellen Page	Sandra Oh	2005	6.8	701
+9813	The Quiet	Drama|Thriller	depression|christmas party|deaf-mute|daughter|high school sports|blood splatter|independent film|mother daughter relationship|incest|woman director	Jamie Babbit	Elisha Cuthbert	Camilla Belle	Edie Falco	2005	6.1	73
+60421	Circumstance	Drama	sexual identity|lesbian relationship|homosexuality|woman director	Maryam Keshavarz	Nikohl Boosheri	Sarah Kazemy	Reza Sixo Safai	2011	7.4	23
+157354	Fruitvale Station	Drama	police brutality|based on true story|racism|docudrama|day in a life	Ryan Coogler	Michael B. Jordan	Octavia Spencer	Melonie Diaz	2013	7.3	390
+127867	The Brass Teapot	Comedy|Fantasy|Thriller	fantasy|based on comic book|money|magical object|woman director	Ramaa Mosley	Juno Temple	Michael Angarano	Alexis Bledel	2012	5.8	160
+3170	Bambi	Animation|Drama|Family	forest|coming of age|best friend|loss of loved one	David Hand	Donnie Dunagan	Peter Behn	Stan Alexander	1942	6.8	1405
+14014	The Hammer	Comedy	transporter|sport|independent film	Charles Herman-Wurmfeld	Adam Carolla	Oswaldo Castillo	Harold House Moore	2007	6.5	15
+15708	Latter Days	Drama|Comedy|Romance	gay|coming out|religion|mormon	C. Jay Cox	Steve Sandvoss	Wes Ramsey	Jacqueline Bisset	2003	6.7	56
+146882	Elza	Drama	france|caribbean islands|caribbean|woman director	Mariette Monpierre	Stana Roumillac	Vincent Byrd Le Sage	Christophe Cherki	2011	0	0
+215918	1982	Drama	drug addiction|father daughter relationship|semi autobiographical	Tommy Oliver	Bokeem Woodbine	Sharon Leal	Wayne Brady	2013	5	1
+84200	For a Good Time, Call...	Comedy	crude humor|best friend|phone sex|innuendo|dirty joke	Jamie Travis	Ari Graynor	Lauren Miller	Mark Webber	2012	5.8	110
+84184	Celeste & Jesse Forever	Comedy|Drama|Romance	relationship problems|male female relationship|divorce|best friends in love	Lee Toland Krieger	Rashida Jones	Andy Samberg	Elijah Wood	2012	6.4	163
+45767	Time Changer	Comedy|Drama|Family|Science Fiction	time travel|time machine|christian film	Rich Christiano	D. David Morin	Gavin MacLeod	Hal Linden	2002	5.2	9
+14823	London to Brighton	Crime|Drama|Thriller	suspense	Paul Andrew Williams	Georgia Groome	Johnny Harris	Sam Spruell	2006	6.5	34
+367551	American Hero	Action|Comedy|Science Fiction		Nick Love	Stephen Dorff	Eddie Griffin	Bill Billions	2015	5	62
+343409	Windsor Drive	Thriller|Mystery	woman director	Natalie Bible'	Samaire Armstrong	Anna Gurji	Matt Cohen	2015	2	1
+60243	A Separation	Drama	emigration|class|money|maid|divorce|iran|caregiver|alzheimer's disease|marital separation|iranian	Asghar Farhadi	Leila Hatami	Kimia Hosseini	Merila Zarei	2011	7.7	469
+57294	Crying with Laughter	Comedy|Drama|Thriller	kidnapping|stand-up comedy|dark comedy|night club|landlord|alcoholic|stand-up comedian|dark humor|swearing	Justin Molotnikov	Stephen McCole	Malcolm Shields	Andrew Neil	2009	7	1
+11446	Welcome to the Dollhouse	Comedy|Drama	parents kids relationship|sister sister relationship|mockery|ugliness|independent film|little girl|school life	Todd Solondz	Heather Matarazzo	Victoria Davis	Christina Brucato	1995	6.9	103
+47889	Ruby in Paradise	Drama|Romance	independent film	Victor Nunez	Ashley Judd	Todd Field	Bentley Mitchum	1993	5.6	10
+25461	Raising Victor Vargas	Drama|Romance	independent film	Peter Sollett	Victor Rasuk	Judy Marte	Melonie Diaz	2002	7.8	13
+905	Pandora's Box	Drama|Thriller|Romance	london england|casino|irony|forbidden love|loss of husband|reward|silent film	G.W. Pabst	Louise Brooks	Fritz Kortner	Francis Lederer	1929	7.6	45
+279759	Harrison Montgomery							2008	0	0
+78705	Live-In Maid	Drama|Foreign		Jorge Gaggero	Norma Aleandro	Norma Argentina 	Marcos Mundstock	2004	7.8	3
+25212	Deterrence	Action|Drama|Mystery|Thriller	diner|judgment call	Rod Lurie	Kevin Pollak	Timothy Hutton	Sheryl Lee Ralph	2000	6.1	7
+26899	The Mudge Boy	Drama	chicken|bullying|rape of a male|misfit|homosexuality|independent film|coming of age|gay sex	Michael Burke	Emile Hirsch	Tom Guiry	Richard Jenkins	2003	7.3	23
+146269	The Young Unknowns	Drama	woman director	Catherine Jelski	Devon Gummersall	Arly Jover	Eion Bailey	2000	0	0
+292483	Not Cool	Comedy	sex|thanksgiving|friendship|high school|love|coming of age|wild party	Shane Dawson	Shane Dawson	Cherami Leigh	Drew Monson	2014	3.7	25
+14451	Dead Snow	Horror|Comedy	norway|undead|zombie|wintry	Tommy Wirkola	Charlotte Frogner	Stig Frode Henriksen	Vegar Hoel	2009	6.1	311
+10105	Saints and Soldiers	Action|Adventure|Drama|History|War	winter|belgium|world war ii|nazis|bravery|ardennen|slaughter|nazi germany|soldier	Ryan Little	Larry Bagby	Alexander Polinsky	Kirby Heyborne	2003	6.6	98
+211557	Vessel	Horror|Science Fiction		Clark Baker	Brandon Bales	Brandy Maasch	Julie Mintz	2012	5.9	8
+838	American Graffiti	Comedy|Drama	farewell|rock and roll|robbery|love at first sight|car race|radio station|car breakdown|vandalism|radio|radio presenter|airplane|car|child	George Lucas	Richard Dreyfuss	Ron Howard	Paul Le Mat	1973	6.9	324
+40862	Iraq for Sale: The War Profiteers	Documentary		Robert Greenwald	Shereef Akeel			2006	8	6
+13158	Aqua Teen Hunger Force Colon Movie Film for Theaters	Animation|Comedy	africa|blood splatter|surrealism|blood|robot|adult animation	Dave Willis	Dana Snyder	Carey Means	Dave Willis	2007	6.5	35
+84332	Safety Not Guaranteed	Comedy|Romance|Science Fiction|Drama	time travel	Colin Trevorrow	Aubrey Plaza	Mark Duplass	Jake Johnson	2012	6.8	556
+74510	Kevin Hart: Laugh at My Pain	Comedy|Documentary	stand-up comedy	Tim Story	Kevin Hart	Na'im Lynn		2011	7.7	43
+74725	Kill List	Horror|Thriller|Crime	hotel|wife husband relationship|hitman|infection|forest|cult|priest|murderer|brutality|bonfire|ceremony|ex soldier|ritual sacrifice|contract killer|video tape|folk horror|mumblegore	Ben Wheatley	Neil Maskell	MyAnna Buring	Harry Simpson	2011	6	210
+58428	The Innkeepers	Horror|Thriller	anti terror|terror|beer|supernatural|towel|inn|phone|whispering|casa encantada|mumblegore	Ti West	Sara Paxton	Pat Healy	Kelly McGillis	2011	5.4	219
+8416	The Conformist	Drama	paris|italy|assassin|fascism|benito mussolini	Bernardo Bertolucci	Jean-Louis Trintignant	Stefania Sandrelli	Gastone Moschin	1970	7.6	127
+36584	Interview with the Assassin	Drama|Thriller	assassination|paranoia|suspense|conspiracy	Neil Burger	Dylan Haggerty	Renee Faia	Dennis Lau	2002	5.6	5
+13429	Donkey Punch	Horror|Drama|Thriller|Crime		Olly Blackburn	Nichola Burley	Sian Breckin	Jaime Winstone	2008	4.5	52
+9022	All the Boys Love Mandy Lane	Horror|Mystery|Thriller	suicide attempt|gun|texas|mass murder|farm worker|planned murder|beauty|dying and death|fraud|plan|surprise|farm|victim of murder|conspiracy of murder|high school|murder|youth|beautiful girl|female corpse	Jonathan Levine	Amber Heard	Anson Mount	Michael Welch	2008	5.7	209
+22530	Bled	Horror	vampire|daywalker	Christopher Hutson	Sarah Farooqui	Chris Ivan Cevic	Alex Petrovitch	2008	3.8	4
+288	High Noon	Western	gunslinger|showdown|fistfight|morality|u.s. marshal|battle|justice|one against many|quick draw|brawl|street shootout	Fred Zinnemann	Gary Cooper	Grace Kelly	Thomas Mitchell	1952	7.6	334
+14275	Hoop Dreams	Documentary	chicago|sports team|ghetto|narration|college|sport|basketball|high school sports|independent film|inner city|high school student	Steve James	William Gates	Arthur Agee	Steve James	1994	7.7	87
+2287	Rize	Documentary	street gang|hip-hop|dance|fight|breakdance|ghetto|musical|clowning|gang|los angeles	David LaChapelle	Christopher Toler	Tommy the Clown	Miss Prissy	2005	5.9	13
+18734	L.I.E.	Drama	independent film	Michael Cuesta	Paul Dano	Bruce Altman	Brian Cox	2001	6.7	31
+206197	The Sisterhood of Night	Mystery|Drama|Thriller	witch|woman director	Caryn Waechter	Kara Hayward	Georgie Henley	Olivia DeJonge	2015	6.5	31
+26837	B-Girl	Crime|Drama|Music	dancing|hip-hop|b-girl|street dance|b-boying|b-girling|dance crew|woman director	Emily Dell	Julie 'Jules' Urich	Missy Yager	Wesley Jonathan	2009	5.5	7
+7859	Half Nelson	Drama	date|ex-girlfriend|bicycle|crack|independent film	Ryan Fleck	Ryan Gosling	Jeff Lima	Shareeka Epps	2006	6.5	240
+302579	Naturally Native	Drama	native american|racism|family|woman director	Valerie Red-Horse	Valerie Red-Horse	Yvonne Russo	Irene Bedard	1999	0	0
+51955	Hav Plenty	Action|Comedy|Romance|Science Fiction|Thriller		Christopher Scott Cherot	Christopher Scott Cherot	Chenoa Maxwell	Tammi Katherine Jones	1997	0	0
+376004	Adulterers	Thriller|Crime|Drama		H.M. Coakley	Sean Faris	Danielle Savre	Mehcad Brooks	2016	5.2	16
+158752	Escape from Tomorrow	Horror|Fantasy		Randy Moore	Roy Abramsohn	Elena Schuber	Katelynn Rodriguez	2013	4.8	87
+40658	Starsuckers	Documentary|Foreign		Chris Atkins	Ellis Cashmore	Max Clifford	Richard Curtis	2009	6.2	5
+296943	The Hadza:  Last of the First	Documentary		Bill Benenson				2014	0	0
+118612	After	Mystery|Thriller	coma|crash|accepting death	Ryan Smith	Steven Strait	Karolina Wydra	Sandra Ellis Lafferty	2012	5.6	63
+138976	Treachery	Drama		Travis Romero	Matthew Ziff	Michael Biehn	Sarah Butler	2013	4.8	5
+323967	Walter	Drama|Comedy	god|woman director	Anna Mastro	Andrew J. West	Justin Kirk	Virginia Madsen	2015	5.3	26
+3080	Top Hat	Comedy|Music|Romance	venice|dance|musical|tap dancing|stage show|fashion designer|mistaken identity|fashion|valet|rapier	Mark Sandrich	Fred Astaire	Ginger Rogers	Edward Everett Horton	1935	7.4	59
+2667	The Blair Witch Project	Horror|Mystery	witch|voodoo|legend|sorcery|maryland|forest|footage|horror|true|student|lost|found footage|film	Daniel Myrick	Michael C. Williams	Heather Donahue	Joshua Leonard	1999	6.3	1055
+9459	Woodstock	History|Documentary|Music	hippie|free love|musical|music|woodstock|music festival|rock music|summer	Michael Wadleigh	Joe Cocker	Richie Havens	Joan Baez	1970	7.1	66
+11598	The Kentucky Fried Movie	Comedy	journalism|commercial|television|tv show|manipulation of the media|tv ratings|satire|television producer	John Landis	Evan C. Kim	Bong Soo Han	Marilyn Joi	1977	6.4	66
+26916	Mercy Streets	Action|Adventure|Drama	suspense	Jon Gunn	Eric Roberts	David A.R. White	Cynthia Watros	2000	5.5	2
+181940	Carousel of Revenge	Thriller|Mystery		Gene Teigland	Erik Allen	Randy Baranczyk	Chris Carlson	2007	0	0
+125263	Broken Vessels	Drama		Scott Ziehl	Todd Field	Jason London	Roxana Zal	1998	6	2
+263503	Water & Power	Crime|Drama		Richard Montoya	Enrique Murciano	Nicholas Gonzalez	Clancy Brown	2014	3	1
+324322	They Will Have to Kill Us First	Music|Documentary	woman director	Johanna Schwartz	Aliou Touré	Oumar Touré	Garba Touré	2015	5	1
+331493	Light from the Darkroom							2014	0	0
+375950	The Country Doctor	Drama|Comedy	hospital|doctor	Thomas Lilti	François Cluzet	Marianne Denicourt	Isabelle Sadoyan	2016	6	63
+278348	The Maid's Room	Thriller		Michael Walker	Paula Garcés	Annabella Sciorra	Bill Camp	2014	4.8	4
+704	A Hard Day's Night	Comedy|Music	adolescence|culture clash|press conference|behind the scenes|police chase|mockumentary|older man younger woman relationship|shaving|the beatles song|railway station|performer|psychotronic|generation gap|television director	Richard Lester	John Lennon	Paul McCartney	George Harrison	1964	7.3	168
+70875	The Harvest (La Cosecha)	Documentary	migration|immigration|agriculture|food|human rights|pesticide|environment|children's rights|migrant farmworker|labor|latino|child labor	U. Roberto Romano				2011	0	0
+75986	Love Letters	Drama|Thriller	obsession|radio|nudity|letter|love|romance|lingerie|extramarital affair|woman director	Amy Holden Jones	Jamie Lee Curtis	Bonnie Bartlett	Matt Clark	1983	4.6	4
+385636	Juliet and Alfa Romeo	Comedy|Drama	pornography|sex|love|teenager|death	Blaž Završnik	Dario Nožić Serini	Jan Gerl Korenc	Špela Colja	2015	6	1
+14438	Fireproof	Drama	father son relationship|fire|firemen|christian|advice|marriage|faith|christian film|dysfunctional marriage|religious conversion|hospital	Alex Kendrick	Kirk Cameron	Erin Bethea	Ken Bevel	2008	7	100
+211086	Faith Connections	Documentary|Drama	himalaya|hindu|pilgrimage|faith|hinduism|little boy|spirituality|new age|religion|orphan|india|religious|child abandonment|ganja|kumbh mela|ganga	Pan Nalin	Bhole Baba	Hatha Yogi Baba	Pant Shirt Baba	2013	4.2	3
+23069	Benji	Adventure|Family|Romance	hostage|affection|rescue|dog|animal actor|benji	Joe Camp	Patsy Garrett	Allen Fiuzat	Cynthia Smith	1974	6.1	35
+83	Open Water	Drama|Thriller	diving|cataclysm|nightmare|panic|red sea|primal fear|scuba diving|shark|scuba	Chris Kentis	Blanchard Ryan	Daniel Travis	Saul Stein	2004	5.4	315
+89857	High Road	Comedy		Matt Walsh	Kathryn Burns	Lizzy Caplan	Michael Coleman	2012	5.8	22
+30315	Kingdom of the Spiders	Horror|Science Fiction	hotel|small town|siege|independent film|corpse|tarantula|death|animal attack|spiders	John 'Bud' Cardos	William Shatner	Tiffany Bolling	Woody Strode	1977	5.7	30
+14358	Mad Hot Ballroom	Documentary|Family	competition|documentary|dance contest|ballroom dancing|kids|woman director	Marilyn Agrelo				2005	7.2	8
+2056	The Station Agent	Drama|Comedy	train station|new jersey|small person|friendship|newfoundland	Tom McCarthy	Peter Dinklage	Patricia Clarkson	Bobby Cannavale	2003	7.4	210
+41144	To Save A Life	Drama	christian|independent film	Brian Baugh	Randy Wayne	Deja Kreutzberg	Joshua Weigel	2009	6.2	21
+35199	Wordplay	Documentary	competition|documentary|contest|crossword puzzle	Patrick Creadon	Will Shortz	Merl Reagle	Tyler Hinman	2006	7.3	10
+14271	Beyond the Mat	Documentary	wrestling|sport|controversial|ecw|wwe	Barry W. Blaustein	Mick Foley	Terry Funk	Vince McMahon	1999	7.8	17
+16653	The Singles Ward	Comedy|Drama|Family|Romance		Kurt Hale	Will Swenson	Connie Young	Daryn Tufts	2002	7.5	4
+14757	Osama	Drama	independent film	Siddiq Barmak	Marina Golbahari	Arif Herati	Zubaida Sahar	2003	6.3	32
+84401	Sholem Aleichem: Laughing In The Darkness	Documentary		Joseph Dorman	Rachel Dratch	Hillel Halkin	Jason Kravitz	2012	7	2
+23655	Groove	Drama|Music|Romance	independent film	Greg Harrison	Hamish Linklater	Denny Kirkwood	Mackenzie Firgens	2000	5.6	6
+36825	The R.M.	Comedy|Crime|Family		Kurt Hale	Kirby Heyborne			2003	4.8	4
+33430	Twin Falls Idaho	Drama|Romance	independent film	Michael Polish	Mark Polish	Michael Polish	Michele Hicks	1999	7	11
+12281	Mean Creek	Crime|Drama	suicide|alcohol|secret|birthday|lake|oregon|brother|party|love|friends|prank|bully|drug|gay man|naked|invite|dare	Jacob Aaron Estes	Rory Culkin	Scott Mechlowicz	Trevor Morgan	2004	6.9	106
+125052	Hurricane Streets	Romance|Crime|Drama	prison|new mexico|smuggling|gang|theft	Morgan J. Freeman	Brendan Sexton III	Antoine McLean	Mtume Gant	1997	4.8	4
+96238	Never Again	Comedy|Romance	romantic comedy	Eric Schaeffer	Jeffrey Tambor	Jill Clayburgh	Caroline Aaron	2002	4	3
+30246	Civil Brand	Crime|Drama|Thriller	woman director	Neema Barnette	LisaRaye McCoy	N'Bushe Wright	Monica Calhoun	2003	5.3	4
+7301	Lonesome Jim	Comedy|Drama|Romance	sexuality|parents kids relationship|indiana|anti hero|melancholy|brother|uncle	Steve Buscemi	Casey Affleck	Kevin Corrigan	Liv Tyler	2005	6.4	26
+172533	Drinking Buddies	Romance|Drama	male female relationship|co-worker|relationship|mumblecore	Joe Swanberg	Olivia Wilde	Jake Johnson	Anna Kendrick	2013	6	356
+180383	Deceptive Practice: The Mysteries and Mentors of Ricky Jay	Documentary	magic|woman director	Molly Bernstein	Ricky Jay	Dick Cavett	Winston Simon	2012	7.1	17
+346	Seven Samurai	Action|Drama	japan|samurai|peasant|looting|rice|fencing|village|moral ambiguity|battle|practice|16th century	Akira Kurosawa	Toshirō Mifune	Takashi Shimura	Yoshio Inaba	1954	8.2	878
+84318	The Other Dream Team	Documentary	olympic games|sport|basketball|basketball team	Marius Markevicius	Greg Speirs	Jim Lampley	Bill Walton	2012	6.9	7
+45145	Johnny Suede	Comedy|Romance	sex|nightclub|nudity|musician|song|rock|idol|music|rent|liar|independent film	Tom DiCillo	Brad Pitt	Calvin Levels	Catherine Keener	1991	4.7	13
+13983	Finishing The Game	Comedy	satire|independent film|spoof	Justin Lin	Roger Fan	Sung Kang	Monique Gabriela Curnen	2007	4.9	8
+45649	Rubber	Comedy|Drama|Fantasy|Horror|Mystery	exploding building|duringcreditsstinger	Quentin Dupieux	Thomas F. Duffy	David Bowe	Stephen Spinella	2010	5.7	251
+19844	Kiss the Bride	Drama|Comedy|Romance	gay interest	C. Jay Cox	Tori Spelling	Les Williams		2007	4.2	11
+21801	The Slaughter Rule	Drama		Alex Smith	Ryan Gosling	David Morse	Clea DuVall	2002	6.2	9
+43933	Monsters	Drama|Thriller|Science Fiction	monster|pyramid|radio|dystopia|infection|forest|low-budget|alien|alien invasion|central america|vigil|cattle|dead fish	Gareth Edwards	Whitney Able	Scoot McNairy	Annalee Jefferies	2010	6.2	587
+73511	The Californians	Drama|Comedy		Jonathan Parker	Noah Wyle	Illeana Douglas	Kate Mara	2005	4	1
+43653	The Living Wake	Comedy	independent film	Sol Tryon	Jesse Eisenberg	Mike O'Connell	Jim Gaffigan	2007	5	1
+139715	Detention of the Dead	Comedy|Horror	high school|independent film|zombie|extreme violence	Alex Craig Mann	Jacob Zachar	Alexa Nikolas	Christa Brittany  Allen	2012	4.5	34
+45380	Crazy Stone	Action|Comedy		Ning Hao	Guo Tao	Liu Hua	Liu Gang	2006	6.9	22
+30867	Scott Walker: 30 Century Man	Documentary|Music	music	Stephen Kijak	Scott Walker	Damon Albarn	David Bowie	2006	7	8
+81220	Everything Put Together	Drama	independent film	Marc Forster	Radha Mitchell	Megan Mullally	Catherine Lloyd Burns	2001	5	2
+253626	Good Kill	Action|Drama|Thriller	pilot|suspicion|drone|u.s. military|air force base|combat drone	Andrew Niccol	Ethan Hawke	January Jones	Zoë Kravitz	2015	5.9	208
+294550	The Outrageous Sophie Tucker			William Gazecki				2014	0	0
+90369	Now Is Good	Drama|Romance	cancer|teenager|teen drama|bucket list|based on young adult novel	Ol Parker	Dakota Fanning	Jeremy Irvine	Kaya Scodelario	2012	7.3	371
+117942	Girls Gone Dead	Horror|Comedy		Michael Hoffman Jr.	Katie Peterson	Shea Stewart	Brandy Whitford	2012	3.5	14
+380097	America Is Still the Place							0	0	0
+322194	Subconscious	Action|Thriller|Mystery	submarine|woman director	Georgia Hilton	Tim Abell	Naomi Brockwell	Aleisha Force	2015	3.4	4
+98568	Enter Nowhere	Mystery|Science Fiction|Thriller	cabin|time travel|woods|cabin in the woods|lost|german soldier|time paradox	Jack Heller	Katherine Waterston	Scott Eastwood	Sara Paxton	2011	6.5	49
+119657	El Rey de Najayo	Crime|Drama		Fernando Baez Mella	Manny Pérez	Luz Garcia	Sergio Carlo	2012	0	0
+380733	Fight to the Finish	Romance|Action	sport|fighting	Warren Sheppard	Jennifer Hale	Evan Hannemann	Tonya Kay	2016	5.2	3
+285743	Alleluia! The Devil's Carnival	Music|Horror	carnival|musical|sequel|devil|dark carnival	Darren Lynn Bousman	Terrance Zdunich	Paul Sorvino	Marc Senter	2016	6	2
+362765	The Sound and the Shadow	Thriller|Comedy|Mystery		Justin Paul Miller	Joseph E. Murray	Alex Anfanger	Rhomeyn Johnson	2014	0	0
+379532	Rodeo Girl	Family		Joel Paul Reisig	Kevin Sorbo	Sophie Bolen	Derek Brandon	2016	5.5	1
+253261	Born to Fly: Elizabeth Streb vs. Gravity	Documentary	woman director	Catherine Gund	Elizabeth Streb	Fabio Tavares	Sarah Callan	2014	5	1
+297100	The Little Ponderosa Zoo							2014	2	1
+15239	The Toxic Avenger	Science Fiction|Action|Comedy|Horror	corruption|mayor|anti hero|sadism|toxic|movie reference|person on fire|t shirt|workout|health club|rabid anger|disfigured face|superhero spoof|strong man|car run over|shock humor	Lloyd Kaufman	Mitch Cohen	Andree Maranda	Jennifer Prichard	1984	6.3	113
+94072	Straight Out of Brooklyn	Drama		Matty Rich				1991	4.3	4
+4107	Bloody Sunday	Action|Adventure|Drama|History	northern ireland|independent film|civil rights	Paul Greengrass	James Nesbitt	Allan Gildea	Gerard Crossan	2002	7.2	53
+325579	Diamond Ruff							2015	2.4	4
+15624	Conversations with Other Women	Drama|Romance	dialogue|talking|bridesmaid|wedding reception|wedding|dialogue driven	Hans Canosa	Helena Bonham Carter	Aaron Eckhart	Yury Tsykun	2006	6.2	38
+17287	Poultrygeist: Night of the Chicken Dead	Horror|Comedy	musical|zombie	Lloyd Kaufman	Jason Yachanin	Kate Graham	Allyson Sereboff	2006	5.9	41
+198370	Mutual Friends			Matthew Watts	Caitlin Fitzgerald	Cheyenne Jackson	Peter Scanavino	2014	0	0
+3062	42nd Street	Music|Comedy|Romance	philadelphia|musical|stage show|director|broken ankle|chorus line|pet dog|broadway|fainting|chorus girl|opening night|crutch|theatrical backer|eviction|show producer|chorine|plaster cast|show must go on|financial crisis|sock on the jaw	Lloyd Bacon	Warner Baxter	Bebe Daniels	George Brent	1933	6.1	37
+328307	Rise of the Entrepreneur: The Search for a Better Way							2014	8	1
+15389	Metropolitan	Comedy|Drama	upper class|new york|independent film|debutante|young adult	Whit Stillman	Edward Clements	Chris Eigeman	Taylor Nichols	1990	7	38
+464	As It Is in Heaven	Romance|Drama|Comedy|Music	individual|underdog|mentally disabled|loss of mother|sweden|pastor|suppressed past|heart attack|loss of father|conductor|choir|violent husband|church choir|choirmaster|dying and death|village|music|concert|secret love	Kay Pollak	Michael Nyqvist	Frida Hallgren	Helen Sjöholm	2004	6.9	42
+308467	Roadside	Horror|Drama		Eric England	Ace Marrero	Katie Stegeman		2013	4.2	5
+8193	Napoleon Dynamite	Comedy	underdog|brother brother relationship|idaho|high school|chat|independent film|teenager|school dance|social outcast|aftercreditsstinger	Jared Hess	Jon Heder	Aaron Ruell	Jon Gries	2004	6.7	554
+188166	Blue Ruin	Crime|Thriller	revenge|drifter|virginia|character study|neo-noir|visual storytelling|mumblegore	Jeremy Saulnier	Macon Blair	Devin Ratray	Amy Hargreaves	2014	6.9	462
+23827	Paranormal Activity	Horror|Mystery	haunting|psychic|entity|demonic possession|found footage	Oren Peli	Katie Featherston	Micah Sloat	Mark Fredrichs	2007	5.9	1316
+1282	Dogtown and Z-Boys	Documentary	skateboarding|independent film	Stacy Peralta	Sean Penn	Jay Adams	Henry Rollins	2001	7.2	52
+762	Monty Python and the Holy Grail	Adventure|Comedy|Fantasy	holy grail|monk|scotland yard|swordplay|camelot|round table|chapter|aggression by animal|knight|king arthur|wedding reception|midnight movie|monty python|knights of the round table|anarchic comedy	Terry Gilliam	Graham Chapman	John Cleese	Terry Gilliam	1975	7.8	1708
+64499	Quinceañera	Drama		Richard Glatzer	Emily Rios	Jesse Garcia	Chalo González	2006	7	7
+281189	Gory Gory Hallelujah		woman director	Sue Corcoran				2003	1	1
+1435	Tarnation	Documentary|Drama	schizophrenia|gay|usa|rape|texas|loss of sense of reality|foster parents|single|homosexuality|relationship|psychopathy|family feud|electro shock	Jonathan Caouette	Renee Leblanc	Adolph Davis	Jonathan Caouette	2003	7.5	22
+47546	I Want Your Money	Documentary						2010	3.8	5
+189711	Love in the Time of Monsters	Horror|Comedy		Matt Jackson	Kane Hodder	Doug Jones	Gena Shaw	2014	5	2
+19204	The Beyond	Horror	hotel|experiment|hell|gore|morgue|undead|blood|zombie|violence|gothic horror|gothic|mutilation|ghost|blindness|video nasty|acid|grim|dire|entrails	Lucio Fulci	Catriona MacColl	David Warbeck	Cinzia Monreale	1981	6.6	117
+9029	What Happens in Vegas	Comedy|Romance	casino|hotel|roommate|fictitious marriage|romantic comedy|rivalry|wedding|las vegas	Tom Vaughan	Ashton Kutcher	Cameron Diaz	Lake Bell	2008	5.8	923
+18045	The Dark Hours	Horror|Science Fiction|Thriller	canada|winter|hostage|olympic games|cabin|psychopath|basement|surrealism|suspense|snow|blood|psychiatrist|game|mental patient|axe murder	Paul Fox	Kate Greenhouse	Aidan Devine	Gordon Currie	2005	5.5	22
+11240	My Beautiful Laundrette	Romance|Drama|Comedy	london england|gay|immigration|society|british|independent film|gay interest|racism	Stephen Frears	Gordon Warnecke	Daniel Day-Lewis	Roshan Seth	1985	6.6	51
+43743	Fabled	Drama|Mystery|Thriller	independent film					2002	0	0
+157909	Show Me	Drama|Thriller	kidnapping	Cassandra Nicolaou	Michelle Nolden	Katharine Isabelle	Kett Turton	2004	5.6	4
+10238	Cries and Whispers	Drama	sister sister relationship|sweden|dying and death	Ingmar Bergman	Harriet Andersson	Ingrid Thulin	Kari Sylwan	1972	7.8	115
+3059	Intolerance	Drama	usa|naivety|intolerance|mill|marriage|wedding|massacre|protestant|silent film|multiple storylines|reformer|saved from hanging|jesus	D.W. Griffith	Lillian Gish	Mae Marsh	Robert Harron	1916	7.4	60
+15800	Trekkies	Documentary	pop culture|fan culture|documentary|science fiction|space opera|fan convention|fandom	Roger Nygard	Denise Crosby	Barbara Adams	Majel Barrett	1997	6.3	22
+65203	The Broadway Melody	Drama|Music|Romance	musical|singer|pre-code|wisecrack humor|early sound film|partially lost film	Harry Beaumont	Charles King	Anita Page	Bessie Love	1929	5	19
+764	The Evil Dead	Horror	falsely accused|beheading|audio tape|log cabin|chain saw|giant plant|aggression by plant|lodge|friends|stop motion|evil|occult|book of the dead|necronomicon|demonic possession|video nasty|unofficial remake	Sam Raimi	Bruce Campbell	Ellen Sandweiss	Richard DeManincor	1981	7.3	894
+103620	Maniac	Horror	prostitute|mannequin|remake|murder|gore|serial killer|scalping|misogynist|mumblegore	Franck Khalfoun	Elijah Wood	America Olivo	Nora Arnezeder	2012	6	316
+319069	Censored Voices	History|Documentary	woman director	Mor Loushy	Amos Oz			2015	5.1	8
+14278	Murderball	Documentary	paralympics|wheelchair|sport|rugby	Henry Alex Rubin	Joe Bishop	Keith Cavill	Andy Cohn	2005	6.9	23
+25678	American Ninja 2: The Confrontation	Action|Adventure|Drama	marine corps|army|ninja	Sam Firstenberg	Michael Dudikoff	Steve James	Larry Poindexter	1987	4.9	49
+79161	51 Birch Street	Documentary		Doug Block	Carol Block	Doug Block	Ellen Block	2006	6.8	6
+371690	Rotor DR1	Science Fiction|Family		Chad Kapper	Christian Kapper	Natalie Welch	Tom E. Nicholson	2015	4.7	3
+389	12 Angry Men	Drama	judge|jurors|sultriness|death penalty|father murder|puerto rican|anonymity|court case|heat|group|class|innocence|court|courtroom	Sidney Lumet	Henry Fonda	Martin Balsam	John Fiedler	1957	8.2	2078
+52032	My Dog Tulip	Animation|Comedy|Drama	human animal relationship|dog|german shepherd|woman director	Paul Fierlinger	Christopher Plummer	Lynn Redgrave	Isabella Rossellini	2009	7.6	9
+3078	It Happened One Night	Comedy|Romance	miami|reference to the big bad wolf|reporter	Frank Capra	Clark Gable	Claudette Colbert	Walter Connolly	1934	7.7	275
+38810	Dogtooth	Drama	male nudity|female nudity|hostage|paranoia|dysfunctional family|unsimulated sex|incest|lesbian sex|mental illness|explicit sex|sexual awakening|fantasy world|isolated house|brother sister incest|home education|sister sister incest	Yorgos Lanthimos	Hristos Passalis	Angeliki Papoulia	Mary Tsoni	2009	6.9	332
+21525	Tupac: Resurrection	Music|Documentary	rap music|hip-hop|blunt|woman director	Lauren Lazin	Tupac Amaru Shakur			2003	8	26
+55123	Tumbleweeds	Comedy|Drama	independent film	Gavin O'Connor	Janet McTeer	Kimberly J. Brown	Jennifer Paige	1999	6.2	11
+11980	The Prophecy	Fantasy|Horror|Thriller	angel|archangel gabriel|menschheit	Gregory Widen	Christopher Walken	Elias Koteas	Virginia Madsen	1995	6.4	138
+11956	When the Cat's Away	Comedy	paris|cat	Cédric Klapisch	Garance Clavel	Zinedine Soualem	Renée Le Calm	1996	6.1	16
+1550	Pieces of April	Comedy|Drama	sex|thanksgiving|road trip|love|independent film|neighbor|marijuana|family|illness	Peter Hedges	Katie Holmes	Derek Luke	Patricia Clarkson	2003	6.4	64
+162396	The Big Swap			Niall Johnson	Mark Adams	Mark Caven	Allison Egan	1998	0	0
+26518	Old Joy	Drama	woman director	Kelly Reichardt	Daniel London	Will Oldham	Tanya Smith	2006	6.3	36
+8942	Wendy and Lucy	Drama	usa|friendship|survival|scar|family|woman director|journey|mysterious past	Kelly Reichardt	Michelle Williams	Will Patton	Will Oldham	2008	6.4	64
+68412	3 Backyards	Drama	independent film	Eric Mendelsohn	Edie Falco	Embeth Davidtz	Elias Koteas	2010	4.8	4
+2786	Pierrot le Fou	Drama|Thriller	paris|painting|independent film|money|bombing|bullet|dock|french noir	Jean-Luc Godard	Jean-Paul Belmondo	Anna Karina	Graziella Galvani	1965	7.6	127
+87943	Sisters in Law	Documentary	woman director	Kim Longinotto				2005	7.3	2
+73981	Ayurveda: Art of Being	Documentary	philosophy|india|healing	Pan Nalin				2001	5.5	3
+91721	Nothing But a Man	Drama		Michael Roemer	Ivan Dixon	Abbey Lincoln	Julius Harris	1964	7	2
+118452	First Love, Last Rites	Drama	sex|misfit|boring	Jesse Peretz	Giovanni Ribisi	Natasha Gregson Wagner	Donal Logue	1998	3	1
+47534	Fighting Tommy Riley	Action|Adventure|Drama	boxer|massage|unrequited love|locker room|independent film|gay interest|jock|undressing|school teacher|boxing trainer|lgbt athlete|punching bag|boxing	Eddie O'Flaherty	J.P. Davis	Eddie Jones	Christina Chambers	2005	5.3	4
+40914	Royal Kill	Action|Thriller	bodyguard|princess|female assassin|soldier|heir	Babar Ahmed	Pat Morita	Eric Roberts	Gail Kim	2009	2.8	6
+365052	The Looking Glass			John D. Hancock	Dorothy Tristan	Jace Casey	Jace Casey	2015	7	1
+13282	Death Race 2000	Action|Comedy|Science Fiction	dystopia|street race|reality spoof	Paul Bartel	David Carradine	Simone Griffeth	Sylvester Stallone	1975	5.9	124
+250184	Locker 13	Horror|Drama|Thriller	terror|anthology|suspense	Jason Marsden	Ricky Schroder	Jon Gries	Tatyana Ali	2014	6.8	3
+426067	Midnight Cabaret	Horror		Pece Dingo	Lisa Hart Carroll	Michael Des Barres	Paul Drake	1990	0	0
+324352	Anderson's Cross	Romance|Comedy|Drama	coming of age	Jerome Elston Scott	Joanna Cassidy	Joyce Guy	Bill Moseley	2010	0	0
+318040	Bizarre	Drama|Romance		Étienne Faure	Pierre Prieur	Adrian James	Raquel Nave	2015	6.2	11
+27420	Graduation Day	Horror	slasher	Herb Freed	Christopher George	Billy Hufsey	Patch Mackenzie	1981	5	22
+80468	Some Guy Who Kills People	Comedy|Horror|Thriller		Jack Perez	Kevin Corrigan	Barry Bostwick	Karen Black	2011	5.7	45
+84188	Compliance	Drama|Thriller|Crime		Craig Zobel	Ann Dowd	Dreama Walker	Pat Healy	2012	6.3	221
+2255	Chasing Amy	Comedy|Drama|Romance	new jersey|coming out|love of one's life|bisexuality|menage a trois|comic book|comic-strip artist|independent film|lesbian|best friend	Kevin Smith	Ben Affleck	Joey Lauren Adams	Jason Lee	1997	6.7	433
+50035	Lovely & Amazing	Comedy|Drama|Romance	woman director	Nicole Holofcener	Catherine Keener	Brenda Blethyn	Emily Mortimer	2001	6.3	23
+300327	Death Calls							2010	0	0
+14290	Better Luck Tomorrow	Crime|Drama		Justin Lin	Parry Shen	Jason Tobin	Sung Kang	2002	6.5	27
+29371	The Incredibly True Adventure of Two Girls In Love	Comedy|Drama|Romance	lesbian relationship|independent film|lesbian interest|lgbt|woman director	Maria Maggenti	Laurel Holloman	Maggie Moore	Kate Stafford	1995	5.7	13
+44490	Chuck & Buck	Comedy|Drama	gay|independent film|mentally handicapped man	Miguel Arteta	Mike White	Chris Weitz	Lupe Ontiveros	2000	5.7	16
+32222	American Desi	Drama|Comedy|Romance	tradition|indian lead|roommate|culture clash|college|bollywood|india|heritage	Piyush Dinker Pandya	Kal Penn	Purva Bedi	Deep Katdare	2001	5	4
+378237	Amidst the Devil's Wings	Drama|Action|Crime						2014	0	0
+431	Cube	Thriller|Science Fiction|Mystery	riddle|autism|claustrophobia|maze|prime number|entrapment|mathematics|murder|escape|violence|numbers|canuxploitation	Vincenzo Natali	Nicole de Boer	Nicky Guadagni	David Hewlett	1997	6.9	1069
+76996	Love and Other Catastrophes	Comedy|Romance	independent film|woman director	Emma-Kate Croghan	Matt Day	Matthew Dyktynski	Alice Garner	1996	5.8	9
+51942	I Married a Strange Person!	Drama|Comedy|Animation		Bill Plympton	Charis Michelsen	Tom Larson	Richard Spore	1998	7.5	12
+1424	November	Drama|Mystery|Thriller	post traumatic stress  disorder|photographer|loss of lover|professor|trauma|hold-up robbery|november|murder|independent film|polaroid	Greg Harrison	Courteney Cox	James Le Gros	Michael Ealy	2004	4.9	11
+60420	Like Crazy	Drama|Romance	chair|customs|student visa|parents|blogger	Drake Doremus	Anton Yelchin	Felicity Jones	Jennifer Lawrence	2011	6.4	381
+325123	Teeth and Blood	Horror			Glenn Plummer	Michelle Van Der Water	Danielle Vega	2015	3	1
+142132	Sugar Town	Comedy	woman director	Allison Anders	John Taylor	Michael Des Barres	Martin Kemp	1999	5.5	2
+20520	The Motel	Drama|Comedy		Michael Kang	Jeffrey Chyau	Sung Kang	Jade Wu	2005	7	3
+109729	The Canyons	Thriller|Drama	sex|adultery|jealousy|nudity|seduction|control|liar|hollywood|fear|threesome|possessiveness|psychotherapy|film industry|snooping|mind games|affair|trust fund baby	Paul Schrader	Lindsay Lohan	James Deen	Gus Van Sant	2013	4.1	75
+78307	On the Outs	Drama	prison|drug dealer|single mother|teenage pregnancy|woman director|dominican	Lori Silverbush	Judy Marte	Paola Mendoza	Flaco Navaja	2004	5.9	6
+12247	Shotgun Stories	Drama|Thriller	brother brother relationship|loss of father|arkansas	Jeff Nichols	Michael Shannon	Glenda Pannell	Lynnsee Provence	2007	6.9	57
+29917	Exam	Thriller|Mystery	gun|room|suspicion|guard|pill|job|psychologist|disease|interrogation|candidate|narcissist|corporation|pandemic|rules	Stuart Hazeldine	Luke Mably	Adar Beck	Chris Carey	2009	6.6	523
+70687	The Sticky Fingers of Time	Science Fiction|Drama	future|bisexuality|time travel|woman director	Hilary Brougher	Terumi Matthews	Nicole Zaray	Belinda Becker	1997	4.8	3
+60463	Sunday School Musical	Music	high school|woman director	Rachel Goldenberg	Chris Chatman	Candise Lakota	Krystle Connor	2008	5.5	4
+46252	Rust	Drama		Corbin Bernsen	Corbin Bernsen	Frank Gallacher	Lloyd Warner	2010	0	0
+24869	Ink	Action|Fantasy	supernatural|father daughter relationship|incubus	Jamin Winans	Chris Kelly	Jessica Duffy	Quinn Hunchar	2009	6.4	101
+77934	The Christmas Bunny	Drama|Family		Tom Seidman 	Sophie Bolen	Madeline Vail 	Colby French	2010	5.7	7
+34697	Butterfly	Crime|Drama	nudity|seduction	Matt Cimber	Stacy Keach	Pia Zadora	Orson Welles	1982	5	12
+320435	UnDivided							2013	0	0
+150211	The Frozen	Horror|Thriller	bickering|accident|denial of death	Andrew Hyatt	Brit Morgan	Noah Segan		2012	4.2	14
+306667	Horse Camp	Family|Drama	horse|teenage girl	Joel Paul Reisig	Jordan Trovillion	Dean Cain	Sherryl Despres	2015	5.5	2
+274758	Give Me Shelter	Documentary	helping animals	Kristin Rizzo	Katie Cleary	Robert Davi	Carole Davis	2014	0	0
+3060	The Big Parade	Drama|Romance|War	world war i|silent film	King Vidor	John Gilbert	Renée Adorée	Hobart Bosworth	1925	7	21
+40963	Little Big Top	Comedy	independent film		Sid Haig	Richard Riehle	Mel England	2006	10	1
+173224	Along the Roadside	Romance|Comedy|Music	road movie	Zoran Lisinac	Michael Madsen	Iman Crosson	Lazar Ristovski	2013	7.7	3
+18533	Bronson	Drama|Action|Crime	prison|isolation	Nicolas Winding Refn	Tom Hardy	Matt King	James Lance	2008	6.9	733
+376010	Western Religion	Western		James O'Brien	Peter Shinkoda	Merik Tadros	Peter Sherayko	2015	0	0
+139948	Burn	Foreign|Documentary	michigan|crisis|fire fighting|detroit|woman director	Tom Putnam	Donald Austin	Brendan "Doogie" Milewski	Dave Parnell	2012	6.9	6
+77332	Urbania	Romance|Drama		Jon Matthews	Dan Futterman	Matt Keeslar	Samuel Ball	2000	5.2	10
+70478	The Stewardesses	Comedy	female nudity|lesbian|erotic movie	Al Silliman Jr.	Christina Hart	Ronald South	William Condos	1969	4.3	5
+35073	The Beast from 20,000 Fathoms	Adventure|Horror|Science Fiction	monster|atomic bomb|lighthouse|arctic|rampage|stop motion|b movie|giant monster|dinosaur|new york city|sea monster|amusement park|roller coaster|beast|rhedosaurus	Eugène Lourié	Paul Hubschmid	Paula Raymond	Cecil Kellaway	1953	6.7	41
+9659	Mad Max	Adventure|Action|Thriller|Science Fiction	chain|baby|bridge|post-apocalyptic|dystopia|matter of life and death|benzine|biker|partner|truck|motorcycle|motorcycle gang|exploding car|ozploitation	George Miller	Mel Gibson	Joanne Samuel	Hugh Keays-Byrne	1979	6.6	1213
+10218	Swingers	Comedy|Romance	independent film|stuffed animal|hollywood|drink|swinger|producer|following someone|name calling|aspiring actor|actor	Doug Liman	Jon Favreau	Vince Vaughn	Ron Livingston	1996	6.8	253
+391	A Fistful of Dollars	Western	gang war|victim of murder|greed|hostility|spaghetti western	Sergio Leone	Clint Eastwood	Marianne Koch	Gian Maria Volonté	1964	7.6	883
+43595	She Done Him Wrong	Comedy	singer|night club owner	Lowell Sherman	Mae West	Cary Grant	Owen Moore	1933	5.1	27
+194588	Short Cut to Nirvana: Kumbh Mela							2004	0	0
+54897	The Grace Card	Drama	family's daily life|bible|platonic love|hope|church service|death of a friend|police everyday life	David Evans 	Michael Joiner	Michael Higgenbottom	Louis Gossett, Jr.	2011	6.5	10
+83588	Middle of Nowhere	Drama	prison|woman director	Ava DuVernay	David Oyelowo	Maya Gilbert	Sharon Lawrence	2012	6.6	7
+53256	Three	Romance|Drama|Comedy	sex|bisexual|science	Tom Tykwer	Sophie Rois	Sebastian Schipper	Devid Striesow	2010	6.3	31
+40920	The Business of Fancydancing	Music|Drama	independent film	Sherman Alexie	Evan Adams	Michelle St. John	Gene Tagaban	2002	8	2
+287815	Call + Response	Documentary		Justin Dillon				2008	8	1
+54702	Malevolence	Crime|Horror|Thriller	hostage|psychopath|abandoned house|serial killer|slasher|desolate|farmland|country|isolated	Stevan Mena	Samantha Dark	Heather Magee	Richard Glover	2004	4.9	14
+176074	Reality Show		wife husband relationship|reality|reality tv|reality spoof	Adam Rifkin	Adam Rifkin	Kelley Menighan Hensley	Kendra Sue Waldman	2015	5.5	2
+69270	Super Hybrid	Horror		Eric Valette	Shannon Beckner	Oded Fehr	Ryan Kennedy	2010	4.6	24
+5759	Baghead	Drama|Comedy|Horror	mumblecore|mumblegore	Jay Duplass	Ross Partridge	Steve Zissis	Greta Gerwig	2008	5.8	23
+402515	American Beast	Horror	terror|horror|fear|wood|grove|bosque	Livingston Oden	Armin Habibovich	Victoria Lachelle	Livingston Oden	2014	0	0
+126141	The Case of the Grinning Cat	Documentary		Chris Marker				2004	7.7	3
+48035	Ordet	Drama	faith|independent film|religion|religious fundamentalist|pregnant wife	Carl Theodor Dreyer	Birgitte Federspiel	Preben Lerdorff Rye	Henrik Malberg	1955	7.8	65
+14758	Good Dick	Comedy|Drama|Romance	sexuality|roommate|misfit|independent film|relationship|woman director	Marianna Palka	Marianna Palka	Jason Ritter	Eric Edelstein	2008	6.1	34
+13363	The Man from Earth	Science Fiction|Drama	philosophy|secret|birthday|professor|psychology|bible|time|legend|immortality|history|survival|prehistoric|memory|anthropology|religion|church|science|cavemen	Richard Schenkman	David Lee Smith	Tony Todd	John Billingsley	2007	7.7	687
+37985	The Trials Of Darryl Hunt	Documentary	woman director	Ricki Stern				2007	6.8	4
+25786	Samantha: An American Girl Holiday	Drama|Family		Nadia Tass	Mia Farrow	AnnaSophia Robb	Olivia Ballantyne	2004	4.6	9
+36549	Yesterday Was a Lie	Drama|Mystery|Science Fiction|Thriller	independent film	James Kerwin	Chase Masterson	John Newton	Kipleigh Brown	2008	6	4
+361398	Theresa Is a Mother	Music|Comedy|Drama		Darren Press	Edie McClurg	C. Fraser Press	Richard Poe	2015	0	0
+289180	H.	Thriller|Drama|Science Fiction	woman director	Rania Attieh	Robin Bartlett	Rebecca Dayan	Will Janowitz	2014	6.5	4
+288927	Archaeology of a Woman	Drama	woman director	Sharon Greytak	Sally Kirkland	Victoria Clark	James Murtaugh	2014	0	0
+21334	Children of Heaven	Drama|Comedy|Family	brother sister relationship|class|foot race	Majid Majidi	Mohammad Amir Naji	Amir Farrokh Hashemian	Bahare Seddiqi	1997	7.8	112
+79120	Weekend	Drama|Romance	gay|great britain|one-night stand|independent film|gay relationship	Andrew Haigh	Tom Cullen	Chris New	Jonathan Race	2011	7.4	163
+27995	She's Gotta Have It	Comedy|Romance	independent film|lesbian	Spike Lee	Tracy Camilla Johns	Tommy Redmond Hicks	John Canada Terrell	1986	6.1	25
+253290	Butterfly Girl	Documentary	woman director	Cary Bell				2014	0	0
+344466	The World Is Mine	Drama		Nicolae Constantin Tanase	Ana Maria Guran	Iulia Ciochina	Oana Rusu	2015	0	0
+55420	Another Earth	Drama|Science Fiction	earth|tragedy|janitor|planet|duplicate|cosmology|ego|solar system	Mike Cahill	William Mapother	Brit Marling	Matthew-Lee Erlbach	2011	6.8	527
+5822	Sweet Sweetback's Baadasssss Song	Action|Drama|Romance	mexico|black people|pimp|anti hero|black panthers|black panther|blaxploitation|unsimulated sex|los angeles	Melvin Van Peebles	Simon Chuckster	Melvin Van Peebles	Hubert Scales	1971	4.6	18
+408429	Perfect Cowboy	Drama		Ken Roht	Ken Roht	Jeffrey Watkins	William Nicol	2014	5	1
+39141	Tadpole	Comedy|Drama|Romance	independent film	Gary Winick	Aaron Stanford	Kate Mara	Bebe Neuwirth	2002	5.5	19
+5723	Once	Drama|Music|Romance	rock and roll|pop|irland|music style|love of one's life|fascination|music lover|song|lovers|dublin|to make music|music|music instrument|tenderness|pianist|love sickness|music band	John Carney	Glen Hansard	Markéta Irglová	Hugh Walsh	2007	7.3	453
+28666	The Woman Chaser	Drama	charles willeford|used car salesman	Robinson Devor	Patrick Warburton	Eugene Roche	Ron Morgan	1999	4.9	4
+""";
+
+let Part15 = """
+30979	The Horse Boy	Documentary	autism|independent film	Michel O. Scott	Simon Baron-Cohen	Temple Grandin	Roy Richard Grinker	2009	5.5	2
+50497	When the Lights Went Out	Thriller|Drama|Horror	newspaper|exorcism|poltergeist|priest|haunting|reporter|spirit|britain|father daughter relationship|seance|catholic priest|coal shed	Pat Holden	Kate Ashfield	Jo Hartley	Martin Compston	2012	5.8	49
+354624	Heroes of Dirt	Action|Drama	bmx	Eric Bugbee	Joel Moody	William Martinez	Vivienne VanHorn	2015	0	0
+13187	A Charlie Brown Christmas	Animation|Family|Comedy|TV Movie	holiday|christmas	Bill Melendez	Ann Altieri	Chris Doran	Sally Dryer	1965	7.5	153
+335244	Antarctic Edge: 70° South	Documentary	woman director	Dena Seidel				2015	0	0
+178862	Aroused	Documentary	pornography|interview|biography|photography|porno star|fashion|woman director	Deborah Anderson	Lisa Ann	Kayden Kross	Belladonna	2013	7.2	11
+331745	Top Spin	Documentary	competition|ping pong|documentary|woman director	Sara Newens				2014	6.8	6
+1779	Roger & Me	Documentary|History	capitalism|economics|unemployment|corporate greed	Michael Moore	Michael Moore	Roger B. Smith	Rhonda Britton	1989	7.4	90
+282128	An American in Hollywood			Sai Varadan	J.D. Williams	Hassan Johnson	Anil Raman	2014	0	0
+86812	Sound of My Voice	Science Fiction|Drama|Mystery	journalist|independent film|hand clapping game|cult leader	Zal Batmanglij	Brit Marling	Christopher Denham	Nicole Vicius	2011	6.3	108
+38786	The Blood of My Brother: A Story of Death in Iraq							2005	0	0
+84355	Your Sister's Sister	Drama|Comedy	sister sister relationship|secret|romance|cottage|relationship|mumblecore|woman director	Lynn Shelton	Mark Duplass	Emily Blunt	Rosemarie DeWitt	2011	6.5	137
+18632	A Dog's Breakfast	Comedy	independent film	David Hewlett	David Hewlett	Kate Hewlett	Paul McGillion	2007	5.9	24
+40652	The Married Woman	Drama|Romance	sandstorm|woman|godard|married	Jean-Luc Godard	Macha Méril	Bernard Noël	Philippe Leroy	1964	7.1	20
+339408	The Birth of a Nation	Drama	slavery	Nate Parker	Nate Parker	Armie Hammer	Aja Naomi King	2016	6.5	178
+266857	The Work and The Story	Comedy		Nathan Smith Jones	Kirby Heyborne	Christopher Robin Miller	Eric Artell	2003	0	0
+18925	Facing the Giants	Drama	christian|sport|aftercreditsstinger	Alex Kendrick	James Blackwell	Alex Kendrick	Shannen Fields	2006	6.6	64
+299245	The Gallows	Horror|Thriller	gallows|high school|tragedy|hanging|found footage|stage production	Travis Cluff	Cassidy Gifford	Ryan Shoos	Pfeifer Brown	2015	4.9	361
+985	Eraserhead	Drama|Fantasy|Horror|Science Fiction	baby|mutant|claustrophobia|nightmare|parents-in-law|pencil|eraser|surrealism|independent film|torture|parallel world|cool hair	David Lynch	Jack Nance	Charlotte Stewart	Allen Joseph	1977	7.5	485
+34101	Hollywood Shuffle	Comedy	black people|ethnic stereotype	Robert Townsend	Robert Townsend	Craigus R. Johnson	Helen Martin	1987	5.7	19
+9821	The Mighty	Comedy|Drama	ohio|coming of age|disabled|learning disability|birth defect|suit of armor	Peter Chelsom	Sharon Stone	Elden Henson	Kieran Culkin	1998	7.1	51
+65448	Penitentiary	Action|Drama	prison|boxing	Jamaa Fanaka	Wilbur 'Hi-Fi' White	Leon Isaac Kennedy	Thommy Pollard 	1979	4.9	8
+18841	The Lost Skeleton of Cadavra	Comedy|Horror|Science Fiction	monster|mutant|skeleton|alien life-form|science	Larry Blamire	Fay Masterson	Andrew Parks	Susan McConnell	2001	6.5	30
+272726	Dude Where's My Dog?	Family		Stephen Langford	Gabriela Castillo	Trish Cook	Alexander G. Eckert	2014	0	0
+175291	Cheap Thrills	Drama|Comedy|Crime	suspense|mumblegore	E.L. Katz	Pat Healy	Ethan Embry	Sara Paxton	2013	6.3	155
+80215	Indie Game: The Movie	Documentary	games|woman director|programmers|coding	Lisanne Pajot	Jonathan Blow	Phil Fish	Edmund McMillen	2012	7.4	203
+13538	Straightheads	Thriller	london england|countryside|rape|sex|trauma|van|assault|horror|party|revenge|murder|attack|gang|car accident|scar|violence|mugging	Dan Reed	Gillian Anderson	Danny Dyer	Adam Rayner	2007	5.2	40
+51130	Open Secret	Crime|Mystery|Thriller	suspense|film noir	John Reinhardt	John Ireland	Jane Randolph	Sheldon Leonard	1948	7	2
+270554	Echo Dr.	Thriller|Action|Drama|Science Fiction		Patrick Ryan Sims	Johnathan Hurley	Jordan Savage	Dane Bowman	2013	5	1
+72086	The Night Visitor	Crime|Horror	revenge|escape from prison|suspense	László Benedek	Max von Sydow	Trevor Howard	Liv Ullmann	1971	7.3	6
+268917	The Past Is a Grotesque Animal	Documentary|Music	artist|band	Jason Miller	Dottie Alexander	Derek Almstead	David Barnes	2014	5.5	2
+64973	Peace, Propaganda & the Promised Land	Documentary		Sut Jhally				2005	6.4	4
+473	Pi	Mystery|Drama|Thriller	hacker|mathematician|helix|headache|chaos theory|migraine|mathematics|insanity|genius	Darren Aronofsky	Sean Gullette	Mark Margolis	Ben Shenkman	1998	7.1	586
+90414	I Love You, Don't Touch Me!	Comedy|Romance	woman director	Julie Davis	Marla Schaffel	Mitchell Whitfield	Michael Harris	1997	6	1
+111794	20 Dates	Romance|Comedy	hidden camera|biography|reality show|mockumentary	Myles Berkowitz	Myles Berkowitz	Tia Carrere	Elisabeth Wagner	1998	3.7	3
+360188	Queen Crab	Science Fiction	monster|crab|actress	Brett Piper	Michelle Simone Miller	Kathryn Metz	A.J. DeLucia	2015	3.3	3
+9372	Super Size Me	Documentary|Comedy|Drama	experiment|health|junk food|food industry|fast food|mcdonald's restaurant	Morgan Spurlock	Morgan Spurlock	Daryl Isaacs	Lisa Ganjhu	2004	6.6	506
+85860	The FP	Comedy		Brandon Trost	Jason Trost	Lee Valmassy	Art Hsu	2011	4.5	11
+244534	Happy Christmas	Comedy|Drama	family|mumblecore|christmas	Joe Swanberg	Anna Kendrick	Melanie Lynskey	Mark Webber	2014	5.2	58
+33468	The Brain That Wouldn't Die	Horror|Science Fiction	transplantation|experiment|mutant|brain|fiancé|surgeon|strip club|stripper|car crash|laboratory|independent film|gore|disembodied head|mad doctor|b movie|decapitation|severed head|car accident|violence|transplant|arm ripped off|surgery	Joseph Green	Jason Evers	Virginia Leith	Doris Brent	1962	4.4	32
+294086	Tiger Orange	Drama	gay|lgbt	Wade Gasque	Mark Strano	Frankie Valenti	Johnny Hazzard	2014	6.4	4
+139998	Supporting Characters	Drama|Comedy	marriage proposal|relationship|filmmaking|film editing	Daniel Schechter	Alex Karpovsky	Tarik Lowe	Arielle Kebbel	2012	6.7	10
+74777	Absentia	Mystery|Horror|Thriller	pregnancy|declared dead|returned alive	Mike Flanagan	Katie Parker	Courtney Bell	Morgan Peter Brown	2011	5.8	121
+16388	The Brothers McMullen	Comedy|Drama|Romance	love|independent film|best friend|true love|irish catholic	Edward Burns	Shari Albert	Maxine Bahns	Catharine Bolz	1995	6.3	23
+159770	The Dirties	Drama		Matt Johnson	Matt Johnson	Owen Williams	Krista Madison	2013	6	42
+42109	Gabriela	Drama|Romance		Bruno Barreto	Sônia Braga	Marcello Mastroianni	Antonio Cantafora	1983	6	2
+47607	Tiny Furniture	Romance|Comedy|Drama	sister sister relationship|male female relationship|mother daughter relationship|youtube|woman director	Lena Dunham	Lena Dunham	Laurie Simmons	Grace Dunham	2010	5.6	59
+193603	Hayride	Thriller|Horror	haunted house|slasher	Terron R. Parsons	Richard Tyson	Sherri Eakin	Jeremy Ivy	2012	5.1	6
+84659	The Naked Ape	Drama|Comedy|Family		Daniel Mellitz	Josh Wise	Chelse Swain	Sean Shanks	2006	5	1
+322745	Counting	Documentary		Jem Cohen				2015	8.3	3
+20981	The Call of Cthulhu	Horror|Thriller|Fantasy	obsession|nightmare|notebook|cult|h.p. lovecraft|cthulhu|grayscale	Andrew Leman	Matt Foyer	John Bolen	Ralph Lucas	2005	6.9	41
+174362	Bending Steel	Documentary		Dave Carroll				2013	5	1
+242095	The Signal	Thriller|Science Fiction	hacker|supernatural powers|road trip|independent film|superpower|boyfriend girlfriend relationship|secret laboratory	William Eubank	Brenton Thwaites	Olivia Cooke	Beau Knapp	2014	5.8	631
+250902	The Image Revolution	Documentary	comic book|biography|comic book artist|image comics|comic book industry	Patrick Meaney	Todd McFarlane	Rob Liefeld	Jim Lee	2013	5.7	3
+158895	This Is Martin Bonner	Drama		Chad Hartigan	Paul Eenhoorn	Richmond Arquette	Sam Buchanan	2013	6.6	4
+222250	A True Story	Comedy		Malcolm Goodwin	Katrina Bowden	Jon Gries	Malcolm Goodwin	2013	6.8	2
+18292	George Washington	Drama	independent film	David Gordon Green	Candace Evanofski	Donald Holden	Damian Jewan Lee	2000	6.4	36
+125537	Smiling Fish & Goat On Fire	Comedy|Romance		Kevin Jordan	Derick Martini	Amy Hathaway	Steven Martini	1999	7	1
+326576	Dawn of the Crescent Moon	Thriller|Drama|Science Fiction		Kirk Loudon	Barry Corbin	Brooke Coleman	Kurt Cole	2014	2	1
+228550	Raymond Did It	Horror	high school|murder|slasher|teenager	Travis Legge	Kyle Hoskins	Elissa Dowling	Linda Cieslik	2011	3.2	8
+13963	The Last Waltz	Documentary|Music	1970s|music	Martin Scorsese	Robbie Robertson	Rick Danko	Levon Helm	1978	7.9	64
+290391	Run, Hide, Die	Thriller|Horror	revenge|murder	Collin Joseph Neal	Alison Monda	Alicia Mendez	Ivey Bronwen	2015	3.5	2
+44770	The Exploding Girl	Drama|Romance	independent film	Bradley Rust Gray	Zoe Kazan	Mark Rendall	Maryann Urbano	2009	6.4	15
+69382	The Legend of God's Gun	Action|Western		Mike Bruce	Robert Bones	Kirpatrick Thomas	Dave Koenig	2007	0	0
+40769	Mutual Appreciation	Drama|Comedy	musician|romance|independent film|mumblecore	Andrew Bujalski	Justin Rice	Rachel Clift	Andrew Bujalski	2005	6.1	8
+220490	Her Cry: La Llorona Investigation	Horror		Damir Catic	Nichole Ceballos	James Ezrin	Everardo Guzman	2013	0	0
+42151	Down Terrace	Drama|Action|Comedy	murder|dark comedy|crime family	Ben Wheatley	Robert Hill	Robin Hill	Julia Deakin	2009	6.3	26
+2292	Clerks	Comedy	salesclerk|loser|aftercreditsstinger	Kevin Smith	Brian O'Halloran	Jeff Anderson	Jason Mewes	1994	7.4	755
+42497	Pink Narcissus	Drama|Romance	dream|prostitution	James Bidgood	Bobby Kendall	Donald L. Brooks	Charles Ludlam	1971	6	9
+33693	Funny Ha Ha	Drama|Comedy	mumblecore	Andrew Bujalski	Kate Dollenmayer	Mark Herlehy	Christian Rudder	2002	6.3	8
+14585	In the Company of Men	Comedy|Drama	office|love|independent film|secretary|misogynist	Neil LaBute	Aaron Eckhart	Stacy Edwards	Matt Malloy	1997	6.8	44
+185465	Manito	Drama		Eric Eason	Franky G	Leo Minaya	Manuel Cabral	2002	5.5	2
+38780	Rampage	Action|Drama|Crime|Thriller	rampage|massacre|killing spree	Uwe Boll	Brendan Fletcher	Shaun Sipos	Michael Paré	2009	6	131
+14022	Slacker	Comedy	moon|philosophy|burglar|texas|dream|atomic bomb|tent|anarchist|telescope|ufo|independent film|cigarette smoking|african american|writer|cafe|sunglasses|pap smear|austin texas|hit and run|dallas texas|twenty something|reference to jack ruby|dairy queen restaurant|moon walk|anarchic comedy	Richard Linklater	Richard Linklater	Mark James		1990	6.4	77
+366967	Dutch Kills	Thriller|Crime|Drama		Joseph Mazzella	R.L. Mann	Tama Filianga	Mikaal Bates	2015	0	0
+255266	Dry Spell	Comedy|Romance	dating|divorce|sex scene|sex comedy|anti romantic comedy	Travis Legge	Suzi Lorraine	Jared Degado	Heather Dorff	2013	6	1
+17345	Flywheel	Drama|Family	christianity|father son relationship|georgia|ark of the covenant|minister|christian film|repentance	Alex Kendrick	Alex Kendrick			2003	6.8	19
+226458	Backmask	Thriller|Horror	possession	Marcus Nispel	Stephen Lang	Kelly Blatz	Brittany Curran	2015	4.7	79
+24055	The Puffy Chair	Drama|Comedy|Romance	mumblecore	Jay Duplass	Mark Duplass	Katie Aselton	Rhett Wilkins	2005	6.2	15
+287625	Stories of Our Lives	Drama		Jim Chuchu	Louis Brooke	Allan Bryan Weku	Judy Gichohi	2014	0	0
+44990	Breaking Upwards	Comedy|Romance	independent film	Daryl Wein	Zoe Lister-Jones	Daryl Wein	Julie White	2009	5.6	12
+86304	All Superheroes Must Die	Science Fiction|Thriller	superhero	Jason Trost	Jason Trost	Lucas Till	James Remar	2011	4.2	13
+692	Pink Flamingos	Horror|Comedy|Crime	gay|trailer park|pop culture|drug dealer|heroin|fetishism|spanner|excrements |disgust|dog dirt|van|independent film|adult humor|unsimulated sex|cult classic|drag|hitchhike	John Waters	Divine	David Lochary	Mary Vivian Pearce	1972	6.2	110
+39851	Clean	Drama	addiction|recovering drug addict|estranged son	Olivier Assayas	Maggie Cheung	Nick Nolte	Béatrice Dalle	2004	6.7	17
+13898	The Circle	Drama|Foreign		Jafar Panahi	Nargess Mamizadeh	Maryiam Palvin Almani	Mojgan Faramarzi	2000	6.6	17
+157185	Tin Can Man	Horror	home invasion	Ivan Kavanagh	Michael Parle	Emma Eliza Regan	Patrick O'Donnell	2007	2	1
+36095	Cure	Crime|Horror|Mystery|Thriller	japan|prostitute|hotel|based on novel|hallucination|interview|investigation|murder|junkyard|interrogation|stranger|psychosis|record player|mental hospital|neo-noir|personality disorder|serial kiler	Kiyoshi Kurosawa	Koji Yakusho	Masato Hagiwara	Tsuyoshi Ujiki	1997	7.4	63
+182291	On The Downlow	Drama	confession|hazing|gang member|latino|lgbt|catholic priest|shakespeare's romeo and juliet|latino lgbt|gang initiation|gunplay	Tadeo Garcia	Tony Sancho	Michael Cortez	Donato Cruz	2004	6	2
+286939	Sanctuary: Quite a Conundrum	Thriller|Horror|Comedy		Thomas L. Phillips	Sasha Ramos	Erin Cline	Emily Rogers	2012	0	0
+124606	Bang	Drama	gang|audition|police fake|homeless|actress	Ash Baron-Cohen	Darling Narita	Peter Greene	Michael Newland	1995	6	1
+14337	Primer	Science Fiction|Drama|Thriller	distrust|garage|identity crisis|time travel|time machine|mathematics|independent film|paradox|mechanical engineering	Shane Carruth	Shane Carruth	David Sullivan	Casey Gooden	2004	6.9	658
+67238	Cavite	Foreign|Thriller		Neill Dela Llana				2005	7.5	2
+9367	El Mariachi	Action|Crime|Thriller	united states–mexico barrier|legs|arms|paper knife|guitar case	Robert Rodriguez	Carlos Gallardo	Jaime de Hoyos	Peter Marquardt	1992	6.6	238
+72766	Newlyweds	Comedy|Romance		Edward Burns	Edward Burns	Kerry Bishé	Marsha Dietlein	2011	5.9	5
+231617	Signed, Sealed, Delivered	Comedy|Drama|Romance|TV Movie	date|love at first sight|narration|investigation|team|postal worker	Scott Smith	Eric Mabius	Kristin Booth	Crystal Lowe	2013	7	6
+126186	Shanghai Calling			Daniel Hsia	Daniel Henney	Eliza Coupe	Bill Paxton	2012	5.7	7
+25975	My Date with Drew	Documentary	obsession|camcorder|crush|dream girl	Brian Herzlinger	Drew Barrymore	Brian Herzlinger	Corey Feldman	2005	6.3	16
+""";

@@ -749,12 +749,48 @@ Record: [0048](../decisions/0048-uses-checked-and-the-first-bindings.md). Spec: 
 
 Record: [0049](../decisions/0049-npm-and-typescript.md). Spec: [chapter 7](../../spec/07-runtime.md#from-typescript).
 
+### M3: the standard library, written down, built
+
+**String indexing** (decision 0042) on the host's own string builtins after Cairn's own bounds check; `text[i] == "("` compares two numbers. Half a character is a segment of its own in the syntax tree, since a Rust `String` can't hold one; the record's other idea, every literal as UTF-16 units, would have touched every use of a literal for one rare value. **C0122** for single quotes, widened from C# characters to JavaScript strings while writing it. **The members models expect**, and decision 0041's changes to today's library.
+
+**The application.** The film recommender's Rust version was the reference, chosen because it needs no stemmer or fuzzy-matching library. Exporting its data with its own loading code showed that its JSON reader read no genre, keyword or cast name for any film: after a number value it never read a key again, and it dropped every escape. Both were fixed in the film repository ([PR 100](https://github.com/sanjay-bhat/film_recommendation_engine/pull/100)), checked against Python's `json` on all 4,803 films, and the Cairn version matches the fixed Rust version on all 601 films compared; the Rust version's own answers change from run to run on two of them, so the test holds the other 599. **Cairn can't read a file before Phase 5**, so the data is compiled in, 930 KB of it.
+
+**Measured.** The JSON benchmark, taking characters with brackets as the TypeScript one does, went from 2.37 to 1.47 times TypeScript's time.
+
+Plan: [phase-4.md](../phase-4.md#what-m3-has-so-far).
+
+### 0050: values that sort
+
+**Chosen** (the maintainer, from three): tuples, records and enums sort field by field, like equality; an enum by its cases first, so `Some` before `None`, as Postgres puts `NULL` last. **Rejected**: an opt-in `: Ordered`, and tuples only. **Cost**: moving a record's fields changes its order; the printed interface shows the move. Found while building: `CompareTo` and a sort disagreed about NaN; both now count it as the largest.
+
+Record: [0050](../decisions/0050-values-that-sort.md).
+
+### 0051: the standard library's list
+
+**Accepted** by the maintainer: `docs/stdlib.md`, every member with its kind, held to decision 0041's rule by three tests. It settled four shapes 0041 had left open: `CopyFrom` copies what fits, `Chunk` below 1 counts as 1, no checked arithmetic, and `Math.Log` and `Math.Exp`, which the recommender needed and no list drawn up in advance had.
+
+Record: [0051](../decisions/0051-the-standard-library-list.md).
+
+### 0052: the first ten research proposals
+
+**Sources read**, with two that didn't hold as cited: the papers behind "other languages' names as fixes" don't state the figures quoted in their abstracts, and "no JSPI without a fallback" was out of date (JSPI is now standardised). **Adopted** by the maintainer: power asserts (milestone 4), `is not` binding and list patterns (a record before milestone 5), `dbg` (Phase 8), `decimal` (before the payments client). **Declined**: records as JavaScript objects, for v0.1.
+
+Record: [0052](../decisions/0052-research-batch-one.md).
+
+### 0053: emojis by name
+
+**Asked for** by the maintainer: native support for emojis. Four readings were put to them, and they chose shortcodes in strings, with GitHub's gemoji names: `"\:frog:"` is 🐸, and an unknown name is C0123 with the nearest names as fixes. **Rejected**: `:frog:` with no backslash, which would change every string with two colons in it, and `\e{frog}`, since C# 13's `\e` is the escape character. gemoji's list (MIT) was downloaded once with the maintainer's approval, and the compiler carries a table made from it.
+
+**Also asked for, the same day:** every commit's subject starts with a header, `🐸 Kermitted feat: ...`, by default. A `prepare-commit-msg` hook adds it, `git config cairn.header` changes or drops it, and the release script reads past any header to the type, so versions and release notes are as before.
+
+Record: [0053](../decisions/0053-emoji-shortcodes.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
 
 - **Done.** Phases 0, 1 and 2. All nine milestones of Phase 3.
-- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built and released; databases and a framework are designed ([0043](#0043-databases), [0044](#0044-a-framework-for-ai-services)); so is M2, what a module shows and the tools across files ([M2](#m2-what-a-module-shows-built)); the second round of design, for hosts, `async`, bindings and npm, is done ([0046](#0046-hosts) to [0049](#0049-npm-and-typescript)); next is M3, the standard library written down. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
+- **Now.** Phase 4, with its [plan](../phase-4.md) written and its first four decisions accepted (0039 to 0042). Its first milestone, modules across files ([M1](#m1-modules-across-files-built)), is built and released; databases and a framework are designed ([0043](#0043-databases), [0044](#0044-a-framework-for-ai-services)); so is M2, what a module shows and the tools across files ([M2](#m2-what-a-module-shows-built)); the second round of design, for hosts, `async`, bindings and npm, is done ([0046](#0046-hosts) to [0049](#0049-npm-and-typescript)); M3, the standard library written down, is built ([M3](#m3-the-standard-library-written-down-built)); next is M4, small tools for agents. One of the phase's small items was built first: the manager for stuck coding agents ([0038](#0038-a-manager-for-stuck-coding-agents)).
 - **Measured.** The first readiness score, by an independent agent on release 0.0.37: 28 out of 100, "for early adopters and side projects", with LeetCode's hard sample at 44 of 50 ([phase-3-readiness.md](../audits/phase-3-readiness.md)). From Phase 4 on, every phase ends with a security audit and a new score ([the audits](../audits/README.md)). Running notes are in [journal.md](journal.md).
 - **Known gaps.** Each phase note ends with them. The longest list is [after M8](../phase-3.md#known-gaps-after-m8): valid Cairn the checker accepts and this phase doesn't compile (a function inside a function, `foreach` over a string, and others), each answered with C0301; and [after M9](../phase-3.md#known-gaps-after-m9).
 
@@ -832,3 +868,7 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0047](../decisions/0047-async.md) | 5 Dec | 4 | `await` pauses the stack; no state machines | [0047](#0047-async) |
 | [0048](../decisions/0048-uses-checked-and-the-first-bindings.md) | 5 Dec | 4 | `uses` checked; borrowed functions; the first bindings | [0048](#0048-uses-checked-and-the-first-bindings) |
 | [0049](../decisions/0049-npm-and-typescript.md) | 5 Dec | 4 | The compiler on npm as WebAssembly; plain objects in TypeScript | [0049](#0049-npm-and-typescript) |
+| [0050](../decisions/0050-values-that-sort.md) | 6 Dec | 4 | Tuples, records and enums sort field by field | [0050](#0050-values-that-sort) |
+| [0051](../decisions/0051-the-standard-library-list.md) | 6 Dec | 4 | `docs/stdlib.md` is the v0.1 list | [0051](#0051-the-standard-librarys-list) |
+| [0052](../decisions/0052-research-batch-one.md) | 6 Dec | 4 | Ten research proposals validated, four adopted | [0052](#0052-the-first-ten-research-proposals) |
+| [0053](../decisions/0053-emoji-shortcodes.md) | 6 Dec | 4 | Emojis by name in a string, `"\:frog:"` | [0053](#0053-emojis-by-name) |

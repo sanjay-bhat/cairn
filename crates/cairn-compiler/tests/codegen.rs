@@ -626,10 +626,6 @@ fn later_phases_are_reported_not_crashed() {
             "generic type",
         ),
         ("Console.Print(Duration.Seconds(2));", "`Duration.Seconds`"),
-        (
-            "let s = \"abc\";\nConsole.Print(s[0]);",
-            "indexing a string",
-        ),
         ("async int F() => 1;\nlet x = await F();", "`await`"),
         (
             "void F() { int G() => 1; Console.Print(G()); }\nF();",

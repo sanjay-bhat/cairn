@@ -1,6 +1,7 @@
 //! Source text to syntax tree.
 
 pub mod ast;
+pub mod emoji;
 pub mod format;
 pub mod lexer;
 pub mod outline;

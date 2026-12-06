@@ -2712,6 +2712,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         for seg in segments {
             match seg {
                 StrSegment::Text(s) => self.string_const(s),
+                StrSegment::Half(u) => {
+                    self.emit(Instruction::I32Const(i32::from(*u)));
+                    self.import(Import::FromCharCode);
+                }
                 StrSegment::Expr { expr, format } => {
                     let t = self.expr(expr)?;
                     if t == Ty::Never {
@@ -2870,6 +2874,29 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return Ok(Ty::Bool);
             }
             BinOp::Coalesce => return self.coalesce(lhs, rhs, span),
+            // `text[i] == "("`: two numbers, and no string made (decision 0042).
+            BinOp::Eq | BinOp::Ne => {
+                let (index, lit) = match (one_unit(lhs), one_unit(rhs)) {
+                    (None, Some(u)) => (lhs, u),
+                    (Some(u), None) => (rhs, u),
+                    _ => (lhs, u32::MAX),
+                };
+                if lit != u32::MAX {
+                    match self.string_unit_index(index)? {
+                        Some(Ty::Never) => return Ok(Ty::Never),
+                        Some(_) => {
+                            self.emit(Instruction::I32Const(lit as i32));
+                            self.emit(if op == BinOp::Eq {
+                                Instruction::I32Eq
+                            } else {
+                                Instruction::I32Ne
+                            });
+                            return Ok(Ty::Bool);
+                        }
+                        None => {}
+                    }
+                }
+            }
             // `"n=" + 5`: the checker allows a string on either side, as C# does, and the
             // other side becomes a string.
             BinOp::Add if *t == Ty::Str => {
@@ -2945,6 +2972,24 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     fn compare(&mut self, op: BinOp, t: &Ty, span: Span) -> R {
         use Instruction as I;
+        // `<` between tuples, records and enums that sort (decision 0050): their order,
+        // against zero.
+        if matches!(op, BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge)
+            && matches!(
+                t,
+                Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+            )
+        {
+            self.order(t)?;
+            self.emit(I::I32Const(0));
+            self.emit(match op {
+                BinOp::Lt => I::I32LtS,
+                BinOp::Gt => I::I32GtS,
+                BinOp::Le => I::I32LeS,
+                _ => I::I32GeS,
+            });
+            return Ok(());
+        }
         if matches!(
             t,
             Ty::Named(..)
@@ -3068,6 +3113,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::Map(..) | Ty::Set(_) => return self.foreach_map(pat, iter, body),
             Ty::Deque(_) => return self.foreach_deque(pat, iter, body),
             Ty::Buffer(_) => return self.foreach_buffer(pat, iter, body),
+            Ty::Str => return self.foreach_string(pat, iter, body),
             _ => {}
         }
         let ExprKind::Range {
@@ -3076,15 +3122,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             inclusive,
         } = &iter.kind
         else {
-            // A loop over a string's characters is on Phase 4's list (decision 0042).
             let (what, phase) = match self.ty(iter) {
                 Ty::Opaque(n, _) if n == "Range" => {
                     ("a `foreach` over an open-ended range".to_string(), 2)
                 }
-                t => {
-                    let phase = if t == Ty::Str { 4 } else { 2 };
-                    (format!("a `foreach` over {}", type_feature(&t).0), phase)
-                }
+                t => (format!("a `foreach` over {}", type_feature(&t).0), 2),
             };
             return self.unsupported(&what, phase, iter.span);
         };
@@ -3390,9 +3432,21 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 {
                     return self.unwrap(base, &bt, span);
                 }
+                if ["Map", "AndThen", "OrElse"].contains(&name.name.as_str())
+                    && matches!(bt, Ty::Option(_) | Ty::Result(..))
+                {
+                    return self.option_method(base, &bt, &name.name, args, span);
+                }
                 let own_method = self.m.method_sig(&bt, &name.name).is_some();
-                // Numbers and strings are `Comparable`: negative, zero or positive.
-                if name.name == "CompareTo" && args.len() == 1 && (bt.is_numeric() || bt == Ty::Str)
+                // Numbers and strings are `Comparable`: negative, zero or positive. So are
+                // tuples, records and enums made of them (decision 0050).
+                let structural = matches!(
+                    bt,
+                    Ty::Bool | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..) | Ty::Named(..)
+                );
+                if name.name == "CompareTo"
+                    && args.len() == 1
+                    && (bt.is_numeric() || bt == Ty::Str || (structural && !own_method))
                 {
                     return self.compare_to(base, &args[0].value, &bt);
                 }
@@ -3439,6 +3493,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if let (ExprKind::Name(b), "Parse") = (&base.kind, name.name.as_str()) {
                     if ["int", "long", "double"].contains(&b.name.as_str()) {
                         return self.parse_call(&b.name, args, span);
+                    }
+                }
+                if let (ExprKind::Name(b), "FromCode") = (&base.kind, name.name.as_str()) {
+                    if b.name == "string" && self.lookup("string").is_none() {
+                        return self.string_from_code(args, span);
                     }
                 }
                 if !bt.is_vague() && !matches!(bt, Ty::TypeName(_)) {
@@ -3510,30 +3569,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(ret.subst(&subst))
     }
 
-    /// `a.CompareTo(b)` on numbers or strings: -1, 0 or 1.
+    /// `a.CompareTo(b)` on any type that sorts: negative, zero or positive.
     fn compare_to(&mut self, a: &Expr, b: &Expr, t: &Ty) -> R<Ty> {
-        use Instruction as I;
-        let Some(vt) = self.valtype(t, a.span)? else {
+        if self.valtype(t, a.span)?.is_none() {
             return Err(());
-        };
+        }
         for e in [a, b] {
             if self.expr_as(e, t)? == Ty::Never {
                 return Ok(Ty::Never);
             }
         }
-        if *t == Ty::Str {
-            self.import(Import::Compare);
-            return Ok(Ty::Int);
-        }
-        let (x, y) = (self.new_local(vt), self.new_local(vt));
-        self.emit(I::LocalSet(y));
-        self.emit(I::LocalSet(x));
-        for op in [BinOp::Gt, BinOp::Lt] {
-            self.emit(I::LocalGet(x));
-            self.emit(I::LocalGet(y));
-            self.compare(op, t, a.span)?;
-        }
-        self.emit(I::I32Sub);
+        // The same order as a sort's, NaN included (decision 0050).
+        self.order(t)?;
         Ok(Ty::Int)
     }
 
@@ -3608,7 +3655,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         match &d.kind {
             ExprKind::Lit(lit @ Lit::Str(segs))
-                if segs.iter().all(|s| matches!(s, StrSegment::Text(_))) =>
+                if segs
+                    .iter()
+                    .all(|s| matches!(s, StrSegment::Text(_) | StrSegment::Half(_))) =>
             {
                 self.lit(lit, t, d.span, false)
             }
@@ -3737,6 +3786,22 @@ pub(crate) fn parse_int(text: &str) -> Option<i128> {
         digits.parse().ok()?
     };
     Some(if neg { -v } else { v })
+}
+
+/// The one UTF-16 unit a string literal holds, if it is a literal of exactly one.
+fn one_unit(e: &Expr) -> Option<u32> {
+    let ExprKind::Lit(Lit::Str(segments)) = &e.kind else {
+        return None;
+    };
+    match segments.as_slice() {
+        [StrSegment::Text(t)] => {
+            let mut units = t.encode_utf16();
+            let first = units.next()?;
+            units.next().is_none().then_some(u32::from(first))
+        }
+        [StrSegment::Half(u)] => Some(u32::from(*u)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

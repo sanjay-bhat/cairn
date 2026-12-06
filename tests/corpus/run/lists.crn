@@ -32,7 +32,7 @@ void Main() uses Console {
     Console.Print($"{sq.First()} {sq.Last()} {sq[1]} {sq[2]}");
     let names = ["ada", "grace"];
     names.Add("edsger");
-    names.Insert(0, "alan");
+    names.InsertAt(0, "alan");
     Console.Print($"{names} {names.Join(", ")} {names.Contains("ada")} {names.IndexOf("grace")} {names.IndexOf("x")}");
     Console.Print($"{names.RemoveAt(1)} {names.RemoveLast()} {names}");
     names.Reverse();

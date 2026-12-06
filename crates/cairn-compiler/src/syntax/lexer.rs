@@ -207,6 +207,9 @@ impl P {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StrPart {
     Text(String),
+    /// Half of a surrogate pair, written `\u{d83d}`: a UTF-16 unit no Rust string can
+    /// hold (decision 0042).
+    Half(u16),
     /// The expression's source range (parsed later by the parser) and its format specifier,
     /// as in `{price:F2}`.
     Expr {
@@ -349,6 +352,8 @@ impl<'a> Lexer<'a> {
             } else if c == '$' && self.peek_at(1) == Some('"') {
                 self.bump();
                 self.string(start, true);
+            } else if c == '\'' && self.char_literal(start) {
+                // A C# character, `'a'`: said once, and read as the string it should be.
             } else if c.is_ascii_digit() {
                 self.number(start);
             } else if c.is_alphabetic() || c == '_' {
@@ -570,7 +575,18 @@ impl<'a> Lexer<'a> {
                 break;
             }
             if !raw && c == '\\' {
-                self.escape(&mut text);
+                if let Some(half) = self.escape(&mut text) {
+                    // `\u{d83d}\u{de00}`: two halves written next to each other are the one
+                    // character they make, as in JSON.
+                    if let Some(whole) = self.low_half_after(half) {
+                        text.push(whole);
+                        continue;
+                    }
+                    if !text.is_empty() {
+                        parts.push(StrPart::Text(std::mem::take(&mut text)));
+                    }
+                    parts.push(StrPart::Half(half));
+                }
                 continue;
             }
             if interpolated && c == '{' {
@@ -626,10 +642,149 @@ impl<'a> Lexer<'a> {
         );
     }
 
-    fn escape(&mut self, out: &mut String) {
+    /// `'a'`, a C# character, or `'hello'`, a JavaScript or Python string: Cairn writes
+    /// both in double quotes, and a character is a string of one (decision 0042). Says so
+    /// with the fix, and reads it as that string. A `'` with no closing one on its line is
+    /// left to the error for an unexpected character.
+    fn char_literal(&mut self, start: usize) -> bool {
+        self.bump();
+        let mut text = String::new();
+        let mut parts = Vec::new();
+        let mut fixed = String::new();
+        loop {
+            match self.peek() {
+                Some('\'') => break,
+                None | Some('\n') => {
+                    self.pos = start;
+                    return false;
+                }
+                Some('\\') => {
+                    let at = self.pos;
+                    if let Some(half) = self.escape(&mut text) {
+                        if !text.is_empty() {
+                            parts.push(StrPart::Text(std::mem::take(&mut text)));
+                        }
+                        parts.push(StrPart::Half(half));
+                    }
+                    // `\'` needs no escape between double quotes.
+                    match &self.src[at..self.pos] {
+                        "\\'" => fixed.push('\''),
+                        written => fixed.push_str(written),
+                    }
+                }
+                Some(c) => {
+                    if c == '"' {
+                        fixed.push('\\');
+                    }
+                    fixed.push(c);
+                    text.push(c);
+                    self.bump();
+                }
+            }
+        }
+        self.bump();
+        if !text.is_empty() || parts.is_empty() {
+            parts.push(StrPart::Text(text));
+        }
+        let one = match parts.as_slice() {
+            [StrPart::Half(_)] => true,
+            [StrPart::Text(t)] => t.encode_utf16().count() == 1,
+            _ => false,
+        };
+        let span = self.span(start, self.pos);
+        let (message, label) = if one {
+            (
+                "Cairn has no character literals",
+                "a character is a string of one",
+            )
+        } else {
+            (
+                "Cairn's strings are written in double quotes",
+                "single quotes",
+            )
+        };
+        self.diags.push(
+            Diagnostic::error("C0122", message, span)
+                .with_label(label)
+                .with_fix(
+                    format!("write it as a string: `\"{fixed}\"`"),
+                    vec![Edit {
+                        span,
+                        replacement: format!("\"{fixed}\""),
+                    }],
+                ),
+        );
+        self.push(
+            TokenKind::Str {
+                parts,
+                interpolated: false,
+            },
+            start,
+        );
+        true
+    }
+
+    /// `\:name:` with a name gemoji doesn't have, or with no closing `:`: C0123, with the
+    /// nearest names as fixes.
+    fn unknown_emoji(&mut self, name: &str, closed: bool, start: usize) {
+        let span = self.span(start, self.pos);
+        if !closed {
+            self.error(
+                "C0123",
+                "an emoji's name ends with `:`, as in `\\:frog:`",
+                span,
+            );
+            return;
+        }
+        let mut near: Vec<(usize, &str)> = crate::syntax::emoji::EMOJI
+            .iter()
+            .map(|(n, _)| (edit_distance(name, n), *n))
+            .filter(|(d, n)| *d <= 2 + name.len() / 4 || n.contains(name))
+            .collect();
+        near.sort();
+        let mut d = Diagnostic::error("C0123", format!("`{name}` isn't an emoji's name"), span)
+            .with_label("not in GitHub's list of emoji names");
+        for (_, n) in near.iter().take(3) {
+            d = d.with_fix(
+                format!("use `\\:{n}:`"),
+                vec![Edit {
+                    span,
+                    replacement: format!("\\:{n}:"),
+                }],
+            );
+        }
+        if near.is_empty() {
+            d = d.with_note("the names are GitHub's, as in `\\:tada:`, `\\:rocket:` and `\\:+1:`");
+        }
+        self.diags.push(d);
+    }
+
+    /// After the first half of a pair, `high`: if the next escape is its second half, reads
+    /// it and returns the character the two make. Otherwise reads nothing.
+    fn low_half_after(&mut self, high: u16) -> Option<char> {
+        if !(0xd800..=0xdbff).contains(&high) || !self.rest().starts_with("\\u{") {
+            return None;
+        }
+        let (save, said) = (self.pos, self.diags.len());
+        let mut scratch = String::new();
+        match self.escape(&mut scratch) {
+            Some(low @ 0xdc00..=0xdfff) => {
+                let code = 0x10000 + ((u32::from(high) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+                char::from_u32(code)
+            }
+            _ => {
+                self.pos = save;
+                self.diags.truncate(said);
+                None
+            }
+        }
+    }
+
+    /// Reads one escape into `out`, or returns the half of a surrogate pair it names.
+    fn escape(&mut self, out: &mut String) -> Option<u16> {
         let start = self.pos;
         self.bump(); // backslash
-        let Some(c) = self.bump() else { return };
+        let c = self.bump()?;
         match c {
             'n' => out.push('\n'),
             'r' => out.push('\r'),
@@ -640,6 +795,23 @@ impl<'a> Lexer<'a> {
             '\'' => out.push('\''),
             '{' => out.push('{'),
             '}' => out.push('}'),
+            // `\:frog:`: an emoji by its GitHub name (decision 0053).
+            ':' => {
+                let name_start = self.pos;
+                while matches!(self.peek(), Some(c) if c.is_ascii_alphanumeric() || "_+-".contains(c))
+                {
+                    self.bump();
+                }
+                let name = &self.src[name_start..self.pos];
+                let closed = self.peek() == Some(':');
+                if closed {
+                    self.bump();
+                }
+                match crate::syntax::emoji::lookup(name) {
+                    Some(emoji) if closed => out.push_str(emoji),
+                    _ => self.unknown_emoji(name, closed, start),
+                }
+            }
             'u' if self.peek() == Some('{') => {
                 self.bump();
                 let hex_start = self.pos;
@@ -651,11 +823,18 @@ impl<'a> Lexer<'a> {
                 if ok {
                     self.bump();
                 }
-                match u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
-                    Some(ch) if ok => out.push(ch),
-                    _ => self.error(
+                let code = u32::from_str_radix(hex, 16)
+                    .ok()
+                    .filter(|_| ok && hex.len() <= 6);
+                // Half a surrogate pair is a value a string can hold (decision 0042).
+                if let Some(half @ 0xd800..=0xdfff) = code {
+                    return Some(half as u16);
+                }
+                match code.and_then(char::from_u32) {
+                    Some(ch) => out.push(ch),
+                    None => self.error(
                         "C0105",
-                        "a `\\u{...}` escape needs 1 to 6 hex digits naming a Unicode character",
+                        "a `\\u{...}` escape needs 1 to 6 hex digits, up to `10ffff`",
                         self.span(start, self.pos),
                     ),
                 }
@@ -669,6 +848,7 @@ impl<'a> Lexer<'a> {
                 );
             }
         }
+        None
     }
 
     /// An interpolation hole `{expr}` or `{expr:format}`; the opening brace is next.
@@ -788,6 +968,24 @@ fn dedent(parts: &mut [StrPart]) {
         }
         *t = t.replace(&format!("\n{indent}"), "\n");
     }
+}
+
+/// The fewest single-byte edits that turn `a` into `b`: how near an unknown emoji name is.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, y) in b.iter().enumerate() {
+            cur.push(
+                (prev[j + 1] + 1)
+                    .min(cur[j] + 1)
+                    .min(prev[j] + usize::from(x != y)),
+            );
+        }
+        prev = cur;
+    }
+    prev[b.len()]
 }
 
 #[cfg(test)]

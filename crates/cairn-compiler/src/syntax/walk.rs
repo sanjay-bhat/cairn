@@ -221,7 +221,7 @@ pub fn escapes(name: &str, e: &Expr) -> bool {
         }
         ExprKind::Lit(Lit::Str(segments)) => segments.iter().any(|s| match s {
             StrSegment::Expr { expr, .. } => !is_name(expr, name) && escapes(name, expr),
-            StrSegment::Text(_) => false,
+            StrSegment::Text(_) | StrSegment::Half(_) => false,
         }),
         _ => rest(e),
     }
@@ -263,7 +263,7 @@ pub fn operands(e: &Expr) -> Vec<&Expr> {
             .iter()
             .filter_map(|s| match s {
                 StrSegment::Expr { expr, .. } => Some(&**expr),
-                StrSegment::Text(_) => None,
+                StrSegment::Text(_) | StrSegment::Half(_) => None,
             })
             .collect(),
         ExprKind::Field { base, .. }

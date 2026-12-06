@@ -1,5 +1,8 @@
-// A generic call whose type argument doesn't meet the `where` bound: a record that isn't
-// `Comparable`, a `bool`, and a scorer of strings used to score an `int`.
+// A generic call whose type argument doesn't meet the `where` bound: a class, which has no
+// order unless it declares `CompareTo` (decision 0050), a record holding one, and a scorer of
+// strings used to score an `int`. A record of numbers meets `Comparable` by itself.
+class Account { int Balance = 0; }
+record Holder(Account A);
 record P(int N);
 interface Scorer<T> { int Score(T item); }
 record ByLen(int B) : Scorer<string> {
@@ -9,7 +12,8 @@ record ByLen(int B) : Scorer<string> {
 T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
 int Run<S, T>(S s, T x) where S : Scorer<T> => s.Score(x);
 
-let a = Max(P(1), P(2));
-let b = Max(true, false);
+let a = Max(Account(), Account());
+let b = Max(Holder(Account()), Holder(Account()));
 let c = Run(ByLen(1), 5);
-let ok = Max(3, 4) + Run(ByLen(1), "four");
+let ok = Max(3, 4) + Run(ByLen(1), "four") + Max(P(1), P(2)).N;
+let yes = Max(true, false);

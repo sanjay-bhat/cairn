@@ -1,0 +1,9 @@
+error[C0123]: `frogg` isn't an emoji's name
+  --> errors/C0123-unknown-emoji.crn:4:23
+   |
+ 4 | let greeting = "hello \:frogg:";
+   |                       ^^^^^^^^ not in GitHub's list of emoji names
+help: use `\:frog:`
+help: use `\:fog:`
+help: use `\:foggy:`
+

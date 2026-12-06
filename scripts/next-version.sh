@@ -9,7 +9,10 @@ set -euo pipefail
 last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
 if [ -n "$last" ]; then range="$last..HEAD"; base=${last#v}; else range="HEAD"; base="0.0.0"; fi
 
-subjects=$(git log "$range" --no-merges --format='%s')
+# A subject may start with a header before its type ("🐸 Kermitted feat: ..."; see
+# .githooks/prepare-commit-msg): it is read from the type on.
+subjects=$(git log "$range" --no-merges --format='%s' \
+  | sed -E 's/^[^:]* ((feat|fix|spec|docs|chore|perf|test|refactor|style|ci|build)(\([^)]*\))?!?:)/\1/')
 bodies=$(git log "$range" --no-merges --format='%b')
 out=${GITHUB_OUTPUT:-/dev/stdout}
 

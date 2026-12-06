@@ -767,13 +767,44 @@ impl FnGen<'_, '_> {
         Ok(Some((lt, e, a, i)))
     }
 
+    /// `list.Get(i)`: the element, or `None` out of range (decision 0041).
+    fn list_get(&mut self, base: &Expr, bt: &Ty, index: &Expr, span: Span) -> R<Ty> {
+        let (lt, e) = self.list_parts(bt, base.span)?;
+        let opt = Ty::Option(Box::new(e));
+        let Some(ovt) = self.valtype(&opt, span)? else {
+            return Err(());
+        };
+        if self.expr_as(base, bt)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let l = self.new_local(ref_to(lt.list));
+        self.emit(I::LocalSet(l));
+        if self.expr_as(index, &Ty::Int)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let i = self.new_local(ValType::I32);
+        self.emit(I::LocalTee(i));
+        self.count(lt, l);
+        self.emit(I::I32LtU);
+        self.emit(I::If(BlockType::Result(ovt)));
+        self.arr(lt, l);
+        self.emit(I::LocalGet(i));
+        self.emit(I::ArrayGet(lt.array));
+        self.some(&opt, span)?;
+        self.emit(I::Else);
+        self.none(&opt);
+        self.emit(I::End);
+        Ok(opt)
+    }
+
     /// `list[i]` and `list[a..b]`.
     pub(super) fn index(&mut self, base: &Expr, index: &Expr, span: Span) -> R<Ty> {
         let bt = self.ty(base);
+        if bt == Ty::Str {
+            return self.string_index(base, index);
+        }
         if !matches!(bt, Ty::List(_)) {
-            // Indexing a string is on Phase 4's list (decision 0042).
             let (what, phase) = match bt {
-                Ty::Str => ("indexing a string", 4),
                 Ty::Map(..) => ("maps", 2),
                 _ => ("indexing this", 2),
             };
@@ -879,7 +910,8 @@ impl FnGen<'_, '_> {
         let opt = Ty::Option(Box::new(e.clone()));
         let (f, params, ret): (ListFn, Vec<Ty>, Ty) = match name.name.as_str() {
             "Add" => (ListFn::Add, vec![e.clone()], Ty::Void),
-            "Insert" => (ListFn::Insert, vec![Ty::Int, e.clone()], Ty::Void),
+            "InsertAt" => (ListFn::Insert, vec![Ty::Int, e.clone()], Ty::Void),
+            "Get" if args.len() == 1 => return self.list_get(base, bt, &args[0].value, span),
             "RemoveAt" => (ListFn::RemoveAt, vec![Ty::Int], e.clone()),
             "RemoveLast" => (ListFn::RemoveLast, vec![], opt),
             "First" => (ListFn::First, vec![], opt),

@@ -1,18 +1,18 @@
-error[C0229]: `Max` needs `T` to implement `Comparable<P>`, but `P` doesn't
-  --> errors/C0229-bound-not-met.crn:12:9
+error[C0229]: `Max` needs `T` to implement `Comparable<Account>`, but `Account` doesn't
+  --> errors/C0229-bound-not-met.crn:15:9
    |
-12 | let a = Max(P(1), P(2));
-   |         ^^^^^^^^^^^^^^^ `T` is `P` here
+15 | let a = Max(Account(), Account());
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^ `T` is `Account` here
 
-error[C0229]: `Max` needs `T` to implement `Comparable<bool>`, but `bool` doesn't
-  --> errors/C0229-bound-not-met.crn:13:9
+error[C0229]: `Max` needs `T` to implement `Comparable<Holder>`, but `Holder` doesn't
+  --> errors/C0229-bound-not-met.crn:16:9
    |
-13 | let b = Max(true, false);
-   |         ^^^^^^^^^^^^^^^^ `T` is `bool` here
+16 | let b = Max(Holder(Account()), Holder(Account()));
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `T` is `Holder` here
 
 error[C0229]: `Run` needs `S` to implement `Scorer<int>`, but `ByLen` doesn't
-  --> errors/C0229-bound-not-met.crn:14:9
+  --> errors/C0229-bound-not-met.crn:17:9
    |
-14 | let c = Run(ByLen(1), 5);
+17 | let c = Run(ByLen(1), 5);
    |         ^^^^^^^^^^^^^^^^ `S` is `ByLen` here
 

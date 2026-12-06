@@ -35,9 +35,9 @@ Reserved for later: `actor const dyn effect impl macro module new null protected
 | Integers | `42`, `1_000_000`, `0xff`, `0b1010`, `42L` (long) |
 | Floating point | `3.14`, `1e-9`, `2.5f` (float) |
 | Booleans | `true`, `false` |
-| Strings | `"line\n"`, `$"Hello {name}"`, `$"{price:F2}"` (C# format specifiers), `"""raw, multi-line"""` |
+| Strings | `"line\n"`, `$"Hello {name}"`, `$"{price:F2}"` (C# format specifiers), `"""raw, multi-line"""`, `"\u{1f600}"` (any value up to `10ffff`, half of a surrogate pair included: `"\u{d83d}"`), `"\:frog:"` (an emoji by its GitHub name: [decision 0053](../docs/decisions/0053-emoji-shortcodes.md)) |
 | Unit | `()`, the only value of type `void`, as in `Ok(())` |
-| Characters | none. A one-character string is a `string`: write `"a"`, never `'a'` |
+| Characters | none. A one-character string is a `string`: write `"a"`, never `'a'`. Single quotes are error C0122, with a fix to double quotes, for a character (`'a'`) and for a whole string (`'hello'`) |
 
 ## Declarations
 

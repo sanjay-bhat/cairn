@@ -1,0 +1,14 @@
+error[C0229]: `Sort` needs values that can be put in order, and `Wrong` can't
+  --> errors/C0229-compare-to-of-the-wrong-shape.crn:14:4
+   |
+14 | ws.Sort();
+   |    ^^^^ needs numbers, strings, or tuples, records and enums made of them
+   = note: `Wrong` can't be put in order: its `CompareTo` isn't the one an order calls, `public int CompareTo(Wrong other)`
+
+error[C0204]: can't order `Wrong` and `Wrong`
+  --> errors/C0229-compare-to-of-the-wrong-shape.crn:15:12
+   |
+15 | let less = Wrong(1) < Wrong(2);
+   |            ^^^^^^^^^^^^^^^^^^^ needs two values of one type that sorts
+   = note: `Wrong` can't be put in order: its `CompareTo` isn't the one an order calls, `public int CompareTo(Wrong other)`
+

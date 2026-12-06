@@ -54,9 +54,14 @@ exports.run = async function run() {
   assert.ok(onFunction.includes("int Double(int n)") && onFunction.includes("Twice the number."), onFunction);
   assert.ok((await hoverText(at("cell.Row", 1))).includes("let cell: Cell"));
 
-  // The fix, offered as a quick fix and applied.
-  const actions = await vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, diagnostics[0].range);
-  const fix = actions.find((a) => a.title === "Use `None`");
+  // The fix, offered as a quick fix and applied. Asked for until it comes: VS Code's own
+  // actions (Fix, Explain, Modify) can answer before the language server has, and asking
+  // once made this test fail now and then on the same code (release run of 6 December 2026).
+  let actions = [];
+  const fix = await until("the server's fix", async () => {
+    actions = await vscode.commands.executeCommand("vscode.executeCodeActionProvider", uri, diagnostics[0].range);
+    return actions.find((a) => a.title === "Use `None`");
+  }).catch(() => null);
   assert.ok(fix, `no fix among: ${actions.map((a) => a.title).join(", ")}`);
   assert.equal(fix.kind.value, "quickfix");
   assert.ok(await vscode.workspace.applyEdit(fix.edit));

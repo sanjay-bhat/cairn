@@ -33,7 +33,7 @@ public Money Total(Order order) => Subtotal(order);
 - **The arguments:** an optional message, then an optional `use:`, each a string written out, with nothing in braces. Anything else is C0254.
 - **Every use is warning C0253**, with the message. Uses inside a declaration that is marked too, and in the marked declaration's own doc comment, aren't warned about: code on its way out may use what goes with it, and a doc example shows the old way.
 - **`use:` names a declaration beside it:** in the same namespace for a function or a type, a member of the same type for a member. Then the old name can be switched to the new one exactly where it is written, `Shop.Orders.Total` to `Shop.Orders.TotalWithTax` and `order.Size()` to `order.Count()`, with no `using` to add. A `use:` that names nothing beside it, or the declaration itself, is C0254.
-- **The fix is certain** when the replacement takes and returns the same types (a function's parameter types, its result and its type parameters' number; a field's or property's type) and is no less visible. Then `cairn fix` applies it. Otherwise it is a guess, with a note to check the call; a type's replacement is always a guess.
+- **The fix is certain** when switching can't change what a call means. The replacement takes the same parameters, their types and their names (a call can name its arguments), none with a default value; returns the same type; has as many type parameters; uses the same capabilities; is no less visible; and the file where the use is written declares nothing else by its name, which the switched call could mean instead. A field's or property's replacement needs the same type. Then `cairn fix` applies it. Otherwise it is a guess, with a note saying why; a type's replacement is always a guess.
 - **`[Obsolete]` and `[deprecated]` are C0255**, with a certain fix to `[Deprecated]`.
 - **The interface shows it whole** (decision 0040): `[Deprecated("Totals now include tax.", use: "TotalWithTax")] public Money Total(Order order);`, so an agent reading a namespace's interface sees what not to use, and what to use.
 
@@ -41,6 +41,7 @@ public Money Total(Order order) => Subtotal(order);
 
 - **"Your model writes."** A model's knowledge of a library is a snapshot. A deprecation it can read in the interface, a warning that names the replacement, and a fix it can apply without judgement keep generated code on the current API. Agents already apply certain fixes with `cairn fix`.
 - **A checked name.** `use:` is resolved when the attribute is checked, so a typo or a rename of the replacement is an error at the attribute, not a fix that breaks later.
+- **Certain means certain.** The milestone's review found three ways a first, looser rule (types only) let `cairn fix` change what a program does without a word: parameters swapped under the same types, a default the replacement lacks, and a name the caller's own file also declares. Each is now a guess, with a corpus program.
 - **Beside it, so the edit is exact.** Allowing a replacement in another namespace would make the fix add a `using` or a qualified name, and could make the short name mean two things (C0239). Within one namespace or one type, changing the one name is the whole edit.
 
 ## Consequences

@@ -265,16 +265,39 @@ fn chains(
     let mut callers: Vec<Holder> = Vec::new();
     for p in r.uses(&h.path, at.start) {
         let c = r.holder(&p.path, p.span);
-        if !callers.contains(&c) && !(c.path == h.path && c.name_span == h.name_span) {
+        // A place that is the holder's own name declares it (a method implementing an
+        // interface's, say): it calls nothing.
+        let declares = c.path == p.path && c.name_span == Some(p.span);
+        if !declares && !callers.contains(&c) && !(c.path == h.path && c.name_span == h.name_span) {
             callers.push(c);
         }
     }
     let mut out = Vec::new();
     for c in callers {
         if *budget == 0 {
+            out.push(Chain {
+                holder: Holder {
+                    name: "more not shown".into(),
+                    kind: "more",
+                    name_span: None,
+                    ..c
+                },
+                from: Vec::new(),
+            });
             break;
         }
         *budget -= 1;
+        // Back round a loop of calls: said so, and not taken for where a chain starts.
+        let looped = c
+            .name_span
+            .is_some_and(|s| seen.contains(&(c.path.clone(), s.start)));
+        if looped {
+            out.push(Chain {
+                holder: Holder { kind: "loop", ..c },
+                from: Vec::new(),
+            });
+            continue;
+        }
         let from = chains(&c, r, seen, budget);
         out.push(Chain { holder: c, from });
     }
@@ -296,13 +319,19 @@ fn chain_json(c: &Chain) -> Value {
 }
 
 fn chain_text(c: &Chain, depth: usize, out: &mut String) {
-    out.push_str(&format!(
-        "{}← {} ({}:{})\n",
-        "  ".repeat(depth),
-        c.holder.name,
-        c.holder.path,
-        c.holder.line
-    ));
+    let pad = "  ".repeat(depth);
+    let line = match c.holder.kind {
+        "more" => format!("{pad}← … more not shown\n"),
+        "loop" => format!(
+            "{pad}← {} ({}:{}), back round a loop of calls\n",
+            c.holder.name, c.holder.path, c.holder.line
+        ),
+        _ => format!(
+            "{pad}← {} ({}:{})\n",
+            c.holder.name, c.holder.path, c.holder.line
+        ),
+    };
+    out.push_str(&line);
     for f in &c.from {
         chain_text(f, depth + 1, out);
     }
@@ -310,7 +339,8 @@ fn chain_text(c: &Chain, depth: usize, out: &mut String) {
 
 /// Where the chains end: the program, the tests, and what nothing in the project calls.
 fn roots(c: &Chain, out: &mut Vec<String>) {
-    if c.from.is_empty() {
+    // A loop and a cut-off list end a chain without starting one.
+    if c.from.is_empty() && !matches!(c.holder.kind, "loop" | "more") {
         let r = match c.holder.kind {
             "program" | "test" => c.holder.name.clone(),
             _ => format!("{} (nothing here calls it)", c.holder.name),
@@ -405,8 +435,15 @@ pub fn why_command(args: &[String]) -> Outcome {
         return Outcome::ok(v.to_json() + "\n");
     }
     if found.is_empty() {
+        // `cairn why net`: capabilities are written as types are, `Net`.
+        let all = capabilities(&loaded, None);
+        let near = all
+            .iter()
+            .map(|(n, _)| n.capability.as_str())
+            .find(|c| c.eq_ignore_ascii_case(&capability));
+        let hint = near.map_or(String::new(), |c| format!(" Did you mean `{c}`?"));
         return Outcome::ok(format!(
-            "Nothing here declares `uses {capability}`, so nothing needs it.\n"
+            "Nothing here declares `uses {capability}`, so nothing needs it.{hint}\n"
         ));
     }
     let mut out = String::new();

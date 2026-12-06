@@ -1947,3 +1947,29 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Found on the way.** The badge said "Phase 4 · 0 of 8": it counted only milestones
   marked "Done", and M1 to M3 say "Built and reviewed". And a History test compared the
   journal's newest heading, backticks included, with the index's title, which drops them.
+
+## 2026-12-06: the review of milestone 4
+
+- **What held.** About forty programs using the new syntax ran correctly, the full test
+  suite and a new fuzz seed passed, and `run` gives a snippet nothing but printing.
+- **High: "certain" wasn't.** A `[Deprecated(use:)]` fix counted as certain when the
+  replacement had the same types, so `cairn fix` could swap a call's named arguments
+  (`Span(from: 2, to: 10)` became `Between`, whose parameters run the other way: 8 became
+  -8), drop a default, or switch to a name the caller's own file declares for something
+  else (7 became 12). Certain now needs the same parameter names, no defaults, the same
+  capabilities, and no other declaration of the name in the caller's file; each case has a
+  corpus program and is a guess.
+- **Medium.** An `else` ending in an `if` or a `match` whose every branch leaves was
+  rejected (the block was checked as wanting `void`, and two `never`s joined to `void`).
+  The Action passed when `cairn check` didn't run: no report read as no errors. A file
+  name could put a link or an `@mention` into the bot's comment; everything from a pull
+  request now sits in code spans, and the test tries a hostile name.
+- **Low, also fixed.** A record or tuple after `..` now counts as covering; `let x = 5 else`
+  gets the dead-`else` warning; a loop of calls is named as one in `cairn why` and no
+  longer taken for where a chain starts; an interface's implementation isn't counted as a
+  call; `[Deprecated]` on a record's positional field is C0254 instead of being ignored;
+  `run` caps its buffers' memory too (`--wasm-max-mem-pages`), which ends with "out of
+  memory for buffers"; `cairn --help` lists `why` and `--emit reach`.
+- **Left.** Checking a downloaded release's provenance in the Action with
+  `gh attestation verify`, rather than only its checksum from the same release: worth
+  doing, untested here, so it is noted on the pull request rather than shipped blind.

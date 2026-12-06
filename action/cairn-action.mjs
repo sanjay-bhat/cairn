@@ -18,10 +18,16 @@ export function escapeProperty(s) {
   return escapeData(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
 }
 
-/** The workflow commands that put each diagnostic on the diff, and the number of errors. */
-export function annotations(check) {
+/** The workflow commands that put each diagnostic on the diff, and the number of errors.
+ * `exitCode` is `cairn check`'s: 0 or 1 with a report is an answer; anything else, or no
+ * report, means the check didn't run, which is never a pass. */
+export function annotations(check, exitCode = 0) {
   const lines = [];
   let errors = 0;
+  if (!Array.isArray(check.diagnostics) || ![0, 1].includes(Number(exitCode))) {
+    lines.push(`::error title=Cairn::cairn check didn't run (exit code ${escapeData(exitCode)}, ${Array.isArray(check.diagnostics) ? "with" : "no"} report): check the path and the run's log.`);
+    return { lines, errors: 1, failed: true };
+  }
   for (const d of check.diagnostics ?? []) {
     const level = d.severity === "error" ? "error" : "warning";
     if (level === "error") errors++;
@@ -89,8 +95,10 @@ export function summary(path, base, head, check) {
     if (!fresh.length) continue;
     const label = was.length ? `**${cap}**, now also needed by` : `**${cap}**, new: needed by`;
     for (const n of fresh) {
-      const from = (n.reachedFrom ?? []).map(code).join(", ") || "nothing yet";
-      capLines.push(`- ${label} \`${code(n.name)}\` (${code(n.file)}:${n.line}), reached from ${from}`);
+      // Everything from the pull request goes inside code spans: a file named
+      // `@someone [a](link)` is text there, not a mention or a link.
+      const from = (n.reachedFrom ?? []).map((r) => `\`${code(r)}\``).join(", ") || "nothing yet";
+      capLines.push(`- ${label} \`${code(n.name)}\` (\`${code(n.file)}:${Number(n.line) || 0}\`), reached from ${from}`);
     }
   }
   for (const [cap, needs] of Object.entries(before)) {
@@ -125,12 +133,12 @@ export function summary(path, base, head, check) {
     for (const s of newSites) kinds[s.kind] = (kinds[s.kind] ?? 0) + 1;
     const by = Object.entries(kinds).map(([k, n]) => `\`${k}\` +${n}`).join(", ");
     out.push(`**Places that can stop the program** (\`Unwrap\`, \`[]\`, \`panic\`, outside tests): ${newSites.length} new${by ? ` (${by})` : ""}, ${goneSites.length} gone.`);
-    out.push(...listed(newSites, (s) => `- ${code(s.file)}:${s.line}: \`${code(s.code)}\``), "");
+    out.push(...listed(newSites, (s) => `- \`${code(s.file)}:${Number(s.line) || 0}\`: \`${code(s.code)}\``), "");
   }
   const newHoles = added(head.holes ?? [], base.holes ?? [], (h) => `${h.file}\u0000${h.code}`);
   if (newHoles.length) {
     changed = true;
-    out.push(`**Holes left** (\`todo()\`): ${newHoles.length} new.`, ...listed(newHoles, (h) => `- ${code(h.file)}:${h.line}: \`${code(h.code)}\``), "");
+    out.push(`**Holes left** (\`todo()\`): ${newHoles.length} new.`, ...listed(newHoles, (h) => `- \`${code(h.file)}:${Number(h.line) || 0}\`: \`${code(h.code)}\``), "");
   }
   if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, or its holes.", "");
   out.push("<sub>Read from the code by `cairn check --emit reach`, without running it.</sub>");
@@ -148,9 +156,10 @@ function readJson(path) {
 const [, , command, ...rest] = process.argv;
 if (command === "annotate") {
   // Workflow commands are read from standard output; the count goes to the step's output.
-  const { lines, errors } = annotations(readJson(rest[0]));
+  const { lines, errors, failed } = annotations(readJson(rest[0]), rest[1] ?? 0);
   for (const l of lines) process.stdout.write(l + "\n");
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `errors=${errors}\n`);
+  if (failed) process.exit(1);
 } else if (command === "summary") {
   const [path, base, head, check] = rest;
   process.stdout.write(summary(path, readJson(base), readJson(head), readJson(check)));

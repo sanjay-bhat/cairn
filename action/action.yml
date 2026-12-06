@@ -46,8 +46,12 @@ runs:
       env:
         TARGET: ${{ inputs.path }}
       run: |
-        "$CAIRN" check --format json "$TARGET" > "$RUNNER_TEMP/cairn-check.json" || true
-        node "$GITHUB_ACTION_PATH/cairn-action.mjs" annotate "$RUNNER_TEMP/cairn-check.json"
+        # Exit 1 means errors were found; anything else without a report means it didn't run.
+        set +e
+        "$CAIRN" check --format json "$TARGET" > "$RUNNER_TEMP/cairn-check.json"
+        code=$?
+        set -e
+        node "$GITHUB_ACTION_PATH/cairn-action.mjs" annotate "$RUNNER_TEMP/cairn-check.json" "$code"
 
     - name: Say what the change does to the project's reach
       if: github.event_name == 'pull_request'

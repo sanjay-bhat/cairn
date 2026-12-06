@@ -30,6 +30,24 @@ int FirstOr(List<int> xs, int fallback) {
     return first;
 }
 
+// An `else` may end in an `if` or a `match` whose every branch leaves.
+int Pick(int? o, bool c) {
+    let Some(v) = o else {
+        if (c) {
+            return 1;
+        } else {
+            return 2;
+        }
+    };
+    return v;
+}
+
+// Items after `..` that can't fail (a record, a tuple) count as "at least one".
+string LastName(List<User> us) => match us {
+    [.., User(name)] => name,
+    [] => "nobody",
+};
+
 var users: Map<int, User> = [:];
 users[1] = User("Ada");
 Console.Print(Greet(users, 1));
@@ -48,3 +66,5 @@ foreach (i in 0..3) {
     };
     Console.Print(n);
 }
+Console.Print(Pick(None, false));
+Console.Print(LastName([User("Ada"), User("Grace")]));

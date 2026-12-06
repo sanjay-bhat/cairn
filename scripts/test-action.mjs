@@ -40,6 +40,12 @@ assert.ok(lines[1].startsWith("::warning file=src/main.crn,"), lines[1]);
 assert.ok(!lines[1].includes("\n") && lines[1].includes("%0A::error::forged"), lines[1]);
 assert.ok(lines[1].endsWith("fix (a guess): use `Paid`"), lines[1]);
 
+// A check that didn't run is never a pass: no report, or an exit code that isn't 0 or 1.
+assert.equal(annotations({}, 1).failed, true);
+assert.equal(annotations({ diagnostics: [] }, 2).failed, true);
+assert.equal(annotations({ diagnostics: [] }, 1).errors, 0);
+assert.ok(annotations({}, 101).lines[0].startsWith("::error title=Cairn::cairn check didn't run (exit code 101, no report)"));
+
 // Code from a pull request can't break out of its backticks or run on.
 assert.equal(code("a`b\nc"), "a b c");
 assert.equal(code("x".repeat(150)).length, 100);
@@ -77,14 +83,22 @@ const head = {
 const md = summary("examples/12-shop", base, head, check);
 assert.ok(md.startsWith("### Cairn: `examples/12-shop`\n"), md);
 assert.ok(md.includes("**Check:** 1 error, 1 warning, each on the diff with its fix."), md);
-assert.ok(md.includes("- **Net**, now also needed by `Fetch` (src/net.crn:2), reached from the program, test \"loads\""), md);
+assert.ok(md.includes("- **Net**, now also needed by `Fetch` (`src/net.crn:2`), reached from `the program`, `test \"loads\"`"), md);
 assert.ok(!md.includes("needed by `Load`"), md);
-assert.ok(md.includes("- **Llm**, new: needed by `Ask` (src/ai.crn:1), reached from nothing yet"), md);
+assert.ok(md.includes("- **Llm**, new: needed by `Ask` (`src/ai.crn:1`), reached from nothing yet"), md);
 assert.ok(md.includes("- **Fs** is no longer needed"), md);
 assert.ok(md.includes("```diff\n-     public string Get(string path);\n+     public string Get(string path) uses Net;\n+ public string Fetch(string url) uses Net;\n```"), md);
 assert.ok(md.includes("2 new (`Unwrap` +1, `panic` +1), 0 gone."), md);
-assert.ok(md.includes("- src/main.crn:14: `panic(\" boom \");`"), md);
+assert.ok(md.includes("- `src/main.crn:14`: `panic(\" boom \");`"), md);
 assert.ok(md.includes("**Holes left** (`todo()`): 1 new."), md);
+
+// A hostile file name stays text: inside a code span, with no backtick to close it early.
+const hostile = { ...head, capabilities: { Net: [{ name: "F", file: "src/@sanjay <b>[click](https:evil.example) `x`.crn", line: 1, reachedFrom: ["@someone [a](b)"] }] } };
+const evil = summary(".", base, hostile, { diagnostics: [] });
+for (const line of evil.split("\n").filter((l) => l.includes("evil.example") || l.includes("@someone"))) {
+  const outside = line.split("`").filter((_, i) => i % 2 === 0).join("");
+  assert.ok(!/@|<b>|\]\(/.test(outside), `outside a code span: ${line}`);
+}
 
 // Nothing changed: said so in one line.
 const same = summary(".", head, head, { diagnostics: [] });

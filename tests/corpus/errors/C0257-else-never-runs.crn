@@ -8,4 +8,11 @@ int First() {
     return a;
 }
 
-Console.Print(First());
+int Second() {
+    let b = 2 else {
+        return 0;
+    };
+    return b;
+}
+
+Console.Print(First() + Second());

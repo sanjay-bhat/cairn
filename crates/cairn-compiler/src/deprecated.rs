@@ -21,8 +21,13 @@ pub struct Marked {
     /// What `use:` names, if it names a declaration beside this one.
     pub replacement: Option<String>,
     /// Whether switching a use to the replacement can't change what the code means: it
-    /// takes and returns the same types, and is no less visible.
+    /// takes the same parameters (types and names, none with a default), returns the same
+    /// type, uses the same capabilities, and is no less visible. Each use also has to be in
+    /// a file that declares nothing else by the replacement's name (`warnings`).
     pub certain: bool,
+    /// Which of the files `marked` was given declares the replacement: 0 is the file
+    /// itself, 1 and on the files beside it.
+    pub replacement_in: Option<usize>,
 }
 
 /// What a declaration is, as far as replacing it goes.
@@ -39,17 +44,27 @@ struct Shape {
 fn shape(item: &Item) -> Option<(String, Span, Shape)> {
     let (name, kind, signature) = match &item.kind {
         ItemKind::Function(f) => {
+            // Names count, since a call can name its arguments; a default makes the shape
+            // unique, since two defaults can differ.
             let params: Vec<String> = f
                 .params
                 .iter()
-                .map(|p| p.ty.as_ref().map_or("_".into(), type_str))
+                .map(|p| {
+                    let ty = p.ty.as_ref().map_or("_".into(), type_str);
+                    match &p.default {
+                        Some(_) => format!("{ty} {} = default@{}", p.name.name, p.name.span.start),
+                        None => format!("{ty} {}", p.name.name),
+                    }
+                })
                 .collect();
+            let uses: Vec<&str> = f.uses.iter().map(|u| u.name.as_str()).collect();
             let signature = format!(
-                "{}{} <{}>({})",
+                "{}{} <{}>({}) uses {}",
                 if f.is_async { "async " } else { "" },
                 type_str(&f.ret),
                 f.generics.len(),
-                params.join(", ")
+                params.join(", "),
+                uses.join(", ")
             );
             (&f.name, "function", signature)
         }
@@ -157,17 +172,20 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
     let mut found = Vec::new();
     let mut diags = Vec::new();
     // Top-level declarations, here and beside: what `use:` on one of them may name.
-    let mut top: Vec<(String, Shape)> = Vec::new();
-    for f in std::iter::once(file).chain(beside.iter().copied()) {
+    let mut top: Vec<(String, Shape, usize)> = Vec::new();
+    for (k, f) in std::iter::once(file)
+        .chain(beside.iter().copied())
+        .enumerate()
+    {
         for d in &f.decls {
             if let TopDecl::Item(item) = d {
                 if let Some((name, _, s)) = shape(item) {
-                    top.push((name, s));
+                    top.push((name, s, k));
                 }
             }
         }
     }
-    let mut look = |item: &Item, siblings: &[(String, Shape)], member: bool| {
+    let mut look = |item: &Item, siblings: &[(String, Shape, usize)], member: bool| {
         for a in &item.attrs {
             let written = a.path.to_string();
             if written == "Obsolete" || written == "deprecated" {
@@ -215,9 +233,10 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
             }
         };
         let mut replacement = None;
+        let mut replacement_in = None;
         let mut certain = false;
         if let Some((wanted, at)) = wanted {
-            match siblings.iter().find(|(n, _)| *n == wanted) {
+            match siblings.iter().find(|(n, _, _)| *n == wanted) {
                 None => {
                     diags.push(
                         Diagnostic::error(
@@ -234,20 +253,22 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
                     );
                     return;
                 }
-                Some((_, _)) if wanted == name => {
+                Some(_) if wanted == name => {
                     diags.push(
                         Diagnostic::error("C0254", format!("`use:` names `{name}` itself"), at)
                             .with_label("the same declaration"),
                     );
                     return;
                 }
-                Some((_, theirs)) => {
+                Some((_, theirs, k)) => {
                     certain = theirs.kind == mine.kind
                         && mine.kind != "type"
                         && theirs.signature == mine.signature
+                        && !theirs.signature.contains("= default@")
                         && (theirs.public || !mine.public)
                         && (!theirs.private || mine.private);
                     replacement = Some(wanted);
+                    replacement_in = Some(*k);
                 }
             }
         }
@@ -258,18 +279,35 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
             message,
             replacement,
             certain,
+            replacement_in,
         });
     };
     let mut on_params = Vec::new();
     for d in &file.decls {
         let TopDecl::Item(item) = d else { continue };
         look(item, &top, false);
-        let siblings: Vec<(String, Shape)> = members(item)
+        let siblings: Vec<(String, Shape, usize)> = members(item)
             .iter()
-            .filter_map(|m| shape(m).map(|(n, _, s)| (n, s)))
+            .filter_map(|m| shape(m).map(|(n, _, s)| (n, s, 0)))
             .collect();
         for m in members(item) {
             look(m, &siblings, true);
+        }
+        // A record's positional field can't be marked yet (decision 0055's Open).
+        if let ItemKind::Record(r) = &item.kind {
+            for p in &r.params {
+                if let Some(a) = p.attrs.iter().find(|a| a.path.to_string() == "Deprecated") {
+                    on_params.push(
+                        Diagnostic::error(
+                            "C0254",
+                            "`[Deprecated]` can't mark a record's positional field yet",
+                            a.span,
+                        )
+                        .with_label("not on a field written in the record's parentheses")
+                        .with_note("mark the record itself, or declare the field in its body"),
+                    );
+                }
+            }
         }
         // A parameter can't be marked: a caller can't stop passing it.
         if let ItemKind::Function(f) = &item.kind {
@@ -291,7 +329,10 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
 /// Warning C0253 at each of `uses` (places in the file being checked) of `m`, leaving out
 /// uses inside a marked declaration of this file (`inside`):
 /// code on its way out may use what is on its way out with it.
-pub fn warnings(m: &Marked, uses: &[Span], inside: &[Span]) -> Vec<Diagnostic> {
+pub fn warnings(m: &Marked, uses: &[Span], inside: &[Span], shadowed: bool) -> Vec<Diagnostic> {
+    // A file that declares something else by the replacement's name could take the
+    // switched call for itself: then switching is a guess.
+    let certain = m.certain && !shadowed;
     uses.iter()
         .filter(|u| !inside.iter().any(|s| s.start <= u.start && u.end <= s.end))
         .map(|&u| {
@@ -304,11 +345,17 @@ pub fn warnings(m: &Marked, uses: &[Span], inside: &[Span]) -> Vec<Diagnostic> {
                 Some(r) => {
                     let edits = vec![Edit { span: u, replacement: r.clone() }];
                     let what = format!("use `{r}`");
-                    if m.certain {
+                    if certain {
                         d.with_certain_fix(what, edits)
+                    } else if shadowed && m.certain {
+                        d.with_fix(what, edits).with_note(format!(
+                            "this file declares something else called `{r}`, which the switched call could mean: check it after switching"
+                        ))
                     } else {
-                        d.with_fix(what, edits)
-                            .with_note(format!("`{r}` doesn't take and return the same types as `{}`, or is less visible: check the call after switching", m.name))
+                        d.with_fix(what, edits).with_note(format!(
+                            "`{r}` doesn't take the same parameters as `{}`, return the same type and use the same capabilities, or is less visible: check the call after switching",
+                            m.name
+                        ))
                     }
                 }
                 None => d,

@@ -1,0 +1,24 @@
+// When switching to the replacement could change what a call means, the fix is a guess, and
+// `cairn fix` leaves it: parameters with other names (a call can name its arguments), a
+// default value, or a name this file also uses for something else.
+[Deprecated(use: "Between")]
+int Span(int from, int to) => to - from;
+
+int Between(int to, int from) => from - to;
+
+[Deprecated(use: "Add2")]
+int Add(int a, int b = 0) => a + b;
+
+int Add2(int x, int y) => x + y;
+
+[Deprecated(use: "Twice2")]
+int Twice(int n) => n * 2;
+
+int Twice2(int n) => n + n;
+
+int Shadowed() {
+    let Twice2 = 9;
+    return Twice2(Twice2);
+}
+
+Console.Print(Between(from: 2, to: 10) + Add2(1) + Shadowed());

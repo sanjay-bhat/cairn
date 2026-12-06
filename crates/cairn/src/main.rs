@@ -95,12 +95,13 @@ fn usage() -> String {
     out.push_str(
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
-    out.push_str("\ncairn check [--format text|json] [--emit outline|interface] [--public] [--watch] <file.crn>...\n");
+    out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
+    out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
     out
 }
 

@@ -2649,7 +2649,9 @@ impl Checker<'_> {
                 // `let ... else`: the `else` is checked before the pattern's names exist,
                 // and has to leave (decision 0056).
                 if let Some(b) = otherwise {
-                    if self.block(b, Some(&Ty::Void)) != Ty::Never {
+                    // Nothing is wanted of its value: an `if` or `match` whose every branch
+                    // leaves is a block that leaves.
+                    if self.block(b, None) != Ty::Never {
                         self.err(
                             Diagnostic::error(
                                 "C0256",
@@ -2707,6 +2709,12 @@ impl Checker<'_> {
                 };
                 if *scoped {
                     self.check_using(pat, &ty, init.is_some(), s.span);
+                }
+                // `let x = 5 else { ... };`: a name matches every value.
+                if let (Some(b), PatternKind::Name(id)) = (otherwise, &pat.kind) {
+                    if !self.is_case_name(&id.name, &ty) {
+                        self.dead_else(s, b);
+                    }
                 }
                 match &pat.kind {
                     PatternKind::Name(id) if !self.is_case_name(&id.name, &ty) => {
@@ -2806,8 +2814,14 @@ impl Checker<'_> {
         if self.matches_too_large(pat.span) || !missing.patterns.is_empty() {
             return;
         }
-        let Some(b) = otherwise else { return };
-        // From the end of the value to the end of the `else` block.
+        if let Some(b) = otherwise {
+            self.dead_else(s, b);
+        }
+    }
+
+    /// Warning C0257: a `let ... else` whose pattern can't fail, with a fix that removes the
+    /// `else`, from the end of the value to the end of the block.
+    fn dead_else(&mut self, s: &Stmt, b: &Block) {
         let start = match &s.kind {
             StmtKind::Let { init: Some(e), .. } => e.span.end,
             _ => b.span.start,
@@ -8112,6 +8126,23 @@ fn result_ctors() -> (Ctor, Ctor) {
     )
 }
 
+/// Whether a reduced pattern matches every value: `_` and names, and tuples and records made
+/// of such. An enum's case (which carries its enum's name), `Some`, `Ok`, a `bool` or a
+/// list's shape can fail.
+fn irrefutable(p: &Pat) -> bool {
+    match p {
+        Pat::Wild => true,
+        Pat::Ctor(c, args) => {
+            let one_shape = c.name == "()"
+                || (c.qualifier.is_none()
+                    && !["Some", "None", "Ok", "Err", "true", "false", "[]", "[..]"]
+                        .contains(&c.name.as_str()));
+            one_shape && args.iter().all(irrefutable)
+        }
+        _ => false,
+    }
+}
+
 /// The empty list, for exhaustiveness (decision 0056).
 fn nil_ctor() -> Ctor {
     Ctor {
@@ -8147,7 +8178,7 @@ fn list_pat(items: Vec<Pat>, rest: Option<usize>) -> Pat {
     };
     let mut tail = match rest {
         None => Pat::Ctor(nil_ctor(), Vec::new()),
-        Some(_) if suffix.iter().all(|p| *p == Pat::Wild) => Pat::Wild,
+        Some(_) if suffix.iter().all(irrefutable) => Pat::Wild,
         Some(_) => return Pat::Partial,
     };
     for _ in &suffix {

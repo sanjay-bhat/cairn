@@ -8,7 +8,7 @@ body="$RUNNER_TEMP/cairn-comment.md"
 # The marker reaches jq through the environment, never written into the query.
 export MARKER="$marker"
 existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-  --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | startswith(env.MARKER)) | .id' 2>/dev/null | head -n 1)
+  --jq '.[] | select(.user.type == "Bot") | select(.body | startswith(env.MARKER)) | .id' 2>/dev/null | head -n 1)
 if [ -n "$existing" ]; then
   gh api --method PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$body" > /dev/null
 else

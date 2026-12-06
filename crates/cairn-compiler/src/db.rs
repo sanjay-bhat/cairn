@@ -599,9 +599,14 @@ impl Database {
                     let (marked, problems) = crate::deprecated::marked(&parsed.file, text, &[]);
                     diags.extend(problems);
                     let inside: Vec<crate::diag::Span> = marked.iter().map(|m| m.span).collect();
+                    let symbols = ide.symbols();
                     for m in &marked {
                         let uses = ide.references(m.name_span.start, false);
-                        diags.extend(crate::deprecated::warnings(m, &uses, &inside));
+                        // The replacement is declared here; anything else by its name shadows it.
+                        let shadowed = m.replacement.as_ref().is_some_and(|r| {
+                            declared_named(&symbols, &analysis.locals.defs, r) > 1
+                        });
+                        diags.extend(crate::deprecated::warnings(m, &uses, &inside, shadowed));
                     }
                 }
                 listed(diags)
@@ -618,7 +623,8 @@ impl Database {
         };
         let mut out = Vec::new();
         let mut inside: Vec<crate::diag::Span> = Vec::new();
-        let mut marked_in: Vec<(String, crate::deprecated::Marked)> = Vec::new();
+        // Each marked declaration: its file, itself, and the file its replacement is in.
+        let mut marked_in: Vec<(String, crate::deprecated::Marked, Option<String>)> = Vec::new();
         for m in &layout.members {
             let text = self.text(&m.path);
             if !may_mark(&text) {
@@ -626,7 +632,7 @@ impl Database {
             }
             let file = crate::syntax::parse_file(&text).0;
             // What `use:` may name: the namespace's other files.
-            let beside: Vec<crate::syntax::ast::File> = layout
+            let beside_paths: Vec<&str> = layout
                 .members
                 .iter()
                 .filter(|o| {
@@ -634,7 +640,11 @@ impl Database {
                         && o.namespace == m.namespace
                         && o.role != crate::project::Role::Test
                 })
-                .map(|o| crate::syntax::parse_file(&self.text(&o.path)).0)
+                .map(|o| o.path.as_str())
+                .collect();
+            let beside: Vec<crate::syntax::ast::File> = beside_paths
+                .iter()
+                .map(|p| crate::syntax::parse_file(&self.text(p)).0)
                 .collect();
             let beside: Vec<&crate::syntax::ast::File> = beside.iter().collect();
             let (marked, problems) = crate::deprecated::marked(&file, &text, &beside);
@@ -642,16 +652,32 @@ impl Database {
                 out.extend(problems);
                 inside.extend(marked.iter().map(|d| d.span));
             }
-            marked_in.extend(marked.into_iter().map(|d| (m.path.clone(), d)));
+            marked_in.extend(marked.into_iter().map(|d| {
+                let there = d.replacement_in.map(|k| match k {
+                    0 => m.path.clone(),
+                    k => beside_paths[k - 1].to_string(),
+                });
+                (m.path.clone(), d, there)
+            }));
         }
-        for (declared, m) in &marked_in {
+        if marked_in.is_empty() {
+            return out;
+        }
+        let view = self.view(path);
+        let symbols = view.ide().symbols();
+        for (declared, m, there) in &marked_in {
             let uses: Vec<crate::diag::Span> = self
                 .references(declared, m.name_span.start, false)
                 .into_iter()
                 .filter(|p| p.path == path)
                 .map(|p| p.span)
                 .collect();
-            out.extend(crate::deprecated::warnings(m, &uses, &inside));
+            // The use's file may declare something else by the replacement's name.
+            let shadowed = m.replacement.as_ref().is_some_and(|r| {
+                let expected = usize::from(there.as_deref() == Some(path));
+                declared_named(&symbols, &view.analysis.locals.defs, r) > expected
+            });
+            out.extend(crate::deprecated::warnings(m, &uses, &inside, shadowed));
         }
         out
     }
@@ -674,6 +700,22 @@ impl Database {
 
 /// A file's messages as they are reported: in source order, and no more than
 /// `MAX_DIAGNOSTICS` of them.
+/// How many declarations a file makes by `name`: functions, types and their members at any
+/// depth, and locals, parameters and bindings.
+fn declared_named(
+    symbols: &[crate::ide::Symbol],
+    locals: &[crate::check::LocalDef],
+    name: &str,
+) -> usize {
+    fn count(symbols: &[crate::ide::Symbol], name: &str) -> usize {
+        symbols
+            .iter()
+            .map(|s| usize::from(s.name == name && s.kind != "variable") + count(&s.children, name))
+            .sum()
+    }
+    count(symbols, name) + locals.iter().filter(|d| d.name == name).count()
+}
+
 /// Whether a file's text may mark a declaration `[Deprecated]`, or write C#'s `[Obsolete]`:
 /// a file that can't is spared the work.
 fn may_mark(text: &str) -> bool {

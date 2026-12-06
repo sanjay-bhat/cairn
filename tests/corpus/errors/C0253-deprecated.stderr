@@ -29,6 +29,6 @@ warning[C0253]: `Add` is deprecated
    |
 29 | Console.Print(Total(100) + Cart(2).Size() + b.Items + Add(1, 2));
    |                                                       ^^^ deprecated
-   = note: `Sum` doesn't take and return the same types as `Add`, or is less visible: check the call after switching
+   = note: `Sum` doesn't take the same parameters as `Add`, return the same type and use the same capabilities, or is less visible: check the call after switching
 help: use `Sum`
 

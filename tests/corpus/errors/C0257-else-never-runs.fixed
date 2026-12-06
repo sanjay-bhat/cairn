@@ -6,4 +6,9 @@ int First() {
     return a;
 }
 
-Console.Print(First());
+int Second() {
+    let b = 2;
+    return b;
+}
+
+Console.Print(First() + Second());

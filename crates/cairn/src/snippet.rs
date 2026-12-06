@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 const KEEP_BYTES: usize = 64 * 1024;
 
 /// The most memory a snippet's objects may take, in megabytes: past it, Node stops it.
+/// Its buffers' memory (WebAssembly's linear memory, outside the heap) has the same cap.
 pub const HEAP_MB: u32 = 256;
 
 /// What happened when a program ran.
@@ -73,6 +74,8 @@ fn run_in(node: &str, dir: &std::path::Path, limit: Duration) -> Result<Ran, Str
     let start_failed = |e: std::io::Error| format!("couldn't start {node}: {e}");
     let mut child = Command::new(node)
         .arg(format!("--max-old-space-size={HEAP_MB}"))
+        // Pages of 64 KiB: a buffer past the cap can't be made.
+        .arg(format!("--wasm-max-mem-pages={}", HEAP_MB * 16))
         .arg(dir.join("p.mjs"))
         .current_dir(dir)
         .stdin(Stdio::null())

@@ -66,6 +66,7 @@ await Http.Serve(async request => Response.Text($"hello from {request.Path}"));
 
 - A program serves by handing the host a function from a request to a response. It needs `Serve`, and whatever its handler uses (chapter 3).
 - `Http.Serve` is `async` and finishes when the host stops serving. The handler is borrowed for that long, each request is a task the call owns, and stopping cancels the requests in flight (chapter 4).
+- A program is started once it is serving: the loader's start is over when the entry file's statements have finished or have reached `Http.Serve`. On an edge worker the program starts with the first request, so nothing of it runs or waits before one.
 - **The host decides where it listens.** The program names no port and no address: on an edge worker the platform calls the handler, and elsewhere the loader listens where the host's configuration says.
 - Built in milestone 6.
 
@@ -102,7 +103,7 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
   | `Std.Http` | `Http.Serve` | `Serve` |
   | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, a stream of ticks, `WithTimeout` | `Clock` |
   | `Std.Random` | Numbers and bytes from the host's cryptographic generator; there is no weaker one | `Random` |
-  | `Std.Dom` | The page and canvas, in a browser. Events arrive as streams (`await foreach (click in button.Clicks())`), so the standard library hands the host no function to keep | `Dom` |
+  | `Std.Dom` | The page and canvas, in a browser. Events arrive as streams (`await foreach (click in button.Clicks())`), so the standard library hands the host no function to keep; what must be settled while the browser delivers the event is said when subscribing (`form.Submits(preventDefault: true)`) | `Dom` |
   | `Std.Crypto` | Hashing, and verifying a signature | none |
 
   `Fs` and `Env` wait for Phase 5, with scoped grants and `Secret<T>`.
@@ -118,9 +119,9 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
 - **A program reaches only the modules it is handed.** A module an `extern` names is an import the host fills in, `instantiate({ modules: { "canvas-confetti": confetti } })`. The module lists them, with what the bindings to each claim to use, and one the host doesn't supply is refused when the program loads. A host that hands a module over vouches for what its bindings claim.
 - **`async extern`** binds a function that returns a promise. With `signal: true` in its attribute it is handed, as its last argument, the host's signal that the task was cancelled.
 - **What crosses is checked where it lands**: a value from JavaScript is copied into the Cairn type the binding declares (the table under [From TypeScript](#from-typescript)), and a value of the wrong shape never reaches Cairn code. If the binding's result is a `Result` whose error can be made from a `JsError`, an exception or a wrong shape is its `Err`; if not, either is a panic.
-- **A function handed to JavaScript is borrowed** (chapter 3), and the loader holds JavaScript to it: called after the binding's call has finished, or after an `async extern`'s promise has settled, it throws. A binding whose JavaScript keeps a function writes `uses` on the parameter's type, and handing one over then needs those capabilities of the caller.
+- **A function handed to JavaScript is borrowed** (chapter 3), and the loader holds JavaScript to it: called after the binding's call has finished, or after an `async extern`'s promise has settled or its task was cancelled, it throws. A binding whose JavaScript keeps a function writes `uses` on the parameter's type, and handing one over then needs those capabilities of the caller.
 - **A function that comes from JavaScript has a `uses` clause on its type** that covers at least the binding's own. One with none, in what an `extern` returns or passes to a callback, is an error.
-- **A host object is an `extern class`**, with no fields: a handle Cairn code can hold, pass and compare. Its members are `extern` functions that take it first, with `method: true` in the attribute for a JavaScript method on it, and `get: true` or `set: true` for a property.
+- **A host object is an `extern class`**, with no fields: a handle Cairn code can hold, pass and compare. Its members are `extern` functions that take it first, with `method: true` in the attribute for a JavaScript method on it, and `get: true` or `set: true` for a property. Outside the standard library a binding to a member declares `Ffi`: from one JavaScript object every other can be reached, so nothing narrower can be believed of it.
 - **`JsValue`** is the untyped escape hatch. Holding one needs nothing; reading it, calling it or turning it into a Cairn value needs `Ffi`.
 - A `.d.ts` importer that generates `extern` declarations for a subset of TypeScript comes after v0.1 (decision 0033). Until then `extern` declarations are written by hand, and a tool checks them against the `.d.ts`.
 
@@ -147,21 +148,23 @@ const total = Price({ Items: items, Coupon: undefined });
 | `bool`, `string` | `boolean`, `string` |
 | `T?` | Going out, `T \| undefined`; on a record, a property that may be left out. Coming in, `undefined`, `null` and a missing property are all `None` |
 | `List<T>`, a tuple | `T[]`, `[A, B]` |
-| `Map<K, V>`, `Set<T>`, where the key is a string, a number, a bool or an enum with no data | `Map<K, V>`, `Set<T>`, in the order of the Cairn value |
-| `Map<K, V>`, `Set<T>` with any other key | `[K, V][]`, `T[]` |
+| `Map<K, V>`, `Set<T>`, where the key is a string, a whole number, a bool or an enum with no data | `Map<K, V>`, `Set<T>`, in the order of the Cairn value |
+| `Map<K, V>`, `Set<T>` with any other key | `[K, V][]`, `T[]`. Coming in, a key given twice is refused |
 | `record` | An object with the record's fields |
 | `enum`, none of whose cases has data | A union of its cases' names as strings |
 | `enum`, any of whose cases has data | A union of objects, each with `kind: "Case"` and the case's fields; a case with no data is `{ kind: "Case" }` |
 | `Result<T, E>` | `{ ok: true, value: T } \| { ok: false, error: E }` |
-| `Bytes`, `Buffer<T>` | A typed array on the module's memory, shared and not copied (decisions 0022 and 0023) |
-| An `opaque` type, a `class` | A handle: TypeScript can hold it and hand it back, and can't read or make one |
-| `Task<T>`, `Stream<T>` | `Promise<T>`, `AsyncIterable<T>` |
+| `Bytes`, `Buffer<T>` | Going out, a typed array on the module's memory, shared and not copied (decisions 0022 and 0023). Coming in, a typed array's contents are copied into the module's memory |
+| An `opaque` type, a `class`, a value of an interface's type | A handle: TypeScript can hold it and hand it back, and can't read or make one |
+| `Task<T>`, `Stream<T>` | `Promise<T>`, `AsyncIterable<T>`, in a result only |
 | `void` | `void` |
 | `JsValue`, an `extern class` | The JavaScript value itself, typed `unknown` |
+| A function type | Not in an exported signature (below). In an `extern`, a JavaScript function, under the rules above |
 
 - **Going out, a value is copied** into plain objects. **Coming in, it is checked against its type as it is copied**, before any Cairn code runs; a wrong value throws a `TypeError` naming the path.
-- A function type in an exported signature is a compile error in v0.1.
-- A panic in an exported function is thrown as an `Error` with the Cairn stack. The instance is then finished: a later call into it throws.
+- A function type anywhere in an exported signature's types is a compile error in v0.1, and so is a `Task` or a `Stream` in a parameter, and a case's field named `kind` on an exported enum.
+- A `None` going out is a property left out, not one set to `undefined`.
+- A panic in an exported function is thrown as an `Error` with the Cairn stack. The instance is then finished: a later call into it throws. An ES import can't be loaded twice, so code that has to outlive a panic calls the loader's `instantiate()` and makes a new instance.
 
 ## Size
 

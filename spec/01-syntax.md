@@ -208,14 +208,14 @@ file        = { using | fileUses } { item | statement } ;   (* at most one fileU
 using       = "using" path ";" ;
 fileUses    = "uses" capList ";" ;
 item        = { attribute } [ "public" ] [ "static" ] ( function | record | class | enum | interface | extend | extern | test | eval ) ;
-extern      = [ "async" ] "extern" type ident "(" [ params ] ")" [ usesClause ] ";"
+extern      = [ "async" ] "extern" type ident "(" [ params ] ")" [ usesClause ] ";"   (* the clause is required outside the standard library *)
             | "extern" "class" ident ";" ;                (* chapter 7; `async extern` and `extern class` from Phase 4 *)
 attribute   = "[" path [ "(" args ")" ] "]" ;
 
 function    = [ "async" ] type ident [ typeParams ] "(" [ params ] ")" [ usesClause ] [ whereClause ]
               ( "=>" expr ";" | block ) ;
 usesClause  = "uses" capList ;
-capList     = ident { "," ident } ;
+capList     = path { "," path } ;                       (* `Db.Read`; `Nothing` on a function type only *)
 params      = param { "," param } ;
 param       = { attribute } type ident [ "=" expr ] ;
 
@@ -228,7 +228,7 @@ extend      = "extend" type [ ":" types ] "{" { member } "}" ;
 test        = "test" string block ;
 eval        = "eval" string "foreach" "(" ident "in" expr ")" block ;
 
-type        = path [ "<" types ">" ] [ "?" ] | "(" types ")" ;
+type        = path [ "<" types ">" ] [ usesClause ] [ "?" ] | "(" types ")" ;   (* `uses` on a function type: chapter 3 *)
 pattern     = "_" | literal | ident | path [ "(" patterns ")" ] | "(" patterns ")" ;
 ```
 

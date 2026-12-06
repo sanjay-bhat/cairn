@@ -65,8 +65,11 @@ async List<Repo> LoadAll(List<string> names) uses Net {
 }
 ```
 
-- **A parameter of a function or a method, whose type is a function type with no `uses` clause, is borrowed.** The function it is given may use anything, and the call needs of its caller whatever that function uses. `LoadAll` needs `Net` because the lambda it gives `Select` does.
-- **Only three things can be done with a borrowed function**: call it; pass it, as it is, to another borrowed parameter; mention it in a lambda that is itself used only in these three ways. Anything else keeps it and is an error with a fix: storing it in a field, a `let` or a collection, returning it, wrapping it (`Some(f)`, a tuple, a record), or passing it to a parameter that isn't borrowed, a parameter of a generic type `T` included.
+- **A parameter whose type is a function type with no `uses` clause is borrowed**, wherever a parameter is written: on a function, a method, a lambda, an interface's method, or inside a function type (the first `Func` in `Func<Func<int, int>, int>`). The function it is given may use anything, and the call needs of its caller whatever that function uses. `LoadAll` needs `Net` because the lambda it gives `Select` does.
+- **Every mention of a borrowed function is one of two things**, wherever it is written, a lambda's body included: the function being called, `f(x)`; or an argument, as it is, to another borrowed parameter. Anything else keeps it and is an error with a fix: storing it in a field, a `let` or a collection; returning it, from the function or from a lambda (`() => f`); wrapping it (`Some(f)`, a tuple, a record); passing it to a parameter that isn't borrowed, a parameter of a generic type `T` included.
+- **A lambda that mentions a borrowed function is borrowed too**, and the same two rules hold for every mention of it.
+- **Only the outermost `uses` is relaxed.** The parameter and result types of a borrowed function are checked exactly.
+- **Type arguments must match in `uses` exactly.** Rule 3's "fewer fit where more are allowed" holds where one function value is passed or assigned; `List<Func<int>>` and `List<Func<int> uses Net>` are different types, and neither fits the other. A generic parameter `T` given a lambda takes the lambda's exact type, `uses` and all.
 - **Borrowed is read from the signature alone**, never from a body, so it is part of what other files are checked against (chapter 6) and can't change without the signature changing.
 - **A function type anywhere else means exactly what it says**, by rule 3: in a field, a `let`, an element or a result. The fields of a record and a class, and of an enum's case, are never borrowed, so what a constructor is given is kept:
 
@@ -148,7 +151,7 @@ A function marked `[Tool]` exposes its capabilities to the agent loop (chapter 5
 
 ## Packages
 
-A package's manifest lists the capabilities its public API uses. The lockfile records them for every dependency, and `cairn add` and upgrades show them. An upgrade that adds a capability fails until it's approved (decision 0008).
+A package's manifest lists the capabilities its public API uses, and the JavaScript modules its bindings name (chapter 7). The lockfile records them for every dependency, and `cairn add` and upgrades show them. An upgrade that adds a capability fails until it's approved (decision 0008).
 
 ## Not in v0
 

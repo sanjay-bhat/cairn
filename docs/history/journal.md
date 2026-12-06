@@ -1517,3 +1517,33 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   and Wasmtime 47 from its release notes. Cited from memory and not opened: Chrome 137.
   Not traced: Safari's version number, Node 24.20 (another source says all of Node 24),
   Deno 2.4. Decision 0046 now sorts them that way.
+- **A second independent review, of the revised text**, since the first had changed
+  the core rules. It found one Critical and four High:
+  - **The rewritten borrowed rule still leaked**: `(() => f)()` and
+    `[1].Select(x => f)` return the borrowed function from a lambda that is itself
+    only called or passed on. The rule had said what may be done with the lambda and
+    nothing about what the lambda does. It is now about every mention of a borrowed
+    function, wherever it is written: a call of it, or an argument to another borrowed
+    parameter. Each escape the two reviews found becomes a corpus program in M6.
+  - **Nested function types and generic containers had no rule.** Now: a bare
+    function type is borrowed in every parameter position, only the outermost `uses`
+    is relaxed, and type arguments match in `uses` exactly.
+  - **A binding to an object's member could reach any global** through
+    `constructor`, under a claim of `Dom`. Outside the standard library a member
+    binding now declares `Ffi`.
+  - **Ownership had no roots.** The host as caller, a task handed to TypeScript, and
+    what a cancelled promise is in JavaScript are now said. Awaiting a cancelled task
+    no longer panics: the awaiter is cancelled in turn.
+  - **`await Http.Serve` never finishes, so "ready when the import finishes" could
+    never be true of a server**, and an edge worker can't wait at its top level. A
+    program is started once it is serving, and on a worker it starts with the first
+    request.
+  - Smaller: host streams say what they hold while nobody asks; `preventDefault` is
+    said when subscribing; example 07's top-level fetch fails under `cairn test`;
+    a statically imported module can't recover from a panic; the lockfile is to list
+    JavaScript modules; rows added to the TypeScript table; the grammar gained `uses`
+    on a type and dotted capability names.
+- **The reviewer's verdict**: 0046 and 0049 fit to accept; 0047 and 0048 fit after
+  these fixes, which are sentences and not a redesign. No third review was run; the
+  tests of milestone 6 are where the rule is next attacked.
+

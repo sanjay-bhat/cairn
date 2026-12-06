@@ -2,7 +2,7 @@
 
 - Status: accepted (v0)
 - Date: 2026-12-05
-- Amends: [0045](0045-ten-features-from-two-researches.md), item 4 (which tasks the compiler refuses, and which the running program ends)
+- Amends: [0045](0045-ten-features-from-two-researches.md), item 4 (which tasks the compiler refuses and which the running program ends; and "the function that started it" becomes the task's owner, below)
 
 ## Context
 
@@ -52,11 +52,14 @@ Decision 0045 said a task "neither awaited nor returned by the end of its functi
 
 - **What the compiler refuses**: a call to an `async` function as a statement with no `await`, and a `let` holding a task that nothing reads. The fix offered is `await`.
 - **What the running program ends**: every task has an owner, and never outlives it.
-  - **The owner is the nearest `async` call running when the task starts**: an `async` function, the entry file's statements, or a test. A function that isn't `async` owns nothing: a task started inside `Select`'s lambda belongs to the `async` function that called `Select`, which is why `Task.All(names.Select(n => Load(n)))` works.
+  - **The owner is the nearest `async` call running when the task starts.** A function that isn't `async` owns nothing: a task started inside `Select`'s lambda belongs to the `async` function that called `Select`, which is why `Task.All(names.Select(n => Load(n)))` works.
+  - **Where no `async` function is running, the owner is the root**: the entry file's statements, a test, or a call the host made into the program (an exported function, a request's handler, a function handed to a binding). A call from the host lasts until what it returned has settled.
   - **When its owner finishes, a task still running is cancelled, and the owner doesn't finish until it has stopped.**
-  - **An `async` function whose result holds a task or a stream hands its tasks to its caller** with the result. Which functions those are is known from their types.
-  - **A task may be stored**, in a list or a field. Storing it doesn't lengthen its life. Awaiting one that was cancelled gives `Err(Cancelled)` where the type takes it, and is a panic where it doesn't.
-  - A task started when no `async` call is running (in a plain function the host called) is cancelled when that call returns.
+  - **An `async` function whose result type mentions a task or a stream, anywhere in it, hands every task of its still running to its own owner when it returns.** Which functions those are is known from their types; the tasks are not picked out of the value.
+  - **The host owns what it is handed.** A task in what an exported function returns is a promise the host holds, and runs until it finishes.
+  - **A task may be stored**, in a list or a field. Storing it doesn't lengthen its life.
+  - **Awaiting a task that was cancelled** gives `Err(Cancelled)` where the awaited task's type takes it. Where it doesn't, the task that awaits is cancelled in turn. Nothing panics. At a root that means the program ends with an error that says so, a test fails, or the host's promise is rejected.
+  - **To JavaScript, a cancelled task is a promise rejected with a `CancelledError`.**
 - **`Task.All(tasks)`** waits for every one; if one fails, the rest are cancelled. **`Task.Race(tasks)`** gives the first and cancels the others.
 - **A budget is spent only by work something is waiting for** (chapter 3).
 
@@ -64,7 +67,7 @@ Decision 0045 said a task "neither awaited nor returned by the end of its functi
 
 - **A cancelled task stops at its next `await` or `yield`**, or at once if it is waiting at one.
 - **It unwinds as `return` does**: each block it is inside ends in order, so a `using` buffer is released (decision 0023). No frame on the way sees it and none can stop it.
-- **The task's result is `Err(Cancelled)`** if its error type can be made from `Cancelled` (chapter 4), and otherwise it has none: it is over, and only something that awaits it afterwards finds out, as above.
+- **The task's result is `Err(Cancelled)`** if its error type can be made from `Cancelled` (chapter 4), and otherwise it has none: it is over, and something that awaits it afterwards is cancelled in turn, as above.
 - **The host is told.** Every binding in the standard library passes cancellation to the host, so a request or a model call is aborted there. A hand-written `async extern` receives the host's signal if it asks for it (decision 0048); one that doesn't goes on working on the host, though nothing in Cairn is waiting for it any longer.
 - "Stopped" means the task's Cairn frames have ended. Nothing more can be promised of code the compiler can't see.
 
@@ -72,14 +75,14 @@ Decision 0045 said a task "neither awaited nor returned by the end of its functi
 
 Chapter 2's rule doesn't change: a panic can't be caught, and it ends the program, whichever task it happens in. Every other task ends with it, and the host is given one error with the stack of the task that panicked.
 
-- **An instance that has panicked is finished.** A later call into it is refused; the host loads a new one.
+- **An instance that has panicked is finished.** A later call into it is refused; the host makes a new one.
 - **For a program that serves**, a panic in one handler ends the instance and every request in flight on it. The loader answers those with an error and starts a new instance for the next request. Keeping a panic to one request is Phase 5's question, with workers.
 
 ### Streams
 
-- **`Stream<T>` is an async sequence that is pulled.** `await foreach` asks for the next item and waits; the producer runs only when asked, so a slow consumer slows its producer with no buffer between them.
+- **`Stream<T>` is an async sequence that is pulled.** `await foreach` asks for the next item and waits. A producer written in Cairn runs only when asked, so a slow consumer slows it, with no buffer between them. A stream from the host (clicks, server-sent events) arrives whether or not anyone asks, and its binding says what it holds meanwhile (decision 0048).
 - **An `async Stream<T>` function produces one with `yield item;`.** Nothing of it runs until the first item is asked for. It then runs on a stack of its own, paused at each `yield` until the next is asked for.
-- **A stream has an owner as a task has**: the `async` call running when it was made, or that call's caller if the stream is handed up in a result. When the owner finishes, a producer that has started is cancelled.
+- **A stream has an owner as a task has**, from the moment it is made, started or not. When the owner finishes, a producer that has started is cancelled, and asking the stream for an item afterwards is as awaiting a cancelled task.
 - **Leaving an `await foreach` early** (`break`, `return`, a `?`) cancels the producer.
 - **A host's streams** (a response's body, server-sent events, clicks) arrive as `Stream<T>`.
 - `Where`, `Select` and `Take` are members of a stream. Others wait for the list the application sets (decision 0041).

@@ -2734,7 +2734,7 @@
       "id": "four-doors",
       "title": "Four doors to the outside",
       "when": "5 December 2026",
-      "intro": "Seven questions to the maintainer, four records, seventeen findings from a reviewer, nothing built yet.",
+      "intro": "Seven questions to the maintainer, four records, two independent reviews, nothing built yet.",
       "panels": [
         {
           "id": "d0046-hosts",
@@ -2821,7 +2821,7 @@
           "says": [
             {
               "who": "record",
-              "text": "Only three things can be done with a borrowed function."
+              "text": "Every mention of a borrowed function is one of two things."
             },
             {
               "who": "record",

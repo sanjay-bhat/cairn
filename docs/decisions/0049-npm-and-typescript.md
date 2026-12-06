@@ -46,7 +46,7 @@ const total = Price({ Items: items, Coupon: undefined });
 - **`cairn build` writes the types too**: beside the module and the loader, a `.d.ts` for the `public` functions the host sees (decision 0039) and every type they mention. A project without a bundler imports the built `.mjs`.
 - **`cairn types`** writes `pricing.crn.d.ts` beside the source, so `tsc` and an editor check the import with nothing running. `cairn types --check` fails when one is out of date, for CI.
 - **A plugin for Vite and Rollup, in the same package** (`cairn-lang/vite`), builds the project a `.crn` file belongs to when it is imported, and builds it again when a file changes.
-- **The module is ready when the import finishes**, the entry file's statements included. A Cairn function that isn't `async` is an ordinary synchronous function in TypeScript. This rests on `await` at the top of an ES module (ES2022): a project that loads modules with `require`, or builds for an older target, calls the loader's `instantiate()` itself and awaits it.
+- **The module is ready when the import finishes**, the entry file's statements included. (A program that serves is started, not imported: decision 0046.) A Cairn function that isn't `async` is an ordinary synchronous function in TypeScript. This rests on `await` at the top of an ES module (ES2022): a project that loads modules with `require`, or builds for an older target, calls the loader's `instantiate()` itself and awaits it.
 - **Capabilities and modules are granted in the build's configuration**, by name: `cairn({ grant: ["Net"], modules: ["canvas-confetti"] })`. A file that uses a capability the configuration doesn't grant **fails the build**, naming the function and the chain of calls. So does an `extern` that names a module the configuration doesn't list (decision 0048): the plugin never resolves one because it happens to be installed, and a runtime's own modules (`node:fs`) are listed like any other.
 - **Names are as written in Cairn**: `Price`, `Items`. One name for one thing in both languages, which a search finds on both sides. A function below the root namespace is on an object named for its namespace, `Orders.Find`, as the module exports it (decision 0039), and a type is named the same way, `Orders.Order`, so two namespaces' types of one name stay apart.
 
@@ -59,24 +59,26 @@ const total = Price({ Items: items, Coupon: undefined });
 | `bool`, `string` | `boolean`, `string` |
 | `T?` | Going out, `T \| undefined`; on a record, a property that may be left out. Coming in, `undefined`, `null` and a missing property are all `None` |
 | `List<T>`, a tuple | `T[]`, `[A, B]` |
-| `Map<K, V>`, `Set<T>`, where the key is a string, a number, a bool or an enum with no data | `Map<K, V>`, `Set<T>`, in the order of the Cairn value |
-| `Map<K, V>`, `Set<T>` with any other key | `[K, V][]`, `T[]`: JavaScript's `Map` finds an object only by identity, so a copied key could never be looked up |
+| `Map<K, V>`, `Set<T>`, where the key is a string, a whole number, a bool or an enum with no data | `Map<K, V>`, `Set<T>`, in the order of the Cairn value |
+| `Map<K, V>`, `Set<T>` with any other key | `[K, V][]`, `T[]`: JavaScript's `Map` finds an object only by identity, so a copied key could never be looked up. Coming in, a key given twice is refused |
 | `record` | An object with the record's fields |
 | `enum`, none of whose cases has data | A union of its cases' names as strings |
 | `enum`, any of whose cases has data | A union of objects, each with `kind: "Case"` and the case's fields (chapter 5's tag); a case with no data is `{ kind: "Case" }` |
 | `Result<T, E>` | `{ ok: true, value: T } \| { ok: false, error: E }`: not the `kind` tag, on purpose, since `if (r.ok)` is how TypeScript narrows one |
-| `Bytes`, `Buffer<T>` | A typed array on the module's memory, **shared and not copied** (decisions 0022 and 0023) |
-| An `opaque` type, a `class` | A handle: a value TypeScript can hold and hand back, and can't read or make |
-| `Task<T>`, `Stream<T>` | `Promise<T>`, `AsyncIterable<T>` |
+| `Bytes`, `Buffer<T>` | Going out, a typed array on the module's memory, **shared and not copied** (decisions 0022 and 0023). Coming in, a typed array's contents are copied into the module's memory |
+| An `opaque` type, a `class`, a value of an interface's type | A handle: a value TypeScript can hold and hand back, and can't read or make |
+| `Task<T>`, `Stream<T>` | `Promise<T>`, `AsyncIterable<T>`, in a result only |
 | `void` | `void` |
 | `JsValue`, an `extern class` | The JavaScript value itself, typed `unknown` |
 | A function type | Not in an exported signature (below). In an `extern`, a JavaScript function, under decision 0048's rules |
 
 - **Going out, a value is copied** into fresh objects. Changing one in TypeScript changes nothing in Cairn. `Bytes` and `Buffer` are the exception, and the point of them: both sides see the same memory, a write on one side is seen on the other, and a view is good only until Cairn code runs again unless it is taken through the loader's `live` (decision 0023).
-- **Coming in, a value is checked against its type as it is copied**, before any Cairn code runs: a missing field, a number that isn't a whole `int`, a `kind` no case has. A wrong value throws a `TypeError` that names the path (`order.Items[2].Price`). TypeScript's types vanish when it runs, and a JavaScript caller has none; Cairn code never sees a value that isn't its type.
+- **Coming in, a value is checked against its type as it is copied**, before any Cairn code runs: a missing field, a number that isn't a whole `int`, a `number` where a `long` wants a `bigint`, a `kind` no case has. A wrong value throws a `TypeError` that names the path (`order.Items[2].Price`). TypeScript's types vanish when it runs, and a JavaScript caller has none; Cairn code never sees a value that isn't its type.
 - **An `opaque` type is a handle and never copied**, so the only way to make one is still the function its file offers (decision 0040).
-- **A function type in an exported signature is a compile error in v0.1.** A callback from JavaScript is code the compiler can't see, which is what `extern` is for.
-- **A panic in an exported function** is thrown as an `Error` with the Cairn stack, file and line on each frame. The instance is then finished (decision 0047): a later call into it throws, and the importing code loads it anew.
+- **A function type anywhere in an exported signature's types is a compile error in v0.1**, and so is a `Task` or a `Stream` in a parameter. A callback from JavaScript is code the compiler can't see, which is what `extern` is for. Generic functions aren't exported (decision 0039).
+- **A `None` going out is a property left out**, not one set to `undefined`.
+- **A case's field named `kind`** would collide with the tag, and is a compile error on an exported enum.
+- **A panic in an exported function** is thrown as an `Error` with the Cairn stack, file and line on each frame. The instance is then finished (decision 0047): a later call into it throws. An ES import can't be loaded twice, so a module imported that way stays finished until the page or the process starts again; code that has to outlive a panic calls the loader's `instantiate()` and makes a new instance.
 - **The same mapping, the other way, is what an `extern` uses** (decision 0048).
 
 ### What milestone 7 ships with it
@@ -108,6 +110,7 @@ const total = Price({ Items: items, Coupon: undefined });
 - An option inside an option (`T??`), which `undefined` can't show twice.
 - A name for a field other than its own (`[Name("full_name")]`), with JSON's, in Phase 6.
 - Methods of a `class` called from TypeScript through its handle.
+- Whether an imported module should make itself a new instance after a panic, where its entry file doesn't wait.
 - Whether `long` should be allowed to cross as a `number` when asked.
 - Plugins for esbuild, webpack and Bun.
 - How the starter is copied (`npx cairn-lang new`), and what else `new` makes.

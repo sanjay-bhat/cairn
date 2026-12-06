@@ -75,6 +75,8 @@ Chosen by the maintainer: **JavaScript hosts for v0.1.**
   ```
 
 - **`Http.Serve` is `async`, and finishes when the host stops serving.** The handler is borrowed for exactly that long (decision 0048), each request is a task that the call owns (decision 0047), and stopping the server cancels the requests in flight.
+- **A program is started once it is serving.** The loader's start is over when the entry file's statements have finished or have reached `Http.Serve`, whichever comes first; it doesn't wait for a server to stop.
+- **On an edge worker the program starts with the first request.** The worker's own module, which the starter supplies (decision 0049), exports the platform's handler, makes the instance when the first request arrives, runs the entry file as far as `Http.Serve`, and hands that request and the later ones to the handler. Nothing of the program runs before a request, so nothing waits, and no random number is drawn, where a worker doesn't allow it.
 
 - **`Serve` is a capability of its own.** `Net` is reaching out; `Serve` is being reached. A program can have either without the other.
 - **The host decides where it listens.** The program names no port and no address, as it holds no database key (decision 0043): on an edge worker the platform calls the handler; on Node, Deno and Bun the loader listens where the host's configuration says.
@@ -98,6 +100,6 @@ Chosen by the maintainer: **JavaScript hosts for v0.1.**
 ## Open
 
 - The exact versions of each host, from CI.
-- Whether Workers needs a setting for JSPI, and which; and whether it lets a program wait at its top level for as long as `await Http.Serve` does, or the loader has to start the program on the first request.
+- Whether Workers needs a setting for JSPI, and which.
 - How a host's configuration says where to listen (with Phase 5's grants).
 - WebSockets and server-sent events on `Http.Serve`: with streams (decision 0047), in milestone 6 if the handler shape allows, or after.

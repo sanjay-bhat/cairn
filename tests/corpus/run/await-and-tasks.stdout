@@ -1,0 +1,16 @@
+8
+greeting Ada
+greeting Grace
+both started
+hello, Ada; hello, Grace
+greeting Lin
+42 hello, Lin
+log: awaited where it is called
+log: as a task
+log: one
+log: two
+Point(X: 11, Y: 2)
+Ok(3) Err("3 is odd") Err("5 is odd")
+late 7 610
+2 6 counter
+12 12

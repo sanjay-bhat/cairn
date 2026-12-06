@@ -1,0 +1,23 @@
+// A `let ... else` whose value never arrives: neither the pattern nor the `else` is
+// reached. The builder refused both though the checker passed them (found by the fuzzer).
+int Checked(bool stop) {
+    if (stop) {
+        return 1;
+    }
+    let value = panic("never arrives") else {
+        return 0;
+    };
+    return value;
+}
+
+int Unwritten(bool stop) {
+    if (stop) {
+        return 2;
+    }
+    let value = todo() else {
+        return 0;
+    };
+    return value;
+}
+
+Console.Print($"{Checked(true)} {Unwritten(true)}");

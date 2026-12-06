@@ -899,9 +899,21 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                     .zip(moved)
                     .and_then(|(lines, map)| sourcemap::read(&map, &lines.files))
                     .filter(|l| !l.entries.is_empty());
+                let mut changed = false;
                 if let Some(after) = after {
                     bytes = codegen::lines::without(&bytes);
                     bytes.extend(codegen::lines::section(&after));
+                    changed = true;
+                }
+                // What the program needs of its host goes with it, whatever the optimiser
+                // makes of a section it doesn't know: without it the loader would start a
+                // program that waits on a host that can't (decision 0046).
+                let needs = codegen::needs(&original);
+                if codegen::needs(&bytes) != needs {
+                    bytes.extend(codegen::needs_section(&needs));
+                    changed = true;
+                }
+                if changed {
                     std::fs::write(path, &bytes)
                         .map_err(|e| format!("error: can't write {}: {e}", path.display()))?;
                 }
@@ -1458,7 +1470,7 @@ mod tests {
         }
         let later = temp_program(
             "later.crn",
-            "async int F() => 1;\ntest \"waits\" { let x = await F(); Assert.Equal(x, 1); }\n",
+            "test \"later\" { let d = Duration.Seconds(4); Assert.Equal(d.Count, 4); }\n",
         );
         let out = run(&args(&["test", &later.to_string_lossy()]));
         assert!(out.success, "{}", out.stdout);
@@ -1753,6 +1765,62 @@ mod tests {
             results[2].3 < results[0].3,
             "the release build should be smaller"
         );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// A program that waits is one after optimising too: the module still says what it
+    /// needs of its host, and prints what the corpus says. Skipped when wasm-opt or Node is
+    /// missing, or Node can't wait, unless CAIRN_REQUIRE_WASM_OPT=1 (set in CI).
+    #[test]
+    fn a_program_that_waits_survives_wasm_opt() {
+        let tool = std::env::var("CAIRN_WASM_OPT").unwrap_or_else(|_| "wasm-opt".into());
+        let have_opt = Command::new(&tool)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        let waits = Command::new("node")
+            .args([
+                "-e",
+                "process.exit(typeof WebAssembly.Suspending === 'function' ? 0 : 1)",
+            ])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !have_opt || !waits {
+            assert!(
+                std::env::var("CAIRN_REQUIRE_WASM_OPT").map_or(true, |v| v != "1"),
+                "CAIRN_REQUIRE_WASM_OPT=1 but wasm-opt is missing, or Node can't wait"
+            );
+            return;
+        }
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/run");
+        let src = std::fs::read_to_string(corpus.join("await-and-tasks.crn")).unwrap();
+        let expected = std::fs::read_to_string(corpus.join("await-and-tasks.stdout")).unwrap();
+        let path = temp_program("waits.crn", &src);
+        let p = path.to_string_lossy().to_string();
+        for (flags, name) in [
+            (&["--no-opt"][..], "plain.wasm"),
+            (&[][..], "dev.wasm"),
+            (&["--release"][..], "release.wasm"),
+        ] {
+            let wasm = path.with_file_name(name);
+            let mut a = vec!["build".to_string()];
+            a.extend(flags.iter().map(|f| f.to_string()));
+            a.extend(["-o".into(), wasm.to_string_lossy().into(), p.clone()]);
+            let out = run(&a);
+            assert!(
+                out.success && !out.stderr.contains("warning"),
+                "{}",
+                out.stderr
+            );
+            let built = std::fs::read(&wasm).unwrap();
+            assert_eq!(codegen::needs(&built), ["jspi"], "{name}");
+            let ran = Command::new("node")
+                .arg(wasm.with_extension("mjs"))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&ran.stdout), expected, "{name}");
+            assert_eq!(ran.status.code(), Some(0), "{name}");
+        }
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

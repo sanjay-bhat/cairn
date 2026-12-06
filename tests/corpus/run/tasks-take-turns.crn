@@ -1,0 +1,21 @@
+// Decision 0047: `await task` pauses the stack that asks, and the other tasks run
+// meanwhile. The entry file's statements may wait, like an `async` function.
+async int Step(string who, int n) {
+    Console.Print($"{who} {n}");
+    return n + 1;
+}
+
+async void Walk(string who) {
+    var n = 0;
+    while (n < 3) {
+        let next = Step(who, n);
+        n = await next;
+    }
+    Console.Print($"{who} done");
+}
+
+let a = Walk("a");
+let b = Walk("b");
+Console.Print("started");
+await (a, b);
+Console.Print("end");

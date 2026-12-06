@@ -1,0 +1,14 @@
+error[C0258]: `await` in `Twice`, which isn't `async`
+  --> errors/C0258-await-outside-async.crn:6:12
+   |
+ 6 |     return await Load() * 2;
+   |            ^^^^^ can't wait here
+   = note: mark the function `async`, and `await` it where it is called
+
+error[C0258]: `await` in `Fill`, which isn't `async`
+  --> errors/C0258-await-outside-async.crn:13:17
+   |
+13 |         value = await Load();
+   |                 ^^^^^ can't wait here
+   = note: mark the function `async`, and `await` it where it is called
+

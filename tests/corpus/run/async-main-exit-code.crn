@@ -1,0 +1,9 @@
+//@ exit: 3
+// `Main` may be `async` (decision 0047), and what it returns is still the exit code.
+async int Three() => 3;
+
+async int Main() {
+    let three = Three();
+    Console.Print("waiting");
+    return await three;
+}

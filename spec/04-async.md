@@ -12,9 +12,10 @@ async Result<User, HttpError> LoadUser(string id) uses Net {
 ```
 
 - An `async` function's declared return type is the value it produces. Callers see `Task<T>` and `await` it. C# writes `async Task<User>`; Cairn writes `async User`.
-- `await` is allowed inside an `async` function, in the entry file's top-level statements, and in a `test`, which `cairn test` waits for. `Main` may be `async`. A lambda whose body awaits is async.
+- `await` is allowed inside an `async` function, in the entry file's top-level statements, and in a `test` or an `eval`, which `cairn test` and `cairn eval` wait for. Anywhere else it is an error (C0258): a function that isn't `async` can't wait. `Main` may be `async`. A lambda whose body awaits is async.
 - Being `async` needs no capability. What is awaited needs its own.
-- `await (a, b)` awaits several tasks at once and returns a tuple. `Task.All(list)` waits for every task of a list, and cancels the rest if one fails; `Task.Race(list)` gives the first to finish and cancels the others.
+- `await (a, b)` awaits several tasks at once and returns a tuple of what they produce, in the order written. They are all running before the first is waited for, calls written inside the parentheses included. Tasks that all produce nothing give nothing; a tuple can't hold `void`, so a task that produces nothing among ones that do is awaited on its own.
+- `Task.All(list)` waits for every task of a list, and cancels the rest if one fails; `Task.Race(list)` gives the first to finish and cancels the others.
 
 ## How it runs
 
@@ -24,13 +25,16 @@ Built in Phase 4's milestone 5 ([decision 0047](../docs/decisions/0047-async.md)
 - **`await F(x)`, a call awaited where it is made, is a plain call** on the caller's stack.
 - **A task is the host's promise.** A call to an `async` function that isn't awaited at once starts it on a stack of its own and gives back a `Task<T>`.
 - **`await task` pauses the current stack** until the promise settles (JavaScript Promise Integration, JSPI), and the host's event loop runs meanwhile. A panic in async code shows every frame, as anywhere else.
-- **A host without JSPI doesn't run a program that waits.** The module says that it does, and the loader refuses it at start, naming what is missing (chapter 7). A program with no `async` in it runs wherever WebAssembly GC does.
+- **A task runs at once, as far as its first pause.** Starting one runs it on its own stack until it waits for something or finishes, and then the code that started it goes on. Two tasks take turns only where they wait.
+- **A host without JSPI doesn't run a program that waits.** The module says that it does, and the loader refuses it at start, naming what is missing (chapter 7). A program waits if it starts a task or awaits one; one whose every `await` is on a call where it is made never pauses, and runs wherever WebAssembly GC does, as a program with no `async` in it.
+
+Built so far (milestone 5's second checkpoint): `async` functions and methods, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, and the refusal on a host that can't. Not yet: a lambda that awaits, an `async` function used as a value, an `async` method called through an interface, `Task.All` and `Task.Race`, owners and cancellation, and streams. Until owners are built, a task nothing has awaited when the program's statements finish is left to finish on its own.
 
 ## A task doesn't outlive its owner
 
 ([Decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md), as [decision 0047](../docs/decisions/0047-async.md) amends it.)
 
-- **The compiler refuses a task left unused**: a call to an `async` function as a statement with no `await`, or a `let` holding a task that nothing reads.
+- **The compiler refuses a task left unused** (C0259): a call to an `async` function as a statement with no `await`, a `let` or `var` holding a task that nothing reads, and `let _ = ...` of one. For the call alone the fix offered is `await`.
 - **Every task has an owner: the nearest `async` call running when it starts.** A function that isn't `async` owns nothing, so a task started inside `Select`'s lambda belongs to the `async` function that called `Select`.
 - **Where no `async` function is running, the owner is the root**: the entry file's statements, a test, or a call the host made into the program (an exported function, a request's handler, a function handed to a binding).
 - **When its owner finishes, a task still running is cancelled, and the owner doesn't finish until it has stopped.**
@@ -49,6 +53,10 @@ Every `async` function can be cancelled.
 - The standard library's bindings pass cancellation to the host, so a model call or an HTTP request is actually aborted. A hand-written `async extern` does if it takes the host's signal (chapter 7).
 
 **A panic is different, and unchanged** (chapter 2): it can't be caught and ends the program, whichever task it happens in. An instance that has panicked is finished, and the host loads a new one; for a program that serves, that ends every request in flight on it.
+
+- A task that panics before its first pause ends the program there: the code that started it doesn't run another line.
+- From the moment the host knows of a panic, no paused stack is resumed, no task is started, and no call into the program is taken. A stack the host had already resumed can run as far as its next `await`, and no further.
+- The host is given the one panic, with the stack of the task it happened in.
 
 ```cairn
 let task = Summarize(longText);

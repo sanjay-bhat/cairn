@@ -33,12 +33,27 @@ const bunBin = () => {
 // Programs that print and finish: strings, maps, records, closures, buffers and the newest
 // syntax, so each host is asked for everything the loader hands a program today.
 const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes"];
+// Programs that wait (decision 0047): tasks started, running beside each other, awaited.
+const WAITING = ["await-and-tasks", "tasks-take-turns"];
+// The hosts that run a program that waits. Any other must refuse one before it starts,
+// saying what it lacks; a host moves onto this list when it has run them here.
+const WAITS = {
+  node: Number(process.versions.node.split(".")[0]) >= 24,
+  deno: true,
+  bun: true,
+  workerd: true,
+  chromium: true,
+  firefox: true,
+  safari: true,
+};
+const REFUSAL = "can't pause WebAssembly";
 
 const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));
-const built = PROGRAMS.map((name) => {
+const built = [...PROGRAMS, ...WAITING].map((name) => {
   const src = resolve("tests/corpus/run", `${name}.crn`);
   execFileSync(cairn, ["build", src, "-o", join(dir, `${name}.wasm`)], { stdio: "pipe" });
-  return { name, expected: readFileSync(resolve("tests/corpus/run", `${name}.stdout`), "utf8") };
+  const expected = readFileSync(resolve("tests/corpus/run", `${name}.stdout`), "utf8");
+  return { name, expected, waits: WAITING.includes(name) };
 });
 
 const run = (cmd, argv, opts = {}) =>
@@ -60,8 +75,8 @@ const harness = (name) => `
   const lines = [];
   const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
   const { instantiate } = await import("./${name}.mjs");
-  const { exports } = await instantiate({ output });
-  exports.main();
+  const { call } = await instantiate({ output });
+  await call("main");
   return lines.join("");`;
 
 // A static server for the browsers, on a free port.
@@ -94,8 +109,8 @@ const HOSTS = {
             const lines = [];
             const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
             try {
-              const { exports } = await instantiate({ module: compiled, output });
-              exports.main();
+              const { call } = await instantiate({ module: compiled, output });
+              await call("main");
               return new Response(lines.join(""));
             } catch (e) {
               return new Response(String(e && e.stack || e), { status: 500 });
@@ -237,6 +252,13 @@ for (const host of names) {
       off = true;
       break;
     }
+    // A program that waits, on a host that can't: refused before any of it runs.
+    if (p.waits && !WAITS[host]) {
+      if (r.code === 0 || r.out !== "" || !r.err.includes(REFUSAL)) {
+        bad.push(`${p.name}: should have been refused (${REFUSAL}), but: exit ${r.code}: ${(r.err || r.out).trim().split("\n")[0]}`);
+      }
+      continue;
+    }
     if (r.code !== 0 || r.out !== p.expected) {
       bad.push(`${p.name}: ${r.code !== 0 ? `exit ${r.code}: ${r.err.trim().split("\n").slice(0, 4).join(" | ")}` : "printed something else"}`);
     }
@@ -246,7 +268,8 @@ for (const host of names) {
     console.log(`${host}: skipped, its automation is off here (\`sudo safaridriver --enable\`)`);
     continue;
   }
-  console.log(bad.length ? `${host}: FAILED\n  ${bad.join("\n  ")}` : `${host}: ${built.length} programs, all as expected`);
+  const waited = WAITS[host] ? `${WAITING.length} of them waiting` : `${WAITING.length} that wait refused`;
+  console.log(bad.length ? `${host}: FAILED\n  ${bad.join("\n  ")}` : `${host}: ${built.length} programs, all as expected (${waited})`);
   failed += bad.length ? 1 : 0;
 }
 if (safariSession) {

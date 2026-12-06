@@ -651,8 +651,66 @@ fn constructor_names() {
 }
 
 #[test]
+fn await_and_tasks() {
+    let l = "async int L() => 1;\nasync void S() {}\n";
+    let none = Vec::<&str>::new();
+    // Where `await` may be written (decision 0047): an `async` function, the entry file's
+    // statements, a test. A lambda that awaits is async wherever it is written.
+    assert_eq!(codes(&format!("{l}int F() => await L();")), ["C0258"]);
+    assert_eq!(codes(&format!("{l}async int F() => await L();")), none);
+    assert_eq!(codes(&format!("{l}let n = await L();")), none);
+    assert_eq!(
+        codes(&format!("{l}test \"t\" {{ Assert.Equal(await L(), 1); }}")),
+        none
+    );
+    assert_eq!(
+        codes(&format!("{l}class C {{ public int F() => await L(); }}")),
+        ["C0258"]
+    );
+    assert_eq!(
+        codes(&format!(
+            "{l}void F() {{ foreach (x in [1]) {{ await S(); }} }}"
+        )),
+        ["C0258"]
+    );
+    // A task nothing waits for: the call alone, a `let` nothing reads, `let _`.
+    assert_eq!(codes(&format!("{l}async void F() {{ L(); }}")), ["C0259"]);
+    assert_eq!(
+        codes(&format!("{l}async void F() {{ let t = L(); }}")),
+        ["C0259"]
+    );
+    assert_eq!(
+        codes(&format!("{l}async void F() {{ let _ = L(); }}")),
+        ["C0259"]
+    );
+    assert_eq!(
+        codes(&format!(
+            "{l}async int F() {{ let t = L(); return await t; }}"
+        )),
+        none
+    );
+    let src = format!("{l}async void F() {{ S(); }}");
+    assert_eq!(codes(&fixed(&src, "C0259")), none);
+    // Several at once: a tuple of what they produce, or nothing if none produces anything.
+    assert_eq!(
+        codes(&format!("{l}async void F() {{ await (S(), S()); }}")),
+        none
+    );
+    assert_eq!(
+        codes(&format!(
+            "{l}async int F() {{ let (a, b) = await (L(), L()); return a + b; }}"
+        )),
+        none
+    );
+    assert_eq!(
+        codes(&format!("{l}async void F() {{ await (L(), S()); }}")),
+        ["C0204"]
+    );
+}
+
+#[test]
 fn uncovered_codes() {
-    assert_eq!(codes("int F() => await 5;"), ["C0216"]);
+    assert_eq!(codes("async int F() => await 5;"), ["C0216"]);
     assert_eq!(codes("void F() { foreach (x in 5) { } }"), ["C0223"]);
     assert_eq!(
         codes("class C { int n = 0; }\nlet c = C();\nlet d = c with { n = 1 };"),

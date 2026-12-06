@@ -32,6 +32,35 @@ export class CairnPanic extends Error {
   }
 }
 
+/** A host that lacks something this program needs, said before any of the program runs. */
+export class CairnHostError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CairnHostError";
+  }
+}
+
+/**
+ * Whether this host can pause WebAssembly while a promise settles (JavaScript Promise
+ * Integration). A program that waits needs it (decision 0047); one that doesn't runs
+ * without.
+ */
+export const canWait =
+  typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function";
+
+/**
+ * What the compiled module needs of its host, as the compiler wrote it in the module
+ * (decision 0046): today only "jspi", for a program that waits.
+ */
+export function needs(module) {
+  const [section] = WebAssembly.Module.customSections(module, "cairn.needs");
+  return section ? new TextDecoder().decode(section).split("\n").filter(Boolean) : [];
+}
+
+// What unwinds a stack of a program that is over: the panic that ended it is reported in
+// its place.
+const ENDED = new Error("the program has panicked");
+
 const ASSERTS = ["Equal", "NotEqual", "True", "False", "Near", "Fail"];
 
 const TRAPS = ["integer overflow", "number out of range for the conversion"];
@@ -217,7 +246,11 @@ async function readModule() {
   return response.arrayBuffer();
 }
 
-/** Compiles and instantiates the module. Returns its exports and the output sink. */
+/**
+ * Compiles and instantiates the module. Returns its exports, the output sink, and `call`,
+ * which runs one of the exports by name and resolves to what it gives: use it for anything
+ * that may wait (`call("main")`), since a program that waits has to be entered through it.
+ */
 export async function instantiate(options = {}) {
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
@@ -232,6 +265,23 @@ export async function instantiate(options = {}) {
       importedStringConstants: "'",
     }));
   compiled = module;
+  // What the program needs of its host is checked here, once, before any of it runs
+  // (decision 0046): a program that waits is refused on a host that can't (decision 0047).
+  const needed = needs(module);
+  const waiting = needed.includes("jspi");
+  if (waiting && !canWait) {
+    throw new CairnHostError(
+      "this program waits for a task (`await`), and this host can't pause WebAssembly while " +
+        "a promise settles: it has no JavaScript Promise Integration (`WebAssembly.Suspending`)",
+    );
+  }
+  const unknown = needed.find((name) => name !== "jspi");
+  if (unknown !== undefined) {
+    throw new CairnHostError(
+      `this program needs \`${unknown}\` of its host, which this loader doesn't know: ` +
+        "it was built by a newer compiler than the loader beside it",
+    );
+  }
   // A string constant is imported under its own text (`importedStringConstants`): an
   // engine with the built-ins supplies it; for the others, each name is its own value.
   // Asked for by name, not listed with `WebAssembly.Module.imports`, which Safari can't do
@@ -330,13 +380,80 @@ export async function instantiate(options = {}) {
     quote: quoteString,
     ...stringMethods,
   };
+  // Tasks (decision 0047). A task is a promise: the program hands over what to run, and
+  // the host runs it on a stack of its own. `await` on a task pauses the stack that asked
+  // until the promise settles, and gives what it settled with.
+  //
+  // A panic ends the program, whichever task it happens in (chapter 2). From the moment
+  // one is known (`over`), no stack of the program is resumed, no task is started, and no
+  // call into it is taken; every call still waiting is rejected with the panic (`died`).
+  let over = false;
+  let fail;
+  const died = new Promise((_, reject) => (fail = reject));
+  died.catch(() => {});
+  const end = (error) => {
+    over = true;
+    if (error !== ENDED) fail(error);
+  };
+  const entries = new Map();
+  const entry = (name) => {
+    if (!entries.has(name)) entries.set(name, WebAssembly.promising(wasm[name]));
+    return entries.get(name);
+  };
+  // How the task being started left its first run: it finished (`task_done`), or it
+  // paused (`task_await`). One that did neither panicked, and that is known here, before
+  // the code that started it runs another line.
+  let left;
+  if (waiting) {
+    cairn.task_start = (start) => {
+      if (over) throw ENDED;
+      const outer = left;
+      left = undefined;
+      const task = entry("cairn.task.run")(start);
+      const mine = left;
+      left = outer;
+      task.catch(end);
+      if (mine === undefined) {
+        over = true;
+        throw ENDED;
+      }
+      return task;
+    };
+    cairn.task_done = () => {
+      left = "done";
+    };
+    cairn.task_await = new WebAssembly.Suspending((task) => {
+      left = "waiting";
+      // Never settled once the program is over: the stack that waits is dropped where it
+      // stands.
+      return new Promise((resolve) => {
+        task.then(
+          (value) => over || resolve(value),
+          () => {},
+        );
+      });
+    });
+  }
   const instance = await WebAssembly.instantiate(module, {
     cairn,
     "wasm:js-string": jsString,
     "'": strings,
   });
   wasm = instance.exports;
-  return { exports: instance.exports, output, module };
+  const call = async (name, ...args) => {
+    if (over) {
+      throw new CairnHostError("this instance of the program has panicked; make a new one");
+    }
+    if (!waiting) return wasm[name](...args);
+    try {
+      return await Promise.race([entry(name)(...args), died]);
+    } catch (error) {
+      end(error);
+      // The panic itself, which `died` has or is about to have.
+      return died;
+    }
+  };
+  return { exports: instance.exports, output, module, call, waits: waiting };
 }
 
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
@@ -552,7 +669,15 @@ export function cairnFrames(error, module = error.module ?? compiled) {
  * code: `Main`'s result if it returns an `int`, 101 after a panic, otherwise 0.
  */
 export async function run() {
-  const { exports, output } = await instantiate();
+  let made;
+  try {
+    made = await instantiate();
+  } catch (error) {
+    if (!(error instanceof CairnHostError)) throw error;
+    console.error("error: " + error.message);
+    return 2;
+  }
+  const { exports, output, call } = made;
   if (typeof exports.main !== "function") {
     console.error("error: this program has nothing to run: add top-level statements or a `Main` function");
     return 2;
@@ -561,7 +686,7 @@ export async function run() {
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = 200;
   try {
-    const result = exports.main();
+    const result = await call("main");
     output.flush();
     return typeof result === "number" ? result : 0;
   } catch (error) {

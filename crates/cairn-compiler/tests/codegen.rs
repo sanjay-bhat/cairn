@@ -626,7 +626,10 @@ fn later_phases_are_reported_not_crashed() {
             "generic type",
         ),
         ("Console.Print(Duration.Seconds(2));", "`Duration.Seconds`"),
-        ("async int F() => 1;\nlet x = await F();", "`await`"),
+        (
+            "async void F(List<int> xs) { await foreach (x in xs) { } }\nawait F([1]);",
+            "`await foreach`",
+        ),
         (
             "void F() { int G() => 1; Console.Print(G()); }\nF();",
             "a function declared inside a block",
@@ -809,7 +812,6 @@ fn loader_handles_unusual_file_names() {
 #[test]
 fn main_must_be_plain() {
     for (src, what) in [
-        ("async void Main() {}", "`async`"),
         ("void Main<T>() {}", "generic"),
         ("void Main(int x) {}", "no parameters"),
         ("string Main() => \"x\";", "`void` or `int`"),

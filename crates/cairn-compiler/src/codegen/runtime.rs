@@ -79,6 +79,15 @@ pub(super) enum Import {
     Substring,
     /// `(unit) -> string` of one UTF-16 unit.
     FromCharCode,
+    /// `(start) -> task`: runs a start (`codegen/tasks.rs`) on a stack of its own and gives
+    /// back the promise of what it produces (decision 0047).
+    TaskStart,
+    /// `(task) -> value`: pauses this stack until the promise settles, and gives what it
+    /// produced, still in its box.
+    TaskAwait,
+    /// `()`: the task being run has finished, said before it returns to the host: one
+    /// that neither says so nor pauses has panicked.
+    TaskDone,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -138,6 +147,9 @@ impl Import {
             Import::Utf8Write => ("cairn", "utf8_write"),
             Import::Utf8Read => ("cairn", "utf8_read"),
             Import::AssertFail => ("cairn", "assert_fail"),
+            Import::TaskStart => ("cairn", "task_start"),
+            Import::TaskAwait => ("cairn", "task_await"),
+            Import::TaskDone => ("cairn", "task_done"),
             Import::StrIndexPanic => ("cairn", "str_index_panic"),
             Import::StrRuneNext => ("cairn", "str_rune_next"),
             Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
@@ -155,6 +167,9 @@ impl Import {
     pub(super) fn sig(self) -> Sig {
         let s = string_type(true);
         match self {
+            Import::TaskStart => (vec![super::tasks::ANYREF], vec![ValType::EXTERNREF]),
+            Import::TaskAwait => (vec![ValType::EXTERNREF], vec![super::tasks::ANYREF]),
+            Import::TaskDone => (vec![], vec![]),
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),

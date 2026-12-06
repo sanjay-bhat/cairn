@@ -2072,3 +2072,60 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   that is a keyed function in fact and not in name. Accepted on the commit
   (`Bench-slower(bfs)`); a lighter mixing for number keys would win most of it back and
   be a guess where SipHash is a proof, which is the maintainer's choice to make.
+
+## 2026-12-06: `await`, the first piece: a task is the host's promise
+
+- **Found first.** The checker has accepted `await` since Phase 1 and nothing had ever
+  run one, so two rules of decision 0047 were simply not there: `await` in a function
+  that isn't `async` was accepted, and so was a task nobody waits for. They are C0258 and
+  C0259 now, and the builder is the smaller half of this piece.
+- **Built.** An `async` function compiles as any other, and `await F(x)` is a call. A
+  call that isn't awaited where it is made packs its arguments into a struct that begins
+  with the code to run them; the loader runs that through `WebAssembly.promising` and
+  hands back the promise, which is the task. `await` on a task is one import, wrapped in
+  `WebAssembly.Suspending`. What a task produces crosses the host in a one-field box, so
+  one import and one export serve every type.
+- **Which calls are plain.** The `await` marks the call beneath it, and the call takes
+  the mark before it generates its arguments. One mark was not enough: in
+  `await f(await G())`, with `f` a function value, the inner `await` would have left the
+  outer one believing its call had been taken. Each `await` now puts back what it found.
+- **A panic in a task, twice.** The loader first learned of one from the task's promise,
+  a turn of the event loop late, so the code that started a task which panicked at once
+  went on and printed its next line. The export that runs a task now tells the loader
+  when it finishes, and `await` tells it when it pauses; a task that comes back having
+  done neither has panicked, and the loader throws into the code that started it there
+  and then. What is left, and chapter 4 says it: a stack the host had already resumed
+  runs as far as its next `await`.
+- **`await (a, b)` of tasks that produce nothing** had no answer, since a tuple can't
+  hold `void`. All of them producing nothing gives nothing; a mix is an error that says
+  to await the empty one on its own.
+- **A crash on the way.** A task kept in a top-level `let` took the compiler down: a
+  global that isn't a number starts as the empty string, and a task is not a string.
+- **The module says what it needs**, as decision 0046 asked: a `cairn.needs` section, a
+  name to a line, read by the loader before it starts anything. A program whose every
+  `await` is on a call never pauses, carries no need, and runs where it always did;
+  that was checked by taking JSPI away from Node. `cairn build` puts the section back if
+  the optimiser drops it, and CI builds a waiting program all three ways.
+- **Hosts.** Node 24, Deno 2.9.6, Bun 1.4.5, `workerd`, Chromium 159 and Firefox 159 ran
+  both waiting programs here. Bun and `workerd` were the two decision 0046 could not
+  confirm, and neither needed a setting. Safari, and Node 22's refusal, are CI's to say.
+- **The fuzzer, on a seed it had never run**, found nothing in `await` and one break left
+  from milestone 4: `let b = panic("x") else { ... };` passed the checker and the builder
+  refused it as "destructuring a `void` value". A value that never arrives now ends the
+  code there, as a plain `let` of one does. Run again, the same seed found the same break
+  with `todo()`, whose type nothing says; that is caught too.
+- **Two examples went from skipped to failing**, and only the full check's last steps
+  showed it. `cairn test` skips a file whose every gap belongs to a later phase, and an
+  `async` function's body used to be one such gap, whole. Compiled, the bodies in
+  `07-async-fetch` and `09-ai-agent-tools` reached a `?` on what `Http.Get` gives and a
+  call to `Agent(...)`, and both were reported as gaps no phase has taken on. They are
+  the standard library's, and say so now; `valid/later-phase-in-async.crn` holds it.
+- **Tasks have no `==`.** Comparing two was accepted by the checker and refused by the
+  builder with a message that named no phase. It is the checker's error now, as for
+  functions.
+- **Three tests had `await` as their example of what isn't compiled yet.** They now use
+  `await foreach`, which is true until streams are built.
+- **Not built yet**, each a C0301 that names Phase 4: a lambda that awaits, an `async`
+  function used as a value, an `async` method called through an interface. And with no
+  message, because nothing can reach them yet: `Task.All` and `Task.Race`, owners and
+  cancellation, streams.

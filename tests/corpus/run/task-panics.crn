@@ -1,0 +1,18 @@
+//@ exit: 101
+//@ panic: nobody waits for this
+// A panic ends the program whichever task it happens in (chapter 2, decision 0047): the
+// code that started the task doesn't run another line, awaited or not.
+async int One() => 1;
+
+async void Boom() {
+    panic("nobody waits for this");
+}
+
+async void Main() {
+    Console.Print("before");
+    let one = One();
+    let boom = Boom();
+    Console.Print("never printed");
+    await boom;
+    Console.Print($"{await one}");
+}

@@ -1,0 +1,26 @@
+// What milestone 5 hasn't built yet of decision 0047: a lambda that awaits (it is async,
+// and its type a function that returns a task), an `async` function used as a value, and
+// an `async` method called through an interface.
+async int Double(int x) => x * 2;
+
+interface Source {
+    async int Next();
+}
+
+class Counter : Source {
+    int n = 0;
+    public async int Next() {
+        n += 1;
+        return n;
+    }
+}
+
+async int Pull(Source from) => await from.Next();
+
+async void Main() {
+    let twice = (int x) => await Double(x);
+    Console.Print($"{twice(2)}");
+    let f = Double;
+    Console.Print($"{await f(3)}");
+    Console.Print($"{await Pull(Counter())}");
+}

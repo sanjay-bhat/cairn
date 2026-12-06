@@ -91,7 +91,7 @@ const KNOWN: &[(&str, &str)] = &[
         "`?` across error types waits for `From`",
     ),
     (
-        "a generic or `async` function used as a value",
+        "a generic function used as a value",
         "a generic function has no one type to be a value of",
     ),
     // A piece moved from a program that declared the type itself lands where the name

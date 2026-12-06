@@ -1,0 +1,15 @@
+// A task nothing waits for: the call alone, a `let` nothing reads, and `let _`. The fix
+// offered for the call alone is `await` (decision 0047).
+async void Save(string what) {
+    Console.Print(what);
+}
+
+async int Load() => 1;
+
+async void Main() {
+    await Save("first");
+    let unread = Load();
+    let _ = await Load();
+    let kept = Load();
+    Console.Print($"{await kept}");
+}

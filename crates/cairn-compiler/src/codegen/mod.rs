@@ -21,6 +21,7 @@ mod maps;
 mod objects;
 mod runtime;
 mod strings;
+mod tasks;
 
 use crate::check::consts::Value;
 use crate::check::symbols::{DefKind, Symbols};
@@ -193,6 +194,47 @@ pub fn has_entry(wasm: &[u8]) -> bool {
         }
         _ => false,
     })
+}
+
+/// What a module built by `compile` needs of its host (decision 0046), as its
+/// `cairn.needs` section lists it. The loader reads the same section before it starts the
+/// program.
+pub fn needs(wasm: &[u8]) -> Vec<String> {
+    wasmparser::Parser::new(0)
+        .parse_all(wasm)
+        .filter_map(|p| match p {
+            Ok(wasmparser::Payload::CustomSection(s)) if s.name() == tasks::NEEDS => {
+                Some(String::from_utf8_lossy(s.data()).into_owned())
+            }
+            _ => None,
+        })
+        .flat_map(|text| {
+            text.lines()
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The `cairn.needs` section for `names`, to put at the end of a module that lost its own
+/// (an optimiser may drop a section it doesn't know).
+pub fn needs_section(names: &[String]) -> Vec<u8> {
+    use wasm_encoder::Section;
+    let text: String = names.iter().map(|n| format!("{n}\n")).collect();
+    let mut out = Vec::new();
+    wasm_encoder::CustomSection {
+        name: tasks::NEEDS.into(),
+        data: text.into_bytes().into(),
+    }
+    .append_to(&mut out);
+    out
+}
+
+/// Whether a module built by `compile` can wait (decision 0047): it starts a task or
+/// awaits one, so it runs only on a host that can pause WebAssembly for a promise.
+pub fn waits(wasm: &[u8]) -> bool {
+    needs(wasm).iter().any(|n| n == tasks::WAITING)
 }
 
 // ---------------------------------------------------------------------------- index spaces
@@ -511,7 +553,7 @@ impl<'a> Gen<'a> {
         // Pass 2: function bodies.
         for i in 0..self.fns.len() {
             let f = &self.fns[i];
-            if f.decl.is_async || !f.decl.generics.is_empty() || f.decl.body.is_none() {
+            if !f.decl.generics.is_empty() || f.decl.body.is_none() {
                 continue; // reported where they're called
             }
             let key = FuncKey::User(i);
@@ -743,9 +785,7 @@ impl<'a> Gen<'a> {
     /// Why function `i` can't be the entry point, if it can't.
     fn main_problem(&self, i: usize) -> Option<&'static str> {
         let f = &self.fns[i];
-        if f.decl.is_async {
-            Some("`Main` can't be `async` yet (Phase 4 brings `async`)")
-        } else if !f.decl.generics.is_empty() {
+        if !f.decl.generics.is_empty() {
             Some("`Main` can't be generic")
         } else if !f.params.is_empty() {
             Some("`Main` takes no parameters")
@@ -953,6 +993,8 @@ impl<'a> Gen<'a> {
                         heap_type: h @ HeapType::Concrete(_),
                         ..
                     }) => ConstExpr::ref_null(h),
+                    // A task has no value until the top-level code starts it.
+                    _ if matches!(g.ty, Ty::Task(_)) => ConstExpr::ref_null(HeapType::EXTERN),
                     // A string read before the top-level code sets it is "", not null.
                     _ => ConstExpr::global_get(empty_string.expect("interned for strings")),
                 };
@@ -1003,7 +1045,9 @@ impl<'a> Gen<'a> {
             let test_file = self.names.is_some()
                 && full.contains(".<")
                 && self.file_of(f.decl.name.span.start) != self.file_of(self.entry_at.start);
-            let exported = f.public && name != ENTRY && !test_file;
+            // An `async` function isn't offered to the host until it can be handed a
+            // promise for it (milestone 6).
+            let exported = f.public && name != ENTRY && !test_file && !f.decl.is_async;
             if exported {
                 if let Some(&v) = self.func_ids.get(&key) {
                     if self.bodies.contains_key(&key) {
@@ -1085,7 +1129,19 @@ impl<'a> Gen<'a> {
         }
         module.section(&code);
         module.section(&names);
+        // What the program needs of its host, for the loader to check once before it starts
+        // anything (decision 0046): a program that can wait says so (decision 0047).
+        let mut needs = Vec::new();
+        if [runtime::Import::TaskStart, runtime::Import::TaskAwait]
+            .iter()
+            .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
+        {
+            needs.push(tasks::WAITING.to_string());
+        }
         let mut bytes = module.finish();
+        if !needs.is_empty() {
+            bytes.extend(needs_section(&needs));
+        }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(
                 &bytes,
@@ -1165,7 +1221,8 @@ fn scalar_valtype(t: &Ty) -> Result<Option<ValType>, ()> {
         Ty::Long => ValType::I64,
         Ty::Float => ValType::F32,
         Ty::Double => ValType::F64,
-        Ty::Str => ValType::EXTERNREF,
+        // A task is the host's promise (decision 0047).
+        Ty::Str | Ty::Task(_) => ValType::EXTERNREF,
         Ty::Void | Ty::Never => return Ok(None),
         _ => return Err(()),
     }))
@@ -1315,6 +1372,11 @@ struct FnGen<'g, 'a> {
     /// Buffers to free when their block ends, by any way out of it: the local holding
     /// each, and how many scopes and labels were open where it was declared.
     scoped: Vec<(u32, usize, usize)>,
+    /// The call an `await` is waiting on directly, by its span: a plain call, not a task
+    /// (`tasks.rs`).
+    direct: Option<(u32, u32)>,
+    /// Generating a lambda's own code.
+    in_lambda: bool,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -1344,6 +1406,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             let_mutable: false,
             local_lets: Vec::new(),
             scoped: Vec::new(),
+            direct: None,
+            in_lambda: false,
         }
     }
 
@@ -2355,7 +2419,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Index { base, index } => self.index(base, index, e.span),
             ExprKind::Try(inner) => self.try_(inner, e.span),
-            ExprKind::Await(_) => self.unsupported("`await`", 4, e.span),
+            ExprKind::Await(inner) => self.await_expr(inner, e.span),
             ExprKind::Lambda { params, body } => self.lambda(params, body, &t, e.span),
             ExprKind::List(items) => self.list_lit(items, &t, e.span),
             ExprKind::Map(entries) => self.map_lit(entries, &t, e.span),
@@ -3370,7 +3434,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if PRIMITIVE_NAMES.contains(&id.name.as_str()) && args.len() == 1 {
                     return self.convert(&id.name, &args[0].value, span);
                 }
-                self.unsupported(&format!("`{}`", id.name), 2, callee.span)
+                // What is left is the standard library's (`Agent(...)`), which a later
+                // phase compiles; anything else is a gap in this one.
+                let phase = match self.ty_at(span) {
+                    Ty::Opaque(..) | Ty::Unknown => 0,
+                    _ => 2,
+                };
+                self.unsupported(&format!("`{}`", id.name), phase, callee.span)
             }
             ExprKind::Field { base, name } => {
                 if let Some(full) = self.written_in_full(callee) {
@@ -3584,17 +3654,21 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn user_call(&mut self, i: usize, args: &[Arg], span: Span) -> R<Ty> {
         let f = &self.m.fns[i];
         let decl = f.decl;
-        if decl.is_async {
-            return self.unsupported("async functions", 4, span);
-        }
         if decl.body.is_none() {
             return self.unsupported("`extern` functions", 4, span);
         }
         let params = f.params.clone();
         let ret = f.ret.clone();
+        // An `async` function awaited where it is called is a plain call; otherwise the
+        // call starts a task (decision 0047).
+        let task = decl.is_async && !self.awaited_here(span);
         if decl.generics.is_empty() {
             if !self.call_args(&decl.params, &params, args)? {
                 return Ok(Ty::Never);
+            }
+            if task {
+                let stack: Vec<ValType> = params.iter().filter_map(|p| self.vt(p)).collect();
+                return self.start_task(FuncKey::User(i), &stack, &ret, span);
             }
             self.call(FuncKey::User(i));
             return Ok(ret);
@@ -3608,8 +3682,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return Ok(Ty::Never);
         }
         let key = self.m.member_key(Member::Fn(i, targs));
+        let ret = ret.subst(&subst);
+        if task {
+            let stack: Vec<ValType> = params.iter().filter_map(|p| self.vt(p)).collect();
+            return self.start_task(key, &stack, &ret, span);
+        }
         self.call(key);
-        Ok(ret.subst(&subst))
+        Ok(ret)
     }
 
     /// `a.CompareTo(b)` on any type that sorts: negative, zero or positive.

@@ -8,7 +8,7 @@ Status: v0 draft.
 - Generic code is instantiated per type and deduplicated. Unused code is removed.
 - Binaryen's `wasm-opt` then optimises the module with its Wasm GC passes: the highest level for release builds, a fast one for development (decision 0011).
 - From Phase 3, CI tracks benchmarks against TypeScript, Kotlin/Wasm and Rust, next to the size budget.
-- The module carries a custom section with the program's capabilities (chapter 3), and from Phase 4 which host features it needs and which JavaScript modules its `extern` declarations name (below). A development build also carries `cairn.lines`, a table of which line each instruction came from, so a panic's stack names the file, line and column of every frame (decision 0034); a release build leaves it out.
+- The module carries a custom section with the program's capabilities (chapter 3), and from Phase 4 which host features it needs (the `cairn.needs` section, a name to a line: `jspi` for a program that waits) and which JavaScript modules its `extern` declarations name (below). A development build also carries `cairn.lines`, a table of which line each instruction came from, so a panic's stack names the file, line and column of every frame (decision 0034); a release build leaves it out.
 
 ## Mapping to WebAssembly
 
@@ -22,6 +22,8 @@ Status: v0 draft.
 | interface values | GC struct: object reference plus vtable reference |
 | `string` | `externref` JS string, or GC `i16` array (decision 0006) |
 | `Buffer<T>`, `Bytes` | Linear memory region plus length |
+| `Task<T>` | `externref`, the host's promise. What it settles with is the task's value in a one-field GC struct, so one import (`task_await`) and one export (`cairn.task.run`) serve every type |
+| a call that starts a task | A GC struct holding a function reference and the call's arguments, handed to the host (`task_start`), which runs it on a stack of its own |
 | capabilities | Imported host functions, grouped by capability |
 
 All struct types of a module are in one recursive type group, so they can refer to each other. References to them are nullable in Wasm, so locals and globals can start empty, but Cairn code never sees a null: the checker makes sure every field is set before it's read (decision 0017).
@@ -96,6 +98,10 @@ The loader checks once at start-up:
 | JSPI | `await` ([chapter 4](04-async.md#how-it-runs)) | A program that waits is refused at start. One that doesn't is unaffected |
 
 There is no second way of compiling `await` ([decision 0047](../docs/decisions/0047-async.md)).
+
+- What a program needs is read from its `cairn.needs` section before any of it runs ([decision 0046](../docs/decisions/0046-hosts.md)). The loader's `instantiate()` throws a `CairnHostError` that names what is missing, and `run()` prints it and gives exit code 2. A need the loader doesn't know of is refused the same way: the module was built by a newer compiler than the loader beside it.
+- **A program is entered through the loader's `call`**, which `instantiate()` returns beside the exports: `await call("main")`. For a program that waits it runs the export on a stack that can pause and resolves when it has finished; for one that doesn't, it is the plain call. Calling an export of a program that waits directly fails at its first pause.
+- The loader exports `canWait`, whether this host can pause WebAssembly for a promise, and `needs(module)`, what a compiled module asks for.
 
 ## JavaScript interop
 

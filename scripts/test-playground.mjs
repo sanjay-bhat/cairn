@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 const site = resolve(process.argv[2] ?? "target/site");
 const at = (name) => pathToFileURL(resolve(site, "play", name)).href;
 const { loadCompiler } = await import(at("compiler.mjs"));
-const { instantiate, asPanic } = await import(at("loader.mjs"));
+const { instantiate, asPanic, canWait } = await import(at("loader.mjs"));
 const { applyFixes } = await import(at("client.mjs"));
 
 const compiler = await loadCompiler(readFileSync(resolve(site, "play", "compiler.wasm")));
@@ -29,8 +29,8 @@ async function run(source) {
     write: (s) => { line += s; },
     flush: () => { printed += line; line = ""; },
   };
-  const { exports } = await instantiate({ bytes: report.wasm, output });
-  exports.main();
+  const { call } = await instantiate({ bytes: report.wasm, output });
+  await call("main");
   output.flush();
   return printed;
 }
@@ -96,6 +96,27 @@ await test("a panic in the program is a Cairn panic", async () => {
     panic = asPanic(error);
   }
   assert.ok(panic, "expected a panic");
+});
+
+await test("a program that waits runs, and a panic in a task ends it", async () => {
+  // Decision 0047. A Node that can't pause WebAssembly for a promise refuses the program
+  // instead, before any of it runs.
+  const source = 'async int Double(int x) => x * 2;\nlet a = Double(2);\nlet b = Double(3);\nlet (x, y) = await (a, b);\nConsole.Print($"{x} {y}");\n';
+  if (!canWait) {
+    await assert.rejects(run(source), /can't pause WebAssembly/);
+    return;
+  }
+  assert.equal(await run(source), "4 6\n");
+  const report = await compiler.build('async void Boom() { panic("in a task"); }\nlet t = Boom();\nConsole.Print("not reached");\nawait t;\n');
+  assert.equal(report.built, true, report.text);
+  let printed = "";
+  const output = { print: (s) => { printed += s; }, write() {}, flush() {} };
+  const { call } = await instantiate({ bytes: report.wasm, output });
+  const panic = asPanic(await call("main").catch((error) => error));
+  assert.equal(panic?.message, "in a task");
+  assert.equal(printed, "");
+  // An instance that has panicked is finished.
+  await assert.rejects(call("main"), /has panicked/);
 });
 
 await test("code nested too deeply is an error, not a stopped compiler", async () => {

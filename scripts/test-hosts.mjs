@@ -22,6 +22,13 @@ const opt = (name) => {
 const cairn = resolve(opt("--cairn") ?? "target/debug/cairn");
 const asked = opt("--hosts")?.split(",");
 const bin = (name) => resolve("tests/hosts/node_modules/.bin", name);
+// Bun's own binary, from its platform's package: the `bun` package's wrapper needs an
+// install script, and the runtimes are installed with scripts off.
+const bunBin = () => {
+  const arch = { x64: "x64", arm64: "aarch64" }[process.arch] ?? process.arch;
+  const own = resolve(`tests/hosts/node_modules/@oven/bun-${process.platform}-${arch}/bin/bun`);
+  return existsSync(own) ? own : bin("bun");
+};
 
 // Programs that print and finish: strings, maps, records, closures, buffers and the newest
 // syntax, so each host is asked for everything the loader hands a program today.
@@ -74,7 +81,7 @@ async function serve() {
 const HOSTS = {
   node: { have: () => true, run: (p) => run(process.execPath, [`${p}.mjs`]) },
   deno: { have: () => existsSync(bin("deno")), run: (p) => run(bin("deno"), ["run", "--allow-read", `${p}.mjs`]) },
-  bun: { have: () => existsSync(bin("bun")), run: (p) => run(bin("bun"), [`${p}.mjs`]) },
+  bun: { have: () => existsSync(bunBin()), run: (p) => run(bunBin(), [`${p}.mjs`]) },
   workerd: {
     have: () => existsSync(bin("workerd")),
     // A worker imports the module already compiled, and hands it to the loader.

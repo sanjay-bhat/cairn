@@ -232,10 +232,11 @@ export async function instantiate(options = {}) {
       importedStringConstants: "'",
     }));
   compiled = module;
-  const strings = {};
-  for (const imp of WebAssembly.Module.imports(module)) {
-    if (imp.module === "'") strings[imp.name] = imp.name;
-  }
+  // A string constant is imported under its own text (`importedStringConstants`): an
+  // engine with the built-ins supplies it; for the others, each name is its own value.
+  // Asked for by name, not listed with `WebAssembly.Module.imports`, which Safari can't do
+  // for every module.
+  const strings = new Proxy({}, { get: (_, name) => (typeof name === "string" ? name : undefined) });
   // `options.output` ({ print, write, flush }) takes what the program prints, in place of
   // stdout or the console: `cairn test` uses it to keep each test's output with the test.
   const output = options.output ?? makeOutput();

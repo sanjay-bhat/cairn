@@ -2022,3 +2022,10 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   corpus printed exactly what the corpus expects on Node, Deno, Bun, `workerd`, Chromium
   and Firefox. Safari needs its automation switched on with `sudo`, which only the
   maintainer can do here, so it is tested on a macOS runner in CI, where the job can.
+- **CI's first run: two failures, both real.** Bun on Linux refused to start: its npm
+  wrapper needs the install script the job leaves off (on macOS the script had run after
+  all, which hid it); the test now runs Bun's own binary from its platform's package.
+  Safari ran six programs of seven, and on the seventh `WebAssembly.Module.imports` threw:
+  it can't describe every module's imports. The loader listed them only to find the
+  string constants, which are imported under their own text, so it now answers each name
+  with itself through a proxy and lists nothing.

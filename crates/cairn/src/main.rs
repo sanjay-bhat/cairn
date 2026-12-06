@@ -21,6 +21,7 @@ mod snippet;
 mod sourcemap;
 mod stuck;
 mod test_cmd;
+mod why;
 
 /// Release builds set CAIRN_VERSION from the git tag; local builds use the crate version.
 const VERSION: &str = match option_env!("CAIRN_VERSION") {
@@ -35,6 +36,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
     ("run", "Build and run a program", 1),
     ("fmt", "Format source files (one style, no options)", 3),
     ("fix", "Apply every fix the compiler is certain of", 4),
+    ("why", "Show the chains of calls that need a capability", 4),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -48,7 +50,9 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 ];
 
 /// Commands that work today.
-const AVAILABLE: &[&str] = &["check", "build", "run", "test", "fmt", "fix", "lsp", "mcp"];
+const AVAILABLE: &[&str] = &[
+    "check", "build", "run", "test", "fmt", "fix", "why", "lsp", "mcp",
+];
 
 /// What a command printed and how it ended, so tests can check it without a process.
 #[derive(Debug, Default)]
@@ -110,6 +114,7 @@ fn run(args: &[String]) -> Outcome {
         Some("test") => test_cmd::test_command(&args[1..]),
         Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
         Some("fix") => fix_command(&args[1..]),
+        Some("why") => why::why_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::fail(
@@ -141,6 +146,8 @@ struct CheckOptions {
     interface: bool,
     /// With `--emit interface`: only what other packages see.
     public: bool,
+    /// `--emit reach`: what the code can reach, as JSON (decision 0045, item 8).
+    reach: bool,
     watch: bool,
     /// The files to report on.
     files: Vec<String>,
@@ -171,12 +178,11 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 Some("outline") => o.outline = true,
                 Some("names") => o.names = true,
                 Some("interface") => o.interface = true,
-                other => {
-                    return Outcome::fail(format!(
-                        "error: `--emit` takes `outline`, `names` or `interface`, not `{}`",
-                        other.unwrap_or("")
-                    ))
-                }
+                Some("reach") => o.reach = true,
+                other => return Outcome::fail(format!(
+                    "error: `--emit` takes `outline`, `names`, `interface` or `reach`, not `{}`",
+                    other.unwrap_or("")
+                )),
             },
             "--watch" => o.watch = true,
             "--public" => o.public = true,
@@ -192,6 +198,9 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     }
     if o.interface {
         return emit_interface(&o.files, o.public);
+    }
+    if o.reach {
+        return why::emit_reach(&o.files);
     }
     if o.public {
         return Outcome::fail("error: `--public` goes with `--emit interface`".into());
@@ -1998,6 +2007,85 @@ mod tests {
         assert!(check(&args(&["missing.crn"]), &fake_fs)
             .stderr
             .contains("can't read"));
+    }
+
+    /// `cairn why` (decision 0045, item 8): each declaration that names a capability in its
+    /// `uses`, and every chain of calls that reaches it, ending at the program, a test, or
+    /// something nothing calls.
+    #[test]
+    fn why_shows_the_chains_of_calls_behind_a_capability() {
+        let dir = temp_program("cairn.toml", "[package]\nname = \"acme\"\n")
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let write = |rel: &str, text: &str| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write("src/net/fetch.crn", "public string Fetch(string url) uses Net => url;\n\npublic record Client(string Base) {\n    public string Get(string path) uses Net => Fetch(Base + path);\n}\n");
+        write("src/catalog.crn", "using Acme.Net;\n\npublic List<string> Load() uses Net => [Fetch(\"a\"), Client(\"b\").Get(\"/c\")];\n\nint Unused() uses Llm => 1;\n");
+        write("src/main.crn", "let films = Acme.Load();\nConsole.Print(films[0]);\nlet one: int? = Some(1);\nConsole.Print(one.Unwrap());\n");
+        write(
+            "tests/catalog.crn",
+            "test \"loads\" {\n    Assert.Equal(Acme.Load()[0], \"a\");\n}\n",
+        );
+        let d = dir.to_string_lossy().to_string();
+        let out = run(&args(&["why", "Net", &d]));
+        assert!(out.success, "{}", out.stderr);
+        let text = &out.stdout;
+        assert!(
+            text.starts_with("Net is declared by 3 declarations:"),
+            "{text}"
+        );
+        // `Fetch` is reached through `Client.Get` and `Load`, from the program and a test.
+        let fetch = text
+            .split("\n\n")
+            .find(|b| b.starts_with("Fetch "))
+            .unwrap();
+        assert!(fetch.contains("\n  ← Load ("), "{fetch}");
+        assert!(fetch.contains("\n  ← Client.Get ("), "{fetch}");
+        assert!(fetch.contains("\n    ← the program ("), "{fetch}");
+        assert!(fetch.contains("\n    ← test \"loads\" ("), "{fetch}");
+        let llm = run(&args(&["why", "Llm", &d]));
+        assert!(
+            llm.stdout.contains("Unused (") && llm.stdout.contains("(nothing here calls it)"),
+            "{}",
+            llm.stdout
+        );
+        let none = run(&args(&["why", "Fs", &d]));
+        assert!(
+            none.stdout.starts_with("Nothing here declares `uses Fs`"),
+            "{}",
+            none.stdout
+        );
+        // `--emit reach`: the same, flattened to where the chains end, and the places that
+        // can stop the program, a test's left out.
+        let reach = run(&args(&["check", "--emit", "reach", &d]));
+        assert!(reach.success, "{}", reach.stderr);
+        let v = crate::json::parse(reach.stdout.trim()).unwrap();
+        let net = v.get("capabilities").get("Net").as_array();
+        assert_eq!(net.len(), 3);
+        let ends: Vec<&str> = net[0]
+            .get("reachedFrom")
+            .as_array()
+            .iter()
+            .map(|e| e.as_str().unwrap())
+            .collect();
+        assert_eq!(ends, ["the program", "test \"loads\""]);
+        let kinds: Vec<&str> = v
+            .get("sites")
+            .as_array()
+            .iter()
+            .map(|s| s.get("kind").as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["[]", "Unwrap"]);
+        assert!(v
+            .get("interface")
+            .as_str()
+            .unwrap()
+            .contains("Fetch(string url) uses Net"));
+        assert!(!run(&args(&["why"])).success);
     }
 
     #[test]

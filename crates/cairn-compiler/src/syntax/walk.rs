@@ -126,7 +126,7 @@ pub fn children<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     }
 }
 
-fn stmt_children<'a>(s: &'a Stmt, f: &mut dyn FnMut(&'a Expr)) {
+pub fn stmt_children<'a>(s: &'a Stmt, f: &mut dyn FnMut(&'a Expr)) {
     match &s.kind {
         StmtKind::Let { init, .. } => {
             if let Some(e) = init {

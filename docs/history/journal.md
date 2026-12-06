@@ -1872,3 +1872,30 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   once on it. Nothing in it is on its way out: the film app's `Utf8Length` looked like a
   candidate, but it saves the allocation `ToBytes()` would make. Marking something to
   tick the box would be a fiction, so the notes say so.
+
+## 2026-12-06: `cairn why`, the reach report, and the GitHub Action
+
+- **Built.** `cairn why Net` lists each declaration whose `uses` names the capability and
+  every chain of calls that reaches it, ending at the program, a test, or something
+  nothing calls. The chains come from `references` and the function each reference sits
+  in, so they cross a project's files, and a tool passed to an agent (`tools: [GetOrder]`)
+  counts as a use. Until milestone 6 checks `uses`, this is what the code declares, not
+  yet what the compiler holds it to.
+- **The reach report.** `cairn check --emit reach` prints it all as JSON, with the
+  interface, the places that can stop the program (`Unwrap`, `[]`, `panic`, a test's left
+  out, since a test that stops on a wrong value is doing its job) and the holes.
+- **The Action.** `action/` checks a pull request, puts each problem on the diff with its
+  fix, runs the reach report on the pull request and on its base (a second worktree), and
+  posts the difference as one comment kept up to date. Sites are compared by their text
+  rather than their line, so code that moves isn't new. Every value from outside reaches
+  its scripts through `env:`, the release it downloads is checked against `SHA256SUMS`,
+  and the comment's marker reaches `jq` through the environment, not written into the
+  query. It is tested without GitHub by `scripts/test-action.mjs`, including a message
+  that tries to forge a second workflow command. CI's `reach` job uses it on this
+  repository's own pull requests; the first real run will be the pull request that brings
+  it.
+- **A slip caught by the test.** My first sample base report was written with `echo`,
+  which turned its `\n` into real newlines; the JSON didn't parse, the base read as
+  empty, and everything looked new. The script treats an unreadable report as empty on
+  purpose (a path new in the pull request has none), so the test now builds its fixtures
+  as objects.

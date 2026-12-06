@@ -61,6 +61,13 @@ else
   echo "skipped: Node isn't installed"
 fi
 
+step "The GitHub Action's reports (scripts/test-action.mjs)"
+if command -v node >/dev/null; then
+  node scripts/test-action.mjs
+else
+  echo "skipped: Node isn't installed"
+fi
+
 step "The editor grammars and packages (editors/)"
 # The grammar tests need Node and `npm install` in editors/; the editors themselves are
 # run where they're installed, and all of them in CI.

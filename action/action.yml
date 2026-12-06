@@ -1,0 +1,85 @@
+name: Cairn check
+description: Runs `cairn check` on a pull request, puts each problem on the diff with its fix, and says what the change does to the project's reach.
+author: Cairn
+branding:
+  icon: triangle
+  color: yellow
+
+# Decision 0045, item 8, and Phase 4 milestone 4. Every value from outside reaches the
+# scripts through `env:`, never written into them, so a path or a title can't become code.
+inputs:
+  path:
+    description: The project's folder, or a .crn file, relative to the repository's root.
+    default: "."
+  version:
+    description: The Cairn release to use, such as v0.0.49, or `latest`.
+    default: latest
+  cairn:
+    description: A cairn binary already on the runner. Given, nothing is downloaded.
+    default: ""
+  comment:
+    description: Post the summary as one comment on the pull request, kept up to date. Needs `pull-requests write`; without it, the summary is still on the run's page.
+    default: "true"
+  token:
+    description: The token for downloading the release and posting the comment.
+    default: ${{ github.token }}
+
+outputs:
+  errors:
+    description: How many errors `cairn check` found.
+    value: ${{ steps.check.outputs.errors }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install cairn
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VERSION: ${{ inputs.version }}
+        GIVEN: ${{ inputs.cairn }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
+
+    - name: Check, and put each problem on the diff
+      id: check
+      shell: bash
+      env:
+        TARGET: ${{ inputs.path }}
+      run: |
+        "$CAIRN" check --format json "$TARGET" > "$RUNNER_TEMP/cairn-check.json" || true
+        node "$GITHUB_ACTION_PATH/cairn-action.mjs" annotate "$RUNNER_TEMP/cairn-check.json"
+
+    - name: Say what the change does to the project's reach
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        TARGET: ${{ inputs.path }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        "$CAIRN" check --emit reach "$TARGET" > "$RUNNER_TEMP/cairn-head.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/cairn-head.json"
+        git fetch --no-tags --quiet --depth=1 origin "$BASE"
+        git worktree add --quiet --detach "$RUNNER_TEMP/cairn-base" "$BASE"
+        (cd "$RUNNER_TEMP/cairn-base" && "$CAIRN" check --emit reach "$TARGET") > "$RUNNER_TEMP/cairn-base.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/cairn-base.json"
+        git worktree remove --force "$RUNNER_TEMP/cairn-base"
+        node "$GITHUB_ACTION_PATH/cairn-action.mjs" summary "$TARGET" "$RUNNER_TEMP/cairn-base.json" "$RUNNER_TEMP/cairn-head.json" "$RUNNER_TEMP/cairn-check.json" > "$RUNNER_TEMP/cairn-summary.md"
+        cat "$RUNNER_TEMP/cairn-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Post the summary on the pull request
+      if: github.event_name == 'pull_request' && inputs.comment == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        TARGET: ${{ inputs.path }}
+      run: bash "$GITHUB_ACTION_PATH/comment.sh"
+
+    - name: Fail if there are errors
+      shell: bash
+      env:
+        ERRORS: ${{ steps.check.outputs.errors }}
+      run: |
+        if [ "${ERRORS:-0}" != "0" ]; then
+          echo "::error::cairn check found $ERRORS error(s); each is on the diff with its fix."
+          exit 1
+        fi

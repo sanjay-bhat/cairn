@@ -2029,3 +2029,10 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   it can't describe every module's imports. The loader listed them only to find the
   string constants, which are imported under their own text, so it now answers each name
   with itself through a proxy and lists nothing.
+- **Every host passes in CI.** The second run: Node 24 and 22, Deno, Bun, `workerd`,
+  Chromium, Firefox and Safari on GitHub's macOS runner, seven programs each, all as the
+  corpus expects. Chapter 7's table now says so, host by host, for a program that doesn't
+  wait; a program that waits is promised when the job runs one, in the next checkpoint.
+  (My first edit of the table dropped its rows for standalone runtimes, mobile and TVs and
+  put JSPI versions from memory in place of the ones it reported; caught in the diff and
+  rewritten with every row and the table's own notes.)

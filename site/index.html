@@ -1324,8 +1324,10 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
         mark = `<circle class="hollow" cx="${cx}" cy="${cy - 7}" r="6"/>`;
       }
       const state = p.state === "done" ? "done" : p.state === "now" ? "where it's at" : "to come";
-      html += `<g class="campsite ${p.state}" tabindex="0"><title>Phase ${p.n}: ${esc(p.name)}, ${state}</title>${mark}`
-        + `<text class="num" x="${cx}" y="${cy + 22}" text-anchor="middle">${p.n}</text>`
+      // Everything from the page's data is escaped or made a number before it is markup.
+      const n = Number(p.n);
+      html += `<g class="campsite ${esc(String(p.state))}" tabindex="0"><title>Phase ${n}: ${esc(p.name)}, ${state}</title>${mark}`
+        + `<text class="num" x="${cx}" y="${cy + 22}" text-anchor="middle">${n}</text>`
         + `<text class="name" x="${cx}" y="${cy + 40}" text-anchor="middle">${esc(p.name)}</text></g>`;
     });
     svg.setAttribute("viewBox", `0 0 ${W} ${H + 20}`);
@@ -1362,11 +1364,13 @@ const WHY = {
 };
 const HOLES = { id: "holes", title: "Holes for agents", file: "outline.crn" };
 $("#whytabs").innerHTML = [...data.examples.map((x) => ({ id: x.id, title: x.title, file: `examples/${x.id}.crn` })), HOLES].map((x, i) =>
-  `<button class="whytab" role="tab" aria-selected="${i === 0}" data-id="${x.id}"><b>${esc(x.title)}</b><span>${x.file}</span></button>`).join("");
+  `<button class="whytab" role="tab" aria-selected="${i === 0}" data-id="${esc(x.id)}"><b>${esc(x.title)}</b><span>${esc(x.file)}</span></button>`).join("");
 function showWhy(id) {
   const x = data.examples.find((e) => e.id === id);
-  const badge = x ? `<span class="badge soon">runs from Phase ${x.phase}</span>` : `<span class="badge ok">runs today</span>`;
-  $("#whysay").innerHTML = `<p>${WHY[id] ?? ""}</p><div class="badges"><span class="badge ok">cairn check: no errors</span>${badge}</div>`;
+  const badge = x ? `<span class="badge soon">runs from Phase ${Number(x.phase)}</span>` : `<span class="badge ok">runs today</span>`;
+  // The text is this page's own, chosen by a known name: an unknown one gives nothing.
+  const say = Object.hasOwn(WHY, id) ? WHY[id] : "";
+  $("#whysay").innerHTML = `<p>${say}</p><div class="badges"><span class="badge ok">cairn check: no errors</span>${badge}</div>`;
   $("#whyfile").textContent = x ? `examples/${x.id}.crn` : HOLES.file;
   render($("#whycode"), x ? x.source : data.agents.source, "crn");
   $("#whycode").scrollTop = 0;
@@ -1398,6 +1402,7 @@ $("#pebbles").onclick = (e) => {
   const proof = $("#pebbleproof");
   proof.hidden = !open;
   if (!open) return;
+  if (!Object.hasOwn(PEBBLES, b.dataset.id)) return;
   const [say, code] = PEBBLES[b.dataset.id];
   proof.innerHTML = `<p class="say">${say}</p><pre class="code" tabindex="0" role="region" aria-label="An example"></pre>`;
   render($("pre", proof), code, "crn");

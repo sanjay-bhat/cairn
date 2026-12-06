@@ -1,0 +1,14 @@
+error[C0255]: Cairn has no `[Obsolete]`: it is `[Deprecated]`
+  --> errors/C0255-obsolete.crn:3:2
+   |
+ 3 | [Obsolete("Use Next.")]
+   |  ^^^^^^^^ C#'s word
+help: write `Deprecated`
+
+error[C0255]: Cairn has no `[deprecated]`: it is `[Deprecated]`
+  --> errors/C0255-obsolete.crn:6:2
+   |
+ 6 | [deprecated]
+   |  ^^^^^^^^^^ C#'s word
+help: write `Deprecated`
+

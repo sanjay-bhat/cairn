@@ -1739,3 +1739,237 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Decided.** The script's own way out: a `Bench-slower(json):` line in a commit
   message, which lets one benchmark go unchecked until the next release can build it.
   The guard is back for JSON from the release this pull request cuts.
+
+## 2026-12-06: milestone 4 begins: fixes certain or a guess, and `cairn fix`
+
+- **Every fix now says whether it is certain.** A certain fix is the only thing the code
+  can have meant: `null` → `None`, `new` dropped, a C# cast, single quotes, another
+  language's name for a member, `using` for the one namespace that has a name, a
+  widening conversion. Sixteen sites. The rest (the nearest spelling, an added `await`,
+  `var` for `let`, missing match arms, closing a string at the end of its line) are
+  guesses. `with_fix` stays and means a guess, the safe default; `with_certain_fix` is
+  new. The flag reaches the JSON, `cairn mcp`'s manager, and the language server, where a
+  certain fix is the preferred quick fix.
+- **`cairn fix [--dry-run] [file or folder]`** applies the first certain fix of every
+  problem, round after round until none is left (at most ten), and says what it changed
+  and how many guesses remain for someone to choose.
+
+## 2026-12-06: a lost `}`, power asserts, and buffers a test leaves behind
+
+- **A lost `}` is found where it was lost.** The parser still gives up at the end of the
+  file; then the indentation is read, as Ruby's `syntax_suggest` does: the first line that
+  starts no deeper than a line with an open `{`, and isn't its `}`, ends that block. The
+  error points at the `{`, with a fix (a guess) after the block's last line. A file that
+  doesn't show its blocks by indentation keeps the old error, since nothing can be read
+  from it.
+- **Power asserts.** A failed `Assert.True(cart.Total() <= limit)` shows
+  `cart.Total() = 120` and `limit = 100`, each side once, in order, as written; a literal
+  side is left out. It reads the source the line table already carries, so it works
+  across a project's files, and a corpus project's report gained a line.
+- **A test that leaves a buffer fails**, naming where it was made. The first try caught
+  nothing, which turned out to be right: the compiler already frees a buffer that never
+  leaves its block. Only one handed back and kept is caught, which is why none of the
+  repository's 54 tests fails the new check. The stack is taken with a plain `Error`, not
+  a `CairnPanic`, since it isn't one and the rule's tests count every `CairnPanic`.
+
+## 2026-12-06: a `context` tool, because an agent's tokens cost money
+
+- **Asked.** Context matters to an agent and it is expensive: can Cairn do something about
+  it? Two answers, both taken: a tool now, and a decision record on context as a budget.
+- **Built.** `context` in `cairn mcp` hands over, for one declaration, what changing it
+  needs, in place of the files around it: its whole text; the signature and doc comment
+  of each declaration of the project it uses, without bodies; then each place that uses
+  it, its tests apart. All of it fits a `budget` in tokens (four characters to a token,
+  default 2,000), filled in that order; `notShown` counts the rest. On `12-shop`, `Total`
+  comes back in about 200 tokens: five uses, one caller, one test.
+- **What went wrong first.** A record's fields were listed one by one after the record
+  itself, so a field is now skipped when its record is already there. Pointing at a local
+  was meant to be an error; it gives the function it is in instead, which is what an agent
+  editing that function wants.
+
+## 2026-12-06: context is a budget (decision 0054)
+
+- **Asked.** The second half of the maintainer's question: what Cairn does for agents
+  written in it, whose every call resends the whole conversation.
+- **Sources read.** The caching study and LangChain's account held (41–80% and 49–80%).
+  Anthropic's caching docs gave the mechanics: four markers, a minimum length, a write
+  that costs more than a read, so a misplaced marker is worse than none. Cloudflare's
+  code-mode post wasn't marked experimental, as the research said, and its 99.9%
+  measures tool definitions, not whole tasks.
+- **The maintainer asked why, twice**, before choosing: why a typed error rather than
+  Claude Code's automatic compaction, and why markers placed for you rather than by
+  hand. The answer to the first was the product running with nobody watching: a summary
+  nobody wrote costs money and can pass fetched text off as history. A middle option
+  (compact, but keep the summary's trust tag) was added and not chosen. Both
+  recommendations were then taken, with tool results cut by type and code mode moved
+  into Phase 6.
+- **Built.** The record's first part: `references`, `outline` and `interface` take a
+  `budget` (default 8,000 tokens) and say `notShown`. The test needed a bigger project
+  than `12-shop`, whose whole interface is 185 tokens, under the smallest budget allowed;
+  the film recommender's is about 800.
+
+## 2026-12-06: a `run` tool that grants nothing
+
+- **Built.** `run` in `cairn mcp`, from Ruby's `irb`: an agent sends a program as text
+  and gets back what it printed, how it ended (an exit code, a time-out, or a panic with
+  its message and frames) and how long it took, without writing a file. A program with
+  errors comes back as `check` would give it, unrun.
+- **What "refused" means today.** Research row A-S11 asked that `run` report the capability
+  calls a snippet tried and was refused. No capability can be called yet (bindings are
+  milestone 6), so a program's only effect is printing. `run` grants nothing and refuses,
+  before running, anything that declares a capability or an `extern`, naming each and
+  what declares it: the load-time refusal chapter 3 promises when a host grants less
+  than a program declares.
+- **A bug found by trying it.** A program that filled its 256 MB heap came back as
+  "timed out" after two seconds of a thirty-second limit: Node is killed by a signal
+  when it runs out of memory, which leaves no exit code, and no exit code had been read
+  as the time limit. The two are told apart now, and it says it ran out of memory.
+- **Not capped yet.** Memory a `Buffer` takes lives outside the heap Node limits; only
+  the time limit stops a snippet that allocates one too large. Said so in the guide.
+
+## 2026-12-06: the review of decision 0054
+
+- **What it found.** Four High findings, eleven Medium. `context` wasn't bounded: a
+  declaration over the budget came back whole, and the count left out the JSON around
+  each entry, so `Total` in `12-shop` took about 310 tokens, not the 200 claimed here
+  earlier today. It was also quadratic: four minutes for a record of 1,500 methods,
+  because `Database::view` copies a single file's whole syntax tree on every call and
+  `context` called it once per name. In the design: clearing one result at a time would
+  rewrite the provider's cache on every call; a writing tool whose result was too large
+  would be told it failed and run again; the note on a cut result sat inside the value;
+  `context:` was a name another proposal (A-M1) wants; and `Agent`'s errors had no room
+  for a `ModelError`.
+- **Fixed.** `context` measures the answer as sent, cuts a declaration to whole lines,
+  includes its doc comment, tells tests apart by the project's roles rather than a folder
+  name, and resolves names through one view: about a second for the 1,500 methods.
+  `outline` fills whole declarations first, then shows a type too large for what is left
+  with the members that fit. The record and chapter 5 now clear in bulk down to six
+  tenths, never answer a writing tool with an error for its size, keep notes outside the
+  value, call the budget `maxContext:`, add `AgentError.Model`, limit the cache warning
+  to prompts that start a conversation, and say what the benchmark doesn't show about
+  code mode.
+- **Not taken.** The reviewer counted 29 open rows for report A; there are 31, two of
+  them "To validate" with a note after it.
+
+## 2026-12-06: `[Deprecated]` (decision 0055)
+
+- **Asked.** Three questions, all answered with the recommendation: the word `[Deprecated]`
+  with C#'s `[Obsolete]` fixed to it, a message and an optional `use:`, and always a
+  warning.
+- **Found first.** The checker read no attribute at all: `[Obsolete]` on a function did
+  nothing and said nothing.
+- **Built where references are.** A use can be a call, a type in a signature, a member
+  after a dot, or a name in another file. The editor's `references` already finds every
+  one of them, so the warnings are made after the checks, in `db.rs`, from the file's
+  own view: one pass for a single file and for a project, and the language server,
+  `cairn mcp` and `cairn fix` get them with no work of their own. A file whose text
+  can't mark anything skips the pass.
+- **`use:` beside it.** The replacement has to be in the same namespace, or on the same
+  type, so the fix is one name changed where it is written. Tried on a copy of `12-shop`:
+  `cairn fix` switched `Shop.Orders.Total(order)` in `main.crn` and `Total(order)` in a
+  test file, and left `line.Total()`, another declaration of the same name, alone.
+- **Not used on the repository's own code.** The milestone asks for each tool to be used
+  once on it. Nothing in it is on its way out: the film app's `Utf8Length` looked like a
+  candidate, but it saves the allocation `ToBytes()` would make. Marking something to
+  tick the box would be a fiction, so the notes say so.
+
+## 2026-12-06: `cairn why`, the reach report, and the GitHub Action
+
+- **Built.** `cairn why Net` lists each declaration whose `uses` names the capability and
+  every chain of calls that reaches it, ending at the program, a test, or something
+  nothing calls. The chains come from `references` and the function each reference sits
+  in, so they cross a project's files, and a tool passed to an agent (`tools: [GetOrder]`)
+  counts as a use. Until milestone 6 checks `uses`, this is what the code declares, not
+  yet what the compiler holds it to.
+- **The reach report.** `cairn check --emit reach` prints it all as JSON, with the
+  interface, the places that can stop the program (`Unwrap`, `[]`, `panic`, a test's left
+  out, since a test that stops on a wrong value is doing its job) and the holes.
+- **The Action.** `action/` checks a pull request, puts each problem on the diff with its
+  fix, runs the reach report on the pull request and on its base (a second worktree), and
+  posts the difference as one comment kept up to date. Sites are compared by their text
+  rather than their line, so code that moves isn't new. Every value from outside reaches
+  its scripts through `env:`, the release it downloads is checked against `SHA256SUMS`,
+  and the comment's marker reaches `jq` through the environment, not written into the
+  query. It is tested without GitHub by `scripts/test-action.mjs`, including a message
+  that tries to forge a second workflow command. CI's `reach` job uses it on this
+  repository's own pull requests; the first real run will be the pull request that brings
+  it.
+- **A slip caught by the test.** My first sample base report was written with `echo`,
+  which turned its `\n` into real newlines; the JSON didn't parse, the base read as
+  empty, and everything looked new. The script treats an unreadable report as empty on
+  purpose (a path new in the pull request has none), so the test now builds its fixtures
+  as objects.
+
+## 2026-12-06: `let ... else`, list patterns, and the second batch of research
+
+- **Chosen against the recommendations.** The maintainer picked Rust's `let ... else` over
+  C#'s `is not`, and a `..` that binds nothing over C#'s copy. Both choices remove
+  something hidden: a name declared inside a negated test, and a copy made at every step
+  of a recursion.
+- **Exhaustiveness without new machinery.** The usefulness algorithm works on
+  constructors, and a list has as many shapes as lengths. A list became two constructors,
+  empty or "a first item and the rest", which follows `[]`, `[a, b]` and `[first, ..]`
+  exactly. Items after `..` count from the end, which that chain can't follow: when they
+  can't fail they ask only for that many more items, and when they can, the pattern
+  counts as covering nothing for certain. Sound, if sometimes it asks for one arm more.
+- **The note that was wrong.** My first note for C0125 told people to write
+  `xs.Slice(1)`; `Slice` takes a range. The test program hit the same mistake first,
+  which is how it was caught: the note now says `xs[1..]`.
+- **Every walker.** `let ... else` puts a block where only an expression used to be, so
+  every pass that walks a `let`'s value (rename's uses, the field rule, what never
+  finishes, the open types, `break` detection) now walks the `else` too. The editors'
+  tests parse the new run-corpus program with the regenerated tree-sitter grammar.
+- **Batch two.** Fourteen proposals read against their sources: seven adopted, the
+  debugger not, two deferred to milestone 6's design, two rules. Two sources didn't say
+  what was claimed for them. Twenty-nine proposals remain before Phase 4 ends.
+
+## 2026-12-06: the home page in few words (decision 0058)
+
+- **Asked.** The site read like a chore; keep the interface and the animations, cut the
+  text. An independent agent measured the live page (1,370 visible words, 10.9 screens)
+  and twenty well-designed sites. The maintainer took its proposal and all three bolder
+  ideas, and left the six habits to apply where they fit.
+- **Built.** The landscape first, with the runner moved to the first section; seven
+  sections of one idea each; Camp 4, the pebbles and the summit register, drawn with the
+  landscape program's own `Ridge` and `stonePath`, so `art.js` and `landscape.crn` are
+  untouched. At 1440×900 the cairn, "Stack a stone" and the time of day now fit the first
+  screen (the bar ends at 874 px); on a phone the mountains start about two thirds of a
+  screen down, where they were 2.3 screens down.
+- **Two slips on the way.** Replacing the "Why" section through to the end of "Agents"
+  would have taken "Editors", which sits between them, with it; the script's check that
+  each piece of text appears exactly once stopped it before anything was written. And the
+  old phase cards still showed under Camp 4: a class's `display: grid` beat the `hidden`
+  attribute, so `[hidden]` now always hides.
+- **The budget.** `scripts/check-words.py` counts what a visitor reads without clicking.
+  The first count was over in four places, partly because it counted a code pane's header
+  and a lone `→` as prose; with those left out and the status chips, numbers and the
+  camp's caption trimmed, the page is 312 words.
+- **Found on the way.** The badge said "Phase 4 · 0 of 8": it counted only milestones
+  marked "Done", and M1 to M3 say "Built and reviewed". And a History test compared the
+  journal's newest heading, backticks included, with the index's title, which drops them.
+
+## 2026-12-06: the review of milestone 4
+
+- **What held.** About forty programs using the new syntax ran correctly, the full test
+  suite and a new fuzz seed passed, and `run` gives a snippet nothing but printing.
+- **High: "certain" wasn't.** A `[Deprecated(use:)]` fix counted as certain when the
+  replacement had the same types, so `cairn fix` could swap a call's named arguments
+  (`Span(from: 2, to: 10)` became `Between`, whose parameters run the other way: 8 became
+  -8), drop a default, or switch to a name the caller's own file declares for something
+  else (7 became 12). Certain now needs the same parameter names, no defaults, the same
+  capabilities, and no other declaration of the name in the caller's file; each case has a
+  corpus program and is a guess.
+- **Medium.** An `else` ending in an `if` or a `match` whose every branch leaves was
+  rejected (the block was checked as wanting `void`, and two `never`s joined to `void`).
+  The Action passed when `cairn check` didn't run: no report read as no errors. A file
+  name could put a link or an `@mention` into the bot's comment; everything from a pull
+  request now sits in code spans, and the test tries a hostile name.
+- **Low, also fixed.** A record or tuple after `..` now counts as covering; `let x = 5 else`
+  gets the dead-`else` warning; a loop of calls is named as one in `cairn why` and no
+  longer taken for where a chain starts; an interface's implementation isn't counted as a
+  call; `[Deprecated]` on a record's positional field is C0254 instead of being ignored;
+  `run` caps its buffers' memory too (`--wasm-max-mem-pages`), which ends with "out of
+  memory for buffers"; `cairn --help` lists `why` and `--emit reach`.
+- **Left.** Checking a downloaded release's provenance in the Action with
+  `gh attestation verify`, rather than only its checksum from the same release: worth
+  doing, untested here, so it is noted on the pull request rather than shipped blind.

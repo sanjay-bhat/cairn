@@ -785,6 +785,36 @@ Record: [0052](../decisions/0052-research-batch-one.md).
 
 Record: [0053](../decisions/0053-emoji-shortcodes.md).
 
+### 0054: context is a budget
+
+**Asked** by the maintainer: context matters to an agent and it is expensive; can Cairn do something about it? **Built at once** for coding agents: `context` in `cairn mcp`, one declaration's text, the signatures of what it uses and what uses it, in a token budget (about 310 tokens for `Total` in `12-shop`), and a `budget` on `references`, `outline` and `interface`. **Chosen** by the maintainer for agents written in Cairn (Phase 6), each from three or four: a conversation's `maxContext:` budget that clears old tool results in bulk, then fails with a typed `ContextTooLong` unless compaction was asked for, since a summary nobody asked for costs money and can launder fetched text into trusted history; cache markers placed by each adapter, with a warning when a run-time value breaks the cache and a `cache:` override; tool results cut by their type, so what the model reads still parses; and code mode moved into Phase 6. **Sources read**: the caching studies' 41–80% held; Cloudflare's code-mode post isn't marked experimental, as the research said, and its 99.9% measures tool definitions. **Rejected**: compaction by default as Claude Code does it, and markers written by hand. **The independent review** found `context` unbounded for a large declaration and slow (four minutes for a record of 1,500 methods, now about a second), its token count low (the 200 was 310), and holes in the design that the record now closes: clearing in bulk so the cache isn't rewritten on every call, a writing tool never answered with an error for its size (it would run twice), notes kept outside a cut value, the warning limited to prompts that start a conversation, and `maxContext:` in place of `context:`, which another proposal wants.
+
+Record: [0054](../decisions/0054-context-is-a-budget.md).
+
+### 0055: `[Deprecated]`
+
+**Chosen** by the maintainer, from three questions: the word is `[Deprecated]`, nearly every language's, with a certain fix for C#'s `[Obsolete]` (C0255); a message and an optional `use:` naming the replacement, rather than a name read out of the message; always a warning, with no `error: true`. Every use is C0253. `use:` must name a declaration beside it (same namespace, or same type for a member), so switching is one name changed where it is written; the fix is certain, and `cairn fix` applies it, only when switching can't change the call's meaning: the same parameter types and names with no defaults, the same result and capabilities, no less visible, and nothing else by that name in the caller's file (the milestone's review found three ways a types-only rule changed programs silently). The uses are found as `references` finds them, after the checks, so the warnings cross a project's files. Until this, the checker read no attribute at all.
+
+Record: [0055](../decisions/0055-deprecated.md).
+
+### 0056: `let ... else` and list patterns
+
+**Chosen** by the maintainer against both recommendations: Rust's `let Some(user) = users.Get(id) else { return ...; };` over C# 9's `is not` (the name is declared where it starts to exist, not inside a negated test), and list patterns whose `..` binds nothing, over a copy bound as C# 11 does (a recursive `[first, ..rest]` would copy the list at every step without saying so; the rest is `xs[1..]`, in plain sight). The `else` must leave (C0256); a pattern that can't fail makes it dead (C0257, fixed). `..` twice is C0124, and a name after it, Rust's or C#'s, is C0125 with a fix. Exhaustiveness reduces a list to empty or "first, then the rest", exact for `[]`, `[a, b]` and `[first, ..]`; items after `..` count as covering only when they can't fail. Both grammars and the formatter took the new syntax; the TextMate grammar needed nothing.
+
+Record: [0056](../decisions/0056-let-else-and-list-patterns.md).
+
+### 0057: the second fourteen research proposals
+
+**Sources read**, two not saying what was claimed for them: the LangSmith page cited for a concurrency limit covers fallbacks, and the evidence for `cairn init --agent` is about out-of-date APIs. **Adopted** by the maintainer: the primer and `llms.txt` (Phase 4), `Task.All(calls, max:)` (M5), `cairn init --agent` (M7), a step budget and capability fakes in tests (Phase 5), tests and evals cached by hash (Phase 7), a `[lints]` profile (Phase 8). **Not adopted**: a debugger. **Deferred** to M6's design: a warning for an unneeded capability, and holes that respect `uses`. Two rules: other agent protocols are packages, and code stays in text files. Twenty-nine proposals remain.
+
+Record: [0057](../decisions/0057-research-batch-two.md).
+
+### 0058: the home page in few words
+
+**Asked** by the maintainer: the site read like a chore; keep the interface and animations, cut the text. An independent agent measured 1,370 visible words over 11 screens, with the landscape below the fold, and studied twenty sites. **Chosen**: the landscape first, with the line, one subtitle, a status sign and the install command; seven sections of one idea each, the detail behind a click; Camp 4 (the roadmap as camps on a ridge of the visitor's landscape), pebbles (claims a tap turns over to their proof) and a summit register (what the visitor did, read from this browser). The landscape, the trail, the stone game and the time of day are untouched. A word budget is checked like a size budget: 312 words now, 350 the limit. Found on the way: the badge said "0 of 8" because it counted only milestones marked "Done".
+
+Record: [0058](../decisions/0058-the-home-page-in-few-words.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
@@ -872,3 +902,8 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0051](../decisions/0051-the-standard-library-list.md) | 6 Dec | 4 | `docs/stdlib.md` is the v0.1 list | [0051](#0051-the-standard-librarys-list) |
 | [0052](../decisions/0052-research-batch-one.md) | 6 Dec | 4 | Ten research proposals validated, four adopted | [0052](#0052-the-first-ten-research-proposals) |
 | [0053](../decisions/0053-emoji-shortcodes.md) | 6 Dec | 4 | Emojis by name in a string, `"\:frog:"` | [0053](#0053-emojis-by-name) |
+| [0054](../decisions/0054-context-is-a-budget.md) | 6 Dec | 4 | Context is a budget: `context` for coding agents; a context budget, caches and cut results for agents in Cairn | [0054](#0054-context-is-a-budget) |
+| [0055](../decisions/0055-deprecated.md) | 6 Dec | 4 | `[Deprecated]`, with `use:` for the fix | [0055](#0055-deprecated) |
+| [0056](../decisions/0056-let-else-and-list-patterns.md) | 6 Dec | 4 | `let ... else`, and list patterns whose `..` binds nothing | [0056](#0056-let--else-and-list-patterns) |
+| [0057](../decisions/0057-research-batch-two.md) | 6 Dec | 4 | Fourteen research proposals validated, seven adopted | [0057](#0057-the-second-fourteen-research-proposals) |
+| [0058](../decisions/0058-the-home-page-in-few-words.md) | 6 Dec | 4 | The home page in few words, with a budget CI checks | [0058](#0058-the-home-page-in-few-words) |

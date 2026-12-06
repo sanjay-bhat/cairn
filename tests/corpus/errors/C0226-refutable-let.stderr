@@ -3,5 +3,5 @@ error[C0226]: this pattern doesn't match every value: `None` isn't handled
    |
  2 | let Some(v) = x;
    |     ^^^^^^^ 
-   = note: use `if (x is Pattern)` or `match` for patterns that can fail
+   = note: for a pattern that can fail, add an `else` that leaves (`let Some(x) = value else { return ...; };`), or use `if (x is Pattern)` or `match`
 

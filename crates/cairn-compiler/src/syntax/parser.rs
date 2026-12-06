@@ -65,9 +65,30 @@ pub fn parse_file_at(src: &str, base: u32) -> (File, Vec<Diagnostic>) {
                 );
             }
         }
+        // Where each brace is, for finding a lost `}` by the indentation afterwards.
+        let braces: Vec<(Span, i8)> = toks
+            .iter()
+            .map(|t| {
+                let kind = match t.kind {
+                    TokenKind::Punct(P::LBrace) => 1,
+                    TokenKind::Punct(P::RBrace) => -1,
+                    _ => 0,
+                };
+                (t.span, kind)
+            })
+            .collect();
         let mut p = Parser::new(src, toks);
         p.base = base;
         let file = p.file();
+        // `expected `}`, found the end of the file` says where the parser gave up, which is
+        // the end; the brace was lost much earlier. The indentation says where.
+        if let Some(i) = p.diags.iter().position(|d| {
+            d.code == "C0110" && d.message == "expected `}`, found the end of the file"
+        }) {
+            if let Some(found) = lost_brace(src, base, &braces) {
+                p.diags[i] = found;
+            }
+        }
         if p.spent {
             // The report may have been made inside a look-ahead, which forgets its errors.
             p.diags.retain(|d| d.message != SPENT);
@@ -82,6 +103,81 @@ pub fn parse_file_at(src: &str, base: u32) -> (File, Vec<Diagnostic>) {
         diags.sort_by_key(|d| d.span.start);
         (file, diags)
     })
+}
+
+/// The `{` that was never closed, found as Ruby's `syntax_suggest` finds one: a line that
+/// starts no deeper than the line with an open `{`, and isn't its `}`, means the block
+/// ended there without one. The error points at the `{`, and its fix (a guess) puts the
+/// `}` after the block's last line, at the `{` line's indentation.
+fn lost_brace(src: &str, base: u32, tokens: &[(Span, i8)]) -> Option<Diagnostic> {
+    let local = |s: Span| (s.start - base) as usize;
+    let line_start = |at: usize| src[..at].rfind('\n').map_or(0, |i| i + 1);
+    let indent_of = |start: usize| {
+        src[start..]
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .map(|c| if c == '\t' { 4 } else { 1 })
+            .sum::<usize>()
+    };
+    // Each open `{`: where it is, the start of its line, that line's indentation, and
+    // whether any line inside it was deeper. Without that, the file doesn't show its blocks
+    // by indentation, and nothing can be said from it.
+    let mut open: Vec<(Span, usize, usize, bool)> = Vec::new();
+    let mut last_line = usize::MAX;
+    let mut prev_end = 0;
+    for &(span, kind) in tokens {
+        let at = local(span);
+        if at >= src.len() {
+            break;
+        }
+        let start = line_start(at);
+        let first_on_line = start != last_line;
+        if first_on_line {
+            last_line = start;
+            let indent = indent_of(start);
+            if let Some(top) = open.last_mut() {
+                if indent > top.2 {
+                    top.3 = true;
+                }
+            }
+            if let Some(&(brace, brace_line, brace_indent, deeper)) = open.last() {
+                if kind != -1 && indent <= brace_indent && start != brace_line {
+                    if !deeper {
+                        return None;
+                    }
+                    let fix_at = prev_end;
+                    let pad: String = src[brace_line..]
+                        .chars()
+                        .take_while(|c| *c == ' ' || *c == '\t')
+                        .collect();
+                    let resumed = src[..start].matches('\n').count() + 1;
+                    return Some(
+                        Diagnostic::error("C0110", "this `{` is never closed", brace)
+                            .with_label("opened here")
+                            .with_note(format!(
+                                "the code goes back to this line's indentation at line {resumed} without a `}}`"
+                            ))
+                            .with_fix(
+                                "close it after its last line",
+                                vec![Edit {
+                                    span: Span::at(fix_at as u32 + base),
+                                    replacement: format!("\n{pad}}}"),
+                                }],
+                            ),
+                    );
+                }
+            }
+        }
+        match kind {
+            1 => open.push((span, line_start(at), indent_of(line_start(at)), false)),
+            -1 => {
+                open.pop();
+            }
+            _ => {}
+        }
+        prev_end = (span.end - base) as usize;
+    }
+    None
 }
 
 /// The error for a file over `MAX_SOURCE_BYTES`, if this is one.
@@ -1387,6 +1483,13 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
+        // `let Some(user) = Find(id) else { return ...; };` (decision 0056).
+        let otherwise = if init.is_some() && needs_semi && self.at_kw(Kw::Else) {
+            self.bump();
+            Some(Box::new(self.block()?))
+        } else {
+            None
+        };
         if needs_semi {
             self.semi();
         }
@@ -1399,6 +1502,7 @@ impl<'a> Parser<'a> {
                 pat,
                 ty,
                 init,
+                otherwise,
             },
             span: self.since(start),
         })
@@ -1915,7 +2019,7 @@ impl<'a> Parser<'a> {
                     self.diags.push(
                         Diagnostic::error("C0112", "Cairn has no `new`", span)
                             .with_label("construct by calling the type")
-                            .with_fix(
+                            .with_certain_fix(
                                 "remove `new`",
                                 vec![Edit {
                                     span: Span::new(span.start as usize, next.start as usize),
@@ -1930,7 +2034,7 @@ impl<'a> Parser<'a> {
                     self.diags.push(
                         Diagnostic::error("C0113", "Cairn has no `null`", span)
                             .with_label("absence is `None`")
-                            .with_fix(
+                            .with_certain_fix(
                                 "use `None`",
                                 vec![Edit {
                                     span,
@@ -2149,7 +2253,7 @@ impl<'a> Parser<'a> {
                 .with_note(format!(
                     "a number becomes a `{name}` by calling `{name}(...)`"
                 ))
-                .with_fix(
+                .with_certain_fix(
                     format!("use `{name}(...)`"),
                     vec![
                         Edit {
@@ -2346,7 +2450,7 @@ impl<'a> Parser<'a> {
                     "a `foreach` binding is always immutable, so it takes no `var` or `let`",
                     span,
                 )
-                .with_fix(
+                .with_certain_fix(
                     "remove it",
                     vec![Edit {
                         span: Span::new(span.start as usize, self.span().start as usize),
@@ -2455,6 +2559,68 @@ impl<'a> Parser<'a> {
                     }
                     PatternKind::Tuple(elems)
                 }
+            }
+            // A list's shape (decision 0056): `[]`, `[first, ..]`, `[.., last]`, `[a, b]`.
+            TokenKind::Punct(P::LBracket) => {
+                self.bump();
+                let mut items = Vec::new();
+                let mut rest = None;
+                while !self.at(P::RBracket) {
+                    if self.at(P::DotDot) {
+                        let dots = self.span();
+                        self.bump();
+                        if rest.is_some() {
+                            self.diags.push(
+                                Diagnostic::error(
+                                    "C0124",
+                                    "a list pattern has one `..` at most: what would each one match?",
+                                    dots,
+                                )
+                                .with_label("a second `..`"),
+                            );
+                        }
+                        rest = Some(items.len());
+                        // `..rest` (Rust's and C# 11's way to bind the rest) or `.. var rest`.
+                        let named = match self.peek().clone() {
+                            TokenKind::Ident(n) if n != "_" => Some(n),
+                            TokenKind::Kw(Kw::Var | Kw::Let) => {
+                                match self.toks.get(self.pos + 1).map(|t| t.kind.clone()) {
+                                    Some(TokenKind::Ident(n)) => {
+                                        self.bump();
+                                        Some(n)
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        };
+                        if let Some(name) = named {
+                            let at = self.span();
+                            self.bump();
+                            let whole = Span {
+                                start: dots.start,
+                                end: at.end,
+                            };
+                            self.diags.push(
+                                Diagnostic::error(
+                                    "C0125",
+                                    format!("`..` binds nothing in Cairn, so `{name}` would never get a value"),
+                                    whole,
+                                )
+                                .with_label("the rest of the list isn't bound")
+                                .with_note("write `..`, and take the rest of the list with a slice: after `[first, ..]`, `xs[1..]` is everything but the first, a copy you can see")
+                                .with_fix("write `..`", vec![Edit { span: whole, replacement: "..".into() }]),
+                            );
+                        }
+                    } else {
+                        items.push(self.pattern()?);
+                    }
+                    if !self.eat(P::Comma) {
+                        break;
+                    }
+                }
+                self.expect(P::RBracket)?;
+                PatternKind::List { items, rest }
             }
             TokenKind::Ident(_) => {
                 let path = self.path()?;

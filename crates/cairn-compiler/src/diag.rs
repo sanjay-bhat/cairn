@@ -150,6 +150,10 @@ pub struct Edit {
 pub struct Fix {
     pub message: String,
     pub edits: Vec<Edit>,
+    /// Certain: the only thing the code can have meant, as `null` can only mean `None`,
+    /// so `cairn fix` applies it unasked. A guess (the nearest name, a `var` in place of
+    /// `let`) is offered, and a person or an agent chooses (decision 0045's list for M4).
+    pub certain: bool,
 }
 
 /// What a `todo()` needs (C0231): the facts an agent fills it from.
@@ -212,10 +216,22 @@ impl Diagnostic {
         self
     }
 
+    /// A fix that is a guess: offered, never applied unasked.
     pub fn with_fix(mut self, message: impl Into<String>, edits: Vec<Edit>) -> Diagnostic {
         self.fixes.push(Fix {
             message: message.into(),
             edits,
+            certain: false,
+        });
+        self
+    }
+
+    /// A fix that is certain: the only thing the code can have meant (`Fix::certain`).
+    pub fn with_certain_fix(mut self, message: impl Into<String>, edits: Vec<Edit>) -> Diagnostic {
+        self.fixes.push(Fix {
+            message: message.into(),
+            edits,
+            certain: true,
         });
         self
     }
@@ -295,7 +311,12 @@ impl Diagnostic {
             if i > 0 {
                 out.push(',');
             }
-            let _ = write!(out, "{{\"message\":{},\"edits\":[", json_str(&fix.message));
+            let _ = write!(
+                out,
+                "{{\"message\":{},\"certain\":{},\"edits\":[",
+                json_str(&fix.message),
+                fix.certain
+            );
             for (j, e) in fix.edits.iter().enumerate() {
                 if j > 0 {
                     out.push(',');

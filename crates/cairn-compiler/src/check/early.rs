@@ -24,7 +24,9 @@ fn pattern_names(p: &Pattern, out: &mut HashSet<String>) {
         PatternKind::Name(id) => {
             out.insert(id.name.clone());
         }
-        PatternKind::Tuple(ps) => ps.iter().for_each(|p| pattern_names(p, out)),
+        PatternKind::Tuple(ps) | PatternKind::List { items: ps, .. } => {
+            ps.iter().for_each(|p| pattern_names(p, out))
+        }
         PatternKind::Case { args: Some(ps), .. } => ps.iter().for_each(|p| pattern_names(p, out)),
         _ => {}
     }

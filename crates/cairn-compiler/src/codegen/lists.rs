@@ -524,7 +524,7 @@ impl Gen<'_> {
 
 impl FnGen<'_, '_> {
     /// The Wasm types of the list type `t`, reporting what can't be compiled.
-    fn list_parts(&mut self, t: &Ty, span: Span) -> R<(ListTy, Ty)> {
+    pub(super) fn list_parts(&mut self, t: &Ty, span: Span) -> R<(ListTy, Ty)> {
         self.valtype(t, span)?;
         self.m.list_ty(t).ok_or(())
     }

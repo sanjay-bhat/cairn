@@ -1,0 +1,24 @@
+warning[C0253]: `Twice` is deprecated
+  --> errors/C0253-deprecated-guesses.crn:21:12
+   |
+21 |     return Twice(Twice2);
+   |            ^^^^^ deprecated
+   = note: this file declares something else called `Twice2`, which the switched call could mean: check it after switching
+help: use `Twice2`
+
+warning[C0253]: `Span` is deprecated
+  --> errors/C0253-deprecated-guesses.crn:24:15
+   |
+24 | Console.Print(Span(from: 2, to: 10) + Add(1) + Shadowed());
+   |               ^^^^ deprecated
+   = note: `Between` doesn't take the same parameters as `Span`, return the same type and use the same capabilities, or is less visible: check the call after switching
+help: use `Between`
+
+warning[C0253]: `Add` is deprecated
+  --> errors/C0253-deprecated-guesses.crn:24:39
+   |
+24 | Console.Print(Span(from: 2, to: 10) + Add(1) + Shadowed());
+   |                                       ^^^ deprecated
+   = note: `Add2` doesn't take the same parameters as `Add`, return the same type and use the same capabilities, or is less visible: check the call after switching
+help: use `Add2`
+

@@ -1,0 +1,16 @@
+// A `}` lost in the middle of a file: the parser only notices at the end, and the
+// indentation says which block lost it. The fix (a guess) closes it after its last line.
+
+int Sum(List<int> xs) {
+    var total = 0;
+    foreach (x in xs) {
+        total += x;
+
+    return total;
+}
+
+int Twice(int n) {
+    return n * 2;
+}
+
+Console.Print(Sum([1, 2]));

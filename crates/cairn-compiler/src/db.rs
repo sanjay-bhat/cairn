@@ -492,8 +492,11 @@ impl Database {
             let mut diags = st.seen[i].as_ref().expect("refreshed").parsed.diags.clone();
             diags.extend(analysis.diags.iter().cloned());
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
+            drop(st);
             // Outside the compiler a place is a place in the file's own text.
-            return listed(diags.into_iter().map(Self::local).collect());
+            let mut diags: Vec<Diagnostic> = diags.into_iter().map(Self::local).collect();
+            diags.extend(self.project_deprecations(path));
+            return listed(diags);
         }
         let (text, r) = self.text_and_results(path);
         self.diagnostics_of(&text, &r)
@@ -589,9 +592,94 @@ impl Database {
             .get_or_init(|| {
                 let mut diags = self.parse_of(text, r).diags.clone();
                 diags.extend(self.analysis_of(text, r).diags.iter().cloned());
+                if may_mark(text) {
+                    let parsed = self.parse_of(text, r);
+                    let analysis = self.analysis_of(text, r);
+                    let ide = crate::ide::Ide::new(text, &parsed.file, &analysis);
+                    let (marked, problems) = crate::deprecated::marked(&parsed.file, text, &[]);
+                    diags.extend(problems);
+                    let inside: Vec<crate::diag::Span> = marked.iter().map(|m| m.span).collect();
+                    let symbols = ide.symbols();
+                    for m in &marked {
+                        let uses = ide.references(m.name_span.start, false);
+                        // The replacement is declared here; anything else by its name shadows it.
+                        let shadowed = m.replacement.as_ref().is_some_and(|r| {
+                            declared_named(&symbols, &analysis.locals.defs, r) > 1
+                        });
+                        diags.extend(crate::deprecated::warnings(m, &uses, &inside, shadowed));
+                    }
+                }
                 listed(diags)
             })
             .clone()
+    }
+
+    /// Decision 0055 in a project: what is wrong with how `path` marks a declaration
+    /// `[Deprecated]`, and each of its uses of one marked anywhere in the project. Found as
+    /// `references` finds them, so it runs after the checks, with places local to `path`.
+    fn project_deprecations(&self, path: &str) -> Vec<Diagnostic> {
+        let Some(layout) = self.layout() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut inside: Vec<crate::diag::Span> = Vec::new();
+        // Each marked declaration: its file, itself, and the file its replacement is in.
+        let mut marked_in: Vec<(String, crate::deprecated::Marked, Option<String>)> = Vec::new();
+        for m in &layout.members {
+            let text = self.text(&m.path);
+            if !may_mark(&text) {
+                continue;
+            }
+            let file = crate::syntax::parse_file(&text).0;
+            // What `use:` may name: the namespace's other files.
+            let beside_paths: Vec<&str> = layout
+                .members
+                .iter()
+                .filter(|o| {
+                    o.path != m.path
+                        && o.namespace == m.namespace
+                        && o.role != crate::project::Role::Test
+                })
+                .map(|o| o.path.as_str())
+                .collect();
+            let beside: Vec<crate::syntax::ast::File> = beside_paths
+                .iter()
+                .map(|p| crate::syntax::parse_file(&self.text(p)).0)
+                .collect();
+            let beside: Vec<&crate::syntax::ast::File> = beside.iter().collect();
+            let (marked, problems) = crate::deprecated::marked(&file, &text, &beside);
+            if m.path == path {
+                out.extend(problems);
+                inside.extend(marked.iter().map(|d| d.span));
+            }
+            marked_in.extend(marked.into_iter().map(|d| {
+                let there = d.replacement_in.map(|k| match k {
+                    0 => m.path.clone(),
+                    k => beside_paths[k - 1].to_string(),
+                });
+                (m.path.clone(), d, there)
+            }));
+        }
+        if marked_in.is_empty() {
+            return out;
+        }
+        let view = self.view(path);
+        let symbols = view.ide().symbols();
+        for (declared, m, there) in &marked_in {
+            let uses: Vec<crate::diag::Span> = self
+                .references(declared, m.name_span.start, false)
+                .into_iter()
+                .filter(|p| p.path == path)
+                .map(|p| p.span)
+                .collect();
+            // The use's file may declare something else by the replacement's name.
+            let shadowed = m.replacement.as_ref().is_some_and(|r| {
+                let expected = usize::from(there.as_deref() == Some(path));
+                declared_named(&symbols, &view.analysis.locals.defs, r) > expected
+            });
+            out.extend(crate::deprecated::warnings(m, &uses, &inside, shadowed));
+        }
+        out
     }
 
     /// A text a file no longer has: keep its results among the recent ones, unless another
@@ -612,6 +700,28 @@ impl Database {
 
 /// A file's messages as they are reported: in source order, and no more than
 /// `MAX_DIAGNOSTICS` of them.
+/// How many declarations a file makes by `name`: functions, types and their members at any
+/// depth, and locals, parameters and bindings.
+fn declared_named(
+    symbols: &[crate::ide::Symbol],
+    locals: &[crate::check::LocalDef],
+    name: &str,
+) -> usize {
+    fn count(symbols: &[crate::ide::Symbol], name: &str) -> usize {
+        symbols
+            .iter()
+            .map(|s| usize::from(s.name == name && s.kind != "variable") + count(&s.children, name))
+            .sum()
+    }
+    count(symbols, name) + locals.iter().filter(|d| d.name == name).count()
+}
+
+/// Whether a file's text may mark a declaration `[Deprecated]`, or write C#'s `[Obsolete]`:
+/// a file that can't is spared the work.
+fn may_mark(text: &str) -> bool {
+    text.contains("eprecated") || text.contains("Obsolete")
+}
+
 fn listed(mut diags: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
     // Stable, so a syntax error stays before a type error at the same place.
     diags.sort_by_key(|d| d.span.start);

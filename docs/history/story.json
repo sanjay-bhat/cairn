@@ -2975,6 +2975,152 @@
           "sources": [
             "decision:0053"
           ]
+        },
+        {
+          "id": "d0054-context",
+          "title": "Paying by the word",
+          "scene": "code",
+          "caption": "An agent asks for one function's context in place of whole files; a conversation that outgrows its budget says so instead of summarising itself.",
+          "file": "decision 0054",
+          "lines": [
+            "{\"file\": \"src/orders/order.crn\", \"line\": 22, \"name\": \"Total\"}",
+            "// context: Total, 5 uses, 1 caller, 1 test, ~310 tokens",
+            "let agent = Agent(instructions: ..., maxContext: 50_000);",
+            "// full? old tool results cleared, then Err(ContextTooLong)"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "No model is called to save room unless the code asks."
+            }
+          ],
+          "sources": [
+            "decision:0054"
+          ]
+        },
+        {
+          "id": "d0055-deprecated",
+          "title": "This road is closed",
+          "scene": "code",
+          "caption": "A name on its way out warns wherever it is used, and says what to use instead.",
+          "file": "decision 0055",
+          "lines": [
+            "[Deprecated(\"Totals now include tax.\", use: \"TotalWithTax\")]",
+            "public int Total(int cents) => cents;",
+            "Console.Print(Total(100));   // C0253: use `TotalWithTax`"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "cairn fix switches it when the types match."
+            }
+          ],
+          "sources": [
+            "decision:0055"
+          ]
+        },
+        {
+          "id": "d0056-let-else",
+          "title": "Let there be a user, or else",
+          "scene": "code",
+          "caption": "A guard that binds, in Rust's words, and a list taken apart by its shape.",
+          "file": "decision 0056",
+          "lines": [
+            "let Some(user) = users.Get(id) else {",
+            "    return Err($\"no user {id}\");",
+            "};",
+            "[first, ..] => first + Sum(xs[1..]),"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "The `else` has to leave. `..` binds nothing."
+            }
+          ],
+          "sources": [
+            "decision:0056"
+          ]
+        },
+        {
+          "id": "d0057-homework",
+          "title": "Homework, second stack",
+          "scene": "ledger",
+          "caption": "Fourteen more research proposals read against their sources: seven adopted, one shelved, two waiting for milestone 6.",
+          "file": "decision 0057",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "Two sources didn't say what was claimed for them."
+            }
+          ],
+          "sources": [
+            "decision:0057"
+          ],
+          "rows": [
+            [
+              "checked",
+              "14"
+            ],
+            [
+              "adopted",
+              "7"
+            ],
+            [
+              "not now",
+              "1"
+            ],
+            [
+              "deferred to milestone 6",
+              "2"
+            ],
+            [
+              "still owed",
+              "29"
+            ]
+          ]
+        },
+        {
+          "id": "d0058-few-words",
+          "title": "Fewer words",
+          "scene": "ledger",
+          "caption": "The home page cut to the landscape and a few words, with a budget a robot checks on every change.",
+          "file": "decision 0058",
+          "rows": [
+            [
+              "words before",
+              "1,370"
+            ],
+            [
+              "words after",
+              "312"
+            ],
+            [
+              "screens before",
+              "10.9"
+            ],
+            [
+              "budget",
+              "350"
+            ],
+            [
+              "kept",
+              "stones, trail, game, sky"
+            ]
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "New text replaces old, or goes behind a click."
+            }
+          ],
+          "sources": [
+            "decision:0058"
+          ]
         }
       ]
     },

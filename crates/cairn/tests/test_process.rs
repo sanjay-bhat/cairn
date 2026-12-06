@@ -102,3 +102,48 @@ fn no_doc_tests_leaves_doc_examples_out() {
     assert_eq!(code, 0, "{printed}");
     assert!(printed.contains("1 test: all passed"), "{printed}");
 }
+
+#[test]
+fn a_failed_comparison_shows_each_side() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    // Power asserts (decision 0052): each side of the comparison, as written, with its
+    // value. A literal side says nothing a reader can't see, and is left out.
+    let (code, printed) = test_file(
+        "power",
+        "record Cart(List<int> Prices) {\n    public int Total() => Prices.Sum();\n}\n\nlet limit = 100;\n\ntest \"under the limit\" {\n    let cart = Cart([70, 50]);\n    Assert.True(cart.Total() <= limit);\n}\n\ntest \"not him\" {\n    let name = \"Kermit\";\n    Assert.False(name == \"Kermit\");\n}\n",
+        &[],
+    );
+    assert_eq!(code, 1, "{printed}");
+    assert!(printed.contains("cart.Total() = 120\n"), "{printed}");
+    assert!(printed.contains("limit = 100\n"), "{printed}");
+    assert!(printed.contains("name = \"Kermit\"\n"), "{printed}");
+    assert!(!printed.contains("\"Kermit\" = "), "{printed}");
+}
+
+#[test]
+fn a_test_that_leaves_a_buffer_fails_and_says_where_it_was_made() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    // From Zig's testing allocator: a buffer still held when the test ends was left to the
+    // collector. One that never leaves its block is freed there, so only one handed back
+    // and kept is caught.
+    let (code, printed) = test_file(
+        "leaks",
+        "Bytes Zeros(int n) => Bytes(n);\n\ntest \"keeps it\" {\n    let b = Zeros(16);\n    Assert.Equal(16, b.Count);\n}\n\ntest \"frees it\" {\n    let b = Zeros(16);\n    b.Free();\n}\n\ntest \"its own\" {\n    let b = Bytes(8);\n    Assert.Equal(8, b.Count);\n}\n",
+        &[],
+    );
+    assert_eq!(code, 1, "{printed}");
+    assert!(printed.contains("FAIL  keeps it"), "{printed}");
+    assert!(
+        printed.contains("leaves 1 buffer (16 bytes) allocated"),
+        "{printed}"
+    );
+    assert!(printed.contains("in Zeros (leaks.crn:1:"), "{printed}");
+    assert!(printed.contains("ok    frees it"), "{printed}");
+    assert!(printed.contains("ok    its own"), "{printed}");
+}

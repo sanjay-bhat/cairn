@@ -1,0 +1,7 @@
+// A list pattern has one `..` at most: with two, nothing says how many items each takes.
+int Middle(List<int> xs) => match xs {
+    [.., x, ..] => x,
+    _ => 0,
+};
+
+Console.Print(Middle([1, 2, 3]));

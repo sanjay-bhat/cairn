@@ -2712,6 +2712,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         for seg in segments {
             match seg {
                 StrSegment::Text(s) => self.string_const(s),
+                StrSegment::Half(u) => {
+                    self.emit(Instruction::I32Const(i32::from(*u)));
+                    self.import(Import::FromCharCode);
+                }
                 StrSegment::Expr { expr, format } => {
                     let t = self.expr(expr)?;
                     if t == Ty::Never {
@@ -2870,6 +2874,29 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return Ok(Ty::Bool);
             }
             BinOp::Coalesce => return self.coalesce(lhs, rhs, span),
+            // `text[i] == "("`: two numbers, and no string made (decision 0042).
+            BinOp::Eq | BinOp::Ne => {
+                let (index, lit) = match (one_unit(lhs), one_unit(rhs)) {
+                    (None, Some(u)) => (lhs, u),
+                    (Some(u), None) => (rhs, u),
+                    _ => (lhs, u32::MAX),
+                };
+                if lit != u32::MAX {
+                    match self.string_unit_index(index)? {
+                        Some(Ty::Never) => return Ok(Ty::Never),
+                        Some(_) => {
+                            self.emit(Instruction::I32Const(lit as i32));
+                            self.emit(if op == BinOp::Eq {
+                                Instruction::I32Eq
+                            } else {
+                                Instruction::I32Ne
+                            });
+                            return Ok(Ty::Bool);
+                        }
+                        None => {}
+                    }
+                }
+            }
             // `"n=" + 5`: the checker allows a string on either side, as C# does, and the
             // other side becomes a string.
             BinOp::Add if *t == Ty::Str => {
@@ -3068,6 +3095,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ty::Map(..) | Ty::Set(_) => return self.foreach_map(pat, iter, body),
             Ty::Deque(_) => return self.foreach_deque(pat, iter, body),
             Ty::Buffer(_) => return self.foreach_buffer(pat, iter, body),
+            Ty::Str => return self.foreach_string(pat, iter, body),
             _ => {}
         }
         let ExprKind::Range {
@@ -3076,15 +3104,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             inclusive,
         } = &iter.kind
         else {
-            // A loop over a string's characters is on Phase 4's list (decision 0042).
             let (what, phase) = match self.ty(iter) {
                 Ty::Opaque(n, _) if n == "Range" => {
                     ("a `foreach` over an open-ended range".to_string(), 2)
                 }
-                t => {
-                    let phase = if t == Ty::Str { 4 } else { 2 };
-                    (format!("a `foreach` over {}", type_feature(&t).0), phase)
-                }
+                t => (format!("a `foreach` over {}", type_feature(&t).0), 2),
             };
             return self.unsupported(&what, phase, iter.span);
         };
@@ -3441,6 +3465,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         return self.parse_call(&b.name, args, span);
                     }
                 }
+                if let (ExprKind::Name(b), "FromCode") = (&base.kind, name.name.as_str()) {
+                    if b.name == "string" && self.lookup("string").is_none() {
+                        return self.from_code_call(args, span);
+                    }
+                }
                 if !bt.is_vague() && !matches!(bt, Ty::TypeName(_)) {
                     self.expr(base)?;
                 }
@@ -3608,7 +3637,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         match &d.kind {
             ExprKind::Lit(lit @ Lit::Str(segs))
-                if segs.iter().all(|s| matches!(s, StrSegment::Text(_))) =>
+                if segs
+                    .iter()
+                    .all(|s| matches!(s, StrSegment::Text(_) | StrSegment::Half(_))) =>
             {
                 self.lit(lit, t, d.span, false)
             }
@@ -3772,5 +3803,21 @@ mod tests {
         assert_eq!(parse_int("0b101"), Some(5));
         assert_eq!(parse_int("-7"), Some(-7));
         assert_eq!(parse_int("9223372036854775808"), Some(1 << 63));
+    }
+}
+
+/// The one UTF-16 unit a string literal holds, if it is a literal of exactly one.
+fn one_unit(e: &Expr) -> Option<u32> {
+    let ExprKind::Lit(Lit::Str(segments)) = &e.kind else {
+        return None;
+    };
+    match segments.as_slice() {
+        [StrSegment::Text(t)] => {
+            let mut units = t.encode_utf16();
+            let first = units.next()?;
+            units.next().is_none().then_some(u32::from(first))
+        }
+        [StrSegment::Half(u)] => Some(u32::from(*u)),
+        _ => None,
     }
 }

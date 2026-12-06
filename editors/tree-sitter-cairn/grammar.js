@@ -456,6 +456,8 @@ export default grammar({
         seq('$"', repeat(choice($.escape, $.brace_escape, $.interpolation, alias($._text_in_holes, $.text))), '"'),
         seq('"""', repeat(alias($._raw_text, $.text)), '"""'),
         seq('$"""', repeat(choice($.brace_escape, $.interpolation, alias($._raw_text_in_holes, $.text))), '"""'),
+        // Single quotes are error C0122 (decision 0042), read as the string they should be.
+        alias(token(seq("'", repeat(choice(/[^'\\\n]/, /\\./)), "'")), $.single_quoted),
       ),
     _text: (_) => token.immediate(prec(1, /[^"\\\n]+/)),
     _text_in_holes: (_) => token.immediate(prec(1, /[^"\\{}\n]+/)),

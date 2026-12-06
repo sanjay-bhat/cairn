@@ -58,11 +58,11 @@ fn a_gap_the_phase_being_built_brings_skips_the_file() {
         eprintln!("skipped: no Node.js");
         return;
     }
-    // `foreach` over a string is on Phase 4's list (decision 0042), and Phase 4 is the phase
-    // being built: until its milestone lands the tests can't run, which isn't failing.
+    // `await` is on Phase 4's list (decision 0047), and Phase 4 is the phase being built:
+    // until its milestone lands the tests can't run, which isn't failing.
     let (code, printed) = test_file(
         "now",
-        "int Count(string text) {\n    var n = 0;\n    foreach (c in text) {\n        n += 1;\n    }\n    return n + text[0].Length;\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
+        "async int One() {\n    return 1;\n}\n\ntest \"waits\" {\n    Assert.Equal(1, await One());\n}\n",
         &[],
     );
     assert_eq!(code, 0, "{printed}");
@@ -77,10 +77,11 @@ fn a_gap_a_later_phase_brings_skips_the_file() {
         eprintln!("skipped: no Node.js");
         return;
     }
-    // `async` is Phase 4's: the tests can't run yet, which isn't failing.
+    // `Duration` comes with the standard library of a later phase: the tests can't run
+    // yet, which isn't failing.
     let (code, printed) = test_file(
         "later",
-        "async int Later() {\n    return 1;\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
+        "void Later() {\n    Console.Print(Duration.Seconds(2));\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
         &[],
     );
     assert_eq!(code, 0, "{printed}");

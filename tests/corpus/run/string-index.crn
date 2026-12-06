@@ -1,0 +1,48 @@
+// A character is a string of one UTF-16 unit (decision 0042): brackets, `Get`, `foreach`,
+// numbers for characters, whole characters, and half of one written and printed.
+
+let text = "a(b)😀";
+
+Console.Print(text[0]);
+Console.Print(text[text.Length - 1] == "\u{de00}");
+Console.Print(text[1..3]);
+Console.Print(text.Get(3));
+Console.Print(text.Get(99));
+Console.Print(text.Get(-1));
+
+// Brackets that are balanced, counted one unit at a time.
+int Depth(string s) {
+    var depth = 0;
+    var deepest = 0;
+    foreach (c in s) {
+        if (c == "(") depth += 1;
+        if (c == ")") depth -= 1;
+        if (depth > deepest) deepest = depth;
+    }
+    return deepest;
+}
+Console.Print(Depth("(a(b)(c(d)))"));
+
+// The same with brackets and numbers: `text[i] == "("` compares two numbers.
+int Digits(string s) {
+    var n = 0;
+    foreach (i in 0..s.Length) {
+        let code = s.CodeAt(i);
+        if (code >= 48 && code <= 57) n += 1;
+    }
+    return n;
+}
+Console.Print(Digits("a1b22c333"));
+
+Console.Print(string.FromCode(65));
+Console.Print(string.FromCode(65536));
+Console.Print(text.Runes());
+Console.Print(text.Split("").Count);
+Console.Print(text.Runes().Count);
+
+// Half of a pair is a string like any other, and prints as the escape that writes it.
+let half = text[4];
+Console.Print([half]);
+Console.Print(half == "\u{d83d}");
+Console.Print(half + text[5] == "😀");
+Console.Print(["\u{d83d}x"]);

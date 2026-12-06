@@ -126,6 +126,9 @@ fn string_members() -> Vec<(&'static str, Ty)> {
         ("PadLeft", func(vec![Ty::Int], s())),
         ("PadRight", func(vec![Ty::Int], s())),
         ("Split", func(vec![s()], list(s()))),
+        ("Get", func(vec![Ty::Int], opt(s()))),
+        ("CodeAt", func(vec![Ty::Int], Ty::Int)),
+        ("Runes", func(vec![], list(s()))),
         ("ToBytes", func(vec![], Ty::Buffer(Box::new(Ty::Byte)))),
     ]
 }

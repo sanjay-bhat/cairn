@@ -770,10 +770,11 @@ impl FnGen<'_, '_> {
     /// `list[i]` and `list[a..b]`.
     pub(super) fn index(&mut self, base: &Expr, index: &Expr, span: Span) -> R<Ty> {
         let bt = self.ty(base);
+        if bt == Ty::Str {
+            return self.string_index(base, index);
+        }
         if !matches!(bt, Ty::List(_)) {
-            // Indexing a string is on Phase 4's list (decision 0042).
             let (what, phase) = match bt {
-                Ty::Str => ("indexing a string", 4),
                 Ty::Map(..) => ("maps", 2),
                 _ => ("indexing this", 2),
             };

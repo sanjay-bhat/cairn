@@ -207,6 +207,9 @@ impl P {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StrPart {
     Text(String),
+    /// Half of a surrogate pair, written `\u{d83d}`: a UTF-16 unit no Rust string can
+    /// hold (decision 0042).
+    Half(u16),
     /// The expression's source range (parsed later by the parser) and its format specifier,
     /// as in `{price:F2}`.
     Expr {
@@ -349,6 +352,8 @@ impl<'a> Lexer<'a> {
             } else if c == '$' && self.peek_at(1) == Some('"') {
                 self.bump();
                 self.string(start, true);
+            } else if c == '\'' && self.char_literal(start) {
+                // A C# character, `'a'`: said once, and read as the string it should be.
             } else if c.is_ascii_digit() {
                 self.number(start);
             } else if c.is_alphabetic() || c == '_' {
@@ -570,7 +575,12 @@ impl<'a> Lexer<'a> {
                 break;
             }
             if !raw && c == '\\' {
-                self.escape(&mut text);
+                if let Some(half) = self.escape(&mut text) {
+                    if !text.is_empty() {
+                        parts.push(StrPart::Text(std::mem::take(&mut text)));
+                    }
+                    parts.push(StrPart::Half(half));
+                }
                 continue;
             }
             if interpolated && c == '{' {
@@ -626,10 +636,87 @@ impl<'a> Lexer<'a> {
         );
     }
 
-    fn escape(&mut self, out: &mut String) {
+    /// `'a'`, a C# character, or `'hello'`, a JavaScript or Python string: Cairn writes
+    /// both in double quotes, and a character is a string of one (decision 0042). Says so
+    /// with the fix, and reads it as that string. A `'` with no closing one on its line is
+    /// left to the error for an unexpected character.
+    fn char_literal(&mut self, start: usize) -> bool {
+        self.bump();
+        let mut text = String::new();
+        let mut parts = Vec::new();
+        let mut fixed = String::new();
+        loop {
+            match self.peek() {
+                Some('\'') => break,
+                None | Some('\n') => {
+                    self.pos = start;
+                    return false;
+                }
+                Some('\\') => {
+                    let at = self.pos;
+                    if let Some(half) = self.escape(&mut text) {
+                        if !text.is_empty() {
+                            parts.push(StrPart::Text(std::mem::take(&mut text)));
+                        }
+                        parts.push(StrPart::Half(half));
+                    }
+                    // `\'` needs no escape between double quotes.
+                    match &self.src[at..self.pos] {
+                        "\\'" => fixed.push('\''),
+                        written => fixed.push_str(written),
+                    }
+                }
+                Some(c) => {
+                    if c == '"' {
+                        fixed.push('\\');
+                    }
+                    fixed.push(c);
+                    text.push(c);
+                    self.bump();
+                }
+            }
+        }
+        self.bump();
+        if !text.is_empty() || parts.is_empty() {
+            parts.push(StrPart::Text(text));
+        }
+        let one = match parts.as_slice() {
+            [StrPart::Half(_)] => true,
+            [StrPart::Text(t)] => t.encode_utf16().count() == 1,
+            _ => false,
+        };
+        let span = self.span(start, self.pos);
+        let (message, label) = if one {
+            ("Cairn has no character literals", "a character is a string of one")
+        } else {
+            ("Cairn's strings are written in double quotes", "single quotes")
+        };
+        self.diags.push(
+            Diagnostic::error("C0122", message, span)
+                .with_label(label)
+                .with_fix(
+                    format!("write it as a string: `\"{fixed}\"`"),
+                    vec![Edit {
+                        span,
+                        replacement: format!("\"{fixed}\""),
+                    }],
+                ),
+        );
+        self.push(
+            TokenKind::Str {
+                parts,
+                interpolated: false,
+            },
+            start,
+        );
+        true
+    }
+
+    /// Reads one escape into `out`, or returns the half of a surrogate pair it names.
+    fn escape(&mut self, out: &mut String) -> Option<u16> {
         let start = self.pos;
         self.bump(); // backslash
-        let Some(c) = self.bump() else { return };
+        let c = self.bump()?;
         match c {
             'n' => out.push('\n'),
             'r' => out.push('\r'),
@@ -651,11 +738,16 @@ impl<'a> Lexer<'a> {
                 if ok {
                     self.bump();
                 }
-                match u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
-                    Some(ch) if ok => out.push(ch),
-                    _ => self.error(
+                let code = u32::from_str_radix(hex, 16).ok().filter(|_| ok && hex.len() <= 6);
+                // Half a surrogate pair is a value a string can hold (decision 0042).
+                if let Some(half @ 0xd800..=0xdfff) = code {
+                    return Some(half as u16);
+                }
+                match code.and_then(char::from_u32) {
+                    Some(ch) => out.push(ch),
+                    None => self.error(
                         "C0105",
-                        "a `\\u{...}` escape needs 1 to 6 hex digits naming a Unicode character",
+                        "a `\\u{...}` escape needs 1 to 6 hex digits, up to `10ffff`",
                         self.span(start, self.pos),
                     ),
                 }
@@ -669,6 +761,7 @@ impl<'a> Lexer<'a> {
                 );
             }
         }
+        None
     }
 
     /// An interpolation hole `{expr}` or `{expr:format}`; the opening brace is next.

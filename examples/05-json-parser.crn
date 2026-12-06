@@ -107,7 +107,7 @@ class Parser {
         return false;
     }
 
-    string Peek() => text.Slice(pos..pos + 1);
+    string Peek() => text[pos];
 
     void SkipSpace() {
         while (pos < text.Length && " \t\r\n".Contains(Peek())) pos++;

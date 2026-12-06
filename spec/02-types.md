@@ -101,9 +101,17 @@ let price = $"{19.989:F2} {1234567:N0} {7:D3} {255:X}";   // 19.99 1,234,567 007
 
 Two lists are equal when their elements are, in order, and a list prints as `[2, 3, 5]`.
 
-**A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.Split("")` gives the same one-unit pieces. `text.CodeAt(i)` is that unit as an `int`, `string.FromCode(n)` goes back (a `string?`), and `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
+**A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.Split("")` gives the same one-unit pieces. `text.Get(i)` is the question beside the brackets, a `string?`. `text.CodeAt(i)` is that unit as an `int` from 0 to 65,535, and `string.FromCode(n)` goes back (a `string?`, `None` past 65,535). `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
 
-*Not built yet:* `text[i]`, `foreach` over a string, `CodeAt`, `FromCode` and `Runes` arrive in Phase 4. Until then `cairn build` answers them with C0301, one character is `text.Slice(i..i + 1)`, and `Split("")` gives whole characters.
+```cairn
+let text = "a(b)😀";
+text[1] == "("              // true: two numbers compared, no string made
+text.Get(99)                // None
+text.Runes().Count          // 5; text.Length is 6
+foreach (c in text) { ... } // six one-unit strings, with no list made first
+```
+
+**Half a character is still a string.** `text[4]` above is half of the emoji's pair. It compares and hashes by its units like any string, can be written as `"\u{d83d}"`, and prints inside a value as that escape. Where text leaves for something that wants UTF-8 (the terminal, `ToBytes()`), a half on its own becomes U+FFFD. A top-level `let` can't hold a literal with a half in it yet: the half is put together when the program runs, so the `let` isn't a constant (C0241).
 
 Lists also have the methods that take a function ([decision 0019](../docs/decisions/0019-closures.md)):
 

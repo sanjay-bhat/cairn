@@ -812,6 +812,9 @@ impl Checker<'_> {
         if name.name == "Parse" {
             d = d.with_note("`int`, `long` and `double` have `Parse`");
         }
+        if name.name == "FromCode" {
+            d = d.with_note("`string` has `FromCode`");
+        }
         self.err(d);
         true
     }
@@ -1461,6 +1464,10 @@ impl Checker<'_> {
                 StrSegment::Expr { expr, .. } => {
                     self.not_constant(expr).or_else(|| text(self, expr))
                 }
+                StrSegment::Half(_) => Some((
+                    e.span,
+                    "half a character (`\\u{d800}` to `\\u{dfff}`) is put together when the program runs".to_string(),
+                )),
                 StrSegment::Text(_) => None,
             }),
             ExprKind::Lit(Lit::Unit) => Some((e.span, "not a number, a string or a `bool`".into())),
@@ -5484,6 +5491,23 @@ impl Checker<'_> {
                         return Ty::Option(Box::new(t));
                     }
                 }
+                // `string.FromCode(n)`: the one-unit string, or `None` (decision 0042).
+                if let (ExprKind::Name(id), "FromCode") = (&base.kind, name.name.as_str()) {
+                    if id.name == "string" && self.type_word("string") {
+                        if args.len() != 1 || args[0].name.is_some() {
+                            self.err(Diagnostic::error(
+                                "C0205",
+                                format!("`string.FromCode` takes 1 argument, found {}", args.len()),
+                                span,
+                            ));
+                            self.args_unknown(args);
+                        } else {
+                            let at = self.value(&args[0].value, Some(&Ty::Int));
+                            self.expect_ty(args[0].value.span, &at, &Ty::Int);
+                        }
+                        return Ty::Option(Box::new(Ty::Str));
+                    }
+                }
                 if self.built_type_member(base, name) {
                     self.args_unknown(args);
                     return Ty::Unknown;
@@ -7560,6 +7584,8 @@ fn lit_key(lit: &Lit) -> Option<String> {
             for seg in segments {
                 match seg {
                     StrSegment::Text(t) => out.push_str(t),
+                    // No text holds a `\0` followed by this, so no two keys meet.
+                    StrSegment::Half(u) => out.push_str(&format!("\0{u:x}\0")),
                     StrSegment::Expr { .. } => return None,
                 }
             }

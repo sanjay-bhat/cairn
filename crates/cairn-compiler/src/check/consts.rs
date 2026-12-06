@@ -459,6 +459,8 @@ impl Work<'_> {
                 for s in segments {
                     match s {
                         StrSegment::Text(t) => out.push_str(t),
+                        // `not_constant` has said why.
+                        StrSegment::Half(_) => return Err(Stop::Quiet),
                         StrSegment::Expr {
                             format: Some(_), ..
                         } => return Err(Stop::Quiet),

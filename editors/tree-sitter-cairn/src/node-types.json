@@ -1932,6 +1932,10 @@
           "named": true
         },
         {
+          "type": "single_quoted",
+          "named": true
+        },
+        {
           "type": "text",
           "named": true
         }
@@ -2580,6 +2584,10 @@
   {
     "type": "return",
     "named": false
+  },
+  {
+    "type": "single_quoted",
+    "named": true
   },
   {
     "type": "static",

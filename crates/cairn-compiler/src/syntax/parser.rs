@@ -849,6 +849,8 @@ impl<'a> Parser<'a> {
                     .into_iter()
                     .map(|p| match p {
                         StrPart::Text(t) => t,
+                        // A name is text: half a character in one is the replacement mark.
+                        StrPart::Half(_) => char::REPLACEMENT_CHARACTER.to_string(),
                         StrPart::Expr { .. } => String::new(),
                     })
                     .collect())
@@ -2001,6 +2003,7 @@ impl<'a> Parser<'a> {
             .into_iter()
             .map(|part| match part {
                 StrPart::Text(t) => StrSegment::Text(t),
+                StrPart::Half(u) => StrSegment::Half(u),
                 StrPart::Expr { span, format } => {
                     let (toks, mut diags) = lex_range(
                         self.src,

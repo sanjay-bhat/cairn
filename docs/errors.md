@@ -26,6 +26,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0119 | A source file of more than 2 MB | | — |
 | C0120 | More than 200 errors and warnings in one file: the rest are counted, not listed | | — |
 | C0121 | `pair.0`, a tuple's part by number: Cairn has no `.0`. Take the tuple apart: `let (a, b) = pair;`, or `(a, b)` in a `match` arm or a `foreach` | | [Statements](../spec/01-syntax.md#statements) |
+| C0122 | Single quotes: `'a'`, a C# character, or `'hello'`, a JavaScript or Python string. Cairn has no character type, and writes every string in double quotes; a character is a string of one (decision 0042) | Write it in double quotes | [Lexical structure](../spec/01-syntax.md#lexical-structure) |
 
 ## Names and types (C02xx)
 

@@ -64,6 +64,18 @@ pub(super) enum Import {
     Utf8Read,
     /// `(kind, left, right, offset)`: an `Assert` that didn't hold. Doesn't return.
     AssertFail,
+    /// `(index, length)`: "index 5 is out of range for a string of length 3". Doesn't
+    /// return.
+    StrIndexPanic,
+    /// `(s, from) -> int`: where the whole character starting at `from` ends: one unit on,
+    /// or two for a surrogate pair. -1 at the end.
+    StrRuneNext,
+    /// `(s, i) -> int`: the UTF-16 unit at `i`, which the caller has checked is in range.
+    CharCodeAt,
+    /// `(s, start, end) -> string`, with a range the caller has checked.
+    Substring,
+    /// `(unit) -> string` of one UTF-16 unit.
+    FromCharCode,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -121,6 +133,11 @@ impl Import {
             Import::Utf8Write => ("cairn", "utf8_write"),
             Import::Utf8Read => ("cairn", "utf8_read"),
             Import::AssertFail => ("cairn", "assert_fail"),
+            Import::StrIndexPanic => ("cairn", "str_index_panic"),
+            Import::StrRuneNext => ("cairn", "str_rune_next"),
+            Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
+            Import::Substring => ("wasm:js-string", "substring"),
+            Import::FromCharCode => ("wasm:js-string", "fromCharCode"),
             Import::Concat => ("wasm:js-string", "concat"),
             Import::Equals => ("wasm:js-string", "equals"),
             Import::Compare => ("wasm:js-string", "compare"),
@@ -167,6 +184,10 @@ impl Import {
             Import::Utf8Write => (vec![s, ValType::I32], vec![]),
             Import::Utf8Read => (vec![ValType::I32, ValType::I32], vec![s]),
             Import::AssertFail => (vec![ValType::I32, s, s, ValType::I32], vec![]),
+            Import::StrIndexPanic => (vec![ValType::I32, ValType::I32], vec![]),
+            Import::StrRuneNext | Import::CharCodeAt => (vec![s, ValType::I32], vec![ValType::I32]),
+            Import::Substring => (vec![s, ValType::I32, ValType::I32], vec![string_type(false)]),
+            Import::FromCharCode => (vec![ValType::I32], vec![string_type(false)]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),
             Import::DoubleToString => (vec![ValType::F64], vec![s]),

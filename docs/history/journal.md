@@ -1547,3 +1547,26 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   these fixes, which are sentences and not a redesign. No third review was run; the
   tests of milestone 6 are where the rule is next attacked.
 
+
+## 2026-12-06: milestone 3 begins, with strings you can index
+
+- **Asked first.** Four choices before building: tuples, records and enums sort
+  automatically, field by field; all 4,803 films go into the repository as data, since a
+  program can't read a file before Phase 5; the Cairn recommender matches the Rust
+  version, the one with no stemmer and no fuzzy-matching library; it lives in
+  `apps/films/`. All four as recommended.
+- **Built: decision 0042.** `text[i]`, `text.Get(i)`, `CodeAt`, `string.FromCode`,
+  `Runes`, and `foreach` over a string, on the host's own `charCodeAt`, `substring` and
+  `fromCharCode` builtins after Cairn's own bounds check. `text[i] == "("` compares two
+  numbers. `Split("")` now splits between units, as the record says.
+- **Half a character.** A Rust `String` can't hold `\u{d83d}`, so the lexer gives it a
+  segment of its own (`StrSegment::Half`), built from its number when the program runs.
+  The record's other idea, keeping every literal as UTF-16 units, would have touched
+  every use of a literal for the sake of one rare value. One cost: a constant can't hold
+  a half, and says why (C0241).
+- **Single quotes are C0122**, with a fix to double quotes. Widened while writing it: a
+  model is as likely to write a JavaScript `'hello'` as a C# `'a'`, so both get the
+  error, each with its own message. Both editor grammars read single quotes as a string.
+- **A test that leaned on the gap.** `cairn test`'s test for "a gap this phase brings"
+  used `foreach` over a string; it now uses `await`. An `async` function nothing calls
+  is left out of the build and raises no gap, so the test awaits one.

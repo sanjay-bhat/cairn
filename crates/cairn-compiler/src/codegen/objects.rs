@@ -120,6 +120,8 @@ pub(super) enum Member {
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
     Split,
+    /// `string.Runes`.
+    Runes,
     /// A function of the buffer runtime, for one buffer type or (with `void`) for all.
     Buf(super::buffers::BufFn, Ty),
     /// A `test` block, by its position among the file's tests.
@@ -839,6 +841,7 @@ impl<'a> Gen<'a> {
             Member::Str(t) => self.str_body(&t),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
+            Member::Runes => self.runes_body(),
             // Generated where the lambda is written, while its surroundings are known.
             Member::Lambda(_) => None,
             Member::FnValue(i) => self.fn_value_body(i),

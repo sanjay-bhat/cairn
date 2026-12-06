@@ -49,10 +49,7 @@ fn signature(name: &str, e: &Ty, x: &Ty) -> Option<(Vec<Ty>, Ty)> {
         "Sort" => (vec![], Ty::Void),
         "Sum" => (vec![], e.clone()),
         // The members models expect (decision 0041's list).
-        "GroupBy" => (
-            vec![key()],
-            Ty::Map(Box::new(x.clone()), Box::new(list(e))),
-        ),
+        "GroupBy" => (vec![key()], Ty::Map(Box::new(x.clone()), Box::new(list(e)))),
         "CountBy" => (vec![key()], Ty::Map(Box::new(x.clone()), Box::new(Ty::Int))),
         "Zip" => (vec![list(x)], list(&Ty::Tuple(vec![e.clone(), x.clone()]))),
         "SelectMany" => (vec![func(vec![e.clone()], list(x))], list(x)),

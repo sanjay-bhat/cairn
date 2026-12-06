@@ -4921,8 +4921,12 @@ impl Checker<'_> {
                     None => {}
                 }
                 let def = self.def(n)?;
-                let subst: Vec<(String, Ty)> =
-                    def.generics.iter().cloned().zip(args.iter().cloned()).collect();
+                let subst: Vec<(String, Ty)> = def
+                    .generics
+                    .iter()
+                    .cloned()
+                    .zip(args.iter().cloned())
+                    .collect();
                 match def.kind {
                     DefKind::Record => {
                         seen.push(n.clone());
@@ -4951,10 +4955,9 @@ impl Checker<'_> {
                         "`{}` is a class, which has no order unless it declares `CompareTo`",
                         crate::project::short(n)
                     )),
-                    DefKind::Interface => Some(format!(
-                        "`{}` is an interface",
-                        crate::project::short(n)
-                    )),
+                    DefKind::Interface => {
+                        Some(format!("`{}` is an interface", crate::project::short(n)))
+                    }
                 }
             }
             Ty::List(_) | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => {
@@ -6230,9 +6233,7 @@ impl Checker<'_> {
                 let mt = self.member(&bt, name);
                 self.call_value(mt, args, &name.name, span)
             }
-            Ty::Option(_) | Ty::Result(..)
-                if stdlib::option_method(&bt, &name.name).is_none() =>
-            {
+            Ty::Option(_) | Ty::Result(..) if stdlib::option_method(&bt, &name.name).is_none() => {
                 if name.name == "ToString" && args.is_empty() {
                     return Ty::Str;
                 }

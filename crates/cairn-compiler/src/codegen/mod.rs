@@ -2975,7 +2975,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         // `<` between tuples, records and enums that sort (decision 0050): their order,
         // against zero.
         if matches!(op, BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge)
-            && matches!(t, Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..))
+            && matches!(
+                t,
+                Ty::Named(..) | Ty::Tuple(_) | Ty::Option(_) | Ty::Result(..)
+            )
         {
             self.order(t)?;
             self.emit(I::I32Const(0));
@@ -3494,7 +3497,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 if let (ExprKind::Name(b), "FromCode") = (&base.kind, name.name.as_str()) {
                     if b.name == "string" && self.lookup("string").is_none() {
-                        return self.from_code_call(args, span);
+                        return self.string_from_code(args, span);
                     }
                 }
                 if !bt.is_vague() && !matches!(bt, Ty::TypeName(_)) {
@@ -3785,6 +3788,22 @@ pub(crate) fn parse_int(text: &str) -> Option<i128> {
     Some(if neg { -v } else { v })
 }
 
+/// The one UTF-16 unit a string literal holds, if it is a literal of exactly one.
+fn one_unit(e: &Expr) -> Option<u32> {
+    let ExprKind::Lit(Lit::Str(segments)) = &e.kind else {
+        return None;
+    };
+    match segments.as_slice() {
+        [StrSegment::Text(t)] => {
+            let mut units = t.encode_utf16();
+            let first = units.next()?;
+            units.next().is_none().then_some(u32::from(first))
+        }
+        [StrSegment::Half(u)] => Some(u32::from(*u)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3818,21 +3837,5 @@ mod tests {
         assert_eq!(parse_int("0b101"), Some(5));
         assert_eq!(parse_int("-7"), Some(-7));
         assert_eq!(parse_int("9223372036854775808"), Some(1 << 63));
-    }
-}
-
-/// The one UTF-16 unit a string literal holds, if it is a literal of exactly one.
-fn one_unit(e: &Expr) -> Option<u32> {
-    let ExprKind::Lit(Lit::Str(segments)) = &e.kind else {
-        return None;
-    };
-    match segments.as_slice() {
-        [StrSegment::Text(t)] => {
-            let mut units = t.encode_utf16();
-            let first = units.next()?;
-            units.next().is_none().then_some(u32::from(first))
-        }
-        [StrSegment::Half(u)] => Some(u32::from(*u)),
-        _ => None,
     }
 }

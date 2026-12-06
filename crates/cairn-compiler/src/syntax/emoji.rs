@@ -3,6 +3,7 @@
 //! `EMOJI-LICENSE` beside this file.
 
 /// Every name and its emoji, sorted by name.
+#[rustfmt::skip]
 pub const EMOJI: &[(&str, &str)] = &[
     ("+1", "👍"),
     ("-1", "👎"),

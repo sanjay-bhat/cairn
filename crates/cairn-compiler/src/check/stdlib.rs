@@ -130,13 +130,19 @@ fn list_members(e: &Ty) -> Vec<(&'static str, Ty)> {
         ),
         (
             "CountBy",
-            func(vec![func(vec![e()], k())], Ty::Map(Box::new(k()), Box::new(Ty::Int))),
+            func(
+                vec![func(vec![e()], k())],
+                Ty::Map(Box::new(k()), Box::new(Ty::Int)),
+            ),
         ),
         (
             "Zip",
             func(vec![list(u())], list(Ty::Tuple(vec![e(), u()]))),
         ),
-        ("SelectMany", func(vec![func(vec![e()], list(u()))], list(u()))),
+        (
+            "SelectMany",
+            func(vec![func(vec![e()], list(u()))], list(u())),
+        ),
         ("Distinct", func(vec![], list(e()))),
         ("Chunk", func(vec![Ty::Int], list(list(e())))),
         (

@@ -693,9 +693,15 @@ impl<'a> Lexer<'a> {
         };
         let span = self.span(start, self.pos);
         let (message, label) = if one {
-            ("Cairn has no character literals", "a character is a string of one")
+            (
+                "Cairn has no character literals",
+                "a character is a string of one",
+            )
         } else {
-            ("Cairn's strings are written in double quotes", "single quotes")
+            (
+                "Cairn's strings are written in double quotes",
+                "single quotes",
+            )
         };
         self.diags.push(
             Diagnostic::error("C0122", message, span)
@@ -817,7 +823,9 @@ impl<'a> Lexer<'a> {
                 if ok {
                     self.bump();
                 }
-                let code = u32::from_str_radix(hex, 16).ok().filter(|_| ok && hex.len() <= 6);
+                let code = u32::from_str_radix(hex, 16)
+                    .ok()
+                    .filter(|_| ok && hex.len() <= 6);
                 // Half a surrogate pair is a value a string can hold (decision 0042).
                 if let Some(half @ 0xd800..=0xdfff) = code {
                     return Some(half as u16);
@@ -960,6 +968,24 @@ fn dedent(parts: &mut [StrPart]) {
         }
         *t = t.replace(&format!("\n{indent}"), "\n");
     }
+}
+
+/// The fewest single-byte edits that turn `a` into `b`: how near an unknown emoji name is.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, y) in b.iter().enumerate() {
+            cur.push(
+                (prev[j + 1] + 1)
+                    .min(cur[j] + 1)
+                    .min(prev[j] + usize::from(x != y)),
+            );
+        }
+        prev = cur;
+    }
+    prev[b.len()]
 }
 
 #[cfg(test)]
@@ -1145,18 +1171,4 @@ mod tests {
         let (_, d) = lex("12abc");
         assert_eq!(d[0].code, "C0103");
     }
-}
-
-/// The fewest single-byte edits that turn `a` into `b`: how near an unknown emoji name is.
-fn edit_distance(a: &str, b: &str) -> usize {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.iter().enumerate() {
-        let mut cur = vec![i + 1];
-        for (j, y) in b.iter().enumerate() {
-            cur.push((prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + usize::from(x != y)));
-        }
-        prev = cur;
-    }
-    prev[b.len()]
 }

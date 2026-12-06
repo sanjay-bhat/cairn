@@ -6,10 +6,10 @@ use super::lists::ListFn;
 use super::objects::{ref_to, Member};
 use super::runtime::Import;
 use super::{Body, FnGen, Gen, Label, R};
-use std::collections::HashMap;
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
+use std::collections::HashMap;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 impl Gen<'_> {
@@ -119,7 +119,10 @@ impl Gen<'_> {
         g.emit(I::End);
         g.emit(I::LocalGet(out));
         g.emit(I::End);
-        Some(g.finish((vec![ValType::EXTERNREF], vec![lv]), "cairn.string.Runes".into()))
+        Some(g.finish(
+            (vec![ValType::EXTERNREF], vec![lv]),
+            "cairn.string.Runes".into(),
+        ))
     }
 }
 
@@ -248,7 +251,7 @@ impl FnGen<'_, '_> {
     }
 
     /// `string.FromCode(n)`: the one-unit string, or `None` past 65,535 (decision 0042).
-    pub(super) fn from_code_call(&mut self, args: &[Arg], span: Span) -> R<Ty> {
+    pub(super) fn string_from_code(&mut self, args: &[Arg], span: Span) -> R<Ty> {
         let opt = Ty::Option(Box::new(Ty::Str));
         let Some(ovt) = self.valtype(&opt, span)? else {
             return Err(());
@@ -301,10 +304,12 @@ impl FnGen<'_, '_> {
         self.unit_at(s, i);
         self.emit(I::LocalSet(x));
         let mut binds = Vec::new();
-        let r = self.pattern(pat, x, &Ty::Str, None, &mut binds).and_then(|_| {
-            self.bind_all(binds);
-            self.expr_as(body, &Ty::Void)
-        });
+        let r = self
+            .pattern(pat, x, &Ty::Str, None, &mut binds)
+            .and_then(|_| {
+                self.bind_all(binds);
+                self.expr_as(body, &Ty::Void)
+            });
         self.scopes.pop();
         r?;
         self.labels.pop();

@@ -190,7 +190,10 @@ impl Import {
             Import::AssertFail => (vec![ValType::I32, s, s, ValType::I32], vec![]),
             Import::StrIndexPanic => (vec![ValType::I32, ValType::I32], vec![]),
             Import::StrRuneNext | Import::CharCodeAt => (vec![s, ValType::I32], vec![ValType::I32]),
-            Import::Substring => (vec![s, ValType::I32, ValType::I32], vec![string_type(false)]),
+            Import::Substring => (
+                vec![s, ValType::I32, ValType::I32],
+                vec![string_type(false)],
+            ),
             Import::FromCharCode => (vec![ValType::I32], vec![string_type(false)]),
             Import::LongToString => (vec![ValType::I64], vec![s]),
             Import::FloatToString => (vec![ValType::F32], vec![s]),

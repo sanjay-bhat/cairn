@@ -85,7 +85,10 @@ fn raised() -> Vec<(String, String)> {
                     let found = last_const_literals(window);
                     if found.is_empty() {
                         // A message the reader can't see is one the rule can't vouch for.
-                        out.push((format!("{name}: panic with no message written out"), String::new()));
+                        out.push((
+                            format!("{name}: panic with no message written out"),
+                            String::new(),
+                        ));
                     }
                     for message in found {
                         out.push((format!("{name}: panic"), message));
@@ -297,7 +300,11 @@ fn the_written_list_and_the_compiler_agree() {
         assert_eq!(kind, want, "`{full}`");
     }
     for name in ["int.Parse", "long.Parse", "double.Parse"] {
-        assert_eq!(numbers.get(name).map(String::as_str), Some("question"), "{name}");
+        assert_eq!(
+            numbers.get(name).map(String::as_str),
+            Some("question"),
+            "{name}"
+        );
     }
     let strings = documented_all("string");
     assert_eq!(
@@ -333,7 +340,11 @@ fn declared(code: &str) -> BTreeSet<String> {
             continue;
         }
         if in_record {
-            if let Some(field) = line.trim_end_matches(',').trim_end_matches(");").split(' ').next_back()
+            if let Some(field) = line
+                .trim_end_matches(',')
+                .trim_end_matches(");")
+                .split(' ')
+                .next_back()
             {
                 out.insert(field.to_string());
             }
@@ -395,7 +406,10 @@ fn the_recommender_uses_only_what_is_written_down() {
             }
         }
     }
-    assert!(called.len() > 20, "found too few calls to be reading the app: {called:?}");
+    assert!(
+        called.len() > 20,
+        "found too few calls to be reading the app: {called:?}"
+    );
     // The app's own name is its own only when no member of the library has it.
     let stdlib_names: BTreeSet<String> = ["List", "string", "Map", "Set", "Deque", "Buffer"]
         .iter()
@@ -458,7 +472,10 @@ fn run(node: &str, src: &str) -> (i32, String) {
     let wasm = compile(&file, &analysis).unwrap_or_else(|ds| {
         panic!(
             "{src}\n{}",
-            ds.iter().map(|d| d.render(&source)).collect::<Vec<_>>().join("\n")
+            ds.iter()
+                .map(|d| d.render(&source))
+                .collect::<Vec<_>>()
+                .join("\n")
         )
     });
     let dir = std::env::temp_dir().join(format!(
@@ -483,7 +500,11 @@ const EDGES: &[(&str, &str, &[&str])] = &[
     ("List", "Count", &["E.Count"]),
     ("List", "IsEmpty", &["E.IsEmpty"]),
     ("List", "Add", &["L().Add(1)"]),
-    ("List", "InsertAt", &["L().InsertAt(-1, 1)", "L().InsertAt(9, 1)"]),
+    (
+        "List",
+        "InsertAt",
+        &["L().InsertAt(-1, 1)", "L().InsertAt(9, 1)"],
+    ),
     ("List", "Get", &["L().Get(-1)", "L().Get(9)", "E.Get(0)"]),
     ("List", "RemoveAt", &["L().RemoveAt(-1)", "E.RemoveAt(0)"]),
     ("List", "RemoveLast", &["E.RemoveLast()"]),
@@ -498,7 +519,11 @@ const EDGES: &[(&str, &str, &[&str])] = &[
     ("List", "ToSet", &["E.ToSet()"]),
     ("List", "Where", &["E.Where(x => x > 0)"]),
     ("List", "Select", &["E.Select(x => x + 1)"]),
-    ("List", "SelectMany", &["E.SelectMany(x => [x])", "L().SelectMany(x => E)"]),
+    (
+        "List",
+        "SelectMany",
+        &["E.SelectMany(x => [x])", "L().SelectMany(x => E)"],
+    ),
     ("List", "Any", &["E.Any(x => true)"]),
     ("List", "All", &["E.All(x => false)"]),
     ("List", "Find", &["E.Find(x => true)"]),
@@ -510,7 +535,16 @@ const EDGES: &[(&str, &str, &[&str])] = &[
     ("List", "CountBy", &["E.CountBy(x => x % 2)"]),
     ("List", "Zip", &["E.Zip(L())", "L().Zip(E)"]),
     ("List", "Distinct", &["E.Distinct()"]),
-    ("List", "Chunk", &["L().Chunk(0)", "L().Chunk(-5)", "L().Chunk(2147483647)", "E.Chunk(3)"]),
+    (
+        "List",
+        "Chunk",
+        &[
+            "L().Chunk(0)",
+            "L().Chunk(-5)",
+            "L().Chunk(2147483647)",
+            "E.Chunk(3)",
+        ],
+    ),
     ("List", "Partition", &["E.Partition(x => true)"]),
     ("List", "MinBy", &["E.MinBy(x => x)"]),
     ("List", "MaxBy", &["E.MaxBy(x => x)"]),
@@ -527,21 +561,41 @@ const EDGES: &[(&str, &str, &[&str])] = &[
     ("string", "StartsWith", &["\"\".StartsWith(\"x\")"]),
     ("string", "EndsWith", &["\"\".EndsWith(\"x\")"]),
     ("string", "IndexOf", &["\"\".IndexOf(\"x\")"]),
-    ("string", "Slice", &["\"ab\".Slice(1..0)", "\"ab\".Slice(0..9)"]),
+    (
+        "string",
+        "Slice",
+        &["\"ab\".Slice(1..0)", "\"ab\".Slice(0..9)"],
+    ),
     ("string", "ToUpper", &["\"\".ToUpper()"]),
     ("string", "ToLower", &["\"\".ToLower()"]),
     ("string", "Trim", &["\"\".Trim()"]),
     ("string", "TrimStart", &["\"\".TrimStart()"]),
     ("string", "TrimEnd", &["\"\".TrimEnd()"]),
     ("string", "Replace", &["\"\".Replace(\"\", \"x\")"]),
-    ("string", "Repeat", &["\"ab\".Repeat(-1)", "\"\".Repeat(2147483647)"]),
+    (
+        "string",
+        "Repeat",
+        &["\"ab\".Repeat(-1)", "\"\".Repeat(2147483647)"],
+    ),
     ("string", "PadLeft", &["\"ab\".PadLeft(-1)"]),
     ("string", "PadRight", &["\"ab\".PadRight(-1)"]),
-    ("string", "Split", &["\"\".Split(\"\")", "\"a\".Split(\"\")"]),
+    (
+        "string",
+        "Split",
+        &["\"\".Split(\"\")", "\"a\".Split(\"\")"],
+    ),
     ("string", "Get", &["\"\".Get(0)", "\"ab\".Get(-1)"]),
     ("string", "CodeAt", &["\"\".CodeAt(0)", "\"ab\".CodeAt(-1)"]),
-    ("string", "Runes", &["\"\".Runes()", "\"\\u{d83d}\".Runes()"]),
-    ("string", "ToBytes", &["\"\".ToBytes()", "\"\\u{d83d}\".ToBytes()"]),
+    (
+        "string",
+        "Runes",
+        &["\"\".Runes()", "\"\\u{d83d}\".Runes()"],
+    ),
+    (
+        "string",
+        "ToBytes",
+        &["\"\".ToBytes()", "\"\\u{d83d}\".ToBytes()"],
+    ),
     ("Map", "Count", &["M().Count"]),
     ("Map", "IsEmpty", &["M().IsEmpty"]),
     ("Map", "Keys", &["M().Keys"]),
@@ -570,15 +624,31 @@ const EDGES: &[(&str, &str, &[&str])] = &[
     ("Buffer", "Count", &["Bytes(-1).Count"]),
     ("Buffer", "IsEmpty", &["Bytes(0).IsEmpty"]),
     ("Buffer", "Fill", &["Bytes(0).Fill(1)"]),
-    ("Buffer", "Slice", &["Bytes(2).Slice(1..0)", "Bytes(2).Slice(0..9)"]),
-    ("Buffer", "CopyFrom", &["Bytes(1).CopyFrom(Bytes(5))", "Bytes(5).CopyFrom(Bytes(0))"]),
+    (
+        "Buffer",
+        "Slice",
+        &["Bytes(2).Slice(1..0)", "Bytes(2).Slice(0..9)"],
+    ),
+    (
+        "Buffer",
+        "CopyFrom",
+        &["Bytes(1).CopyFrom(Bytes(5))", "Bytes(5).CopyFrom(Bytes(0))"],
+    ),
     ("Buffer", "ToList", &["Bytes(0).ToList()"]),
     ("Buffer", "Free", &["Bytes(0).Free()"]),
     ("Buffer", "Get", &["Bytes(0).Get(0)", "Bytes(2).Get(-1)"]),
     ("Buffer", "ToText", &["Bytes(0).ToText()"]),
     ("Option", "Map", &["O.Map(x => x + 1)", "R.Map(x => x + 1)"]),
-    ("Option", "AndThen", &["O.AndThen(x => Some(x))", "R.AndThen(x => Ok(x))"]),
-    ("Option", "OrElse", &["O.OrElse(() => None)", "R.OrElse(e => Err(e))"]),
+    (
+        "Option",
+        "AndThen",
+        &["O.AndThen(x => Some(x))", "R.AndThen(x => Ok(x))"],
+    ),
+    (
+        "Option",
+        "OrElse",
+        &["O.OrElse(() => None)", "R.OrElse(e => Err(e))"],
+    ),
     ("Option", "Unwrap", &["O.Unwrap()", "R.Unwrap()"]),
     ("Math", "Math.PI", &["Math.PI"]),
     ("Math", "Math.E", &["Math.E"]),
@@ -589,11 +659,23 @@ const EDGES: &[(&str, &str, &[&str])] = &[
     ("Math", "Math.Pow", &["Math.Pow(0.0, -1.0)"]),
     ("Math", "Math.Log", &["Math.Log(0.0)", "Math.Log(-1.0)"]),
     ("Math", "Math.Exp", &["Math.Exp(1000.0)"]),
-    ("Math", "Math.Abs", &["Math.Abs(-2147483647 - 1)", "Math.Abs(-0.0)"]),
+    (
+        "Math",
+        "Math.Abs",
+        &["Math.Abs(-2147483647 - 1)", "Math.Abs(-0.0)"],
+    ),
     ("Math", "Math.Min", &["Math.Min(-2147483647 - 1, 0)"]),
     ("Math", "Math.Max", &["Math.Max(0.0 / 0.0, 1.0)"]),
-    ("static", "string.FromCode", &["string.FromCode(-1)", "string.FromCode(70000)"]),
-    ("static", "int.Parse", &["int.Parse(\"\")", "int.Parse(\"99999999999\")"]),
+    (
+        "static",
+        "string.FromCode",
+        &["string.FromCode(-1)", "string.FromCode(70000)"],
+    ),
+    (
+        "static",
+        "int.Parse",
+        &["int.Parse(\"\")", "int.Parse(\"99999999999\")"],
+    ),
     ("static", "long.Parse", &["long.Parse(\"x\")"]),
     ("static", "double.Parse", &["double.Parse(\"1e999\")"]),
 ];
@@ -602,9 +684,9 @@ const PRELUDE: &str = "let E: List<int> = [];\nlet S: List<string> = [];\nList<i
 
 /// `call` as a statement: printed if it gives a value, so that it is used.
 fn stmt(kind: &str, name: &str, call: &str) -> String {
-    let void = type_of(kind).iter().any(|t| {
-        matches!(stdlib::member(t, name), Some(Ty::Func(_, ret)) if *ret == Ty::Void)
-    });
+    let void = type_of(kind)
+        .iter()
+        .any(|t| matches!(stdlib::member(t, name), Some(Ty::Func(_, ret)) if *ret == Ty::Void));
     if void {
         format!("{call};\n")
     } else {
@@ -627,10 +709,16 @@ fn type_of(name: &str) -> Vec<Ty> {
 fn every_member_has_its_edges_written_down() {
     let has = |kind: &str, name: &str| EDGES.iter().any(|(k, n, _)| *k == kind && *n == name);
     for name in ["Map", "AndThen", "OrElse", "Unwrap"] {
-        assert!(has("Option", name), "`Option.{name}` has no calls at its edges");
+        assert!(
+            has("Option", name),
+            "`Option.{name}` has no calls at its edges"
+        );
     }
     for name in stdlib::MATH {
-        assert!(has("Math", &format!("Math.{name}")), "`Math.{name}` has no calls at its edges");
+        assert!(
+            has("Math", &format!("Math.{name}")),
+            "`Math.{name}` has no calls at its edges"
+        );
     }
     for name in ["string.FromCode", "int.Parse", "long.Parse", "double.Parse"] {
         assert!(has("static", name), "`{name}` has no calls at its edges");

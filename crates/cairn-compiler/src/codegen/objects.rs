@@ -1360,7 +1360,10 @@ impl<'a> Gen<'a> {
         }
         g.emit(I::I32Const(0));
         g.emit(I::End);
-        Some(g.finish((vec![vt, vt], vec![ValType::I32]), format!("cairn.order.{t}")))
+        Some(g.finish(
+            (vec![vt, vt], vec![ValType::I32]),
+            format!("cairn.order.{t}"),
+        ))
     }
 
     /// `(value) -> string`: the code that would make the value (decision 0015).
@@ -1871,11 +1874,7 @@ impl FnGen<'_, '_> {
             _ => true,
         };
         if !is_concrete(&ret) || !is_concrete(&fty) || holds_nothing {
-            return self.unsupported(
-                &format!("`{name}` on this (here `{t}`)"),
-                2,
-                span,
-            );
+            return self.unsupported(&format!("`{name}` on this (here `{t}`)"), 2, span);
         }
         let Some(vt) = self.valtype(t, base.span)? else {
             return Err(());

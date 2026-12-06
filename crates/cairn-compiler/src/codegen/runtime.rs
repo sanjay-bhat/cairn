@@ -45,8 +45,9 @@ pub(super) enum Import {
     /// `(number, format)`: `{x:F2}`.
     FormatDouble,
     FormatLong,
-    /// `(s) -> int`: a hash of a string, for map keys.
-    StrHash,
+    /// `() -> long`: 64 bits nobody outside can predict, for the seed of maps and sets
+    /// (decision 0046). Asked for twice, the first time a key is hashed.
+    HashSeed,
     Pow,
     Log,
     Exp,
@@ -124,7 +125,7 @@ impl Import {
             Import::StrSplitNext => ("cairn", "str_split_next"),
             Import::FormatDouble => ("cairn", "format_double"),
             Import::FormatLong => ("cairn", "format_long"),
-            Import::StrHash => ("cairn", "str_hash"),
+            Import::HashSeed => ("cairn", "hash_seed"),
             Import::Pow => ("cairn", "pow"),
             Import::Log => ("cairn", "log"),
             Import::Exp => ("cairn", "exp"),
@@ -175,7 +176,7 @@ impl Import {
             Import::StrSplitNext => (vec![s, s, ValType::I32], vec![ValType::I32]),
             Import::FormatDouble => (vec![ValType::F64, s], vec![s]),
             Import::FormatLong => (vec![ValType::I64, s], vec![s]),
-            Import::StrHash => (vec![s], vec![ValType::I32]),
+            Import::HashSeed => (vec![], vec![ValType::I64]),
             Import::ParseOk => (vec![s, ValType::I32], vec![ValType::I32]),
             Import::ParseLong => (vec![s], vec![ValType::I64]),
             Import::ParseDouble => (vec![s], vec![ValType::F64]),

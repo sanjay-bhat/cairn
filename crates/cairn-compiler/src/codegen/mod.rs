@@ -221,6 +221,9 @@ enum GlobalKey {
     Str(String),
     /// A top-level `let` or `var`, by its position in `Gen::globals`.
     User(usize),
+    /// The seed maps and sets hash with (decision 0046): its two halves (0 and 1, each a
+    /// `long`), and whether it has been drawn yet (2, an `int`).
+    Seed(u8),
 }
 
 /// A function type: parameters and results.
@@ -837,6 +840,12 @@ impl<'a> Gen<'a> {
                 next += 1;
             }
         }
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if matches!(k, GlobalKey::Seed(_)) {
+                final_global[v] = next;
+                next += 1;
+            }
+        }
 
         // Struct types come first in the type section (see `objects.rs`), then signatures.
         let gc_count = self.gc.len() as u32;
@@ -956,6 +965,24 @@ impl<'a> Gen<'a> {
                     &init,
                 );
                 global_names.append(final_global[v], &g.name);
+            }
+        }
+        // After them, in the same order as their numbers: the hash seed, zero until drawn.
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if let GlobalKey::Seed(part) = k {
+                let (val_type, init) = match part {
+                    2 => (ValType::I32, ConstExpr::i32_const(0)),
+                    _ => (ValType::I64, ConstExpr::i64_const(0)),
+                };
+                globals.global(
+                    GlobalType {
+                        val_type,
+                        mutable: true,
+                        shared: false,
+                    },
+                    &init,
+                );
+                global_names.append(final_global[v], &format!("cairn.seed.{part}"));
             }
         }
 

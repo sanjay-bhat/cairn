@@ -2036,3 +2036,39 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   (My first edit of the table dropped its rows for standalone runtimes, mobile and TVs and
   put JSPI versions from memory in place of the ones it reported; caught in the diff and
   rewritten with every row and the table's own notes.)
+
+## 2026-12-06: a hash nobody outside can predict
+
+- **Why not just add a seed.** Maps hashed strings with FNV-1a and numbers with a
+  multiply and a shift, and the table takes a hash's low bits. In both, a change in a
+  key's high bits never reaches the low bits, whatever the hash starts from: `a` and the
+  same letter with bit 15 set land in one place under any seed. A `long` was worse: its
+  two halves were folded together before any mixing, so four billion keys shared each
+  hash. A seed alone would have changed nothing an attacker needs.
+- **Built.** SipHash-1-3, written into the module by the code generator, under 128 bits
+  from `crypto.getRandomValues`. Numbers go in as their bytes and strings as their UTF-16
+  units, read in the module itself. `bool` and `byte` keep the old mixing: too few
+  values to fill a table.
+- **Drawn later than the record says**, and on purpose: decision 0046 has the seed drawn
+  the first time a program makes a map or a set; it is drawn the first time a key is
+  hashed, which is never earlier, and keeps an empty map made at start from asking an
+  edge worker for random numbers it won't give yet.
+- **Held to the real thing.** A hash can't be seen from a Cairn program, by design, so
+  the module exports its three hash functions (and no seed) and a host test compares
+  them with Rust's `DefaultHasher`, which is SipHash-1-3 under a key of zeros (13
+  answers), and with a second implementation written from the paper, itself checked
+  against the paper's vector (841 keys, every length of a string's last block).
+- **Two records met.** Decision 0036 keeps keyed algorithms out of Cairn programs,
+  because WebAssembly can't promise constant time; decision 0046 asks for a keyed hash in
+  every program. Chapter 7 now says how both hold: the rule is about cryptography, the
+  hash guards a table's speed and no secret, its steps don't branch on the seed, and the
+  platform's keyed functions are asynchronous, which a map lookup can't be.
+- **What it costs.** JSON parsing and the prompts benchmark didn't move. The grid search,
+  which adds a `Cell(int Row, int Col)` to a set in its inner loop, was 22% slower:
+  SipHash ran once for each field. A key made only of numbers is now hashed as one
+  message, its numbers' bytes in order (two `int`s: five rounds for eight), still plain
+  SipHash-1-3 and held to the reference by the same test. That leaves the grid search
+  12% slower than before, 1.21 times TypeScript where it was 1.08: the price of a hash
+  that is a keyed function in fact and not in name. Accepted on the commit
+  (`Bench-slower(bfs)`); a lighter mixing for number keys would win most of it back and
+  be a guess where SipHash is a proof, which is the maintainer's choice to make.

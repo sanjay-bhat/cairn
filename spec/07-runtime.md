@@ -54,7 +54,13 @@ A host provides the imports for the capabilities it grants, chooses model provid
 
 ## Hashing
 
-Each instance of a program hashes `Map` and `Set` keys with a seed it draws from the host the first time it makes one, so keys that arrive in a request can't be chosen to collide. The seed never shows: maps and sets keep the order their keys were added (decision 0020), so no output, test or recording depends on it, and it needs no capability. Built in milestone 5.
+Each instance of a program hashes `Map` and `Set` keys under a seed it draws from the host, so keys that arrive in a request can't be chosen to collide ([decision 0046](../docs/decisions/0046-hosts.md)).
+
+- **The hash is SipHash-1-3**, the keyed hash Rust and Python use for the same purpose, over a number's bytes or a string's UTF-16 units; a tuple, a record or an enum combines its parts' hashes. A `bool` or a `byte` has too few values to fill a table with, and isn't keyed.
+- **The seed is 128 bits from the host's random numbers** (`crypto.getRandomValues`), drawn the first time the program hashes a key: never at start, where an edge worker has none to give, and never before the program makes a map or a set.
+- **A seed added to a simpler hash wouldn't do.** A table uses a hash's low bits, and in a multiply-and-add hash a change in a key's high bits never reaches them, whatever the seed: keys could still be chosen to land in one place. Which keys collide has to depend on the seed, and a keyed function designed for that is what makes it so.
+- **The seed never shows.** Maps and sets keep the order their keys were added (decision 0020), so no output, test or recording depends on it; it needs no capability and is not recorded. The module exports its three hash functions (`cairn.hash.int`, `cairn.hash.long`, `cairn.hash.string`) so that a test can hold them to SipHash's own answers; it exports no seed.
+- **This is not `Std.Crypto`** (below). It guards how fast a table is, not a message, and its steps are additions, rotations and exclusive-ors, with no branch and no lookup that depends on the seed. It has to be in the module: the platform's keyed functions are asynchronous, and finding a key in a map can't wait.
 
 ## Serving HTTP
 
@@ -72,7 +78,7 @@ await Http.Serve(async request => Response.Text($"hello from {request.Path}"));
 
 ## Cryptography
 
-Encryption, hashing and signing are done by the host's Web Cryptography API, which each host in the table offers (not yet confirmed for every algorithm on every one), and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed algorithm is written in Cairn or compiled into a program: WebAssembly can't promise that code takes the same time whatever the key; the platform's native code is written to, and keeps the key behind a handle the program can't read.
+Encryption, hashing and signing are done by the host's Web Cryptography API, which each host in the table offers (not yet confirmed for every algorithm on every one), and reached through `Std.Crypto` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md)). No keyed cryptography is written in Cairn or compiled into a program (the hash of a map's keys, above, protects a table's speed and no secret): WebAssembly can't promise that code takes the same time whatever the key; the platform's native code is written to, and keeps the key behind a handle the program can't read.
 
 - A key is an opaque value (`AeadKey`, `SigningKey`, `KeyPair`): it has no bytes to read, and prints as `AeadKey(***)`.
 - `key.Seal(data)` draws its own nonce and returns one `Bytes`; `key.Open(sealed)` returns a `Result`, and never part of the plaintext.

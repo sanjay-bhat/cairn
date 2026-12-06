@@ -150,13 +150,13 @@ const stringMethods = {
     }
     return from + 1;
   },
-  // FNV-1a over the string's UTF-16 units: equal strings hash the same.
-  str_hash: (s) => {
-    let h = 0x811c9dc5;
-    for (let i = 0; i < s.length; i++) {
-      h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
-    }
-    return h | 0;
+  // 64 bits nobody outside can predict: half of the seed a program's maps and sets hash
+  // with (decision 0046). Asked for twice, the first time the program hashes a key, never
+  // at start. It goes into the program and doesn't come back out.
+  hash_seed: () => {
+    const word = new BigUint64Array(1);
+    globalThis.crypto.getRandomValues(word);
+    return word[0];
   },
   format_double: formatNumber,
   format_long: formatNumber,

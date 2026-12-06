@@ -131,6 +131,8 @@ pub(super) enum Member {
     Test(u32),
     /// A hash of a value that can be a map's key.
     Hash(Ty),
+    /// SipHash-1-3 under the program's seed: of an `int` (0), a `long` (1) or a string (2).
+    Sip(u8),
     /// A function of a map or set type (`codegen/maps.rs`).
     Map(Ty, super::maps::MapFn),
     /// A function of a deque type (`codegen/deques.rs`).
@@ -858,6 +860,7 @@ impl<'a> Gen<'a> {
             Member::FnValue(i) => self.fn_value_body(i),
             Member::ListHof(t, name, x) => self.list_hof_body(&t, &name, &x),
             Member::Hash(t) => self.hash_body(&t),
+            Member::Sip(kind) => self.sip_body(kind),
             Member::Test(i) => self.test_body(i),
             Member::Buf(f, t) => self.buf_fn_body(f, &t),
             Member::Map(t, f) => self.map_fn_body(&t, f),

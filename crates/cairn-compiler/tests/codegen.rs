@@ -907,6 +907,48 @@ fn each_module_has_its_own_lines() {
     );
 }
 
+/// Decision 0046: maps and sets hash their keys with SipHash-1-3 under a seed the program
+/// draws from its host, so keys from outside can't be chosen to collide. The module's three
+/// hash functions give Rust's own SipHash-1-3 answers under a key of zeros and a second
+/// implementation's under another key; the seed is asked for twice, at the first key; two
+/// instances hash differently and print the same.
+#[test]
+fn map_keys_are_hashed_with_siphash_under_a_seed_from_the_host() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}keyed-hash.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}keyed-hash.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "reference matches the paper: true\n\
+         seed asked for twice, on the first key: true\n\
+         matches Rust's SipHash-1-3: all 13\n\
+         matches the reference under another key: all 841\n\
+         keys made of numbers, as one message: all 120\n\
+         two instances hash differently: true\n\
+         and print the same: true 39 40 40 Some(0) Some(39) Some(\"l1\")\n\
+         no seed among the exports: true\n",
+        "{stderr}"
+    );
+}
+
 /// The goal of Phase 2's last milestone: JavaScript reads and writes a Cairn `Bytes` in
 /// place, and buffers the program drops are released by the collector.
 #[test]

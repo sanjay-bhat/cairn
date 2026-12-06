@@ -32,7 +32,7 @@ const bunBin = () => {
 
 // Programs that print and finish: strings, maps, records, closures, buffers and the newest
 // syntax, so each host is asked for everything the loader hands a program today.
-const PROGRAMS = ["hello", "json-parser", "bfs-grid", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes"];
+const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes"];
 
 const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));
 const built = PROGRAMS.map((name) => {

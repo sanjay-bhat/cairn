@@ -9,6 +9,14 @@
 //!
 //! Keys are compared with `==` and hashed to match it, so a key is a value compared by
 //! value: a number, a string, a tuple, a record or an enum.
+//!
+//! **The hash is keyed** (decision 0046). Numbers and strings go through SipHash-1-3 under a
+//! 128-bit seed the program draws from its host the first time it hashes a key, so keys
+//! that arrive from outside can't be chosen to fall in one place: which keys collide
+//! depends on a seed nobody outside has. A seed added to a simple hash wouldn't do: in
+//! FNV-1a or a multiply-and-shift, a change in a key's high bits never reaches the hash's
+//! low bits, which are the ones the table uses, whatever the seed is. The seed never
+//! shows: a table keeps the order its keys were added in.
 
 use super::lists::ListFn;
 use super::objects::{ref_to, GcDef, GcKey, Member};
@@ -22,6 +30,10 @@ use std::collections::HashMap;
 use wasm_encoder::{BlockType, FieldType, HeapType, Instruction as I, StorageType, ValType};
 
 const SPAN: Span = Span { start: 0, end: 0 };
+
+/// A number inside a key: the fields to follow from the key to reach it (each a struct
+/// type and a field of it), and its type.
+type Number = (Vec<(u32, u32)>, Ty);
 
 /// A function of a map or set type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -198,14 +210,21 @@ impl Gen<'_> {
         let vt = self.valtype_of(t).ok()??;
         let mut g = FnGen::new(self, Ty::Int, false);
         g.nparams = 1;
+        // Whether the key is hashed as one message of numbers (`sip_flat`).
+        let mut flat = false;
         match t {
-            Ty::Bool | Ty::Byte | Ty::Int => {
+            // Two values, or 256: too few to fill a table with, so no key is needed.
+            Ty::Bool | Ty::Byte => {
                 g.emit(I::LocalGet(0));
                 g.mix();
             }
+            Ty::Int => {
+                g.emit(I::LocalGet(0));
+                g.sip(0);
+            }
             Ty::Long => {
                 g.emit(I::LocalGet(0));
-                g.fold_long();
+                g.sip(1);
             }
             // Adding zero makes -0.0 hash like 0.0, which it's equal to.
             Ty::Float => {
@@ -213,36 +232,48 @@ impl Gen<'_> {
                 g.emit(I::F32Const(0.0f32.into()));
                 g.emit(I::F32Add);
                 g.emit(I::I32ReinterpretF32);
-                g.mix();
+                g.sip(0);
             }
             Ty::Double => {
                 g.emit(I::LocalGet(0));
                 g.emit(I::F64Const(0.0f64.into()));
                 g.emit(I::F64Add);
                 g.emit(I::I64ReinterpretF64);
-                g.fold_long();
+                g.sip(1);
             }
             Ty::Str => {
                 g.emit(I::LocalGet(0));
-                g.import(Import::StrHash);
+                g.sip(2);
             }
-            Ty::Tuple(ts) => {
-                let s = g.m.struct_index(t);
-                g.emit(I::I32Const(17));
-                for (i, ft) in ts.iter().enumerate() {
-                    g.hash_field(0, s, i as u32, ft);
+            Ty::Tuple(ts) => match g.flat_key(t) {
+                Some(numbers) => {
+                    flat = true;
+                    g.sip_flat(&numbers)
                 }
-            }
+                None => {
+                    let s = g.m.struct_index(t);
+                    g.emit(I::I32Const(17));
+                    for (i, ft) in ts.iter().enumerate() {
+                        g.hash_field(0, s, i as u32, ft);
+                    }
+                }
+            },
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => {
                 let def = g.m.def_of(t)?;
                 match def.kind {
-                    DefKind::Record => {
-                        let s = g.m.struct_index(t);
-                        g.emit(I::I32Const(17));
-                        for (i, f) in def.fields.iter().enumerate() {
-                            g.hash_field(0, s, i as u32, &f.ty);
+                    DefKind::Record => match g.flat_key(t) {
+                        Some(numbers) => {
+                            flat = true;
+                            g.sip_flat(&numbers)
                         }
-                    }
+                        None => {
+                            let s = g.m.struct_index(t);
+                            g.emit(I::I32Const(17));
+                            for (i, f) in def.fields.iter().enumerate() {
+                                g.hash_field(0, s, i as u32, &f.ty);
+                            }
+                        }
+                    },
                     DefKind::Enum => {
                         let base = g.m.struct_index(t);
                         let (tag, h) = (g.new_local(ValType::I32), g.new_local(ValType::I32));
@@ -284,7 +315,125 @@ impl Gen<'_> {
             _ => return None,
         }
         g.emit(I::End);
-        Some(g.finish((vec![vt], vec![ValType::I32]), format!("cairn.hash.{t}")))
+        let body = g.finish((vec![vt], vec![ValType::I32]), format!("cairn.hash.{t}"));
+        // Exported, as the three hashes of `sip` are, for the host's tests.
+        if flat {
+            let key = self.member_key(Member::Hash(t.clone()));
+            self.host_exports.push((format!("cairn.hash.{t}"), key));
+        }
+        Some(body)
+    }
+
+    /// SipHash-1-3 of an `int` (`kind` 0: its four bytes), a `long` (1: its eight) or a
+    /// string (2: its UTF-16 units, low byte first), under the program's seed, folded to an
+    /// `int`. The seed is drawn here, the first time any key is hashed: not when the
+    /// program starts, where an edge worker has no random numbers to give.
+    pub(super) fn sip_body(&mut self, kind: u8) -> Option<Body> {
+        let i64t = ValType::I64;
+        let mut g = FnGen::new(self, Ty::Int, false);
+        g.nparams = 1;
+        let v = g.sip_start();
+        // The last block of a message holds what is left of it, and its length in bytes
+        // (mod 256) in the top byte.
+        let last = g.new_local(i64t);
+        match kind {
+            0 => {
+                g.emit(I::LocalGet(0));
+                g.emit(I::I64ExtendI32U);
+                g.emit(I::I64Const(4 << 56));
+                g.emit(I::I64Or);
+                g.emit(I::LocalSet(last));
+            }
+            1 => {
+                g.sip_block(v, 0);
+                g.emit(I::I64Const(8 << 56));
+                g.emit(I::LocalSet(last));
+            }
+            _ => {
+                let i32t = ValType::I32;
+                let [n, i, shift] = [(); 3].map(|()| g.new_local(i32t));
+                let m = g.new_local(i64t);
+                g.emit(I::LocalGet(0));
+                g.import(Import::Length);
+                g.emit(I::LocalSet(n));
+                // Whole blocks: four units each.
+                g.emit(I::Block(BlockType::Empty));
+                g.emit(I::Loop(BlockType::Empty));
+                g.emit(I::LocalGet(i));
+                g.emit(I::I32Const(4));
+                g.emit(I::I32Add);
+                g.emit(I::LocalGet(n));
+                g.emit(I::I32GtU);
+                g.emit(I::BrIf(1));
+                g.emit(I::I64Const(0));
+                g.emit(I::LocalSet(m));
+                for k in 0..4 {
+                    g.emit(I::LocalGet(m));
+                    g.emit(I::LocalGet(0));
+                    g.emit(I::LocalGet(i));
+                    g.emit(I::I32Const(k));
+                    g.emit(I::I32Add);
+                    g.import(Import::CharCodeAt);
+                    g.emit(I::I64ExtendI32U);
+                    g.emit(I::I64Const(16 * i64::from(k)));
+                    g.emit(I::I64Shl);
+                    g.emit(I::I64Or);
+                    g.emit(I::LocalSet(m));
+                }
+                g.sip_block(v, m);
+                g.emit(I::LocalGet(i));
+                g.emit(I::I32Const(4));
+                g.emit(I::I32Add);
+                g.emit(I::LocalSet(i));
+                g.emit(I::Br(0));
+                g.emit(I::End);
+                g.emit(I::End);
+                // What is left, under the length: twice the units, as bytes.
+                g.emit(I::LocalGet(n));
+                g.emit(I::I64ExtendI32U);
+                g.emit(I::I64Const(57));
+                g.emit(I::I64Shl);
+                g.emit(I::LocalSet(last));
+                g.emit(I::Block(BlockType::Empty));
+                g.emit(I::Loop(BlockType::Empty));
+                g.emit(I::LocalGet(i));
+                g.emit(I::LocalGet(n));
+                g.emit(I::I32GeU);
+                g.emit(I::BrIf(1));
+                g.emit(I::LocalGet(last));
+                g.emit(I::LocalGet(0));
+                g.emit(I::LocalGet(i));
+                g.import(Import::CharCodeAt);
+                g.emit(I::I64ExtendI32U);
+                g.emit(I::LocalGet(shift));
+                g.emit(I::I64ExtendI32U);
+                g.emit(I::I64Shl);
+                g.emit(I::I64Or);
+                g.emit(I::LocalSet(last));
+                g.emit(I::LocalGet(shift));
+                g.emit(I::I32Const(16));
+                g.emit(I::I32Add);
+                g.emit(I::LocalSet(shift));
+                g.emit(I::LocalGet(i));
+                g.emit(I::I32Const(1));
+                g.emit(I::I32Add);
+                g.emit(I::LocalSet(i));
+                g.emit(I::Br(0));
+                g.emit(I::End);
+                g.emit(I::End);
+            }
+        }
+        g.sip_finish(v, last);
+        g.emit(I::End);
+        let (param, name) = match kind {
+            0 => (ValType::I32, "int"),
+            1 => (ValType::I64, "long"),
+            _ => (ValType::EXTERNREF, "string"),
+        };
+        Some(g.finish(
+            (vec![param], vec![ValType::I32]),
+            format!("cairn.hash.{name}"),
+        ))
     }
 
     pub(super) fn map_fn_body(&mut self, t: &Ty, f: MapFn) -> Option<Body> {
@@ -700,16 +849,247 @@ impl FnGen<'_, '_> {
         self.emit(I::I32Xor);
     }
 
-    /// Hashes the `long` on the stack.
-    fn fold_long(&mut self) {
-        let x = self.new_local(ValType::I64);
-        self.emit(I::LocalTee(x));
-        self.emit(I::LocalGet(x));
+    /// Replaces the `int` (0), `long` (1) or string (2) on the stack with its keyed hash.
+    /// The three functions are also exported for the host's tests, which hold them to
+    /// SipHash-1-3's own answers; the seed itself is never exported.
+    fn sip(&mut self, kind: u8) {
+        let key = self.m.member_key(Member::Sip(kind));
+        self.m.func(key);
+        if !self.m.host_exports.iter().any(|(_, k)| *k == key) {
+            let name = ["cairn.hash.int", "cairn.hash.long", "cairn.hash.string"][kind as usize];
+            self.m.host_exports.push((name.to_string(), key));
+        }
+        self.call(key);
+    }
+
+    /// Starts a SipHash: draws the seed if this is the first key the program hashes (not
+    /// when it starts, where an edge worker has no random numbers to give), and sets the
+    /// four words from it. Returns their locals.
+    fn sip_start(&mut self) -> [u32; 4] {
+        let (k0, k1, drawn) = (
+            self.m.global(super::GlobalKey::Seed(0)),
+            self.m.global(super::GlobalKey::Seed(1)),
+            self.m.global(super::GlobalKey::Seed(2)),
+        );
+        self.emit(I::GlobalGet(drawn));
+        self.emit(I::I32Eqz);
+        self.emit(I::If(BlockType::Empty));
+        for k in [k0, k1] {
+            self.import(Import::HashSeed);
+            self.emit(I::GlobalSet(k));
+        }
+        self.emit(I::I32Const(1));
+        self.emit(I::GlobalSet(drawn));
+        self.emit(I::End);
+        // "somepseudorandomlygeneratedbytes", each word mixed with half of the key.
+        let v: [u32; 4] = [(); 4].map(|()| self.new_local(ValType::I64));
+        let start: [u64; 4] = [
+            0x736f_6d65_7073_6575,
+            0x646f_7261_6e64_6f6d,
+            0x6c79_6765_6e65_7261,
+            0x7465_6462_7974_6573,
+        ];
+        for (i, c) in start.iter().enumerate() {
+            self.emit(I::GlobalGet(if i % 2 == 0 { k0 } else { k1 }));
+            self.emit(I::I64Const(*c as i64));
+            self.emit(I::I64Xor);
+            self.emit(I::LocalSet(v[i]));
+        }
+        v
+    }
+
+    /// Ends a SipHash whose last block is in local `last`: that block, three rounds (the 3
+    /// of 1-3), the four words folded into one, and that into the `int` left on the stack.
+    fn sip_finish(&mut self, v: [u32; 4], last: u32) {
+        self.sip_block(v, last);
+        self.emit(I::LocalGet(v[2]));
+        self.emit(I::I64Const(0xff));
+        self.emit(I::I64Xor);
+        self.emit(I::LocalSet(v[2]));
+        for _ in 0..3 {
+            self.sip_round(v);
+        }
+        self.emit(I::LocalGet(v[0]));
+        self.emit(I::LocalGet(v[1]));
+        self.emit(I::I64Xor);
+        self.emit(I::LocalGet(v[2]));
+        self.emit(I::I64Xor);
+        self.emit(I::LocalGet(v[3]));
+        self.emit(I::I64Xor);
+        self.emit(I::LocalTee(last));
+        self.emit(I::LocalGet(last));
         self.emit(I::I64Const(32));
         self.emit(I::I64ShrU);
         self.emit(I::I64Xor);
         self.emit(I::I32WrapI64);
-        self.mix();
+    }
+
+    /// The numbers a key of type `t` is made of and nothing else, in order, each with the
+    /// fields to follow from the key to reach it: a tuple or a record of numbers, of such
+    /// tuples and records. `None` for anything with a string, an enum or an option in it,
+    /// or with more numbers than are worth writing out.
+    fn flat_key(&mut self, t: &Ty) -> Option<Vec<Number>> {
+        fn walk(g: &mut FnGen, t: &Ty, path: &mut Vec<(u32, u32)>, out: &mut Vec<Number>) -> bool {
+            let fields: Vec<Ty> = match t {
+                Ty::Bool | Ty::Byte | Ty::Int | Ty::Long | Ty::Float | Ty::Double => {
+                    out.push((path.clone(), t.clone()));
+                    return out.len() <= 8;
+                }
+                Ty::Tuple(ts) => ts.clone(),
+                Ty::Named(..) => match g.m.def_of(t) {
+                    Some(def) if def.kind == DefKind::Record => {
+                        def.fields.iter().map(|f| f.ty.clone()).collect()
+                    }
+                    _ => return false,
+                },
+                _ => return false,
+            };
+            if path.len() >= 4 || g.m.valtype_of(t).ok().flatten().is_none() {
+                return false;
+            }
+            let s = g.m.struct_index(t);
+            for (i, ft) in fields.iter().enumerate() {
+                path.push((s, i as u32));
+                let ok = walk(g, ft, path, out);
+                path.pop();
+                if !ok {
+                    return false;
+                }
+            }
+            true
+        }
+        let mut out = Vec::new();
+        (walk(self, t, &mut Vec::new(), &mut out) && !out.is_empty()).then_some(out)
+    }
+
+    /// The keyed hash of a key made only of numbers (`flat_key`), in local 0: one SipHash
+    /// of all their bytes in order, low byte first, four to a `bool`, `byte`, `int` or
+    /// `float` and eight to a `long` or `double`. Two `int`s cost five rounds, where
+    /// hashing each on its own cost eight.
+    fn sip_flat(&mut self, leaves: &[Number]) {
+        let v = self.sip_start();
+        let [cur, wide] = [(); 2].map(|()| self.new_local(ValType::I64));
+        // Whether `cur` holds four bytes waiting for four more.
+        let mut half = false;
+        let mut bytes = 0u64;
+        for (path, lt) in leaves {
+            self.emit(I::LocalGet(0));
+            for &(s, f) in path {
+                self.emit(I::StructGet {
+                    struct_type_index: s,
+                    field_index: f,
+                });
+            }
+            let four = match lt {
+                // Adding zero makes -0.0 hash like 0.0, which it's equal to.
+                Ty::Float => {
+                    self.emit(I::F32Const(0.0f32.into()));
+                    self.emit(I::F32Add);
+                    self.emit(I::I32ReinterpretF32);
+                    true
+                }
+                Ty::Double => {
+                    self.emit(I::F64Const(0.0f64.into()));
+                    self.emit(I::F64Add);
+                    self.emit(I::I64ReinterpretF64);
+                    false
+                }
+                Ty::Long => false,
+                _ => true,
+            };
+            if four {
+                self.emit(I::I64ExtendI32U);
+                bytes += 4;
+                if half {
+                    self.emit(I::I64Const(32));
+                    self.emit(I::I64Shl);
+                    self.emit(I::LocalGet(cur));
+                    self.emit(I::I64Or);
+                    self.emit(I::LocalSet(cur));
+                    self.sip_block(v, cur);
+                } else {
+                    self.emit(I::LocalSet(cur));
+                }
+                half = !half;
+            } else {
+                bytes += 8;
+                self.emit(I::LocalSet(wide));
+                if half {
+                    // Its low half completes the block; its high half starts the next.
+                    self.emit(I::LocalGet(wide));
+                    self.emit(I::I64Const(32));
+                    self.emit(I::I64Shl);
+                    self.emit(I::LocalGet(cur));
+                    self.emit(I::I64Or);
+                    self.emit(I::LocalSet(cur));
+                    self.sip_block(v, cur);
+                    self.emit(I::LocalGet(wide));
+                    self.emit(I::I64Const(32));
+                    self.emit(I::I64ShrU);
+                    self.emit(I::LocalSet(cur));
+                } else {
+                    self.sip_block(v, wide);
+                }
+            }
+        }
+        // The last block: what is left, under the length in bytes.
+        self.emit(I::I64Const(((bytes & 0xff) << 56) as i64));
+        if half {
+            self.emit(I::LocalGet(cur));
+            self.emit(I::I64Or);
+        }
+        self.emit(I::LocalSet(wide));
+        self.sip_finish(v, wide);
+    }
+
+    /// One round of SipHash on the four words in the locals `v`.
+    fn sip_round(&mut self, v: [u32; 4]) {
+        let add = |g: &mut Self, a: u32, b: u32| {
+            g.emit(I::LocalGet(a));
+            g.emit(I::LocalGet(b));
+            g.emit(I::I64Add);
+            g.emit(I::LocalSet(a));
+        };
+        let xor = |g: &mut Self, a: u32, b: u32| {
+            g.emit(I::LocalGet(a));
+            g.emit(I::LocalGet(b));
+            g.emit(I::I64Xor);
+            g.emit(I::LocalSet(a));
+        };
+        let rotl = |g: &mut Self, a: u32, by: i64| {
+            g.emit(I::LocalGet(a));
+            g.emit(I::I64Const(by));
+            g.emit(I::I64Rotl);
+            g.emit(I::LocalSet(a));
+        };
+        let [v0, v1, v2, v3] = v;
+        add(self, v0, v1);
+        rotl(self, v1, 13);
+        xor(self, v1, v0);
+        rotl(self, v0, 32);
+        add(self, v2, v3);
+        rotl(self, v3, 16);
+        xor(self, v3, v2);
+        add(self, v0, v3);
+        rotl(self, v3, 21);
+        xor(self, v3, v0);
+        add(self, v2, v1);
+        rotl(self, v1, 17);
+        xor(self, v1, v2);
+        rotl(self, v2, 32);
+    }
+
+    /// Takes in one block of the message, the `long` in local `m`: one round (the 1 of 1-3).
+    fn sip_block(&mut self, v: [u32; 4], m: u32) {
+        self.emit(I::LocalGet(v[3]));
+        self.emit(I::LocalGet(m));
+        self.emit(I::I64Xor);
+        self.emit(I::LocalSet(v[3]));
+        self.sip_round(v);
+        self.emit(I::LocalGet(v[0]));
+        self.emit(I::LocalGet(m));
+        self.emit(I::I64Xor);
+        self.emit(I::LocalSet(v[0]));
     }
 
     /// With a hash on the stack: mixes in field `i` of the struct in local `obj`.

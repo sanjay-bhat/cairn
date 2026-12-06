@@ -273,7 +273,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "context",
         title: "Get what changing a declaration needs",
-        description: "Everything needed to change one function, type or member, in one answer sized to a token budget, in place of reading the files around it: its whole text; the signature and doc comment of each declaration of the project it uses (not their bodies); and every place that uses it, the tests apart. Point at the declaration's name or at a use of it; a local gives the function it is in. Filled in that order until `budget` (estimated tokens, default 2000) is spent; `notShown` counts what didn't fit, and `references` or `docs` reach it.",
+        description: "Everything needed to change one function, type or member, in one answer sized to a token budget, in place of reading the files around it: its text and doc comment; the signature and doc comment of each declaration of the project it uses (not their bodies); and every place that uses it, the tests apart. Point at the declaration's name or at a use of it; a local gives the function it is in. Filled in that order until `budget` (estimated tokens, default 2000) is spent; `notShown` counts what didn't fit, and a declaration too large on its own is cut to whole lines. `references`, `docs` or a larger budget reach the rest.",
         on_file: true,
         at_position: true,
         extra: &[(
@@ -501,15 +501,89 @@ fn budget_arg(args: &Value, default: usize) -> Result<usize, String> {
     }
 }
 
-/// The first of `all` that fit in `budget` estimated tokens, and how many didn't.
+/// Estimated tokens in `text`: four characters to one, rounded up.
+fn tokens(text: &str) -> usize {
+    text.chars().count().div_ceil(4)
+}
+
+/// `text` cut to the whole lines that fit in `budget` estimated tokens as it is sent, in a
+/// JSON string (the first line at least, itself cut if it must be), and how many lines were
+/// left out.
+fn cut_lines(text: &str, budget: usize) -> (String, usize) {
+    // Characters as sent: a newline, a quote or a backslash is written as two.
+    let sent = |t: &str| {
+        t.chars()
+            .map(|c| if matches!(c, '\n' | '"' | '\\') { 2 } else { 1 })
+            .sum::<usize>()
+    };
+    let room = budget * 4;
+    if sent(text) <= room {
+        return (text.to_string(), 0);
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut kept = String::new();
+    let (mut used, mut chars) = (0, 0);
+    for line in &lines {
+        let more = sent(line) + if used == 0 { 0 } else { 2 };
+        if used > 0 && chars + more > room {
+            break;
+        }
+        if used > 0 {
+            kept.push('\n');
+        }
+        kept.push_str(line);
+        chars += more;
+        used += 1;
+    }
+    if chars > room {
+        kept = kept.chars().take(room.max(4) / 2).collect();
+    }
+    (kept, lines.len() - used)
+}
+
+/// The files one answer reads, each one's text and symbols made once however often it is
+/// asked about: a declaration of a thousand names mustn't make a thousand outlines.
+struct Files<'d> {
+    db: &'d Database,
+    read: HashMap<String, Asked>,
+    symbols: HashMap<String, Vec<Symbol>>,
+}
+
+impl<'d> Files<'d> {
+    fn new(db: &'d Database) -> Self {
+        Files {
+            db,
+            read: HashMap::new(),
+            symbols: HashMap::new(),
+        }
+    }
+
+    fn at(&mut self, path: &str) -> &Asked {
+        let db = self.db;
+        self.read.entry(path.to_string()).or_insert_with(|| Asked {
+            path: path.to_string(),
+            source: SourceFile::new(path.to_string(), db.text(path).to_string()),
+        })
+    }
+
+    fn symbols(&mut self, path: &str) -> &[Symbol] {
+        let db = self.db;
+        self.symbols
+            .entry(path.to_string())
+            .or_insert_with(|| db.view(path).ide().symbols())
+    }
+}
+
+/// The entries of `all` that fit in `budget` estimated tokens, in order, skipping any that
+/// doesn't, and how many were skipped.
 fn within(all: Vec<Value>, budget: usize) -> (Vec<Value>, usize) {
     let total = all.len();
     let mut spent = 0;
     let mut kept = Vec::new();
     for v in all {
-        let cost = v.to_json().len() / 4 + 1;
+        let cost = tokens(&v.to_json()) + 1;
         if spent + cost > budget {
-            break;
+            continue;
         }
         spent += cost;
         kept.push(v);
@@ -521,13 +595,13 @@ fn within(all: Vec<Value>, budget: usize) -> (Vec<Value>, usize) {
 /// `interface`'s text cut after the last declaration that fits in `budget` estimated tokens,
 /// and how many declarations were left out. Declarations are apart by a blank line.
 fn cut_interface(text: &str, budget: usize) -> (String, usize) {
-    if text.len() / 4 <= budget {
+    if tokens(text) <= budget {
         return (text.to_string(), 0);
     }
     let blocks: Vec<&str> = text.split("\n\n").collect();
     let mut kept = String::new();
     let mut at = 0;
-    while at < blocks.len() && (kept.len() + blocks[at].len() + 2) / 4 <= budget {
+    while at < blocks.len() && tokens(&kept) + tokens(blocks[at]) < budget {
         kept.push_str(blocks[at]);
         kept.push_str("\n\n");
         at += 1;
@@ -539,14 +613,18 @@ fn cut_interface(text: &str, budget: usize) -> (String, usize) {
     (kept, left)
 }
 
-/// An answer with what didn't fit its budget said, if anything didn't.
-fn cut_noted(v: Value, left: usize, budget: usize) -> Value {
+/// An answer with what didn't fit its budget said, if anything didn't: `notShown` counts
+/// the entries of `what` left out, as `context`'s counts each part's.
+fn cut_noted(v: Value, what: &str, left: usize, budget: usize) -> Value {
     if left == 0 {
         return v;
     }
     with(
         v,
-        vec![("notShown", left.into()), ("budget", budget.into())],
+        vec![
+            ("notShown", obj([(what, left.into())])),
+            ("budget", budget.into()),
+        ],
     )
 }
 
@@ -1287,140 +1365,187 @@ impl Server {
                 ("public", public.into()),
                 ("interface", text.into()),
             ]),
+            "declarations",
             left,
             budget,
         ))
     }
 
-    /// A place in a file of the project that isn't the one asked about.
     /// `context`: a declaration's text, what it uses, and what uses it, within a budget of
-    /// estimated tokens (four characters to a token).
+    /// estimated tokens (decision 0054). Every part is measured as the JSON it is sent as.
     fn context(&mut self, args: &Value) -> Answer {
+        use cairn_compiler::db::Place;
         let budget = budget_arg(args, CONTEXT_BUDGET)?;
         let asked = self.open(args)?;
         let offset = asked.offset(args)?;
         let path = asked.path.clone();
         let across = self.db.in_project(&path);
+        let db = &self.db;
         // The declaration: where the name at that place is declared.
-        let declared = if across {
-            self.db.definition(&path, offset)
-        } else {
-            self.db
-                .view(&path)
-                .ide()
-                .definition(offset)
-                .map(|span| cairn_compiler::db::Place {
-                    path: path.clone(),
+        let definition = |path: &str, at: u32| -> Option<Place> {
+            if across {
+                db.definition(path, at)
+            } else {
+                db.view(path).ide().definition(at).map(|span| Place {
+                    path: path.to_string(),
                     span,
                 })
+            }
         };
-        let Some(declared) = declared else {
+        let Some(declared) = definition(&path, offset) else {
             return Err(format!("nothing declared in {path} is named at that place: point at a function, a type or a member, or at a use of one"));
         };
-        let view = self.db.view(&declared.path);
-        let symbols = view.ide().symbols();
-        let Some(target) = enclosing(&symbols, declared.span) else {
+        let mut files = Files::new(db);
+        let Some(target) = enclosing(files.symbols(&declared.path), declared.span).cloned() else {
             return Err("that name is declared, but not as a function, type or member: `context` is about one of those".into());
         };
-        let text = self.db.text(&declared.path).to_string();
-        let source = SourceFile::new(declared.path.clone(), text.clone());
+        let text = db.text(&declared.path).to_string();
         let whole = text
             .get(target.span.start as usize..target.span.end as usize)
-            .unwrap_or("")
-            .to_string();
-        let mut spent = whole.len() / 4;
-        let mut not_shown = Vec::new();
-        // What it uses: each name in it declared in the project and outside it, once.
-        let (tokens, _) = cairn_compiler::syntax::lexer::lex(&text);
-        let mut seen: Vec<String> = Vec::new();
+            .unwrap_or("");
+        // The answer's own keys and `notShown`, counted before anything goes in.
+        let mut spent = 60;
+        let mut not_shown: Vec<(&str, Value)> = Vec::new();
+        let line = files
+            .at(&declared.path)
+            .source
+            .line_col(target.span.start)
+            .0;
+        let mut declaration = vec![
+            ("file", Value::from(declared.path.as_str())),
+            ("line", line.into()),
+            ("kind", target.kind.into()),
+        ];
+        if let Some(doc) = db
+            .hover(&declared.path, target.name_span.start)
+            .and_then(|h| h.doc)
+        {
+            declaration.push(("docs", doc.into()));
+        }
+        // A declaration over the budget on its own is cut to whole lines.
+        let room =
+            budget.saturating_sub(spent + tokens(&with(obj([]), declaration.clone()).to_json()));
+        let (code, lines_cut) = cut_lines(whole, room);
+        declaration.push(("code", code.into()));
+        let declaration = with(obj([]), declaration);
+        spent += tokens(&declaration.to_json());
+        if lines_cut > 0 {
+            not_shown.push(("declarationLines", lines_cut.into()));
+        }
+        // What it uses: each declaration a name in it stands for, once, outside it. The
+        // file's own view answers for its own names; only a name declared in another file
+        // asks the project, which searches every file.
+        let view = db.view(&declared.path);
+        let ide = view.ide();
+        let resolve = |at: u32| -> Option<Place> {
+            match ide.definition(at) {
+                Some(span) => Some(Place {
+                    path: declared.path.clone(),
+                    span,
+                }),
+                None if across => db.definition(&declared.path, at),
+                None => None,
+            }
+        };
+        let (lexed, _) = cairn_compiler::syntax::lexer::lex(&text);
+        let mut seen: Vec<(String, u32)> = Vec::new();
+        let mut shown: Vec<(String, u32)> = Vec::new();
         let mut uses = Vec::new();
         let mut uses_left = 0;
-        for t in &tokens {
+        for t in &lexed {
             if !matches!(t.kind, cairn_compiler::syntax::lexer::TokenKind::Ident(_))
                 || t.span.start < target.span.start
                 || t.span.end > target.span.end
             {
                 continue;
             }
-            let at = t.span.start;
-            let there = if self.db.in_project(&declared.path) {
-                self.db.definition(&declared.path, at)
-            } else {
-                view.ide()
-                    .definition(at)
-                    .map(|span| cairn_compiler::db::Place {
-                        path: declared.path.clone(),
-                        span,
-                    })
+            let Some(there) = resolve(t.span.start) else {
+                continue;
             };
-            let Some(there) = there else { continue };
             let inside = there.path == declared.path
                 && there.span.start >= target.span.start
                 && there.span.end <= target.span.end;
-            if inside {
+            let key = (there.path.clone(), there.span.start);
+            if inside || seen.contains(&key) {
                 continue;
             }
-            let Some(hover) = self.db.hover(&declared.path, at) else {
-                continue;
-            };
-            // A record's field is in the record's own line, once that is listed.
-            let its = self.db.view(&there.path).ide().symbols();
-            if let Some((field, Some(owner))) = symbol_named_at(&its, there.span, None) {
-                let owner_line = format!("record {}(", owner.name);
-                if field.kind == "field" && seen.iter().any(|c| c.starts_with(&owner_line)) {
+            seen.push(key.clone());
+            // A field of a type already shown is in that type's signature.
+            if let Some((field, Some(owner))) =
+                symbol_named_at(files.symbols(&there.path), there.span, None)
+            {
+                if field.kind == "field"
+                    && shown.contains(&(there.path.clone(), owner.name_span.start))
+                {
                     continue;
                 }
             }
-            if seen.contains(&hover.code) {
+            if spent >= budget {
+                uses_left += 1;
                 continue;
             }
-            seen.push(hover.code.clone());
-            let cost = (hover.code.len() + hover.doc.as_ref().map_or(0, String::len)) / 4 + 8;
+            let Some(hover) = db.hover(&declared.path, t.span.start) else {
+                continue;
+            };
+            let mut fields = vec![("code", Value::from(hover.code.as_str()))];
+            if let Some(doc) = &hover.doc {
+                fields.push(("docs", doc.as_str().into()));
+            }
+            let (line, _) = files.at(&there.path).source.line_col(there.span.start);
+            fields.push(("file", there.path.as_str().into()));
+            fields.push(("line", line.into()));
+            let entry = with(obj([]), fields);
+            let cost = tokens(&entry.to_json()) + 1;
             if spent + cost > budget {
                 uses_left += 1;
                 continue;
             }
             spent += cost;
-            let mut fields = vec![("code", Value::from(hover.code.as_str()))];
-            if let Some(doc) = &hover.doc {
-                fields.push(("docs", doc.as_str().into()));
-            }
-            let at_place = self.elsewhere(&there);
-            fields.push(("file", at_place.get("file").clone()));
-            fields.push(("line", at_place.get("line").clone()));
-            uses.push(with(obj([]), fields));
+            shown.push(key);
+            uses.push(entry);
         }
         if uses_left > 0 {
             not_shown.push(("uses", Value::from(uses_left)));
         }
         // What uses it: the places, the tests apart.
         let places = if across {
-            self.db
-                .references(&declared.path, declared.span.start, false)
+            db.references(&declared.path, declared.span.start, false)
         } else {
-            view.ide()
+            db.view(&declared.path)
+                .ide()
                 .references(declared.span.start, false)
                 .into_iter()
-                .map(|span| cairn_compiler::db::Place {
+                .map(|span| Place {
                     path: declared.path.clone(),
                     span,
                 })
                 .collect()
         };
+        let tests_of_project: Vec<&str> = self.project.as_ref().map_or(Vec::new(), |p| {
+            p.layout
+                .members
+                .iter()
+                .filter(|m| m.role == cairn_compiler::project::Role::Test)
+                .map(|m| m.path.as_str())
+                .collect()
+        });
         let (mut used_by, mut tests) = (Vec::new(), Vec::new());
         let (mut used_left, mut tests_left) = (0, 0);
         for place in &places {
-            let found = self.elsewhere(place);
-            let in_test = place.path.split('/').any(|part| part == "tests") || {
-                let its = self.db.view(&place.path).ide().symbols();
-                enclosing(&its, place.span).is_some_and(|s| s.kind == "test")
-            };
-            let cost = found.to_json().len() / 4;
+            let in_test = tests_of_project.contains(&place.path.as_str())
+                || enclosing(files.symbols(&place.path), place.span)
+                    .is_some_and(|s| s.kind == "test");
             let (list, left) = if in_test {
                 (&mut tests, &mut tests_left)
             } else {
                 (&mut used_by, &mut used_left)
             };
+            if spent >= budget {
+                *left += 1;
+                continue;
+            }
+            let found = files.at(&place.path).location(place.span);
+            let cost = tokens(&found.to_json()) + 1;
             if spent + cost > budget {
                 *left += 1;
                 continue;
@@ -1434,29 +1559,23 @@ impl Server {
         if tests_left > 0 {
             not_shown.push(("tests", Value::from(tests_left)));
         }
-        let (line, _) = source.line_col(target.span.start);
         let mut fields = vec![
-            (
-                "declaration",
-                obj([
-                    ("file", declared.path.as_str().into()),
-                    ("line", line.into()),
-                    ("kind", target.kind.into()),
-                    ("code", whole.as_str().into()),
-                ]),
-            ),
+            ("declaration", declaration),
             ("uses", uses.into()),
             ("usedBy", used_by.into()),
             ("tests", tests.into()),
-            ("tokens", spent.into()),
             ("budget", budget.into()),
         ];
         if !not_shown.is_empty() {
             fields.push(("notShown", with(obj([]), not_shown)));
         }
-        Ok(with(obj([]), fields))
+        // What the answer takes, measured on it as sent.
+        let answer = with(obj([]), fields);
+        let took = tokens(&answer.to_json()) + 8;
+        Ok(with(answer, vec![("tokens", took.into())]))
     }
 
+    /// A place in a file of the project that isn't the one asked about.
     fn elsewhere(&self, place: &cairn_compiler::db::Place) -> Value {
         let there = Asked {
             path: place.path.clone(),
@@ -1559,16 +1678,18 @@ impl Server {
                     if self.db.definition(path, offset).is_none() {
                         return Err("nothing declared in this project is named at that place: it may be a keyword, a literal, or part of the standard library".into());
                     }
+                    let mut files = Files::new(&self.db);
                     let found: Vec<Value> = self
                         .db
                         .references(path, offset, with_declaration)
                         .iter()
-                        .map(|p| self.elsewhere(p))
+                        .map(|p| files.at(&p.path).location(p.span))
                         .collect();
                     let count = found.len();
                     let (found, left) = within(found, budget);
                     return Ok(noted(cut_noted(
                         obj([("count", count.into()), ("references", found.into())]),
+                        "references",
                         left,
                         budget,
                     )));
@@ -1587,6 +1708,7 @@ impl Server {
                 let (found, left) = within(found, budget);
                 Ok(noted(cut_noted(
                     obj([("count", count.into()), ("references", found.into())]),
+                    "references",
                     left,
                     budget,
                 )))
@@ -1615,10 +1737,58 @@ impl Server {
                     with(obj([]), fields)
                 }
                 let budget = budget_arg(args, LIST_BUDGET)?;
-                let symbols: Vec<Value> = ide.symbols().iter().map(|s| entry(s, &asked)).collect();
-                let (symbols, left) = within(symbols, budget);
+                let symbols = ide.symbols();
+                // Whole declarations first, in order, skipping any that doesn't fit...
+                let mut spent = 0;
+                let mut slots: Vec<Option<Value>> = symbols
+                    .iter()
+                    .map(|s| {
+                        let whole = entry(s, &asked);
+                        let cost = tokens(&whole.to_json()) + 1;
+                        (spent + cost <= budget).then(|| {
+                            spent += cost;
+                            whole
+                        })
+                    })
+                    .collect();
+                // ...then a type too large for what was left, with the members that fit.
+                for (s, slot) in symbols.iter().zip(slots.iter_mut()) {
+                    if slot.is_some() || s.children.is_empty() {
+                        continue;
+                    }
+                    let bare = Symbol {
+                        children: Vec::new(),
+                        ..s.clone()
+                    };
+                    let mut cost = tokens(&entry(&bare, &asked).to_json()) + 30;
+                    if spent + cost > budget {
+                        continue;
+                    }
+                    let mut members = Vec::new();
+                    for c in &s.children {
+                        let e = entry(c, &asked);
+                        let more = tokens(&e.to_json()) + 1;
+                        if spent + cost + more > budget {
+                            break;
+                        }
+                        cost += more;
+                        members.push(e);
+                    }
+                    let unshown = s.children.len() - members.len();
+                    spent += cost;
+                    *slot = Some(with(
+                        entry(&bare, &asked),
+                        vec![
+                            ("members", members.into()),
+                            ("membersNotShown", unshown.into()),
+                        ],
+                    ));
+                }
+                let left = slots.iter().filter(|s| s.is_none()).count();
+                let kept: Vec<Value> = slots.into_iter().flatten().collect();
                 Ok(noted(cut_noted(
-                    obj([("file", path.into()), ("declarations", symbols.into())]),
+                    obj([("file", path.into()), ("declarations", kept.into())]),
+                    "declarations",
                     left,
                     budget,
                 )))
@@ -2920,14 +3090,41 @@ mod tests {
         assert_eq!(tests.len(), 1);
         assert_eq!(tests[0].get("line").as_u32(), Some(12));
         assert!(c.get("tokens").as_u32().unwrap() <= 2000);
-        // A small budget keeps the declaration and counts what it leaves out.
-        let small = call(
+        // Its doc comment comes with it.
+        assert_eq!(d.get("docs").as_str(), Some("The cells next to `c`."));
+        // The whole answer is measured, and stays inside its budget.
+        let sent = tokens(&c.to_json()) as u32;
+        assert!(c.get("tokens").as_u32().unwrap() >= sent, "{sent}");
+        // A declaration larger than the budget on its own is cut to whole lines, and the
+        // rest of the answer is counted, not sent.
+        let mut big = String::from("int Big() {\n    var n = 0;\n");
+        for i in 0..400 {
+            big.push_str(&format!("    n += Around(Cell({i}, 0)).Count;\n"));
+        }
+        big.push_str("    return n;\n}\n\nint UsesBig() => Big();\n");
+        let big = format!("{src}\n{big}");
+        let cut = call(
             &mut s,
             "context",
-            &on(src, r#""line":4,"name":"Around","budget":200"#),
+            &on(&big, r#""line":15,"name":"Big","budget":200"#),
         )
         .unwrap();
-        assert!(small.get("tokens").as_u32().unwrap() <= 200);
+        assert!(
+            cut.get("tokens").as_u32().unwrap() <= 200,
+            "{}",
+            cut.to_json()
+        );
+        let code = cut.get("declaration").get("code").as_str().unwrap();
+        assert!(code.starts_with("int Big() {\n    var n = 0;"), "{code}");
+        let lines_cut = cut
+            .get("notShown")
+            .get("declarationLines")
+            .as_u32()
+            .unwrap();
+        assert_eq!(code.lines().count() as u32 + lines_cut, 404);
+        assert_eq!(cut.get("notShown").get("usedBy").as_u32(), Some(1));
+        // Nothing left out, nothing said.
+        assert!(!c.has("notShown"));
         // A local gives the function it is in.
         let local = call(&mut s, "context", &on(src, r#""line":7,"name":"near""#)).unwrap();
         assert!(local
@@ -3058,7 +3255,10 @@ mod tests {
         assert_eq!(refs.get("count").as_u32(), Some(121));
         let shown = refs.get("references").as_array().len() as u32;
         assert!(shown > 0 && shown < 121, "{shown}");
-        assert_eq!(refs.get("notShown").as_u32(), Some(121 - shown));
+        assert_eq!(
+            refs.get("notShown").get("references").as_u32(),
+            Some(121 - shown)
+        );
         assert_eq!(refs.get("budget").as_u32(), Some(200));
         // Within the default, nothing is cut and nothing is said.
         let all = call(
@@ -3072,7 +3272,28 @@ mod tests {
         let outline = call(&mut s, "outline", &on(&program, r#""budget":200"#)).unwrap();
         let shown = outline.get("declarations").as_array().len() as u32;
         assert!(shown > 0 && shown < 121, "{shown}");
-        assert_eq!(outline.get("notShown").as_u32(), Some(121 - shown));
+        assert_eq!(
+            outline.get("notShown").get("declarations").as_u32(),
+            Some(121 - shown)
+        );
+        // A type larger than the whole budget is shown with the members that fit, and the
+        // declarations after it still come.
+        let mut wide = String::from("record Wide(int A) {\n");
+        for i in 0..300 {
+            wide.push_str(&format!("    public int M{i}() => A + {i};\n"));
+        }
+        wide.push_str("}\n\nint After() => 1;\n");
+        let o = call(&mut s, "outline", &on(&wide, r#""budget":400"#)).unwrap();
+        let decls = o.get("declarations").as_array();
+        assert_eq!(decls.len(), 2, "{}", o.to_json());
+        let members = decls[0].get("members").as_array().len() as u32;
+        assert!(members > 0 && members < 300);
+        assert_eq!(
+            decls[0].get("membersNotShown").as_u32(),
+            Some(301 - members)
+        );
+        assert_eq!(decls[1].get("name").as_str(), Some("After"));
+        assert!(!o.has("notShown"));
         // `interface` keeps whole declarations.
         let films = r#"{"path":"../../apps/films","budget":200}"#;
         let cut = call(&mut s, "interface", films).unwrap();
@@ -3082,10 +3303,37 @@ mod tests {
             text.ends_with("\n\n") && text.starts_with("namespace "),
             "{text}"
         );
-        assert!(cut.get("notShown").as_u32().unwrap() > 0);
+        assert!(cut.get("notShown").get("declarations").as_u32().unwrap() > 0);
         let whole = call(&mut s, "interface", r#"{"path":"../../apps/films"}"#).unwrap();
         assert!(!whole.has("notShown"));
         assert!(whole.get("interface").as_str().unwrap().starts_with(text));
+        // In a project, a use in a test file is a test's, whatever its folder is called.
+        let shop = "../../examples/12-shop";
+        let total = call(
+            &mut s,
+            "context",
+            &format!(r#"{{"file":"{shop}/src/orders/order.crn","line":22,"name":"Total"}}"#),
+        )
+        .unwrap();
+        let in_tests: Vec<&str> = total
+            .get("tests")
+            .as_array()
+            .iter()
+            .map(|t| t.get("file").as_str().unwrap())
+            .collect();
+        assert!(
+            !in_tests.is_empty() && in_tests.iter().all(|f| f.contains("/tests/")),
+            "{in_tests:?}"
+        );
+        assert!(total.get("usedBy").as_array().iter().all(|u| !u
+            .get("file")
+            .as_str()
+            .unwrap()
+            .contains("/tests/")));
+        assert_eq!(
+            total.get("declaration").get("docs").as_str(),
+            Some("What the customer pays.")
+        );
         assert!(call(&mut s, "outline", &on(&program, r#""budget":10"#))
             .unwrap_err()
             .contains("200 to 20000"));

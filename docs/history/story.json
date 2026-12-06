@@ -2984,8 +2984,8 @@
           "file": "decision 0054",
           "lines": [
             "{\"file\": \"src/orders/order.crn\", \"line\": 22, \"name\": \"Total\"}",
-            "// context: Total, 5 uses, 1 caller, 1 test, ~200 tokens",
-            "let agent = Agent(instructions: ..., context: 50_000);",
+            "// context: Total, 5 uses, 1 caller, 1 test, ~310 tokens",
+            "let agent = Agent(instructions: ..., maxContext: 50_000);",
             "// full? old tool results cleared, then Err(ContextTooLong)"
           ],
           "kind": "good",

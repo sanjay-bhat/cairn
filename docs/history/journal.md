@@ -1826,3 +1826,27 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   as the time limit. The two are told apart now, and it says it ran out of memory.
 - **Not capped yet.** Memory a `Buffer` takes lives outside the heap Node limits; only
   the time limit stops a snippet that allocates one too large. Said so in the guide.
+
+## 2026-12-06: the review of decision 0054
+
+- **What it found.** Four High findings, eleven Medium. `context` wasn't bounded: a
+  declaration over the budget came back whole, and the count left out the JSON around
+  each entry, so `Total` in `12-shop` took about 310 tokens, not the 200 claimed here
+  earlier today. It was also quadratic: four minutes for a record of 1,500 methods,
+  because `Database::view` copies a single file's whole syntax tree on every call and
+  `context` called it once per name. In the design: clearing one result at a time would
+  rewrite the provider's cache on every call; a writing tool whose result was too large
+  would be told it failed and run again; the note on a cut result sat inside the value;
+  `context:` was a name another proposal (A-M1) wants; and `Agent`'s errors had no room
+  for a `ModelError`.
+- **Fixed.** `context` measures the answer as sent, cuts a declaration to whole lines,
+  includes its doc comment, tells tests apart by the project's roles rather than a folder
+  name, and resolves names through one view: about a second for the 1,500 methods.
+  `outline` fills whole declarations first, then shows a type too large for what is left
+  with the members that fit. The record and chapter 5 now clear in bulk down to six
+  tenths, never answer a writing tool with an error for its size, keep notes outside the
+  value, call the budget `maxContext:`, add `AgentError.Model`, limit the cache warning
+  to prompts that start a conversation, and say what the benchmark doesn't show about
+  code mode.
+- **Not taken.** The reviewer counted 29 open rows for report A; there are 31, two of
+  them "To validate" with a note after it.

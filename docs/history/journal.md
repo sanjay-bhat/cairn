@@ -2003,3 +2003,16 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   because the checker recorded each bare name for the editor before deciding what it
   meant. Rename's own safety check refused, so nothing broke, but references and rename
   now skip a bare `Some`, `Ok` or `Err` call, as the checker and the code generator do.
+
+## 2026-12-06: milestone 5 begins: one loader for every host
+
+- **Started** milestone 5 with its first checkpoint, hosts (decision 0046), split so the
+  maintainer can check in between pieces.
+- **The loader** now finds out where it runs: Deno and Bun each read the module and print
+  their own way (Deno through `Deno.readFile` and `Deno.stdout`, Bun through Node's
+  modules), and both say themselves whether the loader is the file being run
+  (`import.meta.main`). An edge worker may not compile WebAssembly from bytes, so
+  `instantiate` also takes `options.module`, a module the worker imported already
+  compiled; such a module uses the string imports in place of the engine's built-ins.
+- **Only Node is installed here.** The other hosts are tested in CI, which is the only
+  place a host counts as promised anyway.

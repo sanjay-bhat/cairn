@@ -1,13 +1,26 @@
 // Loader written by `cairn build`. Runs the Cairn program in the .wasm file next to it.
 //
 //   node program.mjs            run it (Node 22 or later)
-//   import { run } from "./program.mjs"   from your own JavaScript, in Node or a browser
+//   deno run --allow-read program.mjs, or bun program.mjs
+//   import { run } from "./program.mjs"   from your own JavaScript: Node, Deno, Bun, a
+//                                         browser, or an edge worker (decision 0046)
 //
-// Output goes to stdout in Node and to the console in a browser.
+// Output goes to standard output in Node, Deno and Bun, and to the console elsewhere. The
+// same file runs on every host: it finds out where it is, and takes what it needs there.
 
 const WASM_FILE = "__CAIRN_WASM__";
 
-const isNode = typeof process !== "undefined" && !!process.versions?.node;
+/** Where this loader is running: "deno", "bun", "node", or "web" (a browser or a worker). */
+const HOST =
+  typeof Deno !== "undefined" && typeof Deno.readFile === "function"
+    ? "deno"
+    : typeof Bun !== "undefined"
+      ? "bun"
+      : typeof process !== "undefined" && !!process.versions?.node
+        ? "node"
+        : "web";
+// Node and Bun share Node's file and stream modules.
+const isNode = HOST === "node" || HOST === "bun";
 
 /** A Cairn panic: `panic(...)`, integer overflow, division by zero and other bugs. */
 export class CairnPanic extends Error {
@@ -168,6 +181,14 @@ function makeOutput() {
       flush: () => {},
     };
   }
+  if (HOST === "deno") {
+    const bytes = new TextEncoder();
+    const put = (s) => {
+      const b = bytes.encode(s);
+      for (let at = 0; at < b.length; ) at += Deno.stdout.writeSync(b.subarray(at));
+    };
+    return { print: (s) => put(s + "\n"), write: put, flush: () => {} };
+  }
   let line = "";
   return {
     print: (s) => {
@@ -191,21 +212,25 @@ async function readModule() {
     const { readFile } = await import("node:fs/promises");
     return readFile(url);
   }
+  if (HOST === "deno" && url.protocol === "file:") return Deno.readFile(url);
   const response = await fetch(url);
   return response.arrayBuffer();
 }
 
 /** Compiles and instantiates the module. Returns its exports and the output sink. */
 export async function instantiate(options = {}) {
-  // `options.bytes` is a module the caller already holds (the playground compiles one in
-  // the browser); otherwise it's the .wasm file next to this loader.
-  const bytes = options.bytes ?? (await readModule());
-  // Engines with JS String Builtins use these options; older ones ignore them and use the
-  // imports below instead.
-  const module = await WebAssembly.compile(bytes, {
-    builtins: ["js-string"],
-    importedStringConstants: "'",
-  });
+  // `options.module` is the module already compiled: an edge worker imports it, since a
+  // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
+  // already holds (the playground compiles one in the browser); otherwise it's the .wasm
+  // file next to this loader.
+  // Engines with JS String Builtins use the options below; older ones, and a module
+  // compiled elsewhere, use the imports further down instead.
+  const module =
+    options.module ??
+    (await WebAssembly.compile(options.bytes ?? (await readModule()), {
+      builtins: ["js-string"],
+      importedStringConstants: "'",
+    }));
   compiled = module;
   const strings = {};
   for (const imp of WebAssembly.Module.imports(module)) {
@@ -552,6 +577,8 @@ export async function run() {
 }
 
 async function isMainModule() {
+  // Deno and Bun say so themselves; Node is asked which file it was told to run.
+  if (HOST === "deno" || HOST === "bun") return import.meta.main === true;
   if (!isNode || !process.argv[1]) return false;
   const { fileURLToPath } = await import("node:url");
   const { realpathSync } = await import("node:fs");
@@ -563,5 +590,7 @@ async function isMainModule() {
 }
 
 if (await isMainModule()) {
-  process.exitCode = await run();
+  const code = await run();
+  if (HOST === "deno") Deno.exitCode = code;
+  else process.exitCode = code;
 }

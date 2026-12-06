@@ -1771,3 +1771,18 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   leaves its block. Only one handed back and kept is caught, which is why none of the
   repository's 54 tests fails the new check. The stack is taken with a plain `Error`, not
   a `CairnPanic`, since it isn't one and the rule's tests count every `CairnPanic`.
+
+## 2026-12-06: a `context` tool, because an agent's tokens cost money
+
+- **Asked.** Context matters to an agent and it is expensive: can Cairn do something about
+  it? Two answers, both taken: a tool now, and a decision record on context as a budget.
+- **Built.** `context` in `cairn mcp` hands over, for one declaration, what changing it
+  needs, in place of the files around it: its whole text; the signature and doc comment
+  of each declaration of the project it uses, without bodies; then each place that uses
+  it, its tests apart. All of it fits a `budget` in tokens (four characters to a token,
+  default 2,000), filled in that order; `notShown` counts the rest. On `12-shop`, `Total`
+  comes back in about 200 tokens: five uses, one caller, one test.
+- **What went wrong first.** A record's fields were listed one by one after the record
+  itself, so a field is now skipped when its record is already there. Pointing at a local
+  was meant to be an error; it gives the function it is in instead, which is what an agent
+  editing that function wants.

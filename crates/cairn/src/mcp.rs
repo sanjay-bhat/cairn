@@ -254,6 +254,20 @@ const TOOLS: &[Tool] = &[
         read_only: true,
     },
     Tool {
+        name: "context",
+        title: "Get what changing a declaration needs",
+        description: "Everything needed to change one function, type or member, in one answer sized to a token budget, in place of reading the files around it: its whole text; the signature and doc comment of each declaration of the project it uses (not their bodies); and every place that uses it, the tests apart. Point at the declaration's name or at a use of it; a local gives the function it is in. Filled in that order until `budget` (estimated tokens, default 2000) is spent; `notShown` counts what didn't fit, and `references` or `docs` reach it.",
+        on_file: true,
+        at_position: true,
+        extra: &[(
+            "budget",
+            "integer",
+            "Roughly how many tokens the answer may take: 200 to 20000, default 2000.",
+            false,
+        )],
+        read_only: true,
+    },
+    Tool {
         name: "interface",
         title: "See what a namespace offers",
         description: "What a project's namespaces offer other files, as Cairn declarations without bodies: every function's signature, every type with its members, every constant with its type, and the first paragraph of each doc comment. Nothing private is shown, nor what an opaque type is made of. Read this in place of a namespace's files before using it. `path` is a file or a folder of a project (its `src/orders`, or the project's own folder for all of it).",
@@ -266,6 +280,44 @@ const TOOLS: &[Tool] = &[
         read_only: true,
     },
 ];
+
+/// How many estimated tokens `context` gives when not told.
+const CONTEXT_BUDGET: usize = 2000;
+
+/// The symbol whose name is at `span`, with the symbol it is a member of.
+fn symbol_named_at<'s>(
+    symbols: &'s [Symbol],
+    span: Span,
+    parent: Option<&'s Symbol>,
+) -> Option<(&'s Symbol, Option<&'s Symbol>)> {
+    for s in symbols {
+        if s.name_span == span {
+            return Some((s, parent));
+        }
+        if s.span.start <= span.start && span.end <= s.span.end {
+            if let Some(found) = symbol_named_at(&s.children, span, Some(s)) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// The innermost function, type or member whose span holds `span`.
+fn enclosing(symbols: &[Symbol], span: Span) -> Option<&Symbol> {
+    let mut best = None;
+    for s in symbols {
+        if s.span.start <= span.start && span.end <= s.span.end {
+            best = enclosing(&s.children, span)
+                .filter(|c| c.kind != "variable" && c.kind != "case" && c.kind != "field")
+                .or(Some(s));
+            if s.kind == "variable" {
+                best = None;
+            }
+        }
+    }
+    best
+}
 
 fn tool_json(t: &Tool) -> Value {
     let prop = |ty: &str, description: &str| {
@@ -969,6 +1021,167 @@ impl Server {
     }
 
     /// A place in a file of the project that isn't the one asked about.
+    /// `context`: a declaration's text, what it uses, and what uses it, within a budget of
+    /// estimated tokens (four characters to a token).
+    fn context(&mut self, args: &Value) -> Answer {
+        let budget = match args.get("budget") {
+            Value::Null => CONTEXT_BUDGET,
+            v => match v.as_u32() {
+                Some(n) if (200..=20000).contains(&n) => n as usize,
+                _ => return Err("`budget` is a number of tokens from 200 to 20000".into()),
+            },
+        };
+        let asked = self.open(args)?;
+        let offset = asked.offset(args)?;
+        let path = asked.path.clone();
+        let across = self.db.in_project(&path);
+        // The declaration: where the name at that place is declared.
+        let declared = if across {
+            self.db.definition(&path, offset)
+        } else {
+            self.db
+                .view(&path)
+                .ide()
+                .definition(offset)
+                .map(|span| cairn_compiler::db::Place { path: path.clone(), span })
+        };
+        let Some(declared) = declared else {
+            return Err(format!("nothing declared in {path} is named at that place: point at a function, a type or a member, or at a use of one"));
+        };
+        let view = self.db.view(&declared.path);
+        let symbols = view.ide().symbols();
+        let Some(target) = enclosing(&symbols, declared.span) else {
+            return Err("that name is declared, but not as a function, type or member: `context` is about one of those".into());
+        };
+        let text = self.db.text(&declared.path).to_string();
+        let source = SourceFile::new(declared.path.clone(), text.clone());
+        let whole = text
+            .get(target.span.start as usize..target.span.end as usize)
+            .unwrap_or("")
+            .to_string();
+        let mut spent = whole.len() / 4;
+        let mut not_shown = Vec::new();
+        // What it uses: each name in it declared in the project and outside it, once.
+        let (tokens, _) = cairn_compiler::syntax::lexer::lex(&text);
+        let mut seen: Vec<String> = Vec::new();
+        let mut uses = Vec::new();
+        let mut uses_left = 0;
+        for t in &tokens {
+            if !matches!(t.kind, cairn_compiler::syntax::lexer::TokenKind::Ident(_))
+                || t.span.start < target.span.start
+                || t.span.end > target.span.end
+            {
+                continue;
+            }
+            let at = t.span.start;
+            let there = if self.db.in_project(&declared.path) {
+                self.db.definition(&declared.path, at)
+            } else {
+                view.ide().definition(at).map(|span| cairn_compiler::db::Place {
+                    path: declared.path.clone(),
+                    span,
+                })
+            };
+            let Some(there) = there else { continue };
+            let inside = there.path == declared.path
+                && there.span.start >= target.span.start
+                && there.span.end <= target.span.end;
+            if inside {
+                continue;
+            }
+            let Some(hover) = self.db.hover(&declared.path, at) else {
+                continue;
+            };
+            // A record's field is in the record's own line, once that is listed.
+            let its = self.db.view(&there.path).ide().symbols();
+            if let Some((field, Some(owner))) = symbol_named_at(&its, there.span, None) {
+                let owner_line = format!("record {}(", owner.name);
+                if field.kind == "field" && seen.iter().any(|c| c.starts_with(&owner_line)) {
+                    continue;
+                }
+            }
+            if seen.contains(&hover.code) {
+                continue;
+            }
+            seen.push(hover.code.clone());
+            let cost = (hover.code.len() + hover.doc.as_ref().map_or(0, String::len)) / 4 + 8;
+            if spent + cost > budget {
+                uses_left += 1;
+                continue;
+            }
+            spent += cost;
+            let mut fields = vec![("code", Value::from(hover.code.as_str()))];
+            if let Some(doc) = &hover.doc {
+                fields.push(("docs", doc.as_str().into()));
+            }
+            let at_place = self.elsewhere(&there);
+            fields.push(("file", at_place.get("file").clone()));
+            fields.push(("line", at_place.get("line").clone()));
+            uses.push(with(obj([]), fields));
+        }
+        if uses_left > 0 {
+            not_shown.push(("uses", Value::from(uses_left)));
+        }
+        // What uses it: the places, the tests apart.
+        let places = if across {
+            self.db.references(&declared.path, declared.span.start, false)
+        } else {
+            view.ide()
+                .references(declared.span.start, false)
+                .into_iter()
+                .map(|span| cairn_compiler::db::Place { path: declared.path.clone(), span })
+                .collect()
+        };
+        let (mut used_by, mut tests) = (Vec::new(), Vec::new());
+        let (mut used_left, mut tests_left) = (0, 0);
+        for place in &places {
+            let found = self.elsewhere(place);
+            let in_test = place.path.split('/').any(|part| part == "tests") || {
+                let its = self.db.view(&place.path).ide().symbols();
+                enclosing(&its, place.span).is_some_and(|s| s.kind == "test")
+            };
+            let cost = found.to_json().len() / 4;
+            let (list, left) = if in_test {
+                (&mut tests, &mut tests_left)
+            } else {
+                (&mut used_by, &mut used_left)
+            };
+            if spent + cost > budget {
+                *left += 1;
+                continue;
+            }
+            spent += cost;
+            list.push(found);
+        }
+        if used_left > 0 {
+            not_shown.push(("usedBy", Value::from(used_left)));
+        }
+        if tests_left > 0 {
+            not_shown.push(("tests", Value::from(tests_left)));
+        }
+        let (line, _) = source.line_col(target.span.start);
+        let mut fields = vec![
+            (
+                "declaration",
+                obj([
+                    ("file", declared.path.as_str().into()),
+                    ("line", line.into()),
+                    ("kind", target.kind.into()),
+                    ("code", whole.as_str().into()),
+                ]),
+            ),
+            ("uses", uses.into()),
+            ("usedBy", used_by.into()),
+            ("tests", tests.into()),
+            ("tokens", spent.into()),
+            ("budget", budget.into()),
+        ];
+        if !not_shown.is_empty() {
+            fields.push(("notShown", with(obj([]), not_shown)));
+        }
+        Ok(with(obj([]), fields))
+    }
+
     fn elsewhere(&self, place: &cairn_compiler::db::Place) -> Value {
         let there = Asked {
             path: place.path.clone(),
@@ -983,6 +1196,7 @@ impl Server {
             "explain" => return explain(args),
             "manager" => return self.manager(args),
             "interface" => return self.interface(args),
+            "context" => return self.context(args),
             _ => {}
         }
         let asked = self.open(args)?;
@@ -2009,8 +2223,8 @@ mod tests {
             .iter()
             .map(|t| t.get("name").as_str().unwrap())
             .collect();
-        // The eight tools of decision 0016, decision 0038's manager, and decision
-        // 0040's interface.
+        // The eight tools of decision 0016, decision 0038's manager, context
+        // (Phase 4 milestone 4), and decision 0040's interface.
         assert_eq!(
             names,
             [
@@ -2023,6 +2237,7 @@ mod tests {
                 "test",
                 "explain",
                 "manager",
+                "context",
                 "interface",
             ]
         );
@@ -2386,6 +2601,36 @@ mod tests {
             (n.get("column").as_u32(), n.get("endColumn").as_u32()),
             (Some(18), Some(19))
         );
+    }
+
+    #[test]
+    fn context_gives_a_declaration_what_it_uses_and_what_uses_it() {
+        let mut s = Server::new();
+        // Asked at a use of `Around`: the answer is about its declaration.
+        let src = "record Cell(int Row, int Col);\n\n/// The cells next to `c`.\nList<Cell> Around(Cell c) => [Cell(c.Row + 1, c.Col)];\n\nint Steps(Cell start) {\n    let near = Around(start);\n    return near.Count;\n}\n\ntest \"one around\" {\n    Assert.Equal(1, Around(Cell(0, 0)).Count);\n}\n";
+        let c = call(&mut s, "context", &on(src, r#""line":7,"name":"Around""#)).unwrap();
+        let d = c.get("declaration");
+        assert_eq!(d.get("line").as_u32(), Some(4));
+        assert_eq!(d.get("kind").as_str(), Some("function"));
+        assert!(d.get("code").as_str().unwrap().starts_with("List<Cell> Around(Cell c)"));
+        // What it uses, declared outside it: `Cell`, once, with no local of its own.
+        let uses: Vec<&str> = c.get("uses").as_array().iter().map(|u| u.get("code").as_str().unwrap()).collect();
+        assert_eq!(uses, ["record Cell(int Row, int Col)"]);
+        // What uses it: `Steps`, and the test apart.
+        let by = c.get("usedBy").as_array();
+        assert_eq!(by.len(), 1);
+        assert_eq!(by[0].get("line").as_u32(), Some(7));
+        let tests = c.get("tests").as_array();
+        assert_eq!(tests.len(), 1);
+        assert_eq!(tests[0].get("line").as_u32(), Some(12));
+        assert!(c.get("tokens").as_u32().unwrap() <= 2000);
+        // A small budget keeps the declaration and counts what it leaves out.
+        let small = call(&mut s, "context", &on(src, r#""line":4,"name":"Around","budget":200"#)).unwrap();
+        assert!(small.get("tokens").as_u32().unwrap() <= 200);
+        // A local gives the function it is in.
+        let local = call(&mut s, "context", &on(src, r#""line":7,"name":"near""#)).unwrap();
+        assert!(local.get("declaration").get("code").as_str().unwrap().starts_with("int Steps"));
+        assert!(call(&mut s, "context", &on(src, r#""line":4,"name":"Around","budget":5"#)).is_err());
     }
 
     #[test]

@@ -547,12 +547,22 @@ The second is for taking lists apart by their shape: `[]` is an empty list, `[fi
 
 And another stack of the research homework got marked: fourteen more ideas checked, seven adopted, one (a debugger) put back on the shelf for later.
 
+## Day eight, last thing: fewer words (decision 58)
+
+*6 December.*
+
+The maintainer looked at the website and said it was "waaay too verbose, like it's a task trying to go through it". Fair. It had about 1,370 words on the front page, and the best part, the little mountain scene with its stack of stones, was hidden below all that text.
+
+So the page got a haircut. The mountains are now the first thing you see. Each section says one thing, with one heading and one line, and shows it working; the rest is behind a click if you want it. Three new toys: the roadmap is now a climb up a ridge with a flag at "you are here", the claims are pebbles you can flip over to see the proof, and at the bottom there's a summit register that notes what you did on the way down the page (stones stacked, errors made and fixed). It's kept in your own browser and never sent anywhere.
+
+And to stop the page growing back, a robot now counts its words on every change: 350 at most for the whole page. Right now it has 312.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:
 
 - Phase 3 of fourteen planned phases is finished: all nine milestones, the robots' exam included.
-- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54), a polite way to retire a name (decision 55), and guards and list shapes (decision 56). The fourth milestone, small tools for agents, is built. One of the phase's small pieces, the manager for stuck agents, arrived early.
+- Phase 4 has begun. Its plan is written and its first four decisions are made (39 to 42). The first is built and released: programs spread over several files. So is the second: opaque types, printed interfaces, and editor tools that work across files. Databases and a framework are planned too (decisions 43 and 44), and ten more features have their places on the map (decision 45). The designs for hosts, waiting, permissions and npm are settled (decisions 46 to 49). The third milestone is built: strings you can index, records that sort, and the whole standard library written down (decisions 50 to 52). And emojis by name (decision 53), and a plan for keeping what AI agents read short and cheap (decision 54), a polite way to retire a name (decision 55), guards and list shapes (decision 56), and a shorter website (decision 58). The fourth milestone, small tools for agents, is built. One of the phase's small pieces, the manager for stuck agents, arrived early.
 - What works: the language's core, its data, tests, the formatter, the playground, editor support and the agent tools.
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.

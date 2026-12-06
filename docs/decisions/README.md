@@ -61,5 +61,6 @@ Each record states one design decision, the options that were considered and why
 | [0055](0055-deprecated.md) | `[Deprecated("why", use: "New")]`: every use warns (C0253), `use:` names a declaration beside it and gives a fix, certain when the types match; `[Obsolete]` is C0255 with a fix; always a warning | Accepted (v0) |
 | [0056](0056-let-else-and-list-patterns.md) | Rust's `let Some(user) = x else { return ...; };`, chosen over C#'s `is not`; list patterns `[]`, `[first, ..]`, `[.., last]`, whose `..` binds nothing, so a copy is a slice in plain sight; C0124, C0125, C0256, C0257 | Accepted (v0) |
 | [0057](0057-research-batch-two.md) | The second fourteen research proposals validated: `Task.All(max:)` (M5), `cairn init --agent` (M7), the primer and `llms.txt` (Phase 4), fuel and capability fakes (Phase 5), cached tests and evals (Phase 7), a `[lints]` profile (Phase 8) adopted; the debugger not; two deferred to M6 | Accepted (v0) |
+| [0058](0058-the-home-page-in-few-words.md) | The home page in few words: the landscape first, seven sections of one idea each, the detail behind a click, Camp 4, pebbles and a summit register; a word budget `scripts/check-words.py` checks in CI (hero 45, section 40, page 350) | Accepted (v0) |
 
 "Accepted (v0)" means the decision holds for the v0 spec and is expected to be revisited once the compiler exists.

@@ -27,6 +27,9 @@ step "The website builds (scripts/build-site.py)"
 cargo build --quiet --locked -p cairn
 python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
 
+step "The home page keeps to its word budget (scripts/check-words.py)"
+python3 scripts/check-words.py target/site/index.html
+
 step "The playground's compiler works (scripts/test-playground.mjs)"
 if command -v node >/dev/null; then
   node scripts/test-playground.mjs target/site

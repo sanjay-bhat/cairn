@@ -612,24 +612,62 @@ def main():
           f"({data['history']['panels']} panels, {data['history']['entries']} search entries).")
 
 
+def numbers(data):
+    """The number strip under "Where it's at": what has been made, counted when the site is built."""
+    two_sum = next(d for d in data["demos"] if d["id"] == "two-sum")
+    models = data["models"]["models"]
+    first = sum(m["first"] for m in models) / max(1, sum(m["n"] for m in models))
+    tasks = len([t for t in os.listdir(os.path.join(ROOT, "bench/models/tasks")) if not t.startswith(".")])
+    codes = len(re.findall(r"^\| C\d{4} \|", read("docs/errors.md"), flags=re.M))
+    decisions = len([f for f in os.listdir(os.path.join(ROOT, "docs/decisions")) if re.match(r"\d{4}-", f)])
+    cells = [(kb(two_sum["bytes"]), "two-sum.wasm, all of it"),
+             (f"{first:.0%}", f"right first time, {len(models)} models"),
+             (str(codes), "error codes with examples"),
+             (str(decisions), "decisions written down")]
+    return "".join(f'<div><b>{n}</b><span>{esc(what)}</span></div>' for n, what in cells)
+
+
+def pebble_labels(data):
+    """The pebbles in "Built for AI": two or three words each; a tap shows the proof."""
+    two_sum = next(d for d in data["demos"] if d["id"] == "two-sum")
+    return [("null", "no null"), ("uses", "uses: Net"), ("fixes", "fixes as data"),
+            ("size", kb(two_sum["bytes"])), ("tests", "tests built in"), ("evals", "evals in CI")]
+
+
+def finished(m):
+    """A milestone that is done: "Done", or "Built and reviewed", as `docs/phase-4.md` says."""
+    s = m["status"].lower()
+    return s.startswith("done") or s.startswith("built and reviewed")
+
+
 def write_pages(data, out, base, more_pages=()):
     """Fills the home page's `{{placeholders}}` and writes the files search engines want."""
     demo, example, now = data["demos"][0], data["examples"][0], next(p for p in data["phases"] if p["state"] == "now")
     # A milestone's name inside a sentence: its first letter in lower case, the rest as written.
     plain = lambda m: (lambda n: n[:1].lower() + n[1:])(m["name"].split(". ", 1)[1])
-    done = [plain(m) for m in data["milestones"] if m["status"].startswith("Done")]
-    todo = [plain(m) for m in data["milestones"] if not m["status"].startswith("Done")]
+    done = [plain(m) for m in data["milestones"] if finished(m)]
+    todo = [plain(m) for m in data["milestones"] if not finished(m)]
+    # The status sign under the headline: what runs today, in a few words (decision 0032).
+    by_name = {m["name"].split(".")[0]: finished(m) for m in data["milestones"]}
+    signs = [("language", True), ("modules", by_name.get("M1", False)),
+             ("agent tools", by_name.get("M4", False)),
+             ("permissions", False, "Phase 5"), ("AI library", False, "Phase 6")]
     langs = [("cs", "C#", "TwoSum.cs", "csharp"), ("rs", "Rust", "two_sum.rs", "rust"), ("crn", "Cairn", "two-sum.crn", "cairn")]
     panes = ""
+    lines_of = {}
     for lid, name, file, key in langs:
         src = data["twoSum"][key]
         count = len([l for l in src.split("\n") if l.strip()])
+        lines_of[lid] = count
         panes += (f'<div class="card" data-lang="{lid}"><div class="panehead"><span class="dot" style="background:var(--{lid})"></span>'
                   f'<b>{name}</b><span class="file">{file}</span><span class="lines">{count} lines</span></div>'
                   f'<pre class="code" tabindex="0" role="region" aria-label="Two Sum in {name}">{render(src, lid)}</pre></div>')
     fill = {
         "data": json.dumps(data).replace("</", "<\\/"),
         "phase_pill": f"Phase {now['n']} · {len(done)} of {len(data['milestones'])}",
+        "status": "".join(
+            f'<span class="chip ok">{name}</span>' if ok else f'<span class="chip later">{name} <small>{rest[0] if rest else "soon"}</small></span>'
+            for name, ok, *rest in signs),
         "today": ("<b>Runs today:</b> numbers, strings, functions, records, classes, enums, generics, interfaces, "
                   "closures, lists, maps, sets and bytes shared with JavaScript"
                   + (f", plus {', '.join(done)}. " if done else ". ")
@@ -643,22 +681,23 @@ def write_pages(data, out, base, more_pages=()):
         "panes": panes,
         "bicode": render(data["twoSum"]["cairn"], "crn"),
         "biout": esc(data["twoSum"]["check"]),
-        "whytabs": "".join(f'<button class="whytab" role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{x["id"]}"><b>{esc(x["title"])}</b><span>examples/{x["id"]}.crn</span></button>' for i, x in enumerate(data["examples"])),
+        "whytabs": "".join(f'<button class="whytab" role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{x["id"]}"><b>{esc(x["title"])}</b><span>examples/{x["id"]}.crn</span></button>' for i, x in enumerate(data["examples"]))
+                   + '<button class="whytab" role="tab" aria-selected="false" data-id="holes"><b>Holes for agents</b><span>outline.crn</span></button>',
         "whyfile": f'examples/{example["id"]}.crn',
         "whycode": render(example["source"], "crn"),
         "track": "".join(f'<div class="phase {p["state"]}"><span class="n">PHASE {p["n"]}</span><b>{esc(p["name"])}</b><span class="st">{"✓ done" if p["state"] == "done" else "● now" if p["state"] == "now" else "planned"}</span></div>' for p in data["phases"] if p["n"] <= 8),
+        # One row of names: ✓ tested, ◐ partly, ○ not yet. What each means is on the
+        # editors' own page (editors/README.md), where the table is.
         "editors": "".join(
-            f'<div class="ed {e["state"]}"><b>{esc(e["name"])}</b><span>{ticks(e["what"])}</span>'
-            f'<i>{esc({"tested": "✓ tested", "partly": "◐ partly tested", "checked": "◐ checked", "draft": "untested"}[e["state"]])}</i>'
-            f'<small>{ticks(e["tested"])}</small></div>'
+            f'<span class="ed {e["state"]}" title="{esc({"tested": "tested on every change", "partly": "partly tested", "checked": "checked", "draft": "not tested yet"}[e["state"]])}">'
+            f'{ {"tested": "✓", "partly": "◐", "checked": "◐", "draft": "○"}[e["state"]] } {esc(e["name"])}</span>'
             for e in data["editors"]),
-        "agentcode": render(data["agents"]["source"], "crn"),
         "agentout": esc(data["agents"]["check"]),
-        "agentholes": str(len(data["agents"]["holes"])),
-        # The hole with something one step away, if there is one: it shows the most.
-        "agentjson": esc(json.dumps(next((h for h in data["agents"]["holes"] if h["nearby"]), data["agents"]["holes"][-1]))),
-        "agenttools": ", ".join(f"<code>{esc(t)}</code>" for t in data["agents"]["tools"]),
-        "agenttoolcount": str(len(data["agents"]["tools"])),
+        "twosum_head": f"Two Sum: {lines_of['cs']} lines of C#, {lines_of['rs']} of Rust, {lines_of['crn']} of Cairn.",
+        "progress_head": f"Phase {now['n']} of 8.",
+        "numbers": numbers(data),
+        "pebbles": "".join(f'<button class="pebble" data-id="{pid}" aria-expanded="false"><span>{label}</span></button>'
+                           for pid, label in pebble_labels(data)),
         "edtabs": "".join(
             f'<button role="tab" aria-selected="{"true" if i == 0 else "false"}" data-id="{r["id"]}">{esc(r["name"])}</button>'
             for i, r in enumerate(data["recordings"])),
@@ -668,7 +707,7 @@ def write_pages(data, out, base, more_pages=()):
                     if r["kind"] == "image" else "")(data["recordings"][0]),
         "edfirstcap": esc(data["recordings"][0]["captions"][1]),
         "editorcount": str(sum(1 for e in data["editors"] if e["state"] in ("tested", "partly", "checked"))),
-        "ms": "".join(f'<div class="{"done" if m["status"].startswith("Done") else ""}">{esc(m["name"])}<i>{esc(m["status"].split(";")[0].lower())}</i></div>' for m in data["milestones"]),
+        "ms": "".join(f'<div class="{"done" if finished(m) else ""}">{esc(m["name"])}<i>{esc(m["status"].split(";")[0].lower())}</i></div>' for m in data["milestones"]),
         "built": (
             "The Cairn compiler made every example, error message and landscape on this page."
             + f' Built {data["built"]} from <a href="{REPO}/commit/{data["commit"]}">this change</a>.'

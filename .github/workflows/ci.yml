@@ -61,6 +61,9 @@ jobs:
       # (decision 0007).
       - name: The website builds, within the size budgets
         run: python3 scripts/build-site.py --cairn target/debug/cairn --out target/site
+      # Decision 0058: the home page says each thing in few words; this counts them.
+      - name: The home page keeps to its word budget
+        run: python3 scripts/check-words.py target/site/index.html
       - name: The playground's compiler checks, builds, formats and runs programs
         run: node scripts/test-playground.mjs target/site
       # The History pages' search runs in the browser: it must never read a query or the

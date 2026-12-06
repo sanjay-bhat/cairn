@@ -118,7 +118,7 @@ nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
 /* The landscape: drawn on a canvas behind the hero by art.js, from numbers a Cairn program
    computes. The hero's last 340px is left clear so the mountains and the cairn show. */
 #scene { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; cursor: pointer; }
-.scenegap { height: 380px; }
+.scenegap { height: 340px; }
 .hero .wrap.scenebar { position: absolute; left: 0; right: 0; bottom: 18px; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 .scenebar button { font: 500 13px var(--body); color: var(--fg); background: color-mix(in srgb, var(--surface) 78%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--line-2); border-radius: 999px; padding: 7px 13px; cursor: pointer; list-style: none; }
 .scenebar button:hover, .scenebar button[aria-expanded="true"] { border-color: var(--sand); }
@@ -143,14 +143,14 @@ main { position: relative; }
 .artpanel .say { padding: 16px 18px; font-size: 15px; border-bottom: 1px solid var(--line); max-width: 78ch; }
 .artpanel pre.code { max-height: 420px; }
 @media (max-width: 700px) { .scenegap { height: 470px; } }
-@media (min-width: 1000px) { .hero .wrap { grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr); align-items: start; } }
 .pill { display: inline-flex; gap: 8px; align-items: center; font-size: 13.5px; padding: 5px 12px 5px 6px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); text-decoration: none; }
 .pill b { white-space: nowrap; background: var(--sand-tint); color: var(--sand-ink); padding: 1px 8px; border-radius: 999px; font-weight: 600; font-size: 12.5px; }
-.hero h1 { font-size: clamp(44px, 6.4vw, 78px); font-weight: 800; margin: 22px 0 18px; }
+.hero { padding-top: 44px; }
+.hero h1 { font-size: clamp(40px, 5.4vw, 74px); font-weight: 800; margin: 16px 0 12px; max-width: 16em; }
 .hero h1 em { font-style: italic; color: var(--sand); }
-.hero .lede { font-size: 18.5px; color: var(--muted); max-width: 34em; }
+.hero .lede { font-size: 18.5px; color: var(--muted); max-width: 48em; }
 .hero .lede b { color: var(--fg); font-weight: 600; }
-.install { margin-top: 28px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); max-width: 560px; overflow: hidden; }
+.install { border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); max-width: 560px; flex: 1 1 420px; min-width: 0; }
 .install .tabs { display: flex; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .install .tabs button { white-space: nowrap; }
 .install .tabs button { background: none; border: 0; padding: 8px 14px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
@@ -161,20 +161,88 @@ main { position: relative; }
 .install .cmd a { color: var(--sand-ink); }
 .copy { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; color: var(--muted); }
 .copy.done { color: var(--ok); border-color: var(--ok); }
-.install .hint { padding: 0 16px 12px; font-size: 13px; color: var(--muted); }
-.install .hint:empty { display: none; }
-.cta { display: flex; gap: 12px; margin-top: 22px; flex-wrap: wrap; }
-.today { margin-top: 14px; font-size: 14.5px; color: var(--muted); max-width: 40em; border-left: 2px solid var(--sand); padding-left: 12px; }
+.install .hint { font-size: 13px; color: var(--muted); }
+.cta { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; align-items: center; }
+.cta .btn.primary { padding: 14px 22px; }
+/* The status sign: what runs today, said once (decision 0032), the details behind a click. */
+.status { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 16px; font-size: 13.5px; }
+.status .label { font: 600 11.5px var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--surface) 80%, transparent); }
+.chip.ok { border-color: color-mix(in srgb, var(--ok) 45%, var(--line-2)); }
+.chip.ok::before { content: "✓"; color: var(--ok); font-weight: 700; }
+.chip.later { color: var(--muted); }
+.chip.later::before { content: "○"; }
+.chip small { color: var(--faint); }
+.status details.more { flex-basis: 100%; }
+.status details.more summary { cursor: pointer; color: var(--sand-ink); width: max-content; font-size: 13px; }
+.today { margin-top: 10px; font-size: 14px; color: var(--muted); max-width: 44em; border-left: 2px solid var(--sand); padding-left: 12px; }
 .today b { color: var(--fg); font-weight: 600; }
-/* On a phone the runner comes right after the headline, before the install box. */
-@media (max-width: 999px) {
-  .hero .wrap { gap: 0; }
-  .hero .intro { display: contents; }
-  .hero .intro > * { order: 1; }
-  .hero .runner { order: 2; margin: 28px 0 4px; }
-  .hero .intro > .install, .hero .intro > .cta { order: 3; }
-}
+.install details.tip { position: relative; }
+.install details.tip summary { list-style: none; cursor: pointer; color: var(--muted); font-family: var(--body); padding: 2px 4px; }
+.install details.tip summary::-webkit-details-marker { display: none; }
+.install details.tip .hint { position: absolute; right: 0; top: 28px; width: min(320px, 80vw); z-index: 5; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); font-family: var(--body); white-space: normal; }
 footer a, .pill { min-height: 28px; }
+
+/* ---------------------------------------------------------------- the redesign's pieces */
+/* `hidden` means hidden, whatever a class's `display` says. */
+[hidden] { display: none !important; }
+/* Panels: the details behind a click. */
+details > summary { cursor: pointer; }
+.glance > summary, .msmore > summary { padding: 14px 18px; color: var(--sand-ink); font-weight: 500; }
+.glance[open] > summary { border-bottom: 1px solid var(--line); }
+.msmore { margin-top: 18px; }
+.msmore > summary { padding: 6px 0; width: max-content; }
+/* Pebbles: claims as stones; a tap turns one over. */
+.pebbles { display: flex; flex-wrap: wrap; gap: 14px 10px; margin: 8px 0 18px; }
+.pebble { position: relative; display: grid; place-items: center; width: 140px; height: 64px; border: 0; background: none; padding: 0; color: var(--fg); font: 600 14px var(--body); cursor: pointer; }
+.pebble:not(.shaped) { background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 46% 54% 48% 52% / 58% 52% 48% 42%; }
+.pebble svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pebble svg path { fill: var(--surface-2); stroke: var(--line-2); stroke-width: 1.5; transition: fill 0.2s, transform 0.25s; transform-origin: 50% 60%; }
+.pebble:hover svg path, .pebble[aria-expanded="true"] svg path { fill: var(--sand-tint); stroke: var(--sand); }
+.pebble[aria-expanded="true"] svg path { transform: rotate(-4deg) translateY(-3px); }
+.pebble span { position: relative; }
+.pebbleproof { margin-bottom: 18px; overflow: hidden; }
+.pebbleproof .say { padding: 14px 18px 4px; font-size: 15.5px; }
+.pebbleproof pre.code { max-height: 160px; }
+/* The number strip, as Stripe does it: numbers over adjectives. */
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px 24px; margin: 6px 0 26px; }
+.numbers b { display: block; font: 800 clamp(30px, 4vw, 44px)/1.1 var(--display); color: var(--fg); }
+.numbers span { color: var(--muted); font-size: 14px; }
+/* Camp 4: the roadmap as a climb. */
+.camp { margin: 0; }
+#campsvg { width: 100%; height: auto; display: block; overflow: visible; }
+#campsvg .far { fill: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+#campsvg .ridge { fill: var(--surface-2); stroke: var(--line-2); stroke-width: 1.5; }
+#campsvg .mist { fill: var(--faint); font: italic 13px var(--body); }
+#campsvg .cairnmark path { fill: var(--surface); stroke: var(--fg); stroke-width: 1.4; }
+#campsvg .pole { stroke: var(--fg); stroke-width: 2; }
+#campsvg .flag { fill: var(--sand); }
+#campsvg .here { fill: var(--sand-ink); font: 600 13px var(--body); }
+#campsvg .hollow { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+#campsvg .num { fill: var(--muted); font: 600 13px var(--mono); }
+#campsvg .name { fill: var(--fg); font: 12px var(--body); opacity: 0; transition: opacity 0.2s; }
+#campsvg .campsite { cursor: default; outline: none; }
+#campsvg .campsite:hover .name, #campsvg .campsite:focus .name, #campsvg .campsite.now .name { opacity: 1; }
+.camp figcaption { margin-top: 6px; color: var(--muted); font-size: 14px; }
+/* Editors in one row. */
+.edrow { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 18px; font-size: 14.5px; }
+.edrow .ed { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+.edrow .ed.tested { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.edrow .ed.draft { color: var(--muted); }
+/* Why not just use: one answer at a time. */
+.compare { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.compare details { order: 0; }
+.compare details > summary { list-style: none; padding: 8px 16px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); font-weight: 500; }
+.compare details > summary::-webkit-details-marker { display: none; }
+.compare details[open] > summary { border-color: var(--sand); background: var(--sand-tint); color: var(--sand-ink); }
+.compare details > p { position: absolute; left: 0; right: 0; margin-top: 12px; max-width: 62ch; font-size: 15.5px; }
+.compare { position: relative; padding-bottom: 92px; }
+/* The summit register, at the foot of the trail. */
+.register { text-align: center; padding: 72px 0 40px; }
+.register h2 { font-size: clamp(26px, 3vw, 34px); }
+.register #registerlog { font-size: 17px; margin: 10px auto 0; max-width: 38em; }
+.register .cta { justify-content: center; }
+.register .muted { font-size: 13px; margin-top: 10px; }
 
 /* ---------------------------------------------------------------- shared code panes */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); min-width: 0; }
@@ -377,10 +445,10 @@ footer .wordmark { color: var(--fg); }
   <div class="wrap">
     <a class="brand" href="./"><svg role="img" aria-label="Cairn logo"><use href="#mark"/></svg><span class="wordmark">cairn</span></a>
     <div class="navlinks">
-      <a href="#try">Try it</a>
+      <a href="#run-it">Try it</a>
       <a href="#two-sum">Two Sum</a>
       <a href="#break-it">Errors</a>
-      <a href="#why">Why Cairn</a>
+      <a href="#why">Built for AI</a>
       <a href="play/">Playground</a>
       <a href="bench/">Benchmarks</a>
       <a href="history/">History</a>
@@ -395,12 +463,11 @@ footer .wordmark { color: var(--fg); }
       <details class="menu">
         <summary class="iconbtn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
         <nav aria-label="Sections">
-          <a href="#try">Try it</a>
+          <a href="#run-it">Try it</a>
           <a href="#two-sum">Two Sum</a>
           <a href="#break-it">Errors</a>
-          <a href="#why">Why Cairn</a>
+          <a href="#why">Built for AI</a>
           <a href="#editors">Editors</a>
-          <a href="#agents">Agents</a>
           <a href="play/">Playground</a>
           <a href="bench/">Benchmarks</a>
           <a href="history/">History</a>
@@ -417,33 +484,21 @@ footer .wordmark { color: var(--fg); }
   <canvas id="scene" aria-hidden="true"></canvas>
   <div class="wrap">
     <div class="intro">
-      <a class="pill" href="roadmap/"><b id="phase-pill">{{phase_pill}}</b><span>Being built in the open: see the roadmap →</span></a>
+      <a class="pill" href="roadmap/"><b id="phase-pill">{{phase_pill}}</b><span aria-hidden="true">→</span></a>
       <h1>The language your model writes and your product can <em>safely run.</em></h1>
-      <p class="lede"><b>A language for building AI software.</b> C#-style syntax, Rust-style types, and permissions on every function, compiled to WebAssembly so the same code runs in the browser, on servers and at the edge. Easy for people to read, and for coding agents to write. Yes, another programming language. This one checks the robot's homework.</p>
-      <p class="today">{{today}}</p>
-      <div class="install" role="group" aria-label="Install Cairn">
-        <div class="tabs" role="tablist" aria-label="How to install" id="installtabs">
-          <button role="tab" aria-selected="true" data-id="source">From source</button>
-        </div>
-        <div class="cmd"><span class="prompt">$</span><code id="cmd">cargo install --git https://github.com/sanjay-bhat/cairn cairn</code><button class="copy" id="copy">Copy</button></div>
-        <p class="hint" id="hint">Needs Rust. Prebuilt downloads are on <a href="https://github.com/sanjay-bhat/cairn/releases">GitHub Releases</a>.</p>
+      <p class="lede">C#-style syntax. Rust-style types. Permissions on every function. Compiled to WebAssembly.</p>
+      <div class="status" role="group" aria-label="What runs today">
+        <span class="label">Runs today</span>{{status}}
+        <details class="more"><summary>What exactly?</summary><p class="today">{{today}}</p></details>
       </div>
       <div class="cta">
-        <a class="btn primary" href="#two-sum">See Two Sum in three languages</a>
-        <a class="btn" href="https://github.com/sanjay-bhat/cairn/blob/main/docs/guide.md">Read the guide</a>
-      </div>
-    </div>
-
-    <div class="card runner" role="region" aria-label="Run Cairn programs in your browser">
-      <div class="demotabs" role="tablist" aria-label="Programs" id="demotabs">{{demotabs}}</div>
-      <p class="blurb" id="demoblurb">{{demoblurb}}</p>
-      <pre class="code" id="democode" tabindex="0" role="region" aria-label="The program's source">{{democode}}</pre>
-      <div>
-        <div class="runbar">
-          <button class="run" id="run"><svg viewBox="0 0 12 12"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>Run in your browser</button>
-          <span class="stat" id="demostat">{{demostat}}</span>
+        <a class="btn primary" href="#run-it">Run it ↓</a>
+        <div class="install" role="group" aria-label="Install Cairn">
+          <div class="tabs" role="tablist" aria-label="How to install" id="installtabs">
+            <button role="tab" aria-selected="true" data-id="source">From source</button>
+          </div>
+          <div class="cmd"><span class="prompt">$</span><code id="cmd">cargo install --git https://github.com/sanjay-bhat/cairn cairn</code><button class="copy" id="copy">Copy</button><details class="tip"><summary aria-label="About this command">ⓘ</summary><p class="hint" id="hint">Needs Rust.</p></details></div>
         </div>
-        <div class="output" id="demoout" aria-live="polite"><span class="sys">These programs were compiled to WebAssembly by today's Cairn compiler when this page was built. Press Run to execute one here, with Wasm GC.</span></div>
       </div>
     </div>
   </div>
@@ -468,13 +523,33 @@ footer .wordmark { color: var(--fg); }
   </div>
 </div>
 
+<section class="block" id="run-it">
+  <div class="wrap">
+    <div class="head reveal">
+      <p class="eyebrow">Try it</p>
+      <h2>Real Cairn, running in this tab.</h2>
+    </div>
+    <div class="card runner reveal" role="region" aria-label="Run Cairn programs in your browser">
+      <div class="demotabs" role="tablist" aria-label="Programs" id="demotabs">{{demotabs}}</div>
+      <p class="blurb" id="demoblurb">{{demoblurb}}</p>
+      <pre class="code" id="democode" tabindex="0" role="region" aria-label="The program's source">{{democode}}</pre>
+      <div>
+        <div class="runbar">
+          <button class="run" id="run"><svg viewBox="0 0 12 12"><path d="M2 1l9 5-9 5z" fill="currentColor"/></svg>Run in your browser</button>
+          <span class="stat" id="demostat">{{demostat}}</span>
+        </div>
+        <div class="output" id="demoout" aria-live="polite"><span class="sys">Press Run.</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="block" id="two-sum">
   <div class="wrap">
     <div class="head reveal">
       <p class="eyebrow">LeetCode #1, three ways</p>
-      <h2>Two Sum in C#, Rust and Cairn</h2>
-      <p>Find two numbers in a list that add up to a target, and return their positions: the "hello world" of job interviews. Pick an idea below to see how each language says it, or point at any line to find its match in the others.</p>
-      <div class="badges"><span class="badge ok">cairn check: no errors</span><span class="badge ok">runs today: it's the first program in <a href="#try">Try it</a></span></div>
+      <h2>{{twosum_head}}</h2>
+      <p>Pick an idea, or point at a line to find its match.</p>
     </div>
     <div class="controls reveal">
       <div class="seg" role="tablist" aria-label="Which languages" id="views">
@@ -487,7 +562,8 @@ footer .wordmark { color: var(--fg); }
     </div>
     <div class="panes reveal" id="panes" data-view="all">{{panes}}</div>
     <div class="explain" id="explain" aria-live="polite"><div class="card"></div></div>
-    <div class="card glance reveal">
+    <details class="card glance reveal">
+      <summary>At a glance: C#, Rust and Cairn side by side</summary>
       <table>
         <thead><tr><th>At a glance</th><th>C#</th><th>Rust</th><th>Cairn</th></tr></thead>
         <tbody>
@@ -498,7 +574,7 @@ footer .wordmark { color: var(--fg); }
           <tr><td>Errors for tools</td><td>Text, and SARIF</td><td>Text, and JSON</td><td class="crn">Text, or JSON where every fix is data a tool can apply (below)</td></tr>
         </tbody>
       </table>
-    </div>
+    </details>
   </div>
 </section>
 
@@ -507,7 +583,7 @@ footer .wordmark { color: var(--fg); }
     <div class="head reveal">
       <p class="eyebrow">Errors built for people and agents</p>
       <h2>Make a mistake. Go on. Get the fix.</h2>
-      <p>Break the Cairn version of Two Sum the way people (and models, with great confidence) often do, or type a mistake of your own: the compiler runs in this page. Every message below is what <code>cairn check</code> really prints, and every fix is data an editor or coding agent can apply without guessing. A critic that also does the work.</p>
+      <p>The compiler runs in this page. Each fix is data an agent can apply.</p>
     </div>
     <div class="mistakes reveal" id="mistakes" role="group" aria-label="Mistakes to make"></div>
     <div class="breakit reveal">
@@ -538,16 +614,18 @@ footer .wordmark { color: var(--fg); }
 <section class="block" id="why">
   <div class="wrap">
     <div class="head reveal">
-      <p class="eyebrow">Why Cairn</p>
-      <h2>Made for the software AI is changing</h2>
-      <p>Model calls, tools and evals are part of the language, so the compiler can check them, instead of you finding out in production like an animal. These programs pass <code>cairn check</code> today; the features they use compile in the phases shown.</p>
+      <p class="eyebrow">Built for AI</p>
+      <h2>The AI parts are code, and checked.</h2>
     </div>
+    <div class="pebbles reveal" id="pebbles" role="group" aria-label="What Cairn checks, one stone each">{{pebbles}}</div>
+    <div class="card pebbleproof" id="pebbleproof" hidden aria-live="polite"></div>
     <div class="why reveal">
       <div class="whytabs" role="tablist" aria-label="Examples" id="whytabs">{{whytabs}}</div>
       <div class="card whybody">
         <div class="say" id="whysay"></div>
         <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file" id="whyfile">{{whyfile}}</span></div>
         <pre class="code" id="whycode" tabindex="0" role="region" aria-label="The example's source">{{whycode}}</pre>
+        <pre class="out" id="whyout" hidden tabindex="0" role="region" aria-label="What the compiler says about each hole">{{agentout}}</pre>
       </div>
     </div>
   </div>
@@ -557,8 +635,8 @@ footer .wordmark { color: var(--fg); }
   <div class="wrap">
     <div class="head reveal">
       <p class="eyebrow">In your editor</p>
-      <h2>Errors, fixes and types, where you already work</h2>
-      <p>One language server, <code>cairn lsp</code>, gives every editor the same things: errors with quick fixes as you type, hover, go to definition, rename, completion and formatting. {{editorcount}} editors are checked by running them on every change; the rest say plainly that they haven't been. We call a spade a spade.</p>
+      <h2>Works where you write.</h2>
+      <p>One language server; {{editorcount}} editors checked on every change.</p>
     </div>
     <div class="edplay reveal" id="edplay">
       <div class="edbar">
@@ -570,34 +648,9 @@ footer .wordmark { color: var(--fg); }
         <p class="edcap" id="edcap" aria-live="polite">{{edfirstcap}}</p>
         <div class="eddots" id="eddots" role="group" aria-label="Steps of the recording"></div>
       </div>
-      <p class="stat" id="edsource">Recorded from the editor itself: every frame is what it drew. No actors, no stunt doubles. <a href="https://github.com/sanjay-bhat/cairn/tree/main/editors/demo">How the recordings are made</a>.</p>
+      <p class="stat" id="edsource">Recorded from the real editor. <a href="https://github.com/sanjay-bhat/cairn/tree/main/editors/demo">How</a></p>
     </div>
-    <div class="eds reveal">{{editors}}</div>
-    <p class="muted reveal" style="margin-top:16px">Each release attaches the VS Code extension. <a href="https://github.com/sanjay-bhat/cairn/blob/main/editors/README.md">How to set up each editor</a>.</p>
-  </div>
-</section>
-
-<section class="block" id="agents">
-  <div class="wrap">
-    <div class="head reveal">
-      <p class="eyebrow">For coding agents</p>
-      <h2>Outline first. The compiler says what fits.</h2>
-      <p>Write <code>todo()</code> wherever code isn't written yet. Procrastination, but official. It fits anywhere, the program still builds, and <code>cairn check</code> says for each one the type it needs, the names in scope that have it, what is one step away (a field, or a name wrapped in <code>Some</code>) and the functions that return it. An agent that can't see an editor asks the same compiler through <code>cairn mcp</code>, a Model Context Protocol server with {{agenttoolcount}} tools: {{agenttools}}.</p>
-    </div>
-    <div class="breakit agentgrid reveal">
-      <div class="card">
-        <div class="panehead"><span class="dot" style="background:var(--crn)"></span><span class="file">outline.crn</span><span class="lines">{{agentholes}} holes</span></div>
-        <pre class="code" tabindex="0" role="region" aria-label="A Cairn program with parts not written yet">{{agentcode}}</pre>
-      </div>
-      <div class="card diag">
-        <div class="panehead"><span class="file">cairn check outline.crn</span></div>
-        <pre class="out" tabindex="0" role="region" aria-label="What the compiler says about each hole">{{agentout}}</pre>
-        <div class="foot">
-          <span class="stat">As data, for an agent: <code>{{agentjson}}</code></span>
-          <a class="stat" href="https://github.com/sanjay-bhat/cairn/blob/main/docs/agents.md" style="margin-left:auto">Connect an agent →</a>
-        </div>
-      </div>
-    </div>
+    <div class="edrow reveal">{{editors}} <a href="https://github.com/sanjay-bhat/cairn/blob/main/editors/README.md">Set up yours →</a></div>
   </div>
 </section>
 
@@ -605,12 +658,15 @@ footer .wordmark { color: var(--fg); }
   <div class="wrap">
     <div class="head reveal">
       <p class="eyebrow">Where it's at</p>
-      <h2>Built in the open, phase by phase</h2>
-      <p>Each phase ends on a test you can run, because "trust me" is not a test. Phases 9 to 13 (notebooks, UI, WebGPU, data tables, native mobile apps) come after the v0.1 release.</p>
+      <h2>{{progress_head}}</h2>
     </div>
-    <div class="track reveal" id="track">{{track}}</div>
-    <div class="ms reveal" id="ms">{{ms}}</div>
-    <p class="muted reveal" style="margin-top:16px">The full plan, with what each phase delivers and why: <a href="roadmap/">the roadmap</a>.</p>
+    <div class="numbers reveal">{{numbers}}</div>
+    <figure class="camp reveal" id="camp">
+      <svg id="campsvg" role="img" aria-labelledby="campcap"></svg>
+      <figcaption id="campcap">Each phase a camp. <a href="roadmap/">The route →</a></figcaption>
+      <div class="track" id="track" data-fallback>{{track}}</div>
+    </figure>
+    <details class="msmore reveal"><summary>This phase's milestones</summary><div class="ms" id="ms">{{ms}}</div></details>
   </div>
 </section>
 
@@ -620,20 +676,21 @@ footer .wordmark { color: var(--fg); }
       <p class="eyebrow">Where Cairn fits</p>
       <h2>Why not just use…</h2>
     </div>
-    <div class="card compare reveal" style="overflow-x:auto">
-      <table>
-        <thead><tr><th>Instead of</th><th>Why pick Cairn</th><th>Why people stay</th></tr></thead>
-        <tbody>
-          <tr><td>TypeScript</td><td>Real enums with data, exhaustive <code>match</code>, no <code>undefined</code>, typed model calls without extra libraries</td><td>No friction with the DOM and npm; a huge ecosystem</td></tr>
-          <tr><td>Rust + Wasm</td><td>No borrow checker; graphs and trees without <code>Rc&lt;RefCell&gt;</code></td><td>Raw speed, SIMD, crates</td></tr>
-          <tr><td>C# and Blazor</td><td>Small downloads instead of a shipped .NET runtime</td><td>Real C#, NuGet, Microsoft support</td></tr>
-          <tr><td>Kotlin/Wasm</td><td>A lighter toolchain; AI building blocks in the language</td><td>Compose UI, multiplatform, JetBrains</td></tr>
-          <tr><td>MoonBit</td><td>Familiar C#-style syntax; model calls, tools and declared permissions in the language</td><td>Already does Rust-style types on Wasm GC with tiny binaries</td></tr>
-        </tbody>
-      </table>
+    <div class="compare reveal" role="group" aria-label="Pick what you'd use instead">
+      <details name="compare" open><summary>TypeScript</summary><p><b>Pick Cairn for</b> enums with data, exhaustive <code>match</code>, no <code>undefined</code>, typed model calls. <b>People stay for</b> the DOM and npm.</p></details>
+      <details name="compare"><summary>Rust + Wasm</summary><p><b>Pick Cairn for</b> no borrow checker, and graphs without <code>Rc&lt;RefCell&gt;</code>. <b>People stay for</b> raw speed, SIMD and crates.</p></details>
+      <details name="compare"><summary>C# and Blazor</summary><p><b>Pick Cairn for</b> small downloads, with no .NET runtime to ship. <b>People stay for</b> real C#, NuGet and Microsoft.</p></details>
+      <details name="compare"><summary>Kotlin/Wasm</summary><p><b>Pick Cairn for</b> a lighter toolchain, with AI in the language. <b>People stay for</b> Compose, multiplatform and JetBrains.</p></details>
+      <details name="compare"><summary>MoonBit</summary><p><b>Pick Cairn for</b> C#-style syntax, with model calls, tools and permissions in the language. <b>People stay for</b> Rust-style types on Wasm GC, already tiny.</p></details>
     </div>
   </div>
 </section>
+<aside class="register wrap" id="register" aria-labelledby="registerhead">
+  <h2 id="registerhead">The summit register</h2>
+  <p id="registerlog">Nothing signed yet. Stack a stone on the way up.</p>
+  <p class="cta"><a class="btn primary" href="https://github.com/sanjay-bhat/cairn">Sign it: star on GitHub</a><a class="btn" href="play/">Open the playground</a></p>
+  <p class="muted">Kept in this browser. Nothing is sent anywhere.</p>
+</aside>
 </main>
 
 <footer>
@@ -644,13 +701,10 @@ footer .wordmark { color: var(--fg); }
       <a href="https://github.com/sanjay-bhat/cairn">GitHub</a>
       <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/guide.md">Guide</a>
       <a href="https://github.com/sanjay-bhat/cairn/tree/main/spec">Spec</a>
-      <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/decisions/README.md">Decisions</a>
       <a href="history/">History</a>
       <a href="roadmap/">Roadmap</a>
       <a href="brand/">Brand</a>
-      <a href="https://github.com/sanjay-bhat/cairn/blob/main/editors/README.md">Editors</a>
-      <span>MIT or Apache-2.0</span>
-      <span>Code is set in <a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a> (SIL Open Font License)</span>
+      <span>MIT or Apache-2.0 · code in <a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a></span>
     </nav>
   </div>
 </footer>
@@ -782,7 +836,7 @@ function showDemo(d) {
   render($("#democode"), d.source, "crn");
   $("#demoblurb").innerHTML = d.blurb.replace(/`([^`]+)`/g, "<code>$1</code>");
   $("#demostat").innerHTML = `<b>${d.id}.wasm</b> · ${kb(d.bytes)}`;
-  $("#demoout").innerHTML = `<span class="sys">Press Run to execute ${esc(d.id)}.wasm in this tab.</span>`;
+  $("#demoout").innerHTML = `<span class="sys">Press Run.</span>`;
 }
 tabs($("#demotabs"), (b) => showDemo(data.demos.find((d) => d.id === b.dataset.id)));
 showDemo(demo);
@@ -1146,6 +1200,7 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
     $("#skyweather").textContent = title(i.weather);
     const yours = i.stacked ? ` · you've stacked ${i.stacked}, tallest ${i.tallest}` : "";
     $("#scenestat").textContent = (i.note || `A cairn of ${i.height} stones`) + yours;
+    dispatchEvent(new Event("cairn-stacked"));
     if (!i.real) $("#artbtn").innerHTML = "Drawn by a JavaScript stand-in for <code>landscape.crn</code> (this browser can't run Wasm GC)";
     showTheme();
   };
@@ -1237,35 +1292,149 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
   drawTrail();
   addEventListener("scroll", walk, { passive: true });
   new ResizeObserver(drawTrail).observe(main);
+
+  // Camp 4: the roadmap as a climb up a ridge of this landscape. Phases 0 to 8 are camps,
+  // a small cairn at each one done, a flag where it's at; 9 to 13 are peaks in the mist.
+  function drawCamp() {
+    const fns = art.fns, seedNow = art.info().seed, svg = $("#campsvg");
+    const W = 1000, H = 230, ridgeY = (x) => H - 34 - x * 120 - fns.Ridge(seedNow, 2, x) * 46;
+    let far = "", near = "";
+    for (let i = 0; i <= 100; i++) {
+      const x = i / 100;
+      far += `${i ? "L" : "M"}${(x * W).toFixed(1)} ${(H - 70 - x * 60 - fns.Ridge(seedNow, 0, x) * 120).toFixed(1)}`;
+      near += `${i ? "L" : "M"}${(x * W).toFixed(1)} ${ridgeY(x).toFixed(1)}`;
+    }
+    let html = `<path class="far" d="${far}L${W} ${H}L0 ${H}Z"/><text class="mist" x="${W - 18}" y="34" text-anchor="end">phases 9 to 13, after v0.1</text>`;
+    html += `<path class="ridge" d="${near}L${W} ${H}L0 ${H}Z"/>`;
+    data.phases.filter((p) => p.n <= 8).forEach((p, k) => {
+      const x = (k + 0.5) / 9, cx = x * W, cy = ridgeY(x) - 2;
+      let mark = "";
+      if (p.state === "done") {
+        let sy = cy, stones = "";
+        for (let j = 0; j < 3; j++) {
+          const rx = 13 - j * 3.4, ry = 4.6 - j * 0.6;
+          stones += `<path d="${stonePath(fns, seedNow, 300 + k * 5 + j, cx, sy - ry, rx, ry)}"/>`;
+          sy -= ry * 1.75;
+        }
+        mark = `<g class="cairnmark">${stones}</g>`;
+      } else if (p.state === "now") {
+        mark = `<path class="pole" d="M${cx} ${cy} V${cy - 46}"/><path class="flag" d="M${cx} ${cy - 46} l26 8 l-26 8z"/>`
+          + `<text class="here" x="${cx + 32}" y="${cy - 34}">you are here</text>`;
+      } else {
+        mark = `<circle class="hollow" cx="${cx}" cy="${cy - 7}" r="6"/>`;
+      }
+      const state = p.state === "done" ? "done" : p.state === "now" ? "where it's at" : "to come";
+      html += `<g class="campsite ${p.state}" tabindex="0"><title>Phase ${p.n}: ${esc(p.name)}, ${state}</title>${mark}`
+        + `<text class="num" x="${cx}" y="${cy + 22}" text-anchor="middle">${p.n}</text>`
+        + `<text class="name" x="${cx}" y="${cy + 40}" text-anchor="middle">${esc(p.name)}</text></g>`;
+    });
+    svg.setAttribute("viewBox", `0 0 ${W} ${H + 20}`);
+    svg.innerHTML = html;
+    $("#track").hidden = true;
+  }
+  // The pebbles take the shapes of this landscape's stones.
+  function shapePebbles() {
+    const fns = art.fns, seedNow = art.info().seed;
+    document.querySelectorAll(".pebble").forEach((b, k) => {
+      let svg = b.querySelector("svg");
+      if (!svg) {
+        svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 140 64");
+        svg.setAttribute("aria-hidden", "true");
+        b.prepend(svg);
+        b.classList.add("shaped");
+      }
+      svg.innerHTML = `<path d="${stonePath(fns, seedNow, 200 + k, 70, 34, 64, 26)}"/>`;
+    });
+  }
+  drawCamp();
+  shapePebbles();
+  $("#reseed").addEventListener("click", () => { drawCamp(); shapePebbles(); });
 });
 
-// ----------------------------------------------------------------------------- why cairn
+// ----------------------------------------------------------------------------- built for AI
+// Each tab: one line, at most 25 words (the home page's word budget), then the code.
 const WHY = {
-  "08-ai-triage": "<p>Ask a model for a <code>Review</code> and get a <code>Review</code> back. The JSON Schema sent to the model is generated from the type, doc comments included, and the reply is parsed into it, or the call returns a typed <code>ModelError</code>. No hand-written schema to drift out of date.</p>",
-  "09-ai-agent-tools": "<p>Mark a function <code>[Tool]</code> and it becomes a tool definition: its doc comment is the description, its parameters the schema. Every function says what it may touch with <code>uses</code>, so an agent can only do what its tools allow, and the host can ask a person before a tool goes online.</p>",
-  "10-ai-eval": "<p>An <code>eval</code> runs a prompt over a labelled dataset and fails CI if quality drops. Model calls are recorded and replayed, so CI needs no network or API key; a CSV column that doesn't match the record is a type error.</p>",
+  "08-ai-triage": "Ask for a <code>Review</code>, get a <code>Review</code>: the schema sent to the model comes from the type, and a bad reply is a typed error.",
+  "09-ai-agent-tools": "Mark a function <code>[Tool]</code> and it is a tool. <code>uses</code> says what it may touch, so an agent can't reach further.",
+  "10-ai-eval": "An <code>eval</code> scores a prompt over a dataset and fails CI when quality drops, replayed with no network or key.",
+  holes: `Write <code>todo()</code> anywhere: the compiler says what fits each hole, and agents ask it the same through <code>cairn mcp</code>. <a href="https://github.com/sanjay-bhat/cairn/blob/main/docs/agents.md">Connect one →</a>`,
 };
-$("#whytabs").innerHTML = data.examples.map((x, i) =>
-  `<button class="whytab" role="tab" aria-selected="${i === 0}" data-id="${x.id}"><b>${esc(x.title)}</b><span>examples/${x.id}.crn</span></button>`).join("");
-function showWhy(x) {
-  $("#whysay").innerHTML = `${WHY[x.id] ?? ""}<div class="badges"><span class="badge ok">cairn check: no errors</span><span class="badge soon">runs from Phase ${x.phase}</span></div>`;
-  $("#whyfile").textContent = `examples/${x.id}.crn`;
-  render($("#whycode"), x.source, "crn");
+const HOLES = { id: "holes", title: "Holes for agents", file: "outline.crn" };
+$("#whytabs").innerHTML = [...data.examples.map((x) => ({ id: x.id, title: x.title, file: `examples/${x.id}.crn` })), HOLES].map((x, i) =>
+  `<button class="whytab" role="tab" aria-selected="${i === 0}" data-id="${x.id}"><b>${esc(x.title)}</b><span>${x.file}</span></button>`).join("");
+function showWhy(id) {
+  const x = data.examples.find((e) => e.id === id);
+  const badge = x ? `<span class="badge soon">runs from Phase ${x.phase}</span>` : `<span class="badge ok">runs today</span>`;
+  $("#whysay").innerHTML = `<p>${WHY[id] ?? ""}</p><div class="badges"><span class="badge ok">cairn check: no errors</span>${badge}</div>`;
+  $("#whyfile").textContent = x ? `examples/${x.id}.crn` : HOLES.file;
+  render($("#whycode"), x ? x.source : data.agents.source, "crn");
   $("#whycode").scrollTop = 0;
+  $("#whyout").hidden = !!x;
 }
-tabs($("#whytabs"), (b) => showWhy(data.examples.find((x) => x.id === b.dataset.id)));
-showWhy(data.examples[0]);
+tabs($("#whytabs"), (b) => showWhy(b.dataset.id));
+showWhy(data.examples[0].id);
+
+// The pebbles: a claim in two or three words each; a tap turns one over to its proof.
+const PEBBLES = {
+  null: ["There is no <code>null</code>. Missing is <code>None</code>, and the compiler makes you handle it. Runs today.",
+    "let city = user?.Address?.City;   // string?\nConsole.Print(city ?? \"nowhere\");"],
+  uses: ["A function says what it may touch: the compiler checks it later in Phase 4, the host enforces it in Phase 5.",
+    "async Result<Order, NotFound> GetOrder(string id) uses Net {\n    // only this may reach the network\n}"],
+  fixes: ["Every fix is an exact edit, marked certain or a guess; <code>cairn fix</code> applies the certain ones. Runs today.",
+    "$ cairn fix src/\nFixed 3 problems in 2 files."],
+  size: ["Two Sum compiled to WebAssembly: the whole download, no runtime to ship. Run it above.",
+    "$ cairn build examples/02-two-sum.crn"],
+  tests: ["<code>test</code> blocks sit next to the code, and each runs on a fresh copy of the program. Runs today.",
+    "test \"adds\" {\n    Assert.Equal(1 + 1, 2);\n}"],
+  evals: ["An <code>eval</code> fails CI when quality drops, from recordings, so CI calls no model. Checks today; runs from Phase 7.",
+    "[Pass(min: 0.9)]\neval \"triage\" foreach (row in Dataset.Csv<Labeled>(\"evals/reviews.csv\")) {"],
+};
+$("#pebbles").onclick = (e) => {
+  const b = e.target.closest(".pebble");
+  if (!b) return;
+  const open = b.getAttribute("aria-expanded") !== "true";
+  $("#pebbles").querySelectorAll(".pebble").forEach((x) => x.setAttribute("aria-expanded", x === b && open));
+  const proof = $("#pebbleproof");
+  proof.hidden = !open;
+  if (!open) return;
+  const [say, code] = PEBBLES[b.dataset.id];
+  proof.innerHTML = `<p class="say">${say}</p><pre class="code" tabindex="0" role="region" aria-label="An example"></pre>`;
+  render($("pre", proof), code, "crn");
+};
 
 // ------------------------------------------------------------------------------- progress
 $("#track").innerHTML = data.phases.filter((p) => p.n <= 8).map((p) =>
   `<div class="phase ${p.state}"><span class="n">PHASE ${p.n}</span><b>${esc(p.name)}</b><span class="st">${p.state === "done" ? "✓ done" : p.state === "now" ? "● now" : "planned"}</span></div>`).join("");
 const now = data.phases.find((p) => p.state === "now");
-// "Done", or "Done for five editors; ...": done either way, and the plan has the rest.
-const isDone = (m) => m.status.startsWith("Done");
+// "Done", or "Built and reviewed": done either way, and the plan has the rest.
+const isDone = (m) => /^(done|built and reviewed)/i.test(m.status);
 const done = data.milestones.filter(isDone).length;
 $("#phase-pill").textContent = `Phase ${now.n} · ${done} of ${data.milestones.length}`;
 $("#ms").innerHTML = data.milestones.map((m) =>
-  `<div class="${isDone(m) ? "done" : ""}">${esc(m.name)}<i>${esc(m.status.split(";")[0].toLowerCase())}</i></div>`).join("");
+  `<div class="${isDone(m) ? "done" : ""}">${esc(m.name)}<i>${esc(m.status.split(";")[0].split(". ")[0].toLowerCase())}</i></div>`).join("");
+
+// --------------------------------------------------------------------- the summit register
+// What this visitor did on the way up: the stones the game keeps in this browser, and what
+// happened on this page. Nothing is sent anywhere.
+const climbed = { runs: 0, broke: 0, fixed: 0 };
+function sign() {
+  let stacked = 0, tallest = 0;
+  try {
+    stacked = +(localStorage.getItem("cairn-stacked") || 0);
+    tallest = +(localStorage.getItem("cairn-tallest") || 0);
+  } catch {}
+  const parts = [];
+  if (stacked) parts.push(`You stacked ${stacked} stone${stacked === 1 ? "" : "s"} (tallest ${tallest}).`);
+  if (climbed.broke) parts.push(`You broke the compiler ${climbed.broke === 1 ? "once" : `${climbed.broke} times`}${climbed.fixed ? ` and fixed it ${climbed.fixed === 1 ? "once" : `${climbed.fixed} times`}` : ""}.`);
+  if (climbed.runs) parts.push(`You ran ${climbed.runs} program${climbed.runs === 1 ? "" : "s"}.`);
+  $("#registerlog").textContent = parts.length ? parts.join(" ") : "Nothing signed yet. Stack a stone on the way up.";
+}
+$("#run").addEventListener("click", () => { climbed.runs++; sign(); });
+$("#mistakes").addEventListener("click", (e) => { if (e.target.closest(".mistake")) { climbed.broke++; sign(); } });
+$("#applyfix").addEventListener("click", () => { climbed.fixed++; sign(); });
+addEventListener("cairn-stacked", sign);
+sign();
 </script>
 </body>
 </html>

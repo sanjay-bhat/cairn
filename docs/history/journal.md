@@ -1922,3 +1922,28 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Batch two.** Fourteen proposals read against their sources: seven adopted, the
   debugger not, two deferred to milestone 6's design, two rules. Two sources didn't say
   what was claimed for them. Twenty-nine proposals remain before Phase 4 ends.
+
+## 2026-12-06: the home page in few words (decision 0058)
+
+- **Asked.** The site read like a chore; keep the interface and the animations, cut the
+  text. An independent agent measured the live page (1,370 visible words, 10.9 screens)
+  and twenty well-designed sites. The maintainer took its proposal and all three bolder
+  ideas, and left the six habits to apply where they fit.
+- **Built.** The landscape first, with the runner moved to the first section; seven
+  sections of one idea each; Camp 4, the pebbles and the summit register, drawn with the
+  landscape program's own `Ridge` and `stonePath`, so `art.js` and `landscape.crn` are
+  untouched. At 1440×900 the cairn, "Stack a stone" and the time of day now fit the first
+  screen (the bar ends at 874 px); on a phone the mountains start about two thirds of a
+  screen down, where they were 2.3 screens down.
+- **Two slips on the way.** Replacing the "Why" section through to the end of "Agents"
+  would have taken "Editors", which sits between them, with it; the script's check that
+  each piece of text appears exactly once stopped it before anything was written. And the
+  old phase cards still showed under Camp 4: a class's `display: grid` beat the `hidden`
+  attribute, so `[hidden]` now always hides.
+- **The budget.** `scripts/check-words.py` counts what a visitor reads without clicking.
+  The first count was over in four places, partly because it counted a code pane's header
+  and a lone `→` as prose; with those left out and the status chips, numbers and the
+  camp's caption trimmed, the page is 312 words.
+- **Found on the way.** The badge said "Phase 4 · 0 of 8": it counted only milestones
+  marked "Done", and M1 to M3 say "Built and reviewed". And a History test compared the
+  journal's newest heading, backticks included, with the index's title, which drops them.

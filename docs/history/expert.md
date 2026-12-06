@@ -809,6 +809,12 @@ Record: [0056](../decisions/0056-let-else-and-list-patterns.md).
 
 Record: [0057](../decisions/0057-research-batch-two.md).
 
+### 0058: the home page in few words
+
+**Asked** by the maintainer: the site read like a chore; keep the interface and animations, cut the text. An independent agent measured 1,370 visible words over 11 screens, with the landscape below the fold, and studied twenty sites. **Chosen**: the landscape first, with the line, one subtitle, a status sign and the install command; seven sections of one idea each, the detail behind a click; Camp 4 (the roadmap as camps on a ridge of the visitor's landscape), pebbles (claims a tap turns over to their proof) and a summit register (what the visitor did, read from this browser). The landscape, the trail, the stone game and the time of day are untouched. A word budget is checked like a size budget: 312 words now, 350 the limit. Found on the way: the badge said "0 of 8" because it counted only milestones marked "Done".
+
+Record: [0058](../decisions/0058-the-home-page-in-few-words.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:
@@ -900,3 +906,4 @@ For a reader deciding how to extend Cairn, the decisions repeat a small number o
 | [0055](../decisions/0055-deprecated.md) | 6 Dec | 4 | `[Deprecated]`, with `use:` for the fix | [0055](#0055-deprecated) |
 | [0056](../decisions/0056-let-else-and-list-patterns.md) | 6 Dec | 4 | `let ... else`, and list patterns whose `..` binds nothing | [0056](#0056-let--else-and-list-patterns) |
 | [0057](../decisions/0057-research-batch-two.md) | 6 Dec | 4 | Fourteen research proposals validated, seven adopted | [0057](#0057-the-second-fourteen-research-proposals) |
+| [0058](../decisions/0058-the-home-page-in-few-words.md) | 6 Dec | 4 | The home page in few words, with a budget CI checks | [0058](#0058-the-home-page-in-few-words) |

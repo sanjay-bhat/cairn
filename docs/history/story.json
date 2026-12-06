@@ -3082,6 +3082,45 @@
               "29"
             ]
           ]
+        },
+        {
+          "id": "d0058-few-words",
+          "title": "Fewer words",
+          "scene": "ledger",
+          "caption": "The home page cut to the landscape and a few words, with a budget a robot checks on every change.",
+          "file": "decision 0058",
+          "rows": [
+            [
+              "words before",
+              "1,370"
+            ],
+            [
+              "words after",
+              "312"
+            ],
+            [
+              "screens before",
+              "10.9"
+            ],
+            [
+              "budget",
+              "350"
+            ],
+            [
+              "kept",
+              "stones, trail, game, sky"
+            ]
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "New text replaces old, or goes behind a click."
+            }
+          ],
+          "sources": [
+            "decision:0058"
+          ]
         }
       ]
     },

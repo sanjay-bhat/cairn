@@ -141,4 +141,4 @@ default = "anthropic/claude-sonnet-5-5"
 ## Publishing
 
 - `cairn publish` checks that the package builds, its tests pass and its declared capabilities match its code, then creates a git tag.
-- `cairn publish --npm` also builds an npm package: the compiled Wasm module, JS glue code and `.d.ts` types for the public API.
+- `cairn publish --npm` also builds an npm package: the compiled Wasm module, JS glue code and `.d.ts` types for the public API. The loader and the types are the ones `cairn build` writes for a `.crn` file imported into a TypeScript project, which Phase 4 brings first ([chapter 7](07-runtime.md#from-typescript)).

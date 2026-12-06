@@ -38,12 +38,13 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 
 ## Open questions for v0
 
-- Capability polymorphism for higher-order functions ([chapter 3](03-permissions.md#not-in-v0))
 - Scoped capabilities such as `Net("api.example.com")`
 - Which model providers ship adapters in v0.1 ([chapter 5](05-ai.md#models-and-providers))
-- Whether Wasmtime is a v0.1 host ([chapter 7](07-runtime.md#hosts))
+- Each host's exact versions, from CI, and whether an edge worker needs a setting to wait on a promise ([decision 0046](../docs/decisions/0046-hosts.md))
 - The names in `Std.Crypto`, and whether hashing may be called from a function that isn't `async` ([decision 0036](../docs/decisions/0036-cryptography-from-the-platform.md))
-- `yield` and stream producers ([chapter 4](04-async.md#streams))
+- How many tasks may run at once, a time limit for a test that waits, and keeping a panic to one request ([decision 0047](../docs/decisions/0047-async.md))
+- How a value that holds functions is charged, such as an agent's `tools:`; whether a list of functions can be borrowed; WebSockets ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md))
+- An option inside an option seen from TypeScript, and another name for a field ([decision 0049](../docs/decisions/0049-npm-and-typescript.md))
 - How an `opaque` type takes part in schemas and typed model output ([decision 0040](../docs/decisions/0040-what-a-module-shows.md))
 - A short name for a namespace (`using Json = Std.Json;`), and a declaration private to its file ([decision 0039](../docs/decisions/0039-modules-across-files.md))
 - The v0.1 standard library's list, set by an application built in Cairn ([decision 0041](../docs/decisions/0041-questions-and-promises.md))

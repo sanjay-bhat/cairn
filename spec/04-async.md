@@ -12,14 +12,43 @@ async Result<User, HttpError> LoadUser(string id) uses Net {
 ```
 
 - An `async` function's declared return type is the value it produces. Callers see `Task<T>` and `await` it. C# writes `async Task<User>`; Cairn writes `async User`.
-- `await` is only allowed inside `async` functions and top-level statements.
-- On JavaScript hosts a `Task<T>` is a promise. Awaiting suspends the Wasm stack using JSPI where the host supports it, and a compiler-generated state machine where it doesn't (decision pending browser support; see chapter 7).
-- `await (a, b)` awaits several tasks at once and returns a tuple. `Task.All(list)` and `Task.Race(list)` work on lists.
-- **A task doesn't outlive the function that started it** ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md)). A `Task` that is neither awaited nor returned by the end of its function is a compile error, and cancelling a function cancels the tasks it started. A budget (chapter 3) is spent only by work someone is still waiting for.
+- `await` is allowed inside an `async` function, in the entry file's top-level statements, and in a `test`, which `cairn test` waits for. `Main` may be `async`. A lambda whose body awaits is async.
+- Being `async` needs no capability. What is awaited needs its own.
+- `await (a, b)` awaits several tasks at once and returns a tuple. `Task.All(list)` waits for every task of a list, and cancels the rest if one fails; `Task.Race(list)` gives the first to finish and cancels the others.
+
+## How it runs
+
+Built in Phase 4's milestone 5 ([decision 0047](../docs/decisions/0047-async.md)).
+
+- **An `async` function compiles to an ordinary function.** Nothing is rewritten into a state machine.
+- **`await F(x)`, a call awaited where it is made, is a plain call** on the caller's stack.
+- **A task is the host's promise.** A call to an `async` function that isn't awaited at once starts it on a stack of its own and gives back a `Task<T>`.
+- **`await task` pauses the current stack** until the promise settles (JavaScript Promise Integration, JSPI), and the host's event loop runs meanwhile. A panic in async code shows every frame, as anywhere else.
+- **A host without JSPI doesn't run a program that waits.** The module says that it does, and the loader refuses it at start, naming what is missing (chapter 7). A program with no `async` in it runs wherever WebAssembly GC does.
+
+## A task doesn't outlive its owner
+
+([Decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md), as [decision 0047](../docs/decisions/0047-async.md) amends it.)
+
+- **The compiler refuses a task left unused**: a call to an `async` function as a statement with no `await`, or a `let` holding a task that nothing reads.
+- **Every task has an owner: the nearest `async` call running when it starts.** A function that isn't `async` owns nothing, so a task started inside `Select`'s lambda belongs to the `async` function that called `Select`.
+- **Where no `async` function is running, the owner is the root**: the entry file's statements, a test, or a call the host made into the program (an exported function, a request's handler, a function handed to a binding).
+- **When its owner finishes, a task still running is cancelled, and the owner doesn't finish until it has stopped.**
+- An `async` function whose result type mentions a task or a stream, anywhere in it, hands every task of its still running to its own owner when it returns. The host owns what it is handed: a task in what an exported function returns runs until it finishes.
+- A task may be stored, in a list or a field; storing it doesn't lengthen its life.
+- **Awaiting a task that was cancelled** gives `Err(Cancelled)` where the awaited task's type takes it. Where it doesn't, the task that awaits is cancelled in turn; nothing panics. To JavaScript a cancelled task is a promise rejected with a `CancelledError`.
+- A budget (chapter 3) is spent only by work something is still waiting for.
 
 ## Cancellation
 
-Every `async` function can be cancelled. A cancelled task stops at its next `await` and returns `Err(Cancelled)` if its error type implements `From<Cancelled>`, or traps otherwise. Model calls and HTTP requests forward cancellation to the host so the request is actually aborted.
+Every `async` function can be cancelled.
+
+- A cancelled task stops at its next `await` or `yield`, or at once if it is waiting at one.
+- **It unwinds as `return` does**: each block it is inside ends in order, so a `using` buffer is released. No frame on the way sees it or can stop it. It is not a panic.
+- The task's result is `Err(Cancelled)` if its error type implements `From<Cancelled>`. Otherwise it has none, and something that awaits it afterwards is cancelled in turn.
+- The standard library's bindings pass cancellation to the host, so a model call or an HTTP request is actually aborted. A hand-written `async extern` does if it takes the host's signal (chapter 7).
+
+**A panic is different, and unchanged** (chapter 2): it can't be caught and ends the program, whichever task it happens in. An instance that has panicked is finished, and the host loads a new one; for a program that serves, that ends every request in flight on it.
 
 ```cairn
 let task = Summarize(longText);
@@ -38,9 +67,12 @@ async void PrintAnswer(string question) uses Llm {
 }
 ```
 
-- `await foreach` consumes a stream.
-- An `async Stream<T>` function produces one with `yield item;` (`yield` is reserved in v0 and lands with streams in Phase 4).
-- Streams have the usual operators: `Where`, `Select`, `Take`, `Buffer`.
+- **A stream is pulled.** `await foreach` asks for the next item and waits. A producer written in Cairn runs only when asked, so a slow consumer slows it, with no buffer between them. A stream from the host arrives whether or not anyone asks, and its binding says what it holds meanwhile.
+- An `async Stream<T>` function produces one with `yield item;`. Nothing of it runs until the first item is asked for; it then runs on a stack of its own and pauses at each `yield` until the next is asked for. (`yield` is reserved today and becomes a keyword with streams, in Phase 4's milestone 5.)
+- A stream has an owner as a task has, from the moment it is made. When the owner finishes, a producer that has started is cancelled, and asking the stream for an item afterwards is as awaiting a cancelled task.
+- **Leaving an `await foreach` early**, by `break`, `return` or `?`, cancels the producer.
+- A host's streams (a response's body, server-sent events, a button's clicks) arrive as `Stream<T>`, and a `Stream<T>` handed to JavaScript is an async iterable.
+- `Where`, `Select` and `Take` are members of a stream. Others wait for the standard library's list (decision 0041).
 
 ## Workers
 

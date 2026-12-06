@@ -2731,6 +2731,139 @@
       ]
     },
     {
+      "id": "four-doors",
+      "title": "Four doors to the outside",
+      "when": "5 December 2026",
+      "intro": "Seven questions to the maintainer, four records, two independent reviews, nothing built yet.",
+      "panels": [
+        {
+          "id": "d0046-hosts",
+          "title": "Promised when CI runs it",
+          "scene": "screens",
+          "caption": "JavaScript hosts for v0.1. A host is on the list only when CI runs a program on it; Bun waits until it can wait on a promise, and Wasmtime comes after v0.1.",
+          "screens": [
+            {
+              "label": "Browsers",
+              "ok": true
+            },
+            {
+              "label": "Node",
+              "ok": true
+            },
+            {
+              "label": "Deno"
+            },
+            {
+              "label": "Edge workers"
+            },
+            {
+              "label": "Bun"
+            },
+            {
+              "label": "Wasmtime"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A promise CI doesn't keep is a guess."
+            }
+          ],
+          "sources": [
+            "decision:0046",
+            "doc:spec/07-runtime.md#hosts"
+          ]
+        },
+        {
+          "id": "d0047-async",
+          "title": "One way to wait",
+          "scene": "fork",
+          "caption": "`await` pauses the program's own stack while the host's promise settles. Nothing is rewritten into state machines, and a program that waits needs a host that can pause it.",
+          "options": [
+            {
+              "label": "State machines only"
+            },
+            {
+              "label": "Both, compiled in"
+            },
+            {
+              "label": "Pause the stack only",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The program's own stack is the state."
+            },
+            {
+              "who": "record",
+              "text": "Cancellation is not a panic."
+            }
+          ],
+          "sources": [
+            "decision:0047",
+            "doc:spec/04-async.md#how-it-runs"
+          ]
+        },
+        {
+          "id": "d0048-borrowed",
+          "title": "The caller pays",
+          "scene": "code",
+          "caption": "`uses` is checked from milestone 6. A function passed as an argument is borrowed: whoever wrote the call needs what it uses.",
+          "file": "decision 0048",
+          "lines": [
+            "async List<Repo> LoadAll(List<string> names) uses Net {",
+            "    return await Task.All(names.Select(n => Load(n)));",
+            "}"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "Every mention of a borrowed function is one of two things."
+            },
+            {
+              "who": "record",
+              "text": "An `extern` always has a `uses` clause."
+            }
+          ],
+          "sources": [
+            "decision:0048",
+            "doc:spec/03-permissions.md#functions-passed-as-arguments"
+          ]
+        },
+        {
+          "id": "d0049-npm",
+          "title": "One file for every platform",
+          "scene": "fork",
+          "caption": "The npm package carries the compiler as WebAssembly, with no dependencies and no install script. Values reach TypeScript as plain objects and are checked on the way in.",
+          "options": [
+            {
+              "label": "A binary per platform"
+            },
+            {
+              "label": "Handles with getters"
+            },
+            {
+              "label": "WebAssembly, plain objects",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Cairn code never sees a value that isn't its type."
+            }
+          ],
+          "sources": [
+            "decision:0049",
+            "doc:spec/07-runtime.md#from-typescript"
+          ]
+        }
+      ]
+    },
+    {
       "id": "today",
       "title": "Today",
       "when": "4 December 2026",
@@ -2749,7 +2882,7 @@
             ],
             [
               "Phase 4",
-              "2 of 8 milestones built"
+              "2 of 8 milestones built, 5 to 7 designed"
             ],
             [
               "Newest release",
@@ -2767,7 +2900,7 @@
           "says": [
             {
               "who": "record",
-              "text": "A second round of design comes before M5."
+              "text": "A second round of design came before M5."
             }
           ],
           "sources": [
@@ -2782,8 +2915,8 @@
           "scene": "stone",
           "caption": "Every decision is still on the record, with the options it turned down. None has been rewritten.",
           "count": 9,
-          "label": "45 decisions",
-          "sub": "the newest: ten features from two researches",
+          "label": "49 decisions",
+          "sub": "the newest: npm and TypeScript",
           "says": [
             {
               "who": "record",

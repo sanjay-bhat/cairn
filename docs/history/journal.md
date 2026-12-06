@@ -1998,3 +1998,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   joined to a string, which checked clean while `$"{Up}"` and `Console.Print(Up)` were
   already C0204. String `+` accepts anything that can be printed and had forgotten that a
   function can't be; it now says so, as the other two do.
+- **The same bug, a third time.** The test that renames every name in the corpus failed on
+  the new program: renaming the method `Err` also renamed the bare `Err("...")` calls,
+  because the checker recorded each bare name for the editor before deciding what it
+  meant. Rename's own safety check refused, so nothing broke, but references and rename
+  now skip a bare `Some`, `Ok` or `Err` call, as the checker and the code generator do.

@@ -5344,7 +5344,14 @@ impl Checker<'_> {
     fn call(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
         match &callee.kind {
             ExprKind::Name(id) => {
-                self.note_name(id);
+                // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases whatever a type
+                // declares (`builtin_ctor`, below): a method named `Err` isn't what they mean,
+                // so rename and references mustn't count them as its uses.
+                let own_case = matches!(id.name.as_str(), "Some" | "Ok" | "Err")
+                    && self.lookup_local(&id.name).is_none();
+                if !own_case {
+                    self.note_name(id);
+                }
                 if let Some(LocalKind::Fn(i)) = self.lookup_local(&id.name).map(|l| l.kind) {
                     self.resolve_as(id.span, Resolved::Local);
                     let sig = self.local_fns[i].clone();

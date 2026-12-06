@@ -1994,3 +1994,7 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   to build. The range in `Slice(0..1)` has no type of its own on record, and the check for
   open types took that for a part from a later phase and excused the whole value. It now
   looks inside a range instead.
+- **And one more.** Rerun at full size on the fix, seed 3 found `"a" + Up`, a function
+  joined to a string, which checked clean while `$"{Up}"` and `Console.Print(Up)` were
+  already C0204. String `+` accepts anything that can be printed and had forgotten that a
+  function can't be; it now says so, as the other two do.

@@ -4520,6 +4520,19 @@ impl Checker<'_> {
                 let (l, r) = self.operands(lhs, rhs, hint.as_ref());
                 if op == BinOp::Add && (l == Ty::Str || r == Ty::Str) {
                     // `"n: " + x` joins anything that can be printed, once its type is whole.
+                    // A function can't be, as in `$"{f}"`: `"a" + Up` meant `"a" + Up(x)`.
+                    for (side, t) in [(lhs, &l), (rhs, &r)] {
+                        if matches!(t, Ty::Func(..)) {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    "a function can't be printed",
+                                    side.span,
+                                )
+                                .with_label("call it, and join what it gives back"),
+                            );
+                        }
+                    }
                     self.whole_value(lhs, &l);
                     self.whole_value(rhs, &r);
                     return Ty::Str;

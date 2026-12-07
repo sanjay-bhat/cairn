@@ -2416,3 +2416,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   these are "not run", with the capability and the flag that would run them.
 - **Left.** `[modules]` and `--module` come with `extern` itself; `cairn build` doesn't
   compare a project's `[run]` list with the program (open in the record).
+
+## 2026-12-07: memory at scale (decision 0064)
+
+- **Asked.** The maintainer: Rust has no garbage collector and services move to it for
+  what a collector costs at scale; should Cairn line up with it?
+- **Found.** Cairn can't tune the collector, which is the engine's (decision 0003). Its
+  heaviest data already skips it: buffers are freed at the end of their block (0023).
+  Nothing measures a server under load yet, and the only Rust numbers are decision
+  0027's first run, where Rust took a quarter to 60% of Cairn's time on computation.
+- **Decided.** Keep the collector; build a server benchmark against native Rust with
+  `Http.Serve` in milestone 6; bar 2× on the slowest 1% of requests and peak memory.
+  The maintainer leaned toward 1.5×, asked why 2×, and chose 2× once the reason was
+  put: Cairn's computation is already 1.7 to 4 times Rust's for reasons that aren't the
+  collector, so a stricter bar could send the work to the wrong fix.
+- **Not checked yet.** Whether `wasm-opt -O3` already removes records that never leave
+  their function (Binaryen's `heap2local`): `wasm-opt` isn't installed on this machine,
+  so the check is left for where it is (CI), as the record says.

@@ -3253,6 +3253,38 @@
             "decision:0048",
             "doc:tests/corpus/run/uses-not-granted.crn"
           ]
+        },
+        {
+          "id": "d0064-memory-at-scale",
+          "title": "Fire the janitor?",
+          "scene": "fork",
+          "caption": "Rust has no garbage collector, and services move to it for what a collector costs at scale. Cairn keeps its collector, races a server against the same one in Rust, and changes memory only if the collector is why it misses twice Rust's numbers.",
+          "options": [
+            {
+              "label": "Measure, then allocate less",
+              "chosen": true
+            },
+            {
+              "label": "Per-request memory now"
+            },
+            {
+              "label": "Value records now"
+            },
+            {
+              "label": "Rust's lifetimes"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "While it holds, nothing about memory changes."
+            }
+          ],
+          "sources": [
+            "decision:0064",
+            "decision:0003",
+            "decision:0023"
+          ]
         }
       ]
     },

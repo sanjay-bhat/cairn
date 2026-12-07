@@ -637,6 +637,16 @@ Tests got the same treatment. They still get their pretend clock, pretend dice, 
 
 The same goes for JavaScript libraries a Cairn program will soon be able to call: they get listed in `cairn.toml`, by name, or the program can't have them. That part arrives with the bindings themselves.
 
+### Who takes out the trash? (decision 64)
+
+Programs make garbage: little objects they use once and drop. Most languages hire a garbage collector, a janitor that wanders through memory every so often and sweeps up what nobody's using. Rust fired the janitor. In Rust you clean up after yourself, and the compiler checks that you did, which is a big part of why Rust is fast and a big part of why Rust is hard.
+
+Sanjay asked the fair question: companies are switching to Rust partly because the janitor gets in the way when the building is huge. Every so often everyone has to stand still while he sweeps, and the unlucky requests caught in that moment are slow. Should Cairn fire the janitor too?
+
+The answer: not without evidence. The janitor is a big part of why Cairn is easier to write than Rust, and that matters most for AI models writing code, which trip over Rust's clean-up rules more than anything else. Cairn already does the Rust thing for its heaviest stuff: big blocks of bytes get cleaned up the moment their block of code ends, no janitor involved (that was decision 23).
+
+So the plan is to measure first. When Cairn can run a web server (soon), it races the same server written in Rust. If Cairn's slowest requests or its memory come out more than twice Rust's, and the janitor is the reason, then Cairn gets new tools to make less garbage in the first place. Sanjay leaned toward a stricter 1.5×, then picked 2×: Cairn is already slower than Rust at plain arithmetic for reasons that have nothing to do with garbage, and a bar that fails for the wrong reason sends you off to fix the wrong thing.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

@@ -853,6 +853,12 @@ Record: [0062](../decisions/0062-extending-a-type-the-program-did-not-declare.md
 
 Record: [0063](../decisions/0063-what-a-run-is-granted.md). Spec: [chapter 3](../../spec/03-permissions.md#at-run-time).
 
+### 0064: memory at scale
+
+**Asked** by the maintainer: Rust has no garbage collector, and services move to it for what a collector costs at scale, the slowest requests and the heap's headroom; should Cairn line up with it? Cairn can't tune the collector, which is the host's (decision 0003); it decides only how much a program allocates and in which of its two kinds of memory. **Options**: measure, then allocate less; memory freed per request, designed now; value records that skip the collector, now; or ownership and lifetimes. **Chosen by the maintainer**: the first, and a bar of 2× over 1.5× after weighing both. The collector stays; bulk data stays in buffers freed at the end of their block (0023); milestone 6 builds a server benchmark against the same service in native Rust, under load, with a stand-in model that answers at once; Cairn's slowest 1% of requests and peak memory must each stay within twice Rust's; a miss is traced to its cause first, and only one that is the collector's opens the choice between per-request memory and value records. **Why 2×**: on computation Cairn already takes 1.7 to 4 times Rust's time in the same engine for reasons that have nothing to do with the collector, and a JavaScript engine starts with a heap a native binary doesn't have, so a stricter bar could send the work to the wrong fix. **Left open**: the benchmark's load shape, and hosts other than Node.
+
+Record: [0064](../decisions/0064-memory-at-scale.md). Spec: [chapter 7](../../spec/07-runtime.md#compilation-model).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

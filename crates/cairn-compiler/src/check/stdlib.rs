@@ -27,6 +27,7 @@ fn f() -> Ty {
 pub fn generics(t: &Ty, name: &str) -> &'static [&'static str] {
     match (t, name) {
         (Ty::List(_), "Select" | "Fold" | "Zip" | "SelectMany") => &["$U"],
+        (Ty::Stream(_), "Select") => &["$U"],
         (Ty::List(_), "MinBy" | "MaxBy" | "SortBy" | "GroupBy" | "CountBy") => &["$K"],
         (Ty::Option(_) | Ty::Result(..), "Map" | "AndThen") => &["$U"],
         (Ty::Result(..), "OrElse") => &["$F"],
@@ -289,8 +290,27 @@ pub fn members(t: &Ty) -> Option<Vec<(&'static str, Ty)>> {
         Ty::Deque(e) => Some(deque_members(e)),
         Ty::Buffer(e) => Some(buffer_members(e)),
         Ty::Str => Some(string_members()),
+        Ty::Stream(e) => Some(stream_members(e)),
         _ => None,
     }
+}
+
+/// The members of a `Stream<T>` (decision 0060): each gives a new stream that pulls from
+/// this one. `Select` with a function that gives a task is a stream of what it produces;
+/// the checker unwraps that.
+fn stream_members(e: &Ty) -> Vec<(&'static str, Ty)> {
+    let stream = |t: Ty| Ty::Stream(Box::new(t));
+    vec![
+        (
+            "Where",
+            func(vec![func(vec![e.clone()], Ty::Bool)], stream(e.clone())),
+        ),
+        (
+            "Select",
+            func(vec![func(vec![e.clone()], u())], stream(u())),
+        ),
+        ("Take", func(vec![Ty::Int], stream(e.clone()))),
+    ]
 }
 
 /// The type of member `name` of a built-in type: a property's type, or a method's function
@@ -366,6 +386,11 @@ pub const PANICS: &[Panic] = &[
         kind: PanicKind::Position,
         message: "key not found: ",
         reached_by: &["[k]"],
+    },
+    Panic {
+        kind: PanicKind::Position,
+        message: "`Task.Race` of no tasks",
+        reached_by: &["Task.Race"],
     },
     Panic {
         kind: PanicKind::Position,

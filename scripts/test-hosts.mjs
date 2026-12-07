@@ -32,9 +32,11 @@ const bunBin = () => {
 
 // Programs that print and finish: strings, maps, records, closures, buffers and the newest
 // syntax, so each host is asked for everything the loader hands a program today.
-const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes"];
+// The last awaits only on calls where they are made, so it never pauses and runs on every
+// host, one without JSPI included.
+const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes", "await-only-on-calls", "stream-made-never-pulled"];
 // Programs that wait (decision 0047): tasks started, running beside each other, awaited.
-const WAITING = ["await-and-tasks", "tasks-take-turns"];
+const WAITING = ["await-and-tasks", "tasks-take-turns", "async-lambdas-values-interfaces", "tasks-cancelled-with-their-owner", "task-all-and-race", "streams"];
 // The hosts that run a program that waits. Any other must refuse one before it starts,
 // saying what it lacks; a host moves onto this list when it has run them here.
 const WAITS = {
@@ -252,9 +254,10 @@ for (const host of names) {
       off = true;
       break;
     }
-    // A program that waits, on a host that can't: refused before any of it runs.
+    // A program that waits, on a host that can't: refused before any of it runs, with the
+    // loader's exit code for a host that can't run it (2).
     if (p.waits && !WAITS[host]) {
-      if (r.code === 0 || r.out !== "" || !r.err.includes(REFUSAL)) {
+      if (r.code !== 2 || r.out !== "" || !r.err.includes(REFUSAL)) {
         bad.push(`${p.name}: should have been refused (${REFUSAL}), but: exit ${r.code}: ${(r.err || r.out).trim().split("\n")[0]}`);
       }
       continue;

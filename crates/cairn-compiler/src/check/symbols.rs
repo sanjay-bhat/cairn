@@ -34,7 +34,8 @@ pub struct FnSig {
 impl FnSig {
     /// What a call returns: a `Task` for async functions.
     pub fn call_ret(&self) -> Ty {
-        if self.is_async {
+        // An `async Stream<T>` function gives the stream itself (decision 0060).
+        if self.is_async && !matches!(self.ret, Ty::Stream(_)) {
             Ty::Task(Box::new(self.ret.clone()))
         } else {
             self.ret.clone()
@@ -169,7 +170,9 @@ impl Resolver<'_> {
                 let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
                 // `List`, `Map<int>`: the language's own types need all their arguments.
                 let wanted = match name.as_str() {
-                    "Option" | "List" | "Set" | "Deque" | "Buffer" => Some((1, "List<int>")),
+                    "Option" | "List" | "Set" | "Deque" | "Buffer" | "Task" | "Stream" => {
+                        Some((1, "List<int>"))
+                    }
                     "Map" | "Result" => Some((2, "Map<string, int>")),
                     _ => None,
                 };
@@ -208,6 +211,7 @@ impl Resolver<'_> {
                     "Buffer" => Ty::Buffer(arg(0)),
                     "Bytes" => Ty::Buffer(Box::new(Ty::Byte)),
                     "Task" => Ty::Task(arg(0)),
+                    "Stream" => Ty::Stream(arg(0)),
                     "Func" => match args.split_last() {
                         Some((ret, params)) => Ty::Func(params.to_vec(), Box::new(ret.clone())),
                         None => Ty::Func(Vec::new(), Box::new(Ty::Void)),
@@ -259,8 +263,9 @@ impl Resolver<'_> {
                             None => self.type_names.keys().map(String::as_str).collect(),
                         };
                         candidates.extend(PRIMITIVE_NAMES);
-                        candidates
-                            .extend(["Option", "Result", "List", "Map", "Set", "Task", "Func"]);
+                        candidates.extend([
+                            "Option", "Result", "List", "Map", "Set", "Task", "Stream", "Func",
+                        ]);
                         candidates.extend(STD_TYPES);
                         candidates.extend(generics.iter().map(String::as_str));
                         let mut d = Diagnostic::error(

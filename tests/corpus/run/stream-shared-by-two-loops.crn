@@ -1,0 +1,26 @@
+// Two loops pulling from one stream at once share its items, each item going to one of
+// them: the second asker waits until the first is given its item (milestone 5's review
+// found the program hung).
+async void Nothing() { }
+
+async Stream<int> Gen() {
+    foreach (i in 0..4) {
+        let turn = Nothing();
+        await turn;
+        yield i;
+    }
+}
+
+async int Eat(string who, Stream<int> s) {
+    var n = 0;
+    await foreach (x in s) {
+        Console.Print($"{who} {x}");
+        n += 1;
+    }
+    return n;
+}
+
+let s = Gen();
+let a = Eat("a", s);
+let b = Eat("b", s);
+Console.Print(await a + await b);

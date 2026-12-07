@@ -1,0 +1,18 @@
+error[C0203]: `Stream<int>` has no member `Count`
+  --> errors/C0203-stream-has-no-properties.crn:9:27
+   |
+ 9 |     await foreach (n in s.Count) {
+   |                           ^^^^^ not in the standard library
+
+error[C0203]: `Stream<int>` has no member `Length`
+  --> errors/C0203-stream-has-no-properties.crn:12:15
+   |
+12 |     let c = s.Length;
+   |               ^^^^^^ not in the standard library
+
+error[C0203]: `Stream<int>`'s `Where` is a method: call it
+  --> errors/C0203-stream-has-no-properties.crn:13:15
+   |
+13 |     let d = s.Where;
+   |               ^^^^^ a stream has no properties
+

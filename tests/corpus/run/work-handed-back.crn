@@ -1,0 +1,43 @@
+// What an `async` function gives back may hold tasks and streams anywhere in it: in a
+// list, a record's field, or a stream's items. They are handed to the caller's owner, not
+// cancelled when the function returns (decision 0047; milestone 5's review found them
+// cancelled).
+async void Nothing() { }
+
+async int After(int x, int turns) {
+    foreach (i in 0..turns) {
+        let turn = Nothing();
+        await turn;
+    }
+    return x;
+}
+
+async Stream<int> Count(int n) {
+    foreach (i in 0..n) {
+        let turn = Nothing();
+        await turn;
+        yield i;
+    }
+}
+
+record Holder(Task<int> T);
+
+async List<Stream<int>> MakeStreams() => [Count(2)];
+
+async Holder MakeHolder() => Holder(After(7, 3));
+
+async Stream<Task<int>> Tasks() {
+    yield After(11, 2);
+    yield After(12, 1);
+}
+
+await foreach (x in (await MakeStreams())[0]) {
+    Console.Print($"got {x}");
+}
+let h = await MakeHolder();
+Console.Print(await h.T);
+var ts: List<Task<int>> = [];
+await foreach (t in Tasks()) {
+    ts.Add(t);
+}
+Console.Print(await Task.All(ts));

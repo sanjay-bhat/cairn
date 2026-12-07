@@ -266,6 +266,10 @@ enum GlobalKey {
     /// The seed maps and sets hash with (decision 0046): its two halves (0 and 1, each a
     /// `long`), and whether it has been drawn yet (2, an `int`).
     Seed(u8),
+    /// What the code running now belongs to (decision 0059), each an `int`: the task (0),
+    /// its innermost owner, 0 for none yet (1), and whether it is unwinding (2). Saved
+    /// before every pause and put back after it, since other stacks run in between.
+    Task(u8),
 }
 
 /// A function type: parameters and results.
@@ -767,6 +771,8 @@ impl<'a> Gen<'a> {
         // beside it says which file.
         let name = crate::project::short(&decl.name.name).to_string();
         let mut g = FnGen::new(self, ret.clone(), false);
+        // An `async Stream<T>` function: this is its maker, and its body comes apart.
+        g.producer_of(FuncKey::User(i), objects::producer_item(decl, &ret), false);
         if let Ok(sig) = g.function(decl, &params, &ret, Vec::new()) {
             let body = g.finish(sig, name);
             self.bodies.insert(FuncKey::User(i), body);
@@ -777,7 +783,9 @@ impl<'a> Gen<'a> {
     fn test_body(&mut self, i: u32) -> Option<Body> {
         let t = *self.test_decls.get(i as usize)?;
         let mut g = FnGen::new(self, Ty::Void, false);
+        g.open_owner(false);
         g.block(&t.body, &Ty::Void).ok()?;
+        g.close_owner();
         g.code.push(Instruction::End);
         Some(g.finish((Vec::new(), Vec::new()), format!("test {:?}", t.name)))
     }
@@ -799,7 +807,15 @@ impl<'a> Gen<'a> {
     /// The body of the function `key` that runs top-level statements: the program's
     /// `main`, or one file's `let`s in a project built for its tests.
     fn main_body(&mut self, stmts: &[&Stmt], then_main: Option<usize>, key: FuncKey) {
-        let mut g = FnGen::new(self, Ty::Void, true);
+        // Before an `int Main`, `main` gives what it gives, so leaving early (a task that
+        // unwinds, decision 0059) gives an `int` too.
+        let ret = match then_main {
+            Some(i) if self.fns[i].ret == Ty::Int => Ty::Int,
+            _ => Ty::Void,
+        };
+        let mut g = FnGen::new(self, ret, true);
+        // The program's statements own what they start, as an `async` call does.
+        g.open_owner(false);
         for s in stmts {
             match g.stmt(s) {
                 Ok(true) => {}
@@ -821,6 +837,7 @@ impl<'a> Gen<'a> {
             }
         }
         if g.m.diags.is_empty() {
+            g.close_owner();
             g.code.push(Instruction::End);
             let body = g.finish((Vec::new(), results), "main".into());
             self.bodies.insert(key, body);
@@ -882,6 +899,12 @@ impl<'a> Gen<'a> {
         }
         for (v, k) in self.global_keys.iter().enumerate() {
             if matches!(k, GlobalKey::Seed(_)) {
+                final_global[v] = next;
+                next += 1;
+            }
+        }
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if matches!(k, GlobalKey::Task(_)) {
                 final_global[v] = next;
                 next += 1;
             }
@@ -994,7 +1017,9 @@ impl<'a> Gen<'a> {
                         ..
                     }) => ConstExpr::ref_null(h),
                     // A task has no value until the top-level code starts it.
-                    _ if matches!(g.ty, Ty::Task(_)) => ConstExpr::ref_null(HeapType::EXTERN),
+                    _ if matches!(g.ty, Ty::Task(_) | Ty::Stream(_)) => {
+                        ConstExpr::ref_null(HeapType::EXTERN)
+                    }
                     // A string read before the top-level code sets it is "", not null.
                     _ => ConstExpr::global_get(empty_string.expect("interned for strings")),
                 };
@@ -1027,6 +1052,23 @@ impl<'a> Gen<'a> {
                 global_names.append(final_global[v], &format!("cairn.seed.{part}"));
             }
         }
+        // Then what the running code belongs to: all zero, the loader's to set on entry.
+        let mut task_globals = Vec::new();
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if let GlobalKey::Task(part) = k {
+                globals.global(
+                    GlobalType {
+                        val_type: ValType::I32,
+                        mutable: true,
+                        shared: false,
+                    },
+                    &ConstExpr::i32_const(0),
+                );
+                let name = tasks::GLOBALS[*part as usize];
+                global_names.append(final_global[v], name);
+                task_globals.push((name, final_global[v]));
+            }
+        }
 
         let mut exports = ExportSection::new();
         if let Some(entry) = self.entry {
@@ -1057,6 +1099,9 @@ impl<'a> Gen<'a> {
             }
         }
 
+        for (name, g) in task_globals {
+            exports.export(name, ExportKind::Global, g);
+        }
         for (name, key) in &self.host_exports {
             if let (Some(&v), true) = (self.func_ids.get(key), self.bodies.contains_key(key)) {
                 exports.export(name, ExportKind::Func, final_func[v as usize]);
@@ -1132,9 +1177,18 @@ impl<'a> Gen<'a> {
         // What the program needs of its host, for the loader to check once before it starts
         // anything (decision 0046): a program that can wait says so (decision 0047).
         let mut needs = Vec::new();
-        if [runtime::Import::TaskStart, runtime::Import::TaskAwait]
-            .iter()
-            .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
+        // What can make a program pause: starting or awaiting a task, pulling an item, and
+        // waiting on a group (milestone 5's review: `Task.All` of an empty list pauses too).
+        // A producer's own `yield` runs only once something pulls, and a group's cancelling
+        // or a stream's closing only after one of these.
+        if [
+            runtime::Import::TaskStart,
+            runtime::Import::TaskAwait,
+            runtime::Import::StreamNext,
+            runtime::Import::GroupNext,
+        ]
+        .iter()
+        .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
         {
             needs.push(tasks::WAITING.to_string());
         }
@@ -1222,7 +1276,7 @@ fn scalar_valtype(t: &Ty) -> Result<Option<ValType>, ()> {
         Ty::Float => ValType::F32,
         Ty::Double => ValType::F64,
         // A task is the host's promise (decision 0047).
-        Ty::Str | Ty::Task(_) => ValType::EXTERNREF,
+        Ty::Str | Ty::Task(_) | Ty::Stream(_) => ValType::EXTERNREF,
         Ty::Void | Ty::Never => return Ok(None),
         _ => return Err(()),
     }))
@@ -1375,8 +1429,21 @@ struct FnGen<'g, 'a> {
     /// The call an `await` is waiting on directly, by its span: a plain call, not a task
     /// (`tasks.rs`).
     direct: Option<(u32, u32)>,
-    /// Generating a lambda's own code.
-    in_lambda: bool,
+    /// Three `int` locals the task globals are saved in across a pause (`tasks.rs`), made
+    /// at the first pause.
+    saved: Option<u32>,
+    /// For an `async` body, the program's statements or a test: the local holding the
+    /// owner of the code that called it, and whether what it still has running goes to
+    /// that owner when it finishes, in place of being cancelled (decision 0047).
+    owner_frame: Option<(u32, bool)>,
+    /// Building an `async Stream<T>` function's maker, not its body: the body's key, and
+    /// `T` (decision 0060).
+    producer: Option<(FuncKey, Ty)>,
+    /// Building a producer's body: what `yield` gives.
+    yields: Option<Ty>,
+    /// The locals in `scoped` that hold a stream an `await foreach` is pulling from: they
+    /// are closed, not freed, on the way out.
+    streams: std::collections::HashSet<u32>,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -1407,7 +1474,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             local_lets: Vec::new(),
             scoped: Vec::new(),
             direct: None,
-            in_lambda: false,
+            saved: None,
+            owner_frame: None,
+            producer: None,
+            yields: None,
+            streams: std::collections::HashSet::new(),
         }
     }
 
@@ -1443,12 +1514,29 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let Some(body) = decl.body.as_ref() else {
             return Err(());
         };
+        // An `async Stream<T>` function's maker: the arguments become the stream.
+        if let Some((key, item)) = self.producer.clone() {
+            let stack = param_types.clone();
+            for k in 0..stack.len() {
+                self.emit(Instruction::LocalGet(k as u32));
+            }
+            self.make_stream(key, &stack, &item, decl.name.span)?;
+            self.code.push(Instruction::End);
+            return Ok((param_types, vec![ValType::EXTERNREF]));
+        }
+        if decl.is_async {
+            // A producer hands on what its items hold; any other function, what it returns.
+            let gives = self.yields.clone().unwrap_or_else(|| ret.clone());
+            let hands = self.m.holds_work(&gives);
+            self.open_owner(hands);
+        }
         match body {
             FnBody::Expr(e) => {
                 self.expr_as(e, ret)?;
             }
             FnBody::Block(b) => self.block(b, ret)?,
         }
+        self.close_owner();
         self.code.push(Instruction::End);
         Ok((param_types, results))
     }
@@ -1761,6 +1849,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Frees the buffer in a local.
     fn free_local(&mut self, local: u32) {
+        if self.streams.contains(&local) {
+            self.close_stream(local);
+            return;
+        }
         self.emit(Instruction::LocalGet(local));
         self.buf_fn(buffers::BufFn::Free, &Ty::Void);
     }
@@ -2326,7 +2418,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 body,
             } => {
                 if *is_await {
-                    return self.unsupported("`await foreach`", 4, e.span);
+                    self.await_foreach(pat, iter, body)?;
+                    return Ok(Ty::Void);
                 }
                 self.foreach(pat, iter, body)?;
                 Ok(Ty::Void)
@@ -2340,6 +2433,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.emit(Instruction::LocalGet(this));
                 }
                 self.free_scoped(0);
+                self.close_owner();
                 self.emit(Instruction::Return);
                 Ok(Ty::Never)
             }
@@ -2420,6 +2514,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Index { base, index } => self.index(base, index, e.span),
             ExprKind::Try(inner) => self.try_(inner, e.span),
             ExprKind::Await(inner) => self.await_expr(inner, e.span),
+            ExprKind::Yield(value) => self.yield_expr(value, e.span),
             ExprKind::Lambda { params, body } => self.lambda(params, body, &t, e.span),
             ExprKind::List(items) => self.list_lit(items, &t, e.span),
             ExprKind::Map(entries) => self.map_lit(entries, &t, e.span),
@@ -3526,6 +3621,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                             return self.map_call(base, &bt, name, args, span)
                         }
                         Ty::Deque(_) => return self.deque_call(base, &bt, name, args, span),
+                        Ty::Stream(_) => return self.stream_call(base, &bt, name, args, span),
                         Ty::Buffer(_) => return self.buffer_call(base, &bt, name, args, span),
                         Ty::Str if name.name == "ToBytes" && args.is_empty() => {
                             if self.expr_as(base, &Ty::Str)? == Ty::Never {
@@ -3603,6 +3699,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if self.is_std(base, "Assert") {
                     return self.assert_call(name, args, span);
                 }
+                if self.is_std(base, "Task") {
+                    return self.task_call(name, args, span);
+                }
                 if let (ExprKind::Name(b), "Parse") = (&base.kind, name.name.as_str()) {
                     if ["int", "long", "double"].contains(&b.name.as_str()) {
                         return self.parse_call(&b.name, args, span);
@@ -3660,8 +3759,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let params = f.params.clone();
         let ret = f.ret.clone();
         // An `async` function awaited where it is called is a plain call; otherwise the
-        // call starts a task (decision 0047).
-        let task = decl.is_async && !self.awaited_here(span);
+        // call starts a task (decision 0047). An `async Stream<T>` one makes its stream.
+        let waits = objects::waits(decl, &ret);
+        let task = waits && !self.awaited_here(span);
         if decl.generics.is_empty() {
             if !self.call_args(&decl.params, &params, args)? {
                 return Ok(Ty::Never);
@@ -3671,6 +3771,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return self.start_task(FuncKey::User(i), &stack, &ret, span);
             }
             self.call(FuncKey::User(i));
+            if waits {
+                self.unwind_check();
+            }
             return Ok(ret);
         }
         // A generic function: call the copy for these types, making it if it's new.
@@ -3688,6 +3791,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.start_task(key, &stack, &ret, span);
         }
         self.call(key);
+        if waits {
+            self.unwind_check();
+        }
         Ok(ret)
     }
 

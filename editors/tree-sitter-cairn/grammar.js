@@ -34,7 +34,7 @@ const KEYWORDS = [
   "false", "for", "foreach", "if", "in", "interface", "is", "let", "match", "private", "public",
   "record",
   "return", "static", "test", "this", "true", "uses", "using", "var", "when", "where", "while",
-  "with",
+  "with", "yield",
 ];
 
 const commaSep = (rule) => optional(commaSep1(rule));
@@ -285,6 +285,7 @@ export default grammar({
         $.with_expression,
         $.lambda_expression,
         $.return_expression,
+        $.yield_expression,
         $.break_expression,
         $.continue_expression,
         $.if_expression,
@@ -369,6 +370,8 @@ export default grammar({
     lambda_parameters: ($) => seq("(", commaSep($.parameter), ")"),
 
     return_expression: ($) => prec.right(seq("return", optional($._expression))),
+    // `yield item;`, in an `async Stream<T>` function (decision 0060).
+    yield_expression: ($) => prec.right(seq("yield", $._expression)),
     break_expression: (_) => "break",
     continue_expression: (_) => "continue",
 

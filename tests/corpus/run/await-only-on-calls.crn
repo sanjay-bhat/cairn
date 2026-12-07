@@ -1,0 +1,28 @@
+// A program whose every `await` is on a call where it is made never pauses (decision
+// 0047): it carries no need of the host, and runs where WebAssembly GC does, a host without
+// JavaScript Promise Integration included. CI runs it on Node 22, which has none.
+async int Double(int x) => x * 2;
+
+class Counter {
+    int n = 0;
+
+    public async int Next() {
+        n += 1;
+        return await Double(n);
+    }
+}
+
+async int Sum(List<int> xs) {
+    var total = 0;
+    foreach (x in xs) {
+        total += await Double(x);
+    }
+    return total;
+}
+
+async void Main() {
+    Console.Print(await Sum([1, 2, 3]));
+    let c = Counter();
+    Console.Print(await c.Next());
+    Console.Print(await c.Next());
+}

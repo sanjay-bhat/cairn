@@ -1,0 +1,23 @@
+// An `async T` function given a stream for `T` is a task like any other, not a producer:
+// what it returns is the stream (milestone 5's review found it compiled as a producer and
+// gave an empty stream).
+async Stream<int> Count(int n) {
+    foreach (i in 0..n) {
+        yield i;
+    }
+}
+
+async T Id<T>(T x) => x;
+
+class Keeper {
+    public async T Keep<T>(T x) => x;
+}
+
+await foreach (x in await Id(Count(2))) {
+    Console.Print($"a {x}");
+}
+let t = Keeper().Keep(Count(3));
+await foreach (x in await t) {
+    Console.Print($"b {x}");
+}
+Console.Print(await Id(5));

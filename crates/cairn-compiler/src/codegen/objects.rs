@@ -109,6 +109,21 @@ pub(super) enum Member {
     /// A vtable entry: takes the object as `eqref`, casts it to the first type and calls
     /// its method of the second type (an interface). `$str` is the entry that prints it.
     Thunk(Ty, Ty, String),
+    /// An interface's method called through a value of it, as a function of its own:
+    /// `(value, arguments) -> result`. An `async` method's task is started from this.
+    IfaceCall(Ty, String),
+    /// `Task.All` over tasks that produce the type: of a list of tasks, or with the type of
+    /// the function it calls on each input (decision 0059).
+    TaskAll(Ty, Option<Ty>),
+    /// `Task.Race` over tasks that produce the type.
+    TaskRace(Ty),
+    /// The body of an `async Stream<T>` function or method, given by the key its maker has
+    /// (`Fn` or `Method`): what the stream's producer runs (decision 0060).
+    ProducerBody(Box<Member>),
+    /// A stream's `Where` (0), `Select` (1) or `Take` (2), over a stream of the first type,
+    /// with what it is given (the function's type, or `int`): a producer that pulls from
+    /// the stream it was made from (decision 0060).
+    StreamOp(u8, Ty, Ty),
     /// The default body of the second type's (an interface's) method, compiled for the
     /// first type. `Method` finds a default by itself; this says which interface, for a
     /// type with two interfaces that both have a default of that name.
@@ -853,6 +868,15 @@ impl<'a> Gen<'a> {
             Member::Default(t, iface, name) => self.method_body(&t, &name, &[], Some(iface)),
             Member::Fn(i, targs) => self.fn_body(i, &targs),
             Member::Thunk(t, iface, name) => self.thunk_body(&t, &iface, &name),
+            Member::IfaceCall(iface, name) => self.iface_call_body(&iface, &name),
+            Member::TaskAll(t, f) => self.task_all_body(&t, f.as_ref()),
+            Member::TaskRace(t) => self.task_race_body(&t),
+            Member::StreamOp(op, t, with) => self.stream_op_body(op, &t, &with),
+            Member::ProducerBody(of) => match *of {
+                Member::Fn(i, targs) => self.producer_fn_body(i, &targs),
+                Member::Method(t, name, targs) => self.producer_method_body(&t, &name, &targs),
+                _ => None,
+            },
             Member::Prop(t, name) => self.prop_body(&t, &name, None),
             Member::PropFrom(t, iface, name) => self.prop_body(&t, &name, Some(iface)),
             Member::Ctor(t) => self.ctor_body(&t),
@@ -882,6 +906,23 @@ impl<'a> Gen<'a> {
     }
 
     fn method_body(&mut self, t: &Ty, name: &str, targs: &[Ty], from: Option<Ty>) -> Option<Body> {
+        self.method_body_as(t, name, targs, from, false)
+    }
+
+    /// An `async Stream<T>` method's body, which its stream's producer runs (decision 0060).
+    fn producer_method_body(&mut self, t: &Ty, name: &str, targs: &[Ty]) -> Option<Body> {
+        self.method_body_as(t, name, targs, None, true)
+    }
+
+    /// A method's code; for an `async Stream<T>` method, its maker, or with `body` its body.
+    fn method_body_as(
+        &mut self,
+        t: &Ty,
+        name: &str,
+        targs: &[Ty],
+        from: Option<Ty>,
+        body: bool,
+    ) -> Option<Body> {
         // The interface whose default body this is, if the type doesn't declare the method.
         let from = from.or_else(|| self.default_from(t, name));
         let home = from.as_ref().unwrap_or(t);
@@ -905,8 +946,16 @@ impl<'a> Gen<'a> {
             subst.extend(self.subst_of(iface));
         }
         let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.subst(&subst)).collect();
-        let ret = sig.ret.subst(&subst);
+        let mut ret = sig.ret.subst(&subst);
+        let maker = self.member_key(Member::Method(t.clone(), name.to_string(), targs.to_vec()));
+        // A producer is one declared `async Stream<T>`; an `async T` given a stream for `T`
+        // is a task like any other (milestone 5's review).
+        let produces = producer_item(decl, &sig.ret).and_then(|_| producer_item(decl, &ret));
+        if body && produces.is_some() {
+            ret = Ty::Void;
+        }
         let mut g = FnGen::new(self, ret.clone(), false);
+        g.producer_of(maker, produces, body);
         g.owner = Some(t.clone());
         g.subst = subst;
         g.home = from.clone();
@@ -919,8 +968,19 @@ impl<'a> Gen<'a> {
         Some(g.finish(s, format!("{t}.{name}")))
     }
 
+    /// An `async Stream<T>` function's body, which its stream's producer runs.
+    fn producer_fn_body(&mut self, i: usize, targs: &[Ty]) -> Option<Body> {
+        self.fn_body_as(i, targs, true)
+    }
+
     /// One copy of a generic top-level function, for one set of types.
     fn fn_body(&mut self, i: usize, targs: &[Ty]) -> Option<Body> {
+        self.fn_body_as(i, targs, false)
+    }
+
+    /// A copy of a function; for an `async Stream<T>` one, its maker, or with `body` its
+    /// body.
+    pub(super) fn fn_body_as(&mut self, i: usize, targs: &[Ty], body: bool) -> Option<Body> {
         let f = &self.fns[i];
         let decl = f.decl;
         let subst: Vec<(String, Ty)> = decl
@@ -930,14 +990,29 @@ impl<'a> Gen<'a> {
             .zip(targs.iter().cloned())
             .collect();
         let params: Vec<Ty> = f.params.iter().map(|p| p.subst(&subst)).collect();
-        let ret = f.ret.subst(&subst);
+        let mut ret = f.ret.subst(&subst);
         let list: Vec<String> = targs.iter().map(|t| t.to_string()).collect();
-        let name = format!(
-            "{}<{}>",
-            crate::project::short(&decl.name.name),
-            list.join(", ")
-        );
+        let name = match targs.is_empty() {
+            true => crate::project::short(&decl.name.name).to_string(),
+            false => format!(
+                "{}<{}>",
+                crate::project::short(&decl.name.name),
+                list.join(", ")
+            ),
+        };
+        let maker = match targs.is_empty() {
+            true => FuncKey::User(i),
+            false => self.member_key(Member::Fn(i, targs.to_vec())),
+        };
+        // A producer is one declared `async Stream<T>`; an `async T` given a stream for `T`
+        // is a task like any other (milestone 5's review).
+        let declared = self.fns[i].ret.clone();
+        let produces = producer_item(decl, &declared).and_then(|_| producer_item(decl, &ret));
+        if body && produces.is_some() {
+            ret = Ty::Void;
+        }
         let mut g = FnGen::new(self, ret.clone(), false);
+        g.producer_of(maker, produces, body);
         g.subst = subst;
         let s = g.function(decl, &params, &ret, Vec::new()).ok()?;
         Some(g.finish(s, name))
@@ -984,7 +1059,8 @@ impl<'a> Gen<'a> {
         );
         let mut fields = vec![field(ref_to(info.str_sig))];
         for m in &def.methods {
-            if m.is_static || m.is_async || !m.generics.is_empty() {
+            // An `async` method's entry is a plain call: the task is started around it.
+            if m.is_static || !m.generics.is_empty() {
                 continue;
             }
             // A method whose types can't be compiled yet is left out; calling it says so.
@@ -1041,6 +1117,40 @@ impl<'a> Gen<'a> {
     }
 
     /// A vtable entry for `t` as the interface `iface`.
+    /// `Member::IfaceCall`: calls the method `name` of the interface value it's given,
+    /// through the value's table.
+    fn iface_call_body(&mut self, iface: &Ty, name: &str) -> Option<Body> {
+        let info = self.iface_type(iface).ok()?;
+        let m = info.methods.iter().find(|m| m.name == name)?.clone();
+        let mut params = vec![ref_to(info.value)];
+        for p in &m.params {
+            params.push(self.valtype_of(p).ok()??);
+        }
+        let results: Vec<ValType> = self.valtype_of(&m.ret).ok()?.into_iter().collect();
+        let mut g = FnGen::new(self, m.ret.clone(), false);
+        g.nparams = params.len() as u32;
+        g.emit(I::LocalGet(0));
+        g.emit(I::StructGet {
+            struct_type_index: info.value,
+            field_index: 0,
+        });
+        for k in 1..params.len() {
+            g.emit(I::LocalGet(k as u32));
+        }
+        g.emit(I::LocalGet(0));
+        g.emit(I::StructGet {
+            struct_type_index: info.value,
+            field_index: 1,
+        });
+        g.emit(I::StructGet {
+            struct_type_index: info.vtable,
+            field_index: m.field,
+        });
+        g.emit(I::CallRef(m.sig));
+        g.emit(I::End);
+        Some(g.finish((params, results), format!("cairn.call.{iface}.{name}")))
+    }
+
     fn thunk_body(&mut self, t: &Ty, iface: &Ty, name: &str) -> Option<Body> {
         let info = self.iface_type(iface).ok()?;
         let cs = self.gc_type(t).ok()?;
@@ -1619,14 +1729,22 @@ impl FnGen<'_, '_> {
             return Err(());
         };
         self.valtype(owner, span)?;
+        // An `async Stream<T>` method makes its stream when called: a plain call.
+        let waits = waits(decl, &sig.ret);
         if self.m.is_interface(owner) {
-            if decl.is_async {
-                return self.unsupported("an `async` method called through an interface", 4, span);
+            // Awaited where it is called, a plain call through the table; otherwise the call
+            // through the table is started as a task.
+            if waits && !self.awaited_here(call) {
+                return self.interface_task(owner, name, decl, args, span);
             }
-            return self.interface_call(owner, name, decl, args, span);
+            let made = self.interface_call(owner, name, decl, args, span)?;
+            if waits {
+                self.unwind_check();
+            }
+            return Ok(made);
         }
         // Awaited where it is called, a plain call; otherwise it starts a task.
-        let task = decl.is_async && !self.awaited_here(call);
+        let task = waits && !self.awaited_here(call);
         if decl.body.is_none() {
             return self.unsupported("methods without a body", 2, span);
         }
@@ -1649,6 +1767,9 @@ impl FnGen<'_, '_> {
             return self.start_task(key, &stack, &ret, span);
         }
         self.call(key);
+        if waits {
+            self.unwind_check();
+        }
         Ok(ret)
     }
 
@@ -1689,6 +1810,37 @@ impl FnGen<'_, '_> {
             self.valtype(t, span)?;
         }
         Ok(targs)
+    }
+
+    /// An `async` method called through an interface value (already on the stack), not
+    /// awaited there: the value and the arguments start `Member::IfaceCall` as a task.
+    fn interface_task(
+        &mut self,
+        iface: &Ty,
+        name: &str,
+        decl: &FnDecl,
+        args: &[Arg],
+        span: Span,
+    ) -> R<Ty> {
+        let Ok(info) = self.m.iface_type(iface) else {
+            return Err(());
+        };
+        let Some(m) = info.methods.iter().find(|m| m.name == name).cloned() else {
+            return self.unsupported(
+                "calling this method through an interface value (it's generic, or uses types that don't compile yet)",
+                2,
+                span,
+            );
+        };
+        if !self.call_args(&decl.params, &m.params, args)? {
+            return Ok(Ty::Never);
+        }
+        let mut stack = vec![ref_to(info.value)];
+        stack.extend(m.params.iter().filter_map(|p| self.vt(p)));
+        let key = self
+            .m
+            .member_key(Member::IfaceCall(iface.clone(), name.to_string()));
+        self.start_task(key, &stack, &m.ret, span)
     }
 
     /// A method called through an interface value (already on the stack): the object goes
@@ -1876,7 +2028,7 @@ impl FnGen<'_, '_> {
     }
 
     /// With a value on the stack: wraps it as case `k` of the `Option` or `Result` type `t`.
-    fn wrap_case(&mut self, t: &Ty, k: usize, inner: &Ty, span: Span) -> R {
+    pub(super) fn wrap_case(&mut self, t: &Ty, k: usize, inner: &Ty, span: Span) -> R {
         let vt = self.vt(inner).ok_or(())?;
         let tmp = self.new_local(vt);
         self.emit(I::LocalSet(tmp));
@@ -2772,5 +2924,19 @@ impl FnGen<'_, '_> {
         let d = self.depth(fail);
         self.emit(I::BrIf(d));
         Ok(1)
+    }
+}
+
+/// Whether a call to `decl`, which returns `ret`, can wait: an `async` function, but not an
+/// `async Stream<T>` one, whose call only makes its stream (decision 0060).
+pub(super) fn waits(decl: &FnDecl, ret: &Ty) -> bool {
+    decl.is_async && !matches!(ret, Ty::Stream(_))
+}
+
+/// `T`, if `decl` is an `async Stream<T>` function or method with return type `ret`.
+pub(super) fn producer_item(decl: &FnDecl, ret: &Ty) -> Option<Ty> {
+    match ret {
+        Ty::Stream(t) if decl.is_async => Some((**t).clone()),
+        _ => None,
     }
 }

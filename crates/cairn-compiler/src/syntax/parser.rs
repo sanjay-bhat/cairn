@@ -1705,6 +1705,7 @@ impl<'a> Parser<'a> {
                     | Kw::For
                     | Kw::Foreach
                     | Kw::Return
+                    | Kw::Yield
                     | Kw::Break
                     | Kw::Continue
                     | Kw::Await
@@ -1751,7 +1752,12 @@ impl<'a> Parser<'a> {
                 return self.foreach(start, true);
             }
             // `await f()?` means `(await f())?`: the operand stops before postfix `?`.
-            let operand = self.postfix(false)?;
+            // `await await t`: a task of a task, awaited twice.
+            let operand = if self.at_kw(Kw::Await) {
+                self.unary()?
+            } else {
+                self.postfix(false)?
+            };
             let mut e = self.mk(ExprKind::Await(Box::new(operand)), start);
             let mut links = 0;
             while self.eat(P::Question) {
@@ -2085,6 +2091,11 @@ impl<'a> Parser<'a> {
                     None
                 };
                 Ok(self.mk(ExprKind::Return(value), start))
+            }
+            TokenKind::Kw(Kw::Yield) => {
+                self.bump();
+                let value = self.expr()?;
+                Ok(self.mk(ExprKind::Yield(Box::new(value)), start))
             }
             TokenKind::Kw(Kw::Break) => {
                 self.bump();

@@ -242,7 +242,7 @@
       "patterns": [
         {
           "name": "keyword.control.cairn",
-          "match": "\\b(?:if|else|match|when|while|for|foreach|in|return|break|continue|await)\\b"
+          "match": "\\b(?:if|else|match|when|while|for|foreach|in|return|break|continue|await|yield)\\b"
         },
         {
           "name": "keyword.other.cairn",
@@ -270,7 +270,7 @@
         },
         {
           "name": "invalid.illegal.reserved.cairn",
-          "match": "\\b(?:actor|const|dyn|effect|impl|macro|module|new|null|protected|yield)\\b"
+          "match": "\\b(?:actor|const|dyn|effect|impl|macro|module|new|null|protected)\\b"
         },
         {
           "name": "support.type.primitive.cairn",

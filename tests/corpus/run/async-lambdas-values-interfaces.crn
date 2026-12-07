@@ -1,0 +1,77 @@
+// The rest of decision 0047's ways to start a task: a lambda that awaits is async and
+// gives a task when called; an `async` function used as a value gives one too; and an
+// `async` method called through an interface runs through the interface's table, as a
+// plain call when awaited there and as a task when not.
+async int Double(int x) => x * 2;
+
+async int Slow(int x) {
+    let t = Double(x);
+    return await t + 1;
+}
+
+interface Source {
+    async int Next();
+    async string Name(string prefix) => $"{prefix}-source";
+}
+
+class Counter : Source {
+    int n = 0;
+
+    public async int Next() {
+        n += 1;
+        return n;
+    }
+}
+
+class Fixed : Source {
+    public async int Next() => 42;
+
+    public async string Name(string prefix) => $"{prefix}-fixed";
+}
+
+async int Pull(Source from) => await from.Next();
+
+async void Main() {
+    // Lambdas that await.
+    let twice = (int x) => await Double(x);
+    Console.Print($"{await twice(2)}");
+    let n = 10;
+    let both = (int a) => {
+        let first = Slow(a);
+        let second = Slow(a + n);
+        let (x, y) = await (first, second);
+        return x + y;
+    };
+    let t1 = both(1);
+    let t2 = both(2);
+    Console.Print($"{await t1} {await t2}");
+    let tasks = [1, 2, 3].Select((int k) => await Double(k));
+    var total = 0;
+    foreach (t in tasks) {
+        total += await t;
+    }
+    Console.Print($"{total}");
+    let say = (string s) => {
+        await Double(1);
+        Console.Print(s);
+    };
+    await say("said");
+
+    // `async` functions used as values.
+    let f = Double;
+    Console.Print($"{await f(3)}");
+    let fs = [Double, Slow];
+    Console.Print($"{await fs[1](5)}");
+
+    // `async` methods through an interface.
+    let c = Counter();
+    Console.Print($"{await Pull(c)} {await Pull(c)}");
+    let sources: List<Source> = [Counter(), Fixed()];
+    foreach (t in sources.Select((Source s) => s.Next())) {
+        Console.Print($"{await t}");
+    }
+    let a = sources[0].Name("a");
+    let b = sources[1].Name("b");
+    let (x, y) = await (a, b);
+    Console.Print($"{x} {y}");
+}

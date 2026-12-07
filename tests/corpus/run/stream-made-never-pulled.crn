@@ -1,0 +1,9 @@
+// A program that makes a stream and never pulls from it never pauses: it runs on a host
+// without JSPI, and its producer never runs (milestone 5's review found it couldn't start).
+async Stream<int> Count(int n) {
+    Console.Print("never: nothing asked");
+    yield n;
+}
+
+let s = Count(3);
+Console.Print("made");

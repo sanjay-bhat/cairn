@@ -1,0 +1,11 @@
+// A producer yields items of its own type; a stream has no text and no `==`, and isn't
+// awaited.
+async Stream<string> Words() {
+    yield 1;
+}
+
+async void Main() {
+    let s = Words();
+    Console.Print(s);
+    Console.Print(s == s);
+}

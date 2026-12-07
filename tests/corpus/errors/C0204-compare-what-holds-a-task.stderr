@@ -1,0 +1,30 @@
+error[C0204]: `Holder` values can't be compared
+  --> errors/C0204-compare-what-holds-a-task.crn:13:15
+   |
+13 | Console.Print(Holder(t) == Holder(t));
+   |               ^^^^^^^^^^^^^^^^^^^^^^ it holds a task, which has no `==`
+
+error[C0204]: `List<Task<int>>` values can't be compared
+  --> errors/C0204-compare-what-holds-a-task.crn:14:15
+   |
+14 | Console.Print([t] == [t]);
+   |               ^^^^^^^^^^ it holds a task, which has no `==`
+
+error[C0204]: `(Task<int>, int)` values can't be compared
+  --> errors/C0204-compare-what-holds-a-task.crn:15:15
+   |
+15 | Console.Print((t, 1) == (t, 1));
+   |               ^^^^^^^^^^^^^^^^ it holds a task, which has no `==`
+
+error[C0204]: `Task<int>?` values can't be compared
+  --> errors/C0204-compare-what-holds-a-task.crn:16:15
+   |
+16 | Console.Print(Some(t) == Some(t));
+   |               ^^^^^^^^^^^^^^^^^^ it holds a task, which has no `==`
+
+error[C0204]: `List<Task<int>>` values can't be compared
+  --> errors/C0204-compare-what-holds-a-task.crn:17:14
+   |
+17 | Assert.Equal([t], [t]);
+   |              ^^^^^^^^ it holds a task, which has no `==`
+

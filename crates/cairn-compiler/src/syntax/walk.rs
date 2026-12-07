@@ -92,6 +92,7 @@ pub fn children<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
                 f(v);
             }
         }
+        ExprKind::Yield(value) => f(value),
         ExprKind::Lambda { params, body } => {
             for p in params {
                 if let Some(d) = &p.default {
@@ -176,6 +177,20 @@ pub fn lambda_names(e: &Expr, out: &mut HashSet<String>) {
         return;
     }
     children(e, &mut |c| lambda_names(c, out));
+}
+
+/// Whether `e` awaits (`await`, `await foreach`) outside any lambda inside it: what makes a
+/// lambda async (decision 0047). A lambda inside awaits for itself.
+pub fn awaits(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Await(_) | ExprKind::Foreach { is_await: true, .. } => true,
+        ExprKind::Lambda { .. } => false,
+        _ => {
+            let mut found = false;
+            children(e, &mut |c| found = found || awaits(c));
+            found
+        }
+    }
 }
 
 /// Buffer members that only read or change the buffer's numbers.
@@ -319,7 +334,7 @@ pub fn operands(e: &Expr) -> Vec<&Expr> {
         ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
         ExprKind::Match { scrutinee, .. } => vec![scrutinee],
         ExprKind::Foreach { iter, .. } => vec![iter],
-        ExprKind::Return(Some(value)) => vec![value],
+        ExprKind::Return(Some(value)) | ExprKind::Yield(value) => vec![value],
         ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().collect(),
         ExprKind::Map(pairs) => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
         ExprKind::Range { start, end, .. } => {

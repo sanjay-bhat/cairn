@@ -1,0 +1,6 @@
+// `Task` has `All` and `Race`.
+async int Load(int n) => n;
+
+async void Main() {
+    let a = await Task.Any([Load(1), Load(2)]);
+}

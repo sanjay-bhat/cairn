@@ -1,0 +1,7 @@
+// A range is a `Range<int>`, and fits only where a range is wanted: not as a string, and
+// not, in a list, as a list of strings (found by the fuzzer).
+List<string> FirstWords(int k) {
+    return [..k];
+}
+
+let label: string = 1..3;

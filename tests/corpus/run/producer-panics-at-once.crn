@@ -1,0 +1,19 @@
+//@ exit: 101
+//@ panic: index 3 is out of range for a list of 1
+// A producer that panics on its first run, started by a task's first run: the code that
+// started the task doesn't run another line (milestone 5's review found it ran on).
+async Stream<int> Bad() {
+    let xs = [1];
+    yield xs[3];
+}
+
+async int Loop() {
+    await foreach (x in Bad()) {
+        Console.Print(x);
+    }
+    return 0;
+}
+
+let t = Loop();
+Console.Print("never: the panic came first");
+Console.Print(await t);

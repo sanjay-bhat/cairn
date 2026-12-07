@@ -2130,3 +2130,155 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   function used as a value, an `async` method called through an interface. And with no
   message, because nothing can reach them yet: `Task.All` and `Task.Race`, owners and
   cancellation, streams.
+
+## 2026-12-06: `await`, the second piece: lambdas, function values and interfaces
+
+- **The checker had the lambda wrong.** Decision 0047 says a lambda whose body awaits is
+  async and its type a function that gives a `Task`; the checker gave it the type of what
+  its body produced. So `(int x) => await Double(x)` passed as a `Func<int, int>`, and
+  passing it where one was wanted would have compiled to a call that gives a promise
+  where a number belongs. It gives a task now, and where a plain function is wanted it is
+  C0204, saying that it awaits.
+- **A task can't be printed.** With the lambda's type right, `$"{twice(2)}"` passed as
+  interpolating a task, which the builder only knew to call a Phase 4 gap. It means a
+  missing `await`, and the checker says so, as it does for a function: one rule for both,
+  where there had been three copies of the function's.
+- **An async lambda is two functions.** Its body is compiled as an ordinary function of
+  the closure and its arguments, and the closure's code starts that as a task. An `async`
+  function used as a value is the same: the value's code starts the function.
+- **An interface's async method goes through one function per method** that calls
+  through the table. Awaited where it is called, that is a plain call; otherwise it is
+  what the task starts from. The table had left async methods out on purpose, since a
+  task couldn't be started yet; they are in it now with their plain signature.
+- **`Task.All` and `Task.Race` move to the next checkpoint.** Both cancel the tasks they
+  don't wait for, so they come with owners and cancellation, not before them.
+- **Hosts.** A third program that waits runs on every host in CI: these three ways to
+  start a task, a default method among them. All six local hosts ran it.
+- **The fuzzer found a slice with no type.** On seed 12, `return text[..k];` passed as a
+  `List<string>`. The checker gave a string's slice no type at all, under a comment that
+  it would wait for milestone 3; milestone 3 came, and the builder learned to compile it,
+  but the checker was never told. `text[a..b]` is a `string` now, as decision 0042 says,
+  and no program in the repository had leaned on the missing type.
+- **And a range fit anywhere.** The next seed turned that program's slice into
+  `return [..k];`, a list of ranges, and it passed as a `List<string>`. A range has a
+  type, `Range<int>`, but `Range` is one of the standard library's opaque types, and
+  every one of those is accepted wherever anything is wanted, since most aren't
+  described yet. A range is described in full, so it is the exception: it fits where a
+  range, or something not known yet, is wanted, and nowhere else.
+
+## 2026-12-07: owners and cancelling (decision 0059)
+
+- **Three questions first.** `max:` couldn't limit tasks already running, "if one fails"
+  needed a meaning a value can say, and a race of `Result`s needed a "first". The
+  maintainer chose `Task.All(inputs, f, max: n)`, the first `Err` failing a batch, and
+  the first task to finish winning a race. Decision 0059 records them, with how
+  cancelling runs, which was the builder's to decide.
+- **The host can't tell which stack it resumes.** The first plan kept "the task running
+  now" in the loader, set as each paused stack was woken. JSPI resumes a stack in a
+  reaction to the promise it waited on, and other reactions can run between the loader's
+  code and the stack's, so the loader's idea of "now" would be wrong exactly when two
+  tasks take turns. The program keeps it instead, in three globals it saves before every
+  call that can pause and puts back after.
+- **An owner is made when it is first needed.** A call to the host at the start and end of
+  every `async` call would be paid by all of them, and most start nothing. Each `async`
+  body notes its caller's owner and starts with none; the first task started under it
+  makes one.
+- **Unwinding is a `return`.** Every reference in the generated code is nullable, so every
+  function has a value it can return without reading anything; a cancelled task returns
+  one through the path a `return` takes, which already releases `using` buffers. No
+  WebAssembly exceptions, so nothing more is asked of a host than JSPI.
+- **`main` before an `int Main`** gives an `int`, and its builder had thought it gave
+  nothing: leaving it early failed to validate, found by the first program tried.
+- **The corpus learned `//@ error:`**, beside `//@ panic:`, for a program the host ends
+  with an error that isn't a panic: one that awaited a task whose owner had finished.
+- **`Task.All` and `Task.Race` are helpers the program carries**, one for each type of task
+  they wait for, called as an `async` function is: a plain call when awaited where it is
+  made, a task otherwise. The host holds the group: tasks added in order, which finishes
+  next, what it produced, and cancelling the rest. Each task tells its group when it
+  finishes, so waiting for the next costs the same for a batch of five or five thousand.
+- **A pausing call always pauses.** The loader's first version let a call with nothing to
+  wait for return at once, on the belief that JSPI then wouldn't pause; a two-import
+  module showed Node pausing anyway. So every such call counts as a pause in the loader's
+  test for a task that panicked, and a task counts as finished the moment its own stack
+  says so: an owner closing right after a task that finished without pausing would
+  otherwise have cancelled it.
+- **Decision 0041 caught two panics of mine.** The test that reads the generator for panics
+  failed: `max: 0` panicked, and a bad argument with a harmless answer must get it, so
+  below 1 is now 1; and `Task.Race` of no tasks has no harmless answer, so it panics as
+  `xs[0]` of an empty list does and joins the position panics. Decision 0059, written the
+  same day and not yet published, says so in place of what it first said.
+- **The fuzzer's seed 19** printed a list of functions, `Console.Print([Depth])`: the
+  checker refused a function or a task printed on its own, and nothing that held one.
+  Now a list, an Option, a tuple, or a record or enum case with one in a field is refused
+  too, saying what it holds. A class prints as its name and a type with its own
+  `ToString` chooses its text, so neither is.
+- **And seed 20 found `None` as a new name.** `5 is None` passed and was always true: a
+  bare name in a pattern that isn't a case binds the value, and on anything but an Option
+  `None` isn't a case. It is the language's own name, so it is never a binding now; on
+  something that isn't an Option it is the error `Some(x)` there already gave.
+
+## 2026-12-07: streams (decision 0060)
+
+- **Three questions first**, decision 0047 having settled the rest: whether a second loop
+  continues or starts again, what a stream gives after its loop was left early, and
+  whether `Select` with a function that starts a task is a stream of tasks. The
+  maintainer chose one run per stream, "ended" after leaving, and a `Select` that awaits.
+- **A producer is two functions.** An `async Stream<T>` function compiles to a maker,
+  which packs its arguments into a stream and runs nothing, and a body, which the
+  producer runs on its own stack. Every way of calling it, directly, as a method, through
+  an interface or as a function value, calls the maker, so none of them needed to know.
+- **Leaving a loop closes its stream by the path `using` already had.** The loop's stream
+  goes in the same list as a scoped buffer, registered after the loop's `break` label, so
+  `break`, `return`, `?` and unwinding close it and `continue` doesn't. Run to its end, it
+  is taken off the list with nothing to close.
+- **`Where`, `Select` and `Take` are producers the program carries**, one for each type,
+  pulling from the stream they were made from and closing it on every way out.
+- **`Stream` stopped being an undescribed library name.** It was one of the opaque types
+  the checker accepts anywhere; it is a type of the language's own now, beside `Task`.
+- **`yield` became a keyword**, in the lexer, chapter 1 and all five editor grammars, and
+  tree-sitter's parser was generated again with a rule for it.
+- **No gap is left that names Phase 4.** The test that `cairn test` skips a file with one
+  used `await foreach`; nothing a checked program can reach names Phase 4 now, so the
+  rule is held by a unit test of its own words instead.
+- **The cancelled message** says "a task or a stream", since asking a stream whose owner
+  has finished ends the program the same way.
+- **The fuzzer, on seed 23,** read a stream's member as a property, `names.Count`: the
+  checker's rule for a missing member covered every collection but streams, and the
+  builder then had nothing to say. A stream has methods and nothing else, so reading any
+  of its members is an error now, saying to call it when it is a method.
+
+## 2026-12-07: milestone 5's review
+
+- **An independent agent reviewed the milestone**, read-only, with programs it ran. Its
+  verdict: what the decisions promise held in every case it tried. Fifteen findings, all
+  fixed, each with a corpus program.
+- **The stack overflow was the engine's.** About 1,300 tasks started before the starter
+  paused overflowed Node's stack. A module of three functions, an export calling an
+  import that starts another `promising` export, did the same with no Cairn in it: each
+  stack started holds some of the engine's until the one starting them pauses. The first
+  fix counted starts in the loader and reset the count at any pause, which failed for a
+  `Task.All` whose tasks each paused once: their pauses reset the count of the stack that
+  started them. The count is the stack's own now, a fourth global saved around every
+  pause, and at 256 the stack pauses for a moment. Chapter 4 says that this is one more
+  place two tasks can take turns.
+- **A producer is one declared `async Stream<T>`.** The builder asked the type after
+  substitution, so `async T Id<T>(T x)` given a stream became a producer and gave nothing.
+- **Two loops on one stream** hung: the second asker found the producer running and no
+  way to resume it. Askers queue now, and an item meant for one that was cancelled goes to
+  the next.
+- **What a function hands back** was only searched for `Task`, so streams, and tasks in a
+  record's field or in a stream's items, were cancelled when it returned. Decision 0047's
+  "anywhere in it" now goes through fields, and a producer hands on what its items hold.
+- **Smaller ones**: a module that made a stream and never pulled one couldn't start
+  (`task_done` was given only to modules that wait); `Task.All` of an empty list crashed
+  a module that started no task (every import that pauses now counts as waiting); a
+  producer that panicked during a task's first run let the starter run on; `==` on a
+  record, list, tuple or Option holding a task passed the checker; a producer written
+  `=> F();` threw its value away; `Task.All` as a value; `max:` given twice; `await await`
+  didn't parse; and a program where every task waited for another ended with Node's own
+  warning instead of a Cairn message.
+- **Docs**: chapter 7's hosts section still spoke of streams to come, and "a second loop
+  continues where the first stopped" could never be seen, since a loop stops only when
+  its stream has ended. Chapter 4 says what does happen. The host test now holds a refusal
+  to exit code 2 and runs two `async` programs that never pause on Node 22.
+

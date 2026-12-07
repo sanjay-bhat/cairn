@@ -41,6 +41,7 @@ pub enum Kw {
     Where,
     While,
     With,
+    Yield,
 }
 
 impl Kw {
@@ -79,6 +80,7 @@ impl Kw {
         ("where", Kw::Where),
         ("while", Kw::While),
         ("with", Kw::With),
+        ("yield", Kw::Yield),
     ];
 
     pub fn lookup(s: &str) -> Option<Kw> {
@@ -106,7 +108,6 @@ pub const RESERVED: &[&str] = &[
     "new",
     "null",
     "protected",
-    "yield",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -1,0 +1,30 @@
+//@ exit: 1
+//@ error: this program waited for a task or a stream that was cancelled
+// A task outlives no owner: `Forever` is cancelled when `Owner` returns, though it was
+// kept in a list. Awaiting it cancels the one that awaits, in turn, and at the program's
+// statements that ends the program with an error (decision 0059). Nothing panics.
+async void Nothing() { }
+
+async int Forever() {
+    while (true) {
+        let turn = Nothing();
+        await turn;
+    }
+    return 0;
+}
+
+async int Waits(List<Task<int>> on) => await on[0];
+
+async void Owner(List<Task<int>> into) {
+    into.Add(Forever());
+    let turn = Nothing();
+    await turn;
+}
+
+let tasks: List<Task<int>> = [];
+await Owner(tasks);
+Console.Print($"{tasks.Count} kept; its owner has finished");
+let w = Waits(tasks);
+Console.Print("waiting on it");
+Console.Print(await w);
+Console.Print("never printed");

@@ -2061,6 +2061,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "yield_expression"
+        },
+        {
+          "type": "SYMBOL",
           "name": "break_expression"
         },
         {
@@ -3408,6 +3412,23 @@
                 "type": "BLANK"
               }
             ]
+          }
+        ]
+      }
+    },
+    "yield_expression": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "yield"
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_expression"
           }
         ]
       }
@@ -4830,6 +4851,10 @@
       {
         "type": "STRING",
         "value": "with"
+      },
+      {
+        "type": "STRING",
+        "value": "yield"
       }
     ]
   }

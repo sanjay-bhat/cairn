@@ -1,0 +1,14 @@
+error[C0213]: `Again` gives its items with `yield` and returns nothing, but this is `Stream<int>`
+  --> errors/C0213-producer-gives-a-value.crn:7:30
+   |
+ 7 | async Stream<int> Again() => Count();
+   |                              ^^^^^^^ this value would be lost
+   = note: to pass on another stream's items, loop over it and `yield` each
+
+error[C0213]: `One` gives its items with `yield` and returns nothing, but this is `int`
+  --> errors/C0213-producer-gives-a-value.crn:9:28
+   |
+ 9 | async Stream<int> One() => 1;
+   |                            ^ this value would be lost
+   = note: to pass on another stream's items, loop over it and `yield` each
+

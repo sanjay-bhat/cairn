@@ -1,0 +1,18 @@
+error[C0204]: expected `string`, found `int`
+  --> errors/C0204-stream-misused.crn:4:11
+   |
+ 4 |     yield 1;
+   |           ^ this is `int`
+
+error[C0204]: a stream can't be printed
+  --> errors/C0204-stream-misused.crn:9:19
+   |
+ 9 |     Console.Print(s);
+   |                   ^ loop over it with `await foreach`, and print each item
+
+error[C0204]: `Stream<string>` values can't be compared
+  --> errors/C0204-stream-misused.crn:10:19
+   |
+10 |     Console.Print(s == s);
+   |                   ^^^^^^ streams have no `==`; compare the items they give
+

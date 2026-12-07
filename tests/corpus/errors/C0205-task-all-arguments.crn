@@ -1,0 +1,8 @@
+// `Task.All(tasks)`, `Task.All(inputs, f, max: n)` and `Task.Race(tasks)`: nothing else.
+async int Load(int n) => n;
+
+async void Main() {
+    let a = await Task.All();
+    let b = await Task.Race([Load(1)], max: 2);
+    let c = await Task.All([Load(1)], limit: 2);
+}

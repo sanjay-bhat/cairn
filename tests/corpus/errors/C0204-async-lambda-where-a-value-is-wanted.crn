@@ -1,0 +1,10 @@
+// A lambda that awaits is async: it gives a task, so it can't be passed where a function
+// that gives an `int` (or nothing) is wanted.
+async int Double(int x) => x * 2;
+
+int Apply(Func<int, int> f, int x) => f(x);
+
+async void Main() {
+    Console.Print($"{Apply((int x) => await Double(x), 1)}");
+    [1].ForEach((int x) => await Double(x));
+}

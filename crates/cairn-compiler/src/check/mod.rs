@@ -582,6 +582,8 @@ struct FnCtx {
     /// `await` may be written here: an `async` function, the entry file's statements, a
     /// test, an eval, or a lambda (which is async if it awaits). Decision 0047.
     awaits: bool,
+    /// In an `async Stream<T>` function: `T`, what `yield` gives (decision 0060).
+    yields: Option<Ty>,
 }
 
 struct Checker<'a> {
@@ -918,16 +920,109 @@ impl Checker<'_> {
         self.open_type(e, t);
     }
 
+    /// A function or a task can't be printed: `$"{f}"` meant `$"{f(x)}"`, and `$"{t}"`
+    /// meant `$"{await t}"`. `how` is what the code does with the text: print or join.
+    fn printable(&mut self, e: &Expr, t: &Ty, how: &str) {
+        let (what, fix) = match t {
+            Ty::Func(..) => (
+                "a function".to_string(),
+                format!("call it, and {how} what it gives back"),
+            ),
+            Ty::Task(_) => (
+                "a task".to_string(),
+                format!("`await` it, and {how} what it produces"),
+            ),
+            Ty::Stream(_) => (
+                "a stream".to_string(),
+                format!("loop over it with `await foreach`, and {how} each item"),
+            ),
+            // `[f]`, `Some(task)`, `(1, f)`: what holds one can't be printed either.
+            t => match self.holds_unprintable(t, true, &mut Vec::new()) {
+                Some(inner) => (
+                    format!("`{t}`, which holds {inner},"),
+                    format!("{how} what it holds one by one"),
+                ),
+                None => return,
+            },
+        };
+        self.err(
+            Diagnostic::error("C0204", format!("{what} can't be printed"), e.span).with_label(fix),
+        );
+    }
+
+    /// "a function" or "a task", if one is somewhere inside `t`: in its type arguments, or
+    /// in a field of a record or an enum's case, whose text shows its fields. A class
+    /// prints as its name, and a type with its own `ToString` chooses its text.
+    fn holds_unprintable(
+        &self,
+        t: &Ty,
+        own_text: bool,
+        seen: &mut Vec<String>,
+    ) -> Option<&'static str> {
+        let direct = |p: &Ty| match p {
+            Ty::Func(..) => Some("a function"),
+            Ty::Task(_) => Some("a task"),
+            Ty::Stream(_) => Some("a stream"),
+            _ => None,
+        };
+        for p in t.parts() {
+            if let Some(found) = direct(p).or_else(|| self.holds_unprintable(p, own_text, seen)) {
+                return Some(found);
+            }
+        }
+        let Ty::Named(name, args) = t else {
+            return None;
+        };
+        if seen.contains(name) {
+            return None;
+        }
+        seen.push(name.clone());
+        let def = self.def(name)?;
+        let has_text = def
+            .methods
+            .iter()
+            .any(|m| m.name == "ToString" && m.params.is_empty() && !m.is_static);
+        if !matches!(def.kind, DefKind::Record | DefKind::Enum) || (own_text && has_text) {
+            return None;
+        }
+        let subst: Vec<(String, Ty)> = def
+            .generics
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        let fields = def
+            .fields
+            .iter()
+            .map(|f| f.ty.clone())
+            .chain(
+                def.cases
+                    .iter()
+                    .flat_map(|c| c.fields.iter().flatten().map(|f| f.ty.clone())),
+            )
+            .collect::<Vec<_>>();
+        fields.iter().find_map(|f| {
+            let f = f.subst(&subst);
+            direct(&f).or_else(|| self.holds_unprintable(&f, own_text, seen))
+        })
+    }
+
+    /// Why values of type `t` have no `==`, if they haven't: nothing, a function, a task or
+    /// a stream, or something that holds one (a record compares its fields, a list its
+    /// items). A class compares by which object it is, so what it holds doesn't matter.
+    fn uncomparable(&self, t: &Ty) -> Option<String> {
+        if matches!(t, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_)) {
+            return Some(no_equality(t).to_string());
+        }
+        self.holds_unprintable(t, false, &mut Vec::new())
+            .map(|inner| format!("it holds {inner}, which has no `==`"))
+    }
+
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
     fn console_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
         for a in args {
             let t = self.value(&a.value, None);
-            if matches!(t, Ty::Func(..)) {
-                self.err(
-                    Diagnostic::error("C0204", "a function can't be printed", a.value.span)
-                        .with_label("call it, and print what it gives back"),
-                );
-            }
+            self.printable(&a.value, &t, "print");
             self.whole_value(&a.value, &t);
         }
         if !CONSOLE.contains(&name.name.as_str()) {
@@ -1087,10 +1182,10 @@ impl Checker<'_> {
                         Diagnostic::error("C0204", format!("can't compare `{l}` with `{r}`"), both)
                             .with_label("different types"),
                     );
-                } else if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_)) {
+                } else if let Some(why) = self.uncomparable(&l) {
                     self.err(
                         Diagnostic::error("C0204", format!("`{l}` values can't be compared"), both)
-                            .with_label(no_equality(&l)),
+                            .with_label(why),
                     );
                 } else if l.has_unknown() && r.has_unknown() && !l.is_vague() && !r.is_vague() {
                     // `Assert.Equal(None, None)`, `Assert.Equal([], [])`.
@@ -1120,6 +1215,198 @@ impl Checker<'_> {
             }
         }
         ret
+    }
+
+    /// `Task.All` and `Task.Race` (decisions 0047 and 0059). Each is a task of its own.
+    fn task_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        let all = name.name == "All";
+        if !all && name.name != "Race" {
+            self.args_unknown(args);
+            self.err(
+                Diagnostic::error(
+                    "C0203",
+                    format!("`Task` has no member `{}`", name.name),
+                    name.span,
+                )
+                .with_label("not in the standard library")
+                .with_note("`Task` has `All` and `Race`"),
+            );
+            return Ty::Unknown;
+        }
+        let mut max = None;
+        let mut given = Vec::new();
+        for a in args {
+            match &a.name {
+                Some(n) if all && n.name == "max" && max.is_none() => max = Some(&a.value),
+                Some(n) if all && n.name == "max" => {
+                    self.value(&a.value, None);
+                    self.err(
+                        Diagnostic::error("C0205", "`max:` is given twice", n.span)
+                            .with_label("given already"),
+                    );
+                }
+                Some(n) => {
+                    self.value(&a.value, None);
+                    self.err(
+                        Diagnostic::error(
+                            "C0205",
+                            format!("`Task.{}` has no parameter `{}`", name.name, n.name),
+                            n.span,
+                        )
+                        .with_note(if all {
+                            "`Task.All(tasks)`, or `Task.All(inputs, f, max: n)`"
+                        } else {
+                            "`Task.Race(tasks)`"
+                        }),
+                    );
+                }
+                None => given.push(&a.value),
+            }
+        }
+        let form = match (all, given.len(), max.is_some()) {
+            (_, 1, false) => 1,
+            (true, 2, _) => 2,
+            _ => {
+                for e in &given {
+                    self.value(e, None);
+                }
+                if let Some(m) = max {
+                    self.value(m, None);
+                }
+                let wanted = if all {
+                    "a list of tasks, or a list of inputs and a function that starts a task for each (with `max:` to limit how many run at once)"
+                } else {
+                    "a list of tasks"
+                };
+                self.err(
+                    Diagnostic::error(
+                        "C0205",
+                        format!("`Task.{}` takes {wanted}", name.name),
+                        span,
+                    )
+                    .with_note(if all {
+                        "as in `Task.All(tasks)` or `Task.All(names, n => Load(n), max: 5)`"
+                    } else {
+                        "as in `Task.Race([Ask(a), Ask(b)])`"
+                    }),
+                );
+                return Ty::Unknown;
+            }
+        };
+        let produced = if form == 1 {
+            self.tasks_of(given[0], &name.name)
+        } else {
+            let inputs = self.value(given[0], None);
+            let item = match &inputs {
+                Ty::List(t) => (**t).clone(),
+                t if t.is_vague() || *t == Ty::Never => Ty::Unknown,
+                t => {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("`Task.All` takes a list of inputs, found `{t}`"),
+                            given[0].span,
+                        )
+                        .with_label("not a list"),
+                    );
+                    Ty::Unknown
+                }
+            };
+            let want = Ty::Func(
+                vec![item.clone()],
+                Box::new(Ty::Task(Box::new(Ty::Unknown))),
+            );
+            let f = self.value(given[1], Some(&want));
+            if let Some(m) = max {
+                let t = self.value(m, Some(&Ty::Int));
+                self.expect_expr(m, &t, &Ty::Int);
+            }
+            match &f {
+                Ty::Func(ps, r) if ps.len() == 1 => {
+                    self.expect_ty(given[1].span, &item, &ps[0]);
+                    match &**r {
+                        Ty::Task(t) => (**t).clone(),
+                        t if t.is_vague() => Ty::Unknown,
+                        t => {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    format!("`Task.All` needs a function that starts a task for each input; this one gives `{t}`"),
+                                    given[1].span,
+                                )
+                                .with_label("doesn't start a task")
+                                .with_note("pass an `async` function, or a lambda that calls one or awaits"),
+                            );
+                            Ty::Unknown
+                        }
+                    }
+                }
+                t if t.is_vague() => Ty::Unknown,
+                t => {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("`Task.All` needs a function of one input, found `{t}`"),
+                            given[1].span,
+                        )
+                        .with_note("as in `Task.All(names, n => Load(n))`"),
+                    );
+                    Ty::Unknown
+                }
+            }
+        };
+        if produced.is_vague() {
+            return Ty::Task(Box::new(Ty::Unknown));
+        }
+        if all && matches!(&produced, Ty::Result(ok, _) if **ok == Ty::Void) {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`Task.All` makes a list of what each task's `Ok` holds, and these hold nothing (`{produced}`)"),
+                    span,
+                )
+                .with_note("await each on its own, or give the `Ok` a value"),
+            );
+            return Ty::Task(Box::new(Ty::Unknown));
+        }
+        Ty::Task(Box::new(if all { produced.all_of() } else { produced }))
+    }
+
+    /// The `T` of the `List<Task<T>>` that `Task.All` or `Task.Race` is given.
+    fn tasks_of(&mut self, e: &Expr, which: &str) -> Ty {
+        let t = self.value(e, None);
+        match &t {
+            Ty::List(inner) => {
+                match &**inner {
+                    Ty::Task(p) => (**p).clone(),
+                    i if i.is_vague() || *i == Ty::Never => Ty::Unknown,
+                    i => {
+                        self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("`Task.{which}` waits for a list of tasks, found a list of `{i}`"),
+                            e.span,
+                        )
+                        .with_label("not tasks")
+                        .with_note("a call to an `async` function without `await` starts a task"),
+                    );
+                        Ty::Unknown
+                    }
+                }
+            }
+            t if t.is_vague() || *t == Ty::Never => Ty::Unknown,
+            t => {
+                self.err(
+                    Diagnostic::error(
+                        "C0204",
+                        format!("`Task.{which}` waits for a list of tasks, found `{t}`"),
+                        e.span,
+                    )
+                    .with_label("not a list of tasks"),
+                );
+                Ty::Unknown
+            }
+        }
     }
 
     /// `Math`, unless the program has something of its own by that name.
@@ -1279,7 +1566,8 @@ impl Checker<'_> {
             | Ty::Deque(_)
             | Ty::Buffer(_)
             | Ty::Func(..)
-            | Ty::Task(_) => false,
+            | Ty::Task(_)
+            | Ty::Stream(_) => false,
             // An interface by itself says nothing of how its values compare.
             Ty::Opaque(n, _)
                 if ["Comparable", "Equatable", "Display", "Iterable"].contains(&n.as_str()) =>
@@ -1794,6 +2082,14 @@ impl Checker<'_> {
 
     /// Can a value of type `found` be used where `expected` is wanted?
     fn assignable(&self, found: &Ty, expected: &Ty) -> bool {
+        // A range is the one library type whose shape is fully known: it fits where a range
+        // is wanted, or something not known yet, and nowhere else (`let s: string = 1..3;`).
+        if matches!(found, Ty::Opaque(n, _) if n == "Range")
+            && !expected.is_vague()
+            && !matches!(expected, Ty::Param(_))
+        {
+            return false;
+        }
         if found.is_vague() || expected.is_vague() || *found == Ty::Never {
             return true;
         }
@@ -2496,6 +2792,20 @@ impl Checker<'_> {
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
         let Some(body) = &f.body else { return };
         self.ctx.awaits = f.is_async;
+        // An `async Stream<T>` function yields its items and returns nothing.
+        let produced = match &sig.ret {
+            Ty::Stream(t) if f.is_async => Some((**t).clone()),
+            _ => None,
+        };
+        let ret = match &produced {
+            Some(_) => Ty::Void,
+            None => sig.ret.clone(),
+        };
+        if produced.is_some() {
+            self.ctx.ret = Some(Ty::Void);
+        }
+        self.ctx.yields = produced;
+        let sig = &FnSig { ret, ..sig.clone() };
         self.push();
         let body_end = match body {
             FnBody::Expr(e) => e.span.end,
@@ -2529,6 +2839,20 @@ impl Checker<'_> {
                 let found = self.value(e, Some(&sig.ret));
                 if sig.ret != Ty::Void {
                     self.expect_expr(e, &found, &sig.ret);
+                }
+                // `async Stream<int> F() => G();`: a producer gives nothing back, so the
+                // value would be lost (milestone 5's review).
+                let lost = !found.is_vague() && found != Ty::Void && found != Ty::Never;
+                if self.ctx.yields.is_some() && lost {
+                    self.err(
+                        Diagnostic::error(
+                            "C0213",
+                            format!("`{}` gives its items with `yield` and returns nothing, but this is `{found}`", f.name.name),
+                            e.span,
+                        )
+                        .with_label("this value would be lost")
+                        .with_note("to pass on another stream's items, loop over it and `yield` each"),
+                    );
                 }
             }
             FnBody::Block(b) => {
@@ -3129,6 +3453,23 @@ impl Checker<'_> {
                 if self.is_std(base, "Console") {
                     return self.console_member(name, e.span);
                 }
+                // `Task.All` and `Task.Race` are called; they aren't values (review of M5).
+                if self.is_std(base, "Task") {
+                    let known = ["All", "Race"].contains(&name.name.as_str());
+                    self.err(
+                        Diagnostic::error(
+                            if known { "C0207" } else { "C0203" },
+                            if known {
+                                format!("`Task.{}` has to be called", name.name)
+                            } else {
+                                format!("`Task` has no member `{}`", name.name)
+                            },
+                            e.span,
+                        )
+                        .with_label("not a value"),
+                    );
+                    return Ty::Unknown;
+                }
                 if self.built_type_member(base, name) {
                     return Ty::Unknown;
                 }
@@ -3206,10 +3547,10 @@ impl Checker<'_> {
                         self.expect_expr(index, &it, &k);
                         *v
                     }
-                    // `text[i]` is a string of one UTF-16 unit (decision 0042). Without a
-                    // type here, nothing done to it was checked: `text[0].Count`,
-                    // `bytes[0] = text[0]`. (A slice keeps the old behaviour until
-                    // milestone 3 builds both.)
+                    // `text[i]` is a string of one UTF-16 unit, and `text[a..b]` is
+                    // `text.Slice(a..b)` (decision 0042). Without a type here, nothing done
+                    // to either was checked: `text[0].Count`, `bytes[0] = text[0]`, a slice
+                    // returned as a `List<string>`.
                     // `panic("x")[i]`: what never arrives is never indexed.
                     Ty::Never => {
                         self.value(index, None);
@@ -3218,6 +3559,11 @@ impl Checker<'_> {
                     Ty::Str if !is_range => {
                         let it = self.value(index, Some(&Ty::Int));
                         self.expect_expr(index, &it, &Ty::Int);
+                        Ty::Str
+                    }
+                    Ty::Str => {
+                        let it = self.value(index, Some(&stdlib::range()));
+                        self.expect_int_range(index.span, &it);
                         Ty::Str
                     }
                     Ty::Set(_) | Ty::Deque(_) => {
@@ -3450,12 +3796,45 @@ impl Checker<'_> {
                 }
                 let it = self.header(|c| c.value(iter, None));
                 self.whole_value(iter, &it);
-                let elem = if *is_await {
-                    Ty::Unknown
-                } else {
-                    self.elem_ty(&it)
+                // `await foreach` pulls a stream's items; a plain `foreach` can't (0060).
+                let elem = match (*is_await, &it) {
+                    (true, Ty::Stream(t)) => (**t).clone(),
+                    (true, t) => {
+                        if !t.is_vague() && *t != Ty::Never {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0223",
+                                    format!("`await foreach` needs a stream, found `{t}`"),
+                                    iter.span,
+                                )
+                                .with_note("a collection that is already here is looped over with `foreach`"),
+                            );
+                        }
+                        Ty::Unknown
+                    }
+                    (false, Ty::Stream(t)) => {
+                        let start = e.span.start;
+                        self.err(
+                            Diagnostic::error(
+                                "C0223",
+                                "a stream is looped over with `await foreach`",
+                                iter.span,
+                            )
+                            .with_label("its items arrive over time")
+                            .with_certain_fix(
+                                "add `await`",
+                                vec![Edit {
+                                    span: Span::new(start as usize, start as usize),
+                                    replacement: "await ".into(),
+                                }],
+                            ),
+                        );
+                        (**t).clone()
+                    }
+                    (false, t) => self.elem_ty(t),
                 };
                 if !*is_await
+                    && !matches!(it, Ty::Stream(_))
                     && (it.is_numeric()
                         || matches!(
                             it,
@@ -3498,6 +3877,33 @@ impl Checker<'_> {
                 self.binding_pattern(pat, &elem, false);
                 self.loop_body(body);
                 self.pop();
+                Ty::Void
+            }
+            ExprKind::Yield(value) => {
+                match self.ctx.yields.clone() {
+                    Some(item) => {
+                        let t = self.value(value, Some(&item));
+                        self.expect_expr(value, &t, &item);
+                    }
+                    None => {
+                        self.value(value, None);
+                        let at = Span::new(e.span.start as usize, e.span.start as usize + 5);
+                        let note = if self.ctx.fn_name.is_some() && self.ctx.ret.is_some() {
+                            "a function gives a stream when it is written `async Stream<T>`; this one isn't"
+                        } else {
+                            "a stream comes from an `async Stream<T>` function; a lambda that awaits gives a task, and the program's statements give nothing"
+                        };
+                        self.err(
+                            Diagnostic::error(
+                                "C0260",
+                                "`yield` belongs in an `async Stream<T>` function",
+                                at,
+                            )
+                            .with_label("nothing here makes a stream")
+                            .with_note(note),
+                        );
+                    }
+                }
                 Ty::Void
             }
             ExprKind::Return(value) => {
@@ -3850,16 +4256,7 @@ impl Checker<'_> {
                 for s in segments {
                     if let StrSegment::Expr { expr, format } = s {
                         let t = self.value(expr, None);
-                        if matches!(t, Ty::Func(..)) {
-                            self.err(
-                                Diagnostic::error(
-                                    "C0204",
-                                    "a function can't be printed",
-                                    expr.span,
-                                )
-                                .with_label("call it, and print what it gives back"),
-                            );
-                        }
+                        self.printable(expr, &t, "print");
                         self.whole_value(expr, &t);
                         if let (Some(spec), false) = (format, t.is_vague()) {
                             if let Err(why) = stdlib::check_format(spec, &t) {
@@ -4329,7 +4726,25 @@ impl Checker<'_> {
                 self.err(d);
                 Ty::Unknown
             }
-            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => {
+            // A stream has methods and nothing else: each is called, never read.
+            Ty::Stream(_) if stdlib::member(base, &name.name).is_some() => {
+                self.err(
+                    Diagnostic::error(
+                        "C0203",
+                        format!("`{base}`'s `{}` is a method: call it", name.name),
+                        name.span,
+                    )
+                    .with_label("a stream has no properties"),
+                );
+                Ty::Unknown
+            }
+            Ty::List(_)
+            | Ty::Str
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_)
+            | Ty::Buffer(_)
+            | Ty::Stream(_) => {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
                 }
@@ -4569,14 +4984,14 @@ impl Checker<'_> {
                     // value never arrived.)
                     self.open_type(lhs, &l);
                 }
-                if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_)) && self.assignable(&r, &l) {
+                if let (Some(why), true) = (self.uncomparable(&l), self.assignable(&r, &l)) {
                     self.err(
                         Diagnostic::error(
                             "C0204",
                             format!("`{l}` values can't be compared"),
                             lhs.span.to(rhs.span),
                         )
-                        .with_label(no_equality(&l)),
+                        .with_label(why),
                     );
                 }
                 if !types && !self.assignable(&r, &l) && !self.assignable(&l, &r) {
@@ -4623,16 +5038,7 @@ impl Checker<'_> {
                     // `"n: " + x` joins anything that can be printed, once its type is whole.
                     // A function can't be, as in `$"{f}"`: `"a" + Up` meant `"a" + Up(x)`.
                     for (side, t) in [(lhs, &l), (rhs, &r)] {
-                        if matches!(t, Ty::Func(..)) {
-                            self.err(
-                                Diagnostic::error(
-                                    "C0204",
-                                    "a function can't be printed",
-                                    side.span,
-                                )
-                                .with_label("call it, and join what it gives back"),
-                            );
-                        }
+                        self.printable(side, t, "join");
                     }
                     self.whole_value(lhs, &l);
                     self.whole_value(rhs, &r);
@@ -5314,14 +5720,18 @@ impl Checker<'_> {
             }
             t if t.is_vague() => Ty::Unknown,
             t => {
-                self.err(
-                    Diagnostic::error(
-                        "C0216",
-                        format!("`await` needs an async call, but this is `{t}`"),
-                        span,
-                    )
-                    .with_label("not async"),
-                );
+                let mut d = Diagnostic::error(
+                    "C0216",
+                    format!("`await` needs an async call, but this is `{t}`"),
+                    span,
+                )
+                .with_label("not async");
+                if matches!(t, Ty::Stream(_)) {
+                    d = d.with_note(
+                        "a stream isn't awaited: loop over its items with `await foreach`",
+                    );
+                }
+                self.err(d);
                 t
             }
         }
@@ -5352,6 +5762,29 @@ impl Checker<'_> {
         };
         // A result type that isn't known yet (`U` of `Select<U>`) is for the lambda to say.
         let exp_ret = exp_ret.filter(|r| !r.has_unknown());
+        // A lambda whose body awaits is async: it gives a task of what its body produces,
+        // so a function that gives `Task<T>` wants a body that produces a `T`.
+        let is_async = crate::syntax::walk::awaits(body);
+        let mut not_a_task = None;
+        let exp_ret = match exp_ret {
+            Some(Ty::Task(inner)) if is_async => Some(*inner),
+            Some(other) if is_async => {
+                self.err(
+                    Diagnostic::error(
+                        "C0204",
+                        format!(
+                            "this lambda awaits, so it gives a task, but a function that gives `{other}` is wanted here"
+                        ),
+                        body.span,
+                    )
+                    .with_label("a lambda that awaits is async, and gives a `Task`")
+                    .with_note("await outside the lambda, or pass it where a function that gives a `Task` is wanted"),
+                );
+                not_a_task = Some(other.clone());
+                Some(other)
+            }
+            r => r,
+        };
         let mut ptys = Vec::new();
         self.push();
         for (i, p) in params.iter().enumerate() {
@@ -5373,8 +5806,9 @@ impl Checker<'_> {
         let saved_loops = std::mem::replace(&mut self.ctx.loops, 0);
         let saved_header = std::mem::replace(&mut self.ctx.in_header, false);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
-        // A lambda whose body awaits is async, wherever it is written.
+        // A lambda whose body awaits is async, wherever it is written. It yields nothing.
         let saved_awaits = std::mem::replace(&mut self.ctx.awaits, true);
+        let saved_yields = self.ctx.yields.take();
         let saved_returns = std::mem::take(&mut self.returns);
         // `x => if (c) a else b` is used for its value, unless the lambda gives nothing back.
         let for_value = !matches!(body.kind, ExprKind::Block(_)) && exp_ret != Some(Ty::Void);
@@ -5389,6 +5823,7 @@ impl Checker<'_> {
         self.ctx.in_header = saved_header;
         self.ctx.infer_returns = saved_infer;
         self.ctx.awaits = saved_awaits;
+        self.ctx.yields = saved_yields;
         self.pop();
         let block = match &body.kind {
             ExprKind::Block(b) => Some(b),
@@ -5459,7 +5894,11 @@ impl Checker<'_> {
                 .with_label("add a `return` before this"),
             );
         }
-        Ty::Func(ptys, Box::new(rt))
+        match not_a_task {
+            Some(wanted) => Ty::Func(ptys, Box::new(wanted)),
+            None if is_async => Ty::Func(ptys, Box::new(Ty::Task(Box::new(rt)))),
+            None => Ty::Func(ptys, Box::new(rt)),
+        }
     }
 
     // ------------------------------------------------------------------ calls
@@ -5817,6 +6256,9 @@ impl Checker<'_> {
                 }
                 if self.is_std(base, "Assert") {
                     return self.assert_call(name, args, span);
+                }
+                if self.is_std(base, "Task") {
+                    return self.task_call(name, args, span);
                 }
                 // `int.Parse(text)`: the number, or `None` if the text isn't one.
                 if let (ExprKind::Name(id), "Parse") = (&base.kind, name.name.as_str()) {
@@ -6479,8 +6921,9 @@ impl Checker<'_> {
             | Ty::Deque(_)
             | Ty::Buffer(_)
             | Ty::Option(_)
-            | Ty::Result(..) => {
-                if name.name == "ToString" && args.is_empty() {
+            | Ty::Result(..)
+            | Ty::Stream(_) => {
+                if name.name == "ToString" && args.is_empty() && !matches!(bt, Ty::Stream(_)) {
                     return Ty::Str;
                 }
                 if name.name == "Slice" && args.len() == 1 {
@@ -6490,11 +6933,13 @@ impl Checker<'_> {
                 }
                 let method = stdlib::member(&bt, &name.name)
                     .or_else(|| stdlib::option_method(&bt, &name.name));
-                if let (Ty::List(_) | Ty::Option(_) | Ty::Result(..), Some(Ty::Func(ps, ret))) =
-                    (&bt, method)
+                if let (
+                    Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Stream(_),
+                    Some(Ty::Func(ps, ret)),
+                ) = (&bt, method)
                 {
                     let e = match &bt {
-                        Ty::List(e) => (**e).clone(),
+                        Ty::List(e) | Ty::Stream(e) => (**e).clone(),
                         _ => Ty::Unknown,
                     };
                     // `Select<U>`, `SortBy<K>`: work the type out from the arguments.
@@ -6589,6 +7034,13 @@ impl Checker<'_> {
                                 }
                             }
                             made = ret.subst(&all).subst(&unknown);
+                        }
+                    }
+                    // A stream's `Select` with a function that starts a task awaits each, so
+                    // the stream is of what the tasks produce (decision 0060).
+                    if let (Ty::Stream(_), Ty::Stream(inner)) = (&bt, &made) {
+                        if let Ty::Task(produced) = &**inner {
+                            made = Ty::Stream(produced.clone());
                         }
                     }
                     self.check_keys(&made, name.span);
@@ -7500,6 +7952,19 @@ impl Checker<'_> {
                     );
                     return Pat::Wild;
                 }
+                // `None` is an Option's case, never a new name: `5 is None` was a binding
+                // that always matched.
+                if id.name == "None" {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("this pattern can't match a value of type `{ty}`"),
+                            id.span,
+                        )
+                        .with_label("`None` is a case of an Option, and this isn't one"),
+                    );
+                    return Pat::Partial;
+                }
                 // A capitalised name that isn't a case is almost always a misspelled case.
                 if let Ty::Named(n, _) = ty {
                     if let Some(def) = self.def(n).filter(|d| d.kind == DefKind::Enum).cloned() {
@@ -8149,6 +8614,7 @@ fn no_equality(t: &Ty) -> &'static str {
     match t {
         Ty::Void => "nothing to compare",
         Ty::Task(_) => "tasks have no `==`; `await` them and compare what they produce",
+        Ty::Stream(_) => "streams have no `==`; compare the items they give",
         _ => "functions have no `==`",
     }
 }
@@ -8217,6 +8683,7 @@ fn breaks_out(e: &Expr) -> bool {
         ExprKind::Binary { lhs, rhs, .. } => breaks_out(lhs) || breaks_out(rhs),
         ExprKind::Assign { target, value, .. } => breaks_out(target) || breaks_out(value),
         ExprKind::Return(v) => v.as_deref().is_some_and(breaks_out),
+        ExprKind::Yield(v) => breaks_out(v),
         ExprKind::List(es) | ExprKind::Tuple(es) => es.iter().any(breaks_out),
         ExprKind::Map(pairs) => pairs.iter().any(|(k, v)| breaks_out(k) || breaks_out(v)),
         ExprKind::Range { start, end, .. } => {

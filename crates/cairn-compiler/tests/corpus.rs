@@ -295,6 +295,16 @@ fn corpus() {
                         }
                         _ => {}
                     }
+                    // `//@ error: ...`: a program the host ends with an error that isn't a
+                    // panic, such as one that awaited a cancelled task.
+                    if let Some(m) = directive(&text, "error") {
+                        if first != format!("error: {m}") {
+                            problems.push(format!(
+                                "should end with `error: {m}`; stderr:\n{}",
+                                ran.stderr
+                            ));
+                        }
+                    }
                 }
                 (Some(_), None) => {}
             }

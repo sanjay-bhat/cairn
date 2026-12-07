@@ -13,7 +13,7 @@ contexts:
   main:
     - include: comments
     - include: strings
-    - match: '\b(if|else|match|when|while|for|foreach|in|return|break|continue|await)\b'
+    - match: '\b(if|else|match|when|while|for|foreach|in|return|break|continue|await|yield)\b'
       scope: keyword.control.cairn
     - match: '\b(is|with|uses|using|where)\b'
       scope: keyword.other.cairn
@@ -31,7 +31,7 @@ contexts:
       scope: constant.language.cairn
     - match: '\bthis\b'
       scope: variable.language.cairn
-    - match: '\b(actor|const|dyn|effect|impl|macro|module|new|null|protected|yield)\b'
+    - match: '\b(actor|const|dyn|effect|impl|macro|module|new|null|protected)\b'
       scope: invalid.illegal.reserved.cairn
     - match: '\b(int|long|byte|float|double|bool|string|void)\b'
       scope: support.type.cairn

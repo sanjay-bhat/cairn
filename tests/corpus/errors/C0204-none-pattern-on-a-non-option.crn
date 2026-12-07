@@ -1,0 +1,13 @@
+// `None` is an Option's case, never a new name: on a value that isn't an Option, `is None`
+// was a binding that always matched (found by the fuzzer, on a generic function).
+Buffer<T> Zeros<T>(int n) => Buffer<T>(n);
+
+int Twice(int x) => x * 2;
+
+Console.Print(Zeros is None);
+Console.Print(Twice is None);
+Console.Print(5 is None);
+Console.Print(match (5) {
+    None => "none",
+    _ => "five",
+});

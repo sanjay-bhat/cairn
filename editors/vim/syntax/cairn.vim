@@ -15,7 +15,7 @@ syntax region cairnComment start="/\*" end="\*/" contains=cairnTodo,@Spell
 " Words
 syntax keyword cairnConditional if else match when
 syntax keyword cairnRepeat while for foreach in
-syntax keyword cairnStatement return break continue await
+syntax keyword cairnStatement return break continue await yield
 syntax keyword cairnKeyword is with uses using where
 syntax keyword cairnStorage let var
 syntax keyword cairnStructure record class enum interface extend
@@ -29,7 +29,7 @@ syntax keyword cairnSelf this
 syntax keyword cairnType int long byte float double bool string void
 syntax keyword cairnBuiltin Some Ok Err panic todo
 syntax keyword cairnModule Console Math Assert
-syntax keyword cairnReserved actor const dyn effect impl macro module new null protected yield
+syntax keyword cairnReserved actor const dyn effect impl macro module new null protected
 
 " Names: a capital starts a type, a function, a property or a case.
 syntax match cairnTypeName "\<\u\w*\>"

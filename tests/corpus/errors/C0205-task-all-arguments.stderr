@@ -1,0 +1,21 @@
+error[C0205]: `Task.All` takes a list of tasks, or a list of inputs and a function that starts a task for each (with `max:` to limit how many run at once)
+  --> errors/C0205-task-all-arguments.crn:5:19
+   |
+ 5 |     let a = await Task.All();
+   |                   ^^^^^^^^^^ 
+   = note: as in `Task.All(tasks)` or `Task.All(names, n => Load(n), max: 5)`
+
+error[C0205]: `Task.Race` has no parameter `max`
+  --> errors/C0205-task-all-arguments.crn:6:40
+   |
+ 6 |     let b = await Task.Race([Load(1)], max: 2);
+   |                                        ^^^ 
+   = note: `Task.Race(tasks)`
+
+error[C0205]: `Task.All` has no parameter `limit`
+  --> errors/C0205-task-all-arguments.crn:7:39
+   |
+ 7 |     let c = await Task.All([Load(1)], limit: 2);
+   |                                       ^^^^^ 
+   = note: `Task.All(tasks)`, or `Task.All(inputs, f, max: n)`
+

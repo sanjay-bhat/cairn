@@ -33,6 +33,17 @@ export class CairnPanic extends Error {
 }
 
 /** A host that lacks something this program needs, said before any of the program runs. */
+/**
+ * A task was cancelled (decision 0047), and a call into the program awaited it. To
+ * JavaScript a cancelled task is a promise rejected with this.
+ */
+export class CancelledError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CancelledError";
+  }
+}
+
 export class CairnHostError extends Error {
   constructor(message) {
     super(message);
@@ -380,9 +391,15 @@ export async function instantiate(options = {}) {
     quote: quoteString,
     ...stringMethods,
   };
-  // Tasks (decision 0047). A task is a promise: the program hands over what to run, and
-  // the host runs it on a stack of its own. `await` on a task pauses the stack that asked
-  // until the promise settles, and gives what it settled with.
+  // Tasks (decisions 0047 and 0059). A task is the host's: the program hands over what to
+  // run, and the host runs it on a stack of its own. `await` on a task pauses the stack
+  // that asked until the task has finished, and gives what it produced.
+  //
+  // Every task has an owner, made by the program when an `async` call starts its first
+  // task. When that call finishes, its owner cancels what it still has running and waits
+  // for it to stop. A task is cancelled by resuming it if it waits; the program asks after
+  // every pause whether its task is being cancelled, and unwinds as `return` does. A task
+  // that awaits one that was cancelled is cancelled in turn.
   //
   // A panic ends the program, whichever task it happens in (chapter 2). From the moment
   // one is known (`over`), no stack of the program is resumed, no task is started, and no
@@ -400,40 +417,290 @@ export async function instantiate(options = {}) {
     if (!entries.has(name)) entries.set(name, WebAssembly.promising(wasm[name]));
     return entries.get(name);
   };
+  // Each task, and each call the host makes into the program (a root), by its number:
+  // whether it is being cancelled, and how to wake it where it waits.
+  const tasks = new Map();
+  let nextTask = 1;
+  // Each owner: the tasks it has running.
+  const owners = new Map();
+  let nextOwner = 1;
+  const cancel = (task) => {
+    if (task.finished || task.cancelled) return;
+    task.cancelled = true;
+    task.wake?.();
+    // A stream: its producer, if it has started (decision 0060).
+    if (task.producer) cancel(task.producer);
+  };
   // How the task being started left its first run: it finished (`task_done`), or it
-  // paused (`task_await`). One that did neither panicked, and that is known here, before
-  // the code that started it runs another line.
+  // paused. One that did neither panicked, and that is known here, before the code that
+  // started it runs another line.
   let left;
+  const pause = (promise) => {
+    left = "waiting";
+    // Never settled once the program is over: the stack that waits is dropped where it
+    // stands.
+    return new Promise((resolve) => promise.then((value) => over || resolve(value), () => {}));
+  };
+  cairn.task_state = (me) => (tasks.get(me)?.cancelled ? 1 : 0);
+  cairn.owner_open = () => {
+    owners.set(nextOwner, new Set());
+    return nextOwner++;
+  };
+  cairn.owner_hand = (from, to) => {
+    const running = owners.get(from) ?? new Set();
+    owners.delete(from);
+    const into = owners.get(to);
+    for (const task of running) {
+      task.owner = to;
+      into?.add(task);
+    }
+  };
+  // A pausing import pauses even when it has its answer already (JSPI wraps it in a
+  // promise), so each one counts as a pause.
+  const closeOwner = (owner) => {
+    const running = [...(owners.get(owner) ?? [])];
+    owners.delete(owner);
+    for (const task of running) cancel(task);
+    return pause(Promise.all(running.map((task) => task.done)));
+  };
+  cairn.owner_close = waiting ? new WebAssembly.Suspending(closeOwner) : closeOwner;
   if (waiting) {
-    cairn.task_start = (start) => {
+    cairn.task_start = (start, owner) => {
       if (over) throw ENDED;
+      const id = nextTask++;
+      const task = { id, owner, cancelled: false, finished: false, wake: null };
+      tasks.set(id, task);
+      owners.get(owner)?.add(task);
       const outer = left;
       left = undefined;
-      const task = entry("cairn.task.run")(start);
+      const run = entry("cairn.task.run")(start, id);
       const mine = left;
       left = outer;
-      task.catch(end);
+      task.done = run.then((value) => {
+        task.value = value;
+      });
+      task.done.catch(end);
       if (mine === undefined) {
         over = true;
         throw ENDED;
       }
       return task;
     };
-    cairn.task_done = () => {
+  }
+  // Said by the task's own stack as it finishes, so it is finished from that moment: an
+  // owner closing next can't cancel it. Needed by every module that can make a stream,
+  // whether or not it ever pulls from one.
+  cairn.task_done = (me) => {
       left = "done";
-    };
-    cairn.task_await = new WebAssembly.Suspending((task) => {
-      left = "waiting";
-      // Never settled once the program is over: the stack that waits is dropped where it
-      // stands.
-      return new Promise((resolve) => {
-        task.then(
-          (value) => over || resolve(value),
-          () => {},
-        );
-      });
+      const task = tasks.get(me);
+      if (!task) return;
+      task.finished = true;
+      tasks.delete(me);
+      owners.get(task.owner)?.delete(task);
+      // A stream's producer that has finished: the stream has no more items.
+      const stream = task.stream;
+      if (stream) {
+        stream.finished = true;
+        owners.get(stream.owner)?.delete(stream);
+        stream.give?.(null);
+      }
+  };
+  const breathe = () => pause(Promise.resolve());
+  cairn.task_breathe = waiting ? new WebAssembly.Suspending(breathe) : breathe;
+  if (waiting) {
+    cairn.task_await = new WebAssembly.Suspending((task, me) => {
+      const self = tasks.get(me);
+      return pause(
+        new Promise((resolve) => {
+          if (self) self.wake = () => resolve(null);
+          task.done.then(() => {
+            // Awaiting a task that was cancelled cancels the one that awaits.
+            if (task.cancelled && self) self.cancelled = true;
+            resolve(task.value);
+          }, () => {});
+        }).finally(() => {
+          if (self) self.wake = null;
+        }),
+      );
     });
   }
+  // `Task.All` and `Task.Race` (decision 0059): a group of tasks, numbered as they are
+  // added, which says which finishes next, gives what it produced, and cancels the rest.
+  cairn.group_open = () => ({ tasks: [], finished: [], told: 0, notify: null });
+  cairn.group_add = (group, task) => {
+    const i = group.tasks.length;
+    group.tasks.push(task);
+    task.done.then(() => {
+      group.finished.push(i);
+      group.notify?.();
+    }, () => {});
+  };
+  // The number of the next task to finish, or -1 when every one has been told (or the
+  // task asking is being cancelled, which it asks about next).
+  const groupNext = (group, me) => {
+    const self = tasks.get(me);
+    return pause(
+      new Promise((resolve) => {
+        const take = () => {
+          group.notify = null;
+          if (group.finished.length > 0) {
+            const i = group.finished.shift();
+            group.told++;
+            // A task that was cancelled cancels the one waiting for it, as `await` does.
+            if (group.tasks[i].cancelled && self) self.cancelled = true;
+            return resolve(i);
+          }
+          if (group.told === group.tasks.length) return resolve(-1);
+          group.notify = take;
+        };
+        if (self) self.wake = () => resolve(-1);
+        take();
+      }).finally(() => {
+        group.notify = null;
+        if (self) self.wake = null;
+      }),
+    );
+  };
+  cairn.group_value = (group, i) => group.tasks[i].value;
+  const groupCancel = (group) => {
+    const rest = group.tasks.filter((task) => !task.finished);
+    for (const task of rest) cancel(task);
+    return pause(Promise.all(rest.map((task) => task.done)));
+  };
+  cairn.group_next = waiting ? new WebAssembly.Suspending(groupNext) : groupNext;
+  // Streams (decision 0060). A stream holds what its producer runs and whose it is; the
+  // producer starts on its own stack when the first item is asked for, and pauses at each
+  // `yield` until the next is. A stream that is closed, or whose producer has finished,
+  // gives no more items; one whose owner finished is cancelled, and asking it cancels the
+  // code that asks.
+  cairn.stream_make = (start, owner) => {
+    if (over) throw ENDED;
+    const stream = {
+      start,
+      owner,
+      producer: null,
+      cancelled: false,
+      finished: false,
+      asking: false,
+      queue: [],
+      pending: [],
+    };
+    stream.done = Promise.resolve();
+    owners.get(owner)?.add(stream);
+    return stream;
+  };
+  // One asker at a time (review of M5): a second waits until the first is given its item,
+  // so two loops over one stream share its items, each going to one of them.
+  const streamNext = (stream, me) => {
+    const self = tasks.get(me);
+    let settle;
+    const asked = new Promise((resolve) => (settle = resolve));
+    let done = false;
+    const finish = (item) => {
+      if (done) return;
+      done = true;
+      settle(item);
+      const next = stream.queue.shift();
+      if (next) next();
+      else stream.asking = false;
+    };
+    const ask = () => {
+      if (done) {
+        const next = stream.queue.shift();
+        if (next) next();
+        else stream.asking = false;
+        return;
+      }
+      if (stream.cancelled) {
+        if (self) self.cancelled = true;
+        return finish(null);
+      }
+      if (stream.pending.length > 0) return finish(stream.pending.shift());
+      if (stream.finished) return finish(null);
+      stream.give = (item) => {
+        stream.give = null;
+        finish(item);
+      };
+      if (stream.producer) return stream.resume?.();
+      // Its first item: the producer starts, as a task of the stream's owner. One that
+      // neither yields, finishes nor pauses has panicked, and the code that asked doesn't
+      // run another line.
+      const id = nextTask++;
+      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null };
+      tasks.set(id, producer);
+      stream.producer = producer;
+      const outer = left;
+      left = undefined;
+      const run = entry("cairn.task.run")(stream.start, id);
+      const mine = left;
+      left = outer;
+      producer.done = run.then(() => {});
+      producer.done.catch(end);
+      stream.done = producer.done;
+      if (mine === undefined && !producer.finished && stream.give) {
+        over = true;
+        throw ENDED;
+      }
+    };
+    if (self) {
+      // Cancelled while it waits: it stops waiting; an item meant for it goes to the next.
+      self.wake = () => {
+        if (done) return;
+        const queued = stream.queue.indexOf(ask);
+        if (queued >= 0) stream.queue.splice(queued, 1);
+        else if (stream.give) {
+          stream.give = (item) => {
+            stream.give = null;
+            if (item !== null) stream.pending.push(item);
+            const next = stream.queue.shift();
+            if (next) next();
+            else stream.asking = false;
+          };
+        }
+        done = true;
+        settle(null);
+      };
+    }
+    if (over) throw ENDED;
+    if (stream.asking) stream.queue.push(ask);
+    else {
+      stream.asking = true;
+      ask();
+    }
+    return pause(
+      asked.finally(() => {
+        if (self) self.wake = null;
+      }),
+    );
+  };
+  const streamYield = (item, me) => {
+    const producer = tasks.get(me);
+    const stream = producer?.stream;
+    return pause(
+      new Promise((resolve) => {
+        if (!stream) return resolve();
+        stream.resume = () => {
+          stream.resume = null;
+          resolve();
+        };
+        producer.wake = () => resolve();
+        stream.give?.(item);
+      }).finally(() => {
+        if (producer) producer.wake = null;
+      }),
+    );
+  };
+  const streamClose = (stream) => {
+    if (!stream.cancelled) stream.finished = true;
+    owners.get(stream.owner)?.delete(stream);
+    const producer = stream.producer;
+    if (producer && !producer.finished) cancel(producer);
+    return pause(producer ? producer.done : Promise.resolve());
+  };
+  cairn.stream_next = waiting ? new WebAssembly.Suspending(streamNext) : streamNext;
+  cairn.stream_yield = waiting ? new WebAssembly.Suspending(streamYield) : streamYield;
+  cairn.stream_close = waiting ? new WebAssembly.Suspending(streamClose) : streamClose;
+  cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
   const instance = await WebAssembly.instantiate(module, {
     cairn,
     "wasm:js-string": jsString,
@@ -445,12 +712,25 @@ export async function instantiate(options = {}) {
       throw new CairnHostError("this instance of the program has panicked; make a new one");
     }
     if (!waiting) return wasm[name](...args);
+    // A root of its own: the code it runs belongs to it until it starts a task.
+    const id = nextTask++;
+    const root = { id, cancelled: false, finished: false, wake: null };
+    tasks.set(id, root);
+    const fresh = [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0], ["cairn.task.started", 0]];
+    for (const [name, value] of fresh) {
+      if (wasm[name]) wasm[name].value = value;
+    }
     try {
-      return await Promise.race([entry(name)(...args), died]);
+      const result = await Promise.race([entry(name)(...args), died]);
+      if (root.cancelled) throw new CancelledError("this program waited for a task or a stream that was cancelled");
+      return result;
     } catch (error) {
+      if (error instanceof CancelledError) throw error;
       end(error);
       // The panic itself, which `died` has or is about to have.
       return died;
+    } finally {
+      tasks.delete(id);
     }
   };
   return { exports: instance.exports, output, module, call, waits: waiting };
@@ -685,12 +965,29 @@ export async function run() {
   // Show the whole Cairn stack in a panic, not just V8's default 10 frames.
   const limit = Error.stackTraceLimit;
   Error.stackTraceLimit = 200;
+  // Every task waiting on another, and nothing else to do: the host's event loop empties
+  // with the program unfinished. Say so, in place of the host's own warning.
+  let finished = false;
+  const stuck = () => {
+    if (finished) return;
+    output.flush();
+    console.error("error: every task of this program is waiting for another, and none can go on");
+    process.exit(1);
+  };
+  const watch = typeof process !== "undefined" && typeof process.once === "function";
+  if (watch) process.once("beforeExit", stuck);
   try {
     const result = await call("main");
+    finished = true;
     output.flush();
     return typeof result === "number" ? result : 0;
   } catch (error) {
+    finished = true;
     output.flush();
+    if (error instanceof CancelledError) {
+      console.error("error: " + error.message);
+      return 1;
+    }
     const panic = asPanic(error);
     if (!panic) throw error;
     let frames = cairnFrames(panic).map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`));
@@ -699,6 +996,7 @@ export async function run() {
     return 101;
   } finally {
     Error.stackTraceLimit = limit;
+    if (watch) process.removeListener("beforeExit", stuck);
   }
 }
 

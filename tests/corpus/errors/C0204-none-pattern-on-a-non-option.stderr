@@ -1,0 +1,24 @@
+error[C0204]: this pattern can't match a value of type `Func<int, Buffer<T>>`
+  --> errors/C0204-none-pattern-on-a-non-option.crn:7:24
+   |
+ 7 | Console.Print(Zeros is None);
+   |                        ^^^^ `None` is a case of an Option, and this isn't one
+
+error[C0204]: this pattern can't match a value of type `Func<int, int>`
+  --> errors/C0204-none-pattern-on-a-non-option.crn:8:24
+   |
+ 8 | Console.Print(Twice is None);
+   |                        ^^^^ `None` is a case of an Option, and this isn't one
+
+error[C0204]: this pattern can't match a value of type `int`
+  --> errors/C0204-none-pattern-on-a-non-option.crn:9:20
+   |
+ 9 | Console.Print(5 is None);
+   |                    ^^^^ `None` is a case of an Option, and this isn't one
+
+error[C0204]: this pattern can't match a value of type `int`
+  --> errors/C0204-none-pattern-on-a-non-option.crn:11:5
+   |
+11 |     None => "none",
+   |     ^^^^ `None` is a case of an Option, and this isn't one
+

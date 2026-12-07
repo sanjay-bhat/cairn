@@ -1,0 +1,14 @@
+[1, 2, 3]
+Ok([10, 20, 30, 40, 50])
+at most 2 at once
+[1, 2, 3]
+Err("no 7")
+running after: 0
+Ok([10, 20])
+winner 2
+start 5
+start 2
+start 9
+Err("two failed")
+winner 20
+end

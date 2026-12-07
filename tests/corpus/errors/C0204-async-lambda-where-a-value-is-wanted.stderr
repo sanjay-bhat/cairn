@@ -1,0 +1,14 @@
+error[C0204]: this lambda awaits, so it gives a task, but a function that gives `int` is wanted here
+  --> errors/C0204-async-lambda-where-a-value-is-wanted.crn:8:39
+   |
+ 8 |     Console.Print($"{Apply((int x) => await Double(x), 1)}");
+   |                                       ^^^^^^^^^^^^^^^ a lambda that awaits is async, and gives a `Task`
+   = note: await outside the lambda, or pass it where a function that gives a `Task` is wanted
+
+error[C0204]: this lambda awaits, so it gives a task, but a function that gives `void` is wanted here
+  --> errors/C0204-async-lambda-where-a-value-is-wanted.crn:9:28
+   |
+ 9 |     [1].ForEach((int x) => await Double(x));
+   |                            ^^^^^^^^^^^^^^^ a lambda that awaits is async, and gives a `Task`
+   = note: await outside the lambda, or pass it where a function that gives a `Task` is wanted
+

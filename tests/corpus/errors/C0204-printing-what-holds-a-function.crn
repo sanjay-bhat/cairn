@@ -1,0 +1,23 @@
+// A function or a task has no text, and neither has what holds one: a list, an Option, a
+// tuple, or a record or enum case with one in a field (found by the fuzzer). A class
+// prints as its name, and a type with its own `ToString` chooses its text.
+int Depth(string s) => s.Length;
+
+async int Load() => 1;
+
+record Handler(Func<int, int> Run, int Id);
+
+enum Step {
+    Map(Func<int, int> F),
+}
+
+async void Main() {
+    Console.Print([Depth]);
+    Console.Print($"{Some(Depth)}");
+    Console.Print("pair: " + (1, Depth));
+    let started = [Load()];
+    Console.Print(started);
+    await started[0];
+    Console.Print(Handler((int x) => x, 1));
+    Console.Print(Step.Map((int x) => x));
+}

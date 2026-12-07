@@ -557,7 +557,32 @@ So the page got a haircut. The mountains are now the first thing you see. Each s
 
 And to stop the page growing back, a robot now counts its words on every change: 350 at most for the whole page. Right now it has 312.
 
-## Where things stand
+## Day nine: telling tasks to stop (decision 59)
+
+*7 December.*
+
+A task in Cairn is a job running in the background: "go fetch this page" while the program gets on with other things. Until now a task, once started, ran until it was done, whatever happened around it. That is how you get a program still ordering pizza after the party was cancelled.
+
+Now every task has a boss: the function that was running when it started. When the boss finishes, any of its tasks still running are told to stop, and the boss waits for them to actually stop before it leaves. A task told to stop doesn't crash; it tidies up and leaves, the same way a `return` does.
+
+Three questions went to the maintainer, who picked the sensible answer every time. `Task.All` can now take a list and a function and run at most, say, 5 at once (`max: 5`), so a hundred model calls don't all hit the provider in the same second. If one of them fails, the rest are stopped, because there is no point paying for them. And `Task.Race` gives whichever finishes first and stops the others.
+
+## Day nine, later: streams (decision 60)
+
+*7 December.*
+
+A stream is a list whose items haven't arrived yet: words coming out of a model, lines of a file, clicks. You loop over one with `await foreach`, and each turn of the loop waits for the next item.
+
+The clever bit is that it's pulled. The code making the items only runs when someone asks for one, so it can never get ahead and drown the reader. Stop asking (leave the loop) and the maker is told to stop too.
+
+Three more questions for the maintainer, three sensible answers again. A stream runs once, so looping over it twice gives you the rest, not a replay. A stream you walked away from is finished, not broken. And `Select` with a slow function (say, asking a model to summarise each line) waits for each answer before handing it on, so you get answers, not promises of answers.
+
+## Day nine, last thing: the fifth milestone, checked by a stranger
+
+*7 December.*
+
+With streams in, the fifth milestone was built: programs that wait, on every kind of computer that runs JavaScript, checked on all of them by robots on every change. Then a fresh AI, which had seen none of the work, was asked to break it. It found fifteen ways, from a stream that two loops read at once (the program froze) to a batch of 1,400 tasks that overflowed Node's stack. That last one turned out to be Node's, not Cairn's: a three-line test with no Cairn in it did the same. Cairn now takes a breath every 256 tasks. All fifteen are fixed, and each has a test so it can't come back.
+
 
 As of 5 December 2026, the state of the union:
 

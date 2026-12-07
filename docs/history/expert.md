@@ -815,6 +815,26 @@ Record: [0057](../decisions/0057-research-batch-two.md).
 
 Record: [0058](../decisions/0058-the-home-page-in-few-words.md).
 
+### 0059: `Task.All`, `Task.Race` and how cancelling runs
+
+**Asked** while building milestone 5's third checkpoint: `max:` (decision 0057) can't limit tasks already running, "if one fails" needed a meaning a value can say, and a race of `Result`s needed a "first". **Chosen** by the maintainer: `Task.All(inputs, f, max: n)` beside `Task.All(tasks)`; the first `Err` fails a batch, cancels the rest and is the answer, so `?` takes it; `Task.Race` gives the first to finish, `Ok` or `Err`. Both wait for what they cancel to stop. **The builder's part**: an owner is made only when a task starts under an `async` call, so calls that start none cost nothing more; a cancelled task unwinds by returning through `return`'s own path, releasing `using` buffers, checked after each `await`; which task the code runs in is kept in three globals the code saves around every pause, since the host can't tell which paused stack it resumes. `Err(Cancelled)` waits for milestone 6.
+
+Record: [0059](../decisions/0059-task-all-race-and-cancelling.md).
+
+### 0060: streams
+
+**Asked** while building milestone 5's last piece: whether a second loop over a stream continues or starts again, what a stream gives after its loop was left early, and whether `Select` with a function that starts a task is a stream of tasks. **Chosen** by the maintainer: one run per stream, as a JavaScript async generator, since a host's stream can't be replayed; a stream left early has ended, and only one whose owner finished is cancelled; `Select` awaits each task as its item is pulled. **The builder's part**: an `async Stream<T>` function compiles to a maker, which every call path calls and which runs nothing, and a body, which the producer runs on its own stack; the loop's stream sits in the same list as `using` buffers, so every way out of the loop closes it; `Where`, `Select` and `Take` are producers the program carries. `yield` became a keyword (C0260 where it can't be).
+
+Record: [0060](../decisions/0060-streams.md).
+
+### M5: hosts and `async`, built
+
+**Hosts** (decision 0046): one loader for Node, Deno, Bun, browsers and edge workers, and a CI job that runs the same programs on Node 22 and 24, Deno, Bun, `workerd`, Chromium, Firefox and Safari; map and set keys hashed with SipHash-1-3 under a seed from the host. **`await`** (decision 0047): a task is the host's promise, run on its own stack through JSPI; `await F(x)` on a call is a plain call, so a program whose every `await` is one runs without JSPI; C0258 and C0259 for where `await` may be written and for a task nothing waits for. **Owners and cancelling** (decision 0059): an owner is made only when a task starts; a cancelled task unwinds as `return`, checked after each pause; which task is running is kept in Wasm globals saved around every pause, because the host can't tell which stack it resumes. **`Task.All`** with `max:` and **`Task.Race`**, as helpers the program carries over a host-side group. **Streams** (decision 0060): a producer compiles to a maker and a body, and a loop's stream is closed by the path `using` buffers take.
+
+**The review** found fifteen things, every one fixed with a corpus program: a generic `async T` given a stream was compiled as a producer; two loops on one stream hung the loader; tasks returned inside a record, a list or a stream's items were cancelled; a producer that panicked on a task's first run let the starter run on; and Node overflowed after about 1,300 tasks started without a pause, which a module of three functions reproduced with no Cairn in it. Each task started holds some of the engine's stack until the starter pauses, so a stack now pauses for a moment every 256 starts, counted per stack in a fourth saved global after a host-side count proved wrong for a `Task.All` whose tasks paused. The fuzzer, run on twenty-four seeds through the milestone, found eight older checker gaps besides.
+
+Plan: [phase-4.md](../phase-4.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

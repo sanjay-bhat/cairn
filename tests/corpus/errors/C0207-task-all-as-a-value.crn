@@ -1,0 +1,8 @@
+// `Task.All` and `Task.Race` are called, never kept as values; `max:` is given once.
+async int Load(int n) => n;
+
+async void Main() {
+    let all = Task.All;
+    let race = Task.Any;
+    Console.Print(await Task.All([1], (int n) => Load(n), max: 2, max: 3));
+}

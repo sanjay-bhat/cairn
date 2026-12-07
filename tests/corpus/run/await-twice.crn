@@ -1,0 +1,6 @@
+// A task of a task is awaited twice: `await await`.
+async int One() => 1;
+
+async Task<int> Later() => One();
+
+Console.Print(await await Later());

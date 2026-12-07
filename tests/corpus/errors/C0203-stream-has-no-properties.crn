@@ -1,0 +1,14 @@
+// A stream has methods and nothing else: `Count` and `Length` aren't members, and `Where`
+// is called, never read (found by the fuzzer).
+async Stream<int> Count(int n) {
+    yield n;
+}
+
+async void Main() {
+    let s = Count(2);
+    await foreach (n in s.Count) {
+        Console.Print(n);
+    }
+    let c = s.Length;
+    let d = s.Where;
+}

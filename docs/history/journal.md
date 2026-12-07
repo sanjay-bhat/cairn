@@ -2212,4 +2212,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   Now a list, an Option, a tuple, or a record or enum case with one in a field is refused
   too, saying what it holds. A class prints as its name and a type with its own
   `ToString` chooses its text, so neither is.
+- **And seed 20 found `None` as a new name.** `5 is None` passed and was always true: a
+  bare name in a pattern that isn't a case binds the value, and on anything but an Option
+  `None` isn't a case. It is the language's own name, so it is never a binding now; on
+  something that isn't an Option it is the error `Some(x)` there already gave.
 

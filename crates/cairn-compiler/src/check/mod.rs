@@ -7782,6 +7782,19 @@ impl Checker<'_> {
                     );
                     return Pat::Wild;
                 }
+                // `None` is an Option's case, never a new name: `5 is None` was a binding
+                // that always matched.
+                if id.name == "None" {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("this pattern can't match a value of type `{ty}`"),
+                            id.span,
+                        )
+                        .with_label("`None` is a case of an Option, and this isn't one"),
+                    );
+                    return Pat::Partial;
+                }
                 // A capitalised name that isn't a case is almost always a misspelled case.
                 if let Ty::Named(n, _) = ty {
                     if let Some(def) = self.def(n).filter(|d| d.kind == DefKind::Enum).cloned() {

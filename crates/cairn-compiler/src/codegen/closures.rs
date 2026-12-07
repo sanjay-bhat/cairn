@@ -100,9 +100,11 @@ impl Gen<'_> {
 
     /// The wrapper that lets the top-level function `i` be called as a function value:
     /// it drops the struct argument and calls the function.
+    /// An `async` function's wrapper starts it as a task, and gives the task.
     pub(super) fn fn_value_body(&mut self, i: usize) -> Option<super::Body> {
         let f = &self.fns[i];
-        let fty = Ty::Func(f.params.clone(), Box::new(f.ret.clone()));
+        let (is_async, ret, span) = (f.decl.is_async, f.ret.clone(), f.decl.name.span);
+        let fty = fn_value_type(f.params.clone(), &ret, is_async);
         let name = format!("cairn.value.{}", f.decl.name.name);
         let base = self.closure_type(&fty).ok()?;
         let (params, results) = self.gc[base as usize + 1].func.clone()?;
@@ -111,12 +113,27 @@ impl Gen<'_> {
         for p in 1..params.len() {
             g.emit(I::LocalGet(p as u32));
         }
-        g.call(FuncKey::User(i));
+        if is_async {
+            g.start_task(FuncKey::User(i), &params[1..], &ret, span)
+                .ok()?;
+        } else {
+            g.call(FuncKey::User(i));
+        }
         g.emit(I::End);
         let mut body = g.finish((params, results), name);
         body.type_index = Some(base + 1);
         Some(body)
     }
+}
+
+/// The type of a top-level function used as a value: one that gives a task, if it's `async`.
+fn fn_value_type(params: Vec<Ty>, ret: &Ty, is_async: bool) -> Ty {
+    let ret = if is_async {
+        Ty::Task(Box::new(ret.clone()))
+    } else {
+        ret.clone()
+    };
+    Ty::Func(params, Box::new(ret))
 }
 
 /// What a lambda takes from the code around it.
@@ -233,15 +250,32 @@ impl FnGen<'_, '_> {
         let key = self.m.member_key(Member::Lambda(id));
         let func = self.m.func(key);
 
+        // A lambda that awaits is async (decision 0047): its body is a function of its own,
+        // and the closure's code starts that as a task. `body_key` is where the body goes.
+        let produced = match &**ret {
+            Ty::Task(inner) if walk::awaits(body) => Some((**inner).clone()),
+            _ => None,
+        };
+        let (body_key, body_ret, body_results) = match &produced {
+            Some(p) => {
+                let id = self.m.lambdas;
+                self.m.lambdas += 1;
+                let k = self.m.member_key(Member::Lambda(id));
+                self.m.func(k);
+                let results: Vec<ValType> = self.valtype(p, span)?.into_iter().collect();
+                (k, p.clone(), results)
+            }
+            None => (key, (**ret).clone(), sig_results.clone()),
+        };
+
         // The lambda's own code.
         let generated = {
-            let mut g = FnGen::new(&mut *self.m, (**ret).clone(), false);
+            let mut g = FnGen::new(&mut *self.m, body_ret.clone(), false);
             g.subst = self.subst.clone();
             g.refined = self.refined.clone();
             g.owner = self.owner.clone();
             g.home = self.home.clone();
             g.hidden = self.hidden;
-            g.in_lambda = true;
             g.nparams = sig_params.len() as u32;
             for (i, (p, pt)) in params.iter().zip(ptys).enumerate() {
                 g.bind(&p.name.name, 1 + i as u32, pt.clone());
@@ -288,21 +322,37 @@ impl FnGen<'_, '_> {
                     let mut inside = HashSet::new();
                     walk::block_children(b, &mut |c| walk::lambda_names(c, &mut inside));
                     g.captured.push(inside);
-                    g.block(b, ret)
+                    g.block(b, &body_ret)
                 }
-                _ => g.expr_as(body, ret).map(|_| ()),
+                _ => g.expr_as(body, &body_ret).map(|_| ()),
             };
             g.emit(I::End);
             let hidden = g.hidden;
             r.map(|()| {
-                let mut b = g.finish((sig_params, sig_results), "lambda".into());
-                b.type_index = Some(base + 1);
+                let mut b = g.finish((sig_params.clone(), body_results), "lambda".into());
+                if produced.is_none() {
+                    b.type_index = Some(base + 1);
+                }
                 (b, hidden)
             })
         };
         let (lambda_body, hidden) = generated?;
         self.hidden = hidden;
-        self.m.bodies.insert(key, lambda_body);
+        self.m.bodies.insert(body_key, lambda_body);
+
+        // An async lambda's closure code: the struct and the arguments, started as a task.
+        if let Some(p) = &produced {
+            let mut g = FnGen::new(&mut *self.m, Ty::Void, false);
+            g.nparams = sig_params.len() as u32;
+            for k in 0..sig_params.len() {
+                g.emit(I::LocalGet(k as u32));
+            }
+            g.start_task(body_key, &sig_params, p, span)?;
+            g.emit(I::End);
+            let mut b = g.finish((sig_params, sig_results), "lambda.start".into());
+            b.type_index = Some(base + 1);
+            self.m.bodies.insert(key, b);
+        }
 
         // The value: the function and what it captured.
         self.emit(I::RefFunc(func));
@@ -320,13 +370,10 @@ impl FnGen<'_, '_> {
     /// A top-level function's name used as a value: `xs.Select(Double)`.
     pub(super) fn fn_value(&mut self, i: usize, span: Span) -> R<Ty> {
         let f = &self.m.fns[i];
-        if f.decl.is_async {
-            return self.unsupported("an `async` function used as a value", 4, span);
-        }
         if !f.decl.generics.is_empty() {
             return self.unsupported("a generic function used as a value", 2, span);
         }
-        let fty = Ty::Func(f.params.clone(), Box::new(f.ret.clone()));
+        let fty = fn_value_type(f.params.clone(), &f.ret, f.decl.is_async);
         self.valtype(&fty, span)?;
         let base = self.m.closure_type(&fty).map_err(|_| ())?;
         let key = self.m.member_key(Member::FnValue(i));

@@ -178,6 +178,20 @@ pub fn lambda_names(e: &Expr, out: &mut HashSet<String>) {
     children(e, &mut |c| lambda_names(c, out));
 }
 
+/// Whether `e` awaits (`await`, `await foreach`) outside any lambda inside it: what makes a
+/// lambda async (decision 0047). A lambda inside awaits for itself.
+pub fn awaits(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Await(_) | ExprKind::Foreach { is_await: true, .. } => true,
+        ExprKind::Lambda { .. } => false,
+        _ => {
+            let mut found = false;
+            children(e, &mut |c| found = found || awaits(c));
+            found
+        }
+    }
+}
+
 /// Buffer members that only read or change the buffer's numbers.
 const BUFFER_METHODS: &[&str] = &["Fill", "ToList", "ToText", "Slice", "CopyFrom", "Free"];
 

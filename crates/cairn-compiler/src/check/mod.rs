@@ -918,16 +918,27 @@ impl Checker<'_> {
         self.open_type(e, t);
     }
 
+    /// A function or a task can't be printed: `$"{f}"` meant `$"{f(x)}"`, and `$"{t}"`
+    /// meant `$"{await t}"`. `how` is what the code does with the text: print or join.
+    fn printable(&mut self, e: &Expr, t: &Ty, how: &str) {
+        let (what, fix) = match t {
+            Ty::Func(..) => (
+                "a function",
+                format!("call it, and {how} what it gives back"),
+            ),
+            Ty::Task(_) => ("a task", format!("`await` it, and {how} what it produces")),
+            _ => return,
+        };
+        self.err(
+            Diagnostic::error("C0204", format!("{what} can't be printed"), e.span).with_label(fix),
+        );
+    }
+
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
     fn console_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
         for a in args {
             let t = self.value(&a.value, None);
-            if matches!(t, Ty::Func(..)) {
-                self.err(
-                    Diagnostic::error("C0204", "a function can't be printed", a.value.span)
-                        .with_label("call it, and print what it gives back"),
-                );
-            }
+            self.printable(&a.value, &t, "print");
             self.whole_value(&a.value, &t);
         }
         if !CONSOLE.contains(&name.name.as_str()) {
@@ -3850,16 +3861,7 @@ impl Checker<'_> {
                 for s in segments {
                     if let StrSegment::Expr { expr, format } = s {
                         let t = self.value(expr, None);
-                        if matches!(t, Ty::Func(..)) {
-                            self.err(
-                                Diagnostic::error(
-                                    "C0204",
-                                    "a function can't be printed",
-                                    expr.span,
-                                )
-                                .with_label("call it, and print what it gives back"),
-                            );
-                        }
+                        self.printable(expr, &t, "print");
                         self.whole_value(expr, &t);
                         if let (Some(spec), false) = (format, t.is_vague()) {
                             if let Err(why) = stdlib::check_format(spec, &t) {
@@ -4623,16 +4625,7 @@ impl Checker<'_> {
                     // `"n: " + x` joins anything that can be printed, once its type is whole.
                     // A function can't be, as in `$"{f}"`: `"a" + Up` meant `"a" + Up(x)`.
                     for (side, t) in [(lhs, &l), (rhs, &r)] {
-                        if matches!(t, Ty::Func(..)) {
-                            self.err(
-                                Diagnostic::error(
-                                    "C0204",
-                                    "a function can't be printed",
-                                    side.span,
-                                )
-                                .with_label("call it, and join what it gives back"),
-                            );
-                        }
+                        self.printable(side, t, "join");
                     }
                     self.whole_value(lhs, &l);
                     self.whole_value(rhs, &r);
@@ -5352,6 +5345,29 @@ impl Checker<'_> {
         };
         // A result type that isn't known yet (`U` of `Select<U>`) is for the lambda to say.
         let exp_ret = exp_ret.filter(|r| !r.has_unknown());
+        // A lambda whose body awaits is async: it gives a task of what its body produces,
+        // so a function that gives `Task<T>` wants a body that produces a `T`.
+        let is_async = crate::syntax::walk::awaits(body);
+        let mut not_a_task = None;
+        let exp_ret = match exp_ret {
+            Some(Ty::Task(inner)) if is_async => Some(*inner),
+            Some(other) if is_async => {
+                self.err(
+                    Diagnostic::error(
+                        "C0204",
+                        format!(
+                            "this lambda awaits, so it gives a task, but a function that gives `{other}` is wanted here"
+                        ),
+                        body.span,
+                    )
+                    .with_label("a lambda that awaits is async, and gives a `Task`")
+                    .with_note("await outside the lambda, or pass it where a function that gives a `Task` is wanted"),
+                );
+                not_a_task = Some(other.clone());
+                Some(other)
+            }
+            r => r,
+        };
         let mut ptys = Vec::new();
         self.push();
         for (i, p) in params.iter().enumerate() {
@@ -5459,7 +5475,11 @@ impl Checker<'_> {
                 .with_label("add a `return` before this"),
             );
         }
-        Ty::Func(ptys, Box::new(rt))
+        match not_a_task {
+            Some(wanted) => Ty::Func(ptys, Box::new(wanted)),
+            None if is_async => Ty::Func(ptys, Box::new(Ty::Task(Box::new(rt)))),
+            None => Ty::Func(ptys, Box::new(rt)),
+        }
     }
 
     // ------------------------------------------------------------------ calls

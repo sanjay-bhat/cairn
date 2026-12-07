@@ -1,7 +1,0 @@
-error[C0301]: an `async` function used as a value can't be compiled to WebAssembly yet
-  --> valid/async-function-value.crn:6:13
-   |
- 6 |     let f = Double;
-   |             ^^^^^^ not supported by `cairn build` yet
-   = note: Phase 4 of the roadmap adds this; `cairn check` already checks it
-

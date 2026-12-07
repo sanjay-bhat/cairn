@@ -2130,3 +2130,27 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   function used as a value, an `async` method called through an interface. And with no
   message, because nothing can reach them yet: `Task.All` and `Task.Race`, owners and
   cancellation, streams.
+
+## 2026-12-06: `await`, the second piece: lambdas, function values and interfaces
+
+- **The checker had the lambda wrong.** Decision 0047 says a lambda whose body awaits is
+  async and its type a function that gives a `Task`; the checker gave it the type of what
+  its body produced. So `(int x) => await Double(x)` passed as a `Func<int, int>`, and
+  passing it where one was wanted would have compiled to a call that gives a promise
+  where a number belongs. It gives a task now, and where a plain function is wanted it is
+  C0204, saying that it awaits.
+- **A task can't be printed.** With the lambda's type right, `$"{twice(2)}"` passed as
+  interpolating a task, which the builder only knew to call a Phase 4 gap. It means a
+  missing `await`, and the checker says so, as it does for a function: one rule for both,
+  where there had been three copies of the function's.
+- **An async lambda is two functions.** Its body is compiled as an ordinary function of
+  the closure and its arguments, and the closure's code starts that as a task. An `async`
+  function used as a value is the same: the value's code starts the function.
+- **An interface's async method goes through one function per method** that calls
+  through the table. Awaited where it is called, that is a plain call; otherwise it is
+  what the task starts from. The table had left async methods out on purpose, since a
+  task couldn't be started yet; they are in it now with their plain signature.
+- **`Task.All` and `Task.Race` move to the next checkpoint.** Both cancel the tasks they
+  don't wait for, so they come with owners and cancellation, not before them.
+- **Hosts.** A third program that waits runs on every host in CI: these three ways to
+  start a task, a default method among them. All six local hosts ran it.

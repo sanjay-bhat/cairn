@@ -1,8 +1,0 @@
-// An `async` function used as a value: its type is a function that returns a task
-// (decision 0047). Milestone 5 hasn't built it yet.
-async int Double(int x) => x * 2;
-
-async void Main() {
-    let f = Double;
-    Console.Print($"{await f(3)}");
-}

@@ -12,7 +12,7 @@ async Result<User, HttpError> LoadUser(string id) uses Net {
 ```
 
 - An `async` function's declared return type is the value it produces. Callers see `Task<T>` and `await` it. C# writes `async Task<User>`; Cairn writes `async User`.
-- `await` is allowed inside an `async` function, in the entry file's top-level statements, and in a `test` or an `eval`, which `cairn test` and `cairn eval` wait for. Anywhere else it is an error (C0258): a function that isn't `async` can't wait. `Main` may be `async`. A lambda whose body awaits is async.
+- `await` is allowed inside an `async` function, in the entry file's top-level statements, and in a `test` or an `eval`, which `cairn test` and `cairn eval` wait for. Anywhere else it is an error (C0258): a function that isn't `async` can't wait. `Main` may be `async`. A lambda whose body awaits is async: calling it starts a task, so its type is a function that gives a `Task<T>`, and it can't be passed where a function that gives a plain value is wanted (C0204). An `await` inside a lambda inside it belongs to that lambda.
 - Being `async` needs no capability. What is awaited needs its own.
 - `await (a, b)` awaits several tasks at once and returns a tuple of what they produce, in the order written. They are all running before the first is waited for, calls written inside the parentheses included. Tasks that all produce nothing give nothing; a tuple can't hold `void`, so a task that produces nothing among ones that do is awaited on its own.
 - `Task.All(list)` waits for every task of a list, and cancels the rest if one fails; `Task.Race(list)` gives the first to finish and cancels the others.
@@ -28,7 +28,9 @@ Built in Phase 4's milestone 5 ([decision 0047](../docs/decisions/0047-async.md)
 - **A task runs at once, as far as its first pause.** Starting one runs it on its own stack until it waits for something or finishes, and then the code that started it goes on. Two tasks take turns only where they wait.
 - **A host without JSPI doesn't run a program that waits.** The module says that it does, and the loader refuses it at start, naming what is missing (chapter 7). A program waits if it starts a task or awaits one; one whose every `await` is on a call where it is made never pauses, and runs wherever WebAssembly GC does, as a program with no `async` in it.
 
-Built so far (milestone 5's second checkpoint): `async` functions and methods, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, and the refusal on a host that can't. Not yet: a lambda that awaits, an `async` function used as a value, an `async` method called through an interface, `Task.All` and `Task.Race`, owners and cancellation, and streams. Until owners are built, a task nothing has awaited when the program's statements finish is left to finish on its own.
+- **A lambda that awaits, an `async` function used as a value, and an `async` method called through an interface** start a task when called, as a direct call does. Awaited where it is called, an interface's method is a plain call through the interface's table; a function value always starts a task, which `await` then waits for.
+
+Built so far (milestone 5's third checkpoint): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, and the refusal on a host that can't. Not yet: `Task.All` and `Task.Race`, owners and cancellation, and streams. Until owners are built, a task nothing has awaited when the program's statements finish is left to finish on its own.
 
 ## A task doesn't outlive its owner
 

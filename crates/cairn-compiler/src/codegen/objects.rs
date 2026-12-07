@@ -109,6 +109,9 @@ pub(super) enum Member {
     /// A vtable entry: takes the object as `eqref`, casts it to the first type and calls
     /// its method of the second type (an interface). `$str` is the entry that prints it.
     Thunk(Ty, Ty, String),
+    /// An interface's method called through a value of it, as a function of its own:
+    /// `(value, arguments) -> result`. An `async` method's task is started from this.
+    IfaceCall(Ty, String),
     /// The default body of the second type's (an interface's) method, compiled for the
     /// first type. `Method` finds a default by itself; this says which interface, for a
     /// type with two interfaces that both have a default of that name.
@@ -853,6 +856,7 @@ impl<'a> Gen<'a> {
             Member::Default(t, iface, name) => self.method_body(&t, &name, &[], Some(iface)),
             Member::Fn(i, targs) => self.fn_body(i, &targs),
             Member::Thunk(t, iface, name) => self.thunk_body(&t, &iface, &name),
+            Member::IfaceCall(iface, name) => self.iface_call_body(&iface, &name),
             Member::Prop(t, name) => self.prop_body(&t, &name, None),
             Member::PropFrom(t, iface, name) => self.prop_body(&t, &name, Some(iface)),
             Member::Ctor(t) => self.ctor_body(&t),
@@ -984,7 +988,8 @@ impl<'a> Gen<'a> {
         );
         let mut fields = vec![field(ref_to(info.str_sig))];
         for m in &def.methods {
-            if m.is_static || m.is_async || !m.generics.is_empty() {
+            // An `async` method's entry is a plain call: the task is started around it.
+            if m.is_static || !m.generics.is_empty() {
                 continue;
             }
             // A method whose types can't be compiled yet is left out; calling it says so.
@@ -1041,6 +1046,40 @@ impl<'a> Gen<'a> {
     }
 
     /// A vtable entry for `t` as the interface `iface`.
+    /// `Member::IfaceCall`: calls the method `name` of the interface value it's given,
+    /// through the value's table.
+    fn iface_call_body(&mut self, iface: &Ty, name: &str) -> Option<Body> {
+        let info = self.iface_type(iface).ok()?;
+        let m = info.methods.iter().find(|m| m.name == name)?.clone();
+        let mut params = vec![ref_to(info.value)];
+        for p in &m.params {
+            params.push(self.valtype_of(p).ok()??);
+        }
+        let results: Vec<ValType> = self.valtype_of(&m.ret).ok()?.into_iter().collect();
+        let mut g = FnGen::new(self, m.ret.clone(), false);
+        g.nparams = params.len() as u32;
+        g.emit(I::LocalGet(0));
+        g.emit(I::StructGet {
+            struct_type_index: info.value,
+            field_index: 0,
+        });
+        for k in 1..params.len() {
+            g.emit(I::LocalGet(k as u32));
+        }
+        g.emit(I::LocalGet(0));
+        g.emit(I::StructGet {
+            struct_type_index: info.value,
+            field_index: 1,
+        });
+        g.emit(I::StructGet {
+            struct_type_index: info.vtable,
+            field_index: m.field,
+        });
+        g.emit(I::CallRef(m.sig));
+        g.emit(I::End);
+        Some(g.finish((params, results), format!("cairn.call.{iface}.{name}")))
+    }
+
     fn thunk_body(&mut self, t: &Ty, iface: &Ty, name: &str) -> Option<Body> {
         let info = self.iface_type(iface).ok()?;
         let cs = self.gc_type(t).ok()?;
@@ -1620,8 +1659,10 @@ impl FnGen<'_, '_> {
         };
         self.valtype(owner, span)?;
         if self.m.is_interface(owner) {
-            if decl.is_async {
-                return self.unsupported("an `async` method called through an interface", 4, span);
+            // Awaited where it is called, a plain call through the table; otherwise the call
+            // through the table is started as a task.
+            if decl.is_async && !self.awaited_here(call) {
+                return self.interface_task(owner, name, decl, args, span);
             }
             return self.interface_call(owner, name, decl, args, span);
         }
@@ -1689,6 +1730,37 @@ impl FnGen<'_, '_> {
             self.valtype(t, span)?;
         }
         Ok(targs)
+    }
+
+    /// An `async` method called through an interface value (already on the stack), not
+    /// awaited there: the value and the arguments start `Member::IfaceCall` as a task.
+    fn interface_task(
+        &mut self,
+        iface: &Ty,
+        name: &str,
+        decl: &FnDecl,
+        args: &[Arg],
+        span: Span,
+    ) -> R<Ty> {
+        let Ok(info) = self.m.iface_type(iface) else {
+            return Err(());
+        };
+        let Some(m) = info.methods.iter().find(|m| m.name == name).cloned() else {
+            return self.unsupported(
+                "calling this method through an interface value (it's generic, or uses types that don't compile yet)",
+                2,
+                span,
+            );
+        };
+        if !self.call_args(&decl.params, &m.params, args)? {
+            return Ok(Ty::Never);
+        }
+        let mut stack = vec![ref_to(info.value)];
+        stack.extend(m.params.iter().filter_map(|p| self.vt(p)));
+        let key = self
+            .m
+            .member_key(Member::IfaceCall(iface.clone(), name.to_string()));
+        self.start_task(key, &stack, &m.ret, span)
     }
 
     /// A method called through an interface value (already on the stack): the object goes

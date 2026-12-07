@@ -1375,8 +1375,6 @@ struct FnGen<'g, 'a> {
     /// The call an `await` is waiting on directly, by its span: a plain call, not a task
     /// (`tasks.rs`).
     direct: Option<(u32, u32)>,
-    /// Generating a lambda's own code.
-    in_lambda: bool,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -1407,7 +1405,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
             local_lets: Vec::new(),
             scoped: Vec::new(),
             direct: None,
-            in_lambda: false,
         }
     }
 

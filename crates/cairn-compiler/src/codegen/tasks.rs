@@ -187,9 +187,6 @@ impl FnGen<'_, '_> {
 
     /// `await inner`.
     pub(super) fn await_expr(&mut self, inner: &Expr, span: Span) -> R<Ty> {
-        if self.in_lambda {
-            return self.unsupported("`await` inside a lambda", 4, span);
-        }
         // A call awaited where it is made is a plain call on this stack: the call says so
         // by taking `direct`. Anything else gives a task, which is waited for.
         let mine = (inner.span.start, inner.span.end);

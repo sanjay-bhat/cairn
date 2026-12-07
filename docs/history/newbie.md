@@ -647,6 +647,16 @@ The answer: not without evidence. The janitor is a big part of why Cairn is easi
 
 So the plan is to measure first. When Cairn can run a web server (soon), it races the same server written in Rust. If Cairn's slowest requests or its memory come out more than twice Rust's, and the janitor is the reason, then Cairn gets new tools to make less garbage in the first place. Sanjay leaned toward a stricter 1.5×, then picked 2×: Cairn is already slower than Rust at plain arithmetic for reasons that have nothing to do with garbage, and a bar that fails for the wrong reason sends you off to fix the wrong thing.
 
+### The argument against Cairn, taken seriously (decision 65)
+
+The same day, Sanjay sent over a video: the man who spent fifteen years defending PHP had rebuilt his famous PHP framework in Rust, in two months, with AI agents doing the typing. His point was blunt. Rust is hard for humans, but humans aren't writing the code anymore, so who cares? Take the speed.
+
+That's Cairn's own pitch, flipped. Cairn says: the language AI writes should be easy to write correctly and safe to run. The video says: if AI writes it, just pick the fastest language and let the robots suffer.
+
+You don't win that argument by arguing. So the plan is to race. Cairn's benchmark of AI models writing code will give the same tasks in Rust too, and publish how often each language comes out right first time. If the robots write Rust just as reliably, the page will say so, and Cairn will have some thinking to do.
+
+Four smaller lessons came along. Measure the server against Rust on more than one number (speed, CPU, how long it takes to build). Measure what it costs to pass data between Cairn and JavaScript, because one company in the video ditched Rust for exactly that. Make a web endpoint that doesn't say who's allowed to call it refuse to compile, just as a function that doesn't declare its permissions does. And when Cairn talks about security, say the quiet part: most security holes aren't memory bugs at all, which is exactly the kind Cairn's permission slips go after. With a real source for the number, not a YouTube caption.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

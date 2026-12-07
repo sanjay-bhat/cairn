@@ -2433,3 +2433,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Not checked yet.** Whether `wasm-opt -O3` already removes records that never leave
   their function (Binaryen's `heap2local`): `wasm-opt` isn't installed on this machine,
   so the check is left for where it is (CI), as the record says.
+
+## 2026-12-07: lessons from Rust's adoption (decision 0065)
+
+- **Read.** A video the maintainer sent (Fireship's Code Report of 7 December 2026, on
+  Laravel rebuilt in Rust with agents). A plain fetch of the page returned only its
+  title; the built-in browser's transcript panel gave the automatic transcript, which
+  misspells names, so its numbers are recorded as the video's claims, unchecked.
+- **Found.** Its argument, that agents writing code make Rust's difficulty irrelevant, is
+  the strongest one against Cairn's line. Its other points matched Cairn's own designs:
+  compile-time SQL with bound parameters is decision 0043; a boundary that cost more
+  than Rust saved is what decision 0049's copying could become.
+- **Decided.** Five lessons, all chosen by the maintainer: Rust in the model benchmark,
+  a fuller server report, timing every boundary as it is built, a framework that
+  refuses an endpoint without a "who may call this", and security copy with a sourced
+  figure. The curl figure stays out until it is read at its source.

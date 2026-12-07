@@ -3285,6 +3285,46 @@
             "decision:0003",
             "decision:0023"
           ]
+        },
+        {
+          "id": "d0065-race-rust",
+          "title": "Race it, don't argue",
+          "scene": "ledger",
+          "caption": "A video argued that once agents write the code, Rust's difficulty stops mattering. That turns Cairn's premise around, so Cairn will measure it: five lessons, all taken.",
+          "file": "decision 0065",
+          "rows": [
+            [
+              "Models write Rust as well?",
+              "the model benchmark runs Rust too"
+            ],
+            [
+              "More than one number",
+              "throughput, CPU, build time"
+            ],
+            [
+              "The boundary cost",
+              "timed as it is built"
+            ],
+            [
+              "Who may call this?",
+              "the framework won't compile without it"
+            ],
+            [
+              "What memory safety leaves",
+              "said, with a sourced figure"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A security claim needs a source."
+            }
+          ],
+          "sources": [
+            "decision:0065",
+            "decision:0064",
+            "decision:0033"
+          ]
         }
       ]
     },

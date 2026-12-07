@@ -859,6 +859,12 @@ Record: [0063](../decisions/0063-what-a-run-is-granted.md). Spec: [chapter 3](..
 
 Record: [0064](../decisions/0064-memory-at-scale.md). Spec: [chapter 7](../../spec/07-runtime.md#compilation-model).
 
+### 0065: lessons from Rust's adoption
+
+**Asked** by the maintainer, pointing to a video on Laravel being rebuilt in Rust with coding agents, whose argument is that once agents write the code, Rust's difficulty stops mattering. That is Cairn's premise turned around. **Chosen by the maintainer**, all five lessons drawn from it: the model benchmark runs its tasks in Rust as well as Cairn, with the same models and hidden tests, before Phase 5's AI preview release, and publishes the result whichever way it goes; the server benchmark of 0064 also reports peak throughput, median latency at a normal load, CPU, deployed size and cold build time; the cost of values crossing an `extern` (milestone 6) and into TypeScript (milestone 7) is timed as each is built, after a project in the video moved its engine off Rust over that cost; the framework of 0044 refuses an endpoint that doesn't say who may call it; and the site says what memory safety leaves, with a figure read at its source. The video was read from an automatic transcript, and its numbers are recorded as its claims, not as facts. **Left open**: whether Cairn's primer makes the Rust comparison unfair, and whether Go joins it.
+
+Record: [0065](../decisions/0065-lessons-from-rusts-adoption.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

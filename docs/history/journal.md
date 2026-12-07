@@ -2154,3 +2154,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   don't wait for, so they come with owners and cancellation, not before them.
 - **Hosts.** A third program that waits runs on every host in CI: these three ways to
   start a task, a default method among them. All six local hosts ran it.
+- **The fuzzer found a slice with no type.** On seed 12, `return text[..k];` passed as a
+  `List<string>`. The checker gave a string's slice no type at all, under a comment that
+  it would wait for milestone 3; milestone 3 came, and the builder learned to compile it,
+  but the checker was never told. `text[a..b]` is a `string` now, as decision 0042 says,
+  and no program in the repository had leaned on the missing type.

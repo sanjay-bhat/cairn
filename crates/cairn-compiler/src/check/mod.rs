@@ -3217,10 +3217,10 @@ impl Checker<'_> {
                         self.expect_expr(index, &it, &k);
                         *v
                     }
-                    // `text[i]` is a string of one UTF-16 unit (decision 0042). Without a
-                    // type here, nothing done to it was checked: `text[0].Count`,
-                    // `bytes[0] = text[0]`. (A slice keeps the old behaviour until
-                    // milestone 3 builds both.)
+                    // `text[i]` is a string of one UTF-16 unit, and `text[a..b]` is
+                    // `text.Slice(a..b)` (decision 0042). Without a type here, nothing done
+                    // to either was checked: `text[0].Count`, `bytes[0] = text[0]`, a slice
+                    // returned as a `List<string>`.
                     // `panic("x")[i]`: what never arrives is never indexed.
                     Ty::Never => {
                         self.value(index, None);
@@ -3229,6 +3229,11 @@ impl Checker<'_> {
                     Ty::Str if !is_range => {
                         let it = self.value(index, Some(&Ty::Int));
                         self.expect_expr(index, &it, &Ty::Int);
+                        Ty::Str
+                    }
+                    Ty::Str => {
+                        let it = self.value(index, Some(&stdlib::range()));
+                        self.expect_int_range(index.span, &it);
                         Ty::Str
                     }
                     Ty::Set(_) | Ty::Deque(_) => {

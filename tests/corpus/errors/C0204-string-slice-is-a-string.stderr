@@ -1,0 +1,6 @@
+error[C0204]: expected `List<string>`, found `string`
+  --> errors/C0204-string-slice-is-a-string.crn:4:12
+   |
+ 4 |     return text[..k];
+   |            ^^^^^^^^^ this is `string`
+

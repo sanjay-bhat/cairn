@@ -1,0 +1,5 @@
+// `text[a..b]` is `text.Slice(a..b)`, a `string` (decision 0042), not a list of them. The
+// checker gave a slice no type, so this passed it and failed to build (found by the fuzzer).
+List<string> FirstWords(string text, int k) {
+    return text[..k];
+}

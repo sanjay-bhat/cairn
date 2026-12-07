@@ -923,15 +923,76 @@ impl Checker<'_> {
     fn printable(&mut self, e: &Expr, t: &Ty, how: &str) {
         let (what, fix) = match t {
             Ty::Func(..) => (
-                "a function",
+                "a function".to_string(),
                 format!("call it, and {how} what it gives back"),
             ),
-            Ty::Task(_) => ("a task", format!("`await` it, and {how} what it produces")),
-            _ => return,
+            Ty::Task(_) => (
+                "a task".to_string(),
+                format!("`await` it, and {how} what it produces"),
+            ),
+            // `[f]`, `Some(task)`, `(1, f)`: what holds one can't be printed either.
+            t => match self.holds_unprintable(t, &mut Vec::new()) {
+                Some(inner) => (
+                    format!("`{t}`, which holds {inner},"),
+                    format!("{how} what it holds one by one"),
+                ),
+                None => return,
+            },
         };
         self.err(
             Diagnostic::error("C0204", format!("{what} can't be printed"), e.span).with_label(fix),
         );
+    }
+
+    /// "a function" or "a task", if one is somewhere inside `t`: in its type arguments, or
+    /// in a field of a record or an enum's case, whose text shows its fields. A class
+    /// prints as its name, and a type with its own `ToString` chooses its text.
+    fn holds_unprintable(&self, t: &Ty, seen: &mut Vec<String>) -> Option<&'static str> {
+        let direct = |p: &Ty| match p {
+            Ty::Func(..) => Some("a function"),
+            Ty::Task(_) => Some("a task"),
+            _ => None,
+        };
+        for p in t.parts() {
+            if let Some(found) = direct(p).or_else(|| self.holds_unprintable(p, seen)) {
+                return Some(found);
+            }
+        }
+        let Ty::Named(name, args) = t else {
+            return None;
+        };
+        if seen.contains(name) {
+            return None;
+        }
+        seen.push(name.clone());
+        let def = self.def(name)?;
+        let own_text = def
+            .methods
+            .iter()
+            .any(|m| m.name == "ToString" && m.params.is_empty() && !m.is_static);
+        if !matches!(def.kind, DefKind::Record | DefKind::Enum) || own_text {
+            return None;
+        }
+        let subst: Vec<(String, Ty)> = def
+            .generics
+            .iter()
+            .cloned()
+            .zip(args.iter().cloned())
+            .collect();
+        let fields = def
+            .fields
+            .iter()
+            .map(|f| f.ty.clone())
+            .chain(
+                def.cases
+                    .iter()
+                    .flat_map(|c| c.fields.iter().flatten().map(|f| f.ty.clone())),
+            )
+            .collect::<Vec<_>>();
+        fields.iter().find_map(|f| {
+            let f = f.subst(&subst);
+            direct(&f).or_else(|| self.holds_unprintable(&f, seen))
+        })
     }
 
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.

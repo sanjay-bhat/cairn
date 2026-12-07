@@ -2207,4 +2207,9 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   below 1 is now 1; and `Task.Race` of no tasks has no harmless answer, so it panics as
   `xs[0]` of an empty list does and joins the position panics. Decision 0059, written the
   same day and not yet published, says so in place of what it first said.
+- **The fuzzer's seed 19** printed a list of functions, `Console.Print([Depth])`: the
+  checker refused a function or a task printed on its own, and nothing that held one.
+  Now a list, an Option, a tuple, or a record or enum case with one in a field is refused
+  too, saying what it holds. A class prints as its name and a type with its own
+  `ToString` chooses its text, so neither is.
 

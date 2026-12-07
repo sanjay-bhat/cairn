@@ -187,6 +187,16 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 | `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
 | `panic`, `todo` | | saying so | built |
 
+## Task
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Task.All` | `async List<T> All(List<Task<T>> tasks)`, in the list's order; over tasks of `Result<T, E>`, `Result<List<T>, E>`, the first `Err` cancelling the rest ([decision 0059](decisions/0059-task-all-race-and-cancelling.md)) | — | built |
+| `Task.All` | `async List<T> All(List<A> inputs, Func<A, Task<T>> f, int max:)`: at most `max` at a time (below 1 is 1), the same answer as above | — | built |
+| `Task.Race` | `async T Race(List<Task<T>> tasks)`: the first to finish, `Ok` or `Err`; the others are cancelled | position (an empty list) | built |
+
+Both wait for what they cancel to stop before they answer.
+
 ## Namespaces under Std
 
 What is above needs no `using`. The rest of the standard library is in namespaces, each brought in by the phase named, and each one's capability in brackets:

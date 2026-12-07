@@ -216,7 +216,7 @@ The standard library keeps to one rule ([decision 0041](../docs/decisions/0041-q
 
 | Promise | Written as |
 |---|---|
-| A position that exists | `x[i]`, `x[a..b]`, a name ending in `At` (`RemoveAt`), `Slice` |
+| A position that exists | `x[i]`, `x[a..b]`, a name ending in `At` (`RemoveAt`), `Slice`, and `Task.Race` of a list, which needs a first |
 | Arithmetic that fits | `+` `-` `*` `/` `%` on whole numbers, a conversion such as `int(x)`, and the library's sums (`Sum`, `Math.Abs`) |
 | A value that is there | `Unwrap()` |
 | Saying so | `Assert`, `panic`, `todo` |

@@ -15,7 +15,15 @@ async Result<User, HttpError> LoadUser(string id) uses Net {
 - `await` is allowed inside an `async` function, in the entry file's top-level statements, and in a `test` or an `eval`, which `cairn test` and `cairn eval` wait for. Anywhere else it is an error (C0258): a function that isn't `async` can't wait. `Main` may be `async`. A lambda whose body awaits is async: calling it starts a task, so its type is a function that gives a `Task<T>`, and it can't be passed where a function that gives a plain value is wanted (C0204). An `await` inside a lambda inside it belongs to that lambda.
 - Being `async` needs no capability. What is awaited needs its own.
 - `await (a, b)` awaits several tasks at once and returns a tuple of what they produce, in the order written. They are all running before the first is waited for, calls written inside the parentheses included. Tasks that all produce nothing give nothing; a tuple can't hold `void`, so a task that produces nothing among ones that do is awaited on its own.
-- `Task.All(list)` waits for every task of a list, and cancels the rest if one fails; `Task.Race(list)` gives the first to finish and cancels the others.
+- **`Task.All(tasks)`** waits for every task of a `List<Task<T>>` and gives what they produced, in the list's order whatever order they finish in. **`Task.All(inputs, f, max: n)`** calls `f`, an `async` function or a lambda that starts a task, on each input, at most `n` at a time, starting the next as one finishes; without `max:` it starts them all. `max:` below 1 is taken as 1 ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)).
+- **An `Err` fails a batch.** Over tasks that give a `Result<T, E>`, `Task.All` gives `Result<List<T>, E>`: the first `Err` to arrive cancels the rest, an input not started yet is never started, and the `Err` is the answer, so `?` takes it. Over other tasks it gives `List<T>`, and over tasks that produce nothing, nothing.
+- **`Task.Race(tasks)`** gives what the first task to finish produced, `Ok` or `Err`, and cancels the others. Of an empty list it panics: nothing can finish first.
+- Both wait for what they cancel to stop before they give their answer, and each is a task of its own, awaited as any other.
+
+```cairn
+let repos = await Task.All(names, n => Load(n), max: 5)?;   // at most 5 requests at once
+let reply = await Task.Race([Ask(fast), Ask(slow)]);         // the slower one is cancelled
+```
 
 ## How it runs
 
@@ -30,7 +38,7 @@ Built in Phase 4's milestone 5 ([decision 0047](../docs/decisions/0047-async.md)
 
 - **A lambda that awaits, an `async` function used as a value, and an `async` method called through an interface** start a task when called, as a direct call does. Awaited where it is called, an interface's method is a plain call through the interface's table; a function value always starts a task, which `await` then waits for.
 
-Built so far (milestone 5's fourth checkpoint): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, the refusal on a host that can't, and owners and cancelling ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)). Not yet: `Task.All` and `Task.Race`, `Err(Cancelled)` (with the bindings, milestone 6) and streams. A task started by the host's call into a function that isn't `async` (an exported one) is left running when the call returns, until the bindings give such calls their own owners.
+Built so far (milestone 5's fourth checkpoint): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, the refusal on a host that can't, owners and cancelling, and `Task.All` and `Task.Race` ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)). Not yet: `Err(Cancelled)` (with the bindings, milestone 6) and streams. A task started by the host's call into a function that isn't `async` (an exported one) is left running when the call returns, until the bindings give such calls their own owners.
 
 ## A task doesn't outlive its owner
 

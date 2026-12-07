@@ -2191,4 +2191,20 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   nothing: leaving it early failed to validate, found by the first program tried.
 - **The corpus learned `//@ error:`**, beside `//@ panic:`, for a program the host ends
   with an error that isn't a panic: one that awaited a task whose owner had finished.
+- **`Task.All` and `Task.Race` are helpers the program carries**, one for each type of task
+  they wait for, called as an `async` function is: a plain call when awaited where it is
+  made, a task otherwise. The host holds the group: tasks added in order, which finishes
+  next, what it produced, and cancelling the rest. Each task tells its group when it
+  finishes, so waiting for the next costs the same for a batch of five or five thousand.
+- **A pausing call always pauses.** The loader's first version let a call with nothing to
+  wait for return at once, on the belief that JSPI then wouldn't pause; a two-import
+  module showed Node pausing anyway. So every such call counts as a pause in the loader's
+  test for a task that panicked, and a task counts as finished the moment its own stack
+  says so: an owner closing right after a task that finished without pausing would
+  otherwise have cancelled it.
+- **Decision 0041 caught two panics of mine.** The test that reads the generator for panics
+  failed: `max: 0` panicked, and a bad argument with a harmless answer must get it, so
+  below 1 is now 1; and `Task.Race` of no tasks has no harmless answer, so it panics as
+  `xs[0]` of an empty list does and joins the position panics. Decision 0059, written the
+  same day and not yet published, says so in place of what it first said.
 

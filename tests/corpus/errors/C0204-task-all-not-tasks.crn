@@ -1,0 +1,12 @@
+// `Task.All` and `Task.Race` wait for tasks: a list of numbers isn't, a function that
+// gives a plain value starts none, and tasks whose `Ok` holds nothing make no list.
+int Double(int x) => x * 2;
+
+async Result<void, string> Check(int n) => Ok(());
+
+async void Main() {
+    let a = await Task.All([1, 2, 3]);
+    let b = await Task.All([1, 2], (int n) => Double(n));
+    let c = await Task.Race("first");
+    let d = await Task.All([Check(1), Check(2)]);
+}

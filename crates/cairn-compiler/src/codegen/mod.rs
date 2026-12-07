@@ -3655,6 +3655,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if self.is_std(base, "Assert") {
                     return self.assert_call(name, args, span);
                 }
+                if self.is_std(base, "Task") {
+                    return self.task_call(name, args, span);
+                }
                 if let (ExprKind::Name(b), "Parse") = (&base.kind, name.name.as_str()) {
                     if ["int", "long", "double"].contains(&b.name.as_str()) {
                         return self.parse_call(&b.name, args, span);

@@ -97,6 +97,17 @@ pub(super) enum Import {
     OwnerClose,
     /// `(owner, to)`: hands what the owner still has running to the owner `to`.
     OwnerHand,
+    /// `() -> group`: a group of tasks, for `Task.All` and `Task.Race` (decision 0059).
+    GroupOpen,
+    /// `(group, task)`: adds a task; the first added is number 0.
+    GroupAdd,
+    /// `(group, me) -> i`: pauses until a task of the group not told yet has finished, and
+    /// gives its number; -1 when every one has been told.
+    GroupNext,
+    /// `(group, i) -> value`: what task `i` produced, in its box.
+    GroupValue,
+    /// `(group, me)`: cancels the group's tasks still running and pauses until they stop.
+    GroupCancel,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -163,6 +174,11 @@ impl Import {
             Import::OwnerOpen => ("cairn", "owner_open"),
             Import::OwnerClose => ("cairn", "owner_close"),
             Import::OwnerHand => ("cairn", "owner_hand"),
+            Import::GroupOpen => ("cairn", "group_open"),
+            Import::GroupAdd => ("cairn", "group_add"),
+            Import::GroupNext => ("cairn", "group_next"),
+            Import::GroupValue => ("cairn", "group_value"),
+            Import::GroupCancel => ("cairn", "group_cancel"),
             Import::StrIndexPanic => ("cairn", "str_index_panic"),
             Import::StrRuneNext => ("cairn", "str_rune_next"),
             Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
@@ -193,6 +209,14 @@ impl Import {
             Import::OwnerOpen => (vec![], vec![ValType::I32]),
             Import::OwnerClose => (vec![ValType::I32, ValType::I32], vec![]),
             Import::OwnerHand => (vec![ValType::I32, ValType::I32], vec![]),
+            Import::GroupOpen => (vec![], vec![ValType::EXTERNREF]),
+            Import::GroupAdd => (vec![ValType::EXTERNREF, ValType::EXTERNREF], vec![]),
+            Import::GroupNext => (vec![ValType::EXTERNREF, ValType::I32], vec![ValType::I32]),
+            Import::GroupValue => (
+                vec![ValType::EXTERNREF, ValType::I32],
+                vec![super::tasks::ANYREF],
+            ),
+            Import::GroupCancel => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),

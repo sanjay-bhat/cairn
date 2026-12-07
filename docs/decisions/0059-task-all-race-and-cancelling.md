@@ -35,7 +35,8 @@ The maintainer chose the first of each.
 - **`Task.Race(tasks)`** gives what the first task to finish produced, `Ok` or `Err`, and cancels the others.
 - **Cancelling waits.** Both cancel the tasks they don't keep and wait for them to stop before giving their answer, as an owner does when it finishes. Nothing they started is left running.
 - **Each is a task of its own** and is awaited: `await Task.All(...)`.
-- `max:` must be at least 1; a smaller number panics when the call is made, as a bad index does.
+- `max:` below 1 is taken as 1: a bad argument with a harmless answer gets it (decision 0041).
+- `Task.Race` of an empty list panics, as `xs[0]` of one does: nothing can finish first, and waiting for ever would be worse. Decision 0041 lets a position panic only where the code shows one (brackets, a name ending in `At`, `Slice`); the maintainer chose to widen that list by this one name over making `Task.Race` give an `Option`, which every race would pay for, or taking tasks as arguments, which can't race a list built at run time.
 
 How cancelling runs, which was the builder's to decide:
 

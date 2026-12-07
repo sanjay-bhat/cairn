@@ -453,10 +453,11 @@ export async function instantiate(options = {}) {
       into?.add(task);
     }
   };
+  // A pausing import pauses even when it has its answer already (JSPI wraps it in a
+  // promise), so each one counts as a pause.
   const closeOwner = (owner) => {
     const running = [...(owners.get(owner) ?? [])];
     owners.delete(owner);
-    if (running.length === 0) return undefined;
     for (const task of running) cancel(task);
     return pause(Promise.all(running.map((task) => task.done)));
   };
@@ -474,10 +475,7 @@ export async function instantiate(options = {}) {
       const mine = left;
       left = outer;
       task.done = run.then((value) => {
-        task.finished = true;
         task.value = value;
-        tasks.delete(id);
-        owners.get(task.owner)?.delete(task);
       });
       task.done.catch(end);
       if (mine === undefined) {
@@ -486,8 +484,15 @@ export async function instantiate(options = {}) {
       }
       return task;
     };
-    cairn.task_done = () => {
+    // Said by the task's own stack as it finishes, so it is finished from that moment:
+    // an owner closing next can't cancel it.
+    cairn.task_done = (me) => {
       left = "done";
+      const task = tasks.get(me);
+      if (!task) return;
+      task.finished = true;
+      tasks.delete(me);
+      owners.get(task.owner)?.delete(task);
     };
     cairn.task_await = new WebAssembly.Suspending((task, me) => {
       const self = tasks.get(me);
@@ -505,6 +510,51 @@ export async function instantiate(options = {}) {
       );
     });
   }
+  // `Task.All` and `Task.Race` (decision 0059): a group of tasks, numbered as they are
+  // added, which says which finishes next, gives what it produced, and cancels the rest.
+  cairn.group_open = () => ({ tasks: [], finished: [], told: 0, notify: null });
+  cairn.group_add = (group, task) => {
+    const i = group.tasks.length;
+    group.tasks.push(task);
+    task.done.then(() => {
+      group.finished.push(i);
+      group.notify?.();
+    }, () => {});
+  };
+  // The number of the next task to finish, or -1 when every one has been told (or the
+  // task asking is being cancelled, which it asks about next).
+  const groupNext = (group, me) => {
+    const self = tasks.get(me);
+    return pause(
+      new Promise((resolve) => {
+        const take = () => {
+          group.notify = null;
+          if (group.finished.length > 0) {
+            const i = group.finished.shift();
+            group.told++;
+            // A task that was cancelled cancels the one waiting for it, as `await` does.
+            if (group.tasks[i].cancelled && self) self.cancelled = true;
+            return resolve(i);
+          }
+          if (group.told === group.tasks.length) return resolve(-1);
+          group.notify = take;
+        };
+        if (self) self.wake = () => resolve(-1);
+        take();
+      }).finally(() => {
+        group.notify = null;
+        if (self) self.wake = null;
+      }),
+    );
+  };
+  cairn.group_value = (group, i) => group.tasks[i].value;
+  const groupCancel = (group) => {
+    const rest = group.tasks.filter((task) => !task.finished);
+    for (const task of rest) cancel(task);
+    return pause(Promise.all(rest.map((task) => task.done)));
+  };
+  cairn.group_next = waiting ? new WebAssembly.Suspending(groupNext) : groupNext;
+  cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
   const instance = await WebAssembly.instantiate(module, {
     cairn,
     "wasm:js-string": jsString,

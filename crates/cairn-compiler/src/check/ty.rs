@@ -109,6 +109,17 @@ impl Ty {
         }
     }
 
+    /// What `Task.All` gives over tasks that produce this (decision 0059): the list of what
+    /// they produced, or for `Result`s the list of what each was `Ok` with, or the first
+    /// `Err`. Tasks that produce nothing give nothing.
+    pub fn all_of(&self) -> Ty {
+        match self {
+            Ty::Result(ok, err) => Ty::Result(Box::new(Ty::List(ok.clone())), err.clone()),
+            Ty::Void => Ty::Void,
+            t => Ty::List(Box::new(t.clone())),
+        }
+    }
+
     /// The types directly inside this one: `int` in `List<int>`, both halves of a `Result`.
     pub fn parts(&self) -> Vec<&Ty> {
         match self {

@@ -163,8 +163,13 @@ fn every_panic_the_sources_raise_is_listed() {
 fn a_promise_of_position_is_written_as_one() {
     for p in PANICS.iter().filter(|p| p.kind == PanicKind::Position) {
         for how in p.reached_by {
+            // `Task.Race` needs a first to finish, as `xs[0]` needs a first item: the one
+            // position promise reached by name (decision 0059, the maintainer's choice).
             assert!(
-                how.starts_with('[') || how.ends_with("At") || *how == "Slice",
+                how.starts_with('[')
+                    || how.ends_with("At")
+                    || *how == "Slice"
+                    || *how == "Task.Race",
                 "`{how}` reaches the position panic `{}` but isn't brackets, a name ending in \
                  `At` or `Slice`",
                 p.message

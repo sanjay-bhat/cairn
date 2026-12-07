@@ -159,6 +159,254 @@ impl Gen<'_> {
     }
 }
 
+impl Gen<'_> {
+    /// `Task.All` over tasks that produce `t` (decision 0059): waits for each as it
+    /// finishes, keeping what it produced in its place in the list. For `Result`s, the
+    /// first `Err` cancels the rest and is the answer. With `f`, the function's type: it is
+    /// called on each input, at most `max` at a time, the next as one finishes.
+    pub(super) fn task_all_body(&mut self, t: &Ty, f: Option<&Ty>) -> Option<Body> {
+        let r = t.all_of();
+        let inputs = match f {
+            Some(Ty::Func(ps, _)) => Ty::List(Box::new(ps.first()?.clone())),
+            Some(_) => return None,
+            None => Ty::List(Box::new(Ty::Task(Box::new(t.clone())))),
+        };
+        let span = Span::at(0);
+        let mut g = FnGen::new(self, r.clone(), false);
+        let mut params = vec![g.valtype(&inputs, span).ok()??];
+        if let Some(fty) = f {
+            params.push(g.valtype(fty, span).ok()??);
+            params.push(ValType::I32);
+        }
+        g.nparams = params.len() as u32;
+        let results: Vec<ValType> = g.valtype(&r, span).ok()?.into_iter().collect();
+        g.open_owner(false);
+        let (lin, _) = g.m.list_ty(&inputs)?;
+        let group = g.new_local(ValType::EXTERNREF);
+        g.import(Import::GroupOpen);
+        g.emit(I::LocalSet(group));
+        let n = g.new_local(ValType::I32);
+        g.count(lin, 0);
+        g.emit(I::LocalSet(n));
+        // Where what each produced goes, unless they produce nothing.
+        let produced = match t {
+            Ty::Result(ok, _) => Some((**ok).clone()),
+            Ty::Void => None,
+            t => Some(t.clone()),
+        };
+        let out = match &produced {
+            Some(p) => {
+                let (lout, _) = g.m.list_ty(&Ty::List(Box::new(p.clone())))?;
+                let a = g.new_local(ref_to(lout.array));
+                g.emit(I::LocalGet(n));
+                g.emit(I::ArrayNewDefault(lout.array));
+                g.emit(I::LocalSet(a));
+                Some((lout, a))
+            }
+            None => None,
+        };
+        let i = g.new_local(ValType::I32);
+        let closure = match f {
+            Some(fty) => Some(g.m.closure_type(fty).ok()?),
+            None => None,
+        };
+        // Starts the task for input `i` and adds it to the group: the input's own task, or
+        // the function called on it.
+        let add_next = |g: &mut FnGen| {
+            g.emit(I::LocalGet(group));
+            if closure.is_some() {
+                g.emit(I::LocalGet(1));
+            }
+            g.arr(lin, 0);
+            g.emit(I::LocalGet(i));
+            g.emit(I::ArrayGet(lin.array));
+            if let Some(base) = closure {
+                g.call_local(base, 1);
+            }
+            g.import(Import::GroupAdd);
+            g.emit(I::LocalGet(i));
+            g.emit(I::I32Const(1));
+            g.emit(I::I32Add);
+            g.emit(I::LocalSet(i));
+        };
+        if closure.is_some() {
+            // `max:` below 1 would start nothing; it has the harmless answer 1 (decision
+            // 0041: a bad argument with a harmless answer gets it).
+            g.emit(I::I32Const(1));
+            g.emit(I::LocalGet(2));
+            g.emit(I::LocalGet(2));
+            g.emit(I::I32Const(1));
+            g.emit(I::I32LtS);
+            g.emit(I::Select);
+            g.emit(I::LocalSet(2));
+        }
+        // The first ones: all of them, or as many as `max:` allows.
+        g.emit(I::Block(BlockType::Empty));
+        g.emit(I::Loop(BlockType::Empty));
+        g.emit(I::LocalGet(i));
+        g.emit(I::LocalGet(n));
+        g.emit(I::I32GeS);
+        if closure.is_some() {
+            g.emit(I::LocalGet(i));
+            g.emit(I::LocalGet(2));
+            g.emit(I::I32GeS);
+            g.emit(I::I32Or);
+        }
+        g.emit(I::BrIf(1));
+        add_next(&mut g);
+        g.emit(I::Br(0));
+        g.emit(I::End);
+        g.emit(I::End);
+
+        // Each as it finishes.
+        let k = g.new_local(ValType::I32);
+        g.emit(I::Block(BlockType::Empty));
+        g.emit(I::Loop(BlockType::Empty));
+        g.emit(I::LocalGet(group));
+        let task = g.task_global(TASK);
+        g.emit(I::GlobalGet(task));
+        g.pause(Import::GroupNext);
+        g.emit(I::LocalSet(k));
+        g.cancelled_check();
+        g.emit(I::LocalGet(k));
+        g.emit(I::I32Const(0));
+        g.emit(I::I32LtS);
+        g.emit(I::BrIf(1));
+        g.emit(I::LocalGet(group));
+        g.emit(I::LocalGet(k));
+        g.import(Import::GroupValue);
+        match (&produced, &out) {
+            (Some(p), Some((lout, a))) => {
+                let boxed = g.m.box_type(t).ok()?;
+                g.emit(I::RefCastNullable(HeapType::Concrete(boxed)));
+                g.emit(I::StructGet {
+                    struct_type_index: boxed,
+                    field_index: 0,
+                });
+                let vt = g.vt(t)?;
+                let v = g.new_local(vt);
+                g.emit(I::LocalSet(v));
+                if matches!(t, Ty::Result(..)) {
+                    // An `Err`: the rest are cancelled, and it is the answer.
+                    g.has_value(t, v);
+                    g.emit(I::I32Eqz);
+                    g.emit(I::If(BlockType::Empty));
+                    g.emit(I::LocalGet(group));
+                    g.emit(I::GlobalGet(task));
+                    g.pause(Import::GroupCancel);
+                    let e = g.held(t, v, 1, span).ok()?;
+                    g.wrap_case(&r, 1, &e, span).ok()?;
+                    g.close_owner();
+                    g.emit(I::Return);
+                    g.emit(I::End);
+                    g.emit(I::LocalGet(*a));
+                    g.emit(I::LocalGet(k));
+                    g.held(t, v, 0, span).ok()?;
+                } else {
+                    g.emit(I::LocalGet(*a));
+                    g.emit(I::LocalGet(k));
+                    g.emit(I::LocalGet(v));
+                }
+                g.emit(I::ArraySet(lout.array));
+                let _ = p;
+            }
+            _ => g.emit(I::Drop),
+        }
+        // With `max:`, the next input takes the place of the one that finished.
+        if closure.is_some() {
+            g.emit(I::LocalGet(i));
+            g.emit(I::LocalGet(n));
+            g.emit(I::I32LtS);
+            g.emit(I::If(BlockType::Empty));
+            add_next(&mut g);
+            g.emit(I::End);
+        }
+        g.emit(I::Br(0));
+        g.emit(I::End);
+        g.emit(I::End);
+
+        if let (Some(p), Some((lout, a))) = (&produced, &out) {
+            g.emit(I::LocalGet(*a));
+            g.emit(I::LocalGet(n));
+            g.emit(I::StructNew(lout.list));
+            if matches!(t, Ty::Result(..)) {
+                g.wrap_case(&r, 0, &Ty::List(Box::new(p.clone())), span)
+                    .ok()?;
+            }
+        }
+        g.close_owner();
+        g.emit(I::End);
+        Some(g.finish((params, results), "Task.All".into()))
+    }
+
+    /// `Task.Race` over tasks that produce `t`: what the first to finish produced; the
+    /// others are cancelled, and it waits for them to stop.
+    pub(super) fn task_race_body(&mut self, t: &Ty) -> Option<Body> {
+        let span = Span::at(0);
+        let tasks = Ty::List(Box::new(Ty::Task(Box::new(t.clone()))));
+        let mut g = FnGen::new(self, t.clone(), false);
+        let params = vec![g.valtype(&tasks, span).ok()??];
+        g.nparams = 1;
+        let results: Vec<ValType> = g.valtype(t, span).ok()?.into_iter().collect();
+        let (lin, _) = g.m.list_ty(&tasks)?;
+        let group = g.new_local(ValType::EXTERNREF);
+        g.import(Import::GroupOpen);
+        g.emit(I::LocalSet(group));
+        let i = g.new_local(ValType::I32);
+        g.emit(I::Block(BlockType::Empty));
+        g.emit(I::Loop(BlockType::Empty));
+        g.emit(I::LocalGet(i));
+        g.count(lin, 0);
+        g.emit(I::I32GeS);
+        g.emit(I::BrIf(1));
+        g.emit(I::LocalGet(group));
+        g.arr(lin, 0);
+        g.emit(I::LocalGet(i));
+        g.emit(I::ArrayGet(lin.array));
+        g.import(Import::GroupAdd);
+        g.emit(I::LocalGet(i));
+        g.emit(I::I32Const(1));
+        g.emit(I::I32Add);
+        g.emit(I::LocalSet(i));
+        g.emit(I::Br(0));
+        g.emit(I::End);
+        g.emit(I::End);
+        let task = g.task_global(TASK);
+        g.emit(I::LocalGet(group));
+        g.emit(I::GlobalGet(task));
+        g.pause(Import::GroupNext);
+        g.emit(I::LocalSet(i));
+        g.cancelled_check();
+        g.emit(I::LocalGet(i));
+        g.emit(I::I32Const(0));
+        g.emit(I::I32LtS);
+        g.emit(I::If(BlockType::Empty));
+        g.string_const("`Task.Race` of no tasks: nothing can finish first");
+        g.import(Import::Panic);
+        g.emit(I::Unreachable);
+        g.emit(I::End);
+        let first = g.new_local(ANYREF);
+        g.emit(I::LocalGet(group));
+        g.emit(I::LocalGet(i));
+        g.import(Import::GroupValue);
+        g.emit(I::LocalSet(first));
+        g.emit(I::LocalGet(group));
+        g.emit(I::GlobalGet(task));
+        g.pause(Import::GroupCancel);
+        if g.vt(t).is_some() {
+            let boxed = g.m.box_type(t).ok()?;
+            g.emit(I::LocalGet(first));
+            g.emit(I::RefCastNullable(HeapType::Concrete(boxed)));
+            g.emit(I::StructGet {
+                struct_type_index: boxed,
+                field_index: 0,
+            });
+        }
+        g.emit(I::End);
+        Some(g.finish((params, results), "Task.Race".into()))
+    }
+}
+
 impl FnGen<'_, '_> {
     /// Whether the call at `call` is the one an `await` is waiting on directly: then it is
     /// a plain call. Asked once, before the call's arguments are generated.
@@ -213,6 +461,71 @@ impl FnGen<'_, '_> {
         Ok(Ty::Task(Box::new(ret.clone())))
     }
 
+    /// `Task.All(...)` and `Task.Race(...)` (decision 0059): a call to the helper for the
+    /// type, which is a plain call when awaited where it is made, as an `async` function's
+    /// is, and otherwise starts it as a task.
+    pub(super) fn task_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> R<Ty> {
+        let Ty::Task(r) = self.ty_at(span) else {
+            return Err(());
+        };
+        let direct = self.awaited_here(span);
+        let given: Vec<&Arg> = args.iter().filter(|a| a.name.is_none()).collect();
+        let max = args.iter().find(|a| a.name.is_some());
+        let first = given.first().ok_or(())?;
+        let lt = self.ty(&first.value);
+        let mut stack = vec![self.valtype(&lt, span)?.ok_or(())?];
+        let member = if given.len() == 1 {
+            let Ty::List(inner) = &lt else {
+                return Err(());
+            };
+            let Ty::Task(t) = &**inner else {
+                return Err(());
+            };
+            if self.expr_as(&first.value, &lt)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            match name.name.as_str() {
+                "Race" => Member::TaskRace((**t).clone()),
+                _ => Member::TaskAll((**t).clone(), None),
+            }
+        } else {
+            let f = given.get(1).ok_or(())?;
+            let fty = self.ty(&f.value);
+            let Ty::Func(_, fr) = &fty else {
+                return Err(());
+            };
+            let Ty::Task(t) = &**fr else {
+                return Err(());
+            };
+            let t = (**t).clone();
+            stack.push(self.valtype(&fty, f.value.span)?.ok_or(())?);
+            stack.push(ValType::I32);
+            if self.expr_as(&first.value, &lt)? == Ty::Never
+                || self.expr_as(&f.value, &fty)? == Ty::Never
+            {
+                return Ok(Ty::Never);
+            }
+            match max {
+                Some(m) => {
+                    if self.expr_as(&m.value, &Ty::Int)? == Ty::Never {
+                        return Ok(Ty::Never);
+                    }
+                }
+                // No limit: every input starts at once.
+                None => self.emit(I::I32Const(i32::MAX)),
+            }
+            Member::TaskAll(t, Some(fty.clone()))
+        };
+        let key = self.m.member_key(member);
+        self.m.func(key);
+        if direct {
+            self.call(key);
+            self.unwind_check();
+            return Ok((*r).clone());
+        }
+        self.start_task(key, &stack, &r, span)
+    }
+
     /// `await inner`.
     pub(super) fn await_expr(&mut self, inner: &Expr, span: Span) -> R<Ty> {
         // A call awaited where it is made is a plain call on this stack: the call says so
@@ -242,15 +555,7 @@ impl FnGen<'_, '_> {
                 let task = self.task_global(TASK);
                 self.emit(I::GlobalGet(task));
                 self.pause(Import::TaskAwait);
-                // Cancelled while it waited, or what it waited for was: it unwinds.
-                self.emit(I::GlobalGet(task));
-                self.import(Import::TaskState);
-                self.emit(I::If(BlockType::Empty));
-                self.emit(I::I32Const(1));
-                let unwinding = self.task_global(UNWINDING);
-                self.emit(I::GlobalSet(unwinding));
-                self.leave_unread();
-                self.emit(I::End);
+                self.cancelled_check();
                 match self.valtype(inner, span)? {
                     Some(_) => {
                         let boxed = self.m.box_type(inner).map_err(|_| ())?;
@@ -365,6 +670,20 @@ impl FnGen<'_, '_> {
         self.emit(I::End);
         self.emit(I::LocalGet(outer));
         self.emit(I::GlobalSet(owner));
+    }
+
+    /// After a pause: if the task is being cancelled, or what it waited for was, it
+    /// unwinds.
+    pub(super) fn cancelled_check(&mut self) {
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+        self.import(Import::TaskState);
+        self.emit(I::If(BlockType::Empty));
+        self.emit(I::I32Const(1));
+        let unwinding = self.task_global(UNWINDING);
+        self.emit(I::GlobalSet(unwinding));
+        self.leave_unread();
+        self.emit(I::End);
     }
 
     /// After a plain call to an `async` function: if the task is unwinding, so does this.

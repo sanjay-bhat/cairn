@@ -369,6 +369,11 @@ pub const PANICS: &[Panic] = &[
     },
     Panic {
         kind: PanicKind::Position,
+        message: "`Task.Race` of no tasks",
+        reached_by: &["Task.Race"],
+    },
+    Panic {
+        kind: PanicKind::Position,
         message: "this buffer was freed",
         reached_by: &["[i]", "[a..b]", "Slice"],
     },

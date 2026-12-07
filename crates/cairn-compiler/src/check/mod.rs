@@ -1133,6 +1133,191 @@ impl Checker<'_> {
         ret
     }
 
+    /// `Task.All` and `Task.Race` (decisions 0047 and 0059). Each is a task of its own.
+    fn task_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        let all = name.name == "All";
+        if !all && name.name != "Race" {
+            self.args_unknown(args);
+            self.err(
+                Diagnostic::error(
+                    "C0203",
+                    format!("`Task` has no member `{}`", name.name),
+                    name.span,
+                )
+                .with_label("not in the standard library")
+                .with_note("`Task` has `All` and `Race`"),
+            );
+            return Ty::Unknown;
+        }
+        let mut max = None;
+        let mut given = Vec::new();
+        for a in args {
+            match &a.name {
+                Some(n) if all && n.name == "max" && max.is_none() => max = Some(&a.value),
+                Some(n) => {
+                    self.value(&a.value, None);
+                    self.err(
+                        Diagnostic::error(
+                            "C0205",
+                            format!("`Task.{}` has no parameter `{}`", name.name, n.name),
+                            n.span,
+                        )
+                        .with_note(if all {
+                            "`Task.All(tasks)`, or `Task.All(inputs, f, max: n)`"
+                        } else {
+                            "`Task.Race(tasks)`"
+                        }),
+                    );
+                }
+                None => given.push(&a.value),
+            }
+        }
+        let form = match (all, given.len(), max.is_some()) {
+            (_, 1, false) => 1,
+            (true, 2, _) => 2,
+            _ => {
+                for e in &given {
+                    self.value(e, None);
+                }
+                if let Some(m) = max {
+                    self.value(m, None);
+                }
+                let wanted = if all {
+                    "a list of tasks, or a list of inputs and a function that starts a task for each (with `max:` to limit how many run at once)"
+                } else {
+                    "a list of tasks"
+                };
+                self.err(
+                    Diagnostic::error(
+                        "C0205",
+                        format!("`Task.{}` takes {wanted}", name.name),
+                        span,
+                    )
+                    .with_note(if all {
+                        "as in `Task.All(tasks)` or `Task.All(names, n => Load(n), max: 5)`"
+                    } else {
+                        "as in `Task.Race([Ask(a), Ask(b)])`"
+                    }),
+                );
+                return Ty::Unknown;
+            }
+        };
+        let produced = if form == 1 {
+            self.tasks_of(given[0], &name.name)
+        } else {
+            let inputs = self.value(given[0], None);
+            let item = match &inputs {
+                Ty::List(t) => (**t).clone(),
+                t if t.is_vague() || *t == Ty::Never => Ty::Unknown,
+                t => {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("`Task.All` takes a list of inputs, found `{t}`"),
+                            given[0].span,
+                        )
+                        .with_label("not a list"),
+                    );
+                    Ty::Unknown
+                }
+            };
+            let want = Ty::Func(
+                vec![item.clone()],
+                Box::new(Ty::Task(Box::new(Ty::Unknown))),
+            );
+            let f = self.value(given[1], Some(&want));
+            if let Some(m) = max {
+                let t = self.value(m, Some(&Ty::Int));
+                self.expect_expr(m, &t, &Ty::Int);
+            }
+            match &f {
+                Ty::Func(ps, r) if ps.len() == 1 => {
+                    self.expect_ty(given[1].span, &item, &ps[0]);
+                    match &**r {
+                        Ty::Task(t) => (**t).clone(),
+                        t if t.is_vague() => Ty::Unknown,
+                        t => {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    format!("`Task.All` needs a function that starts a task for each input; this one gives `{t}`"),
+                                    given[1].span,
+                                )
+                                .with_label("doesn't start a task")
+                                .with_note("pass an `async` function, or a lambda that calls one or awaits"),
+                            );
+                            Ty::Unknown
+                        }
+                    }
+                }
+                t if t.is_vague() => Ty::Unknown,
+                t => {
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("`Task.All` needs a function of one input, found `{t}`"),
+                            given[1].span,
+                        )
+                        .with_note("as in `Task.All(names, n => Load(n))`"),
+                    );
+                    Ty::Unknown
+                }
+            }
+        };
+        if produced.is_vague() {
+            return Ty::Task(Box::new(Ty::Unknown));
+        }
+        if all && matches!(&produced, Ty::Result(ok, _) if **ok == Ty::Void) {
+            self.err(
+                Diagnostic::error(
+                    "C0204",
+                    format!("`Task.All` makes a list of what each task's `Ok` holds, and these hold nothing (`{produced}`)"),
+                    span,
+                )
+                .with_note("await each on its own, or give the `Ok` a value"),
+            );
+            return Ty::Task(Box::new(Ty::Unknown));
+        }
+        Ty::Task(Box::new(if all { produced.all_of() } else { produced }))
+    }
+
+    /// The `T` of the `List<Task<T>>` that `Task.All` or `Task.Race` is given.
+    fn tasks_of(&mut self, e: &Expr, which: &str) -> Ty {
+        let t = self.value(e, None);
+        match &t {
+            Ty::List(inner) => {
+                match &**inner {
+                    Ty::Task(p) => (**p).clone(),
+                    i if i.is_vague() || *i == Ty::Never => Ty::Unknown,
+                    i => {
+                        self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("`Task.{which}` waits for a list of tasks, found a list of `{i}`"),
+                            e.span,
+                        )
+                        .with_label("not tasks")
+                        .with_note("a call to an `async` function without `await` starts a task"),
+                    );
+                        Ty::Unknown
+                    }
+                }
+            }
+            t if t.is_vague() || *t == Ty::Never => Ty::Unknown,
+            t => {
+                self.err(
+                    Diagnostic::error(
+                        "C0204",
+                        format!("`Task.{which}` waits for a list of tasks, found `{t}`"),
+                        e.span,
+                    )
+                    .with_label("not a list of tasks"),
+                );
+                Ty::Unknown
+            }
+        }
+    }
+
     /// `Math`, unless the program has something of its own by that name.
     fn is_math(&self, base: &Expr) -> bool {
         matches!(&base.kind, ExprKind::Name(id)
@@ -5850,6 +6035,9 @@ impl Checker<'_> {
                 }
                 if self.is_std(base, "Assert") {
                     return self.assert_call(name, args, span);
+                }
+                if self.is_std(base, "Task") {
+                    return self.task_call(name, args, span);
                 }
                 // `int.Parse(text)`: the number, or `None` if the text isn't one.
                 if let (ExprKind::Name(id), "Parse") = (&base.kind, name.name.as_str()) {

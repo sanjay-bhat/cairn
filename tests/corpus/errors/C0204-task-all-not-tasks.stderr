@@ -1,0 +1,27 @@
+error[C0204]: `Task.All` waits for a list of tasks, found a list of `int`
+  --> errors/C0204-task-all-not-tasks.crn:8:28
+   |
+ 8 |     let a = await Task.All([1, 2, 3]);
+   |                            ^^^^^^^^^ not tasks
+   = note: a call to an `async` function without `await` starts a task
+
+error[C0204]: `Task.All` needs a function that starts a task for each input; this one gives `int`
+  --> errors/C0204-task-all-not-tasks.crn:9:36
+   |
+ 9 |     let b = await Task.All([1, 2], (int n) => Double(n));
+   |                                    ^^^^^^^^^^^^^^^^^^^^ doesn't start a task
+   = note: pass an `async` function, or a lambda that calls one or awaits
+
+error[C0204]: `Task.Race` waits for a list of tasks, found `string`
+  --> errors/C0204-task-all-not-tasks.crn:10:29
+   |
+10 |     let c = await Task.Race("first");
+   |                             ^^^^^^^ not a list of tasks
+
+error[C0204]: `Task.All` makes a list of what each task's `Ok` holds, and these hold nothing (`Result<void, string>`)
+  --> errors/C0204-task-all-not-tasks.crn:11:19
+   |
+11 |     let d = await Task.All([Check(1), Check(2)]);
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+   = note: await each on its own, or give the `Ok` a value
+

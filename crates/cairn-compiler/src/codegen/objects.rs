@@ -112,6 +112,11 @@ pub(super) enum Member {
     /// An interface's method called through a value of it, as a function of its own:
     /// `(value, arguments) -> result`. An `async` method's task is started from this.
     IfaceCall(Ty, String),
+    /// `Task.All` over tasks that produce the type: of a list of tasks, or with the type of
+    /// the function it calls on each input (decision 0059).
+    TaskAll(Ty, Option<Ty>),
+    /// `Task.Race` over tasks that produce the type.
+    TaskRace(Ty),
     /// The default body of the second type's (an interface's) method, compiled for the
     /// first type. `Method` finds a default by itself; this says which interface, for a
     /// type with two interfaces that both have a default of that name.
@@ -857,6 +862,8 @@ impl<'a> Gen<'a> {
             Member::Fn(i, targs) => self.fn_body(i, &targs),
             Member::Thunk(t, iface, name) => self.thunk_body(&t, &iface, &name),
             Member::IfaceCall(iface, name) => self.iface_call_body(&iface, &name),
+            Member::TaskAll(t, f) => self.task_all_body(&t, f.as_ref()),
+            Member::TaskRace(t) => self.task_race_body(&t),
             Member::Prop(t, name) => self.prop_body(&t, &name, None),
             Member::PropFrom(t, iface, name) => self.prop_body(&t, &name, Some(iface)),
             Member::Ctor(t) => self.ctor_body(&t),
@@ -1955,7 +1962,7 @@ impl FnGen<'_, '_> {
     }
 
     /// With a value on the stack: wraps it as case `k` of the `Option` or `Result` type `t`.
-    fn wrap_case(&mut self, t: &Ty, k: usize, inner: &Ty, span: Span) -> R {
+    pub(super) fn wrap_case(&mut self, t: &Ty, k: usize, inner: &Ty, span: Span) -> R {
         let vt = self.vt(inner).ok_or(())?;
         let tmp = self.new_local(vt);
         self.emit(I::LocalSet(tmp));

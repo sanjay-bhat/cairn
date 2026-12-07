@@ -2242,4 +2242,8 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   rule is held by a unit test of its own words instead.
 - **The cancelled message** says "a task or a stream", since asking a stream whose owner
   has finished ends the program the same way.
+- **The fuzzer, on seed 23,** read a stream's member as a property, `names.Count`: the
+  checker's rule for a missing member covered every collection but streams, and the
+  builder then had nothing to say. A stream has methods and nothing else, so reading any
+  of its members is an error now, saying to call it when it is a method.
 

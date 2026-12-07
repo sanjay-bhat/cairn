@@ -4672,7 +4672,25 @@ impl Checker<'_> {
                 self.err(d);
                 Ty::Unknown
             }
-            Ty::List(_) | Ty::Str | Ty::Map(..) | Ty::Set(_) | Ty::Deque(_) | Ty::Buffer(_) => {
+            // A stream has methods and nothing else: each is called, never read.
+            Ty::Stream(_) if stdlib::member(base, &name.name).is_some() => {
+                self.err(
+                    Diagnostic::error(
+                        "C0203",
+                        format!("`{base}`'s `{}` is a method: call it", name.name),
+                        name.span,
+                    )
+                    .with_label("a stream has no properties"),
+                );
+                Ty::Unknown
+            }
+            Ty::List(_)
+            | Ty::Str
+            | Ty::Map(..)
+            | Ty::Set(_)
+            | Ty::Deque(_)
+            | Ty::Buffer(_)
+            | Ty::Stream(_) => {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
                 }

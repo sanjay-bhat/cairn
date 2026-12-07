@@ -34,7 +34,7 @@ const bunBin = () => {
 // syntax, so each host is asked for everything the loader hands a program today.
 const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes"];
 // Programs that wait (decision 0047): tasks started, running beside each other, awaited.
-const WAITING = ["await-and-tasks", "tasks-take-turns", "async-lambdas-values-interfaces"];
+const WAITING = ["await-and-tasks", "tasks-take-turns", "async-lambdas-values-interfaces", "tasks-cancelled-with-their-owner"];
 // The hosts that run a program that waits. Any other must refuse one before it starts,
 // saying what it lacks; a host moves onto this list when it has run them here.
 const WAITS = {

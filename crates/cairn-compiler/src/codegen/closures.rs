@@ -317,6 +317,9 @@ impl FnGen<'_, '_> {
             for name in &failed {
                 g.scopes[0].insert(name.clone(), Var::Failed);
             }
+            if produced.is_some() {
+                g.open_owner(super::tasks::holds_task(&body_ret));
+            }
             let r = match &body.kind {
                 ExprKind::Block(b) => {
                     let mut inside = HashSet::new();
@@ -326,6 +329,7 @@ impl FnGen<'_, '_> {
                 }
                 _ => g.expr_as(body, &body_ret).map(|_| ()),
             };
+            g.close_owner();
             g.emit(I::End);
             let hidden = g.hidden;
             r.map(|()| {

@@ -557,6 +557,16 @@ So the page got a haircut. The mountains are now the first thing you see. Each s
 
 And to stop the page growing back, a robot now counts its words on every change: 350 at most for the whole page. Right now it has 312.
 
+## Day nine: telling tasks to stop (decision 59)
+
+*7 December.*
+
+A task in Cairn is a job running in the background: "go fetch this page" while the program gets on with other things. Until now a task, once started, ran until it was done, whatever happened around it. That is how you get a program still ordering pizza after the party was cancelled.
+
+Now every task has a boss: the function that was running when it started. When the boss finishes, any of its tasks still running are told to stop, and the boss waits for them to actually stop before it leaves. A task told to stop doesn't crash; it tidies up and leaves, the same way a `return` does.
+
+Three questions went to the maintainer, who picked the sensible answer every time. `Task.All` can now take a list and a function and run at most, say, 5 at once (`max: 5`), so a hundred model calls don't all hit the provider in the same second. If one of them fails, the rest are stopped, because there is no point paying for them. And `Task.Race` gives whichever finishes first and stops the others.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:

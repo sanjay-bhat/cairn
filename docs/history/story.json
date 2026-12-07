@@ -3121,6 +3121,27 @@
           "sources": [
             "decision:0058"
           ]
+        },
+        {
+          "id": "d0059-stop",
+          "title": "Every task has a boss",
+          "scene": "code",
+          "caption": "A batch with a limit, the first failure stopping the rest, and whatever finishes first winning a race.",
+          "file": "decision 0059",
+          "lines": [
+            "let repos = await Task.All(names, n => Load(n), max: 5)?;",
+            "let reply = await Task.Race([Ask(fast), Ask(slow)]);"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A cancelled task returns, as `return` does. It doesn't crash."
+            }
+          ],
+          "sources": [
+            "decision:0059"
+          ]
         }
       ]
     },

@@ -79,15 +79,24 @@ pub(super) enum Import {
     Substring,
     /// `(unit) -> string` of one UTF-16 unit.
     FromCharCode,
-    /// `(start) -> task`: runs a start (`codegen/tasks.rs`) on a stack of its own and gives
-    /// back the promise of what it produces (decision 0047).
+    /// `(start, owner) -> task`: runs a start (`codegen/tasks.rs`) on a stack of its own,
+    /// owned by `owner`, and gives back the task (decision 0047).
     TaskStart,
-    /// `(task) -> value`: pauses this stack until the promise settles, and gives what it
-    /// produced, still in its box.
+    /// `(task, me) -> value`: pauses this stack, task `me`'s, until the task settles, and
+    /// gives what it produced, still in its box.
     TaskAwait,
-    /// `()`: the task being run has finished, said before it returns to the host: one
+    /// `(me)`: the task being run has finished, said before it returns to the host: one
     /// that neither says so nor pauses has panicked.
     TaskDone,
+    /// `(me) -> 1 if task me is being cancelled` (decision 0059), asked after a pause.
+    TaskState,
+    /// `() -> owner`: a new owner, for the `async` call that starts its first task.
+    OwnerOpen,
+    /// `(owner, me)`: cancels what the owner still has running and pauses until it has
+    /// stopped; the owner is then gone.
+    OwnerClose,
+    /// `(owner, to)`: hands what the owner still has running to the owner `to`.
+    OwnerHand,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -150,6 +159,10 @@ impl Import {
             Import::TaskStart => ("cairn", "task_start"),
             Import::TaskAwait => ("cairn", "task_await"),
             Import::TaskDone => ("cairn", "task_done"),
+            Import::TaskState => ("cairn", "task_state"),
+            Import::OwnerOpen => ("cairn", "owner_open"),
+            Import::OwnerClose => ("cairn", "owner_close"),
+            Import::OwnerHand => ("cairn", "owner_hand"),
             Import::StrIndexPanic => ("cairn", "str_index_panic"),
             Import::StrRuneNext => ("cairn", "str_rune_next"),
             Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
@@ -167,9 +180,19 @@ impl Import {
     pub(super) fn sig(self) -> Sig {
         let s = string_type(true);
         match self {
-            Import::TaskStart => (vec![super::tasks::ANYREF], vec![ValType::EXTERNREF]),
-            Import::TaskAwait => (vec![ValType::EXTERNREF], vec![super::tasks::ANYREF]),
-            Import::TaskDone => (vec![], vec![]),
+            Import::TaskStart => (
+                vec![super::tasks::ANYREF, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
+            Import::TaskAwait => (
+                vec![ValType::EXTERNREF, ValType::I32],
+                vec![super::tasks::ANYREF],
+            ),
+            Import::TaskDone => (vec![ValType::I32], vec![]),
+            Import::TaskState => (vec![ValType::I32], vec![ValType::I32]),
+            Import::OwnerOpen => (vec![], vec![ValType::I32]),
+            Import::OwnerClose => (vec![ValType::I32, ValType::I32], vec![]),
+            Import::OwnerHand => (vec![ValType::I32, ValType::I32], vec![]),
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),

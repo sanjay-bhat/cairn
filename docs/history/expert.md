@@ -815,6 +815,12 @@ Record: [0057](../decisions/0057-research-batch-two.md).
 
 Record: [0058](../decisions/0058-the-home-page-in-few-words.md).
 
+### 0059: `Task.All`, `Task.Race` and how cancelling runs
+
+**Asked** while building milestone 5's third checkpoint: `max:` (decision 0057) can't limit tasks already running, "if one fails" needed a meaning a value can say, and a race of `Result`s needed a "first". **Chosen** by the maintainer: `Task.All(inputs, f, max: n)` beside `Task.All(tasks)`; the first `Err` fails a batch, cancels the rest and is the answer, so `?` takes it; `Task.Race` gives the first to finish, `Ok` or `Err`. Both wait for what they cancel to stop. **The builder's part**: an owner is made only when a task starts under an `async` call, so calls that start none cost nothing more; a cancelled task unwinds by returning through `return`'s own path, releasing `using` buffers, checked after each `await`; which task the code runs in is kept in three globals the code saves around every pause, since the host can't tell which paused stack it resumes. `Err(Cancelled)` waits for milestone 6.
+
+Record: [0059](../decisions/0059-task-all-race-and-cancelling.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

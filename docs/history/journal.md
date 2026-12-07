@@ -2165,3 +2165,30 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   every one of those is accepted wherever anything is wanted, since most aren't
   described yet. A range is described in full, so it is the exception: it fits where a
   range, or something not known yet, is wanted, and nowhere else.
+
+## 2026-12-07: owners and cancelling (decision 0059)
+
+- **Three questions first.** `max:` couldn't limit tasks already running, "if one fails"
+  needed a meaning a value can say, and a race of `Result`s needed a "first". The
+  maintainer chose `Task.All(inputs, f, max: n)`, the first `Err` failing a batch, and
+  the first task to finish winning a race. Decision 0059 records them, with how
+  cancelling runs, which was the builder's to decide.
+- **The host can't tell which stack it resumes.** The first plan kept "the task running
+  now" in the loader, set as each paused stack was woken. JSPI resumes a stack in a
+  reaction to the promise it waited on, and other reactions can run between the loader's
+  code and the stack's, so the loader's idea of "now" would be wrong exactly when two
+  tasks take turns. The program keeps it instead, in three globals it saves before every
+  call that can pause and puts back after.
+- **An owner is made when it is first needed.** A call to the host at the start and end of
+  every `async` call would be paid by all of them, and most start nothing. Each `async`
+  body notes its caller's owner and starts with none; the first task started under it
+  makes one.
+- **Unwinding is a `return`.** Every reference in the generated code is nullable, so every
+  function has a value it can return without reading anything; a cancelled task returns
+  one through the path a `return` takes, which already releases `using` buffers. No
+  WebAssembly exceptions, so nothing more is asked of a host than JSPI.
+- **`main` before an `int Main`** gives an `int`, and its builder had thought it gave
+  nothing: leaving it early failed to validate, found by the first program tried.
+- **The corpus learned `//@ error:`**, beside `//@ panic:`, for a program the host ends
+  with an error that isn't a panic: one that awaited a task whose owner had finished.
+

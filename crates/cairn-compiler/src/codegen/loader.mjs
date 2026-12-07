@@ -33,6 +33,17 @@ export class CairnPanic extends Error {
 }
 
 /** A host that lacks something this program needs, said before any of the program runs. */
+/**
+ * A task was cancelled (decision 0047), and a call into the program awaited it. To
+ * JavaScript a cancelled task is a promise rejected with this.
+ */
+export class CancelledError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CancelledError";
+  }
+}
+
 export class CairnHostError extends Error {
   constructor(message) {
     super(message);
@@ -380,9 +391,15 @@ export async function instantiate(options = {}) {
     quote: quoteString,
     ...stringMethods,
   };
-  // Tasks (decision 0047). A task is a promise: the program hands over what to run, and
-  // the host runs it on a stack of its own. `await` on a task pauses the stack that asked
-  // until the promise settles, and gives what it settled with.
+  // Tasks (decisions 0047 and 0059). A task is the host's: the program hands over what to
+  // run, and the host runs it on a stack of its own. `await` on a task pauses the stack
+  // that asked until the task has finished, and gives what it produced.
+  //
+  // Every task has an owner, made by the program when an `async` call starts its first
+  // task. When that call finishes, its owner cancels what it still has running and waits
+  // for it to stop. A task is cancelled by resuming it if it waits; the program asks after
+  // every pause whether its task is being cancelled, and unwinds as `return` does. A task
+  // that awaits one that was cancelled is cancelled in turn.
   //
   // A panic ends the program, whichever task it happens in (chapter 2). From the moment
   // one is known (`over`), no stack of the program is resumed, no task is started, and no
@@ -400,19 +417,69 @@ export async function instantiate(options = {}) {
     if (!entries.has(name)) entries.set(name, WebAssembly.promising(wasm[name]));
     return entries.get(name);
   };
+  // Each task, and each call the host makes into the program (a root), by its number:
+  // whether it is being cancelled, and how to wake it where it waits.
+  const tasks = new Map();
+  let nextTask = 1;
+  // Each owner: the tasks it has running.
+  const owners = new Map();
+  let nextOwner = 1;
+  const cancel = (task) => {
+    if (task.finished || task.cancelled) return;
+    task.cancelled = true;
+    task.wake?.();
+  };
   // How the task being started left its first run: it finished (`task_done`), or it
-  // paused (`task_await`). One that did neither panicked, and that is known here, before
-  // the code that started it runs another line.
+  // paused. One that did neither panicked, and that is known here, before the code that
+  // started it runs another line.
   let left;
+  const pause = (promise) => {
+    left = "waiting";
+    // Never settled once the program is over: the stack that waits is dropped where it
+    // stands.
+    return new Promise((resolve) => promise.then((value) => over || resolve(value), () => {}));
+  };
+  cairn.task_state = (me) => (tasks.get(me)?.cancelled ? 1 : 0);
+  cairn.owner_open = () => {
+    owners.set(nextOwner, new Set());
+    return nextOwner++;
+  };
+  cairn.owner_hand = (from, to) => {
+    const running = owners.get(from) ?? new Set();
+    owners.delete(from);
+    const into = owners.get(to);
+    for (const task of running) {
+      task.owner = to;
+      into?.add(task);
+    }
+  };
+  const closeOwner = (owner) => {
+    const running = [...(owners.get(owner) ?? [])];
+    owners.delete(owner);
+    if (running.length === 0) return undefined;
+    for (const task of running) cancel(task);
+    return pause(Promise.all(running.map((task) => task.done)));
+  };
+  cairn.owner_close = waiting ? new WebAssembly.Suspending(closeOwner) : closeOwner;
   if (waiting) {
-    cairn.task_start = (start) => {
+    cairn.task_start = (start, owner) => {
       if (over) throw ENDED;
+      const id = nextTask++;
+      const task = { id, owner, cancelled: false, finished: false, wake: null };
+      tasks.set(id, task);
+      owners.get(owner)?.add(task);
       const outer = left;
       left = undefined;
-      const task = entry("cairn.task.run")(start);
+      const run = entry("cairn.task.run")(start, id);
       const mine = left;
       left = outer;
-      task.catch(end);
+      task.done = run.then((value) => {
+        task.finished = true;
+        task.value = value;
+        tasks.delete(id);
+        owners.get(task.owner)?.delete(task);
+      });
+      task.done.catch(end);
       if (mine === undefined) {
         over = true;
         throw ENDED;
@@ -422,16 +489,20 @@ export async function instantiate(options = {}) {
     cairn.task_done = () => {
       left = "done";
     };
-    cairn.task_await = new WebAssembly.Suspending((task) => {
-      left = "waiting";
-      // Never settled once the program is over: the stack that waits is dropped where it
-      // stands.
-      return new Promise((resolve) => {
-        task.then(
-          (value) => over || resolve(value),
-          () => {},
-        );
-      });
+    cairn.task_await = new WebAssembly.Suspending((task, me) => {
+      const self = tasks.get(me);
+      return pause(
+        new Promise((resolve) => {
+          if (self) self.wake = () => resolve(null);
+          task.done.then(() => {
+            // Awaiting a task that was cancelled cancels the one that awaits.
+            if (task.cancelled && self) self.cancelled = true;
+            resolve(task.value);
+          }, () => {});
+        }).finally(() => {
+          if (self) self.wake = null;
+        }),
+      );
     });
   }
   const instance = await WebAssembly.instantiate(module, {
@@ -445,12 +516,24 @@ export async function instantiate(options = {}) {
       throw new CairnHostError("this instance of the program has panicked; make a new one");
     }
     if (!waiting) return wasm[name](...args);
+    // A root of its own: the code it runs belongs to it until it starts a task.
+    const id = nextTask++;
+    const root = { id, cancelled: false, finished: false, wake: null };
+    tasks.set(id, root);
+    for (const [name, value] of [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0]]) {
+      if (wasm[name]) wasm[name].value = value;
+    }
     try {
-      return await Promise.race([entry(name)(...args), died]);
+      const result = await Promise.race([entry(name)(...args), died]);
+      if (root.cancelled) throw new CancelledError("this program awaited a task that was cancelled");
+      return result;
     } catch (error) {
+      if (error instanceof CancelledError) throw error;
       end(error);
       // The panic itself, which `died` has or is about to have.
       return died;
+    } finally {
+      tasks.delete(id);
     }
   };
   return { exports: instance.exports, output, module, call, waits: waiting };
@@ -691,6 +774,10 @@ export async function run() {
     return typeof result === "number" ? result : 0;
   } catch (error) {
     output.flush();
+    if (error instanceof CancelledError) {
+      console.error("error: " + error.message);
+      return 1;
+    }
     const panic = asPanic(error);
     if (!panic) throw error;
     let frames = cairnFrames(panic).map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`));

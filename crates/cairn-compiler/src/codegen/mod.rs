@@ -266,6 +266,10 @@ enum GlobalKey {
     /// The seed maps and sets hash with (decision 0046): its two halves (0 and 1, each a
     /// `long`), and whether it has been drawn yet (2, an `int`).
     Seed(u8),
+    /// What the code running now belongs to (decision 0059), each an `int`: the task (0),
+    /// its innermost owner, 0 for none yet (1), and whether it is unwinding (2). Saved
+    /// before every pause and put back after it, since other stacks run in between.
+    Task(u8),
 }
 
 /// A function type: parameters and results.
@@ -777,7 +781,9 @@ impl<'a> Gen<'a> {
     fn test_body(&mut self, i: u32) -> Option<Body> {
         let t = *self.test_decls.get(i as usize)?;
         let mut g = FnGen::new(self, Ty::Void, false);
+        g.open_owner(false);
         g.block(&t.body, &Ty::Void).ok()?;
+        g.close_owner();
         g.code.push(Instruction::End);
         Some(g.finish((Vec::new(), Vec::new()), format!("test {:?}", t.name)))
     }
@@ -799,7 +805,15 @@ impl<'a> Gen<'a> {
     /// The body of the function `key` that runs top-level statements: the program's
     /// `main`, or one file's `let`s in a project built for its tests.
     fn main_body(&mut self, stmts: &[&Stmt], then_main: Option<usize>, key: FuncKey) {
-        let mut g = FnGen::new(self, Ty::Void, true);
+        // Before an `int Main`, `main` gives what it gives, so leaving early (a task that
+        // unwinds, decision 0059) gives an `int` too.
+        let ret = match then_main {
+            Some(i) if self.fns[i].ret == Ty::Int => Ty::Int,
+            _ => Ty::Void,
+        };
+        let mut g = FnGen::new(self, ret, true);
+        // The program's statements own what they start, as an `async` call does.
+        g.open_owner(false);
         for s in stmts {
             match g.stmt(s) {
                 Ok(true) => {}
@@ -821,6 +835,7 @@ impl<'a> Gen<'a> {
             }
         }
         if g.m.diags.is_empty() {
+            g.close_owner();
             g.code.push(Instruction::End);
             let body = g.finish((Vec::new(), results), "main".into());
             self.bodies.insert(key, body);
@@ -882,6 +897,12 @@ impl<'a> Gen<'a> {
         }
         for (v, k) in self.global_keys.iter().enumerate() {
             if matches!(k, GlobalKey::Seed(_)) {
+                final_global[v] = next;
+                next += 1;
+            }
+        }
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if matches!(k, GlobalKey::Task(_)) {
                 final_global[v] = next;
                 next += 1;
             }
@@ -1027,6 +1048,23 @@ impl<'a> Gen<'a> {
                 global_names.append(final_global[v], &format!("cairn.seed.{part}"));
             }
         }
+        // Then what the running code belongs to: all zero, the loader's to set on entry.
+        let mut task_globals = Vec::new();
+        for (v, k) in self.global_keys.iter().enumerate() {
+            if let GlobalKey::Task(part) = k {
+                globals.global(
+                    GlobalType {
+                        val_type: ValType::I32,
+                        mutable: true,
+                        shared: false,
+                    },
+                    &ConstExpr::i32_const(0),
+                );
+                let name = tasks::GLOBALS[*part as usize];
+                global_names.append(final_global[v], name);
+                task_globals.push((name, final_global[v]));
+            }
+        }
 
         let mut exports = ExportSection::new();
         if let Some(entry) = self.entry {
@@ -1057,6 +1095,9 @@ impl<'a> Gen<'a> {
             }
         }
 
+        for (name, g) in task_globals {
+            exports.export(name, ExportKind::Global, g);
+        }
         for (name, key) in &self.host_exports {
             if let (Some(&v), true) = (self.func_ids.get(key), self.bodies.contains_key(key)) {
                 exports.export(name, ExportKind::Func, final_func[v as usize]);
@@ -1375,6 +1416,13 @@ struct FnGen<'g, 'a> {
     /// The call an `await` is waiting on directly, by its span: a plain call, not a task
     /// (`tasks.rs`).
     direct: Option<(u32, u32)>,
+    /// Three `int` locals the task globals are saved in across a pause (`tasks.rs`), made
+    /// at the first pause.
+    saved: Option<u32>,
+    /// For an `async` body, the program's statements or a test: the local holding the
+    /// owner of the code that called it, and whether what it still has running goes to
+    /// that owner when it finishes, in place of being cancelled (decision 0047).
+    owner_frame: Option<(u32, bool)>,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -1405,6 +1453,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             local_lets: Vec::new(),
             scoped: Vec::new(),
             direct: None,
+            saved: None,
+            owner_frame: None,
         }
     }
 
@@ -1440,12 +1490,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let Some(body) = decl.body.as_ref() else {
             return Err(());
         };
+        if decl.is_async {
+            self.open_owner(tasks::holds_task(ret));
+        }
         match body {
             FnBody::Expr(e) => {
                 self.expr_as(e, ret)?;
             }
             FnBody::Block(b) => self.block(b, ret)?,
         }
+        self.close_owner();
         self.code.push(Instruction::End);
         Ok((param_types, results))
     }
@@ -2337,6 +2391,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.emit(Instruction::LocalGet(this));
                 }
                 self.free_scoped(0);
+                self.close_owner();
                 self.emit(Instruction::Return);
                 Ok(Ty::Never)
             }
@@ -3668,6 +3723,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return self.start_task(FuncKey::User(i), &stack, &ret, span);
             }
             self.call(FuncKey::User(i));
+            if decl.is_async {
+                self.unwind_check();
+            }
             return Ok(ret);
         }
         // A generic function: call the copy for these types, making it if it's new.
@@ -3685,6 +3743,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.start_task(key, &stack, &ret, span);
         }
         self.call(key);
+        if decl.is_async {
+            self.unwind_check();
+        }
         Ok(ret)
     }
 

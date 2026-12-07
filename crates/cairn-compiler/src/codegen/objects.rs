@@ -1664,7 +1664,11 @@ impl FnGen<'_, '_> {
             if decl.is_async && !self.awaited_here(call) {
                 return self.interface_task(owner, name, decl, args, span);
             }
-            return self.interface_call(owner, name, decl, args, span);
+            let made = self.interface_call(owner, name, decl, args, span)?;
+            if decl.is_async {
+                self.unwind_check();
+            }
+            return Ok(made);
         }
         // Awaited where it is called, a plain call; otherwise it starts a task.
         let task = decl.is_async && !self.awaited_here(call);
@@ -1690,6 +1694,9 @@ impl FnGen<'_, '_> {
             return self.start_task(key, &stack, &ret, span);
         }
         self.call(key);
+        if decl.is_async {
+            self.unwind_check();
+        }
         Ok(ret)
     }
 

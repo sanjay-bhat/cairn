@@ -30,7 +30,7 @@ Built in Phase 4's milestone 5 ([decision 0047](../docs/decisions/0047-async.md)
 
 - **A lambda that awaits, an `async` function used as a value, and an `async` method called through an interface** start a task when called, as a direct call does. Awaited where it is called, an interface's method is a plain call through the interface's table; a function value always starts a task, which `await` then waits for.
 
-Built so far (milestone 5's third checkpoint): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, and the refusal on a host that can't. Not yet: `Task.All` and `Task.Race`, owners and cancellation, and streams. Until owners are built, a task nothing has awaited when the program's statements finish is left to finish on its own.
+Built so far (milestone 5's fourth checkpoint): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, the refusal on a host that can't, and owners and cancelling ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)). Not yet: `Task.All` and `Task.Race`, `Err(Cancelled)` (with the bindings, milestone 6) and streams. A task started by the host's call into a function that isn't `async` (an exported one) is left running when the call returns, until the bindings give such calls their own owners.
 
 ## A task doesn't outlive its owner
 
@@ -39,17 +39,18 @@ Built so far (milestone 5's third checkpoint): `async` functions and methods, th
 - **The compiler refuses a task left unused** (C0259): a call to an `async` function as a statement with no `await`, a `let` or `var` holding a task that nothing reads, and `let _ = ...` of one. For the call alone the fix offered is `await`.
 - **Every task has an owner: the nearest `async` call running when it starts.** A function that isn't `async` owns nothing, so a task started inside `Select`'s lambda belongs to the `async` function that called `Select`.
 - **Where no `async` function is running, the owner is the root**: the entry file's statements, a test, or a call the host made into the program (an exported function, a request's handler, a function handed to a binding).
+- **An owner is made when it is first needed**, by the `async` call (or root) that starts its first task; one that starts none costs nothing more.
 - **When its owner finishes, a task still running is cancelled, and the owner doesn't finish until it has stopped.**
 - An `async` function whose result type mentions a task or a stream, anywhere in it, hands every task of its still running to its own owner when it returns. The host owns what it is handed: a task in what an exported function returns runs until it finishes.
 - A task may be stored, in a list or a field; storing it doesn't lengthen its life.
-- **Awaiting a task that was cancelled** gives `Err(Cancelled)` where the awaited task's type takes it. Where it doesn't, the task that awaits is cancelled in turn; nothing panics. To JavaScript a cancelled task is a promise rejected with a `CancelledError`.
+- **Awaiting a task that was cancelled** gives `Err(Cancelled)` where the awaited task's type takes it. Where it doesn't, the task that awaits is cancelled in turn; nothing panics. At a root the program ends with `error: this program awaited a task that was cancelled` and exit code 1, and a test fails. To JavaScript a cancelled task is a promise rejected with a `CancelledError`.
 - A budget (chapter 3) is spent only by work something is still waiting for.
 
 ## Cancellation
 
 Every `async` function can be cancelled.
 
-- A cancelled task stops at its next `await` or `yield`, or at once if it is waiting at one.
+- A cancelled task stops at its next `await` or `yield`, or at once if it is waiting at one. After every `await`, and after every plain call to an `async` function, the code asks whether its task is being cancelled (decision 0059).
 - **It unwinds as `return` does**: each block it is inside ends in order, so a `using` buffer is released. No frame on the way sees it or can stop it. It is not a panic.
 - The task's result is `Err(Cancelled)` if its error type implements `From<Cancelled>`. Otherwise it has none, and something that awaits it afterwards is cancelled in turn.
 - The standard library's bindings pass cancellation to the host, so a model call or an HTTP request is actually aborted. A hand-written `async extern` does if it takes the host's signal (chapter 7).

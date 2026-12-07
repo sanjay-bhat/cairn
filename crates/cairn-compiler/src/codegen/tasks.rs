@@ -18,7 +18,9 @@ use super::{Body, FnGen, FuncKey, Gen, R};
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
-use wasm_encoder::{FieldType, HeapType, Instruction as I, RefType, StorageType, ValType};
+use wasm_encoder::{
+    BlockType, FieldType, HeapType, Instruction as I, RefType, StorageType, ValType,
+};
 
 /// Any value of the program's own, as the host carries it.
 pub(super) const ANYREF: ValType = ValType::Ref(RefType::ANYREF);
@@ -30,6 +32,13 @@ const RUN: &str = "cairn.task.run";
 /// 0046), and the name of the one feature there is so far: pausing while a promise settles.
 pub(super) const NEEDS: &str = "cairn.needs";
 pub(super) const WAITING: &str = "jspi";
+
+/// The task globals' names, as exported: the task, its innermost owner, and whether it is
+/// unwinding (`GlobalKey::Task`).
+pub(super) const GLOBALS: [&str; 3] = ["cairn.task", "cairn.task.owner", "cairn.task.unwinding"];
+const TASK: u8 = 0;
+const OWNER: u8 = 1;
+const UNWINDING: u8 = 2;
 
 fn field(vt: ValType) -> FieldType {
     FieldType {
@@ -73,7 +82,16 @@ impl Gen<'_> {
     pub(super) fn task_run_body(&mut self) -> Option<Body> {
         let base = self.task_base();
         let mut g = FnGen::new(self, Ty::Void, false);
-        g.nparams = 1;
+        g.nparams = 2;
+        // This stack is task `id`'s, with no owner yet, and not unwinding.
+        for (k, from) in [(TASK, Some(1)), (OWNER, None), (UNWINDING, None)] {
+            match from {
+                Some(l) => g.emit(I::LocalGet(l)),
+                None => g.emit(I::I32Const(0)),
+            }
+            let gi = g.m.global(super::GlobalKey::Task(k));
+            g.emit(I::GlobalSet(gi));
+        }
         let start = g.new_local(ref_to(base));
         g.emit(I::LocalGet(0));
         g.emit(I::RefCastNullable(HeapType::Concrete(base)));
@@ -84,9 +102,10 @@ impl Gen<'_> {
             field_index: 0,
         });
         g.emit(I::CallRef(base + 1));
+        g.emit(I::LocalGet(1));
         g.import(Import::TaskDone);
         g.emit(I::End);
-        Some(g.finish((vec![ANYREF], vec![ANYREF]), RUN.into()))
+        Some(g.finish((vec![ANYREF, ValType::I32], vec![ANYREF]), RUN.into()))
     }
 
     /// The struct a call to `callee` is started from, holding what was on the stack for
@@ -181,7 +200,16 @@ impl FnGen<'_, '_> {
         if !self.m.host_exports.iter().any(|(_, k)| *k == run) {
             self.m.host_exports.push((RUN.to_string(), run));
         }
-        self.import(Import::TaskStart);
+        // Its owner: this call's, made now if this is the first task it starts.
+        let owner = self.task_global(OWNER);
+        self.emit(I::GlobalGet(owner));
+        self.emit(I::I32Eqz);
+        self.emit(I::If(BlockType::Empty));
+        self.import(Import::OwnerOpen);
+        self.emit(I::GlobalSet(owner));
+        self.emit(I::End);
+        self.emit(I::GlobalGet(owner));
+        self.pause(Import::TaskStart);
         Ok(Ty::Task(Box::new(ret.clone())))
     }
 
@@ -211,7 +239,18 @@ impl FnGen<'_, '_> {
     fn await_value(&mut self, t: &Ty, span: Span) -> R<Ty> {
         match t {
             Ty::Task(inner) => {
-                self.import(Import::TaskAwait);
+                let task = self.task_global(TASK);
+                self.emit(I::GlobalGet(task));
+                self.pause(Import::TaskAwait);
+                // Cancelled while it waited, or what it waited for was: it unwinds.
+                self.emit(I::GlobalGet(task));
+                self.import(Import::TaskState);
+                self.emit(I::If(BlockType::Empty));
+                self.emit(I::I32Const(1));
+                let unwinding = self.task_global(UNWINDING);
+                self.emit(I::GlobalSet(unwinding));
+                self.leave_unread();
+                self.emit(I::End);
                 match self.valtype(inner, span)? {
                     Some(_) => {
                         let boxed = self.m.box_type(inner).map_err(|_| ())?;
@@ -253,4 +292,117 @@ impl FnGen<'_, '_> {
             _ => Err(()),
         }
     }
+
+    fn task_global(&mut self, k: u8) -> u32 {
+        self.m.global(super::GlobalKey::Task(k))
+    }
+
+    /// Calls `import`, which may pause this stack: the task globals are saved around it,
+    /// since other stacks run while this one waits.
+    pub(super) fn pause(&mut self, import: Import) {
+        let saved = match self.saved {
+            Some(l) => l,
+            None => {
+                let l = self.new_local(ValType::I32);
+                self.new_local(ValType::I32);
+                self.new_local(ValType::I32);
+                self.saved = Some(l);
+                l
+            }
+        };
+        for k in 0..3 {
+            let g = self.task_global(k);
+            self.emit(I::GlobalGet(g));
+            self.emit(I::LocalSet(saved + k as u32));
+        }
+        self.import(import);
+        for k in 0..3 {
+            let g = self.task_global(k);
+            self.emit(I::LocalGet(saved + k as u32));
+            self.emit(I::GlobalSet(g));
+        }
+    }
+
+    /// Starts an owner's frame: an `async` body, the program's statements or a test. Its
+    /// owner is made only when it starts a task (decision 0059). `hands`: what it still
+    /// has running when it finishes goes to its caller's owner, for a function whose
+    /// result type holds a task.
+    pub(super) fn open_owner(&mut self, hands: bool) {
+        let outer = self.new_local(ValType::I32);
+        let owner = self.task_global(OWNER);
+        self.emit(I::GlobalGet(owner));
+        self.emit(I::LocalSet(outer));
+        self.emit(I::I32Const(0));
+        self.emit(I::GlobalSet(owner));
+        self.owner_frame = Some((outer, hands));
+    }
+
+    /// Ends an owner's frame, on any way out of it: cancels what its owner still has
+    /// running and waits for it to stop (or hands it on), and puts back its caller's.
+    pub(super) fn close_owner(&mut self) {
+        let Some((outer, hands)) = self.owner_frame else {
+            return;
+        };
+        let owner = self.task_global(OWNER);
+        self.emit(I::GlobalGet(owner));
+        self.emit(I::If(BlockType::Empty));
+        if hands {
+            self.emit(I::LocalGet(outer));
+            self.emit(I::I32Eqz);
+            self.emit(I::If(BlockType::Empty));
+            self.import(Import::OwnerOpen);
+            self.emit(I::LocalSet(outer));
+            self.emit(I::End);
+            self.emit(I::GlobalGet(owner));
+            self.emit(I::LocalGet(outer));
+            self.import(Import::OwnerHand);
+        } else {
+            self.emit(I::GlobalGet(owner));
+            let task = self.task_global(TASK);
+            self.emit(I::GlobalGet(task));
+            self.pause(Import::OwnerClose);
+        }
+        self.emit(I::End);
+        self.emit(I::LocalGet(outer));
+        self.emit(I::GlobalSet(owner));
+    }
+
+    /// After a plain call to an `async` function: if the task is unwinding, so does this.
+    pub(super) fn unwind_check(&mut self) {
+        let unwinding = self.task_global(UNWINDING);
+        self.emit(I::GlobalGet(unwinding));
+        self.emit(I::If(BlockType::Empty));
+        self.leave_unread();
+        self.emit(I::End);
+    }
+
+    /// Leaves the function as `return` does, with a value nothing will read (decision
+    /// 0059): each `using` buffer is released and the owner closed on the way.
+    fn leave_unread(&mut self) {
+        let ret = self.ret.clone();
+        if let Ok(Some(vt)) = self.m.valtype_of(&ret) {
+            self.emit(default_of(vt));
+        }
+        self.free_scoped(0);
+        self.close_owner();
+        self.emit(I::Return);
+    }
+}
+
+/// A value of the Wasm type `vt`: zero, or null.
+fn default_of(vt: ValType) -> I<'static> {
+    match vt {
+        ValType::I32 => I::I32Const(0),
+        ValType::I64 => I::I64Const(0),
+        ValType::F32 => I::F32Const(0.0.into()),
+        ValType::F64 => I::F64Const(0.0.into()),
+        ValType::V128 => I::V128Const(0),
+        ValType::Ref(r) => I::RefNull(r.heap_type),
+    }
+}
+
+/// Whether a value of type `t` can hold a task: an `async` function giving one hands what
+/// it still has running to its caller's owner (decision 0047).
+pub(super) fn holds_task(t: &Ty) -> bool {
+    matches!(t, Ty::Task(_)) || t.parts().into_iter().any(holds_task)
 }

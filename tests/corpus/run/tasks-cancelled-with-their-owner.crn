@@ -1,0 +1,40 @@
+// Every task has an owner, the `async` call that started it (decisions 0047 and 0059).
+// When that call finishes, what it still has running is cancelled, and the call waits
+// for it to stop: `inner` never finishes. A function whose result holds a task hands what
+// it still has running to its caller's owner instead, so `handed` finishes.
+async void Nothing() { }
+
+// Waits for `n` turns of the others, then says so.
+async void Slow(string name, int n) {
+    var i = 0;
+    while (i < n) {
+        let turn = Nothing();
+        await turn;
+        i += 1;
+    }
+    Console.Print($"{name} finished");
+}
+
+// Starts a slow task, keeps it where the compiler can't follow it, and returns.
+async int Starts() {
+    let kept = [Slow("inner", 100)];
+    Console.Print($"started {kept.Count}");
+    return 7;
+}
+
+async int Twice(int x) => x * 2;
+
+async Task<int> Hands() {
+    let kept = [Slow("handed", 2)];
+    Console.Print($"hands {kept.Count}");
+    return Twice(3);
+}
+
+Console.Print($"got {await Starts()}");
+let handed = await Hands();
+Console.Print($"handed gives {await handed}");
+foreach (i in 0..5) {
+    let turn = Nothing();
+    await turn;
+}
+Console.Print("end");

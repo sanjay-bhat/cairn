@@ -1,0 +1,29 @@
+// A function type says what calling the function needs, so that whoever calls it can be
+// asked for it (chapter 3). A function that uses more than the type allows doesn't fit:
+// in a field, a `let` with a type, a result, or a parameter that keeps what it is given.
+// Inside another type the two must agree exactly.
+interface Store {
+    int Count(string table) uses Db.Read;
+}
+
+record Job(string Name, Func<int> Run);
+
+int Later(Func<int> uses Nothing run) => run();
+
+Func<int> Counter(Store store) => () => store.Count("jobs");
+
+// Fewer fit where more are allowed: this one is fine.
+int Wide(Func<int> uses Db run) uses Db => run();
+
+int Total(List<Func<int>> all) => all.Count;
+
+void Main(Store store, Func<int> uses Db.Read reads, List<Func<int> uses Db.Read> all) uses Db {
+    let job = Job("count", () => store.Count("jobs"));
+    let later = Later(reads);
+    let wide = Wide(reads);
+    let total = Total(all);
+    // A `let` with a type holds its value to it.
+    let plain: Func<int> = reads;
+    let same: Func<int> uses Db.Read = reads;
+    Console.Print($"{job.Name} {later} {wide} {total} {plain()} {same()}");
+}

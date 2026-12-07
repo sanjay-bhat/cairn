@@ -44,7 +44,7 @@ M8 is last by definition.
 | M3. The standard library, written down | Built and reviewed: string indexing (decision 0042), values that sort (decision 0050), the members models expect, the library brought to decision 0041's rule, `docs/stdlib.md` accepted as the list (decision 0051) with three tests, and the film recommender in `apps/films/`, giving the Rust version's answers on every film compared |
 | M4. Small tools for agents | Built and reviewed (v0.0.49): fixes marked certain or a guess, and `cairn fix`; a lost `}` found by indentation; power asserts; `cairn test` failing a test that leaves a buffer; `run` and `context` in `cairn mcp`, and a budget on the answers that grow (decision 0054); `[Deprecated]` (decision 0055), tried across a copy of `12-shop` (the repository's own Cairn code has nothing on its way out to mark); `cairn why`, `cairn check --emit reach`, and the GitHub Action in `action/`, which the `reach` workflow runs on this repository's pull requests for `apps/films` and `examples/12-shop`. Built ahead of the plan: the `manager` tool (decision 0038). `let ... else` and list patterns (decision 0056); research batch two validated (decision 0057). |
 | M5. Hosts and `async` | Built and reviewed: one loader for every JavaScript host, CI on each (Node 22 and 24, Deno, Bun, `workerd`, Chromium, Firefox, Safari) and the seeded hash (decision 0046); `async` functions and methods, `await` on a call and on a task, `await` of several, an `async` `Main`, statements and tests that wait, and the refusal on a host that can't, lambdas that await, `async` functions as values and `async` methods through an interface (decision 0047); owners and cancellation, `Task.All` with `max:` and `Task.Race` (decisions 0057 and 0059), and streams with `yield`, `await foreach`, `Where`, `Select` and `Take` (decision 0060). The review's fifteen findings are fixed, each with a corpus program |
-| M6. Bindings, with `uses` checked | Designed (decision 0048); not started |
+| M6. Bindings, with `uses` checked | Under way. Built: the `uses` check, errors C0261 to C0268 with their fixes ([decision 0061](decisions/0061-the-uses-check-as-built.md)). Not yet: `extern` and host modules, `JsValue`, the module's list of capabilities and the loader that holds a program to it, `Std.Time`, `Std.Random`, `Std.Http`, `Http.Serve`, `Std.Dom`, keyless `Std.Crypto` |
 | M7. npm and TypeScript | Designed (decision 0049), with `cairn init --agent` added (decision 0057); not started |
 | M8. The audits | At the end |
 
@@ -214,6 +214,22 @@ The fourth slice: **the list, and the application.**
 - A `using` of a name under `Std` isn't checked (milestone 6).
 - `Distinct()` and `ToSet()` in a generic function, on a type that can't be a key, pass the checker and fail to build with no place.
 - A type that says `: Comparable<T>` isn't checked to have the `CompareTo` it promises; a wrong one is refused only when building (C0301), as before this milestone.
+
+## What M6 has so far
+
+**The `uses` check** ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md), and [decision 0061](decisions/0061-the-uses-check-as-built.md) for what building it settled). `cairn check` holds every call to its caller's `uses` clause, down to the entry file's `uses` line:
+
+- **Errors C0261 to C0268**, each with a corpus program: a capability missing (the fix writes it), a name that isn't a capability, a function that uses more than its type allows, a borrowed function kept (the fix writes `uses Nothing`), an implementation that uses more than its interface, a capability declared and not used (a warning; the fix removes it), a test that needs more than tests are given (the fix writes `[Allow(...)]`), and code with nowhere to declare, which includes `ToString` and `CompareTo`, since the language calls them itself.
+- **A function type carries what it uses**, `Func<int> uses Db.Read`, in a parameter, a field, a result, a `let` with a type and inside other types. A capability may have a dot.
+- **Borrowed parameters**, read from the signature, so the rule holds across files (`projects/C0261-uses-across-files`).
+- **`run/uses.crn`** runs a program under a `uses` line. Its capabilities come from interfaces, since nothing a program can run uses one yet.
+- **`extend` on a type the program didn't declare** (decision 0062): `extend int { int Twice() => this * 2; }` adds `3.Twice()`, checked, held to its `uses` clause and compiled (`run/extend-standard-types.crn`). This was the check's one recorded gap; the fuzzer broke a promise through it (seed 28), and it was closed instead of listed. Still open there: a block's interfaces for such a type, and a sibling's bare name inside the block (`this.` reaches it).
+
+Known gaps:
+
+- A method of a value the standard library gave back (`response.Json<Repo>()`) is charged nothing: the value has no type until its binding exists.
+- The compiler's table says what the library's namespaces use. The library declares its own from Phase 5.
+- Nothing yet holds a built module to what it declares: the module's list of capabilities and the loader's side come with `extern`.
 
 ## After the phase
 

@@ -1,0 +1,49 @@
+error[C0268]: a field's default value calls `Store.Count`, which uses Db.Read, and has nowhere to declare it
+  --> errors/C0268-nowhere-to-declare.crn:16:39
+   |
+16 | record Page(string Title, int Views = Shared().Count("views"));
+   |                                       ^^^^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: only a function, a method and the entry file's statements declare what they use; do this in one of them
+
+error[C0268]: a field's value calls `Store.Count`, which uses Db.Read, and has nowhere to declare it
+  --> errors/C0268-nowhere-to-declare.crn:20:16
+   |
+20 |     int size = Shared().Count("pages");
+   |                ^^^^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: only a function, a method and the entry file's statements declare what they use; do this in one of them
+
+error[C0268]: a constructor calls `Store.Count`, which uses Db.Read, and has nowhere to declare it
+  --> errors/C0268-nowhere-to-declare.crn:24:26
+   |
+24 |         Console.Print($"{store.Count("pages")}");
+   |                          ^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: only a function, a method and the entry file's statements declare what they use; do this in one of them
+
+error[C0268]: a property calls `Store.Count`, which uses Db.Read, and has nowhere to declare it
+  --> errors/C0268-nowhere-to-declare.crn:27:17
+   |
+27 |     int Size => store.Count("pages");
+   |                 ^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: only a function, a method and the entry file's statements declare what they use; do this in one of them
+
+error[C0268]: `ToString` can't declare what it uses: the language calls it itself
+  --> errors/C0268-nowhere-to-declare.crn:34:28
+   |
+34 |     string ToString() uses Db.Read => $"{store.Count("pages")} pages";
+   |                            ^^^^^^^ nothing that calls it can be asked for this
+   = note: `ToString` runs wherever a value is printed, put in a string, compared or sorted, and those places declare nothing. It uses nothing; do this in a method with another name
+
+error[C0268]: a `ToString` method calls `Store.Count`, which uses Db.Read, and has nowhere to declare it
+  --> errors/C0268-nowhere-to-declare.crn:34:42
+   |
+34 |     string ToString() uses Db.Read => $"{store.Count("pages")} pages";
+   |                                          ^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: the language calls this method itself, wherever a value is printed, put in a string, compared or sorted, and nothing there can be asked for what it uses; do this in a method with another name
+
+error[C0268]: a `CompareTo` method calls `Store.Count`, which uses Db.Read, and has nowhere to declare it
+  --> errors/C0268-nowhere-to-declare.crn:36:42
+   |
+36 |     int CompareTo(Pages other) => size - other.store.Count("pages");
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: the language calls this method itself, wherever a value is printed, put in a string, compared or sorted, and nothing there can be asked for what it uses; do this in a method with another name
+

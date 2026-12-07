@@ -14,7 +14,7 @@ Especially relevant to Cairn:
 ## What protects you today, and what doesn't yet
 
 - **A Cairn program can only print.** The loader gives it text and number helpers and nothing else: no files, no network, no `eval`. That is the whole sandbox today.
-- **`uses` is declared, not checked or enforced.** The compiler reads `uses Net` and does nothing with it until Phase 5. Don't rely on it yet.
+- **`uses` is checked by the compiler, and not yet enforced by a host.** `cairn check` refuses a call that needs a capability its caller doesn't declare (errors C0261 to C0268, decision 0061). That is a check of the source: nothing yet holds a built module to what it declared, which comes with the bindings and with Phase 5. Don't rely on it to run code you don't trust.
 - **A running program has no time or memory limit of its own.** It can loop for ever and allocate up to 4 GB of buffers. `cairn test` and the playground stop a program that runs too long; `cairn run`, and anything that loads the `.mjs` itself, has to. Budgets arrive in Phase 5.
 - **Maps and sets hash predictably.** Someone who chooses the keys can make a map slow. This is fixed before Cairn runs servers (Phase 4).
 - **Limits.** A source file is at most 2 MB, a file reports at most 200 errors, and the compiler stops with an error (never a crash or a hang) on types, `match`es and generic code built to be enormous. `cairn mcp` reads files and runs tests only under one folder: the one named with `--root`, or the one it was started in. Links that lead out of that folder are not followed. Start it in the project's folder, not in your home folder: it warns if you do.

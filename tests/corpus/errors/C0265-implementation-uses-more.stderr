@@ -1,0 +1,14 @@
+error[C0265]: `Remote.Count` uses Db, and `Store` says it uses Db.Read
+  --> errors/C0265-implementation-uses-more.crn:24:9
+   |
+24 |     int Count(string table) uses Db => db.Rows(table);
+   |         ^^^^^ more than the interface allows
+   = note: an implementation may use fewer capabilities than its interface declares, never more: add it to the interface's method, or do without it here
+
+error[C0265]: `Remote.Name` uses Db.Read, and `Store` says it uses nothing
+  --> errors/C0265-implementation-uses-more.crn:36:12
+   |
+36 |     string Name() uses Db.Read => $"{db.Rows("names")}";
+   |            ^^^^ more than the interface allows
+   = note: an implementation may use fewer capabilities than its interface declares, never more: add it to the interface's method, or do without it here
+

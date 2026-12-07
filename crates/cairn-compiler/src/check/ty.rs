@@ -6,6 +6,97 @@
 
 use std::fmt;
 
+/// The capabilities there are (chapter 3). One with a dot is a narrower one of the name
+/// before the dot.
+pub const CAPABILITIES: &[&str] = &[
+    "Net", "Serve", "Llm", "Fs", "Env", "Clock", "Random", "Dom", "Spawn", "Ffi", "Db", "Db.Read",
+    "Db.Write",
+];
+
+/// Does holding `have` allow what needs `need`? The same capability, or a wider one: `Db`
+/// covers `Db.Read`, and `Db.Write` includes reading (chapter 3).
+pub fn covers(have: &str, need: &str) -> bool {
+    have == need
+        || need
+            .strip_prefix(have)
+            .is_some_and(|rest| rest.starts_with('.'))
+        || (have == "Db.Write" && need == "Db.Read")
+}
+
+/// What a function type says of capabilities (chapter 3, decision 0048): what a call of
+/// such a function needs of whoever calls it.
+///
+/// **Two function types that differ only in this are equal as `Ty`s, and hash alike.** A
+/// capability changes nothing a program is built from, so the code generator, which keys
+/// closures and copies of generic code by type, must see one type. The `uses` rule compares
+/// them itself, with `same` and `within`; nothing else may tell them apart.
+#[derive(Clone, Debug, Default)]
+pub struct Caps {
+    /// Sorted, none twice.
+    pub names: Vec<String>,
+    /// A borrowed function: a parameter whose function type has no `uses` clause. It may
+    /// use anything besides `names`, and whoever passed it in has answered for that.
+    pub open: bool,
+}
+
+impl PartialEq for Caps {
+    fn eq(&self, _: &Caps) -> bool {
+        true
+    }
+}
+
+impl Eq for Caps {}
+
+impl std::hash::Hash for Caps {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+
+impl Caps {
+    pub fn of(names: impl IntoIterator<Item = String>) -> Caps {
+        let mut names: Vec<String> = names.into_iter().collect();
+        names.sort();
+        names.dedup();
+        Caps { names, open: false }
+    }
+
+    /// A borrowed function's: anything, paid for by whoever passed it in.
+    pub fn borrowed() -> Caps {
+        Caps {
+            names: Vec::new(),
+            open: true,
+        }
+    }
+
+    /// Exactly the same claim: what type arguments must agree in.
+    pub fn same(&self, other: &Caps) -> bool {
+        self.open == other.open && self.names == other.names
+    }
+
+    /// May a function with these be used where one with `allowed` is wanted? Fewer fit
+    /// where more are allowed; anything fits a borrowed parameter; a borrowed function
+    /// fits nothing else.
+    pub fn within(&self, allowed: &Caps) -> bool {
+        allowed.open
+            || (!self.open
+                && self
+                    .names
+                    .iter()
+                    .all(|n| allowed.names.iter().any(|a| covers(a, n))))
+    }
+
+    /// Both together: what a value that may be either function needs.
+    pub fn with(&self, other: &Caps) -> Caps {
+        let mut all = Caps::of(self.names.iter().chain(&other.names).cloned());
+        all.open = self.open || other.open;
+        all
+    }
+
+    /// `Net, Llm` as a message says it.
+    pub fn list(&self) -> String {
+        self.names.join(", ")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Ty {
     Bool,
@@ -34,7 +125,8 @@ pub enum Ty {
     /// What an `async Stream<T>` function returns: items pulled one at a time with
     /// `await foreach` (decisions 0047 and 0060).
     Stream(Box<Ty>),
-    Func(Vec<Ty>, Box<Ty>),
+    /// A function: its parameters, what it gives, and what calling it needs.
+    Func(Vec<Ty>, Box<Ty>, Caps),
     /// A record, class, enum or interface declared in the program.
     Named(String, Vec<Ty>),
     /// A generic parameter such as `T`.
@@ -80,7 +172,9 @@ impl Ty {
             Ty::Task(t) => Ty::Task(s(t)),
             Ty::Stream(t) => Ty::Stream(s(t)),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| t.subst(subst)).collect()),
-            Ty::Func(ps, r) => Ty::Func(ps.iter().map(|t| t.subst(subst)).collect(), s(r)),
+            Ty::Func(ps, r, c) => {
+                Ty::Func(ps.iter().map(|t| t.subst(subst)).collect(), s(r), c.clone())
+            }
             Ty::Named(n, args) => {
                 Ty::Named(n.clone(), args.iter().map(|t| t.subst(subst)).collect())
             }
@@ -105,9 +199,10 @@ impl Ty {
             Ty::Task(t) => Ty::Task(Box::new(t.erase_params())),
             Ty::Stream(t) => Ty::Stream(Box::new(t.erase_params())),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(Ty::erase_params).collect()),
-            Ty::Func(ps, r) => Ty::Func(
+            Ty::Func(ps, r, c) => Ty::Func(
                 ps.iter().map(Ty::erase_params).collect(),
                 Box::new(r.erase_params()),
+                c.clone(),
             ),
             Ty::Named(n, args) => Ty::Named(n.clone(), args.iter().map(Ty::erase_params).collect()),
             other => other.clone(),
@@ -137,7 +232,7 @@ impl Ty {
             | Ty::Stream(t) => vec![t],
             Ty::Result(a, b) | Ty::Map(a, b) => vec![a, b],
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().collect(),
-            Ty::Func(ps, r) => ps.iter().chain([&**r]).collect(),
+            Ty::Func(ps, r, _) => ps.iter().chain([&**r]).collect(),
             _ => Vec::new(),
         }
     }
@@ -201,8 +296,8 @@ impl Ty {
             (Ty::Named(n, a), Ty::Named(m, b)) if n == m && a.len() == b.len() => {
                 Ty::Named(n.clone(), all(a, b))
             }
-            (Ty::Func(pa, ra), Ty::Func(pb, rb)) if pa.len() == pb.len() => {
-                Ty::Func(all(pa, pb), f(ra, rb))
+            (Ty::Func(pa, ra, c), Ty::Func(pb, rb, _)) if pa.len() == pb.len() => {
+                Ty::Func(all(pa, pb), f(ra, rb), c.clone())
             }
             _ => self.clone(),
         }
@@ -261,12 +356,19 @@ impl fmt::Display for Ty {
             Ty::Tuple(ts) => write!(f, "({})", list(ts)),
             Ty::Task(t) => write!(f, "Task<{t}>"),
             Ty::Stream(t) => write!(f, "Stream<{t}>"),
-            Ty::Func(ps, r) => write!(
-                f,
-                "Func<{}{}{r}>",
-                list(ps),
-                if ps.is_empty() { "" } else { ", " }
-            ),
+            Ty::Func(ps, r, c) => {
+                write!(
+                    f,
+                    "Func<{}{}{r}>",
+                    list(ps),
+                    if ps.is_empty() { "" } else { ", " }
+                )?;
+                if c.names.is_empty() {
+                    Ok(())
+                } else {
+                    write!(f, " uses {}", c.list())
+                }
+            }
             // A type of a project is known by its full name, `Acme.Orders.Order`, and is
             // shown as it is written, `Order`. Two types are the same when their full
             // names are: compare the types, never what they print as.

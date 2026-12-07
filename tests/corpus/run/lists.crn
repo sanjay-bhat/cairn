@@ -21,7 +21,7 @@ List<int> Squares(int n) {
     return out;
 }
 
-void Main() uses Console {
+void Main() {
     let primes = [2, 3, 5, 7];
     Console.Print($"{primes} {primes.Count} {primes[2]} {Sum(primes)}");
     let sq = Squares(10);

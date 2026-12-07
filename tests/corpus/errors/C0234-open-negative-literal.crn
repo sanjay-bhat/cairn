@@ -1,0 +1,14 @@
+// `Err(-1)` as a statement's value: nothing says what `Ok` would hold. The `1` under the
+// minus sign once had no type recorded, which read as "a part nothing could type", so the
+// error stayed quiet and the build refused the program (fuzz seed 31).
+Result<int, string> Check(string text) {
+    foreach (i in 0..text.Length) {
+        match text.Slice(i..i + 1) {
+            "I" => { },
+            _ => Err(-1),
+        }
+    }
+    return Ok(text.Length);
+}
+
+Console.Print(Check("II"));

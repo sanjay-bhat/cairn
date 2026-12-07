@@ -242,9 +242,11 @@ impl<'a> Settle<'a> {
             };
         // `() => a`, where `a` never arrived: the lambda is a value, and gives none.
         if let ExprKind::Lambda { body, .. } = &e.kind {
-            if let (true, Ty::Func(ps, r)) = (self.known(body), self.types.at(e.span)) {
+            if let (true, Ty::Func(ps, r, caps)) = (self.known(body), self.types.at(e.span)) {
                 if r.has_unknown() {
-                    self.types.0.insert(key, Ty::Func(ps, Box::new(Ty::Never)));
+                    self.types
+                        .0
+                        .insert(key, Ty::Func(ps, Box::new(Ty::Never), caps));
                 }
             }
         }
@@ -422,7 +424,7 @@ impl<'a> Settle<'a> {
         let want = self.wants.get(&key).or(want);
         if let Some(w) = want {
             // A function that never returns stands for one that returns anything.
-            if let (Ty::Func(ps, r), Ty::Func(wps, _)) = (&t, w) {
+            if let (Ty::Func(ps, r, _), Ty::Func(wps, _, _)) = (&t, w) {
                 if **r == Ty::Never && ps.len() == wps.len() && !w.has_unknown() {
                     self.types.0.insert(key, w.clone());
                     t = w.clone();
@@ -517,7 +519,7 @@ impl<'a> Settle<'a> {
                     }
                 }
                 let gives = match &t {
-                    Ty::Func(_, r) if !r.has_unknown() && **r != Ty::Void => Some((**r).clone()),
+                    Ty::Func(_, r, _) if !r.has_unknown() && **r != Ty::Void => Some((**r).clone()),
                     _ => None,
                 };
                 self.returns.push(gives.clone());

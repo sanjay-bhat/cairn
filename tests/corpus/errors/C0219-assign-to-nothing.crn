@@ -1,7 +1,7 @@
 // The left of `=` has to be somewhere a value can go (found by the fuzzer).
 int Next() => 1;
 
-void Main() uses Console {
+void Main() {
     var total = 0;
     let word = "abc";
     let seen = Set<int>();

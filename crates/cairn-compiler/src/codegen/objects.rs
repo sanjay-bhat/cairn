@@ -194,7 +194,7 @@ pub(super) fn is_concrete(t: &Ty) -> bool {
         }
         Ty::Result(a, b) | Ty::Map(a, b) => is_concrete(a) && is_concrete(b),
         Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().all(is_concrete),
-        Ty::Func(ps, r) => ps.iter().all(is_concrete) && is_concrete(r),
+        Ty::Func(ps, r, _) => ps.iter().all(is_concrete) && is_concrete(r),
         _ => true,
     }
 }
@@ -219,7 +219,7 @@ fn depth(t: &Ty) -> usize {
         Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => {
             1 + ts.iter().map(depth).max().unwrap_or(0)
         }
-        Ty::Func(ps, r) => 1 + ps.iter().map(depth).max().unwrap_or(0).max(depth(r)),
+        Ty::Func(ps, r, _) => 1 + ps.iter().map(depth).max().unwrap_or(0).max(depth(r)),
         _ => 0,
     }
 }
@@ -310,12 +310,22 @@ impl<'a> Gen<'a> {
         let ItemKind::Extend(x) = &item.kind else {
             return;
         };
-        let TypeKind::Named { path, .. } = &x.target.kind else {
+        if let TypeKind::Named { path, .. } = &x.target.kind {
+            let target = self.full(&path.to_string(), path.span);
+            if let Some(ast) = self.type_asts.get_mut(&target) {
+                ast.members.extend(x.members.iter());
+                return;
+            }
+        }
+        // A type the program didn't declare: the checker says which.
+        let syms: &'a Symbols = self.syms;
+        let Some((_, i)) = syms.std_ext_at.iter().find(|(s, _)| *s == x.target.span) else {
             return;
         };
-        let target = self.full(&path.to_string(), path.span);
-        if let Some(ast) = self.type_asts.get_mut(&target) {
-            ast.members.extend(x.members.iter());
+        let ty = &syms.std_ext[*i].0;
+        match self.ext_asts.iter_mut().find(|(t, _)| t == ty) {
+            Some((_, members)) => members.extend(x.members.iter()),
+            None => self.ext_asts.push((ty.clone(), x.members.iter().collect())),
         }
     }
 
@@ -347,6 +357,30 @@ impl<'a> Gen<'a> {
                 let key = self.member_key(member);
                 self.func(key);
             }
+        }
+        // And what `extend` blocks add to types the program didn't declare.
+        for (ty, members) in self.ext_asts.clone() {
+            for m in members {
+                let member = match &m.kind {
+                    ItemKind::Function(f) if f.generics.is_empty() && f.body.is_some() => {
+                        Member::Method(ty.clone(), f.name.name.clone(), Vec::new())
+                    }
+                    ItemKind::Property(p) if !m.is_static => {
+                        Member::Prop(ty.clone(), p.name.name.clone())
+                    }
+                    _ => continue,
+                };
+                let key = self.member_key(member);
+                self.func(key);
+            }
+        }
+    }
+
+    /// The members `extend` blocks add to `t`, a type the program didn't declare.
+    fn ext_members(&self, t: &Ty) -> &[&'a Item] {
+        match self.ext_asts.iter().find(|(x, _)| x == t) {
+            Some((_, members)) => members,
+            None => &[],
         }
     }
 
@@ -724,6 +758,10 @@ impl<'a> Gen<'a> {
     }
 
     pub(super) fn property_of(&self, t: &Ty, name: &str) -> Option<Ty> {
+        if let Some(added) = self.syms.ext(t) {
+            let (_, t) = added.properties.iter().find(|(p, _)| p == name)?;
+            return Some(t.clone());
+        }
         let def = self.def_of(t)?;
         let own = def.properties.iter().find(|(p, _)| p == name);
         if let Some((_, t)) = own {
@@ -738,7 +776,15 @@ impl<'a> Gen<'a> {
     }
 
     fn property_in(&self, home: &Ty, name: &str) -> Option<(&'a Item, &'a PropertyDecl)> {
-        let Ty::Named(n, _) = home else { return None };
+        let Ty::Named(n, _) = home else {
+            return self.ext_members(home).iter().find_map(|it| {
+                let it: &'a Item = it;
+                match &it.kind {
+                    ItemKind::Property(p) if p.name.name == name => Some((it, p)),
+                    _ => None,
+                }
+            });
+        };
         self.type_asts.get(n)?.members.iter().find_map(|it| {
             let it: &'a Item = it;
             match &it.kind {
@@ -790,6 +836,9 @@ impl<'a> Gen<'a> {
     /// A method of the type: one it declares (also in an `extend` block), or a default body
     /// from an interface it implements. Parameter and result types are the type's own.
     pub(super) fn method_sig(&self, t: &Ty, name: &str) -> Option<FnSig> {
+        if let Some(added) = self.syms.ext(t) {
+            return added.methods.iter().find(|m| m.name == name).cloned();
+        }
         let def = self.def_of(t)?;
         if let Some(m) = def.methods.iter().find(|m| m.name == name) {
             return Some(m.clone());
@@ -801,7 +850,13 @@ impl<'a> Gen<'a> {
     /// The method as written in the type's (or interface's) own declaration.
     fn own_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
         let Ty::Named(n, _) = t else {
-            return None;
+            return self.ext_members(t).iter().find_map(|it| {
+                let it: &'a Item = it;
+                match &it.kind {
+                    ItemKind::Function(f) if f.name.name == name => Some((it, f)),
+                    _ => None,
+                }
+            });
         };
         self.type_asts.get(n)?.members.iter().find_map(|it| {
             let it: &'a Item = it;
@@ -927,12 +982,15 @@ impl<'a> Gen<'a> {
         let from = from.or_else(|| self.default_from(t, name));
         let home = from.as_ref().unwrap_or(t);
         let (item, decl) = self.own_decl(home, name)?;
-        let sig = self
-            .def_of(home)?
-            .methods
-            .iter()
-            .find(|m| m.name == name)?
-            .clone();
+        let sig = match self.syms.ext(home) {
+            Some(added) => added.methods.iter().find(|m| m.name == name)?.clone(),
+            None => self
+                .def_of(home)?
+                .methods
+                .iter()
+                .find(|m| m.name == name)?
+                .clone(),
+        };
         // What every generic parameter in the body stands for: the method's own, the
         // type's, and for a default body the interface's.
         let mut subst: Vec<(String, Ty)> = sig
@@ -1238,12 +1296,11 @@ impl<'a> Gen<'a> {
         let from = from.or_else(|| self.property_default_from(t, name));
         let home = from.as_ref().unwrap_or(t);
         let (item, decl) = self.property_in(home, name)?;
-        let ty = self
-            .def_of(home)?
-            .properties
-            .iter()
-            .find(|(p, _)| p == name)
-            .map(|(_, t)| t.clone())?;
+        let own = |ps: &[(String, Ty)]| ps.iter().find(|(p, _)| p == name).map(|(_, t)| t.clone());
+        let ty = match self.syms.ext(home) {
+            Some(added) => own(&added.properties)?,
+            None => own(&self.def_of(home)?.properties)?,
+        };
         // A default body is written in the interface's terms: `T` is what this type gave it.
         let mut subst = self.subst_of(t);
         if let Some(iface) = &from {
@@ -1656,6 +1713,9 @@ impl FnGen<'_, '_> {
                 return Ok(None);
             };
             let Some(k) = def.cases.iter().position(|c| c.name == name.name) else {
+                if def.methods.iter().any(|m| m.name == name.name) {
+                    return self.unsupported("a method used as a value", 2, span);
+                }
                 return Ok(None);
             };
             if def.cases[k].fields.is_some() {
@@ -1707,6 +1767,18 @@ impl FnGen<'_, '_> {
             let key = self.m.member_key(Member::Prop(bt, name.name.clone()));
             self.call(key);
             return Ok(Some(ty));
+        }
+        // `order.Total`, `3.Twice`, `int.Zero` with no call: a method, wanted as a function.
+        let added = match &base.kind {
+            ExprKind::Name(b) if self.lookup(&b.name).is_none() => self
+                .m
+                .syms
+                .ext_named(&b.name)
+                .is_some_and(|(_, d)| d.methods.iter().any(|m| m.name == name.name)),
+            _ => false,
+        };
+        if added || self.m.method_sig(&bt, &name.name).is_some() {
+            return self.unsupported("a method used as a value", 2, span);
         }
         Ok(None)
     }

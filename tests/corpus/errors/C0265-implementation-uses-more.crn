@@ -1,0 +1,48 @@
+// An interface's method says what calling it may need, and its callers declare that. An
+// implementation may use fewer, never more: a caller holding the interface would not have
+// been asked (chapter 3). A capability with a dot is a narrower one, so `Db` is more than
+// `Db.Read`.
+interface Store {
+    int Count(string table) uses Db.Read;
+    void Add(string table, string row) uses Db.Write;
+    string Name();
+}
+
+interface Database {
+    int Rows(string table) uses Db.Read;
+    void Insert(string table, string row) uses Db.Write;
+}
+
+class Remote : Store {
+    Database db;
+
+    public Remote(Database db) {
+        this.db = db;
+    }
+
+    // More than the interface allows: `Db` is all of it.
+    int Count(string table) uses Db => db.Rows(table);
+
+    // `Db.Write` includes reading, so this is within it.
+    void Add(string table, string row) uses Db.Write {
+        if (db.Rows(table) < 100) {
+            db.Insert(table, row);
+        }
+    }
+
+    async string Fetch() uses Net => (await Http.Get("https://example.com")).Unwrap().Text();
+
+    // The interface's `Name` uses nothing.
+    string Name() uses Db.Read => $"{db.Rows("names")}";
+}
+
+// Fewer is fine: a stand-in that uses nothing.
+class Fixed : Store {
+    int Count(string table) => 3;
+    void Add(string table, string row) { }
+    string Name() => "fixed";
+}
+
+Store Chosen() => Fixed();
+
+Console.Print(Chosen().Name());

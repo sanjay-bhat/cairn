@@ -1,0 +1,34 @@
+error[C0211]: `int` already has a member `ToString`
+  --> errors/C0211-extend-has-member.crn:4:12
+   |
+ 4 |     string ToString() => "n";
+   |            ^^^^^^^^ the language's own
+   = note: an `extend` block adds members, and can't replace one
+
+error[C0211]: `List<int>` already has a member `Count`
+  --> errors/C0211-extend-has-member.crn:9:9
+   |
+ 9 |     int Count => 0;
+   |         ^^^^^ the language's own
+   = note: an `extend` block adds members, and can't replace one
+
+error[C0211]: `string` already has a member `ToUpper`
+  --> errors/C0211-extend-has-member.crn:14:12
+   |
+14 |     string ToUpper() => this;
+   |            ^^^^^^^ the language's own
+   = note: an `extend` block adds members, and can't replace one
+
+error[C0211]: `int?` already has a member `Unwrap`
+  --> errors/C0211-extend-has-member.crn:18:9
+   |
+18 |     int Unwrap() => 0;
+   |         ^^^^^^ the language's own
+   = note: an `extend` block adds members, and can't replace one
+
+error[C0211]: `int.Twice` is declared twice
+  --> errors/C0211-extend-has-member.crn:22:9
+   |
+22 |     int Twice() => this + this;
+   |         ^^^^^ second declaration
+

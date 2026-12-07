@@ -3,7 +3,7 @@
 record Point(int X, int Y);
 record Handler(string Name, Func<int, int> Run);
 
-void Main() uses Console {
+void Main() {
     let c = Console;
     let m = -Math;
     Console("a");

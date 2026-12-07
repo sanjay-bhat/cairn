@@ -1,0 +1,12 @@
+error[C0229]: `Sly.Run` doesn't match `Runner`: parameter `f` is `Func<int> uses Nothing`, but the interface says `Func<int>`
+  --> errors/C0229-uses-on-a-parameter.crn:13:9
+   |
+13 |     int Run(Func<int> uses Nothing f) {
+   |         ^^^ doesn't match the interface
+
+error[C0229]: `Sly.Later` doesn't match `Runner`: parameter `f` is `Func<int> uses Db`, but the interface says `Func<int> uses Net`
+  --> errors/C0229-uses-on-a-parameter.crn:18:9
+   |
+18 |     int Later(Func<int> uses Db f) uses Db => f();
+   |         ^^^^^ doesn't match the interface
+

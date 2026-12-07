@@ -1,0 +1,43 @@
+// A parameter whose function type has no `uses` clause is borrowed: it may be given a
+// function that uses anything, so it can be called, or passed on to another borrowed
+// parameter, and nothing else (chapter 3). Every way of keeping one is refused. The fix
+// says the function uses nothing, once for each parameter, which makes it one to keep.
+record Job(Func<int> Run);
+
+T Same<T>(T value) => value;
+
+int Twice(Func<int> f) => f() + f();
+
+// Called, passed on, and used by a lambda that is itself only lent: all fine.
+int Fine(Func<int> f) => f() + Twice(f) + Twice(() => f() + 1);
+
+int InALet(Func<int> uses Nothing f) {
+    let kept = f;
+    return kept();
+}
+
+Job InARecord(Func<int> uses Nothing f) => Job(f);
+
+Func<int> Returned(Func<int> uses Nothing f) => f;
+
+int ThroughAGeneric(Func<int> uses Nothing f) => Same(f)();
+
+// A lambda that uses a borrowed function is borrowed too.
+Func<int> Wrapped(Func<int> f) => () => f() + 1;
+
+// A local function can be kept, so it can't use one.
+int Local(Func<int> f) {
+    int Inner() => f();
+    return Inner();
+}
+
+// A lambda's own parameter is borrowed in the same way.
+int InALambda() {
+    let run = (Func<int> uses Nothing g) => {
+        let kept = g;
+        return kept();
+    };
+    return run(() => 1);
+}
+
+Console.Print($"{Fine(() => 1)} {InALet(() => 2)} {Local(() => 3)} {InALambda()}");

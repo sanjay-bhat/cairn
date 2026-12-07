@@ -2,7 +2,7 @@
 // lambdas, `Clear()` in a loop over the same map, NaN in a sort, and keys worked out once.
 Map<V, K> Flip<K, V>(Map<K, V> m) { let out: Map<V, K> = [:]; foreach ((k, v) in m) { out[v] = k; } return out; }
 void Fill(List<Func<int>> fs) => for (var i = 0; i < 3; i++) { fs.Add(() => i); };
-void Main() uses Console {
+void Main() {
     var (a, b) = (1, 2);
     let g = () => a + b;
     a = 100; b = 100;

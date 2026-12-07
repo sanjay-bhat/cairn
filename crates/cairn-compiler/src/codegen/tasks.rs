@@ -181,7 +181,7 @@ impl Gen<'_> {
     pub(super) fn task_all_body(&mut self, t: &Ty, f: Option<&Ty>) -> Option<Body> {
         let r = t.all_of();
         let inputs = match f {
-            Some(Ty::Func(ps, _)) => Ty::List(Box::new(ps.first()?.clone())),
+            Some(Ty::Func(ps, _, _)) => Ty::List(Box::new(ps.first()?.clone())),
             Some(_) => return None,
             None => Ty::List(Box::new(Ty::Task(Box::new(t.clone())))),
         };
@@ -483,7 +483,7 @@ impl Gen<'_> {
                 give(&mut g);
                 g.emit(I::End);
             }
-            (1, Some(base), Ty::Func(_, r)) => {
+            (1, Some(base), Ty::Func(_, r, _)) => {
                 g.emit(I::LocalGet(1));
                 unbox(&mut g);
                 g.call_local(base, 1);
@@ -619,7 +619,7 @@ impl FnGen<'_, '_> {
         } else {
             let f = given.get(1).ok_or(())?;
             let fty = self.ty(&f.value);
-            let Ty::Func(_, fr) = &fty else {
+            let Ty::Func(_, fr, _) = &fty else {
                 return Err(());
             };
             let Ty::Task(t) = &**fr else {

@@ -835,6 +835,18 @@ Record: [0060](../decisions/0060-streams.md).
 
 Plan: [phase-4.md](../phase-4.md).
 
+### 0061: the `uses` check as built
+
+**Asked** by building milestone 6's first piece, the check decision 0048 designed. **Found wrong in 0048**: it kept C0260 to C0269 for these errors, and milestone 5 had since given C0260 to `yield`; and "no program that compiles today stops compiling" was not so, since fifty-one corpus programs wrote `uses Console`, which was never a capability, and one kept two functions it had borrowed. **The builder's part**, the stricter reading wherever there were two: the errors are C0261 to C0268; a function type carries its capabilities, and two that differ only in them are one type to the code generator, so the check compares them itself; a property, a constructor and a field's value use nothing, as a constant does (C0268), and so do `ToString` and `CompareTo`, which the language calls itself (probing found `$"{x}"` running a `ToString` that read a database under a function with no clause); a constructor's parameters are kept, not borrowed; a local function can't use a borrowed function; a lambda takes the capabilities of the type wanted when it uses no more; a value that may be either of two functions needs what either does; tests refuse every capability but `Clock`, `Random`, `Llm` and `Db`; the compiler holds a table of what the standard library's namespaces use until the library is written in Cairn (Phase 5), and a call it can't see into is charged nothing. **Left open**: whether a constructor may declare `uses`. **Not built by it**: the module's own list of capabilities and what a host grants, which come with `extern`.
+
+Record: [0061](../decisions/0061-the-uses-check-as-built.md). Spec: [chapter 3](../../spec/03-permissions.md#code-that-declares-nothing).
+
+### 0062: `extend` on a type the program didn't declare
+
+**Asked** by the fuzzer, on the `uses` check's first full run (seed 28). Decision 0061 had recorded one gap, held by a corpus program: a method that `extend int` adds wasn't resolved by the checker, so a call to one was charged nothing, and the build refused it. From that program the fuzzer deleted the method and kept the call, and the check still passed: since Phase 2, one such block anywhere had made the checker stop asking whether any member of any standard type existed. **Options**: refuse `extend` on these types, list the break as known, or build what the grammar had always allowed. **Chosen**: build it. The block's methods and properties are added to exactly the type written (`extend List<int>` says nothing of `List<string>`), checked like any call, held to their `uses` clauses, and compiled, static, generic and `async` ones included; a block can't replace a member the language gives the type (C0211); every other unknown member is C0203 again. **Left open**: a block's interfaces for such a type, and a sibling's bare name inside the block, which `this.` reaches (C0202 writes it).
+
+Record: [0062](../decisions/0062-extending-a-type-the-program-did-not-declare.md). Spec: [chapter 1](../../spec/01-syntax.md#declarations).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

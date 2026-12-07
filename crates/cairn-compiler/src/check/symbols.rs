@@ -1,7 +1,7 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
-use super::ty::{Ty, PRIMITIVE_NAMES, STD_TYPES};
+use super::ty::{Caps, Ty, CAPABILITIES, PRIMITIVE_NAMES, STD_TYPES};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
 use std::collections::HashMap;
@@ -28,6 +28,8 @@ pub struct FnSig {
     pub has_body: bool,
     /// `where T : Show`: the interfaces each generic parameter must implement.
     pub bounds: Vec<(String, Vec<Ty>)>,
+    /// What its `uses` clause declares (chapter 3): what a call needs of its caller.
+    pub uses: Vec<String>,
     pub span: Span,
 }
 
@@ -47,6 +49,7 @@ impl FnSig {
         Ty::Func(
             self.params.iter().map(|p| p.ty.clone()).collect(),
             Box::new(self.call_ret()),
+            Caps::of(self.uses.iter().cloned()),
         )
     }
 }
@@ -133,9 +136,27 @@ pub struct Symbols {
     /// The project's constants, by full name. A program of one file has none: its
     /// top-level `let`s are globals.
     pub consts: HashMap<String, ConstSig>,
-    /// The program has an `extend` block for a standard-library type. Its members aren't
-    /// collected yet, so a member the library doesn't list may still exist.
-    pub std_extended: bool,
+    /// What `extend` blocks add to types the program didn't declare (`extend int`,
+    /// `extend List<string>`): the type, and a definition that holds the added methods
+    /// and properties and nothing else. One entry for each type.
+    pub std_ext: Vec<(Ty, TypeDef)>,
+    /// Where each such block's type is written, and the entry of `std_ext` it added to.
+    pub std_ext_at: Vec<(Span, usize)>,
+}
+
+impl Symbols {
+    /// What `extend` blocks add to `t`, a type the program didn't declare.
+    pub fn ext(&self, t: &Ty) -> Option<&TypeDef> {
+        self.std_ext.iter().find(|(x, _)| x == t).map(|(_, d)| d)
+    }
+
+    /// The same, for a type written by its name before a dot: `int.Zero()`.
+    pub fn ext_named(&self, name: &str) -> Option<(&Ty, &TypeDef)> {
+        self.std_ext
+            .iter()
+            .find(|(x, _)| x.to_string() == name)
+            .map(|(t, d)| (t, d))
+    }
 }
 
 /// Turns type syntax into `Ty`.
@@ -147,6 +168,53 @@ pub struct Resolver<'a> {
 
 impl Resolver<'_> {
     pub fn resolve(&self, t: &ast::Type, generics: &[String], diags: &mut Vec<Diagnostic>) -> Ty {
+        self.resolve_in(t, generics, diags, false)
+    }
+
+    /// A parameter's type. A function type written there with no `uses` clause is
+    /// borrowed (chapter 3, decision 0048): it may be given a function that uses anything.
+    pub fn resolve_param(
+        &self,
+        t: &ast::Type,
+        generics: &[String],
+        diags: &mut Vec<Diagnostic>,
+    ) -> Ty {
+        self.resolve_in(t, generics, diags, true)
+    }
+
+    /// What a `uses` clause on a type says: the capabilities it names, each one that
+    /// exists. `Nothing` alone is a function that uses nothing, said aloud.
+    fn clause(&self, uses: &[ast::Ident], diags: &mut Vec<Diagnostic>) -> Caps {
+        let mut names = Vec::new();
+        for u in uses {
+            if u.name == "Nothing" {
+                if uses.len() > 1 {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0262",
+                            "`Nothing` stands alone: a function that uses nothing uses nothing else",
+                            u.span,
+                        )
+                        .with_label("remove it, or the others"),
+                    );
+                }
+                continue;
+            }
+            match capability(u) {
+                Ok(()) => names.push(u.name.clone()),
+                Err(d) => diags.push(*d),
+            }
+        }
+        Caps::of(names)
+    }
+
+    fn resolve_in(
+        &self,
+        t: &ast::Type,
+        generics: &[String],
+        diags: &mut Vec<Diagnostic>,
+        param: bool,
+    ) -> Ty {
         match &t.kind {
             AstTypeKind::Optional(inner) => {
                 Ty::Option(Box::new(self.resolve(inner, generics, diags)))
@@ -156,11 +224,36 @@ impl Resolver<'_> {
                     .map(|t| self.resolve(t, generics, diags))
                     .collect(),
             ),
-            AstTypeKind::Named { path, args, .. } => {
+            AstTypeKind::Named { path, args, uses } => {
+                // A function type's own parameters are parameters: `Func<Func<int, int>, int>`
+                // takes a borrowed function. What it gives back is not.
+                let is_func = path.to_string() == "Func"
+                    && !generics.iter().any(|g| g == "Func")
+                    && !self.type_names.contains_key("Func");
+                let last = args.len().saturating_sub(1);
                 let args: Vec<Ty> = args
                     .iter()
-                    .map(|a| self.resolve(a, generics, diags))
+                    .enumerate()
+                    .map(|(i, a)| self.resolve_in(a, generics, diags, is_func && i < last))
                     .collect();
+                let caps = if !is_func {
+                    if let Some(first) = uses.first() {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0262",
+                                "only a function type takes a `uses` clause",
+                                first.span,
+                            )
+                            .with_label("this type is not a function")
+                            .with_note("as in `Func<string, Task<Order>> uses Net`"),
+                        );
+                    }
+                    Caps::default()
+                } else if uses.is_empty() && param {
+                    Caps::borrowed()
+                } else {
+                    self.clause(uses, diags)
+                };
                 // A type is known by its full name; a file may write the short one.
                 let written = path.to_string();
                 let name = match self.names {
@@ -213,8 +306,10 @@ impl Resolver<'_> {
                     "Task" => Ty::Task(arg(0)),
                     "Stream" => Ty::Stream(arg(0)),
                     "Func" => match args.split_last() {
-                        Some((ret, params)) => Ty::Func(params.to_vec(), Box::new(ret.clone())),
-                        None => Ty::Func(Vec::new(), Box::new(Ty::Void)),
+                        Some((ret, params)) => {
+                            Ty::Func(params.to_vec(), Box::new(ret.clone()), caps)
+                        }
+                        None => Ty::Func(Vec::new(), Box::new(Ty::Void), caps),
                     },
                     _ if generics.contains(&name) => Ty::Param(name),
                     _ if self.type_names.contains_key(&name) => {
@@ -293,6 +388,52 @@ impl Resolver<'_> {
             }
         }
     }
+}
+
+/// Is this a capability that exists? If not, the error that says so (C0262), with the
+/// nearest one that does.
+pub fn capability(u: &ast::Ident) -> Result<(), Box<Diagnostic>> {
+    if CAPABILITIES.contains(&u.name.as_str()) {
+        return Ok(());
+    }
+    let mut d = Diagnostic::error(
+        "C0262",
+        format!("there is no capability `{}`", u.name),
+        u.span,
+    )
+    .with_label("not a capability")
+    .with_note(format!("the capabilities are {}", CAPABILITIES.join(", ")));
+    if u.name == "Nothing" {
+        d = Diagnostic::error(
+            "C0262",
+            "`Nothing` is written only on a function type",
+            u.span,
+        )
+        .with_label("a function that uses nothing has no `uses` clause")
+        .with_note("on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`");
+    } else if let Some(s) = suggest(&u.name, CAPABILITIES.iter().copied()) {
+        d = d.with_fix(
+            format!("change it to `{s}`"),
+            vec![Edit {
+                span: u.span,
+                replacement: s,
+            }],
+        );
+    }
+    Err(Box::new(d))
+}
+
+/// The capabilities a `uses` clause names, each one that exists.
+pub fn declared(uses: &[ast::Ident], diags: &mut Vec<Diagnostic>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for u in uses {
+        match capability(u) {
+            Ok(()) if out.contains(&u.name) => {}
+            Ok(()) => out.push(u.name.clone()),
+            Err(d) => diags.push(*d),
+        }
+    }
+    out
 }
 
 /// The closest candidate to a misspelled name, if one is close enough.
@@ -460,7 +601,7 @@ pub fn collect_in(
                     continue;
                 }
                 let generics = generic_names(&r.generics);
-                let params = param_sigs(&resolver, &r.params, &generics, diags);
+                let params = param_sigs(&resolver, &r.params, &generics, false, diags);
                 let mut def = TypeDef {
                     name: r.name.name.clone(),
                     kind: DefKind::Record,
@@ -547,7 +688,7 @@ pub fn collect_in(
                         fields: c
                             .params
                             .as_ref()
-                            .map(|ps| param_sigs(&resolver, ps, &generics, diags)),
+                            .map(|ps| param_sigs(&resolver, ps, &generics, false, diags)),
                     });
                 }
                 let mut def = TypeDef {
@@ -604,20 +745,68 @@ pub fn collect_in(
         let ItemKind::Extend(x) = &item.kind else {
             continue;
         };
-        let AstTypeKind::Named { path, .. } = &x.target.kind else {
-            continue;
-        };
-        let name = match names {
-            Some(names) => names.full(&path.to_string(), path.span).to_string(),
-            None => path.to_string(),
+        // `extend int?`, `extend (int, int)`: no name, so not a type the program declared.
+        let name = match &x.target.kind {
+            AstTypeKind::Named { path, .. } => match names {
+                Some(names) => names.full(&path.to_string(), path.span).to_string(),
+                None => path.to_string(),
+            },
+            _ => String::new(),
         };
         let Some(def) = symbols.types.get(&name) else {
             if type_names.contains_key(&name) {
                 continue;
             }
-            // Extending a standard-library type, or an unknown one: resolve to report it.
-            resolver.resolve(&x.target, &[], diags);
-            symbols.std_extended = true;
+            // Extending a standard-library type, or an unknown one (which resolving it
+            // reports).
+            let target = resolver.resolve(&x.target, &[], diags);
+            if target.has_unknown() {
+                continue;
+            }
+            let at = match symbols.std_ext.iter().position(|(t, _)| *t == target) {
+                Some(i) => i,
+                None => {
+                    let def = TypeDef {
+                        name: target.to_string(),
+                        kind: DefKind::Class,
+                        generics: Vec::new(),
+                        fields: Vec::new(),
+                        cases: Vec::new(),
+                        methods: Vec::new(),
+                        properties: Vec::new(),
+                        ctor: None,
+                        implements: Vec::new(),
+                        span: x.target.span,
+                        private_members: HashMap::new(),
+                        opaque: false,
+                    };
+                    symbols.std_ext.push((target.clone(), def));
+                    symbols.std_ext.len() - 1
+                }
+            };
+            symbols.std_ext_at.push((x.target.span, at));
+            let mut def = symbols.std_ext[at].1.clone();
+            for m in &x.members {
+                // The library's own member of that name is the one a call would reach.
+                let name = match &m.kind {
+                    ItemKind::Function(f) => &f.name,
+                    ItemKind::Property(p) => &p.name,
+                    _ => continue,
+                };
+                if super::stdlib::has_member(&target, &name.name) {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0211",
+                            format!("`{target}` already has a member `{}`", name.name),
+                            name.span,
+                        )
+                        .with_label("the language's own")
+                        .with_note("an `extend` block adds members, and can't replace one"),
+                    );
+                }
+            }
+            members(&resolver, &x.members, &[], &mut def, diags);
+            symbols.std_ext[at].1 = def;
             continue;
         };
         let generics = def.generics.clone();
@@ -746,10 +935,14 @@ fn declared_twice(
     }
 }
 
+/// `borrows`: these are a function's or a method's parameters, so a function type with no
+/// `uses` clause is borrowed. A record's, a class's and an enum case's fields are kept,
+/// and so is what a constructor is given: there a function type means exactly what it says.
 fn param_sigs(
     r: &Resolver,
     ps: &[ast::Param],
     generics: &[String],
+    borrows: bool,
     diags: &mut Vec<Diagnostic>,
 ) -> Vec<ParamSig> {
     let mut out: Vec<ParamSig> = Vec::new();
@@ -769,7 +962,7 @@ fn param_sigs(
             ty: p
                 .ty
                 .as_ref()
-                .map(|t| r.resolve(t, generics, diags))
+                .map(|t| r.resolve_in(t, generics, diags, borrows))
                 .unwrap_or(Ty::Unknown),
             has_default: p.default.is_some(),
             span: p.name.span,
@@ -790,7 +983,7 @@ pub fn fn_sig(
     FnSig {
         name: f.name.name.clone(),
         generics: generic_names(&f.generics),
-        params: param_sigs(r, &f.params, &generics, diags),
+        params: param_sigs(r, &f.params, &generics, true, diags),
         ret: r.resolve(&f.ret, &generics, diags),
         is_async: f.is_async,
         is_static,
@@ -831,6 +1024,7 @@ pub fn fn_sig(
                 (w.param.name.clone(), tys)
             })
             .collect(),
+        uses: declared(&f.uses, diags),
         span: f.name.span,
     }
 }
@@ -894,7 +1088,7 @@ fn members(
                     .push((p.name.name.clone(), r.resolve(&p.ty, generics, diags)))
             }
             ItemKind::Constructor(c) => {
-                def.ctor = Some(param_sigs(r, &c.params, generics, diags));
+                def.ctor = Some(param_sigs(r, &c.params, generics, false, diags));
             }
             _ => {}
         }

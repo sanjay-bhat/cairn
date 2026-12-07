@@ -1,0 +1,37 @@
+error[C0203]: `int` has no member `Thrice`
+  --> errors/C0203-extend-no-member.crn:12:17
+   |
+12 | Console.Print(3.Thrice());
+   |                 ^^^^^^ a number has no members
+
+error[C0203]: `string` has no member `Twice`
+  --> errors/C0203-extend-no-member.crn:13:23
+   |
+13 | Console.Print("three".Twice());
+   |                       ^^^^^ not in the standard library
+
+error[C0203]: `List<string>` has no member `Total`
+  --> errors/C0203-extend-no-member.crn:14:21
+   |
+14 | Console.Print(["a"].Total());
+   |                     ^^^^^ not in the standard library
+
+error[C0203]: `int` has no member `Twice`
+  --> errors/C0203-extend-no-member.crn:15:19
+   |
+15 | Console.Print(int.Twice());
+   |                   ^^^^^ `int` is a type
+
+error[C0203]: `(int, int)` has no member `Twice`
+  --> errors/C0203-extend-no-member.crn:17:20
+   |
+17 | Console.Print(pair.Twice());
+   |                    ^^^^^ a tuple has no members: take it apart with `let (a, b) = ...`
+
+error[C0203]: `int?` has no member `Twice`: it may be `None`
+  --> errors/C0203-extend-no-member.crn:19:21
+   |
+19 | Console.Print(maybe.Twice());
+   |                     ^^^^^ use `?.`, or get the value with `??`, `match` or `Unwrap()`
+help: use `?.`
+

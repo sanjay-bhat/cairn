@@ -4,8 +4,8 @@
 //! running anything.
 //!
 //! A capability is needed where a function, a method or the entry file declares it with
-//! `uses`. Until the compiler checks `uses` (milestone 6), that is what the code says, not
-//! yet what the compiler holds it to.
+//! `uses`. `cairn check` holds every call to those clauses (decisions 0048 and 0061), so in a
+//! project with no errors what the code says is what it can reach.
 
 use crate::json::{obj, Value};
 use crate::{CheckOptions, Outcome};

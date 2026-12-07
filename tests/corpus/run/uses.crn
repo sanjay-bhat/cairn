@@ -1,0 +1,89 @@
+// What a function uses, its callers declare, down to the file's `uses` line (chapter 3,
+// decision 0048). A parameter whose function type has no clause is borrowed: it takes a
+// function that uses anything, and the call needs what that function uses. One that is
+// kept says what it may use. An implementation may use less than its interface says, so
+// a stand-in that uses nothing serves where a database is asked for.
+uses Db, Clock;
+
+interface Store {
+    int Count(string table) uses Db.Read;
+    void Add(string table, string row) uses Db.Write;
+}
+
+interface Watch {
+    int Now() uses Clock;
+}
+
+class Memory : Store {
+    Map<string, List<string>> tables = Map();
+
+    int Count(string table) => (tables.Get(table) ?? []).Count;
+
+    void Add(string table, string row) {
+        let rows = tables.Get(table) ?? [];
+        rows.Add(row);
+        tables[table] = rows;
+    }
+}
+
+class Stopped : Watch {
+    int Now() => 1200;
+}
+
+// Borrowed: `Twice` declares nothing, whatever it is given.
+int Twice(Func<int> f) => f() + f();
+
+// Passed on to another borrowed parameter, and used by a lambda that is only lent.
+int Four(Func<int> f) => Twice(f) + Twice(() => f());
+
+// Kept, so the type says what it may use, and calling it needs that.
+class Counter {
+    Func<int> uses Db.Read count;
+
+    public Counter(Func<int> uses Db.Read count) {
+        this.count = count;
+    }
+
+    int Read() uses Db.Read => count();
+}
+
+// `Db.Write` includes reading.
+int AddOne(Store store, string row) uses Db.Write {
+    store.Add("rows", row);
+    return store.Count("rows");
+}
+
+// `uses Nothing`: kept, and pure.
+Func<int, int> Then(Func<int, int> uses Nothing f, Func<int, int> uses Nothing g) =>
+    (int x) => g(f(x));
+
+async int Slowly(Watch watch, int n) uses Clock => watch.Now() + n;
+
+// What the rest of the program holds is the interface, so it is asked for what the
+// interface says, whichever class is behind it.
+Store Open() => Memory();
+Watch Wound() => Stopped();
+
+let store = Open();
+let watch = Wound();
+
+Console.Print(AddOne(store, "a"));
+Console.Print(AddOne(store, "b"));
+
+// The statements need `Db.Read` and `Clock` here, for what the lambdas use.
+Console.Print(Twice(() => store.Count("rows")));
+Console.Print(Four(() => watch.Now()));
+Console.Print([1, 2, 3].Select(n => n + store.Count("rows")));
+
+let counter = Counter(() => store.Count("rows"));
+Console.Print(counter.Read());
+
+// A list of functions needs what any of them does.
+let readers = [() => 1, () => store.Count("rows")];
+Console.Print(readers[0]() + readers[1]());
+
+Console.Print(Then(x => x + 1, x => x * 10)(4));
+
+// `Task.All` borrows its function too.
+let all = await Task.All([1, 2, 3], n => Slowly(watch, n), max: 2);
+Console.Print(all);

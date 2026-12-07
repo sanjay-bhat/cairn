@@ -1,7 +1,7 @@
 // A branch or item that leaves its type open (`None`, `[]`) takes it from the others.
 enum Maybe<T> { Nothing, Just(T Value) }
 int? Pick(bool c) => if (c) None else Some(1);
-void Main() uses Console {
+void Main() {
     let xs = [1, 2];
     let ys = [None, Some(1)];
     let zs = [[], [1]];

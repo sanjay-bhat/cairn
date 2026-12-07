@@ -353,6 +353,9 @@ struct Gen<'a> {
     /// they're declared in.
     type_asts: HashMap<String, TypeAst<'a>>,
     type_order: Vec<String>,
+    /// What `extend` blocks add to types the program didn't declare (`extend int`): the
+    /// type, and the members as written.
+    ext_asts: Vec<(Ty, Vec<&'a Item>)>,
     members: Vec<Member>,
     member_ids: HashMap<Member, u32>,
     /// Struct types, in the order of their (final) type indices.
@@ -449,6 +452,7 @@ impl<'a> Gen<'a> {
             root: String::new(),
             type_names,
             type_asts: HashMap::new(),
+            ext_asts: Vec::new(),
             type_order: Vec::new(),
             members: Vec::new(),
             member_ids: HashMap::new(),
@@ -1641,6 +1645,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// Then it isn't a member at all, whatever the type the body is being built for has
     /// by that name: the body was written, and checked, without knowing that type.
     fn not_the_interfaces(&self, name: &str) -> bool {
+        // In an `extend` of a type the program didn't declare, a bare name is never a
+        // member either: the checker reaches those through `this` (decision 0062).
+        if self
+            .owner
+            .as_ref()
+            .is_some_and(|o| self.m.syms.ext(o).is_some())
+        {
+            return true;
+        }
         self.home.as_ref().is_some_and(|home| {
             self.m.property_of(home, name).is_none() && self.m.method_sig(home, name).is_none()
         })
@@ -3604,6 +3617,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         }
                     }
                 }
+                // `3.Twice()`: a method an `extend` block added to the value's type.
+                let added = self.m.syms.ext(&bt).is_some_and(|d| {
+                    d.methods
+                        .iter()
+                        .any(|m| m.name == name.name && !m.is_static)
+                });
+                if added {
+                    if self.expr_as(base, &bt)? == Ty::Never {
+                        return Ok(Ty::Never);
+                    }
+                    return self.method_call(&bt, &name.name, args, callee.span, span);
+                }
                 if name.name != "ToString" {
                     match &bt {
                         Ty::List(_) if name.name == "ToSet" && args.is_empty() => {
@@ -3701,6 +3726,23 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 if self.is_std(base, "Task") {
                     return self.task_call(name, args, span);
+                }
+                // `int.Zero()`: a static method an `extend` block added to the type.
+                if let ExprKind::Name(b) = &base.kind {
+                    let added = match self.lookup(&b.name) {
+                        None => self.m.syms.ext_named(&b.name),
+                        Some(_) => None,
+                    };
+                    if let Some((t, def)) = added {
+                        let t = t.clone();
+                        if def
+                            .methods
+                            .iter()
+                            .any(|m| m.name == name.name && m.is_static)
+                        {
+                            return self.method_call(&t, &name.name, args, callee.span, span);
+                        }
+                    }
                 }
                 if let (ExprKind::Name(b), "Parse") = (&base.kind, name.name.as_str()) {
                     if ["int", "long", "double"].contains(&b.name.as_str()) {

@@ -1,0 +1,31 @@
+warning[C0266]: this file declares Fs, and none of its statements, tests or evals uses it
+  --> errors/C0266-uses-unused.crn:5:11
+   |
+ 5 | uses Net, Fs, Db;
+   |           ^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Fs
+
+warning[C0266]: `Add` declares Net, and nothing in it uses it
+  --> errors/C0266-uses-unused.crn:12:28
+   |
+12 | int Add(int a, int b) uses Net => a + b;
+   |                            ^^^ not used
+   = note: a function declares only what it uses, so that its callers aren't asked for more
+help: remove Net
+
+warning[C0266]: `Size` declares Clock, Random, and nothing in it uses them
+  --> errors/C0266-uses-unused.crn:15:28
+   |
+15 | int Size(Store store) uses Clock, Db.Read, Random => store.Count("pages");
+   |                            ^^^^^ not used
+   = note: a function declares only what it uses, so that its callers aren't asked for more
+help: remove Clock, Random
+
+warning[C0231]: unfinished code
+  --> errors/C0266-uses-unused.crn:21:36
+   |
+21 | int Later(Store store) uses Llm => todo();
+   |                                    ^^^^^^ needs an `int`
+   = note: returning that type: `Add(int, int)`, `Size(Store)`, `Wide(Store)`
+

@@ -1,0 +1,34 @@
+// What a call needs, its caller declares (chapter 3, decision 0048): a function with no
+// clause, one whose clause lacks it, a lambda lent to `Select`, a method, and the file's
+// own statements. The fix writes it where the clause goes; one fix for each body.
+interface Store {
+    int Count(string table) uses Db.Read;
+}
+
+async string Fetch(string url) uses Net => (await Http.Get(url)).Unwrap().Text();
+
+// No clause.
+async string Title(string url) => await Fetch(url);
+
+// A clause without it, and two things missing: one fix adds the first.
+async string Report(Store store, string url) uses Net {
+    let pages = store.Count("pages");
+    let summary = (await Llm.Ask($"Summarise {await Fetch(url)}")).Unwrap();
+    return $"{pages}: {summary}";
+}
+
+// `Select` borrows the lambda, so the call needs what the lambda uses.
+List<int> Counts(Store store, List<string> tables) => tables.Select(t => store.Count(t));
+
+class Pages {
+    Store store;
+
+    public Pages(Store store) {
+        this.store = store;
+    }
+
+    int Size() => store.Count("pages");
+}
+
+// The entry file's statements declare in a `uses` line at the top.
+Console.Print(await Fetch("https://example.com"));

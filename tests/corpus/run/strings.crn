@@ -7,7 +7,7 @@ string Initials(string name) {
     return out;
 }
 
-void Main() uses Console {
+void Main() {
     let s = "  Hello, Cairn  ";
     let t = s.Trim();
     Console.Print($"[{t}] [{s.TrimStart()}] [{s.TrimEnd()}] {t.Length} {"".IsEmpty}");

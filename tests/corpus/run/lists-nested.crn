@@ -38,7 +38,7 @@ let log: List<string> = [];
 
 void Note(string s) { log.Add(s); }
 
-void Run() uses Console {
+void Run() {
     let s = Stack<int>();
     s.Push(1); s.Push(2);
     Console.Print($"{s.Pop()} {s.Count} {s.Pop()} {s.Pop()}");

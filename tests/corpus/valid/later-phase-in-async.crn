@@ -11,7 +11,7 @@ async Result<int, LoadError> Status(string url) uses Net {
     return Ok(response.Status);
 }
 
-async void Main() uses Console, Net, Llm {
+async void Main() uses Net, Llm {
     let agent = Agent(instructions: "Be brief.", maxSteps: 2);
     Console.Print($"{await Status("https://example.com")}");
 }

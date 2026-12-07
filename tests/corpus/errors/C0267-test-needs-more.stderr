@@ -1,0 +1,16 @@
+error[C0267]: a test calls `Fetch`, which uses Net, and is given no Net unless it allows it
+  --> errors/C0267-test-needs-more.crn:22:24
+   |
+22 |     Assert.Equal(await Fetch("https://example.com"), "");
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
+   = note: tests and evals run with `Clock` and `Random` made the same every time, `Llm` answered from recordings and a fresh `Db`; anything else one allows by name
+help: allow it: add `[Allow(Net)]`
+
+error[C0267]: an eval calls `Fetch`, which uses Net, and is given no Net unless it allows it
+  --> errors/C0267-test-needs-more.crn:33:31
+   |
+33 |     Score.Exact("page", await Fetch(url), "");
+   |                               ^^^^^^^^^^ uses Net
+   = note: tests and evals run with `Clock` and `Random` made the same every time, `Llm` answered from recordings and a fresh `Db`; anything else one allows by name
+help: allow it: add `[Allow(Net)]`
+

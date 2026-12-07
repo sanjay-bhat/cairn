@@ -1383,7 +1383,7 @@ showWhy(data.examples[0].id);
 const PEBBLES = {
   null: ["There is no <code>null</code>. Missing is <code>None</code>, and the compiler makes you handle it. Runs today.",
     "let city = user?.Address?.City;   // string?\nConsole.Print(city ?? \"nowhere\");"],
-  uses: ["A function says what it may touch: the compiler checks it later in Phase 4, the host enforces it in Phase 5.",
+  uses: ["A function says what it may touch: the compiler checks it, the host enforces it in Phase 5.",
     "async Result<Order, NotFound> GetOrder(string id) uses Net {\n    // only this may reach the network\n}"],
   fixes: ["Every fix is an exact edit, marked certain or a guess; <code>cairn fix</code> applies the certain ones. Runs today.",
     "$ cairn fix src/\nFixed 3 problems in 2 files."],

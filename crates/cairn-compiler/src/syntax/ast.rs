@@ -115,6 +115,9 @@ pub struct FnDecl {
     pub name: Ident,
     pub generics: Vec<GenericParam>,
     pub params: Vec<Param>,
+    /// Just past the `)` of the parameters: where a `uses` clause goes.
+    pub params_end: u32,
+    /// The capabilities it declares. One with a dot (`Db.Read`) is one name.
     pub uses: Vec<Ident>,
     pub where_clauses: Vec<WhereClause>,
     pub body: Option<FnBody>,

@@ -7,7 +7,16 @@
 use super::ty::Ty;
 
 fn func(params: Vec<Ty>, ret: Ty) -> Ty {
-    Ty::Func(params, Box::new(ret))
+    // A function a member is given is borrowed: called, and never kept (decision 0048).
+    let lent = |t: Ty| match t {
+        Ty::Func(ps, r, _) => Ty::Func(ps, r, super::ty::Caps::borrowed()),
+        other => other,
+    };
+    Ty::Func(
+        params.into_iter().map(lent).collect(),
+        Box::new(ret),
+        super::ty::Caps::default(),
+    )
 }
 
 // The `$` keeps these apart from a `U` or `K` of the program's own.
@@ -320,6 +329,15 @@ pub fn member(t: &Ty, name: &str) -> Option<Ty> {
         .into_iter()
         .find(|(n, _)| *n == name)
         .map(|(_, t)| t)
+}
+
+/// Whether a type the language has already has a member `name`: its own, an `Option`'s
+/// or a `Result`'s, or one of those every value has. An `extend` block can't add it again.
+pub fn has_member(t: &Ty, name: &str) -> bool {
+    ["ToString", "Equals", "GetHashCode", "CompareTo"].contains(&name)
+        || member(t, name).is_some()
+        || (matches!(t, Ty::Option(_) | Ty::Result(..))
+            && (name == "Unwrap" || option_method(t, name).is_some()))
 }
 
 /// Whether `spec` (the `F2` in `{x:F2}`) can format a value of type `t`. `Err` says why not.

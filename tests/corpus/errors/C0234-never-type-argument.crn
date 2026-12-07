@@ -9,7 +9,7 @@ T? Try<T>(bool go, Func<T> make) {
     return None;
 }
 
-void Main() uses Console {
+void Main() {
     let r = Try(false, () => panic("boom"));
     let h = Holder(() => panic("boom"), 3);
     let fine = Try<int>(false, () => panic("boom"));

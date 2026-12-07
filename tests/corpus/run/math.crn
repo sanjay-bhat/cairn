@@ -1,5 +1,5 @@
 // `Math`: constants, and functions on `double` or on any number type.
-void Main() uses Console {
+void Main() {
     let r = 2.0;
     Console.Print($"{Math.PI * r * r:F3} {Math.Sqrt(16.0)} {Math.Floor(2.7)} {Math.Ceil(2.1)} {Math.Round(2.5)} {Math.Round(3.5)} {Math.Pow(2.0, 10.0)}");
     Console.Print($"{Math.Abs(-5)} {Math.Abs(-2.5)} {Math.Abs(-7L)} {Math.Min(3, 9)} {Math.Max(3, 9)} {Math.Min(1.5, -1.5)} {Math.Max(2L, 5L)} {Math.E:F4}");

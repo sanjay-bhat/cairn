@@ -2,7 +2,7 @@ foreach (x in 5) {
 }
 
 // A tuple and an Option aren't collections either, and a function can't go in a string.
-void Others() uses Console {
+void Others() {
     let pair = (1, 2);
     foreach (part in pair) {
     }

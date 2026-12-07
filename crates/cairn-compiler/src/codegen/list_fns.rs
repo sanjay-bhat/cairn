@@ -15,7 +15,7 @@ use wasm_encoder::{BlockType, HeapType, Instruction as I, ValType};
 const SPAN: Span = Span { start: 0, end: 0 };
 
 fn func(params: Vec<Ty>, ret: Ty) -> Ty {
-    Ty::Func(params, Box::new(ret))
+    Ty::Func(params, Box::new(ret), Default::default())
 }
 
 fn opt(t: &Ty) -> Ty {
@@ -805,7 +805,7 @@ impl FnGen<'_, '_> {
             "Fold" => self.ty_at(span),
             "MinBy" | "MaxBy" | "SortBy" | "GroupBy" | "CountBy" => {
                 match args.first().map(|a| self.ty(&a.value)) {
-                    Some(Ty::Func(_, k)) => *k,
+                    Some(Ty::Func(_, k, _)) => *k,
                     _ => Ty::Unknown,
                 }
             }

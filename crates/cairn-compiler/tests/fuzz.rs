@@ -794,7 +794,8 @@ fn a_break_is_noticed_and_cut_down() {
     assert!(judge(&waiting.text, true, 1).is_none());
     // One that names nothing of the kind, checks, and doesn't build is a break. (This
     // one is a gap that is written down: `KNOWN` is applied after the judging.)
-    let nested = "void Main() uses Console {\n    int Twice(int n) => n * 2;\n    Console.Print($\"{Twice(2)}\");\n}\n";
+    let nested =
+        "void Main() {\n    int Twice(int n) => n * 2;\n    Console.Print($\"{Twice(2)}\");\n}\n";
     let broken = judge(nested, true, 1).expect("a break");
     assert_eq!(broken.promise, "a program with no errors builds");
     assert!(broken.known(), "{}", broken.said);

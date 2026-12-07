@@ -147,7 +147,7 @@ The three limits M5 shipped with, closed by [decision 0023](decisions/0023-scope
 - **A slice needs its range written out** (`xs.Slice(a..b)`): a range held in a variable isn't a value yet.
 - **`foreach` over `list.Indexed()`** builds the list of pairs first; looping without it is an optimisation for later.
 
-- **Numbers, strings and lists can't be interface values**, and `extend int : Display` (or an `extend` of `string` or `List`) isn't visible to callers yet.
+- **Numbers, strings and lists can't be interface values**, and `extend int : Display` (or an `extend` of `string` or `List`) isn't visible to callers yet. (Since decision 0062, in Phase 4, the methods and properties of such a block are; its interfaces still aren't.)
 - **Not compiled yet**: static methods of a generic type (`Box<int>.Zero()`), a generic method called through an interface value, static methods in interfaces (`From`), and `==` on interface values.
 - **A vtable is built each time** an object becomes an interface value. Building each one once, as a constant, is an optimisation for later.
 - **Type arguments are worked out left to right**, so some orders need help: `[] == []` and `None == None` have no type at all, and `Largest(1, 2L, 3)` types the `1` as an `int` before it sees the `long`. Writing the type (`let e: Maybe<int> = ...`) always works. `Maybe<int>.Nothing` isn't compiled yet either.

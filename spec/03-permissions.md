@@ -14,7 +14,7 @@ int Add(int a, int b) => a + b;   // no clause: pure
 
 A function without a `uses` clause can compute, allocate, and call other functions without a `uses` clause. It can't do I/O, read the time, or draw random numbers.
 
-The clauses have been read since Phase 1. `cairn check` enforces the rules below from Phase 4's milestone 6, before the first binding that does I/O ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md)).
+The clauses have been read since Phase 1, and `cairn check` holds every program to the rules below since Phase 4's milestone 6, before the first binding that does I/O ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md); what building it settled is [decision 0061](../docs/decisions/0061-the-uses-check-as-built.md)). What the module says of itself and what the host grants ([At run time](#at-run-time)) come with the bindings, later in the same milestone.
 
 ## Capabilities
 
@@ -37,7 +37,7 @@ The clauses have been read since Phase 1. `cairn check` enforces the rules below
 ## Checking rules
 
 1. **Calls:** calling a function that uses capability *C* requires the caller to declare *C*.
-2. **Lambdas** infer their capabilities from their bodies. Calling one needs them, as calling any function does.
+2. **Lambdas** infer their capabilities from their bodies. Calling one needs them, as calling any function does. A lambda written where a function type is wanted takes that type's clause when it uses no more than it, so `[() => 1]` is a `List<Func<int> uses Net>` where one is wanted.
 3. **Function types** carry capabilities: `Func<string, Task<Order>> uses Net`. A function value with more capabilities than its type allows is a compile error, except for a borrowed parameter (below).
 4. **Interface methods** declare capabilities in their signatures. An implementation may use fewer, never more.
 5. **Top-level statements** get the capabilities declared by a `uses` line at the top of the entry file:
@@ -49,13 +49,41 @@ The clauses have been read since Phase 1. `cairn check` enforces the rules below
    ```
 
    A `Main` function declares them in its own clause instead.
-6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and `Net`, `Serve`, `Dom`, `Fs` and `Ffi` refused unless a test opts in with an attribute such as `[Allow(Net)]`.
+6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and every other capability refused (`Net`, `Serve`, `Fs`, `Env`, `Dom`, `Spawn`, `Ffi`) unless a test opts in with an attribute such as `[Allow(Net)]`, which takes one capability or several.
 
-Three smaller rules:
+Smaller rules:
 
 - A `uses` clause names capabilities that exist; an unknown name is an error.
-- A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round.
-- Declaring a capability the body doesn't use is a warning, with a fix that removes it. An interface's method, an `extern` and a function with a hole in it are left alone.
+- A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round. `Db.Write` includes reading.
+- Declaring a capability the body doesn't use is a warning, with a fix that removes it. An interface's method, an `extern` and a function with a hole in it are left alone. The entry file's `uses` line is held to the same; a capability one of the file's tests or evals uses isn't called unused.
+- Where a value may be either of two functions, it needs what either does: the branches of an `if` or a `match`, and the items of a list nobody gave a type.
+- A local function declares what it uses, as any function does.
+
+## Code that declares nothing
+
+Only a function, a method and the entry file's statements have somewhere to write a `uses` clause. Code that runs without being called by name uses nothing:
+
+- a property;
+- a constructor;
+- the value a field starts with, and a field's default value;
+- a constant's value (a top-level `let` of a source file, chapter 6);
+- a `ToString()` and a `CompareTo(other)` method, which the language calls itself: wherever a value is printed or put in a string, and wherever two are compared or a list is sorted. A `uses` clause on one is an error.
+
+A parameter's default value is part of its function, which declares what the value uses. A class that needs a capability to be made is made by a function that declares it:
+
+```cairn
+class Pages {
+    Store store;
+    int size;
+
+    public Pages(Store store, int size) {
+        this.store = store;
+        this.size = size;
+    }
+}
+
+Pages Open(Store store) uses Db.Read => Pages(store, store.Count("pages"));
+```
 
 ## Functions passed as arguments
 
@@ -67,7 +95,7 @@ async List<Repo> LoadAll(List<string> names) uses Net {
 
 - **A parameter whose type is a function type with no `uses` clause is borrowed**, wherever a parameter is written: on a function, a method, a lambda, an interface's method, or inside a function type (the first `Func` in `Func<Func<int, int>, int>`). The function it is given may use anything, and the call needs of its caller whatever that function uses. `LoadAll` needs `Net` because the lambda it gives `Select` does.
 - **Every mention of a borrowed function is one of two things**, wherever it is written, a lambda's body included: the function being called, `f(x)`; or an argument, as it is, to another borrowed parameter. Anything else keeps it and is an error with a fix: storing it in a field, a `let` or a collection; returning it, from the function or from a lambda (`() => f`); wrapping it (`Some(f)`, a tuple, a record); passing it to a parameter that isn't borrowed, a parameter of a generic type `T` included.
-- **A lambda that mentions a borrowed function is borrowed too**, and the same two rules hold for every mention of it.
+- **A lambda that mentions a borrowed function is borrowed too**, and the same two rules hold for every mention of it. A local function can be kept, so it can't use one: it takes the function as a parameter of its own.
 - **Only the outermost `uses` is relaxed.** The parameter and result types of a borrowed function are checked exactly.
 - **Type arguments must match in `uses` exactly.** Rule 3's "fewer fit where more are allowed" holds where one function value is passed or assigned; `List<Func<int>>` and `List<Func<int> uses Net>` are different types, and neither fits the other. A generic parameter `T` given a lambda takes the lambda's exact type, `uses` and all.
 - **Borrowed is read from the signature alone**, never from a body, so it is part of what other files are checked against (chapter 6) and can't change without the signature changing.
@@ -98,7 +126,7 @@ A list of functions isn't borrowed, nor an optional one. How a value that holds 
 Missing capabilities are errors with a fix:
 
 ```text
-error[C0260]: `Summarize` calls `Llm.Ask`, which uses Llm
+error[C0261]: `Summarize` calls `Llm.Ask`, which uses Llm
   --> src/summary.crn:12:18
    |
 12 |     return await Llm.Ask<Summary>(prompt);
@@ -111,6 +139,19 @@ help: declare it on `Summarize`
 ```
 
 The same error is available as JSON for tools and coding agents (`cairn check --format json`).
+
+| Code | Says |
+|---|---|
+| C0261 | A call needs a capability its caller doesn't declare. The fix writes it: on the function, or in the file's `uses` line |
+| C0262 | A name that isn't a capability, `Nothing` out of place, or a `uses` clause on a type that isn't a function |
+| C0263 | A function uses more than the type wanted allows, or two types differ in what the function types inside them use |
+| C0264 | A borrowed function is kept. The fix writes `uses Nothing` on the parameter's type |
+| C0265 | An implementation uses more than its interface's method |
+| C0266 | A warning: a capability declared and not used. The fix removes it |
+| C0267 | A test or an eval needs a capability tests aren't given. The fix writes `[Allow(...)]` |
+| C0268 | Code that declares nothing needs a capability |
+
+Until the standard library's own files declare what they use (Phase 5), the compiler holds a table for its namespaces: `Http.Serve` uses `Serve` and the rest of `Http` uses `Net`; `Llm`, `Agent`, `Chat` and `Score.Judge` use `Llm`; `Dataset` uses `Fs`, except in a test or an eval, where the runner reads it ([chapter 5](05-ai.md)); `Time` uses `Clock`; `Random` uses `Random`; `Dom` uses `Dom`. A call the compiler can't yet see into, a method of a value one of those gave back, is charged nothing.
 
 ## At run time
 

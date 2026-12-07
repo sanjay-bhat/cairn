@@ -203,6 +203,14 @@ impl<'a> Ide<'a> {
 
     // ---------------------------------------------------------------- declarations
 
+    /// The name members go by when the `extend` block whose type is written at `target`
+    /// adds to a type the program didn't declare (decision 0062).
+    fn ext_owner(&self, target: Span) -> Option<String> {
+        let syms = &self.analysis.syms;
+        let (_, i) = syms.std_ext_at.iter().find(|(s, _)| *s == target)?;
+        Some(syms.std_ext[*i].1.name.clone())
+    }
+
     fn add_decl(&mut self, target: Target, name: Span, code: String, doc: &Option<String>) {
         self.decls.push(Decl {
             target,
@@ -293,7 +301,11 @@ impl<'a> Ide<'a> {
                 self.declare_members(&i.members, &i.name.name);
             }
             ItemKind::Extend(x) => {
-                if let TypeKind::Named { path, .. } = &x.target.kind {
+                // A type the program didn't declare (`extend int`, `extend List<int>`):
+                // its added members go by the type as the checker writes it.
+                if let Some(owner) = self.ext_owner(x.target.span) {
+                    self.declare_members(&x.members, &owner);
+                } else if let TypeKind::Named { path, .. } = &x.target.kind {
                     if let Some(last) = path.segments.last() {
                         let owner = last.name.clone();
                         self.declare_members(&x.members, &owner);
@@ -988,8 +1000,10 @@ impl<'a> Ide<'a> {
                     ItemKind::Class(c) => Some(c.name.name.as_str()),
                     ItemKind::Enum(e) => Some(e.name.name.as_str()),
                     // Members added to a type from outside it see the type's own.
+                    // (Not for a type the program didn't declare: there a bare name is
+                    // never a member, decision 0062.)
                     ItemKind::Extend(x) => match &x.target.kind {
-                        TypeKind::Named { path, .. } => {
+                        TypeKind::Named { path, .. } if self.ext_owner(x.target.span).is_none() => {
                             path.segments.last().map(|s| s.name.as_str())
                         }
                         _ => None,
@@ -1404,6 +1418,26 @@ impl Found<'_> {
             if let Ty::Option(inner) = ty {
                 ty = *inner;
             }
+        }
+        // What an `extend` block added to a type the program didn't declare: to a value
+        // of the type, or (a static method) to the type's name before the dot.
+        let syms = &self.analysis.syms;
+        let added = match &base.kind {
+            ExprKind::Name(id) if ty.is_vague() => syms
+                .ext_named(&id.name)
+                .map(|(_, d)| d)
+                .filter(|d| d.methods.iter().any(|m| m.name == name.name && m.is_static)),
+            _ => syms.ext(&ty).filter(|d| {
+                d.methods.iter().any(|m| m.name == name.name)
+                    || d.properties.iter().any(|(p, _)| *p == name.name)
+            }),
+        };
+        if let Some(def) = added {
+            self.uses.push((
+                name.span,
+                Target::Member(def.name.clone(), name.name.clone()),
+            ));
+            return;
         }
         let types = &self.analysis.syms.types;
         match &ty {

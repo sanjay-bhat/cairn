@@ -18,7 +18,7 @@ record Blob(double A) : Shape { public double Area() => A; }
 
 string Describe<T>(T s) where T : Shape => s.Label;
 
-void Main() uses Console {
+void Main() {
     let s: Shape = Ci(1.0);
     let q: Shape = Sq(2.0);
     let b: Shape = Blob(5.0);

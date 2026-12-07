@@ -3165,6 +3165,65 @@
           "sources": [
             "decision:0060"
           ]
+        },
+        {
+          "id": "d0061-uses-checked",
+          "title": "The permission slips get checked",
+          "scene": "code",
+          "caption": "`uses` had been written since the first day and never checked. Now a call that needs the network, from a function that doesn't say so, is an error with the fix attached.",
+          "file": "tests/corpus/errors/C0261-uses-missing.crn",
+          "lines": [
+            "async string Fetch(string url) uses Net => ...;",
+            "",
+            "async string Title(string url) =>",
+            "    await Fetch(url);",
+            "",
+            "// `Title` calls `Fetch`, which uses Net",
+            "// help: declare it on `Title`"
+          ],
+          "stamp": "C0261",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "Each of these can be relaxed without breaking a program. None can be tightened later without breaking one."
+            }
+          ],
+          "sources": [
+            "decision:0061",
+            "decision:0048",
+            "doc:tests/corpus/errors/C0261-uses-missing.crn"
+          ]
+        },
+        {
+          "id": "d0062-extend-any-type",
+          "title": "The fuzzer finds the one gap",
+          "scene": "code",
+          "caption": "One gap in the new check was written down and held by a test program. The fuzzer went through it in a night: with any `extend int` in a program, a call to a method that didn't exist passed the check. So the feature was built instead of the gap being listed.",
+          "file": "tests/corpus/run/extend-standard-types.crn",
+          "lines": [
+            "extend int {",
+            "    int Twice() => this * 2;",
+            "    int Reads(Store store) uses Db.Read =>",
+            "        store.Count(\"a\") + this;",
+            "}",
+            "",
+            "Console.Print(3.Twice());   // 6",
+            "// 3.Thrice() is C0203 again"
+          ],
+          "stamp": "0062",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "The grammar, chapter 1 and the bodies already being checked all say the feature exists."
+            }
+          ],
+          "sources": [
+            "decision:0062",
+            "decision:0061",
+            "doc:tests/corpus/run/extend-standard-types.crn"
+          ]
         }
       ]
     },

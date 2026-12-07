@@ -12,11 +12,13 @@ int Apply(Func<int, int> f, int x) => f(x);
 
 Func<int, int> Adder(int n) => (int x) => x + n;
 
-Func<int, int> Compose(Func<int, int> f, Func<int, int> g) => (int x) => g(f(x));
+// The lambda it gives back keeps `f` and `g`, so their types say what they may use.
+Func<int, int> Compose(Func<int, int> uses Nothing f, Func<int, int> uses Nothing g) =>
+    (int x) => g(f(x));
 
 T Twice<T>(Func<T, T> f, T x) => f(f(x));
 
-void Main() uses Console {
+void Main() {
     let double = (int x) => x * 2;
     let add = (int a, int b) => a + b;
     Console.Print($"{double(4)} {add(2, 3)} {Apply(double, 5)} {Apply(Double, 6)} {Apply(x => x + 1, 1)}");

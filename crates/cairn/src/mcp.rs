@@ -3158,14 +3158,31 @@ mod tests {
         let refused = call(
             &mut s,
             "run",
-            &code("int Fetch(string url) uses Net {\n    return 1;\n}\nConsole.Print(Fetch(\"x\"));\n", ""),
+            &code("uses Net;\nint Fetch(string url) uses Net {\n    return 1;\n}\nConsole.Print(Fetch(\"x\"));\n", ""),
         )
         .unwrap();
         assert_eq!(refused.get("ran"), &Value::Bool(false));
         let first = &refused.get("refused").as_array()[0];
         assert_eq!(first.get("capability").as_str(), Some("Net"));
-        assert_eq!(first.get("declaredBy").as_str(), Some("Fetch"));
+        assert_eq!(first.get("declaredBy").as_str(), Some("the file"));
         assert_eq!(first.get("line").as_u32(), Some(1));
+        let second = &refused.get("refused").as_array()[1];
+        assert_eq!(second.get("declaredBy").as_str(), Some("Fetch"));
+        assert_eq!(second.get("line").as_u32(), Some(2));
+        // Without the `uses` line the call is an error (C0261), and nothing is asked of
+        // `run`.
+        let undeclared = call(
+            &mut s,
+            "run",
+            &code("int Fetch(string url) uses Net {\n    return 1;\n}\nConsole.Print(Fetch(\"x\"));\n", ""),
+        )
+        .unwrap();
+        assert_eq!(undeclared.get("ran"), &Value::Bool(false));
+        assert!(undeclared
+            .get("diagnostics")
+            .as_array()
+            .iter()
+            .any(|d| d.get("code").as_str() == Some("C0261")));
         // A program with errors isn't run: its diagnostics come back as `check` gives them.
         let broken = call(&mut s, "run", &code("Console.Print(nope);\n", "")).unwrap();
         assert_eq!(broken.get("ran"), &Value::Bool(false));

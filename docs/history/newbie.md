@@ -592,6 +592,39 @@ As of 5 December 2026, the state of the union:
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.
 
+## Day nine, into the night: the permission slips get checked (decision 61)
+
+*7 December.*
+
+Since day one, a Cairn function has been able to write `uses Net` to say it talks to the network. And since day one, nobody checked. You could write `uses Net` on a function that adds two numbers, or leave it off one that phones home, and the compiler would nod along like a bouncer asleep on his stool.
+
+The bouncer is awake now. Call a function that uses the network from one that doesn't say so, and you get error C0261, with the fix attached: the missing two words, written in the right place.
+
+Waking him up turned up a small embarrassment. Fifty-one of Cairn's own test programs said `uses Console`, which isn't a permission and never was (printing is free). They had been wrong for days and nothing had noticed, which is rather the point of checking.
+
+A few rules came out of the building, each one the strict choice, because loosening a rule later breaks nobody's program and tightening one does:
+
+- A function you were only lent (see day seven) really can't be kept. Tuck it into a variable and the compiler says no, and offers to write `uses Nothing` on it, which is the promise that it does nothing sneaky and so is safe to keep.
+- The code that builds an object, and anything that looks like reading a field, uses nothing. If making a thing needs the database, a function with a name does it and says so.
+- Tests get a clock that doesn't tick, dice that always roll the same, recorded model answers and an empty database. Anything else, the test has to ask for by name: `[Allow(Net)]`.
+- Say you need a permission and then don't use it, and you get a warning, with the fix that deletes it. No hoarding.
+
+What isn't done yet: nothing in Cairn can actually reach the network. That comes next, and it arrives into a language that already checks who asked.
+
+### And then the robot found a hole (decision 62)
+
+Cairn has a program whose whole job is to break Cairn. It takes the test programs, scrambles them sixty thousand ways, and checks that the compiler keeps its promises. One promise: if the checker says a program is fine, it builds.
+
+On its second night shift after the bouncer woke up, it found a liar.
+
+Cairn lets you teach old types new tricks: `extend int { int Twice() => this * 2; }`, and now `3.Twice()` means something. Or it was supposed to. The checker had never actually looked those tricks up. Worse, the moment a program taught `int` anything at all, the checker stopped asking whether *any* trick on *any* built-in type existed. `3.DoTheLaundry()`? Sure, sounds plausible.
+
+That was a white lie when it was only about typos. With permissions being checked it became a real one: a trick that reads the database could be called from a function that swore it touched nothing.
+
+There were three ways out: ban the feature, add the hole to the list of known holes, or build the thing properly. The list of known holes is not allowed to grow, so: built properly. `3.Twice()` now checks, runs, and has to show its permission slip like everybody else. And `3.DoTheLaundry()` is an error again, as nature intended.
+
+One rule came with it: you can teach `int` new tricks, and you can't un-teach it old ones. No redefining what `ToString` means for every number in the program. That way lies madness.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

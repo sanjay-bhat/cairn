@@ -30,7 +30,7 @@ impl Gen<'_> {
     /// The struct every value of the function type `fty` starts with, and the Wasm type of
     /// the function it points at (always the next index).
     pub(super) fn closure_type(&mut self, fty: &Ty) -> Result<u32, Ty> {
-        let Ty::Func(ps, r) = fty else {
+        let Ty::Func(ps, r, _) = fty else {
             return Err(fty.clone());
         };
         let key = GcKey::Closure(fty.clone());
@@ -134,7 +134,7 @@ fn fn_value_type(params: Vec<Ty>, ret: &Ty, is_async: bool) -> Ty {
     } else {
         ret.clone()
     };
-    Ty::Func(params, Box::new(ret))
+    Ty::Func(params, Box::new(ret), Default::default())
 }
 
 /// What a lambda takes from the code around it.
@@ -179,7 +179,7 @@ impl FnGen<'_, '_> {
     /// `(int x) => x + n`: the lambda's code as its own function, and here a struct holding
     /// a reference to it and what it captured.
     pub(super) fn lambda(&mut self, params: &[Param], body: &Expr, t: &Ty, span: Span) -> R<Ty> {
-        let Ty::Func(ptys, ret) = t else {
+        let Ty::Func(ptys, ret, _) = t else {
             return self.unsupported("a lambda whose type isn't known", 2, span);
         };
         if !ptys.iter().all(is_concrete) || ptys.len() != params.len() {
@@ -395,7 +395,7 @@ impl FnGen<'_, '_> {
 
     /// Calls the function value on the stack, of type `fty`, with `args`.
     pub(super) fn call_value(&mut self, fty: &Ty, args: &[Arg], span: Span) -> R<Ty> {
-        let Ty::Func(ptys, ret) = fty else {
+        let Ty::Func(ptys, ret, _) = fty else {
             return self.unsupported("calling this", 2, span);
         };
         self.valtype(fty, span)?;

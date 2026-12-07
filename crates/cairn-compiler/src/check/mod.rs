@@ -13,6 +13,7 @@ pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
+mod uses;
 pub mod view;
 pub mod visibility;
 
@@ -23,7 +24,8 @@ use exhaust::{Ctor, Ctors, Pat};
 use std::collections::HashMap;
 use std::sync::Arc;
 use symbols::{suggest, CaseSig, ConstSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
-use ty::{Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
+use ty::{Caps, Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
+use uses::{Under, Why};
 
 /// Checks a parsed file and returns its diagnostics.
 pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
@@ -314,6 +316,11 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             let_names: HashMap::new(),
             wants: HashMap::new(),
             optional_members: Default::default(),
+            lending: None,
+            lambdas: Vec::new(),
+            tests_needed: Vec::new(),
+            tests_unsure: false,
+            borrowed_types: HashMap::new(),
         };
         c.file(file);
         let uses = c
@@ -529,6 +536,17 @@ const MAX_FILE_TYPE_PARTS: usize = 1_000_000;
 /// How many missing cases a `match` error lists before saying "and more".
 const MISSING_LIMIT: usize = 12;
 
+/// How far `assignable_as` looks at what a function type uses.
+#[derive(Clone, Copy, PartialEq)]
+enum CapsRule {
+    /// Not at all: would the value fit if capabilities weren't there?
+    Ignored,
+    /// One function passed or assigned: it may use fewer than are allowed.
+    Outermost,
+    /// Inside another type: the two say the same.
+    Exact,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum LocalKind {
     /// A `let` binding; the span is the `let` keyword, for the "use `var`" fix.
@@ -584,6 +602,8 @@ struct FnCtx {
     awaits: bool,
     /// In an `async Stream<T>` function: `T`, what `yield` gives (decision 0060).
     yields: Option<Ty>,
+    /// What this code may use, and what it has needed (chapter 3, `uses.rs`).
+    uses: Under,
 }
 
 struct Checker<'a> {
@@ -638,6 +658,21 @@ struct Checker<'a> {
     /// `x?.m` where `m` itself is optional, by span: its type is `m`'s own, so a `Func<T>?`
     /// there is an optional function, which `x?.m()` can't call.
     optional_members: std::collections::HashSet<(u32, u32)>,
+    /// The expression about to be checked that may be a borrowed function: a call's
+    /// callee, or an argument to a parameter that borrows (chapter 3).
+    lending: Option<(u32, u32)>,
+    /// Each lambda and local function being checked: how many scopes were open where it
+    /// began, and the first function borrowed from outside it that it mentions.
+    lambdas: Vec<(usize, Option<String>)>,
+    /// What the file's tests and evals needed: a capability its `uses` line declares for
+    /// them isn't unused.
+    tests_needed: Vec<String>,
+    /// A test or an eval has a hole in it, or calls something nothing is known of: what
+    /// the file's tests need isn't all known.
+    tests_unsure: bool,
+    /// Where each borrowed parameter's type ends, by where its name is declared, for the
+    /// fix that writes `uses Nothing` there. A parameter leaves once the fix is offered.
+    borrowed_types: HashMap<u32, u32>,
 }
 
 impl Checker<'_> {
@@ -654,6 +689,18 @@ impl Checker<'_> {
         };
         let generics = self.ctx.generics.clone();
         let ty = r.resolve(t, &generics, &mut self.diags);
+        self.check_keys(&ty, t.span);
+        ty
+    }
+
+    /// A parameter's type: a function type with no `uses` clause is borrowed (chapter 3).
+    fn resolve_param(&mut self, t: &Type) -> Ty {
+        let r = Resolver {
+            type_names: &self.type_names,
+            names: self.names,
+        };
+        let generics = self.ctx.generics.clone();
+        let ty = r.resolve_param(t, &generics, &mut self.diags);
         self.check_keys(&ty, t.span);
         ty
     }
@@ -808,7 +855,7 @@ impl Checker<'_> {
         ];
         let built =
             PRIMITIVE_NAMES.contains(&id.name.as_str()) || BUILT.contains(&id.name.as_str());
-        if !built || !self.type_word(&id.name) || self.syms.std_extended {
+        if !built || !self.type_word(&id.name) {
             return false;
         }
         let mut d = Diagnostic::error(
@@ -843,7 +890,7 @@ impl Checker<'_> {
     /// while part of it is still open: `[]` holds what? Said once, and not on top of an
     /// error that already explains why the type isn't known.
     fn open_type(&mut self, e: &Expr, t: &Ty) {
-        if !t.has_unknown() || t.is_vague() || self.syms.std_extended {
+        if !t.has_unknown() || t.is_vague() {
             return;
         }
         // A part that comes from a later phase's module (`Http.Get(...)`, a `let` that
@@ -1102,12 +1149,38 @@ impl Checker<'_> {
     }
 
     /// Whether `base` is a type with no members of its own: a number, a `bool`, a
-    /// function, a tuple or `void`. An `extend` block of a standard type may have added
-    /// some, and every value can be printed, compared and hashed.
+    /// function, a tuple or `void`. Every value can be printed, compared and hashed. (What
+    /// an `extend` block added is looked for before this is asked.)
     fn memberless(&self, base: &Ty, name: &str) -> bool {
         let bare =
             base.is_numeric() || matches!(base, Ty::Bool | Ty::Func(..) | Ty::Tuple(_) | Ty::Void);
-        bare && !self.syms.std_extended && !["ToString", "Equals", "GetHashCode"].contains(&name)
+        bare && !["ToString", "Equals", "GetHashCode"].contains(&name)
+    }
+
+    /// A method an `extend` block adds to `base`, a type the program didn't declare:
+    /// `extend int { int Twice() => this * 2; }` and `3.Twice()`.
+    fn ext_method(&self, base: &Ty, name: &str) -> Option<FnSig> {
+        let def = self.syms.ext(base)?;
+        def.methods
+            .iter()
+            .find(|m| m.name == name && !m.is_static)
+            .cloned()
+    }
+
+    /// A static method an `extend` block adds to the type named before the dot:
+    /// `int.Zero()`.
+    fn ext_static(&self, base: &Expr, name: &str) -> Option<FnSig> {
+        let ExprKind::Name(id) = &base.kind else {
+            return None;
+        };
+        if !self.type_word(&id.name) {
+            return None;
+        }
+        let (_, def) = self.syms.ext_named(&id.name)?;
+        def.methods
+            .iter()
+            .find(|m| m.name == name && m.is_static)
+            .cloned()
     }
 
     /// `Assert.Equal(a, b)` and the rest (decision 0024).
@@ -1315,14 +1388,15 @@ impl Checker<'_> {
             let want = Ty::Func(
                 vec![item.clone()],
                 Box::new(Ty::Task(Box::new(Ty::Unknown))),
+                Caps::borrowed(),
             );
-            let f = self.value(given[1], Some(&want));
+            let f = self.argument(given[1], &want, "Task.All");
             if let Some(m) = max {
                 let t = self.value(m, Some(&Ty::Int));
                 self.expect_expr(m, &t, &Ty::Int);
             }
             match &f {
-                Ty::Func(ps, r) if ps.len() == 1 => {
+                Ty::Func(ps, r, _) if ps.len() == 1 => {
                     self.expect_ty(given[1].span, &item, &ps[0]);
                     match &**r {
                         Ty::Task(t) => (**t).clone(),
@@ -2082,6 +2156,18 @@ impl Checker<'_> {
 
     /// Can a value of type `found` be used where `expected` is wanted?
     fn assignable(&self, found: &Ty, expected: &Ty) -> bool {
+        self.assignable_as(found, expected, CapsRule::Outermost)
+    }
+
+    /// `assignable`, saying how far what a function uses is looked at (chapter 3): one
+    /// function passed or assigned may use fewer capabilities than are allowed, and inside
+    /// any other type (a type argument, a function's own parameters and result) the two
+    /// must say the same.
+    fn assignable_as(&self, found: &Ty, expected: &Ty, rule: CapsRule) -> bool {
+        let inner = match rule {
+            CapsRule::Ignored => CapsRule::Ignored,
+            _ => CapsRule::Exact,
+        };
         // A range is the one library type whose shape is fully known: it fits where a range
         // is wanted, or something not known yet, and nowhere else (`let s: string = 1..3;`).
         if matches!(found, Ty::Opaque(n, _) if n == "Range")
@@ -2101,21 +2187,36 @@ impl Checker<'_> {
             | (Ty::Set(a), Ty::Set(b))
             | (Ty::Deque(a), Ty::Deque(b))
             | (Ty::Buffer(a), Ty::Buffer(b))
-            | (Ty::Task(a), Ty::Task(b)) => self.assignable(a, b),
+            | (Ty::Task(a), Ty::Task(b))
+            | (Ty::Stream(a), Ty::Stream(b)) => self.assignable_as(a, b, inner),
             (Ty::Result(a, e), Ty::Result(b, f)) | (Ty::Map(a, e), Ty::Map(b, f)) => {
-                self.assignable(a, b) && self.assignable(e, f)
+                self.assignable_as(a, b, inner) && self.assignable_as(e, f, inner)
             }
             (Ty::Tuple(a), Ty::Tuple(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.assignable(x, y))
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(x, y)| self.assignable_as(x, y, inner))
             }
-            (Ty::Func(pa, ra), Ty::Func(pb, rb)) => {
+            (Ty::Func(pa, ra, ca), Ty::Func(pb, rb, cb)) => {
                 pa.len() == pb.len()
-                    && pa.iter().zip(pb).all(|(x, y)| self.assignable(y, x))
-                    && self.assignable(ra, rb)
+                    && pa
+                        .iter()
+                        .zip(pb)
+                        .all(|(x, y)| self.assignable_as(y, x, inner))
+                    && self.assignable_as(ra, rb, inner)
+                    && match rule {
+                        CapsRule::Ignored => true,
+                        CapsRule::Outermost => ca.within(cb),
+                        CapsRule::Exact => ca.same(cb),
+                    }
             }
             (Ty::Named(n, a), Ty::Named(m, b)) => {
                 if n == m {
-                    return a.iter().zip(b).all(|(x, y)| self.assignable(x, y));
+                    return a
+                        .iter()
+                        .zip(b)
+                        .all(|(x, y)| self.assignable_as(x, y, inner));
                 }
                 self.implements_as(found, m, b)
             }
@@ -2149,6 +2250,15 @@ impl Checker<'_> {
 
     /// Reports `found` where `expected` was wanted, with a fix when an obvious one exists.
     fn mismatch(&mut self, expr: Option<&Expr>, span: Span, found: &Ty, expected: &Ty) {
+        // The types agree but for what the function uses: say that, not "expected `Func<int>`,
+        // found `Func<int> uses Net`".
+        if self.assignable_as(found, expected, CapsRule::Ignored) {
+            if let Some(mut d) = self.uses_too_much(found, expected) {
+                d.span = span;
+                self.err(d);
+            }
+            return;
+        }
         // `_` means nothing to the reader: the unknown parts (from the standard library,
         // which has no signatures yet) take the expected type's parts, which they match.
         let shown = found.fill_unknown(expected).describe();
@@ -2214,7 +2324,7 @@ impl Checker<'_> {
     /// directly or through `?.` (`Func<T>?` where `T?` was wanted).
     fn uncalled(&self, found: &Ty, expected: &Ty) -> bool {
         match (found, expected) {
-            (Ty::Func(params, ret), _) => {
+            (Ty::Func(params, ret, _), _) => {
                 params.is_empty() && !ret.is_vague() && self.assignable(ret, expected)
             }
             (Ty::Option(f), Ty::Option(e)) => self.uncalled(f, e),
@@ -2248,7 +2358,12 @@ impl Checker<'_> {
             self.mismatch(Some(e), e.span, &t, expected);
             return expected.clone();
         }
-        t
+        // `Some(Pure)` where a `Func<int> uses Net?` is wanted: one function, which may use
+        // fewer, so the value made is of the type wanted.
+        match (t, expected) {
+            (Ty::Func(ps, r, _), Ty::Func(_, _, allowed)) => Ty::Func(ps, r, allowed.clone()),
+            (t, _) => t,
+        }
     }
 
     /// Infers generic parameters by matching a parameter type against an argument type.
@@ -2274,7 +2389,7 @@ impl Checker<'_> {
                     self.unify(p, a, subst);
                 }
             }
-            (Ty::Func(ps, pr), Ty::Func(as_, ar)) => {
+            (Ty::Func(ps, pr, _), Ty::Func(as_, ar, _)) => {
                 for (p, a) in ps.iter().zip(as_) {
                     self.unify(p, a, subst);
                 }
@@ -2287,6 +2402,17 @@ impl Checker<'_> {
     // ------------------------------------------------------------------ file and items
 
     fn file(&mut self, file: &File) {
+        // What the file's statements may use: the entry file's `uses` line. Another file's
+        // are constants, which use nothing, and a test file's are made for each test.
+        let line = file.decls.iter().find_map(|d| match d {
+            TopDecl::Uses(caps, _) => Some(caps.as_slice()),
+            _ => None,
+        });
+        self.ctx.uses = match self.role {
+            Role::Entry => self.under_statements(line),
+            Role::Test => self.under_test("a test file's `let`", &[], Span::at(self.base)),
+            Role::Source => Under::pure("a constant's value"),
+        };
         // Top-level statements first: they define the globals that functions and tests see.
         self.scopes.push(HashMap::new());
         for decl in &file.decls {
@@ -2318,6 +2444,9 @@ impl Checker<'_> {
                 self.item(item, None);
             }
         }
+        if self.role == Role::Entry {
+            self.unused_line(file);
+        }
     }
 
     /// A type of the program's own that doesn't say it is `Iterable`: nothing to loop over.
@@ -2347,7 +2476,8 @@ impl Checker<'_> {
         if !written.iter().any(|p| p.default.is_some()) {
             return;
         }
-        let ctx = self.member_ctx(owner, true, None);
+        let mut ctx = self.member_ctx(owner, true, None);
+        ctx.uses = Under::pure("a field's default value");
         self.with_ctx(ctx, |c| {
             c.push();
             for (p, sig) in written.iter().zip(sigs) {
@@ -2424,8 +2554,8 @@ impl Checker<'_> {
                     return;
                 }
                 // Extending a built-in or standard-library type: check bodies with `this`
-                // as that type. Their signatures aren't visible to callers yet. (An unknown
-                // target was already reported while collecting declarations.)
+                // as that type. (An unknown target, and anything wrong in a signature,
+                // was already reported while collecting declarations.)
                 let self_ty = {
                     let r = Resolver {
                         type_names: &self.type_names,
@@ -2443,16 +2573,36 @@ impl Checker<'_> {
                             };
                             symbols::fn_sig(&r, f, m.is_static, &[], &mut d)
                         };
-                        self.diags.extend(d);
                         let ctx = FnCtx {
                             ret: Some(sig.ret.clone()),
                             self_ty: (!m.is_static).then(|| self_ty.clone()),
                             generics: sig.generics.clone(),
                             bounds: sig.bounds.clone(),
                             in_static: m.is_static,
+                            uses: self.under_method(f, &sig.uses, m.is_static),
                             ..FnCtx::default()
                         };
                         self.with_ctx(ctx, |c| c.fn_body(f, &sig));
+                    }
+                    if let ItemKind::Property(p) = &m.kind {
+                        let ty = {
+                            let r = Resolver {
+                                type_names: &self.type_names,
+                                names: self.names,
+                            };
+                            r.resolve(&p.ty, &[], &mut Vec::new())
+                        };
+                        let ctx = FnCtx {
+                            ret: Some(ty.clone()),
+                            self_ty: (!m.is_static).then(|| self_ty.clone()),
+                            in_static: m.is_static,
+                            uses: Under::pure("a property"),
+                            ..FnCtx::default()
+                        };
+                        self.with_ctx(ctx, |c| {
+                            let found = c.value(&p.body, Some(&ty));
+                            c.expect_ty(p.body.span, &found, &ty);
+                        });
                     }
                 }
             }
@@ -2460,7 +2610,8 @@ impl Checker<'_> {
                 let Some(owner) = owner else { return };
                 let ctx = self.member_ctx(owner, false, None);
                 let ty = self.with_ctx(ctx, |c| c.resolve(&p.ty));
-                let ctx = self.member_ctx(owner, false, Some(ty.clone()));
+                let mut ctx = self.member_ctx(owner, false, Some(ty.clone()));
+                ctx.uses = Under::pure("a property");
                 self.with_ctx(ctx, |c| {
                     let found = c.value(&p.body, Some(&ty));
                     c.expect_ty(p.body.span, &found, &ty);
@@ -2472,6 +2623,7 @@ impl Checker<'_> {
                 };
                 let mut ctx = self.member_ctx(owner, false, None);
                 ctx.in_init = true;
+                ctx.uses = Under::pure("a field's value");
                 self.with_ctx(ctx, |c| {
                     let ty = c.resolve(&fd.ty);
                     let found = c.value(init, Some(&ty));
@@ -2498,6 +2650,7 @@ impl Checker<'_> {
                 }
                 let mut ctx = self.member_ctx(owner, false, Some(Ty::Void));
                 ctx.in_ctor = true;
+                ctx.uses = Under::pure("a constructor");
                 let params: Vec<ParamSig> = self
                     .def(owner)
                     .and_then(|d| d.ctor.clone())
@@ -2528,25 +2681,33 @@ impl Checker<'_> {
             ItemKind::Test(t) => {
                 let ctx = FnCtx {
                     awaits: true,
+                    uses: self.under_test("a test", &item.attrs, item.span),
                     ..FnCtx::default()
                 };
-                self.with_ctx(ctx, |c| {
+                let needed = self.with_ctx(ctx, |c| {
                     c.block(&t.body, None);
+                    (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
+                self.tests_needed.extend(needed.0);
+                self.tests_unsure |= needed.1 || self.hole_within(item.span);
             }
             ItemKind::Eval(e) => {
                 let ctx = FnCtx {
                     awaits: true,
+                    uses: self.under_test("an eval", &item.attrs, item.span),
                     ..FnCtx::default()
                 };
-                self.with_ctx(ctx, |c| {
+                let needed = self.with_ctx(ctx, |c| {
                     let src_ty = c.value(&e.source, None);
                     let elem = c.elem_ty(&src_ty);
                     c.push();
                     c.binding_pattern(&e.pat, &elem, false);
                     c.block(&e.body, None);
                     c.pop();
+                    (c.ctx.uses.collected(), c.ctx.uses.unsure)
                 });
+                self.tests_needed.extend(needed.0);
+                self.tests_unsure |= needed.1 || self.hole_within(item.span);
             }
             ItemKind::Extern(_) => {}
         }
@@ -2727,9 +2888,12 @@ impl Checker<'_> {
             .zip(&want_params)
             .find(|(p, w)| x.generics.is_empty() && !same_ty(self, &p.ty, w))
         {
+            // Spelled so that a borrowed function and one that uses nothing read apart.
             Some(format!(
-                "parameter `{}` is `{}`, but the interface says `{w}`",
-                p.name, p.ty
+                "parameter `{}` is `{}`, but the interface says `{}`",
+                p.name,
+                uses::spelled(&p.ty, true),
+                uses::spelled(w, true)
             ))
         } else if x.generics.is_empty() && !self.assignable(&x.ret, &want_ret) {
             Some(format!(
@@ -2739,6 +2903,7 @@ impl Checker<'_> {
         } else {
             None
         };
+        let matches = problem.is_none();
         if let Some(why) = problem {
             self.err(
                 Diagnostic::error(
@@ -2747,6 +2912,34 @@ impl Checker<'_> {
                     x.span,
                 )
                 .with_label("doesn't match the interface"),
+            );
+        }
+        // An implementation may use fewer capabilities than the interface says, never
+        // more: whoever calls through the interface was asked only for those.
+        let extra: Vec<&str> = x
+            .uses
+            .iter()
+            .filter(|u| !m.uses.iter().any(|a| ty::covers(a, u)))
+            .map(String::as_str)
+            .collect();
+        if matches && !extra.is_empty() {
+            let allowed = if m.uses.is_empty() {
+                "nothing".to_string()
+            } else {
+                m.uses.join(", ")
+            };
+            self.err(
+                Diagnostic::error(
+                    "C0265",
+                    format!(
+                        "`{ty_name}.{}` uses {}, and `{iface}` says it uses {allowed}",
+                        x.name,
+                        extra.join(", ")
+                    ),
+                    x.span,
+                )
+                .with_label("more than the interface allows")
+                .with_note("an implementation may use fewer capabilities than its interface declares, never more: add it to the interface's method, or do without it here"),
             );
         }
     }
@@ -2782,8 +2975,13 @@ impl Checker<'_> {
         ctx.generics.extend(sig.generics.iter().cloned());
         ctx.bounds.retain(|(n, _)| !sig.generics.contains(n));
         ctx.bounds.extend(sig.bounds.iter().cloned());
+        let uses = match owner {
+            Some(_) => self.under_method(f, &sig.uses, is_static),
+            None => self.under_function(f, &sig.uses),
+        };
         let ctx = FnCtx {
             fn_name: Some(sig.name.clone()),
+            uses,
             ..ctx
         };
         self.with_ctx(ctx, |c| c.fn_body(f, sig));
@@ -2822,6 +3020,11 @@ impl Checker<'_> {
             self.bind(&p.name, local);
         }
         for (p, ast_p) in sig.params.iter().zip(&f.params) {
+            if let (Ty::Func(_, _, caps), Some(written)) = (&p.ty, &ast_p.ty) {
+                if caps.open {
+                    self.borrowed_types.insert(p.span.start, written.span.end);
+                }
+            }
             if p.ty == Ty::Void {
                 self.err(
                     Diagnostic::error("C0204", "a parameter can't be `void`", ast_p.span)
@@ -2884,6 +3087,7 @@ impl Checker<'_> {
             }
         }
         self.pop();
+        self.unused(f, Span::new(f.params_end as usize, body_end as usize));
     }
 
     fn missing_return(&mut self, f: &FnDecl, sig: &FnSig, b: &Block) {
@@ -3205,11 +3409,34 @@ impl Checker<'_> {
                             b.extend(sig.bounds.iter().cloned());
                             b
                         },
+                        uses: self.under_function(f, &sig.uses),
                         ..FnCtx::default()
                     };
                     let saved = std::mem::replace(&mut self.ctx, ctx);
+                    // A local function sees the names around it, a borrowed function among
+                    // them; it has a name, so it could be kept, and may not use one.
+                    self.lambdas.push((self.scopes.len(), None));
                     self.fn_body(f, &sig);
+                    let unsure = self.ctx.uses.unsure;
                     self.ctx = saved;
+                    self.ctx.uses.unsure |= unsure;
+                    if let Some((_, Some(borrowed))) = self.lambdas.pop() {
+                        self.err(
+                            Diagnostic::error(
+                                "C0264",
+                                format!(
+                                    "the local function `{}` uses `{borrowed}`, which is borrowed",
+                                    sig.name
+                                ),
+                                f.name.span,
+                            )
+                            .with_label("a local function can be kept, and a borrowed function can't")
+                            .with_note(format!(
+                                "give `{}` a parameter for it and pass `{borrowed}` in, or use a lambda where it is called",
+                                sig.name
+                            )),
+                        );
+                    }
                 }
                 Ty::Void
             }
@@ -3331,8 +3558,14 @@ impl Checker<'_> {
             }
             return Ty::Unknown;
         }
+        // Is this the callee or the argument that may be a borrowed function (chapter 3)?
+        let lent = self.lending == Some((e.span.start, e.span.end));
+        if lent {
+            self.lending = None;
+        }
         let mut t = self.expr_inner(e, expected);
         self.depth -= 1;
+        self.mention(e, &t, lent);
         // A type is copied wherever it is used, and `(a, a)` doubles one: thirty lines of
         // that would be a type of a billion parts. Stop long before it costs anything.
         let parts = t.parts_up_to(MAX_TYPE_PARTS);
@@ -3469,6 +3702,9 @@ impl Checker<'_> {
                         .with_label("not a value"),
                     );
                     return Ty::Unknown;
+                }
+                if let Some(sig) = self.ext_static(base, &name.name) {
+                    return sig.func_ty();
                 }
                 if self.built_type_member(base, name) {
                     return Ty::Unknown;
@@ -3607,7 +3843,13 @@ impl Checker<'_> {
                     // `-2147483648` fits in an int even though `2147483648` doesn't.
                     if let ExprKind::Lit(lit @ Lit::Int { .. }) = &expr.kind {
                         self.statement_only(expr);
-                        return self.lit(lit, expected.filter(|t| t.is_numeric()), expr.span, true);
+                        let t = self.lit(lit, expected.filter(|t| t.is_numeric()), expr.span, true);
+                        // The number has this type too: a part with no type recorded
+                        // reads as one nothing could type (`Err(-1)`, fuzz seed 31).
+                        self.types
+                            .0
+                            .insert((expr.span.start, expr.span.end), t.clone());
+                        return t;
                     }
                     let t = self.value(expr, expected.filter(|t| t.is_numeric()));
                     // `-todo()` with nothing to say what number: the hole stops things.
@@ -3990,6 +4232,7 @@ impl Checker<'_> {
                     Some(Ty::List(t)) if !t.has_unknown() => Some((**t).clone()),
                     _ => None,
                 };
+                let inferred = elem_expected.is_none();
                 let mut elem = elem_expected;
                 // Without an expected type, the item that decides the type most strongly goes
                 // first, so `[0, a]` and `[1, 2.5]` take `a`'s type and `double`.
@@ -4015,6 +4258,23 @@ impl Checker<'_> {
                         );
                     }
                     match &elem {
+                        // `[() => 1, Now]`: a list of functions nobody gave a type needs
+                        // what any of them does, as two branches do.
+                        Some(Ty::Func(ps, ret, a))
+                            if inferred
+                                && matches!(&t, Ty::Func(..))
+                                && self.assignable_as(
+                                    &t,
+                                    elem.as_ref().unwrap(),
+                                    CapsRule::Ignored,
+                                ) =>
+                        {
+                            let Ty::Func(_, _, b) = &t else {
+                                unreachable!()
+                            };
+                            let both = Ty::Func(ps.clone(), ret.clone(), a.with(b));
+                            elem = Some(both.fill_unknown(&t));
+                        }
                         Some(et) => {
                             self.expect_expr(item, &t, et);
                             // `[None, Some(1)]`: a later item fills in what the first left open.
@@ -4194,6 +4454,14 @@ impl Checker<'_> {
             match &result {
                 None => result = Some(t.clone()),
                 Some(r) => {
+                    // Two functions: the value may be either, so it needs what either does.
+                    if let (Ty::Func(ps, ret, a), Ty::Func(_, _, b)) = (r, t) {
+                        if self.assignable_as(t, r, CapsRule::Ignored) {
+                            let both = Ty::Func(ps.clone(), ret.clone(), a.with(b));
+                            result = Some(both.fill_unknown(t));
+                            continue;
+                        }
+                    }
                     // What one branch leaves open (`None`, `[]`), another may say.
                     if self.assignable(t, r) {
                         result = Some(r.fill_unknown(t));
@@ -4409,6 +4677,26 @@ impl Checker<'_> {
             self.err(symbols::out_of_reach(&id.name, unseen, id.span));
             return Ty::Unknown;
         }
+        // A member of the type an `extend` block adds to, where the program didn't declare
+        // that type: reached through `this`.
+        let added = self.ctx.self_ty.as_ref().and_then(|t| self.syms.ext(t));
+        if added.is_some_and(|d| {
+            d.methods.iter().any(|m| m.name == id.name && !m.is_static)
+                || d.properties.iter().any(|(n, _)| *n == id.name)
+        }) {
+            self.err(
+                Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
+                    .with_label("a member of the type this block extends")
+                    .with_certain_fix(
+                        "write `this.` before it",
+                        vec![Edit {
+                            span: Span::at(id.span.start),
+                            replacement: "this.".into(),
+                        }],
+                    ),
+            );
+            return Ty::Unknown;
+        }
         let mut candidates: Vec<String> = Vec::new();
         for s in &self.scopes {
             candidates.extend(s.keys().cloned());
@@ -4569,6 +4857,15 @@ impl Checker<'_> {
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
             self.reach(tn, &name.name, name.span);
         }
+        // What an `extend` block added to a type the program didn't declare.
+        if let Some(def) = self.syms.ext(base) {
+            if let Some((_, t)) = def.properties.iter().find(|(n, _)| *n == name.name) {
+                return t.clone();
+            }
+        }
+        if let Some(sig) = self.ext_method(base, &name.name) {
+            return sig.func_ty();
+        }
         match base {
             // `panic("x").Weight`: never reached.
             Ty::Never => Ty::Never,
@@ -4586,6 +4883,7 @@ impl Checker<'_> {
                         Some(fs) => Ty::Func(
                             fs.iter().map(|f| f.ty.erase_params()).collect(),
                             Box::new(self_ty),
+                            Caps::default(),
                         ),
                     };
                 }
@@ -4685,10 +4983,9 @@ impl Checker<'_> {
             // with `?.`, `??`, `?` or `match`.
             Ty::Option(inner) | Ty::Result(inner, _) => {
                 if name.name == "Unwrap" {
-                    return Ty::Func(Vec::new(), inner.clone());
+                    return Ty::Func(Vec::new(), inner.clone(), Caps::default());
                 }
                 if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str())
-                    || self.syms.std_extended
                     || base.has_unknown()
                 {
                     return Ty::Unknown;
@@ -4748,10 +5045,10 @@ impl Checker<'_> {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
                 }
-                // Members every value has, and ones an `extend` block may have added.
+                // Members every value has.
                 let every = ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str())
                     || (name.name == "CompareTo" && *base == Ty::Str);
-                if every || self.syms.std_extended || base.has_unknown() {
+                if every || base.has_unknown() {
                     return Ty::Unknown;
                 }
                 let members = stdlib::members(base).unwrap_or_default();
@@ -4852,7 +5149,7 @@ impl Checker<'_> {
                 // `Comparable<T>` has one member, and it is known.
                 Ty::Opaque(iface, args) if iface == "Comparable" && name.name == "CompareTo" => {
                     let other = args.first().cloned().unwrap_or(Ty::Param(p.to_string()));
-                    return Ty::Func(vec![other], Box::new(Ty::Int));
+                    return Ty::Func(vec![other], Box::new(Ty::Int), Caps::default());
                 }
                 Ty::Opaque(iface, _) if iface == "Comparable" => {
                     candidates.push("CompareTo".to_string());
@@ -5428,7 +5725,7 @@ impl Checker<'_> {
             self.whole_value(init, found);
             return;
         }
-        if let (ExprKind::Lambda { .. }, Ty::Func(ps, ret)) = (&init.kind, found) {
+        if let (ExprKind::Lambda { .. }, Ty::Func(ps, ret, _)) = (&init.kind, found) {
             // (`() => y => y * 2`: the lambda it gives back has the same trouble.)
             if ps.iter().any(Ty::has_unknown) || (ret.has_unknown() && !ret.is_vague()) {
                 self.err(
@@ -5455,7 +5752,7 @@ impl Checker<'_> {
             found,
             Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Map(..)
         );
-        if !found.has_unknown() || self.syms.std_extended || self.has_untyped_part(init) {
+        if !found.has_unknown() || self.has_untyped_part(init) {
             return;
         }
         if !literal || !shape {
@@ -5757,9 +6054,15 @@ impl Checker<'_> {
 
     fn lambda(&mut self, params: &[Param], body: &Expr, expected: Option<&Ty>) -> Ty {
         let (exp_params, exp_ret) = match expected {
-            Some(Ty::Func(ps, r)) => (ps.clone(), Some((**r).clone())),
+            Some(Ty::Func(ps, r, _)) => (ps.clone(), Some((**r).clone())),
             _ => (Vec::new(), None),
         };
+        // What the lambda's body needs is collected, and is the lambda's type's: whoever
+        // calls it, or lends it on, answers for it (chapter 3's second rule).
+        self.lambdas.push((self.scopes.len(), None));
+        let mut inside = Under::lambda();
+        inside.in_test = self.ctx.uses.in_test;
+        let saved_uses = std::mem::replace(&mut self.ctx.uses, inside);
         // A result type that isn't known yet (`U` of `Select<U>`) is for the lambda to say.
         let exp_ret = exp_ret.filter(|r| !r.has_unknown());
         // A lambda whose body awaits is async: it gives a task of what its body produces,
@@ -5789,9 +6092,15 @@ impl Checker<'_> {
         self.push();
         for (i, p) in params.iter().enumerate() {
             let t = match &p.ty {
-                Some(t) => self.resolve(t),
+                Some(t) => self.resolve_param(t),
                 None => exp_params.get(i).cloned().unwrap_or(Ty::Unknown),
             };
+            if let (Ty::Func(_, _, caps), Some(written)) = (&t, &p.ty) {
+                if caps.open {
+                    self.borrowed_types
+                        .insert(p.name.span.start, written.span.end);
+                }
+            }
             let local = self.declare(
                 &p.name.name,
                 p.name.span,
@@ -5825,6 +6134,20 @@ impl Checker<'_> {
         self.ctx.awaits = saved_awaits;
         self.ctx.yields = saved_yields;
         self.pop();
+        let own = std::mem::replace(&mut self.ctx.uses, saved_uses);
+        self.ctx.uses.unsure |= own.unsure;
+        let mut caps = Caps::of(own.collected());
+        caps.open = self
+            .lambdas
+            .pop()
+            .is_some_and(|(_, borrowed)| borrowed.is_some());
+        // Where a function that may use more is wanted, this is one: `x => x + 1` as a
+        // `Func<int, int> uses Net`.
+        if let Some(Ty::Func(_, _, allowed)) = expected {
+            if !allowed.open && caps.within(allowed) {
+                caps = allowed.clone();
+            }
+        }
         let block = match &body.kind {
             ExprKind::Block(b) => Some(b),
             _ => None,
@@ -5895,15 +6218,26 @@ impl Checker<'_> {
             );
         }
         match not_a_task {
-            Some(wanted) => Ty::Func(ptys, Box::new(wanted)),
-            None if is_async => Ty::Func(ptys, Box::new(Ty::Task(Box::new(rt)))),
-            None => Ty::Func(ptys, Box::new(rt)),
+            Some(wanted) => Ty::Func(ptys, Box::new(wanted), caps),
+            None if is_async => Ty::Func(ptys, Box::new(Ty::Task(Box::new(rt))), caps),
+            None => Ty::Func(ptys, Box::new(rt), caps),
         }
     }
 
     // ------------------------------------------------------------------ calls
 
     fn call(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
+        let known = self.need_std(callee, span);
+        let t = self.call_of(callee, args, expected, span);
+        // Nothing is known of what was called, so nothing of what it uses (`agent.Run()`,
+        // with `agent` from the standard library): "declared and not used" can't be said.
+        if t.is_vague() && !known {
+            self.ctx.uses.unsure = true;
+        }
+        t
+    }
+
+    fn call_of(&mut self, callee: &Expr, args: &[Arg], expected: Option<&Ty>, span: Span) -> Ty {
         match &callee.kind {
             ExprKind::Name(id) => {
                 // `Some(x)`, `Ok(x)` and `Err(e)` are the language's own cases whatever a type
@@ -6066,7 +6400,10 @@ impl Checker<'_> {
                     }
                     return Ty::Unknown;
                 }
+                // Calling it is one of the two things a borrowed function is for.
+                self.lending = Some((callee.span.start, callee.span.end));
                 let ft = self.value(callee, None);
+                self.lending = None;
                 self.call_value(ft, args, &id.name, span)
             }
             ExprKind::Generic { base, args: targs } => {
@@ -6154,12 +6491,19 @@ impl Checker<'_> {
                     }
                 }
                 if let ExprKind::Field { base: inner, name } = &base.kind {
+                    // `int.Zero<T>()`, `3.As<T>()`: what an `extend` block added.
+                    if let Some(sig) = self.ext_static(inner, &name.name) {
+                        return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
+                    }
                     // `Buffer.Count<T>(n)`: a built-in type has no such member.
                     if self.built_type_member(inner, name) {
                         self.args_unknown(args);
                         return Ty::Unknown;
                     }
                     let bt = self.receiver(inner);
+                    if let Some(sig) = self.ext_method(&bt, &name.name) {
+                        return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
+                    }
                     if self.memberless(&bt, &name.name) {
                         self.no_members(&bt, name);
                         self.args_unknown(args);
@@ -6303,6 +6647,9 @@ impl Checker<'_> {
                         }
                         return Ty::Option(Box::new(Ty::Str));
                     }
+                }
+                if let Some(sig) = self.ext_static(base, &name.name) {
+                    return self.call_sig(&sig, &[], None, args, &name.name, span);
                 }
                 if self.built_type_member(base, name) {
                     self.args_unknown(args);
@@ -6608,7 +6955,7 @@ impl Checker<'_> {
         let mut seen: Vec<String> = Vec::new();
         for (name, t) in visible {
             seen.push(name.clone());
-            if let Ty::Func(ps, ret) = t {
+            if let Ty::Func(ps, ret, _) = t {
                 if self.fits(ret, wanted) {
                     out.push(format!("{name}({})", list(ps)));
                 }
@@ -6767,6 +7114,10 @@ impl Checker<'_> {
             if bt.is_numeric() || bt == Ty::Str || (structural && !own && self.can_order(&bt)) {
                 return self.compare_to(&bt, args, span);
             }
+        }
+        // What an `extend` block added to a type the program didn't declare.
+        if let Some(sig) = self.ext_method(&bt, &name.name) {
+            return self.call_sig(&sig, &[], None, args, &name.name, span);
         }
         match &bt {
             Ty::TypeName(tn) => {
@@ -6935,7 +7286,7 @@ impl Checker<'_> {
                     .or_else(|| stdlib::option_method(&bt, &name.name));
                 if let (
                     Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Stream(_),
-                    Some(Ty::Func(ps, ret)),
+                    Some(Ty::Func(ps, ret, _)),
                 ) = (&bt, method)
                 {
                     let e = match &bt {
@@ -7249,6 +7600,7 @@ impl Checker<'_> {
             }
             subst.extend(sig.generics.iter().cloned().zip(ts.iter().cloned()));
         }
+        self.need(&sig.uses, span, Why::Calls(label));
         let inferred = self.check_args(&sig.params, &subst, args, label, span, &sig.generics);
         for (n, t) in inferred {
             if !subst.iter().any(|(m, _)| *m == n) {
@@ -7392,7 +7744,9 @@ impl Checker<'_> {
 
     fn call_value(&mut self, ft: Ty, args: &[Arg], label: &str, span: Span) -> Ty {
         match ft {
-            Ty::Func(ps, ret) => {
+            Ty::Func(ps, ret, caps) => {
+                // A borrowed function's own needs were answered for by whoever passed it.
+                self.need(&caps.names, span, Why::Calls(label));
                 let params: Vec<ParamSig> = ps
                     .iter()
                     .enumerate()
@@ -7429,9 +7783,32 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks an argument for a parameter of type `want`. Where the parameter borrows a
+    /// function (chapter 3), the argument may be a borrowed function passed on as it is,
+    /// and whatever the function given uses, the call needs of the code that makes it.
+    fn argument(&mut self, e: &Expr, want: &Ty, callee: &str) -> Ty {
+        let lends = matches!(want, Ty::Func(_, _, c) if c.open);
+        if lends {
+            self.lending = Some((e.span.start, e.span.end));
+        }
+        let at = self.value(e, Some(want));
+        if lends {
+            self.lending = None;
+            if let Ty::Func(_, _, c) = &at {
+                let names = c.names.clone();
+                self.need(&names, e.span, Why::Lends(callee));
+            }
+        }
+        at
+    }
+
+    /// The arguments of a call that has been reported already: nothing is known of what
+    /// is called, so nothing more is said of a borrowed function given to it.
     fn args_unknown(&mut self, args: &[Arg]) {
         for a in args {
+            self.lending = Some((a.value.span.start, a.value.span.end));
             self.value(&a.value, None);
+            self.lending = None;
         }
     }
 
@@ -7523,7 +7900,9 @@ impl Checker<'_> {
             filled[i] = true;
             placed.push((i, a.value.span));
             let want = erase_unknown(&params[i].ty, &subst);
-            let at = self.value(&a.value, Some(&want));
+            // A parameter that borrows: the argument may be a borrowed function passed on
+            // as it is, and whatever the function uses, this call needs of its caller.
+            let at = self.argument(&a.value, &want, label);
             let mut found = Vec::new();
             self.unify(&params[i].ty.subst(&subst), &at, &mut found);
             for (n, t) in found {
@@ -8393,7 +8772,7 @@ fn known(subst: Vec<(String, Ty)>) -> Vec<(String, Ty)> {
             | Ty::Task(a) => has_unknown(a),
             Ty::Result(a, b) | Ty::Map(a, b) => has_unknown(a) || has_unknown(b),
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().any(has_unknown),
-            Ty::Func(ps, r) => ps.iter().any(has_unknown) || has_unknown(r),
+            Ty::Func(ps, r, _) => ps.iter().any(has_unknown) || has_unknown(r),
             _ => false,
         }
     }
@@ -8428,9 +8807,9 @@ fn some_of(names: &[String]) -> String {
 /// is a function and nothing else.)
 fn universal_member(base: &Ty, name: &str) -> Option<Ty> {
     Some(match name {
-        "ToString" => Ty::Func(Vec::new(), Box::new(Ty::Str)),
-        "GetHashCode" => Ty::Func(Vec::new(), Box::new(Ty::Int)),
-        "Equals" => Ty::Func(vec![base.clone()], Box::new(Ty::Bool)),
+        "ToString" => Ty::Func(Vec::new(), Box::new(Ty::Str), Caps::default()),
+        "GetHashCode" => Ty::Func(Vec::new(), Box::new(Ty::Int), Caps::default()),
+        "Equals" => Ty::Func(vec![base.clone()], Box::new(Ty::Bool), Caps::default()),
         _ => return None,
     })
 }

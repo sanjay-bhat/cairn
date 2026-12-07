@@ -15,7 +15,7 @@ void Step(bool ok) {
     };
 }
 
-void Main() uses Console {
+void Main() {
     let counter = Counter();
     ([2, 2, 3], n => counter.Add(n));
     Step(true);

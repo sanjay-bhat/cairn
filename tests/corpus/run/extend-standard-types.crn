@@ -1,0 +1,98 @@
+// `extend` on types the program didn't declare (decision 0062): numbers, strings, lists,
+// maps, optionals and tuples take methods and properties, static or not, generic or not,
+// and the `uses` check holds them to their clauses like any method.
+uses Db.Read;
+
+interface Store {
+    int Count(string table) uses Db.Read;
+}
+
+record Fixed(int n) : Store {
+    public int Count(string table) => n + table.Length;
+}
+
+extend int {
+    int Twice() => this * 2;
+    int Four() => this.Twice().Twice();
+    bool IsBig => this > 100;
+    static int Seven() => 7;
+    int Via(Func<int, int> f) => f(this);
+    int Reads(Store store) uses Db.Read => store.Count("a") + this;
+    T Pick<T>(T yes, T no) => if (this > 0) yes else no;
+    async int Later() => this + 1;
+    int Plus(int more = 1) => this + more;
+}
+
+// A second block for the same type adds to the first.
+extend int {
+    int Squared => this * this;
+}
+
+extend string {
+    string Shout() => this.ToUpper() + "!";
+
+    // A bare name here is never the block's own member: this is the function below.
+    string Loud() => Shout(this);
+}
+
+string Shout(string text) => text + "?";
+
+extend List<int> {
+    int Total() {
+        var sum = 0;
+        foreach (x in this) {
+            sum += x;
+        }
+        return sum;
+    }
+}
+
+extend Map<string, int> {
+    int Of(string key) => this.Get(key) ?? -1;
+}
+
+extend int? {
+    int OrZero() => this ?? 0;
+}
+
+extend (int, int) {
+    int Sum() {
+        let (a, b) = this;
+        return a + b;
+    }
+}
+
+extend double {
+    double Half() => this / 2.0;
+}
+
+extend bool {
+    string YesNo() => if (this) "yes" else "no";
+}
+
+int Both(Store store) uses Db.Read => 3.Via((int x) => x + store.Count("a")) + 4.Reads(store);
+
+Console.Print(3.Twice());
+Console.Print(3.Four());
+Console.Print(500.IsBig);
+Console.Print(int.Seven());
+Console.Print(4.Via((int x) => x + 1));
+Console.Print(Both(Fixed(10)));
+Console.Print(1.Pick("yes", "no"));
+Console.Print(0.Pick(1.5, 2.5));
+Console.Print(await 4.Later());
+Console.Print(5.Plus() + 5.Plus(more: 10));
+Console.Print(9.Squared);
+Console.Print("hi".Shout());
+Console.Print("hi".Loud());
+Console.Print([1, 2, 3].Total());
+let ages: Map<string, int> = ["a": 1];
+Console.Print(ages.Of("a") + ages.Of("b"));
+let maybe: int? = None;
+let there: int? = Some(6);
+Console.Print(maybe.OrZero() + there.OrZero());
+Console.Print((3, 4).Sum());
+Console.Print(5.0.Half());
+Console.Print(true.YesNo());
+// The library's own members are untouched.
+Console.Print([1, 2, 3].Count + "hi".Length + 3.ToString().Length);

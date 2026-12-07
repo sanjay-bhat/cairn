@@ -4,7 +4,7 @@
 // all of it builds: `++`, a lambda that reads one, a comparison with a value of open type.
 record P(int X, int Y);
 
-void Use() uses Console {
+void Use() {
     a++;
     a += 1;
     let f = () => a;
@@ -15,7 +15,7 @@ void Use() uses Console {
     (a, b) = (b, a);
 }
 
-int Blocks(bool c) uses Console {
+int Blocks(bool c) {
     // A block ends where the checker says it does, whatever follows.
     if (c) {
         return 2;

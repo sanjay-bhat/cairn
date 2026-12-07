@@ -30,7 +30,7 @@ T Largest<T>(List<T> items, T start)
     return best;
 }
 
-void Main() uses Console {
+void Main() uses Net {
     let p = Point(1, -2);
     let xs = [1, 2, 3];
     let m = ["a": 1, "b": 2];

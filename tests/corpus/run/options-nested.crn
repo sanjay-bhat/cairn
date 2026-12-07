@@ -26,7 +26,7 @@ int Len(Node? n) => match (n) {
     None => 0,
 };
 
-void Main() uses Console {
+void Main() {
     let list = Node(1, Some(Node(2, None)));
     Console.Print($"{list}");
     Console.Print($"{list.Next?.Twice()} {list.Next?.Tail()} {list.Next?.Next?.Value}");

@@ -51,7 +51,7 @@ impl Local<'_> {
             Ty::Buffer(a) => Ty::Buffer(b(a)),
             Ty::Tuple(ts) => Ty::Tuple(all(ts)),
             Ty::Task(a) => Ty::Task(b(a)),
-            Ty::Func(ps, r) => Ty::Func(all(ps), b(r)),
+            Ty::Func(ps, r, c) => Ty::Func(all(ps), b(r), c.clone()),
             Ty::Named(n, args) => Ty::Named(self.name(n), all(args)),
             Ty::Opaque(n, args) => Ty::Opaque(n.clone(), all(args)),
             Ty::TypeName(n) => Ty::TypeName(self.name(n)),
@@ -87,6 +87,7 @@ impl Local<'_> {
                 .iter()
                 .map(|(g, ts)| (g.clone(), ts.iter().map(|t| self.ty(t)).collect()))
                 .collect(),
+            uses: f.uses.clone(),
             span: self.span(f.span),
         }
     }
@@ -172,7 +173,20 @@ impl Local<'_> {
                     (c.name.clone(), c)
                 })
                 .collect(),
-            std_extended: syms.std_extended,
+            std_ext: syms
+                .std_ext
+                .iter()
+                .map(|(t, d)| {
+                    let mut def = self.def(d);
+                    def.name = d.name.clone();
+                    (self.ty(t), def)
+                })
+                .collect(),
+            std_ext_at: syms
+                .std_ext_at
+                .iter()
+                .map(|(s, i)| (self.span(*s), *i))
+                .collect(),
         };
         let t = &analysis.types;
         let types = Types(

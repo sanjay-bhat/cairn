@@ -1,0 +1,41 @@
+error[C0261]: `Title` calls `Fetch`, which uses Net
+  --> errors/C0261-uses-missing.crn:11:41
+   |
+11 | async string Title(string url) => await Fetch(url);
+   |                                         ^^^^^^^^^^ uses Net
+help: declare it on `Title`
+
+error[C0261]: `Report` calls `Store.Count`, which uses Db.Read
+  --> errors/C0261-uses-missing.crn:15:17
+   |
+15 |     let pages = store.Count("pages");
+   |                 ^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+help: declare it on `Report`
+
+error[C0261]: `Report` calls `Llm.Ask`, which uses Llm
+  --> errors/C0261-uses-missing.crn:16:26
+   |
+16 |     let summary = (await Llm.Ask($"Summarise {await Fetch(url)}")).Unwrap();
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Llm
+
+error[C0261]: `Counts` gives `Select` a function that uses Db.Read
+  --> errors/C0261-uses-missing.crn:21:69
+   |
+21 | List<int> Counts(Store store, List<string> tables) => tables.Select(t => store.Count(t));
+   |                                                                     ^^^^^^^^^^^^^^^^^^^ this function uses Db.Read
+help: declare it on `Counts`
+
+error[C0261]: `Size` calls `Store.Count`, which uses Db.Read
+  --> errors/C0261-uses-missing.crn:30:19
+   |
+30 |     int Size() => store.Count("pages");
+   |                   ^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+help: declare it on `Size`
+
+error[C0261]: this file's statements call `Fetch`, which uses Net
+  --> errors/C0261-uses-missing.crn:34:21
+   |
+34 | Console.Print(await Fetch("https://example.com"));
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
+help: add `uses Net;` at the top of the file
+

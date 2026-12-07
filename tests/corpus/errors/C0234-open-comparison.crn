@@ -1,5 +1,5 @@
 // Two values that each leave part of their type open, compared or put in a string.
-void Main() uses Console {
+void Main() {
     Console.Print([] == []);
     Console.Print($"{None}");
 }

@@ -2282,3 +2282,107 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   its stream has ended. Chapter 4 says what does happen. The host test now holds a refusal
   to exit code 2 and runs two `async` programs that never pause on Node 22.
 
+
+## 2026-12-07: the `uses` check (milestone 6, first piece; decision 0061)
+
+- **Attempt.** Build what decision 0048 designed: `cairn check` holds every call to its
+  caller's `uses` clause, a parameter whose function type has no clause is borrowed, an
+  implementation uses no more than its interface, tests are given four capabilities.
+- **Where the capabilities live.** A function type gained a third part, what it uses.
+  The first run of the tests after that built closures of two different Wasm types for
+  one `Func<int>`: the code generator names a closure's type after the function type, and
+  a generic function's copies after its type arguments. Rather than strip capabilities
+  at every one of those places, the type's equality and hash ignore them, and the check
+  compares them itself where the rule says to (`Caps::same`, `Caps::within`).
+- **Two things decision 0048 had wrong.** It kept C0260 for these errors, and milestone 5
+  had given C0260 to `yield`: the errors are C0261 to C0268. And it said no program that
+  compiled would stop compiling. Fifty-one corpus programs wrote `uses Console`, which
+  was never a capability, and `Compose` in `run/closures.crn` returned a lambda that
+  called two borrowed functions. All fifty-two were changed; none was right before.
+- **What the library uses.** Nothing declares that `Http.Get` uses `Net`: the standard
+  library's namespaces are names the compiler knows, not Cairn files. A table in
+  `check/uses.rs` says it until Phase 5. A method of a value one of them gave back
+  (`response.Json<Repo>()`) can't be charged, since the value has no type yet; such a call
+  is charged nothing and silences the "declared and not used" warning for its body.
+- **Dead end: one error per call.** A body missing two capabilities got two fixes that
+  wrote at the same place, and `cairn fix` joined them into `uses Net uses Llm`. Only the
+  first error in a body carries the fix now; the next run offers the next.
+- **Dead end: the same error twice.** `() => f` for a borrowed `f` was reported at `f`
+  and again at the lambda, since any mention marked the lambda as borrowed. Only a
+  mention that is allowed (a call, or passing it on) marks it.
+- **A list of functions.** `[() => 1, Now]` was refused: the second item was held to the
+  first one's type. Items of a list nobody gave a type now join as the branches of an
+  `if` do, and the list needs what any item does.
+- **Decided, the stricter way each time**, since a check that later accepts more breaks
+  no program: a property, a constructor and a field's value use nothing (C0268); a
+  constructor's parameters are kept; a local function can't use a borrowed function;
+  tests refuse `Env` and `Spawn` too, which chapter 3 hadn't named.
+- **The fix for a kept function** writes `uses Nothing` on the parameter's type, once for
+  each parameter, so that two errors about one parameter don't write it twice.
+- **No runnable leaf yet.** Nothing a program can run uses a capability until `Std.Time`
+  and `extern` exist, and a function that declares `Clock` and calls nothing gets the
+  unused warning. `run/uses.crn` gets its capabilities from interfaces instead: a method
+  declared `uses Db.Read`, implemented by a class that uses nothing, which is also how a
+  test double is written.
+- **Dead end: `Allow(Fs)` on example 10.** The table charged `Dataset.Csv` with `Fs`, the
+  example's evals failed C0267, and the first answer was to give them `[Allow(Fs)]`.
+  Chapter 5 already says an eval's dataset is read by the runner and needs no `Fs`. The
+  example went back as it was; `Dataset` needs nothing in a test or an eval and `Fs`
+  anywhere else.
+- **A project.** `projects/C0261-uses-across-files` holds the check across files: a
+  borrowed parameter and a kept one declared in one file and used from another, a
+  constant whose value reads a store (C0268), and a test given `Db`.
+- **`cairn mcp`'s `run`** refused a snippet by reading its clauses; a snippet whose
+  statements call a function that uses `Net` without a `uses` line now comes back with
+  C0261 first. Its test says both.
+- **A hole found by probing: `ToString`.** `string ToString() uses Db.Read` passed, and
+  so did `$"{tag}"` in a function with no clause: interpolation calls the method and
+  nothing charged it. The same for `CompareTo` under `a < b`. Both are methods the
+  language calls itself, so they use nothing now, and a clause on one is C0268.
+- **A gap left open: `extend int`.** A method an `extend` block adds to a standard type
+  isn't resolved by the checker (a known gap since Phase 2), so a call to one is charged
+  nothing. The build refuses every such call with C0301, so no running program gets
+  through. `valid/uses-extend-standard-type.crn` holds it: the day those calls compile,
+  that program stops being "valid" and the test fails.
+- **Not built by this.** The module's own list of capabilities and what a host grants.
+  They come with `extern`.
+
+## 2026-12-07: `extend` on a type the program didn't declare (decision 0062)
+
+The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break.
+
+- **The break.** "A program with no errors builds", from a changed copy of the program
+  that held the `extend int` gap: the fuzzer deleted `Via` from the block and kept
+  `3.Via(...) ?? ...`, and the check passed. Since Phase 2, any `extend` of a standard
+  type set one flag, and with it set the checker asked nothing about members of numbers,
+  strings, lists, options or tuples anywhere in the program. No corpus program had such a
+  block until the one that pinned the gap, so the fuzzer had never seen it.
+- **Three ways out.** Take the pin program out of the corpus (hides it), add the refusal
+  to the fuzzer's list of known gaps (the rule is that the list doesn't grow), or build
+  the feature. The first two leave a `uses` check that a method on `int` walks around.
+- **Built.** The symbol table keeps what each such block adds, by the type written. A
+  call finds it after the language's own members, and goes through the same code as any
+  call to a declared function, so arguments, defaults, generics and the `uses` clause are
+  checked with nothing new. The code generator's methods were already keyed by type, so
+  it needed a place to find the block's syntax and four lookups. The flag is gone.
+- **Any type that can be written**: `extend int?` and `extend (int, int)` had been read
+  and dropped (only a name was looked at). They work the same way now.
+- **Can't replace a member** (C0211). The language's own would win a call anyway, since
+  it is looked up first; saying so at the declaration beats a method nobody can reach.
+- **Dead end: bare sibling names.** Inside `extend int`, `Twice()` for `this.Twice()`
+  needs the fourteen places that find a bare name through the name of the enclosing
+  type. Left as C0202 with a fix that writes `this.`.
+- **A message while there.** `order.Total` with no call said "this type (here `Order`)
+  can't be compiled"; it says "a method used as a value" now, for these and for a
+  program's own types.
+- **The pin program** moved from `valid/` to `errors/C0261-uses-through-extend.crn`, as
+  its own comment said it would the day these calls compiled.
+- **Rename followed.** `cairn`'s editor support found a member's uses by the name of the
+  type before the dot, so renaming `Twice` in `extend int` left `3.Twice()` behind. The
+  rename test caught it on the new corpus program. These members go by the type as
+  written (`int`, `List<int>`) now, at the declaration and at each use.
+- **Seed 31, an older bug.** `Err(-1)` left as a statement got no C0234 and failed to
+  build. A negative literal is checked as one number, and the `1` under the minus had no
+  type recorded, which reads as "a part nothing could type", and C0234 stays quiet for
+  those. Recorded now; `errors/C0234-open-negative-literal.crn` holds it. Nothing to do
+  with `uses` or `extend`: a seed nobody had run.

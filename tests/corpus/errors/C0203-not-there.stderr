@@ -5,10 +5,10 @@ error[C0203]: `Func<T, T>` has no member `Count`
    |                                     ^^^^^ a function has no members: call it
 
 error[C0204]: `Func<void>` values can't be compared
-  --> errors/C0203-not-there.crn:11:43
+  --> errors/C0203-not-there.crn:11:30
    |
-11 | void Point() uses Console { Console.Print(Point == Point); }
-   |                                           ^^^^^^^^^^^^^^ functions have no `==`
+11 | void Point() { Console.Print(Point == Point); }
+   |                              ^^^^^^^^^^^^^^ functions have no `==`
 
 error[C0229]: `SortBy` needs values that can be put in order, and `never` can't
   --> errors/C0203-not-there.crn:14:12

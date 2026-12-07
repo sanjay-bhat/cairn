@@ -31,7 +31,7 @@ Your AI agent writes code faster than you can read it, and then you run that cod
 
 - It looks like **C#**, so you can read it on day one.
 - It has **Rust's** habits: no `null`, no exceptions, no forgotten cases.
-- Every function that touches the outside world says so (`uses Net`, `uses Fs`). Today that is written down, not checked; from Phase 5 it is enforced, and "what's the worst this code can do?" gets a one-line answer.
+- Every function that touches the outside world says so (`uses Net`, `uses Fs`), and the compiler checks it: a call that needs more than its caller declares is an error, with the fix. From Phase 5 the host enforces it too, and "what's the worst this code can do?" gets a one-line answer.
 - It compiles to **WebAssembly**, so the same program runs in a browser, on a server and at the edge, inside a sandbox.
 
 ## Try it before you believe it

@@ -1,0 +1,35 @@
+error[C0263]: this function uses Db.Read, and a function that uses nothing is wanted here
+  --> errors/C0263-uses-more-than-allowed.crn:13:35
+   |
+13 | Func<int> Counter(Store store) => () => store.Count("jobs");
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: the type wanted is `Func<int>`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0263]: this function uses Db.Read, and a function that uses nothing is wanted here
+  --> errors/C0263-uses-more-than-allowed.crn:21:28
+   |
+21 |     let job = Job("count", () => store.Count("jobs"));
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: the type wanted is `Func<int>`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0263]: this function uses Db.Read, and a function that uses nothing is wanted here
+  --> errors/C0263-uses-more-than-allowed.crn:22:23
+   |
+22 |     let later = Later(reads);
+   |                       ^^^^^ uses Db.Read
+   = note: the type wanted is `Func<int>`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0263]: expected `List<Func<int>>`, found `List<Func<int> uses Db.Read>`: the function types inside use different capabilities
+  --> errors/C0263-uses-more-than-allowed.crn:24:23
+   |
+24 |     let total = Total(all);
+   |                       ^^^ the function types inside differ in what they use
+   = note: one function passed or assigned may use fewer capabilities than its place allows; inside another type (a list's items, a function's own parameters) the two must say the same, since a list can be both read and added to
+
+error[C0263]: this function uses Db.Read, and a function that uses nothing is wanted here
+  --> errors/C0263-uses-more-than-allowed.crn:26:28
+   |
+26 |     let plain: Func<int> = reads;
+   |                            ^^^^^ uses Db.Read
+   = note: the type wanted is `Func<int>`; a function type says what calling it needs, so that whoever calls it can be asked for that
+

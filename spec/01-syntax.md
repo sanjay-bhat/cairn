@@ -108,6 +108,22 @@ public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a 
 
 **Visibility:** declarations are visible within their package by default. `public` exports them from the package.
 
+**`extend` adds members to any type.** For a type the program declares, the block's methods, properties and interfaces are the type's own, as if written in its declaration. For one it doesn't declare (`extend int`, `extend string`, `extend List<int>`, `extend int?`, a tuple), the block adds its methods and properties to exactly the type written (decision 0062):
+
+```cairn
+extend int {
+    int Twice() => this * 2;
+    bool IsBig => this > 100;
+    static int Zero() => 0;
+}
+
+Console.Print(3.Twice());      // 6
+Console.Print(500.IsBig);      // true
+Console.Print(int.Zero());     // 0
+```
+
+Such a block adds and never replaces: a member the language already gives the type (`ToString`, a list's `Count`) can't be declared in it (C0211). `extend List<int>` says nothing about `List<string>`, and a block has no type parameters of its own. Inside it, another of its members is reached through `this` (`this.Twice()`). Its interfaces (`extend int : Display`) aren't implemented for the type yet. Its methods declare what they use like any others (chapter 3).
+
 ### Deprecated
 
 ```cairn

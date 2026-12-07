@@ -1,0 +1,34 @@
+// A test declares nothing. It runs with `Clock`, `Random`, `Llm` and `Db` given in a form
+// that is the same every time, and everything else refused unless the test opts in with
+// `[Allow(...)]` (chapter 3). The fix writes the attribute.
+interface Store {
+    int Count(string table) uses Db.Read;
+}
+
+class Fixed : Store {
+    int Count(string table) => 3;
+}
+
+async string Fetch(string url) uses Net => (await Http.Get(url)).Unwrap().Text();
+
+Store Chosen() => Fixed();
+
+// `Db` is given to every test.
+test "counts" {
+    Assert.Equal(Chosen().Count("pages"), 3);
+}
+
+test "fetches" {
+    Assert.Equal(await Fetch("https://example.com"), "");
+}
+
+[Allow(Net)]
+test "allowed to fetch" {
+    Assert.Equal(await Fetch("https://example.com"), "");
+}
+
+// `Fs` is allowed and `Net` isn't.
+[Allow(Fs)]
+eval "answers" foreach (url in ["https://example.com"]) {
+    Score.Exact("page", await Fetch(url), "");
+}

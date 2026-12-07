@@ -665,7 +665,7 @@ impl<'a> Parser<'a> {
             return Ok(TopDecl::Using(path, self.since(start)));
         }
         if self.eat_kw(Kw::Uses) {
-            let caps = self.ident_list()?;
+            let caps = self.capabilities()?;
             self.semi();
             return Ok(TopDecl::Uses(caps, self.since(start)));
         }
@@ -730,10 +730,22 @@ impl<'a> Parser<'a> {
         (public || now_public, private || !now_public)
     }
 
-    fn ident_list(&mut self) -> PResult<Vec<Ident>> {
-        let mut out = vec![self.ident()?];
-        while self.eat(P::Comma) {
-            out.push(self.ident()?);
+    /// What a `uses` clause lists: `Net, Db.Read`. A capability with a dot is one name
+    /// (chapter 3).
+    fn capabilities(&mut self) -> PResult<Vec<Ident>> {
+        let mut out = Vec::new();
+        loop {
+            let mut cap = self.ident()?;
+            while self.at(P::Dot) {
+                self.bump();
+                let part = self.ident()?;
+                cap.name = format!("{}.{}", cap.name, part.name);
+                cap.span = Span::new(cap.span.start as usize, part.span.end as usize);
+            }
+            out.push(cap);
+            if !self.eat(P::Comma) {
+                break;
+            }
         }
         Ok(out)
     }
@@ -1000,8 +1012,9 @@ impl<'a> Parser<'a> {
     ) -> PResult<FnDecl> {
         let generics = self.generics()?;
         let params = self.params()?;
+        let params_end = self.prev_end();
         let uses = if self.eat_kw(Kw::Uses) {
-            self.ident_list()?
+            self.capabilities()?
         } else {
             Vec::new()
         };
@@ -1034,6 +1047,7 @@ impl<'a> Parser<'a> {
             name,
             generics,
             params,
+            params_end,
             uses,
             where_clauses,
             body,
@@ -1231,7 +1245,7 @@ impl<'a> Parser<'a> {
             };
             let uses = if self.at_kw(Kw::Uses) && !args.is_empty() {
                 self.bump();
-                self.ident_list()?
+                self.capabilities()?
             } else {
                 Vec::new()
             };

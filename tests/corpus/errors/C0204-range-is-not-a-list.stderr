@@ -1,0 +1,12 @@
+error[C0204]: expected `string`, found `Range<int>`
+  --> errors/C0204-range-is-not-a-list.crn:4:13
+   |
+ 4 |     return [..k];
+   |             ^^^ this is `Range<int>`
+
+error[C0204]: expected `string`, found `Range<int>`
+  --> errors/C0204-range-is-not-a-list.crn:7:21
+   |
+ 7 | let label: string = 1..3;
+   |                     ^^^^ this is `Range<int>`
+

@@ -2159,3 +2159,9 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   it would wait for milestone 3; milestone 3 came, and the builder learned to compile it,
   but the checker was never told. `text[a..b]` is a `string` now, as decision 0042 says,
   and no program in the repository had leaned on the missing type.
+- **And a range fit anywhere.** The next seed turned that program's slice into
+  `return [..k];`, a list of ranges, and it passed as a `List<string>`. A range has a
+  type, `Range<int>`, but `Range` is one of the standard library's opaque types, and
+  every one of those is accepted wherever anything is wanted, since most aren't
+  described yet. A range is described in full, so it is the exception: it fits where a
+  range, or something not known yet, is wanted, and nowhere else.

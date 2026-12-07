@@ -1805,6 +1805,14 @@ impl Checker<'_> {
 
     /// Can a value of type `found` be used where `expected` is wanted?
     fn assignable(&self, found: &Ty, expected: &Ty) -> bool {
+        // A range is the one library type whose shape is fully known: it fits where a range
+        // is wanted, or something not known yet, and nowhere else (`let s: string = 1..3;`).
+        if matches!(found, Ty::Opaque(n, _) if n == "Range")
+            && !expected.is_vague()
+            && !matches!(expected, Ty::Param(_))
+        {
+            return false;
+        }
         if found.is_vague() || expected.is_vague() || *found == Ty::Never {
             return true;
         }

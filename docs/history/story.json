@@ -3325,6 +3325,35 @@
             "decision:0064",
             "decision:0033"
           ]
+        },
+        {
+          "id": "d0066-from-cpp",
+          "title": "The old master's lessons",
+          "scene": "code",
+          "caption": "An independent agent studied C++ and found Cairn repeating its mistakes. A misspelt attribute was silently ignored, and a thrown-away `Trim()` said nothing. All twelve of its ideas were adopted; these become errors and warnings with fixes.",
+          "file": "docs/research/2026-12-07-cpp.md",
+          "lines": [
+            "record Row([MaxLenght(3)] string Name);",
+            "// was: no errors, no limit",
+            "",
+            "name.Trim();",
+            "// was: silence; strings never change",
+            "",
+            "foreach (x in xs) { xs.Add(x); }",
+            "// was: a loop that never ends"
+          ],
+          "stamp": "0066",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "Each of the six built now is a slip an agent makes today and the compiler doesn't mention."
+            }
+          ],
+          "sources": [
+            "decision:0066",
+            "doc:docs/research/2026-12-07-cpp.md"
+          ]
         }
       ]
     },

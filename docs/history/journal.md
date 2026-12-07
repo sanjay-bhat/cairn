@@ -2448,3 +2448,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   a fuller server report, timing every boundary as it is built, a framework that
   refuses an endpoint without a "who may call this", and security copy with a sourced
   figure. The curl figure stays out until it is read at its source.
+
+## 2026-12-07: twelve ideas from C++ (decision 0066)
+
+- **Asked.** An independent research agent, read-only, on what C++ can give Cairn
+  beyond what it had already taken. Its report is kept in `docs/research/` as report C,
+  with a row for each proposal.
+- **Checked.** Three of its claims, on the compiler: misspelt attributes check clean,
+  `s.Trim();` gets no warning, and a list grows in its own `foreach`. All held. A probe
+  of evaluation order found it left to right, and `box.N += Grow(box)` reads `box.N`
+  before `Grow` runs (so `Grow`'s own write is lost), which is what chapter 1 now says.
+- **Decided.** The maintainer adopted all twelve, and agreed to build six small ones
+  now: unknown attributes as errors, thrown-away pure results and `[MustUse]`,
+  evaluation order in the spec, `MapErr`, and warnings for a list changed in its own
+  loop and for `"n = " + 5` (a warning, not the report's error, so nothing stops
+  building). The rest are placed in Phases 4 to 8.
+- **Also started.** A second agent on PHP and Laravel, asked the same way.

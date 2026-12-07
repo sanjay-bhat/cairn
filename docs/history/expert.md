@@ -865,6 +865,12 @@ Record: [0064](../decisions/0064-memory-at-scale.md). Spec: [chapter 7](../../sp
 
 Record: [0065](../decisions/0065-lessons-from-rusts-adoption.md).
 
+### 0066: twelve ideas from C++
+
+**Asked** by the maintainer, of an independent research agent: what can Cairn take from C++, beyond what it already had (default comparisons, `[Deprecated]`, `std::expected`'s members, scoped buffers, contracts on the roadmap)? It proposed twelve, declined about twenty with reasons, and found five places where Cairn repeats a mistake C++ learned from. Three of its claims were confirmed against the compiler: misspelt attributes such as `[MaxLenght(3)]` passed silently, `s.Trim();` as a statement said nothing, and a list grew inside its own `foreach`. **Chosen by the maintainer**: all twelve. Built now in Phase 4: an unknown attribute is an error with the nearest name; a thrown-away result of a member that changes nothing warns, and `[MustUse("why")]` extends that to a program's own types; evaluation order is written into chapter 1 (left to right; in `x += f()`, `x` is read first, confirmed by a probe); `MapErr`; warnings for a list changed in its own loop and for `"n = " + 5`, which settles an open question in favour of interpolation. Later: `Std.Time` with typed durations and clocks (milestone 6), contracts always checked at a `[Tool]` or `public` boundary (Phase 7, after C++26's own argument over switching checks off), swapped-argument warnings, quantities like `Tokens`, list chains as one loop, `using` for any resource, suppressions with a reason, constants of records. **Left open**: the codes, and whether a thrown-away pure result should become an error.
+
+Record: [0066](../decisions/0066-ideas-from-cpp.md). Research: [report C](../research/2026-12-07-cpp.md). Spec: [chapter 1](../../spec/01-syntax.md#expressions).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

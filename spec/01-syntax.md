@@ -220,6 +220,8 @@ let value = Parse(text)?;                  // return early on Err or None
 let path = todo("find the shortest path");
 ```
 
+**Evaluation goes left to right** ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)). An operator's left operand runs before its right; a call's arguments run in the order written, and a member call's receiver before them; in `a[i] = f()`, `a` and `i` run before `f()`; and in `x += f()`, `x` is read before `f()` runs, so a change `f()` makes to `x` is overwritten. `&&`, `||`, `??` and `?.` skip their right side as their meaning says. Constants worked out while compiling, replay and the fuzzer rely on this order.
+
 ### Operators, highest precedence first
 
 | Operators | Notes |

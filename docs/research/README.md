@@ -6,6 +6,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 |---|---|
 | [Feature research A: builders](2026-12-05-features-builders.md) | What would make Cairn the language a team building AI software, and the coding agents writing it, would choose and stay with? |
 | [Feature research B: languages](2026-12-05-features-languages.md) | What do comparable languages have that Cairn lacks, what do they get wrong, and what can only Cairn do? |
+| [Research C: C++](2026-12-07-cpp.md) | What qualities of C++ can Cairn adopt? (asked 7 December 2026; [decision 0066](../decisions/0066-ideas-from-cpp.md) adopted all twelve proposals) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -21,7 +22,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 25 of 46 from report A, 4 of 37 from report B.
+Open now: 25 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C.
 
 ## Report A: builders
 
@@ -115,3 +116,25 @@ Open now: 25 of 46 from report A, 4 of 37 from report B.
 | B-N3 | Not: a promise that type-constrained generation works | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-N4 | Not: a codebase without text files | Phase 4 | Adopted as a rule ([0057](../decisions/0057-research-batch-two.md)) |
 | B-N5 | Not: JSPI or shared threads without fallbacks | Phase 4 | Declined for JSPI, kept for threads ([0052](../decisions/0052-research-batch-one.md)) |
+
+## Report C: C++
+
+Items 1 to 12 are the report's ranked proposals; M2, M4 and M5 are mistakes it found in Cairn (M1 and M3 are items 1 and 9). What it declined is not listed: it stays declined.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| C-1 | Unknown attributes are an error, with the nearest name | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-2 | `Std.Time` like chrono: `Duration`, typed clocks, no bare numbers | Phase 4 | Adopted, milestone 6; designed when that piece starts ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-3 | `[MustUse]` and the library's members that change nothing | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-4 | Contracts always checked at a `[Tool]` or `public` boundary | Phase 7 | Adopted: changes the Phase 7 item ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-5 | A warning for arguments that look swapped | Phase 4 | Adopted, after counting false alarms; else Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-6 | Quantities through an interface (`Tokens`, money) | Phase 5 | Adopted, Phase 5 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-7 | List chains built as one loop | Phase 8 | Adopted, after the server benchmark or Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-8 | `using` and `Dispose` for any resource | Phase 5 | Adopted, Phase 5 or 6 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-9 | The order of evaluation written into the spec | Phase 4 | Adopted, written in chapter 1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-10 | `MapErr` on `Result` | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-11 | Suppressions with a reason, listed in the pull-request report | Phase 8 | Adopted: the report in Phase 4, `[Suppress]` in Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-12 | Constants of records, tuples and lists | Phase 8 | Adopted, Phase 8 or after v0.1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-M2 | Mistake: `"n = " + 5` compiles | Phase 4 | Adopted as a warning with interpolation as the fix ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-M4 | Mistake: a list changed inside its own loop | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | To validate (decision 0023's open item) |

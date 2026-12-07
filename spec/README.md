@@ -52,4 +52,3 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - How each dialect's column types map to Cairn types, and whether a project may have two databases ([chapter 8](08-databases.md))
 - The policy language for values tagged by where they came from, how far a tag follows a value, and whether `[Durable]` is an attribute or a kind of function ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md))
 - The application framework's name, and whether `cairn new` takes its templates from packages ([decision 0044](../docs/decisions/0044-a-framework-for-ai-services.md))
-- Whether `+` with one string operand converts the other, as in C# (`"n = " + 5`). The checker and compiler allow it today; [chapter 2](02-types.md) says numbers never convert implicitly, and interpolation (`$"n = {n}"`) may be enough

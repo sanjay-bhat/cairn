@@ -657,6 +657,18 @@ You don't win that argument by arguing. So the plan is to race. Cairn's benchmar
 
 Four smaller lessons came along. Measure the server against Rust on more than one number (speed, CPU, how long it takes to build). Measure what it costs to pass data between Cairn and JavaScript, because one company in the video ditched Rust for exactly that. Make a web endpoint that doesn't say who's allowed to call it refuse to compile, just as a function that doesn't declare its permissions does. And when Cairn talks about security, say the quiet part: most security holes aren't memory bugs at all, which is exactly the kind Cairn's permission slips go after. With a real source for the number, not a YouTube caption.
 
+### Lessons from the grumpy old master (decision 66)
+
+C++ is forty years old, very fast, and famous for letting you shoot yourself in the foot. That makes it a great teacher: it has made most of the mistakes a language can make, and then spent decades fixing them in public.
+
+Sanjay sent an AI researcher off to study it, with one rule: don't suggest what Cairn already took. It came back with twelve ideas and, more usefully, five places where Cairn was quietly making a C++ mistake. Three of those got checked on the spot, and all three were real:
+
+- Misspell an attribute, `[MaxLenght(3)]` instead of `[MaxLength(3)]`, and Cairn just... ignored it. The limit you thought you set wasn't there. Now that's an error, and it suggests the spelling you meant.
+- Write `name.Trim();` on its own line and nothing happens, because text in Cairn never changes in place; you have to keep the result. Cairn said nothing. Now it warns.
+- Add to a list while looping over that same list, and the loop keeps going over the new items too. Sometimes forever. Now that warns too.
+
+Sanjay adopted all twelve. Six small ones get built now. The rest wait for the part of Cairn they belong to: time values that always carry their unit, so nobody confuses seconds with milliseconds again; and safety checks that can't be switched off where an AI model calls into your code.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

@@ -153,7 +153,7 @@ struct Ran {
     code: i32,
 }
 
-fn run(node: &str, wasm: &[u8], rel: &str) -> Ran {
+fn run(node: &str, wasm: &[u8], rel: &str, grant: Option<&str>) -> Ran {
     let dir = std::env::temp_dir().join(format!(
         "cairn-corpus-{}-{}",
         std::process::id(),
@@ -162,7 +162,14 @@ fn run(node: &str, wasm: &[u8], rel: &str) -> Ran {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("p.wasm"), wasm).unwrap();
     std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
-    let out = Command::new(node).arg(dir.join("p.mjs")).output().unwrap();
+    let mut command = Command::new(node);
+    command.arg(dir.join("p.mjs"));
+    // `//@ grant: Db,Clock`: what the host grants this run (decision 0063). Without the
+    // line it grants nothing, as `cairn run` does.
+    if let Some(list) = grant {
+        command.arg("--grant").arg(list);
+    }
+    let out = command.output().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     Ran {
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -268,7 +275,7 @@ fn corpus() {
                 // A program that waits, on a Node that can't: the loader must refuse it
                 // before any of it runs.
                 (Some(wasm), Some(node)) if codegen::waits(wasm) && !node_waits => {
-                    let ran = run(node, wasm, rel);
+                    let ran = run(node, wasm, rel, directive(&text, "grant"));
                     if ran.code != 2 || !ran.stdout.is_empty() || !ran.stderr.contains("waits") {
                         problems.push(format!(
                             "should be refused by a host that can't wait; exit {}, stderr:\n{}",
@@ -277,7 +284,7 @@ fn corpus() {
                     }
                 }
                 (Some(wasm), Some(node)) => {
-                    let ran = run(node, wasm, rel);
+                    let ran = run(node, wasm, rel, directive(&text, "grant"));
                     problems.extend(expect(&path.with_extension("stdout"), &ran.stdout));
                     let code: i32 = directive(&text, "exit").map_or(0, |c| c.parse().unwrap());
                     if ran.code != code {

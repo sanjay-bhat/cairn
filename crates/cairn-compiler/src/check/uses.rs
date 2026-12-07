@@ -94,6 +94,19 @@ pub(super) enum Why<'a> {
     Lends(&'a str),
 }
 
+/// The capabilities a test or an eval allows itself with `[Allow(...)]`, for whoever runs
+/// it to grant (decision 0063). A name that isn't one was reported by the check, and one
+/// of the four every test has anyway needs no grant.
+pub fn allows(attrs: &[Attribute]) -> Vec<String> {
+    let mut out = allowed(attrs, &mut Vec::new());
+    out.retain(|c| {
+        !GRANTED_IN_TESTS
+            .iter()
+            .any(|g| c == g || c.strip_prefix(g).is_some_and(|rest| rest.starts_with('.')))
+    });
+    out
+}
+
 /// The names in `[Allow(Net, Fs)]`, each one a capability that exists.
 fn allowed(attrs: &[Attribute], diags: &mut Vec<Diagnostic>) -> Vec<String> {
     let mut out = Vec::new();

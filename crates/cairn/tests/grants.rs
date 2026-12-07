@@ -1,0 +1,265 @@
+//! What a run is granted (decision 0063), with `cairn` run as a process: `cairn run`
+//! refuses a program that declares a capability nobody granted, a flag or the project's
+//! manifest grants one, and `cairn test` leaves out a test whose `[Allow]` isn't granted.
+//! Needs Node.js 22 or later; without it these tests say so and pass.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn node_ok() -> bool {
+    Command::new(std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into()))
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// A program that declares `Net` and `Db.Read`, and reaches neither: stand-ins answer.
+const PROGRAM: &str = "uses Net, Db.Read;
+
+interface Wire {
+    string Fetch(string url) uses Net;
+}
+
+interface Store {
+    int Count(string item) uses Db.Read;
+}
+
+class Canned : Wire, Store {
+    string Fetch(string url) => \"canned\";
+
+    int Count(string item) => 2;
+}
+
+string Get(Wire wire) uses Net => wire.Fetch(\"/\");
+
+int OnHand(Store store) uses Db.Read => store.Count(\"pen\");
+
+Console.Print(Get(Canned()));
+Console.Print(OnHand(Canned()));
+";
+
+const TESTS: &str = "interface Wire {
+    string Fetch(string url) uses Net;
+}
+
+class Canned : Wire {
+    string Fetch(string url) => \"canned\";
+}
+
+string Get(Wire wire) uses Net => wire.Fetch(\"/\");
+
+test \"adds\" {
+    Assert.Equal(1 + 1, 2);
+}
+
+[Allow(Net)]
+test \"reaches\" {
+    Assert.Equal(Get(Canned()), \"canned\");
+}
+";
+
+/// A fresh folder holding `files`, each a path and its text.
+fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cairn-grants-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (path, text) in files {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    dir
+}
+
+/// Runs `cairn` with `args` in `dir`; returns the exit code, stdout and stderr.
+fn cairn(dir: &Path, args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_run_grants_nothing_until_it_is_told_to() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    let dir = folder("file", &[("app.crn", PROGRAM)]);
+    // Nothing granted: refused before any of it runs, with the command that would run it.
+    let (code, out, err) = cairn(&dir, &["run", "app.crn"]);
+    assert_eq!(code, 2, "{err}");
+    assert_eq!(out, "");
+    assert!(
+        err.contains("this program uses `Db.Read` and `Net`, which this run doesn't grant"),
+        "{err}"
+    );
+    assert!(
+        err.contains("`cairn run --grant Db.Read,Net app.crn`"),
+        "{err}"
+    );
+    // A file on its own has no manifest to point at.
+    assert!(!err.contains("cairn.toml"), "{err}");
+    // One of the two: the other is still missing.
+    let (code, _, err) = cairn(&dir, &["run", "--grant", "Net", "app.crn"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("uses `Db.Read`, which"), "{err}");
+    // A wider grant covers a narrower one, and the flag is given twice or with a list.
+    for flags in [
+        &["run", "--grant", "Net,Db", "app.crn"][..],
+        &["run", "--grant", "Net", "--grant", "Db.Read", "app.crn"][..],
+    ] {
+        let (code, out, err) = cairn(&dir, flags);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "canned\n2\n");
+    }
+    // A narrower grant doesn't cover a wider one.
+    let wide = folder(
+        "wide",
+        &[(
+            "app.crn",
+            &PROGRAM.replace("uses Net, Db.Read;", "uses Net, Db;"),
+        )],
+    );
+    let (code, _, err) = cairn(&wide, &["run", "--grant", "Net,Db.Read", "app.crn"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("uses `Db`, which"), "{err}");
+    // A name that isn't a capability is a mistake in the command, not a grant.
+    let (code, _, err) = cairn(&dir, &["run", "--grant", "Nte", "app.crn"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("there is no capability `Nte`"), "{err}");
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&wide).ok();
+}
+
+#[test]
+fn a_built_program_is_held_to_what_its_host_grants() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    // `cairn run` isn't in the way here: the loader itself refuses.
+    let dir = folder("built", &[("app.crn", PROGRAM)]);
+    let (code, _, err) = cairn(&dir, &["build", "app.crn"]);
+    assert_eq!(code, 0, "{err}");
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    let run = |args: &[&str]| {
+        let out = Command::new(&node)
+            .arg("app.mjs")
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (code, out, err) = run(&[]);
+    assert_eq!(code, 2, "{err}");
+    assert_eq!(out, "");
+    assert!(
+        err.contains("this program uses `Db.Read` and `Net`, which its host doesn't grant"),
+        "{err}"
+    );
+    let (code, out, err) = run(&["--grant", "Db", "--grant=Net"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "canned\n2\n");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_projects_manifest_grants_and_a_flag_adds_to_it() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    let manifest =
+        "[package]\nname = \"acme\"\n\n[run]\ngrant = [\"Net\"]\n\n[test]\ngrant = [\"Net\"]\n";
+    let dir = folder(
+        "project",
+        &[
+            ("cairn.toml", manifest),
+            ("src/main.crn", PROGRAM),
+            ("tests/wire.crn", TESTS),
+        ],
+    );
+    // The manifest has `Net`; `Db.Read` is missing, and the help shows the list as it
+    // would be with it.
+    let (code, _, err) = cairn(&dir, &["run"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains("uses `Db.Read`, which this run doesn't grant"),
+        "{err}"
+    );
+    assert!(err.contains("grant = [\"Net\", \"Db.Read\"]"), "{err}");
+    let (code, out, err) = cairn(&dir, &["run", "--grant", "Db.Read"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "canned\n2\n");
+    // The tests' list is its own: both tests run.
+    let (code, out, err) = cairn(&dir, &["test"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("2 tests: all passed."), "{out}");
+    assert!(!out.contains("not run"), "{out}");
+    // A list that isn't one says what it should look like.
+    std::fs::write(
+        dir.join("cairn.toml"),
+        "[package]\nname = \"acme\"\n\n[run]\ngrant = \"Net\"\n",
+    )
+    .unwrap();
+    let (code, _, err) = cairn(&dir, &["run"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("must be a list of capabilities"), "{err}");
+    std::fs::write(
+        dir.join("cairn.toml"),
+        "[package]\nname = \"acme\"\n\n[test]\ngrant = [\"Nte\"]\n",
+    )
+    .unwrap();
+    let (code, out, err) = cairn(&dir, &["test"]);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        format!("{out}{err}").contains("in `[test]`'s `grant`, there is no capability `Nte`"),
+        "{out}{err}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_test_that_isnt_granted_isnt_run_and_doesnt_fail() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    let dir = folder("tests", &[("wire.crn", TESTS)]);
+    let (code, out, err) = cairn(&dir, &["test", "wire.crn"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("  skip  reaches: allows itself `Net`, which this run doesn't grant"),
+        "{out}"
+    );
+    assert!(
+        out.contains("1 test: all passed. 1 test not run: it allows itself `Net`, which this run doesn't grant (`cairn test --grant Net`)."),
+        "{out}"
+    );
+    let (code, out, _) = cairn(&dir, &["test", "--format", "json", "wire.crn"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"not_run\":1"), "{out}");
+    assert!(
+        out.contains(
+            "{\"name\":\"reaches\",\"line\":15,\"status\":\"not_run\",\"needs\":[\"Net\"]}"
+        ),
+        "{out}"
+    );
+    let (code, out, _) = cairn(&dir, &["test", "--grant", "Net", "wire.crn"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("2 tests: all passed."), "{out}");
+    assert!(!out.contains("not run"), "{out}");
+    std::fs::remove_dir_all(&dir).ok();
+}

@@ -45,9 +45,11 @@ export class CancelledError extends Error {
 }
 
 export class CairnHostError extends Error {
-  constructor(message) {
+  constructor(message, missing = []) {
     super(message);
     this.name = "CairnHostError";
+    // The capabilities the program declares and the host didn't grant, if that is why.
+    this.missing = missing;
   }
 }
 
@@ -64,8 +66,31 @@ export const canWait =
  * (decision 0046): today only "jspi", for a program that waits.
  */
 export function needs(module) {
-  const [section] = WebAssembly.Module.customSections(module, "cairn.needs");
+  return sectionLines(module, "cairn.needs");
+}
+
+function sectionLines(module, name) {
+  const [section] = WebAssembly.Module.customSections(module, name);
   return section ? new TextDecoder().decode(section).split("\n").filter(Boolean) : [];
+}
+
+/**
+ * The capabilities the compiled module declares it uses (`uses Net`), as the compiler
+ * wrote them in the module. Its host grants them, or the program isn't started
+ * (decision 0063).
+ */
+export function declares(module) {
+  return sectionLines(module, "cairn.uses");
+}
+
+/** Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`). */
+function covers(granted, capability) {
+  return granted === capability || capability.startsWith(granted + ".");
+}
+
+/** The capabilities the module declares that `granted` doesn't cover. */
+export function ungranted(module, granted = []) {
+  return declares(module).filter((c) => !granted.some((g) => covers(g, c)));
 }
 
 // What unwinds a stack of a program that is over: the panic that ended it is reported in
@@ -292,6 +317,15 @@ export async function instantiate(options = {}) {
       `this program needs \`${unknown}\` of its host, which this loader doesn't know: ` +
         "it was built by a newer compiler than the loader beside it",
     );
+  }
+  // Nothing is granted unless the host says so (decision 0063): `options.grant` lists the
+  // capabilities it gives this program. One the program declares and the host doesn't
+  // grant stops it here, before any of it runs.
+  const missing = ungranted(module, options.grant ?? []);
+  if (missing.length > 0) {
+    const names = missing.map((c) => `\`${c}\``);
+    const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names.at(-1);
+    throw new CairnHostError(`this program uses ${list}, which its host doesn't grant`, missing);
   }
   // A string constant is imported under its own text (`importedStringConstants`): an
   // engine with the built-ins supplies it; for the others, each name is its own value.
@@ -949,12 +983,23 @@ export function cairnFrames(error, module = error.module ?? compiled) {
  * code: `Main`'s result if it returns an `int`, 101 after a panic, otherwise 0.
  */
 export async function run() {
+  // Started from a command line, whoever typed the command is the host: `--grant Net`
+  // (more than once, or `--grant Net,Db.Read`) grants a capability (decision 0063).
+  const args = HOST === "deno" ? Deno.args : typeof process !== "undefined" ? process.argv.slice(2) : [];
+  const grant = [];
+  for (let i = 0; i < args.length; i++) {
+    const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
+    if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
+  }
   let made;
   try {
-    made = await instantiate();
+    made = await instantiate({ grant });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);
+    if (error.missing.length > 0) {
+      console.error(`help: grant ${error.missing.length === 1 ? "it" : "them"} with \`--grant ${error.missing.join(",")}\``);
+    }
     return 2;
   }
   const { exports, output, call } = made;

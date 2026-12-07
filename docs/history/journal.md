@@ -2386,3 +2386,33 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   type recorded, which reads as "a part nothing could type", and C0234 stays quiet for
   those. Recorded now; `errors/C0234-open-negative-literal.crn` holds it. Nothing to do
   with `uses` or `extend`: a seed nobody had run.
+
+## 2026-12-07: what a run is granted (decision 0063)
+
+- **Asked.** Milestone 6's next piece is `extern`, the first code that reaches outside
+  the program. Two questions came first: what `cairn run` grants a program that declares
+  `uses Net`, and where it finds a JavaScript module an `extern` names. Both were put to
+  the maintainer with options.
+- **Decided.** Nothing is granted unless the host says so (`--grant`, or `[run] grant`
+  in `cairn.toml`), and modules come from a `[modules]` table in the manifest. The record
+  is 0063.
+- **Built.** The compiler writes what a module declares into a `cairn.uses` section: the
+  entry file's `uses` line, `Main`'s clause, exported functions' clauses, with `Db.Read`
+  dropped when `Db` is there. The loader reads it beside `cairn.needs` and refuses before
+  anything runs (`CairnHostError` with `missing`, exit code 2 from `run()`), and `run()`
+  reads `--grant` from the command line. `cairn run` checks first so it can name the
+  command, and in a project the manifest's line as it would be.
+- **Tests.** The test module lists what its tests allow themselves, so the runner, as
+  the host, grants all of it and decides test by test: a test whose `[Allow]` isn't
+  granted gets a `skip` row without running. It is named, counted in the summary with
+  the flag, `"not_run"` in JSON, and doesn't fail the run. The four stand-ins
+  (`Clock`, `Random`, `Llm`, `Db`) are left out of what a test asks for, so
+  `[Allow(Db.Read)]` needs no grant.
+- **What broke.** The corpus ran `run/uses.crn` (which declares `Db, Clock`) with no
+  grants, so it would have been refused: the corpus gained `//@ grant:`, and
+  `run/uses-not-granted.crn` holds the refusal. `scripts/test-hosts.mjs` passes grants
+  to every host now and runs `uses` twice on each, granted and not.
+- **Wording.** `cairn test` already says "skipped" of files a later phase brings, so
+  these are "not run", with the capability and the flag that would run them.
+- **Left.** `[modules]` and `--module` come with `extern` itself; `cairn build` doesn't
+  compare a project's `[run]` list with the program (open in the record).

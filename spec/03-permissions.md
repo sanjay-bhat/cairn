@@ -14,7 +14,7 @@ int Add(int a, int b) => a + b;   // no clause: pure
 
 A function without a `uses` clause can compute, allocate, and call other functions without a `uses` clause. It can't do I/O, read the time, or draw random numbers.
 
-The clauses have been read since Phase 1, and `cairn check` holds every program to the rules below since Phase 4's milestone 6, before the first binding that does I/O ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md); what building it settled is [decision 0061](../docs/decisions/0061-the-uses-check-as-built.md)). What the module says of itself and what the host grants ([At run time](#at-run-time)) come with the bindings, later in the same milestone.
+The clauses have been read since Phase 1, and `cairn check` holds every program to the rules below since Phase 4's milestone 6, before the first binding that does I/O ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md); what building it settled is [decision 0061](../docs/decisions/0061-the-uses-check-as-built.md)). What the module says of itself and what the host grants ([At run time](#at-run-time)) are [decision 0063](../docs/decisions/0063-what-a-run-is-granted.md).
 
 ## Capabilities
 
@@ -155,8 +155,11 @@ Until the standard library's own files declare what they use (Phase 5), the comp
 
 ## At run time
 
-- The compiler writes the program's capabilities into a custom section of the Wasm module and turns each one into a set of imports. A program that doesn't declare `Net` doesn't import any network function.
-- **The host grants capabilities at load time.** If it grants fewer than the program declares, loading fails with an error that names the missing ones. Nothing fails halfway through a run.
+- The compiler writes the program's capabilities into a custom section of the Wasm module, `cairn.uses`, one to a line, and turns each one into a set of imports. A program that doesn't declare `Net` doesn't import any network function. The list is the entry file's `uses` line and `Main`'s clause, and for a library the clauses of its exported functions; a capability a wider one in the list covers is left out (`Db` and not `Db.Read`).
+- **The host grants capabilities at load time, and grants nothing it isn't told to** ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). If it grants fewer than the program declares, loading fails with an error that names the missing ones, and a host that runs from a command line exits with code 2. Nothing fails halfway through a run. A grant covers what is narrower, as a `uses` clause does: `Db` grants `Db.Read`.
+- **`cairn run` is a host like any other.** It grants nothing by default: `cairn run --grant Net app.crn` grants a capability (the flag can be given more than once, or with a list, `--grant Net,Db.Read`), and so does `[run] grant = ["Net"]` in a project's manifest ([chapter 6](06-modules-and-packages.md#a-package)); the two add up. A program a run doesn't grant enough is refused before it is started, with the command that would run it. A built program started directly takes the same flag: `node app.mjs --grant Net`.
+- **`cairn test` gives every test its four** (`Clock`, `Random`, `Llm` and `Db`, each a stand-in) with no flag. A test's `[Allow(Net)]` asks for more, and the run has to grant it, with `cairn test --grant Net` or `[test] grant = ["Net"]`. A test that asks for a capability the run doesn't grant isn't run: it is named in the report with the flag that would run it, counted in the summary (`"status": "not_run"` and a top-level `"not_run"` in `--format json`), and doesn't fail the run.
+- `cairn mcp`'s `run` grants nothing and has no way to.
 - Hosts configure what a capability reaches: which model providers `Llm` routes to, which directory `Fs` sees, and in a later version which hosts `Net` may contact.
 
 ## Budgets

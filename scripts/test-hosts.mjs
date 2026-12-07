@@ -49,13 +49,18 @@ const WAITS = {
   safari: true,
 };
 const REFUSAL = "can't pause WebAssembly";
+// Programs that declare capabilities, and what a host has to grant to run each (decision
+// 0063). Every host runs one with the grant, and must refuse it without, before any of it
+// runs.
+const GRANTED = { uses: ["Db", "Clock"] };
+const UNGRANTED = "which its host doesn't grant";
 
 const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));
-const built = [...PROGRAMS, ...WAITING].map((name) => {
+const built = [...PROGRAMS, ...WAITING, ...Object.keys(GRANTED)].map((name) => {
   const src = resolve("tests/corpus/run", `${name}.crn`);
   execFileSync(cairn, ["build", src, "-o", join(dir, `${name}.wasm`)], { stdio: "pipe" });
   const expected = readFileSync(resolve("tests/corpus/run", `${name}.stdout`), "utf8");
-  return { name, expected, waits: WAITING.includes(name) };
+  return { name, expected, waits: WAITING.includes(name), grant: GRANTED[name] };
 });
 
 const run = (cmd, argv, opts = {}) =>
@@ -73,11 +78,11 @@ const run = (cmd, argv, opts = {}) =>
   });
 
 // What a page or a worker runs: the program's own loader, given somewhere to print.
-const harness = (name) => `
+const harness = (name, grant = []) => `
   const lines = [];
   const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
   const { instantiate } = await import("./${name}.mjs");
-  const { call } = await instantiate({ output });
+  const { call } = await instantiate({ output, grant: ${JSON.stringify(grant)} });
   await call("main");
   return lines.join("");`;
 
@@ -95,14 +100,17 @@ async function serve() {
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 }
 
+// A built program started from a command line takes its grants as flags.
+const flags = (grant = []) => (grant.length ? ["--grant", grant.join(",")] : []);
+
 const HOSTS = {
-  node: { have: () => true, run: (p) => run(process.execPath, [`${p}.mjs`]) },
-  deno: { have: () => existsSync(bin("deno")), run: (p) => run(bin("deno"), ["run", "--allow-read", `${p}.mjs`]) },
-  bun: { have: () => existsSync(bunBin()), run: (p) => run(bunBin(), [`${p}.mjs`]) },
+  node: { have: () => true, run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
+  deno: { have: () => existsSync(bin("deno")), run: (p, grant) => run(bin("deno"), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
+  bun: { have: () => existsSync(bunBin()), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
   workerd: {
     have: () => existsSync(bin("workerd")),
     // A worker imports the module already compiled, and hands it to the loader.
-    run: async (p) => {
+    run: async (p, grant = []) => {
       writeFileSync(join(dir, `${p}.worker.mjs`), `
         import compiled from "./${p}.wasm";
         import { instantiate } from "./${p}.mjs";
@@ -111,7 +119,7 @@ const HOSTS = {
             const lines = [];
             const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
             try {
-              const { call } = await instantiate({ module: compiled, output });
+              const { call } = await instantiate({ module: compiled, output, grant: ${JSON.stringify(grant)} });
               await call("main");
               return new Response(lines.join(""));
             } catch (e) {
@@ -157,7 +165,7 @@ const w :Workerd.Worker = (
   firefox: { browser: "firefox" },
   safari: {
     have: () => process.platform === "darwin" && existsSync("/usr/bin/safaridriver"),
-    run: (p) => safari(p),
+    run: (p, grant) => safari(p, grant),
   },
 };
 
@@ -166,7 +174,7 @@ let playwright;
 for (const [name, h] of Object.entries(HOSTS)) {
   if (!h.browser) continue;
   h.have = () => existsSync(bin("playwright-core"));
-  h.run = async (p) => {
+  h.run = async (p, grant) => {
     playwright ??= await import(resolve("tests/hosts/node_modules/playwright-core/index.mjs"));
     h.open ??= (async () => {
       const { server, origin } = await serve();
@@ -177,7 +185,7 @@ for (const [name, h] of Object.entries(HOSTS)) {
     })();
     const { page } = await h.open;
     try {
-      const out = await page.evaluate(`(async () => { ${harness(p)} })()`);
+      const out = await page.evaluate(`(async () => { ${harness(p, grant)} })()`);
       return { out, err: "", code: 0 };
     } catch (e) {
       return { out: "", err: String(e.message || e), code: 1 };
@@ -193,7 +201,7 @@ for (const [name, h] of Object.entries(HOSTS)) {
 
 // Safari itself, through its WebDriver: macOS's own `safaridriver`.
 let safariSession, safariRefused;
-async function safari(p) {
+async function safari(p, grant) {
   if (safariRefused) return safariRefused;
   if (!safariSession) {
     const { server, origin } = await serve();
@@ -225,7 +233,7 @@ async function safari(p) {
   }
   const { wd, id } = safariSession;
   const script = `const done = arguments[arguments.length - 1];
-    (async () => { ${harness(p)} })().then((out) => done({ out }), (e) => done({ err: String(e && e.message || e) }));`;
+    (async () => { ${harness(p, grant)} })().then((out) => done({ out }), (e) => done({ err: String(e && e.message || e) }));`;
   const r = await fetch(`${wd}/session/${id}/execute/async`, { method: "POST", body: JSON.stringify({ script, args: [] }) });
   const v = (await r.json()).value ?? {};
   return v.err ? { out: "", err: v.err, code: 1 } : { out: v.out ?? "", err: "", code: 0 };
@@ -248,7 +256,7 @@ for (const host of names) {
   const bad = [];
   let off = false;
   for (const p of built) {
-    const r = await h.run(p.name);
+    const r = await h.run(p.name, p.grant);
     // Safari's automation switched off on this machine: skipped, unless it was asked for.
     if (r.off && !asked) {
       off = true;
@@ -264,6 +272,13 @@ for (const host of names) {
     }
     if (r.code !== 0 || r.out !== p.expected) {
       bad.push(`${p.name}: ${r.code !== 0 ? `exit ${r.code}: ${r.err.trim().split("\n").slice(0, 4).join(" | ")}` : "printed something else"}`);
+    }
+    // The same program with nothing granted: refused, and none of it has run.
+    if (p.grant) {
+      const none = await h.run(p.name, []);
+      if (none.code === 0 || none.out !== "" || !none.err.includes(UNGRANTED)) {
+        bad.push(`${p.name}: should have been refused with nothing granted, but: exit ${none.code}: ${(none.err || none.out).trim().split("\n")[0]}`);
+      }
     }
   }
   await h.close?.();

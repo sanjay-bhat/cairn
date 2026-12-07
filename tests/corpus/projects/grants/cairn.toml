@@ -1,0 +1,10 @@
+[package]
+name = "acme"
+
+# What `cairn run` grants this program, and `cairn test` its tests (decision 0063). A flag
+# adds to either list.
+[run]
+grant = ["Db"]
+
+[test]
+grant = ["Net"]

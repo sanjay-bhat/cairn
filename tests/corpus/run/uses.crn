@@ -3,6 +3,7 @@
 // function that uses anything, and the call needs what that function uses. One that is
 // kept says what it may use. An implementation may use less than its interface says, so
 // a stand-in that uses nothing serves where a database is asked for.
+//@ grant: Db,Clock
 uses Db, Clock;
 
 interface Store {

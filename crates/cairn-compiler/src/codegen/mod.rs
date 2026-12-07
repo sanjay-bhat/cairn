@@ -53,6 +53,9 @@ pub struct TestInfo {
     /// The function to call first, on the fresh copy of the program the test gets: it
     /// makes the top-level `let`s the test can see. `None` if there are none to make.
     pub setup: Option<String>,
+    /// The capabilities its `[Allow(...)]` asks for. Whoever runs it grants them, or
+    /// doesn't run it (decision 0063).
+    pub allows: Vec<String>,
 }
 
 /// A module built for `cairn test`, and the tests in it.
@@ -200,10 +203,48 @@ pub fn has_entry(wasm: &[u8]) -> bool {
 /// `cairn.needs` section lists it. The loader reads the same section before it starts the
 /// program.
 pub fn needs(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, tasks::NEEDS)
+}
+
+/// The `cairn.needs` section for `names`, to put at the end of a module that lost its own
+/// (an optimiser may drop a section it doesn't know).
+pub fn needs_section(names: &[String]) -> Vec<u8> {
+    lines_of(tasks::NEEDS, names)
+}
+
+/// A custom section that is a list of names, one to a line.
+fn lines_of(section: &str, names: &[String]) -> Vec<u8> {
+    use wasm_encoder::Section;
+    let text: String = names.iter().map(|n| format!("{n}\n")).collect();
+    let mut out = Vec::new();
+    wasm_encoder::CustomSection {
+        name: section.into(),
+        data: text.into_bytes().into(),
+    }
+    .append_to(&mut out);
+    out
+}
+
+/// The section that lists the capabilities a program declares (chapter 3), which its host
+/// grants or refuses before any of it runs (decision 0063).
+pub const USES: &str = "cairn.uses";
+
+/// The capabilities a module built by `compile` declares, as its `cairn.uses` section
+/// lists them.
+pub fn declared_uses(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, USES)
+}
+
+/// The `cairn.uses` section for `names`, for a module that lost its own.
+pub fn uses_section(names: &[String]) -> Vec<u8> {
+    lines_of(USES, names)
+}
+
+fn section_lines(wasm: &[u8], section: &str) -> Vec<String> {
     wasmparser::Parser::new(0)
         .parse_all(wasm)
         .filter_map(|p| match p {
-            Ok(wasmparser::Payload::CustomSection(s)) if s.name() == tasks::NEEDS => {
+            Ok(wasmparser::Payload::CustomSection(s)) if s.name() == section => {
                 Some(String::from_utf8_lossy(s.data()).into_owned())
             }
             _ => None,
@@ -215,20 +256,6 @@ pub fn needs(wasm: &[u8]) -> Vec<String> {
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-/// The `cairn.needs` section for `names`, to put at the end of a module that lost its own
-/// (an optimiser may drop a section it doesn't know).
-pub fn needs_section(names: &[String]) -> Vec<u8> {
-    use wasm_encoder::Section;
-    let text: String = names.iter().map(|n| format!("{n}\n")).collect();
-    let mut out = Vec::new();
-    wasm_encoder::CustomSection {
-        name: tasks::NEEDS.into(),
-        data: text.into_bytes().into(),
-    }
-    .append_to(&mut out);
-    out
 }
 
 /// Whether a module built by `compile` can wait (decision 0047): it starts a task or
@@ -408,6 +435,45 @@ impl<'a> Gen<'a> {
             Some(names) => names.full(name, at).to_string(),
             None => name.to_string(),
         }
+    }
+
+    /// The capabilities the program declares (chapter 3), for its host to grant: the entry
+    /// file's `uses` line, `Main`'s clause, and the clause of each function the host can
+    /// call. A module built for `cairn test` lists what its tests allow themselves: a test
+    /// is given nothing else, whatever the file's own line says.
+    fn declared_uses(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let entry = self.file_of(self.entry_at.start);
+        if self.test_mode {
+            out.extend(self.tests.iter().flat_map(|t| t.allows.iter().cloned()));
+        } else {
+            for d in &self.file.decls {
+                if let TopDecl::Uses(caps, span) = d {
+                    if self.file_of(span.start) == entry {
+                        out.extend(caps.iter().map(|c| c.name.clone()));
+                    }
+                }
+            }
+            let main = self.main_fn();
+            for (i, f) in self.fns.iter().enumerate() {
+                let full = &f.decl.name.name;
+                let here = self.file_of(f.decl.name.span.start) == entry;
+                let test_file = self.names.is_some() && full.contains(".<") && !here;
+                if main == Some(i) || (f.public && !test_file) {
+                    out.extend(f.decl.uses.iter().map(|c| c.name.clone()));
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        // One that a wider one covers says nothing more: `Db` and `Db.Read`.
+        let wider = out.clone();
+        out.retain(|c| {
+            !wider.iter().any(|w| {
+                c.len() > w.len() && c.starts_with(w.as_str()) && c.as_bytes()[w.len()] == b'.'
+            })
+        });
+        out
     }
 
     /// The program's `Main`: the entry file's, in a project.
@@ -599,6 +665,7 @@ impl<'a> Gen<'a> {
                     export,
                     offset: item.span.start,
                     setup: None,
+                    allows: crate::check::uses::allows(&item.attrs),
                 });
             }
             if self.names.is_some() {
@@ -1196,9 +1263,13 @@ impl<'a> Gen<'a> {
         {
             needs.push(tasks::WAITING.to_string());
         }
+        let uses = self.declared_uses();
         let mut bytes = module.finish();
         if !needs.is_empty() {
             bytes.extend(needs_section(&needs));
+        }
+        if !uses.is_empty() {
+            bytes.extend(uses_section(&uses));
         }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(

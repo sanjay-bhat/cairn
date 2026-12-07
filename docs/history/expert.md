@@ -847,6 +847,12 @@ Record: [0061](../decisions/0061-the-uses-check-as-built.md). Spec: [chapter 3](
 
 Record: [0062](../decisions/0062-extending-a-type-the-program-did-not-declare.md). Spec: [chapter 1](../../spec/01-syntax.md#declarations).
 
+### 0063: what a run is granted
+
+**Asked** before the first binding could run: chapter 3 said a host grants capabilities and refuses a program that declares more, and decision 0048 that a program reaches only the JavaScript modules its host hands it, but neither said what `cairn run` at a terminal grants, or where it finds a module an `extern` names. **Options**: grant nothing unless asked; grant whatever the program declares, as Node or Python run a script; or the second and print what was granted. For modules: a list in `cairn.toml`, or Node's own resolution. **Chosen by the maintainer**: the first of each. `cairn run` grants nothing; `--grant Net` or `[run] grant = ["Net"]` grants, a wider grant covers a narrower one, and a program not granted enough is refused before it starts with exit code 2. The module lists what it declares in a `cairn.uses` section and the loader holds every host to it (`instantiate({ grant })`, `node app.mjs --grant Net`). `cairn test` gives the four stand-ins always; a test's `[Allow(Net)]` needs a grant too, and one that isn't granted isn't run, is named and counted, and doesn't fail. A `[modules]` table names each JavaScript module and where it comes from, and an `extern` naming another is an error when the project is checked. **Why**: the `uses` line is the program's word and a grant is the host's; otherwise an agent writing `uses Net` and a person typing `cairn run` give a program the network with nobody deciding to. **Built so far**: grants, for `cairn run`, `cairn test`, the loader and every host CI runs; `[modules]` comes with `extern`. **Left open**: grants narrower than a capability (Phase 5), and whether `cairn build` should compare a project's `[run]` list with the program.
+
+Record: [0063](../decisions/0063-what-a-run-is-granted.md). Spec: [chapter 3](../../spec/03-permissions.md#at-run-time).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

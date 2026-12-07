@@ -1,0 +1,18 @@
+// A program that declares a capability its host doesn't grant is refused before any of it
+// runs (decision 0063): nothing below is printed. `cairn run --grant Net` would run it.
+//@ exit: 2
+//@ error: this program uses `Net`, which its host doesn't grant
+uses Net;
+
+interface Wire {
+    string Fetch(string url) uses Net;
+}
+
+class Canned : Wire {
+    string Fetch(string url) => "canned: " + url;
+}
+
+string Get(Wire wire) uses Net => wire.Fetch("/status");
+
+Console.Print("started");
+Console.Print(Get(Canned()));

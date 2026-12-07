@@ -31,6 +31,8 @@ Lines at the very top of a `run/` program that start with `//@` say what to expe
 
 `exit` is the exit code (0 if not given). `panic` is the panic message, which must be the first line the program writes to stderr.
 
+Two more: `//@ error: ...` is the first line of stderr for a program its host ends with an error that isn't a panic, and `//@ grant: Db,Clock` is what the host grants the run (decision 0063). Without a `grant` line the host grants nothing, so a program that declares a capability is refused with exit code 2.
+
 ## Adding a program
 
 1. Save the `.crn` file in the right folder. Start it with a comment saying what it shows.

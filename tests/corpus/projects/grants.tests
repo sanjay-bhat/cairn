@@ -1,0 +1,6 @@
+./tests/wire.crn
+  ok    a stand-in answers
+  ok    the wire is reached
+  skip  the disk is read: allows itself `Fs`, which this run doesn't grant
+  ok    a test has Db anyway
+3 tests: all passed. 1 test not run: it allows itself `Fs`, which this run doesn't grant (`cairn test --grant Fs`).

@@ -129,7 +129,20 @@ retry = "github.com/acme/cairn-retry@v1.2.0"
 
 [llm]
 default = "anthropic/claude-sonnet-5-5"
+
+[run]
+grant = ["Net"]           # what `cairn run` grants the program (chapter 3)
+
+[test]
+grant = ["Net"]           # what `cairn test` grants a test that asks with `[Allow(...)]`
+
+[modules]
+"canvas-confetti" = "canvas-confetti"    # an installed npm package
+"shapes"          = "./js/shapes.mjs"    # a file in the project
 ```
+
+- **`[run]` and `[test]`** each hold a `grant` list, written on one line, of capabilities by name ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). `cairn run` and `cairn test` grant nothing else, except the four every test has; a `--grant` flag adds to the list. A name that isn't a capability is an error when the manifest is read.
+- **`[modules]` lists the JavaScript modules the project's bindings may name** ([chapter 7](07-runtime.md#javascript-interop)), each with where it comes from: an npm package's name, or a file whose path starts with `./`, read from the project's folder and never from outside it. `cairn run` and `cairn test` hand a program the listed modules its `extern` declarations name, and no others; an `extern` naming a module the list doesn't have is an error when the project is checked, with the line to add. A file on its own has no manifest: `cairn run --module shapes=./shapes.mjs app.crn` hands one over. *(Milestone 6 builds `[modules]` with `extern`; `[run]` and `[test]` are built.)*
 
 ## Dependencies
 

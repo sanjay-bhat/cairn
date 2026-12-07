@@ -13,7 +13,7 @@ pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
 pub mod ty;
-mod uses;
+pub mod uses;
 pub mod view;
 pub mod visibility;
 

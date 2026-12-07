@@ -625,6 +625,18 @@ There were three ways out: ban the feature, add the hole to the list of known ho
 
 One rule came with it: you can teach `int` new tricks, and you can't un-teach it old ones. No redefining what `ToString` means for every number in the program. That way lies madness.
 
+### Who signs the permission slip? (decision 63)
+
+The bouncer checks that every function shows its permission slip. Fine. But a slip a program writes for itself is only half the story. Somebody has to actually say yes.
+
+Most languages answer "whoever runs it, obviously": type the command and the program gets whatever it asks for. Sanjay picked the grumpier option. `cairn run` now grants nothing. A program that says `uses Net` is turned away at the door, before a single line runs, with the exact command to let it in: `cairn run --grant Net app.crn`. A project can write the same thing once in its settings file, `cairn.toml`, where it shows up in every code review.
+
+Why so strict? Because otherwise an AI writes `uses Net`, a human types `cairn run`, and between them the program got the internet without anybody actually deciding it should. Now somebody has to.
+
+Tests got the same treatment. They still get their pretend clock, pretend dice, pretend AI and empty database for free. A test that asks for the real network with `[Allow(Net)]` now also needs the run to grant it. If nobody does, the test sits this one out: it's named in the report with the flag that would run it, and it doesn't count as a failure. A contributor without network access can still run everything else.
+
+The same goes for JavaScript libraries a Cairn program will soon be able to call: they get listed in `cairn.toml`, by name, or the program can't have them. That part arrives with the bindings themselves.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

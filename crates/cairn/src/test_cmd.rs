@@ -41,7 +41,13 @@ const tests = __TESTS__;
 const file = new URL("./results.txt", import.meta.url);
 writeFileSync(file, "");
 Error.stackTraceLimit = 200;
-for (const [setup, name] of tests) {
+for (const [setup, name, needs] of tests) {
+  // A test that allows itself a capability this run doesn't grant isn't run (decision
+  // 0063).
+  if (needs !== null) {
+    appendFileSync(file, ["skip", needs, "", "", "", "", "0", ""].map((f) => encodeURIComponent(f)).join("\t") + "\n");
+    continue;
+  }
   const start = performance.now();
   // What the test prints stays with the test.
   let printed = "";
@@ -56,7 +62,9 @@ for (const [setup, name] of tests) {
   try {
     // A fresh copy of the program for each test: no test sees another's changes.
     // A test may wait (decision 0047), so it is entered through `call`.
-    const { exports, call } = await instantiate({ output, buffers });
+    // The module lists what all its tests allow themselves; which of them run was
+    // decided above, test by test.
+    const { exports, call } = await instantiate({ output, buffers, grant: __GRANT__ });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();
@@ -154,6 +162,9 @@ struct TestResult {
     ms: String,
     /// What the test printed.
     output: String,
+    /// It wasn't run: the capabilities its `[Allow(...)]` asks for that this run doesn't
+    /// grant (decision 0063).
+    not_run: Option<String>,
 }
 
 enum FileResult {
@@ -445,6 +456,7 @@ fn run_built(
     limit: Option<Duration>,
     wasm: &[u8],
     tests: &[TestInfo],
+    granted: &[String],
 ) -> Result<Finished, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -462,10 +474,28 @@ fn run_built(
         .iter()
         .map(|t| {
             let setup = t.setup.as_deref().map_or("null".to_string(), json_str);
-            format!("[{setup}, {}]", json_str(&t.export))
+            // What it allows itself that this run doesn't grant: then it isn't run.
+            let missing: Vec<String> = t
+                .allows
+                .iter()
+                .filter(|c| !granted.iter().any(|g| crate::covers(g, c)))
+                .cloned()
+                .collect();
+            let needs = if missing.is_empty() {
+                "null".to_string()
+            } else {
+                json_str(&missing.join(","))
+            };
+            format!("[{setup}, {}, {needs}]", json_str(&t.export))
         })
         .collect();
-    let runner = RUNNER.replace("__TESTS__", &format!("[{}]", exports.join(", ")));
+    let all: Vec<String> = codegen::declared_uses(wasm)
+        .iter()
+        .map(|c| json_str(c))
+        .collect();
+    let runner = RUNNER
+        .replace("__TESTS__", &format!("[{}]", exports.join(", ")))
+        .replace("__GRANT__", &format!("[{}]", all.join(", ")));
     let written = std::fs::write(dir.join("p.wasm"), wasm)
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))
         .and_then(|()| std::fs::write(dir.join("run.mjs"), runner));
@@ -507,6 +537,7 @@ impl Finished {
             frames: Vec::new(),
             ms: "0".into(),
             output: String::new(),
+            not_run: None,
         };
         let ran = &self.ran;
         match self.rows.get(i) {
@@ -514,6 +545,10 @@ impl Finished {
                 let get = |i: usize| f.get(i).cloned().unwrap_or_default();
                 result.ok = get(0) == "ok";
                 result.message = get(1);
+                if get(0) == "skip" {
+                    result.not_run = Some(get(1));
+                    result.message = String::new();
+                }
                 if let Ok(offset) = get(2).parse::<u32>() {
                     let (file, at) = place(offset);
                     result.at = Some(at);
@@ -571,6 +606,7 @@ fn run_file(
     node: &str,
     limit: Option<Duration>,
     doc_tests: bool,
+    granted: &[String],
 ) -> Result<Option<FileResult>, String> {
     let file = match Tested::read(path, doc_tests) {
         Ok(f) => f,
@@ -599,7 +635,7 @@ fn run_file(
     if tests.is_empty() {
         return Ok(None);
     }
-    let finished = run_built(node, limit, &wasm, &tests)?;
+    let finished = run_built(node, limit, &wasm, &tests, granted)?;
     let place = |offset: u32| (None, file.place(offset));
     let moved = |_: &str, line: usize, col: usize| file.moved(line, col);
     let out = tests
@@ -624,7 +660,12 @@ fn run_project(
     node: &str,
     limit: Option<Duration>,
     doc_tests: bool,
+    granted: &[String],
 ) -> Result<Vec<(String, FileResult)>, String> {
+    // The project's own list (`[test] grant` in `cairn.toml`) adds to the flags.
+    let mut all = granted.to_vec();
+    all.extend(found.test_grant.iter().cloned());
+    let granted = &all[..];
     let members = &found.layout.members;
     let named = |member: &str| -> String {
         wanted
@@ -709,7 +750,7 @@ fn run_project(
     if tests.is_empty() {
         return Ok(out);
     }
-    let finished = run_built(node, limit, &wasm, &tests)?;
+    let finished = run_built(node, limit, &wasm, &tests, granted)?;
     // A frame names its file as the project knows it, once a project's module says where
     // its instructions came from; until then a frame has no place to move.
     let moved = |file: &str, line: usize, col: usize| match files.iter().find(|f| f.path == file) {
@@ -769,6 +810,35 @@ fn first_difference(left: &str, right: &str) -> Option<String> {
     ))
 }
 
+/// `Net,Fs` as a list.
+fn names(list: &str) -> Vec<String> {
+    list.split(',')
+        .filter(|c| !c.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// The tests that weren't run for want of a grant: how many, and every capability one of
+/// them asks for.
+fn not_run(files: &[(String, FileResult)]) -> (usize, Vec<String>) {
+    let mut count = 0;
+    let mut caps: Vec<String> = Vec::new();
+    for (_, result) in files {
+        let FileResult::Ran(tests) = result else {
+            continue;
+        };
+        for needs in tests.iter().filter_map(|t| t.not_run.as_ref()) {
+            count += 1;
+            for c in names(needs) {
+                if !caps.contains(&c) {
+                    caps.push(c);
+                }
+            }
+        }
+    }
+    (count, caps)
+}
+
 /// The report, and how many tests passed, how many failed, and how many files didn't build.
 fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) {
     let mut out = String::new();
@@ -790,6 +860,13 @@ fn text_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
             FileResult::Ran(tests) => {
                 for t in tests {
                     let name = one_line(&t.name);
+                    if let Some(needs) = &t.not_run {
+                        out.push_str(&format!(
+                            "  skip  {name}: allows itself {}, which this run doesn't grant\n",
+                            crate::listed(&names(needs))
+                        ));
+                        continue;
+                    }
                     if t.ok {
                         passed += 1;
                         out.push_str(&format!("  ok    {name} ({} ms)\n", t.ms));
@@ -855,6 +932,16 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
             }
             FileResult::Ran(tests) => {
                 for t in tests {
+                    if let Some(needs) = &t.not_run {
+                        let caps: Vec<String> = names(needs).iter().map(|c| json_str(c)).collect();
+                        tests_json.push(format!(
+                            "{{\"name\":{},\"line\":{},\"status\":\"not_run\",\"needs\":[{}]}}",
+                            json_str(&t.name),
+                            t.line,
+                            caps.join(",")
+                        ));
+                        continue;
+                    }
                     if t.ok {
                         passed += 1;
                     } else {
@@ -897,7 +984,8 @@ fn json_report(files: &[(String, FileResult)]) -> (String, usize, usize, usize) 
     }
     (
         format!(
-            "{{\"passed\":{passed},\"failed\":{failed},\"broken\":{broken},\"files\":[{}]}}\n",
+            "{{\"passed\":{passed},\"failed\":{failed},\"broken\":{broken},\"not_run\":{},\"files\":[{}]}}\n",
+            not_run(files).0,
             file_parts.join(",")
         ),
         passed,
@@ -910,10 +998,25 @@ pub fn test_command(args: &[String]) -> Outcome {
     let mut json = false;
     let mut limit = None;
     let mut doc_tests = true;
+    let mut granted: Vec<String> = Vec::new();
     let mut paths = Vec::new();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            // What this run grants the tests that allow themselves a capability (decision
+            // 0063). Every test has its four stand-ins whatever this says.
+            "--grant" => {
+                i += 1;
+                match args.get(i).map(|list| crate::project::capabilities(list)) {
+                    Some(Ok(list)) => granted.extend(list),
+                    Some(Err(why)) => return Outcome::fail(format!("error: `--grant`: {why}")),
+                    None => {
+                        return Outcome::fail(
+                            "error: `--grant` needs a capability, like `--grant Net`".into(),
+                        )
+                    }
+                }
+            }
             "--format" => {
                 i += 1;
                 match args.get(i).map(String::as_str) {
@@ -944,7 +1047,7 @@ pub fn test_command(args: &[String]) -> Outcome {
             "--no-doc-tests" => doc_tests = false,
             flag if flag.starts_with('-') => {
                 return Outcome::fail(format!(
-                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [file.crn or folder]..."
+                    "error: unknown option `{flag}`. Usage: cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]..."
                 ))
             }
             path => paths.push(path.to_string()),
@@ -1003,7 +1106,7 @@ pub fn test_command(args: &[String]) -> Outcome {
     let mut ran: Vec<bool> = vec![false; projects.len()];
     for (f, member) in files.iter().zip(&member_of) {
         let Some((n, _)) = member else {
-            match run_file(f, &node, limit, doc_tests) {
+            match run_file(f, &node, limit, doc_tests, &granted) {
                 Ok(Some(r)) => results.push((f.clone(), r)),
                 Ok(None) => {}
                 Err(e) => return Outcome::fail(e),
@@ -1029,7 +1132,7 @@ pub fn test_command(args: &[String]) -> Outcome {
                 _ => None,
             })
             .collect();
-        match run_project(found, &wanted, &node, limit, doc_tests) {
+        match run_project(found, &wanted, &node, limit, doc_tests, &granted) {
             Ok(r) => results.extend(r),
             Err(e) => return Outcome::fail(e),
         }
@@ -1055,6 +1158,20 @@ pub fn test_command(args: &[String]) -> Outcome {
         }
         if skipped > 0 {
             extra.push_str(&format!(" {} skipped.", count(skipped, "file")));
+        }
+        let (left_out, caps) = not_run(&results);
+        if left_out > 0 {
+            extra.push_str(&format!(
+                " {} not run: {} {}, which this run doesn't grant (`cairn test --grant {}`).",
+                count(left_out, "test"),
+                if left_out == 1 {
+                    "it allows itself"
+                } else {
+                    "they allow themselves"
+                },
+                crate::listed(&caps),
+                caps.join(",")
+            ));
         }
         out.push_str(&match (total, failed) {
             (0, _) => format!("No tests ran in {}.{extra}\n", count(files.len(), "file")),

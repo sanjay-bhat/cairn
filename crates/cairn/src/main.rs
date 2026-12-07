@@ -97,8 +97,8 @@ fn usage() -> String {
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
-    out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
-    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]...\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... <file.crn>\n");
+    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
@@ -622,6 +622,9 @@ struct BuildOptions {
     out: Option<String>,
     release: bool,
     no_opt: bool,
+    /// `cairn run --grant Net`: the capabilities this run gives the program (decision
+    /// 0063).
+    grant: Vec<String>,
 }
 
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
@@ -635,6 +638,15 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             "-o" | "--out" if allow_out => match it.next() {
                 Some(path) => o.out = Some(path.clone()),
                 None => return Err(Outcome::fail("error: `-o` needs a file name".into())),
+            },
+            "--grant" if !allow_out => match it.next().map(|list| project::capabilities(list)) {
+                Some(Ok(list)) => o.grant.extend(list),
+                Some(Err(why)) => return Err(Outcome::fail(format!("error: `--grant`: {why}"))),
+                None => {
+                    return Err(Outcome::fail(
+                        "error: `--grant` needs a capability, like `--grant Net`".into(),
+                    ))
+                }
             },
             flag if flag.starts_with('-') => {
                 return Err(Outcome::fail(format!("error: unknown option `{flag}`")))
@@ -913,6 +925,13 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                     bytes.extend(codegen::needs_section(&needs));
                     changed = true;
                 }
+                // And what it declares it uses: without that list the loader would have
+                // nothing to hold against what its host grants (decision 0063).
+                let uses = codegen::declared_uses(&original);
+                if codegen::declared_uses(&bytes) != uses {
+                    bytes.extend(codegen::uses_section(&uses));
+                    changed = true;
+                }
                 if changed {
                     std::fs::write(path, &bytes)
                         .map_err(|e| format!("error: can't write {}: {e}", path.display()))?;
@@ -995,6 +1014,47 @@ fn build_command(args: &[String]) -> Outcome {
     }
 }
 
+/// Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`).
+pub(crate) fn covers(granted: &str, capability: &str) -> bool {
+    capability == granted
+        || capability
+            .strip_prefix(granted)
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// `a`, `a and b`, `a, b and c`, each in backticks.
+pub(crate) fn listed(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    match quoted.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// What `cairn run` says of a program that declares capabilities this run doesn't grant.
+fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> String {
+    let it = if missing.len() == 1 { "it" } else { "them" };
+    let list = missing.join(",");
+    let mut out = format!(
+        "error: this program uses {}, which this run doesn't grant\nhelp: grant {it} for this run: `cairn run --grant {list} {file}`\n",
+        listed(missing)
+    );
+    // The manifest's list as it would be afterwards: what it has, and what is missing.
+    if let Some(has) = manifest {
+        let quoted: Vec<String> = has
+            .iter()
+            .chain(missing)
+            .map(|m| format!("\"{m}\""))
+            .collect();
+        out.push_str(&format!(
+            "help: or for every run, in the project's `cairn.toml`:\n      [run]\n      grant = [{}]\n",
+            quoted.join(", ")
+        ));
+    }
+    out
+}
+
 /// `cairn run`: build into a temporary directory and run the program with Node.
 fn run_command(args: &[String]) -> Outcome {
     let o = match build_options(args, false) {
@@ -1034,6 +1094,29 @@ fn run_command(args: &[String]) -> Outcome {
         };
         return Outcome::fail(format!("{notes}error: {what}\n"));
     }
+    // Nothing is granted unless this run says so (decision 0063): with `--grant`, or in
+    // the project's manifest. The loader holds the same rule; said here first, it can name
+    // the command to type.
+    let mut granted = o.grant.clone();
+    let manifest = match project::of_file(Path::new(&o.file)) {
+        Ok(Some((found, _))) => {
+            granted.extend(found.run_grant.iter().cloned());
+            Some(found.run_grant)
+        }
+        _ => None,
+    };
+    let missing: Vec<String> = codegen::declared_uses(&wasm)
+        .into_iter()
+        .filter(|c| !granted.iter().any(|g| covers(g, c)))
+        .collect();
+    if !missing.is_empty() {
+        return Outcome {
+            stderr: notes + &not_granted(&missing, &o.file, manifest.as_deref()),
+            success: false,
+            code: Some(2),
+            ..Outcome::default()
+        };
+    }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     if let Some(problem) = node_problem(&node) {
         return Outcome::fail(notes + &problem);
@@ -1052,8 +1135,12 @@ fn run_command(args: &[String]) -> Outcome {
         |loader| {
             eprint!("{notes}");
             notes.clear();
-            Command::new(&node)
-                .arg(&loader)
+            let mut command = Command::new(&node);
+            command.arg(&loader);
+            if !granted.is_empty() {
+                command.arg("--grant").arg(granted.join(","));
+            }
+            command
                 .status()
                 .map_err(|e| format!("error: couldn't start {node}: {e}"))
         },

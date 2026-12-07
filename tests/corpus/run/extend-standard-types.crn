@@ -1,6 +1,7 @@
 // `extend` on types the program didn't declare (decision 0062): numbers, strings, lists,
 // maps, optionals and tuples take methods and properties, static or not, generic or not,
 // and the `uses` check holds them to their clauses like any method.
+//@ grant: Db.Read
 uses Db.Read;
 
 interface Store {

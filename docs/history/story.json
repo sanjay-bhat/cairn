@@ -3224,6 +3224,35 @@
             "decision:0061",
             "doc:tests/corpus/run/extend-standard-types.crn"
           ]
+        },
+        {
+          "id": "d0063-who-grants",
+          "title": "Somebody has to say yes",
+          "scene": "code",
+          "caption": "A program's `uses` line says what it wants. Now the run has to grant it: `cairn run` grants nothing by default, and a program that asks for more is turned away before any of it runs, with the command that would let it in.",
+          "file": "tests/corpus/run/uses-not-granted.crn",
+          "lines": [
+            "uses Net;",
+            "",
+            "Console.Print(\"started\");",
+            "Console.Print(Get(Canned()));",
+            "",
+            "// error: this program uses `Net`, which this run doesn't grant",
+            "// help: `cairn run --grant Net uses-not-granted.crn`"
+          ],
+          "stamp": "0063",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "The `uses` line is the program's word, and a grant is the host's."
+            }
+          ],
+          "sources": [
+            "decision:0063",
+            "decision:0048",
+            "doc:tests/corpus/run/uses-not-granted.crn"
+          ]
         }
       ]
     },

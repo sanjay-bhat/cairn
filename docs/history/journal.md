@@ -2247,3 +2247,38 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   builder then had nothing to say. A stream has methods and nothing else, so reading any
   of its members is an error now, saying to call it when it is a method.
 
+## 2026-12-07: milestone 5's review
+
+- **An independent agent reviewed the milestone**, read-only, with programs it ran. Its
+  verdict: what the decisions promise held in every case it tried. Fifteen findings, all
+  fixed, each with a corpus program.
+- **The stack overflow was the engine's.** About 1,300 tasks started before the starter
+  paused overflowed Node's stack. A module of three functions, an export calling an
+  import that starts another `promising` export, did the same with no Cairn in it: each
+  stack started holds some of the engine's until the one starting them pauses. The first
+  fix counted starts in the loader and reset the count at any pause, which failed for a
+  `Task.All` whose tasks each paused once: their pauses reset the count of the stack that
+  started them. The count is the stack's own now, a fourth global saved around every
+  pause, and at 256 the stack pauses for a moment. Chapter 4 says that this is one more
+  place two tasks can take turns.
+- **A producer is one declared `async Stream<T>`.** The builder asked the type after
+  substitution, so `async T Id<T>(T x)` given a stream became a producer and gave nothing.
+- **Two loops on one stream** hung: the second asker found the producer running and no
+  way to resume it. Askers queue now, and an item meant for one that was cancelled goes to
+  the next.
+- **What a function hands back** was only searched for `Task`, so streams, and tasks in a
+  record's field or in a stream's items, were cancelled when it returned. Decision 0047's
+  "anywhere in it" now goes through fields, and a producer hands on what its items hold.
+- **Smaller ones**: a module that made a stream and never pulled one couldn't start
+  (`task_done` was given only to modules that wait); `Task.All` of an empty list crashed
+  a module that started no task (every import that pauses now counts as waiting); a
+  producer that panicked during a task's first run let the starter run on; `==` on a
+  record, list, tuple or Option holding a task passed the checker; a producer written
+  `=> F();` threw its value away; `Task.All` as a value; `max:` given twice; `await await`
+  didn't parse; and a program where every task waited for another ended with Node's own
+  warning instead of a Cairn message.
+- **Docs**: chapter 7's hosts section still spoke of streams to come, and "a second loop
+  continues where the first stopped" could never be seen, since a loop stops only when
+  its stream has ended. Chapter 4 says what does happen. The host test now holds a refusal
+  to exit code 2 and runs two `async` programs that never pause on Node 22.
+

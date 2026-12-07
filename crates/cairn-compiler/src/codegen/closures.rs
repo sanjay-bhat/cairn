@@ -319,7 +319,8 @@ impl FnGen<'_, '_> {
                 g.scopes[0].insert(name.clone(), Var::Failed);
             }
             if produced.is_some() {
-                g.open_owner(super::tasks::holds_task(&body_ret));
+                let hands = g.m.holds_work(&body_ret);
+                g.open_owner(hands);
             }
             let r = match &body.kind {
                 ExprKind::Block(b) => {

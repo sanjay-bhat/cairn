@@ -948,7 +948,9 @@ impl<'a> Gen<'a> {
         let params: Vec<Ty> = sig.params.iter().map(|p| p.ty.subst(&subst)).collect();
         let mut ret = sig.ret.subst(&subst);
         let maker = self.member_key(Member::Method(t.clone(), name.to_string(), targs.to_vec()));
-        let produces = producer_item(decl, &ret);
+        // A producer is one declared `async Stream<T>`; an `async T` given a stream for `T`
+        // is a task like any other (milestone 5's review).
+        let produces = producer_item(decl, &sig.ret).and_then(|_| producer_item(decl, &ret));
         if body && produces.is_some() {
             ret = Ty::Void;
         }
@@ -1002,7 +1004,10 @@ impl<'a> Gen<'a> {
             true => FuncKey::User(i),
             false => self.member_key(Member::Fn(i, targs.to_vec())),
         };
-        let produces = producer_item(decl, &ret);
+        // A producer is one declared `async Stream<T>`; an `async T` given a stream for `T`
+        // is a task like any other (milestone 5's review).
+        let declared = self.fns[i].ret.clone();
+        let produces = producer_item(decl, &declared).and_then(|_| producer_item(decl, &ret));
         if body && produces.is_some() {
             ret = Ty::Void;
         }

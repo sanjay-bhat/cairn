@@ -937,7 +937,7 @@ impl Checker<'_> {
                 format!("loop over it with `await foreach`, and {how} each item"),
             ),
             // `[f]`, `Some(task)`, `(1, f)`: what holds one can't be printed either.
-            t => match self.holds_unprintable(t, &mut Vec::new()) {
+            t => match self.holds_unprintable(t, true, &mut Vec::new()) {
                 Some(inner) => (
                     format!("`{t}`, which holds {inner},"),
                     format!("{how} what it holds one by one"),
@@ -953,7 +953,12 @@ impl Checker<'_> {
     /// "a function" or "a task", if one is somewhere inside `t`: in its type arguments, or
     /// in a field of a record or an enum's case, whose text shows its fields. A class
     /// prints as its name, and a type with its own `ToString` chooses its text.
-    fn holds_unprintable(&self, t: &Ty, seen: &mut Vec<String>) -> Option<&'static str> {
+    fn holds_unprintable(
+        &self,
+        t: &Ty,
+        own_text: bool,
+        seen: &mut Vec<String>,
+    ) -> Option<&'static str> {
         let direct = |p: &Ty| match p {
             Ty::Func(..) => Some("a function"),
             Ty::Task(_) => Some("a task"),
@@ -961,7 +966,7 @@ impl Checker<'_> {
             _ => None,
         };
         for p in t.parts() {
-            if let Some(found) = direct(p).or_else(|| self.holds_unprintable(p, seen)) {
+            if let Some(found) = direct(p).or_else(|| self.holds_unprintable(p, own_text, seen)) {
                 return Some(found);
             }
         }
@@ -973,11 +978,11 @@ impl Checker<'_> {
         }
         seen.push(name.clone());
         let def = self.def(name)?;
-        let own_text = def
+        let has_text = def
             .methods
             .iter()
             .any(|m| m.name == "ToString" && m.params.is_empty() && !m.is_static);
-        if !matches!(def.kind, DefKind::Record | DefKind::Enum) || own_text {
+        if !matches!(def.kind, DefKind::Record | DefKind::Enum) || (own_text && has_text) {
             return None;
         }
         let subst: Vec<(String, Ty)> = def
@@ -998,8 +1003,19 @@ impl Checker<'_> {
             .collect::<Vec<_>>();
         fields.iter().find_map(|f| {
             let f = f.subst(&subst);
-            direct(&f).or_else(|| self.holds_unprintable(&f, seen))
+            direct(&f).or_else(|| self.holds_unprintable(&f, own_text, seen))
         })
+    }
+
+    /// Why values of type `t` have no `==`, if they haven't: nothing, a function, a task or
+    /// a stream, or something that holds one (a record compares its fields, a list its
+    /// items). A class compares by which object it is, so what it holds doesn't matter.
+    fn uncomparable(&self, t: &Ty) -> Option<String> {
+        if matches!(t, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_)) {
+            return Some(no_equality(t).to_string());
+        }
+        self.holds_unprintable(t, false, &mut Vec::new())
+            .map(|inner| format!("it holds {inner}, which has no `==`"))
     }
 
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
@@ -1166,10 +1182,10 @@ impl Checker<'_> {
                         Diagnostic::error("C0204", format!("can't compare `{l}` with `{r}`"), both)
                             .with_label("different types"),
                     );
-                } else if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_)) {
+                } else if let Some(why) = self.uncomparable(&l) {
                     self.err(
                         Diagnostic::error("C0204", format!("`{l}` values can't be compared"), both)
-                            .with_label(no_equality(&l)),
+                            .with_label(why),
                     );
                 } else if l.has_unknown() && r.has_unknown() && !l.is_vague() && !r.is_vague() {
                     // `Assert.Equal(None, None)`, `Assert.Equal([], [])`.
@@ -1222,6 +1238,13 @@ impl Checker<'_> {
         for a in args {
             match &a.name {
                 Some(n) if all && n.name == "max" && max.is_none() => max = Some(&a.value),
+                Some(n) if all && n.name == "max" => {
+                    self.value(&a.value, None);
+                    self.err(
+                        Diagnostic::error("C0205", "`max:` is given twice", n.span)
+                            .with_label("given already"),
+                    );
+                }
                 Some(n) => {
                     self.value(&a.value, None);
                     self.err(
@@ -2817,6 +2840,20 @@ impl Checker<'_> {
                 if sig.ret != Ty::Void {
                     self.expect_expr(e, &found, &sig.ret);
                 }
+                // `async Stream<int> F() => G();`: a producer gives nothing back, so the
+                // value would be lost (milestone 5's review).
+                let lost = !found.is_vague() && found != Ty::Void && found != Ty::Never;
+                if self.ctx.yields.is_some() && lost {
+                    self.err(
+                        Diagnostic::error(
+                            "C0213",
+                            format!("`{}` gives its items with `yield` and returns nothing, but this is `{found}`", f.name.name),
+                            e.span,
+                        )
+                        .with_label("this value would be lost")
+                        .with_note("to pass on another stream's items, loop over it and `yield` each"),
+                    );
+                }
             }
             FnBody::Block(b) => {
                 let expected = if sig.ret == Ty::Void {
@@ -3415,6 +3452,23 @@ impl Checker<'_> {
                 }
                 if self.is_std(base, "Console") {
                     return self.console_member(name, e.span);
+                }
+                // `Task.All` and `Task.Race` are called; they aren't values (review of M5).
+                if self.is_std(base, "Task") {
+                    let known = ["All", "Race"].contains(&name.name.as_str());
+                    self.err(
+                        Diagnostic::error(
+                            if known { "C0207" } else { "C0203" },
+                            if known {
+                                format!("`Task.{}` has to be called", name.name)
+                            } else {
+                                format!("`Task` has no member `{}`", name.name)
+                            },
+                            e.span,
+                        )
+                        .with_label("not a value"),
+                    );
+                    return Ty::Unknown;
                 }
                 if self.built_type_member(base, name) {
                     return Ty::Unknown;
@@ -4930,16 +4984,14 @@ impl Checker<'_> {
                     // value never arrived.)
                     self.open_type(lhs, &l);
                 }
-                if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_))
-                    && self.assignable(&r, &l)
-                {
+                if let (Some(why), true) = (self.uncomparable(&l), self.assignable(&r, &l)) {
                     self.err(
                         Diagnostic::error(
                             "C0204",
                             format!("`{l}` values can't be compared"),
                             lhs.span.to(rhs.span),
                         )
-                        .with_label(no_equality(&l)),
+                        .with_label(why),
                     );
                 }
                 if !types && !self.assignable(&r, &l) && !self.assignable(&l, &r) {

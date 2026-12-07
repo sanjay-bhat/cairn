@@ -1752,7 +1752,12 @@ impl<'a> Parser<'a> {
                 return self.foreach(start, true);
             }
             // `await f()?` means `(await f())?`: the operand stops before postfix `?`.
-            let operand = self.postfix(false)?;
+            // `await await t`: a task of a task, awaited twice.
+            let operand = if self.at_kw(Kw::Await) {
+                self.unary()?
+            } else {
+                self.postfix(false)?
+            };
             let mut e = self.mk(ExprKind::Await(Box::new(operand)), start);
             let mut links = 0;
             while self.eat(P::Question) {

@@ -577,7 +577,12 @@ The clever bit is that it's pulled. The code making the items only runs when som
 
 Three more questions for the maintainer, three sensible answers again. A stream runs once, so looping over it twice gives you the rest, not a replay. A stream you walked away from is finished, not broken. And `Select` with a slow function (say, asking a model to summarise each line) waits for each answer before handing it on, so you get answers, not promises of answers.
 
-## Where things stand
+## Day nine, last thing: the fifth milestone, checked by a stranger
+
+*7 December.*
+
+With streams in, the fifth milestone was built: programs that wait, on every kind of computer that runs JavaScript, checked on all of them by robots on every change. Then a fresh AI, which had seen none of the work, was asked to break it. It found fifteen ways, from a stream that two loops read at once (the program froze) to a batch of 1,400 tasks that overflowed Node's stack. That last one turned out to be Node's, not Cairn's: a three-line test with no Cairn in it did the same. Cairn now takes a breath every 256 tasks. All fifteen are fixed, and each has a test so it can't come back.
+
 
 As of 5 December 2026, the state of the union:
 

@@ -30,13 +30,13 @@ All struct types of a module are in one recursive type group, so they can refer 
 
 ## Hosts
 
-| Host | v0.1 | Run in CI today (`scripts/test-hosts.mjs`): a program that doesn't wait, and two that wait on tasks | Notes |
+| Host | v0.1 | Run in CI today (`scripts/test-hosts.mjs`): ten programs that don't wait, two of them `async`, and six that wait, on tasks and on streams | Notes |
 |---|---|---|---|
-| Browsers | Yes, for a program that doesn't wait. One that waits: runs in CI in each browser; promised once a stream runs there too | Chromium 159, Firefox 159, and Safari on GitHub's macOS runner (through `safaridriver`), all waiting | Chrome/Edge 119+, Firefox 120+, Safari 18.2+ (Wasm GC). Waiting needs newer ones: Firefox 153 by Mozilla's notice; Chrome 137 and Safari 27 are reported |
-| Node | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | Node 22 and 24: 24 waits, 22 refuses a program that waits at start (exit code 2) | Node 22 and later; waiting needs a release with JSPI on: 24.20 here, 24.22 in CI |
-| Deno | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | Deno 2.9.6, waiting | Reported to have what a program that waits needs from 2.4 |
-| Edge workers (Cloudflare Workers first) | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | `workerd` of 2026-12-03, waiting with no setting | A worker may not compile WebAssembly from bytes: its own module imports the `.wasm` and passes it to `instantiate` as `module` |
-| Bun | Yes, for a program that doesn't wait. One that waits: runs in CI; promised once a stream runs there too | Bun 1.4.5, waiting | Its engine is Safari's |
+| Browsers | Yes | Chromium 159, Firefox 159, and Safari on GitHub's macOS runner (through `safaridriver`), all waiting | Chrome/Edge 119+, Firefox 120+, Safari 18.2+ (Wasm GC). Waiting needs newer ones: Firefox 153 by Mozilla's notice; Chrome 137 and Safari 27 are reported |
+| Node | Yes. A program that waits: from 24 | Node 22 and 24: 24 waits, 22 runs the ten that don't and refuses the six that do at start (exit code 2) | Node 22 and later; waiting needs a release with JSPI on: 24.20 here, 24.22 in CI |
+| Deno | Yes | Deno 2.9.6, waiting | Reported to have what a program that waits needs from 2.4 |
+| Edge workers (Cloudflare Workers first) | Yes | `workerd` of 2026-12-03, waiting with no setting | A worker may not compile WebAssembly from bytes: its own module imports the `.wasm` and passes it to `instantiate` as `module` |
+| Bun | Yes | Bun 1.4.5, waiting | Its engine is Safari's |
 | Wasmtime and other standalone runtimes | After v0.1 | | As a component (`cairn build --component`), each capability an import of the matching WASI interface |
 | iOS and Android, web view | Yes | | A web app, or an app that wraps a web view (Capacitor) |
 | iOS and Android, native apps | Phase 13 | | A Cairn module inside a SwiftUI or Compose app, run by an embedded Wasm runtime (decision 0010) |
@@ -45,7 +45,7 @@ All struct types of a module are in one recursive type group, so they can refer 
 
 A host provides the imports for the capabilities it grants, chooses model providers for `Llm` and a directory for `Fs`, and refuses to load a program that declares capabilities it won't grant.
 
-**A host is promised only when CI runs a program on it** ([decision 0046](../docs/decisions/0046-hosts.md)): one with an `await` and a stream in it, unchanged on each: headless Chrome and Firefox, Safari itself on a macOS runner, Node, Deno and `workerd`. The table's third column is what CI's `hosts` job runs today: since milestone 5's `await` checkpoint, two programs that wait on tasks run on every host but Node 22, which must refuse them. Streams come later in the milestone, and with them the program the promise names.
+**A host is promised only when CI runs a program on it** ([decision 0046](../docs/decisions/0046-hosts.md)): one with an `await` and a stream in it, unchanged on each: headless Chrome and Firefox, Safari itself on a macOS runner, Node, Deno and `workerd`. The table's third column is what CI's `hosts` job runs today. Since milestone 5 that program, `tests/corpus/run/streams.crn`, runs on every host but Node 22, with five more that wait, and Node 22 must refuse all six; two programs that are `async` but never pause, one awaiting only calls and one making a stream it never pulls, run on every host, Node 22 included.
 
 ## The loader
 

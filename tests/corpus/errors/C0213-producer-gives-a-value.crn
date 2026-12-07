@@ -1,0 +1,11 @@
+// A producer gives its items with `yield` and returns nothing: a value after `=>` would be
+// lost (found in milestone 5's review).
+async Stream<int> Count() {
+    yield 1;
+}
+
+async Stream<int> Again() => Count();
+
+async Stream<int> One() => 1;
+
+async Stream<int> Fine() => yield 7;

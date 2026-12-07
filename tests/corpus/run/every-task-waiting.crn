@@ -1,0 +1,16 @@
+//@ exit: 1
+//@ error: every task of this program is waiting for another, and none can go on
+// A task that waits for itself: nothing can go on, and the program says so.
+async void Nothing() { }
+
+var held: List<Task<int>> = [];
+
+async int Self() {
+    let turn = Nothing();
+    await turn;
+    return await held[0];
+}
+
+held.Add(Self());
+Console.Print("waiting on itself");
+Console.Print(await held[0]);

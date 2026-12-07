@@ -1,0 +1,30 @@
+// Thousands of tasks started before the code that starts them waits, and a `Task.All` over
+// thousands of inputs with no `max:`. Each task started holds some of the engine's stack
+// until the starter pauses, so it pauses for a moment every 256 (milestone 5's review
+// found an overflow at about 1,300).
+async void Nothing() { }
+
+async int Id(int x) {
+    return x;
+}
+
+async int Load(int n) {
+    let turn = Nothing();
+    await turn;
+    return n;
+}
+
+var tasks: List<Task<int>> = [];
+foreach (i in 0..5000) {
+    tasks.Add(Id(i));
+}
+var total = 0;
+foreach (t in tasks) {
+    total += await t;
+}
+Console.Print(total);
+var inputs: List<int> = [];
+foreach (i in 0..3000) {
+    inputs.Add(i);
+}
+Console.Print((await Task.All(inputs, (int n) => Load(n))).Count);

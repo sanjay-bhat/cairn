@@ -119,6 +119,10 @@ pub(super) enum Import {
     /// `(stream, me)`: the stream gives no more; a producer still running is cancelled,
     /// and this pauses until it has stopped.
     StreamClose,
+    /// `(me)`: pauses for a moment. A stack that has started many tasks since it last
+    /// paused does: each holds on to some of the engine's stack until then (milestone 5's
+    /// review).
+    TaskBreathe,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -194,6 +198,7 @@ impl Import {
             Import::StreamNext => ("cairn", "stream_next"),
             Import::StreamYield => ("cairn", "stream_yield"),
             Import::StreamClose => ("cairn", "stream_close"),
+            Import::TaskBreathe => ("cairn", "task_breathe"),
             Import::StrIndexPanic => ("cairn", "str_index_panic"),
             Import::StrRuneNext => ("cairn", "str_rune_next"),
             Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
@@ -242,6 +247,7 @@ impl Import {
             ),
             Import::StreamYield => (vec![super::tasks::ANYREF, ValType::I32], vec![]),
             Import::StreamClose => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
+            Import::TaskBreathe => (vec![ValType::I32], vec![]),
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),

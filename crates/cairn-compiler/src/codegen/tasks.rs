@@ -33,12 +33,21 @@ const RUN: &str = "cairn.task.run";
 pub(super) const NEEDS: &str = "cairn.needs";
 pub(super) const WAITING: &str = "jspi";
 
-/// The task globals' names, as exported: the task, its innermost owner, and whether it is
-/// unwinding (`GlobalKey::Task`).
-pub(super) const GLOBALS: [&str; 3] = ["cairn.task", "cairn.task.owner", "cairn.task.unwinding"];
+/// The task globals' names, as exported: the task, its innermost owner, whether it is
+/// unwinding, and how many tasks it has started since it last paused (`GlobalKey::Task`).
+pub(super) const GLOBALS: [&str; 4] = [
+    "cairn.task",
+    "cairn.task.owner",
+    "cairn.task.unwinding",
+    "cairn.task.started",
+];
 const TASK: u8 = 0;
 const OWNER: u8 = 1;
 const UNWINDING: u8 = 2;
+const STARTED: u8 = 3;
+/// How many tasks a stack starts before it pauses for a moment: JSPI holds some of the
+/// engine's stack for each until then, and Node overflowed at about 1,300 (review of M5).
+const CROWDED: i32 = 256;
 
 fn field(vt: ValType) -> FieldType {
     FieldType {
@@ -83,8 +92,13 @@ impl Gen<'_> {
         let base = self.task_base();
         let mut g = FnGen::new(self, Ty::Void, false);
         g.nparams = 2;
-        // This stack is task `id`'s, with no owner yet, and not unwinding.
-        for (k, from) in [(TASK, Some(1)), (OWNER, None), (UNWINDING, None)] {
+        // This stack is task `id`'s, with no owner yet, not unwinding, and has started none.
+        for (k, from) in [
+            (TASK, Some(1)),
+            (OWNER, None),
+            (UNWINDING, None),
+            (STARTED, None),
+        ] {
             match from {
                 Some(l) => g.emit(I::LocalGet(l)),
                 None => g.emit(I::I32Const(0)),
@@ -561,6 +575,17 @@ impl FnGen<'_, '_> {
         self.emit(I::End);
         self.emit(I::GlobalGet(owner));
         self.pause(Import::TaskStart);
+        // Every task started before this stack next pauses holds on to some of the engine's
+        // stack, so a stack that has started many pauses for a moment (review of M5).
+        let started = self.task_global(STARTED);
+        self.emit(I::GlobalGet(started));
+        self.emit(I::I32Const(CROWDED));
+        self.emit(I::I32GeS);
+        self.emit(I::If(BlockType::Empty));
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+        self.pause(Import::TaskBreathe);
+        self.emit(I::End);
         Ok(Ty::Task(Box::new(ret.clone())))
     }
 
@@ -905,23 +930,35 @@ impl FnGen<'_, '_> {
             Some(l) => l,
             None => {
                 let l = self.new_local(ValType::I32);
-                self.new_local(ValType::I32);
-                self.new_local(ValType::I32);
+                for _ in 1..GLOBALS.len() {
+                    self.new_local(ValType::I32);
+                }
                 self.saved = Some(l);
                 l
             }
         };
-        for k in 0..3 {
+        for k in 0..GLOBALS.len() as u8 {
             let g = self.task_global(k);
             self.emit(I::GlobalGet(g));
             self.emit(I::LocalSet(saved + k as u32));
         }
         self.import(import);
-        for k in 0..3 {
+        for k in 0..STARTED {
             let g = self.task_global(k);
             self.emit(I::LocalGet(saved + k as u32));
             self.emit(I::GlobalSet(g));
         }
+        // Starting a task adds one to what this stack has started; any other pause was one,
+        // and it starts counting again.
+        let g = self.task_global(STARTED);
+        if import == Import::TaskStart {
+            self.emit(I::LocalGet(saved + STARTED as u32));
+            self.emit(I::I32Const(1));
+            self.emit(I::I32Add);
+        } else {
+            self.emit(I::I32Const(0));
+        }
+        self.emit(I::GlobalSet(g));
     }
 
     /// Starts an owner's frame: an `async` body, the program's statements or a test. Its
@@ -1016,8 +1053,43 @@ fn default_of(vt: ValType) -> I<'static> {
     }
 }
 
-/// Whether a value of type `t` can hold a task: an `async` function giving one hands what
-/// it still has running to its caller's owner (decision 0047).
-pub(super) fn holds_task(t: &Ty) -> bool {
-    matches!(t, Ty::Task(_)) || t.parts().into_iter().any(holds_task)
+impl Gen<'_> {
+    /// Whether a value of type `t` can hold a task or a stream, anywhere in it: in its type
+    /// arguments, or in a field of a record, a class or an enum's case. An `async` function
+    /// giving one hands what it still has running to its caller's owner (decision 0047).
+    pub(super) fn holds_work(&self, t: &Ty) -> bool {
+        self.holds_work_in(t, &mut Vec::new())
+    }
+
+    fn holds_work_in(&self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+        if matches!(t, Ty::Task(_) | Ty::Stream(_)) {
+            return true;
+        }
+        if t.parts().into_iter().any(|p| self.holds_work_in(p, seen)) {
+            return true;
+        }
+        if !matches!(t, Ty::Named(..)) || seen.contains(t) {
+            return false;
+        }
+        seen.push(t.clone());
+        let Some(def) = self.def_of(t) else {
+            return false;
+        };
+        let args = match t {
+            Ty::Named(_, args) => args.clone(),
+            _ => Vec::new(),
+        };
+        let subst: Vec<(String, Ty)> = def.generics.iter().cloned().zip(args).collect();
+        let fields: Vec<Ty> = def
+            .fields
+            .iter()
+            .map(|f| f.ty.subst(&subst))
+            .chain(
+                def.cases
+                    .iter()
+                    .flat_map(|c| c.fields.iter().flatten().map(|f| f.ty.subst(&subst))),
+            )
+            .collect();
+        fields.iter().any(|f| self.holds_work_in(f, seen))
+    }
 }

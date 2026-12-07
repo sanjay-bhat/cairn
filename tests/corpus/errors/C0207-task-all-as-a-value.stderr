@@ -1,0 +1,18 @@
+error[C0207]: `Task.All` has to be called
+  --> errors/C0207-task-all-as-a-value.crn:5:15
+   |
+ 5 |     let all = Task.All;
+   |               ^^^^^^^^ not a value
+
+error[C0203]: `Task` has no member `Any`
+  --> errors/C0207-task-all-as-a-value.crn:6:16
+   |
+ 6 |     let race = Task.Any;
+   |                ^^^^^^^^ not a value
+
+error[C0205]: `max:` is given twice
+  --> errors/C0207-task-all-as-a-value.crn:7:67
+   |
+ 7 |     Console.Print(await Task.All([1], (int n) => Load(n), max: 2, max: 3));
+   |                                                                   ^^^ given already
+

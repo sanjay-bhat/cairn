@@ -1,0 +1,8 @@
+// `Task.All` of an empty list is the empty list (milestone 5's review found it crashed the
+// host in a program that started no task).
+async int Load(int x) => x;
+
+let none: List<Task<int>> = [];
+Console.Print(await Task.All(none));
+let inputs: List<int> = [];
+Console.Print(await Task.All(inputs, (int n) => Load(n)));

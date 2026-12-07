@@ -827,6 +827,14 @@ Record: [0059](../decisions/0059-task-all-race-and-cancelling.md).
 
 Record: [0060](../decisions/0060-streams.md).
 
+### M5: hosts and `async`, built
+
+**Hosts** (decision 0046): one loader for Node, Deno, Bun, browsers and edge workers, and a CI job that runs the same programs on Node 22 and 24, Deno, Bun, `workerd`, Chromium, Firefox and Safari; map and set keys hashed with SipHash-1-3 under a seed from the host. **`await`** (decision 0047): a task is the host's promise, run on its own stack through JSPI; `await F(x)` on a call is a plain call, so a program whose every `await` is one runs without JSPI; C0258 and C0259 for where `await` may be written and for a task nothing waits for. **Owners and cancelling** (decision 0059): an owner is made only when a task starts; a cancelled task unwinds as `return`, checked after each pause; which task is running is kept in Wasm globals saved around every pause, because the host can't tell which stack it resumes. **`Task.All`** with `max:` and **`Task.Race`**, as helpers the program carries over a host-side group. **Streams** (decision 0060): a producer compiles to a maker and a body, and a loop's stream is closed by the path `using` buffers take.
+
+**The review** found fifteen things, every one fixed with a corpus program: a generic `async T` given a stream was compiled as a producer; two loops on one stream hung the loader; tasks returned inside a record, a list or a stream's items were cancelled; a producer that panicked on a task's first run let the starter run on; and Node overflowed after about 1,300 tasks started without a pause, which a module of three functions reproduced with no Cairn in it. Each task started holds some of the engine's stack until the starter pauses, so a stack now pauses for a moment every 256 starts, counted per stack in a fourth saved global after a host-side count proved wrong for a `Task.All` whose tasks paused. The fuzzer, run on twenty-four seeds through the milestone, found eight older checker gaps besides.
+
+Plan: [phase-4.md](../phase-4.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

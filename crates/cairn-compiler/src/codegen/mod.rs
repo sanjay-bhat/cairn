@@ -1177,10 +1177,15 @@ impl<'a> Gen<'a> {
         // What the program needs of its host, for the loader to check once before it starts
         // anything (decision 0046): a program that can wait says so (decision 0047).
         let mut needs = Vec::new();
+        // What can make a program pause: starting or awaiting a task, pulling an item, and
+        // waiting on a group (milestone 5's review: `Task.All` of an empty list pauses too).
+        // A producer's own `yield` runs only once something pulls, and a group's cancelling
+        // or a stream's closing only after one of these.
         if [
             runtime::Import::TaskStart,
             runtime::Import::TaskAwait,
             runtime::Import::StreamNext,
+            runtime::Import::GroupNext,
         ]
         .iter()
         .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
@@ -1520,7 +1525,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return Ok((param_types, vec![ValType::EXTERNREF]));
         }
         if decl.is_async {
-            self.open_owner(tasks::holds_task(ret));
+            // A producer hands on what its items hold; any other function, what it returns.
+            let gives = self.yields.clone().unwrap_or_else(|| ret.clone());
+            let hands = self.m.holds_work(&gives);
+            self.open_owner(hands);
         }
         match body {
             FnBody::Expr(e) => {

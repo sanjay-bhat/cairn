@@ -1,0 +1,20 @@
+// `==` compares what values hold, and a task, a stream or a function has no `==`: neither
+// has a list, an Option, a tuple or a record holding one (found in milestone 5's review).
+// A class compares by which object it is.
+async int One() => 1;
+
+record Holder(Task<int> T);
+
+class Box {
+    public Task<int> T = One();
+}
+
+let t = One();
+Console.Print(Holder(t) == Holder(t));
+Console.Print([t] == [t]);
+Console.Print((t, 1) == (t, 1));
+Console.Print(Some(t) == Some(t));
+Assert.Equal([t], [t]);
+let b = Box();
+Console.Print(b == b);
+Console.Print(await t);

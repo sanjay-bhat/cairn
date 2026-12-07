@@ -1,0 +1,21 @@
+error[C0260]: `yield` belongs in an `async Stream<T>` function
+  --> errors/C0260-yield-outside-a-stream.crn:4:5
+   |
+ 4 |     yield 1;
+   |     ^^^^^ nothing here makes a stream
+   = note: a function gives a stream when it is written `async Stream<T>`; this one isn't
+
+error[C0260]: `yield` belongs in an `async Stream<T>` function
+  --> errors/C0260-yield-outside-a-stream.crn:10:9
+   |
+10 |         yield x;
+   |         ^^^^^ nothing here makes a stream
+   = note: a stream comes from an `async Stream<T>` function; a lambda that awaits gives a task, and the program's statements give nothing
+
+error[C0260]: `yield` belongs in an `async Stream<T>` function
+  --> errors/C0260-yield-outside-a-stream.crn:15:1
+   |
+15 | yield 3;
+   | ^^^^^ nothing here makes a stream
+   = note: a stream comes from an `async Stream<T>` function; a lambda that awaits gives a task, and the program's statements give nothing
+

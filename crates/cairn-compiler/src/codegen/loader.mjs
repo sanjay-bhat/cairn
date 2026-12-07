@@ -428,6 +428,8 @@ export async function instantiate(options = {}) {
     if (task.finished || task.cancelled) return;
     task.cancelled = true;
     task.wake?.();
+    // A stream: its producer, if it has started (decision 0060).
+    if (task.producer) cancel(task.producer);
   };
   // How the task being started left its first run: it finished (`task_done`), or it
   // paused. One that did neither panicked, and that is known here, before the code that
@@ -493,6 +495,13 @@ export async function instantiate(options = {}) {
       task.finished = true;
       tasks.delete(me);
       owners.get(task.owner)?.delete(task);
+      // A stream's producer that has finished: the stream has no more items.
+      const stream = task.stream;
+      if (stream) {
+        stream.finished = true;
+        owners.get(stream.owner)?.delete(stream);
+        stream.give?.(null);
+      }
     };
     cairn.task_await = new WebAssembly.Suspending((task, me) => {
       const self = tasks.get(me);
@@ -554,6 +563,73 @@ export async function instantiate(options = {}) {
     return pause(Promise.all(rest.map((task) => task.done)));
   };
   cairn.group_next = waiting ? new WebAssembly.Suspending(groupNext) : groupNext;
+  // Streams (decision 0060). A stream holds what its producer runs and whose it is; the
+  // producer starts on its own stack when the first item is asked for, and pauses at each
+  // `yield` until the next is. A stream that is closed, or whose producer has finished,
+  // gives no more items; one whose owner finished is cancelled, and asking it cancels the
+  // code that asks.
+  cairn.stream_make = (start, owner) => {
+    const stream = { start, owner, producer: null, cancelled: false, finished: false };
+    stream.done = Promise.resolve();
+    owners.get(owner)?.add(stream);
+    return stream;
+  };
+  const streamNext = (stream, me) => {
+    const self = tasks.get(me);
+    return pause(
+      new Promise((resolve) => {
+        if (stream.cancelled) {
+          if (self) self.cancelled = true;
+          return resolve(null);
+        }
+        if (stream.finished) return resolve(null);
+        stream.give = (item) => {
+          stream.give = null;
+          resolve(item);
+        };
+        if (self) self.wake = () => resolve(null);
+        if (stream.producer) return stream.resume();
+        // Its first item: the producer starts, as a task of the stream's owner.
+        const id = nextTask++;
+        const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null };
+        tasks.set(id, producer);
+        stream.producer = producer;
+        const run = entry("cairn.task.run")(stream.start, id);
+        producer.done = run.then(() => {});
+        producer.done.catch(end);
+        stream.done = producer.done;
+      }).finally(() => {
+        if (self) self.wake = null;
+      }),
+    );
+  };
+  const streamYield = (item, me) => {
+    const producer = tasks.get(me);
+    const stream = producer?.stream;
+    return pause(
+      new Promise((resolve) => {
+        if (!stream) return resolve();
+        stream.resume = () => {
+          stream.resume = null;
+          resolve();
+        };
+        producer.wake = () => resolve();
+        stream.give?.(item);
+      }).finally(() => {
+        if (producer) producer.wake = null;
+      }),
+    );
+  };
+  const streamClose = (stream) => {
+    if (!stream.cancelled) stream.finished = true;
+    owners.get(stream.owner)?.delete(stream);
+    const producer = stream.producer;
+    if (producer && !producer.finished) cancel(producer);
+    return pause(producer ? producer.done : Promise.resolve());
+  };
+  cairn.stream_next = waiting ? new WebAssembly.Suspending(streamNext) : streamNext;
+  cairn.stream_yield = waiting ? new WebAssembly.Suspending(streamYield) : streamYield;
+  cairn.stream_close = waiting ? new WebAssembly.Suspending(streamClose) : streamClose;
   cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
   const instance = await WebAssembly.instantiate(module, {
     cairn,
@@ -575,7 +651,7 @@ export async function instantiate(options = {}) {
     }
     try {
       const result = await Promise.race([entry(name)(...args), died]);
-      if (root.cancelled) throw new CancelledError("this program awaited a task that was cancelled");
+      if (root.cancelled) throw new CancelledError("this program waited for a task or a stream that was cancelled");
       return result;
     } catch (error) {
       if (error instanceof CancelledError) throw error;

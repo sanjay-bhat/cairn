@@ -53,25 +53,6 @@ fn a_gap_no_phase_has_taken_on_fails_the_file() {
 }
 
 #[test]
-fn a_gap_the_phase_being_built_brings_skips_the_file() {
-    if !node_ok() {
-        eprintln!("skipped: no Node.js");
-        return;
-    }
-    // Streams are on Phase 4's list (decision 0047), and Phase 4 is the phase being built:
-    // until that part of its milestone lands the tests can't run, which isn't failing.
-    let (code, printed) = test_file(
-        "now",
-        "async void Each(List<int> items) {\n    await foreach (item in items) {\n        Console.Print(\"one\");\n    }\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
-        &[],
-    );
-    assert_eq!(code, 0, "{printed}");
-    // And it says so: a skipped file is never reported as passed.
-    assert!(printed.contains("skipped"), "{printed}");
-    assert!(!printed.contains("passed"), "{printed}");
-}
-
-#[test]
 fn a_gap_a_later_phase_brings_skips_the_file() {
     if !node_ok() {
         eprintln!("skipped: no Node.js");

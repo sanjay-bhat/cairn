@@ -605,6 +605,38 @@ fn dead_code_after_return_still_validates() {
     .unwrap();
 }
 
+/// A gap the phase being built, or a later one, brings is skipped by `cairn test`; one an
+/// earlier phase left is a failure. Every gap of Phase 4's that a checked program can reach
+/// is built now, so this holds the rule to its words.
+#[test]
+fn a_gap_this_phase_or_a_later_one_brings_is_skipped() {
+    use cairn_compiler::codegen::later_phase_gap;
+    use cairn_compiler::diag::{Diagnostic, Span};
+    let gap = |note: &str| {
+        Diagnostic::error(
+            "C0301",
+            "x can't be compiled to WebAssembly yet",
+            Span::at(0),
+        )
+        .with_note(note)
+    };
+    assert!(later_phase_gap(&gap(
+        "Phase 4 of the roadmap adds this; `cairn check` already checks it"
+    )));
+    assert!(later_phase_gap(&gap(
+        "Phase 6 of the roadmap adds this; `cairn check` already checks it"
+    )));
+    assert!(later_phase_gap(&gap(
+        "a later phase of the roadmap adds this; `cairn check` already checks it"
+    )));
+    assert!(!later_phase_gap(&gap(
+        "no phase of the roadmap has taken this on yet; `cairn check` already checks it"
+    )));
+    assert!(!later_phase_gap(&gap(
+        "Phase 3 of the roadmap adds this; `cairn check` already checks it"
+    )));
+}
+
 #[test]
 fn later_phases_are_reported_not_crashed() {
     let cases = [
@@ -626,10 +658,6 @@ fn later_phases_are_reported_not_crashed() {
             "generic type",
         ),
         ("Console.Print(Duration.Seconds(2));", "`Duration.Seconds`"),
-        (
-            "async void F(List<int> xs) { await foreach (x in xs) { } }\nawait F([1]);",
-            "`await foreach`",
-        ),
         (
             "void F() { int G() => 1; Console.Print(G()); }\nF();",
             "a function declared inside a block",

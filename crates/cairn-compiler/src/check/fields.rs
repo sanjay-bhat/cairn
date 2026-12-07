@@ -593,6 +593,7 @@ impl<'a> Walk<'a> {
                     self.report(e.span, Problem::Return(unset));
                 }
             }
+            ExprKind::Yield(value) => self.expr(value),
             ExprKind::Lambda { body, .. } => self.nested(Inside::Lambda, |w| w.expr(body)),
             ExprKind::List(es) | ExprKind::Tuple(es) => es.iter().for_each(|e| self.expr(e)),
             ExprKind::Map(pairs) => {

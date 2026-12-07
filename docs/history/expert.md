@@ -821,6 +821,12 @@ Record: [0058](../decisions/0058-the-home-page-in-few-words.md).
 
 Record: [0059](../decisions/0059-task-all-race-and-cancelling.md).
 
+### 0060: streams
+
+**Asked** while building milestone 5's last piece: whether a second loop over a stream continues or starts again, what a stream gives after its loop was left early, and whether `Select` with a function that starts a task is a stream of tasks. **Chosen** by the maintainer: one run per stream, as a JavaScript async generator, since a host's stream can't be replayed; a stream left early has ended, and only one whose owner finished is cancelled; `Select` awaits each task as its item is pulled. **The builder's part**: an `async Stream<T>` function compiles to a maker, which every call path calls and which runs nothing, and a body, which the producer runs on its own stack; the loop's stream sits in the same list as `using` buffers, so every way out of the loop closes it; `Where`, `Select` and `Take` are producers the program carries. `yield` became a keyword (C0260 where it can't be).
+
+Record: [0060](../decisions/0060-streams.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

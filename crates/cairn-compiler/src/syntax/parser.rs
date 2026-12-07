@@ -1705,6 +1705,7 @@ impl<'a> Parser<'a> {
                     | Kw::For
                     | Kw::Foreach
                     | Kw::Return
+                    | Kw::Yield
                     | Kw::Break
                     | Kw::Continue
                     | Kw::Await
@@ -2085,6 +2086,11 @@ impl<'a> Parser<'a> {
                     None
                 };
                 Ok(self.mk(ExprKind::Return(value), start))
+            }
+            TokenKind::Kw(Kw::Yield) => {
+                self.bump();
+                let value = self.expr()?;
+                Ok(self.mk(ExprKind::Yield(Box::new(value)), start))
             }
             TokenKind::Kw(Kw::Break) => {
                 self.bump();

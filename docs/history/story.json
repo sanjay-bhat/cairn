@@ -3142,6 +3142,29 @@
           "sources": [
             "decision:0059"
           ]
+        },
+        {
+          "id": "d0060-streams",
+          "title": "Items that arrive over time",
+          "scene": "code",
+          "caption": "A producer that yields, pulled one item at a time, stopped when the loop is left.",
+          "file": "decision 0060",
+          "lines": [
+            "async Stream<int> Count(int n) {",
+            "    foreach (i in 0..n) { yield i; }",
+            "}",
+            "await foreach (x in Count(10).Where(x => x % 2 == 0).Take(2)) { ... }"
+          ],
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "One run per stream. Leaving a loop ends it."
+            }
+          ],
+          "sources": [
+            "decision:0060"
+          ]
         }
       ]
     },

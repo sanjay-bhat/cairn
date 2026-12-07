@@ -54,7 +54,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0220 | Constructor not named after its class | Rename it | [Declarations](../spec/01-syntax.md#declarations) |
 | C0221 | `this` outside a method | | [Declarations](../spec/01-syntax.md#declarations) |
 | C0222 | `?.` or `??` on a value that's never `None` | Use `.`; remove the `?? ...` | [No null: Option](../spec/02-types.md#no-null-option) |
-| C0223 | `foreach` over something that isn't a collection: a number, a tuple, an Option or a Result, or a call that returns nothing (`xs.Sort()`) | | [Statements](../spec/01-syntax.md#statements) |
+| C0223 | `foreach` over something that isn't a collection: a number, a tuple, an Option or a Result, or a call that returns nothing (`xs.Sort()`). Also a plain `foreach` over a stream, and an `await foreach` over anything but a stream (decision 0060) | Add `await` before a `foreach` over a stream | [Statements](../spec/01-syntax.md#statements) |
 | C0224 | `with` on something that isn't a record | | [Records, classes and enums](../spec/02-types.md#records-classes-and-enums) |
 | C0225 | Static method called on a value, or instance method on the type | | [Declarations](../spec/01-syntax.md#declarations) |
 | C0226 | A `let`, `foreach` or `eval` pattern that doesn't match every value. A `let` can take one that may fail with an `else` that leaves (decision 0056) | | [Pattern matching](../spec/02-types.md#pattern-matching) |
@@ -91,6 +91,7 @@ The Spec column names the section of the specification each rule comes from; `ca
 | C0257 | **Warning:** a `let ... else` whose pattern matches every value, so the `else` never runs (decision 0056) | Remove the `else` | [Statements](../spec/01-syntax.md#statements) |
 | C0258 | `await` (or `await foreach`) where the code can't wait: in a function, method or property that isn't `async`, or in the statements of a file that isn't the entry file. It may be written in an `async` function, the entry file's statements, a `test`, an `eval`, and a lambda, which is async if it awaits (decision 0047) | | [async and await](../spec/04-async.md#async-and-await) |
 | C0259 | A task that nothing waits for: a call to an `async` function as a statement with no `await`, a `let` or `var` holding a task that nothing reads, or `let _ = ...` of one. A task doesn't outlive the code that started it (decision 0047) | Add `await` (for the call alone and `let _`) | [A task doesn't outlive its owner](../spec/04-async.md#a-task-doesnt-outlive-its-owner) |
+| C0260 | `yield` where nothing makes a stream: outside an `async Stream<T>` function or method, in a lambda, or in the program's statements (decision 0060) | | [Streams](../spec/04-async.md#streams) |
 
 ## Code generation (C03xx)
 

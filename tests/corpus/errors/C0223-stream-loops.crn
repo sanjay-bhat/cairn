@@ -1,0 +1,16 @@
+// A stream's items arrive over time: it is looped over with `await foreach`, and only a
+// stream is.
+async Stream<int> Count(int n) {
+    foreach (i in 0..n) {
+        yield i;
+    }
+}
+
+async void Main() {
+    foreach (x in Count(3)) {
+        Console.Print(x);
+    }
+    await foreach (x in [1, 2]) {
+        Console.Print(x);
+    }
+}

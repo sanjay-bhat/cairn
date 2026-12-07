@@ -197,6 +197,16 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 
 Both wait for what they cancel to stop before they answer.
 
+## Stream<T>
+
+A stream is looped over with `await foreach` ([decision 0060](decisions/0060-streams.md)). Each member makes a new stream, run only when pulled, that pulls from this one.
+
+| Member | Signature | Kind | Status |
+|---|---|---|---|
+| `Where` | `Stream<T> Where(Func<T, bool> f)` | — | built |
+| `Select` | `Stream<U> Select<U>(Func<T, U> f)`; with an `f` that gives a `Task<U>`, each is awaited as its item is pulled | — | built |
+| `Take` | `Stream<T> Take(int n)`: the first `n` (below 0 is 0), then it stops the stream it pulls from | — | built |
+
 ## Namespaces under Std
 
 What is above needs no `using`. The rest of the standard library is in namespaces, each brought in by the phase named, and each one's capability in brackets:

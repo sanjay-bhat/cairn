@@ -771,6 +771,8 @@ impl<'a> Gen<'a> {
         // beside it says which file.
         let name = crate::project::short(&decl.name.name).to_string();
         let mut g = FnGen::new(self, ret.clone(), false);
+        // An `async Stream<T>` function: this is its maker, and its body comes apart.
+        g.producer_of(FuncKey::User(i), objects::producer_item(decl, &ret), false);
         if let Ok(sig) = g.function(decl, &params, &ret, Vec::new()) {
             let body = g.finish(sig, name);
             self.bodies.insert(FuncKey::User(i), body);
@@ -1015,7 +1017,9 @@ impl<'a> Gen<'a> {
                         ..
                     }) => ConstExpr::ref_null(h),
                     // A task has no value until the top-level code starts it.
-                    _ if matches!(g.ty, Ty::Task(_)) => ConstExpr::ref_null(HeapType::EXTERN),
+                    _ if matches!(g.ty, Ty::Task(_) | Ty::Stream(_)) => {
+                        ConstExpr::ref_null(HeapType::EXTERN)
+                    }
                     // A string read before the top-level code sets it is "", not null.
                     _ => ConstExpr::global_get(empty_string.expect("interned for strings")),
                 };
@@ -1173,9 +1177,13 @@ impl<'a> Gen<'a> {
         // What the program needs of its host, for the loader to check once before it starts
         // anything (decision 0046): a program that can wait says so (decision 0047).
         let mut needs = Vec::new();
-        if [runtime::Import::TaskStart, runtime::Import::TaskAwait]
-            .iter()
-            .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
+        if [
+            runtime::Import::TaskStart,
+            runtime::Import::TaskAwait,
+            runtime::Import::StreamNext,
+        ]
+        .iter()
+        .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
         {
             needs.push(tasks::WAITING.to_string());
         }
@@ -1263,7 +1271,7 @@ fn scalar_valtype(t: &Ty) -> Result<Option<ValType>, ()> {
         Ty::Float => ValType::F32,
         Ty::Double => ValType::F64,
         // A task is the host's promise (decision 0047).
-        Ty::Str | Ty::Task(_) => ValType::EXTERNREF,
+        Ty::Str | Ty::Task(_) | Ty::Stream(_) => ValType::EXTERNREF,
         Ty::Void | Ty::Never => return Ok(None),
         _ => return Err(()),
     }))
@@ -1423,6 +1431,14 @@ struct FnGen<'g, 'a> {
     /// owner of the code that called it, and whether what it still has running goes to
     /// that owner when it finishes, in place of being cancelled (decision 0047).
     owner_frame: Option<(u32, bool)>,
+    /// Building an `async Stream<T>` function's maker, not its body: the body's key, and
+    /// `T` (decision 0060).
+    producer: Option<(FuncKey, Ty)>,
+    /// Building a producer's body: what `yield` gives.
+    yields: Option<Ty>,
+    /// The locals in `scoped` that hold a stream an `await foreach` is pulling from: they
+    /// are closed, not freed, on the way out.
+    streams: std::collections::HashSet<u32>,
 }
 
 type R<T = ()> = Result<T, ()>;
@@ -1455,6 +1471,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             direct: None,
             saved: None,
             owner_frame: None,
+            producer: None,
+            yields: None,
+            streams: std::collections::HashSet::new(),
         }
     }
 
@@ -1490,6 +1509,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let Some(body) = decl.body.as_ref() else {
             return Err(());
         };
+        // An `async Stream<T>` function's maker: the arguments become the stream.
+        if let Some((key, item)) = self.producer.clone() {
+            let stack = param_types.clone();
+            for k in 0..stack.len() {
+                self.emit(Instruction::LocalGet(k as u32));
+            }
+            self.make_stream(key, &stack, &item, decl.name.span)?;
+            self.code.push(Instruction::End);
+            return Ok((param_types, vec![ValType::EXTERNREF]));
+        }
         if decl.is_async {
             self.open_owner(tasks::holds_task(ret));
         }
@@ -1812,6 +1841,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Frees the buffer in a local.
     fn free_local(&mut self, local: u32) {
+        if self.streams.contains(&local) {
+            self.close_stream(local);
+            return;
+        }
         self.emit(Instruction::LocalGet(local));
         self.buf_fn(buffers::BufFn::Free, &Ty::Void);
     }
@@ -2377,7 +2410,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 body,
             } => {
                 if *is_await {
-                    return self.unsupported("`await foreach`", 4, e.span);
+                    self.await_foreach(pat, iter, body)?;
+                    return Ok(Ty::Void);
                 }
                 self.foreach(pat, iter, body)?;
                 Ok(Ty::Void)
@@ -2472,6 +2506,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Index { base, index } => self.index(base, index, e.span),
             ExprKind::Try(inner) => self.try_(inner, e.span),
             ExprKind::Await(inner) => self.await_expr(inner, e.span),
+            ExprKind::Yield(value) => self.yield_expr(value, e.span),
             ExprKind::Lambda { params, body } => self.lambda(params, body, &t, e.span),
             ExprKind::List(items) => self.list_lit(items, &t, e.span),
             ExprKind::Map(entries) => self.map_lit(entries, &t, e.span),
@@ -3578,6 +3613,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                             return self.map_call(base, &bt, name, args, span)
                         }
                         Ty::Deque(_) => return self.deque_call(base, &bt, name, args, span),
+                        Ty::Stream(_) => return self.stream_call(base, &bt, name, args, span),
                         Ty::Buffer(_) => return self.buffer_call(base, &bt, name, args, span),
                         Ty::Str if name.name == "ToBytes" && args.is_empty() => {
                             if self.expr_as(base, &Ty::Str)? == Ty::Never {
@@ -3715,8 +3751,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let params = f.params.clone();
         let ret = f.ret.clone();
         // An `async` function awaited where it is called is a plain call; otherwise the
-        // call starts a task (decision 0047).
-        let task = decl.is_async && !self.awaited_here(span);
+        // call starts a task (decision 0047). An `async Stream<T>` one makes its stream.
+        let waits = objects::waits(decl, &ret);
+        let task = waits && !self.awaited_here(span);
         if decl.generics.is_empty() {
             if !self.call_args(&decl.params, &params, args)? {
                 return Ok(Ty::Never);
@@ -3726,7 +3763,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 return self.start_task(FuncKey::User(i), &stack, &ret, span);
             }
             self.call(FuncKey::User(i));
-            if decl.is_async {
+            if waits {
                 self.unwind_check();
             }
             return Ok(ret);
@@ -3746,7 +3783,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.start_task(key, &stack, &ret, span);
         }
         self.call(key);
-        if decl.is_async {
+        if waits {
             self.unwind_check();
         }
         Ok(ret)

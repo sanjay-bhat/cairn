@@ -1,0 +1,29 @@
+//@ exit: 1
+//@ error: this program waited for a task or a stream that was cancelled
+// A stream has an owner from the moment it is made: here `Keep`. When `Keep` returns, the
+// stream is cancelled, though it was kept in a list and nothing has been pulled from it.
+// Asking it for an item afterwards cancels the code that asks, as awaiting a cancelled
+// task does (decision 0047); at the program's statements that ends the program.
+async void Nothing() { }
+
+async Stream<int> Forever() {
+    var i = 0;
+    while (true) {
+        yield i;
+        i += 1;
+    }
+}
+
+async void Keep(List<Stream<int>> into) {
+    into.Add(Forever());
+    let turn = Nothing();
+    await turn;
+}
+
+let kept: List<Stream<int>> = [];
+await Keep(kept);
+Console.Print("its owner has finished");
+await foreach (x in kept[0]) {
+    Console.Print("never");
+}
+Console.Print("never either");

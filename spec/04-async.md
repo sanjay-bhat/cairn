@@ -38,7 +38,7 @@ Built in Phase 4's milestone 5 ([decision 0047](../docs/decisions/0047-async.md)
 
 - **A lambda that awaits, an `async` function used as a value, and an `async` method called through an interface** start a task when called, as a direct call does. Awaited where it is called, an interface's method is a plain call through the interface's table; a function value always starts a task, which `await` then waits for.
 
-Built so far (milestone 5's fourth checkpoint): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, the refusal on a host that can't, owners and cancelling, and `Task.All` and `Task.Race` ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)). Not yet: `Err(Cancelled)` (with the bindings, milestone 6) and streams. A task started by the host's call into a function that isn't `async` (an exported one) is left running when the call returns, until the bindings give such calls their own owners.
+Built so far (milestone 5): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, the refusal on a host that can't, owners and cancelling, `Task.All` and `Task.Race` ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)), and streams ([decision 0060](../docs/decisions/0060-streams.md)). Not yet: `Err(Cancelled)` (with the bindings, milestone 6). A task started by the host's call into a function that isn't `async` (an exported one) is left running when the call returns, until the bindings give such calls their own owners.
 
 ## A task doesn't outlive its owner
 
@@ -51,7 +51,7 @@ Built so far (milestone 5's fourth checkpoint): `async` functions and methods, t
 - **When its owner finishes, a task still running is cancelled, and the owner doesn't finish until it has stopped.**
 - An `async` function whose result type mentions a task or a stream, anywhere in it, hands every task of its still running to its own owner when it returns. The host owns what it is handed: a task in what an exported function returns runs until it finishes.
 - A task may be stored, in a list or a field; storing it doesn't lengthen its life.
-- **Awaiting a task that was cancelled** gives `Err(Cancelled)` where the awaited task's type takes it. Where it doesn't, the task that awaits is cancelled in turn; nothing panics. At a root the program ends with `error: this program awaited a task that was cancelled` and exit code 1, and a test fails. To JavaScript a cancelled task is a promise rejected with a `CancelledError`.
+- **Awaiting a task that was cancelled** gives `Err(Cancelled)` where the awaited task's type takes it. Where it doesn't, the task that awaits is cancelled in turn; nothing panics. At a root the program ends with `error: this program waited for a task or a stream that was cancelled` and exit code 1, and a test fails. To JavaScript a cancelled task is a promise rejected with a `CancelledError`.
 - A budget (chapter 3) is spent only by work something is still waiting for.
 
 ## Cancellation
@@ -87,11 +87,16 @@ async void PrintAnswer(string question) uses Llm {
 ```
 
 - **A stream is pulled.** `await foreach` asks for the next item and waits. A producer written in Cairn runs only when asked, so a slow consumer slows it, with no buffer between them. A stream from the host arrives whether or not anyone asks, and its binding says what it holds meanwhile.
-- An `async Stream<T>` function produces one with `yield item;`. Nothing of it runs until the first item is asked for; it then runs on a stack of its own and pauses at each `yield` until the next is asked for. (`yield` is reserved today and becomes a keyword with streams, in Phase 4's milestone 5.)
+- An `async Stream<T>` function produces one with `yield item;`. Calling it makes the stream and runs nothing: nothing of it runs until the first item is asked for; it then runs on a stack of its own and pauses at each `yield` until the next is asked for. `return;` ends it, and it returns nothing else (C0213).
+- **`yield` belongs in an `async Stream<T>` function or method** (C0260), and its value is a `T`. Not in a lambda: a lambda that awaits gives a task.
+- **A stream runs once** ([decision 0060](../docs/decisions/0060-streams.md)): a second loop over the same stream continues where the first stopped, and one that has ended gives no items. Calling the function again makes a new stream.
+- **A stream is looped over with `await foreach`**, and only a stream is (C0223). It isn't awaited, printed or compared.
 - A stream has an owner as a task has, from the moment it is made. When the owner finishes, a producer that has started is cancelled, and asking the stream for an item afterwards is as awaiting a cancelled task.
-- **Leaving an `await foreach` early**, by `break`, `return` or `?`, cancels the producer.
+- **Leaving an `await foreach` early**, by `break`, `return` or `?`, cancels the producer and waits for it to stop. The stream has then ended, as one that ran to its end: another loop over it gets no items. Only a stream whose owner finished is cancelled in the sense above.
 - A host's streams (a response's body, server-sent events, a button's clicks) arrive as `Stream<T>`, and a `Stream<T>` handed to JavaScript is an async iterable.
-- `Where`, `Select` and `Take` are members of a stream. Others wait for the standard library's list (decision 0041).
+- `Where`, `Select` and `Take` are members of a stream, each making a new one that pulls from it. **`Select` with a function that starts a task** (an `async` function, or a lambda that awaits) is a stream of what each task produced, awaited one at a time as items are pulled. `Take(n)` stops the stream it pulls from after `n` items; below 0 is 0. Others wait for the standard library's list (decision 0041).
+
+Built in milestone 5: everything above but a host's streams and a stream handed to JavaScript, which come with the bindings (milestone 6), and `Llm.Stream` (Phase 6).
 
 ## Workers
 

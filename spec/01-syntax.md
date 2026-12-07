@@ -22,11 +22,11 @@ Cairn reads like C#. Where it differs, the difference is listed under [Differenc
 **Identifiers** are letters, digits and `_`, not starting with a digit. Types, functions, properties and enum cases are `PascalCase`; locals and parameters are `camelCase`. The compiler doesn't reject the wrong case; a warning for it is planned ([decision 0025](../docs/decisions/0025-formatter.md), which has the rest of the style `cairn fmt` applies).
 
 **Keywords:**
-`async await break class continue else enum eval extend extern false for foreach if in interface is let match private public record return static test this true uses using var when where while with`
+`async await break class continue else enum eval extend extern false for foreach if in interface is let match private public record return static test this true uses using var when where while with yield`
 
 `opaque` is a word only before `record`, `enum` and `class` ([chapter 6](06-modules-and-packages.md#private-public-and-opaque)); anywhere else it is a name like any other.
 
-Reserved for later: `actor const dyn effect impl macro module new null protected yield`.
+Reserved for later: `actor const dyn effect impl macro module new null protected`.
 
 **Literals:**
 

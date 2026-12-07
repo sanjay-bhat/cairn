@@ -2217,3 +2217,29 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   `None` isn't a case. It is the language's own name, so it is never a binding now; on
   something that isn't an Option it is the error `Some(x)` there already gave.
 
+## 2026-12-07: streams (decision 0060)
+
+- **Three questions first**, decision 0047 having settled the rest: whether a second loop
+  continues or starts again, what a stream gives after its loop was left early, and
+  whether `Select` with a function that starts a task is a stream of tasks. The
+  maintainer chose one run per stream, "ended" after leaving, and a `Select` that awaits.
+- **A producer is two functions.** An `async Stream<T>` function compiles to a maker,
+  which packs its arguments into a stream and runs nothing, and a body, which the
+  producer runs on its own stack. Every way of calling it, directly, as a method, through
+  an interface or as a function value, calls the maker, so none of them needed to know.
+- **Leaving a loop closes its stream by the path `using` already had.** The loop's stream
+  goes in the same list as a scoped buffer, registered after the loop's `break` label, so
+  `break`, `return`, `?` and unwinding close it and `continue` doesn't. Run to its end, it
+  is taken off the list with nothing to close.
+- **`Where`, `Select` and `Take` are producers the program carries**, one for each type,
+  pulling from the stream they were made from and closing it on every way out.
+- **`Stream` stopped being an undescribed library name.** It was one of the opaque types
+  the checker accepts anywhere; it is a type of the language's own now, beside `Task`.
+- **`yield` became a keyword**, in the lexer, chapter 1 and all five editor grammars, and
+  tree-sitter's parser was generated again with a rule for it.
+- **No gap is left that names Phase 4.** The test that `cairn test` skips a file with one
+  used `await foreach`; nothing a checked program can reach names Phase 4 now, so the
+  rule is held by a unit test of its own words instead.
+- **The cancelled message** says "a task or a stream", since asking a stream whose owner
+  has finished ends the program the same way.
+

@@ -1,0 +1,15 @@
+// `yield` belongs in an `async Stream<T>` function: not in another function, not in a
+// lambda (a lambda that awaits gives a task), not in the program's statements.
+int Count() {
+    yield 1;
+    return 1;
+}
+
+async Stream<int> Fine() {
+    let f = (int x) => {
+        yield x;
+    };
+    yield 2;
+}
+
+yield 3;

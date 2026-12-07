@@ -407,6 +407,109 @@ impl Gen<'_> {
     }
 }
 
+impl Gen<'_> {
+    /// A stream's `Where`, `Select` or `Take` (`Member::StreamOp`): pulls each item from
+    /// the stream it is given, in its first parameter, and yields what it keeps. It closes
+    /// that stream on its way out, however it leaves.
+    pub(super) fn stream_op_body(&mut self, op: u8, t: &Ty, with: &Ty) -> Option<Body> {
+        let span = Span::at(0);
+        let mut g = FnGen::new(self, Ty::Void, false);
+        let wvt = g.valtype(with, span).ok()??;
+        g.nparams = 2;
+        g.open_owner(false);
+        g.streams.insert(0);
+        g.scoped.push((0, g.scopes.len(), g.labels.len()));
+        let boxed = g.m.box_type(t).ok()?;
+        let tvt = g.vt(t)?;
+        let closure = match with {
+            Ty::Func(..) => Some(g.m.closure_type(with).ok()?),
+            _ => None,
+        };
+        let task = g.task_global(TASK);
+        let got = g.new_local(ANYREF);
+        let count = g.new_local(ValType::I32);
+        g.emit(I::Block(BlockType::Empty));
+        g.emit(I::Loop(BlockType::Empty));
+        if op == 2 {
+            // `Take(n)`: no more once `n` are given.
+            g.emit(I::LocalGet(count));
+            g.emit(I::LocalGet(1));
+            g.emit(I::I32GeS);
+            g.emit(I::BrIf(1));
+        }
+        g.emit(I::LocalGet(0));
+        g.emit(I::GlobalGet(task));
+        g.pause(Import::StreamNext);
+        g.emit(I::LocalSet(got));
+        g.cancelled_check();
+        g.emit(I::LocalGet(got));
+        g.emit(I::RefIsNull);
+        g.emit(I::BrIf(1));
+        // The item itself, out of its box.
+        let unbox = |g: &mut FnGen| {
+            g.emit(I::LocalGet(got));
+            g.emit(I::RefCastNullable(HeapType::Concrete(boxed)));
+            g.emit(I::StructGet {
+                struct_type_index: boxed,
+                field_index: 0,
+            });
+        };
+        let give = |g: &mut FnGen| {
+            g.emit(I::GlobalGet(task));
+            g.pause(Import::StreamYield);
+            g.cancelled_check();
+        };
+        match (op, closure, with) {
+            (0, Some(base), _) => {
+                g.emit(I::LocalGet(1));
+                unbox(&mut g);
+                g.call_local(base, 1);
+                g.emit(I::If(BlockType::Empty));
+                g.emit(I::LocalGet(got));
+                give(&mut g);
+                g.emit(I::End);
+            }
+            (1, Some(base), Ty::Func(_, r)) => {
+                g.emit(I::LocalGet(1));
+                unbox(&mut g);
+                g.call_local(base, 1);
+                match &**r {
+                    // A function that starts a task: each is awaited as its item is pulled.
+                    Ty::Task(_) => {
+                        g.emit(I::GlobalGet(task));
+                        g.pause(Import::TaskAwait);
+                        g.cancelled_check();
+                    }
+                    u => {
+                        let ub = g.m.box_type(u).ok()?;
+                        g.emit(I::StructNew(ub));
+                    }
+                }
+                give(&mut g);
+            }
+            (2, None, _) => {
+                g.emit(I::LocalGet(got));
+                give(&mut g);
+                g.emit(I::LocalGet(count));
+                g.emit(I::I32Const(1));
+                g.emit(I::I32Add);
+                g.emit(I::LocalSet(count));
+            }
+            _ => return None,
+        }
+        g.emit(I::Br(0));
+        g.emit(I::End);
+        g.emit(I::End);
+        let _ = tvt;
+        g.close_stream(0);
+        g.scoped.clear();
+        g.close_owner();
+        g.emit(I::End);
+        let name = ["Stream.Where", "Stream.Select", "Stream.Take"][op as usize];
+        Some(g.finish((vec![ValType::EXTERNREF, wvt], Vec::new()), name.into()))
+    }
+}
+
 impl FnGen<'_, '_> {
     /// Whether the call at `call` is the one an `await` is waiting on directly: then it is
     /// a plain call. Asked once, before the call's arguments are generated.
@@ -526,6 +629,178 @@ impl FnGen<'_, '_> {
         self.start_task(key, &stack, &r, span)
     }
 
+    /// With a producer's arguments on the stack (`stack`: their Wasm types): makes the
+    /// stream whose producer runs `body` on them, and runs nothing yet (decision 0060). Its
+    /// owner is the owner of the code making it, made now if this is the first.
+    pub(super) fn make_stream(
+        &mut self,
+        body: FuncKey,
+        stack: &[ValType],
+        item: &Ty,
+        span: Span,
+    ) -> R<Ty> {
+        let _ = span;
+        let (env, code) = self.m.task_start(body, stack, None);
+        let held: Vec<u32> = stack.iter().map(|vt| self.new_local(*vt)).collect();
+        for l in held.iter().rev() {
+            self.emit(I::LocalSet(*l));
+        }
+        self.emit(I::RefFunc(code));
+        for l in &held {
+            self.emit(I::LocalGet(*l));
+        }
+        self.emit(I::StructNew(env));
+        let run = self.m.member_key(Member::TaskRun);
+        self.m.func(run);
+        if !self.m.host_exports.iter().any(|(_, k)| *k == run) {
+            self.m.host_exports.push((RUN.to_string(), run));
+        }
+        let owner = self.task_global(OWNER);
+        self.emit(I::GlobalGet(owner));
+        self.emit(I::I32Eqz);
+        self.emit(I::If(BlockType::Empty));
+        self.import(Import::OwnerOpen);
+        self.emit(I::GlobalSet(owner));
+        self.emit(I::End);
+        self.emit(I::GlobalGet(owner));
+        self.import(Import::StreamMake);
+        Ok(Ty::Stream(Box::new(item.clone())))
+    }
+
+    /// `yield value;` in an `async Stream<T>` function (decision 0060): hands the item to
+    /// the code that asked for it and pauses until the next is asked for.
+    pub(super) fn yield_expr(&mut self, value: &Expr, span: Span) -> R<Ty> {
+        let Some(item) = self.yields.clone() else {
+            return Err(());
+        };
+        if self.expr_as(value, &item)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        let boxed = self.m.box_type(&item).map_err(|_| ())?;
+        let _ = span;
+        self.emit(I::StructNew(boxed));
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+        self.pause(Import::StreamYield);
+        self.cancelled_check();
+        Ok(Ty::Void)
+    }
+
+    /// `s.Where(f)`, `s.Select(f)`, `s.Take(n)` on a stream (decision 0060): a new stream,
+    /// made now and run only when pulled, whose producer pulls from `s`.
+    pub(super) fn stream_call(
+        &mut self,
+        base: &Expr,
+        bt: &Ty,
+        name: &Ident,
+        args: &[Arg],
+        span: Span,
+    ) -> R<Ty> {
+        let Ty::Stream(t) = bt else {
+            return Err(());
+        };
+        let Ty::Stream(out) = self.ty_at(span) else {
+            return Err(());
+        };
+        let (op, with) = match (name.name.as_str(), args) {
+            ("Where", [f]) => (0, self.ty(&f.value)),
+            ("Select", [f]) => (1, self.ty(&f.value)),
+            ("Take", [_]) => (2, Ty::Int),
+            (other, _) => return self.unsupported(&format!("`Stream.{other}`"), 4, name.span),
+        };
+        let wvt = self.valtype(&with, span)?.ok_or(())?;
+        if self.expr_as(base, bt)? == Ty::Never || self.expr_as(&args[0].value, &with)? == Ty::Never
+        {
+            return Ok(Ty::Never);
+        }
+        if op == 2 {
+            // Below 0 is 0 (decision 0041: a harmless answer).
+            let n = self.new_local(ValType::I32);
+            self.emit(I::LocalTee(n));
+            self.emit(I::I32Const(0));
+            self.emit(I::LocalGet(n));
+            self.emit(I::I32Const(0));
+            self.emit(I::I32GtS);
+            self.emit(I::Select);
+        }
+        let key = self.m.member_key(Member::StreamOp(op, (**t).clone(), with));
+        self.m.func(key);
+        self.make_stream(key, &[ValType::EXTERNREF, wvt], &out, span)
+    }
+
+    /// Closes the stream in local `s`, on a way out of the `await foreach` pulling from it:
+    /// a producer still running is cancelled, and this waits for it to stop.
+    pub(super) fn close_stream(&mut self, s: u32) {
+        self.emit(I::LocalGet(s));
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+        self.pause(Import::StreamClose);
+    }
+
+    /// `await foreach (pat in iter) body` over a stream (decision 0060): asks for each item
+    /// in turn, pausing until it arrives. Any way out of the loop but its end closes the
+    /// stream.
+    pub(super) fn await_foreach(&mut self, pat: &Pattern, iter: &Expr, body: &Expr) -> R {
+        let t = self.ty(iter);
+        let Ty::Stream(item) = &t else {
+            return Err(());
+        };
+        let item = (**item).clone();
+        let boxed = self.m.box_type(&item).map_err(|_| ())?;
+        let ivt = self.vt(&item).ok_or(())?;
+        if self.expr_as(iter, &t)? == Ty::Never {
+            return Ok(());
+        }
+        let s = self.new_local(ValType::EXTERNREF);
+        self.emit(I::LocalSet(s));
+        self.emit(I::Block(BlockType::Empty));
+        self.labels.push(super::Label::Break);
+        // `break`, `return`, `?` and unwinding close it; `continue` doesn't.
+        self.streams.insert(s);
+        self.scoped.push((s, self.scopes.len(), self.labels.len()));
+        self.emit(I::Loop(BlockType::Empty));
+        self.labels.push(super::Label::Plain);
+        let task = self.task_global(TASK);
+        let got = self.new_local(ANYREF);
+        self.emit(I::LocalGet(s));
+        self.emit(I::GlobalGet(task));
+        self.pause(Import::StreamNext);
+        self.emit(I::LocalSet(got));
+        self.cancelled_check();
+        // No item: the stream has ended.
+        self.emit(I::LocalGet(got));
+        self.emit(I::RefIsNull);
+        self.emit(I::BrIf(1));
+        self.emit(I::Block(BlockType::Empty));
+        self.labels.push(super::Label::Continue);
+        self.scopes.push(std::collections::HashMap::new());
+        let x = self.new_local(ivt);
+        self.emit(I::LocalGet(got));
+        self.emit(I::RefCastNullable(HeapType::Concrete(boxed)));
+        self.emit(I::StructGet {
+            struct_type_index: boxed,
+            field_index: 0,
+        });
+        self.emit(I::LocalSet(x));
+        let mut binds = Vec::new();
+        let r = self.pattern(pat, x, &item, None, &mut binds).and_then(|_| {
+            self.bind_all(binds);
+            self.expr_as(body, &Ty::Void)
+        });
+        self.scopes.pop();
+        r?;
+        self.labels.pop();
+        self.emit(I::End);
+        self.emit(I::Br(0));
+        self.labels.pop();
+        self.emit(I::End);
+        // Run to its end: nothing to close.
+        self.scoped.retain(|e| e.0 != s);
+        self.labels.pop();
+        self.emit(I::End);
+        Ok(())
+    }
+
     /// `await inner`.
     pub(super) fn await_expr(&mut self, inner: &Expr, span: Span) -> R<Ty> {
         // A call awaited where it is made is a plain call on this stack: the call says so
@@ -596,6 +871,27 @@ impl FnGen<'_, '_> {
             // The checker refused anything else (C0216).
             _ => Err(()),
         }
+    }
+
+    /// Readies a function whose maker has key `maker` and which produces `item`, if it is
+    /// an `async Stream<T>`: its body (`body`), which yields, or else its maker, which
+    /// makes the stream and runs nothing.
+    pub(super) fn producer_of(&mut self, maker: FuncKey, item: Option<Ty>, body: bool) {
+        let Some(item) = item else {
+            return;
+        };
+        if body {
+            self.yields = Some(item);
+            return;
+        }
+        let of = match maker {
+            FuncKey::User(i) => Member::Fn(i, Vec::new()),
+            FuncKey::Member(id) => self.m.members[id as usize].clone(),
+            _ => return,
+        };
+        let key = self.m.member_key(Member::ProducerBody(Box::new(of)));
+        self.m.func(key);
+        self.producer = Some((key, item));
     }
 
     fn task_global(&mut self, k: u8) -> u32 {

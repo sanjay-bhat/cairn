@@ -74,7 +74,7 @@
 
 ; --------------------------------------------------------------------------- keywords
 [
-  "if" "else" "match" "when" "while" "for" "foreach" "in" "return" "await"
+  "if" "else" "match" "when" "while" "for" "foreach" "in" "return" "await" "yield"
 ] @keyword
 (break_expression) @keyword
 (continue_expression) @keyword

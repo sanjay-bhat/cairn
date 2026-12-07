@@ -446,6 +446,8 @@ pub enum ExprKind {
         body: Box<Expr>,
     },
     Return(Option<Box<Expr>>),
+    /// `yield item;`: a stream's next item (decision 0060).
+    Yield(Box<Expr>),
     Break,
     Continue,
     Lambda {

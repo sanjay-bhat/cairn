@@ -31,6 +31,9 @@ pub enum Ty {
     Tuple(Vec<Ty>),
     /// What an `async` function returns before it's awaited.
     Task(Box<Ty>),
+    /// What an `async Stream<T>` function returns: items pulled one at a time with
+    /// `await foreach` (decisions 0047 and 0060).
+    Stream(Box<Ty>),
     Func(Vec<Ty>, Box<Ty>),
     /// A record, class, enum or interface declared in the program.
     Named(String, Vec<Ty>),
@@ -75,6 +78,7 @@ impl Ty {
             Ty::Deque(t) => Ty::Deque(s(t)),
             Ty::Buffer(t) => Ty::Buffer(s(t)),
             Ty::Task(t) => Ty::Task(s(t)),
+            Ty::Stream(t) => Ty::Stream(s(t)),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| t.subst(subst)).collect()),
             Ty::Func(ps, r) => Ty::Func(ps.iter().map(|t| t.subst(subst)).collect(), s(r)),
             Ty::Named(n, args) => {
@@ -99,6 +103,7 @@ impl Ty {
             Ty::Deque(t) => Ty::Deque(Box::new(t.erase_params())),
             Ty::Buffer(t) => Ty::Buffer(Box::new(t.erase_params())),
             Ty::Task(t) => Ty::Task(Box::new(t.erase_params())),
+            Ty::Stream(t) => Ty::Stream(Box::new(t.erase_params())),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(Ty::erase_params).collect()),
             Ty::Func(ps, r) => Ty::Func(
                 ps.iter().map(Ty::erase_params).collect(),
@@ -128,7 +133,8 @@ impl Ty {
             | Ty::Set(t)
             | Ty::Deque(t)
             | Ty::Buffer(t)
-            | Ty::Task(t) => vec![t],
+            | Ty::Task(t)
+            | Ty::Stream(t) => vec![t],
             Ty::Result(a, b) | Ty::Map(a, b) => vec![a, b],
             Ty::Tuple(ts) | Ty::Named(_, ts) | Ty::Opaque(_, ts) => ts.iter().collect(),
             Ty::Func(ps, r) => ps.iter().chain([&**r]).collect(),
@@ -188,6 +194,7 @@ impl Ty {
             (Ty::Deque(a), Ty::Deque(b)) => Ty::Deque(f(a, b)),
             (Ty::Buffer(a), Ty::Buffer(b)) => Ty::Buffer(f(a, b)),
             (Ty::Task(a), Ty::Task(b)) => Ty::Task(f(a, b)),
+            (Ty::Stream(a), Ty::Stream(b)) => Ty::Stream(f(a, b)),
             (Ty::Result(a, e), Ty::Result(b, g)) => Ty::Result(f(a, b), f(e, g)),
             (Ty::Map(a, e), Ty::Map(b, g)) => Ty::Map(f(a, b), f(e, g)),
             (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => Ty::Tuple(all(a, b)),
@@ -217,6 +224,7 @@ impl Ty {
             Ty::Buffer(_) => "a buffer".into(),
             Ty::Tuple(ts) => format!("a tuple of {} values", ts.len()),
             Ty::Task(_) => "an async value".into(),
+            Ty::Stream(_) => "a stream".into(),
             Ty::Func(..) => "a function".into(),
             Ty::Named(n, _) | Ty::Opaque(n, _) => format!("a `{n}`"),
             _ => "a value of another type".into(),
@@ -252,6 +260,7 @@ impl fmt::Display for Ty {
             Ty::Buffer(t) => write!(f, "Buffer<{t}>"),
             Ty::Tuple(ts) => write!(f, "({})", list(ts)),
             Ty::Task(t) => write!(f, "Task<{t}>"),
+            Ty::Stream(t) => write!(f, "Stream<{t}>"),
             Ty::Func(ps, r) => write!(
                 f,
                 "Func<{}{}{r}>",
@@ -294,7 +303,6 @@ pub const STD_TYPES: &[&str] = &[
     "JsValue",
     "ModelError",
     "Schema",
-    "Stream",
 ];
 
 /// Standard-library values: namespaces and functions with no signatures yet.

@@ -92,6 +92,7 @@ pub fn children<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
                 f(v);
             }
         }
+        ExprKind::Yield(value) => f(value),
         ExprKind::Lambda { params, body } => {
             for p in params {
                 if let Some(d) = &p.default {
@@ -333,7 +334,7 @@ pub fn operands(e: &Expr) -> Vec<&Expr> {
         ExprKind::If { cond, .. } | ExprKind::While { cond, .. } => vec![cond],
         ExprKind::Match { scrutinee, .. } => vec![scrutinee],
         ExprKind::Foreach { iter, .. } => vec![iter],
-        ExprKind::Return(Some(value)) => vec![value],
+        ExprKind::Return(Some(value)) | ExprKind::Yield(value) => vec![value],
         ExprKind::List(items) | ExprKind::Tuple(items) => items.iter().collect(),
         ExprKind::Map(pairs) => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
         ExprKind::Range { start, end, .. } => {

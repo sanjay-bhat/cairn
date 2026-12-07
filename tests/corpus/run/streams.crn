@@ -1,0 +1,113 @@
+// Streams (decisions 0047 and 0060): an `async Stream<T>` function yields its items, and
+// nothing of it runs until the first is asked for. A stream is pulled one item at a time
+// with `await foreach`; it runs once, so a second loop continues where the first stopped;
+// leaving a loop early stops its producer. `Where`, `Select` and `Take` make new streams,
+// and `Select` with a function that starts a task awaits each. This is milestone 5's
+// program with an `await` and a stream in it, run on every host in CI.
+async void Nothing() { }
+
+async int Slowly(int x) {
+    let turn = Nothing();
+    await turn;
+    return x * 10;
+}
+
+async Stream<int> Count(int n) {
+    var i = 0;
+    while (i < n) {
+        Console.Print($"  making {i}");
+        yield i;
+        i += 1;
+    }
+    Console.Print("  made them all");
+}
+
+// A producer that waits between items, and a generic one.
+async Stream<int> Tens(int n) {
+    foreach (i in 0..n) {
+        yield await Slowly(i);
+    }
+}
+
+async Stream<T> Repeat<T>(T x, int n) {
+    foreach (i in 0..n) {
+        yield x;
+    }
+}
+
+interface Source {
+    async Stream<string> Lines();
+}
+
+class Fixed : Source {
+    public async Stream<string> Lines() {
+        yield "a";
+        yield "b";
+    }
+}
+
+async string Name(int n) {
+    let turn = Nothing();
+    await turn;
+    return $"n{n}";
+}
+
+async int FirstOver(int limit) {
+    await foreach (x in Tens(100)) {
+        if (x > limit) {
+            return x;
+        }
+    }
+    return -1;
+}
+
+async void Main() {
+    let s = Count(3);
+    Console.Print("made the stream; nothing has run");
+    await foreach (x in s) {
+        Console.Print($"got {x}");
+    }
+    await foreach (x in s) {
+        Console.Print("never: it has ended");
+    }
+    await foreach (x in Count(100)) {
+        if (x == 2) {
+            break;
+        }
+        Console.Print($"early {x}");
+    }
+    Console.Print("left early");
+
+    await foreach (x in Tens(3)) {
+        Console.Print(x);
+    }
+    await foreach (word in Repeat("hi", 2)) {
+        Console.Print(word);
+    }
+    let src: Source = Fixed();
+    await foreach (line in src.Lines()) {
+        Console.Print(line);
+    }
+    let make = Tens;
+    await foreach (x in make(2)) {
+        Console.Print($"value {x}");
+    }
+    Console.Print(await FirstOver(25));
+    let t = FirstOver(15);
+    Console.Print("started");
+    Console.Print(await t);
+
+    let names = Count(10).Where((int x) => x % 2 == 0).Select((int x) => Name(x)).Take(2);
+    await foreach (n in names) {
+        Console.Print(n);
+    }
+    await foreach (q in Count(3).Select((int x) => x * x)) {
+        Console.Print(q);
+    }
+    await foreach (q in Count(4).Take(-1)) {
+        Console.Print("never: below 0 is 0");
+    }
+    await foreach (w in Count(2).Select((int x) => await Name(x + 5))) {
+        Console.Print(w);
+    }
+}

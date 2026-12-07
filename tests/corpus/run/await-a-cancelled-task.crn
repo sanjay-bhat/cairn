@@ -1,5 +1,5 @@
 //@ exit: 1
-//@ error: this program awaited a task that was cancelled
+//@ error: this program waited for a task or a stream that was cancelled
 // A task outlives no owner: `Forever` is cancelled when `Owner` returns, though it was
 // kept in a list. Awaiting it cancels the one that awaits, in turn, and at the program's
 // statements that ends the program with an error (decision 0059). Nothing panics.

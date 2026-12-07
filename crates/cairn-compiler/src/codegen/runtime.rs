@@ -108,6 +108,17 @@ pub(super) enum Import {
     GroupValue,
     /// `(group, me)`: cancels the group's tasks still running and pauses until they stop.
     GroupCancel,
+    /// `(start, owner) -> stream`: a stream whose producer is the start, run when its first
+    /// item is asked for (decision 0060).
+    StreamMake,
+    /// `(stream, me) -> item`: pauses until the producer yields an item, in its box, or
+    /// ends (null).
+    StreamNext,
+    /// `(item, me)`: the producer's next item; pauses until another is asked for.
+    StreamYield,
+    /// `(stream, me)`: the stream gives no more; a producer still running is cancelled,
+    /// and this pauses until it has stopped.
+    StreamClose,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -179,6 +190,10 @@ impl Import {
             Import::GroupNext => ("cairn", "group_next"),
             Import::GroupValue => ("cairn", "group_value"),
             Import::GroupCancel => ("cairn", "group_cancel"),
+            Import::StreamMake => ("cairn", "stream_make"),
+            Import::StreamNext => ("cairn", "stream_next"),
+            Import::StreamYield => ("cairn", "stream_yield"),
+            Import::StreamClose => ("cairn", "stream_close"),
             Import::StrIndexPanic => ("cairn", "str_index_panic"),
             Import::StrRuneNext => ("cairn", "str_rune_next"),
             Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
@@ -217,6 +232,16 @@ impl Import {
                 vec![super::tasks::ANYREF],
             ),
             Import::GroupCancel => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
+            Import::StreamMake => (
+                vec![super::tasks::ANYREF, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
+            Import::StreamNext => (
+                vec![ValType::EXTERNREF, ValType::I32],
+                vec![super::tasks::ANYREF],
+            ),
+            Import::StreamYield => (vec![super::tasks::ANYREF, ValType::I32], vec![]),
+            Import::StreamClose => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),

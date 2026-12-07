@@ -55,14 +55,13 @@
 (defconst cairn--keywords
   '("if" "else" "match" "when" "while" "for" "foreach" "in" "return" "break" "continue"
     "await" "is" "with" "uses" "using" "where" "let" "var" "record" "class" "enum"
-    "interface" "extend" "test" "eval" "public" "private" "static" "async" "extern"))
+    "interface" "extend" "test" "eval" "public" "private" "static" "async" "extern" "yield"))
 
 (defconst cairn--primitive-types
   '("int" "long" "byte" "float" "double" "bool" "string" "void"))
 
 (defconst cairn--reserved
-  '("actor" "const" "dyn" "effect" "impl" "macro" "module" "new" "null" "protected"
-    "yield"))
+  '("actor" "const" "dyn" "effect" "impl" "macro" "module" "new" "null" "protected"))
 
 (defconst cairn-font-lock-keywords
   `(("^[ \t]*\\(///.*\\)$" 1 'font-lock-doc-face t)

@@ -567,6 +567,16 @@ Now every task has a boss: the function that was running when it started. When t
 
 Three questions went to the maintainer, who picked the sensible answer every time. `Task.All` can now take a list and a function and run at most, say, 5 at once (`max: 5`), so a hundred model calls don't all hit the provider in the same second. If one of them fails, the rest are stopped, because there is no point paying for them. And `Task.Race` gives whichever finishes first and stops the others.
 
+## Day nine, later: streams (decision 60)
+
+*7 December.*
+
+A stream is a list whose items haven't arrived yet: words coming out of a model, lines of a file, clicks. You loop over one with `await foreach`, and each turn of the loop waits for the next item.
+
+The clever bit is that it's pulled. The code making the items only runs when someone asks for one, so it can never get ahead and drown the reader. Stop asking (leave the loop) and the maker is told to stop too.
+
+Three more questions for the maintainer, three sensible answers again. A stream runs once, so looping over it twice gives you the rest, not a replay. A stream you walked away from is finished, not broken. And `Select` with a slow function (say, asking a model to summarise each line) waits for each answer before handing it on, so you get answers, not promises of answers.
+
 ## Where things stand
 
 As of 5 December 2026, the state of the union:

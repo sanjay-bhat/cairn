@@ -103,7 +103,8 @@ impl Gen<'_> {
     /// An `async` function's wrapper starts it as a task, and gives the task.
     pub(super) fn fn_value_body(&mut self, i: usize) -> Option<super::Body> {
         let f = &self.fns[i];
-        let (is_async, ret, span) = (f.decl.is_async, f.ret.clone(), f.decl.name.span);
+        let (ret, span) = (f.ret.clone(), f.decl.name.span);
+        let is_async = super::objects::waits(f.decl, &ret);
         let fty = fn_value_type(f.params.clone(), &ret, is_async);
         let name = format!("cairn.value.{}", f.decl.name.name);
         let base = self.closure_type(&fty).ok()?;
@@ -377,7 +378,11 @@ impl FnGen<'_, '_> {
         if !f.decl.generics.is_empty() {
             return self.unsupported("a generic function used as a value", 2, span);
         }
-        let fty = fn_value_type(f.params.clone(), &f.ret, f.decl.is_async);
+        let fty = fn_value_type(
+            f.params.clone(),
+            &f.ret,
+            super::objects::waits(f.decl, &f.ret),
+        );
         self.valtype(&fty, span)?;
         let base = self.m.closure_type(&fty).map_err(|_| ())?;
         let key = self.m.member_key(Member::FnValue(i));

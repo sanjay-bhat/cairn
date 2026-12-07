@@ -1,0 +1,12 @@
+//@ exit: 101
+//@ panic: the producer broke
+// A panic in a producer ends the program, as in any task, with the producer's own stack.
+async Stream<int> Breaks() {
+    yield 1;
+    panic("the producer broke");
+}
+
+await foreach (x in Breaks()) {
+    Console.Print(x);
+}
+Console.Print("never");

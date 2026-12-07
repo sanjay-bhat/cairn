@@ -582,6 +582,8 @@ struct FnCtx {
     /// `await` may be written here: an `async` function, the entry file's statements, a
     /// test, an eval, or a lambda (which is async if it awaits). Decision 0047.
     awaits: bool,
+    /// In an `async Stream<T>` function: `T`, what `yield` gives (decision 0060).
+    yields: Option<Ty>,
 }
 
 struct Checker<'a> {
@@ -930,6 +932,10 @@ impl Checker<'_> {
                 "a task".to_string(),
                 format!("`await` it, and {how} what it produces"),
             ),
+            Ty::Stream(_) => (
+                "a stream".to_string(),
+                format!("loop over it with `await foreach`, and {how} each item"),
+            ),
             // `[f]`, `Some(task)`, `(1, f)`: what holds one can't be printed either.
             t => match self.holds_unprintable(t, &mut Vec::new()) {
                 Some(inner) => (
@@ -951,6 +957,7 @@ impl Checker<'_> {
         let direct = |p: &Ty| match p {
             Ty::Func(..) => Some("a function"),
             Ty::Task(_) => Some("a task"),
+            Ty::Stream(_) => Some("a stream"),
             _ => None,
         };
         for p in t.parts() {
@@ -1159,7 +1166,7 @@ impl Checker<'_> {
                         Diagnostic::error("C0204", format!("can't compare `{l}` with `{r}`"), both)
                             .with_label("different types"),
                     );
-                } else if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_)) {
+                } else if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_)) {
                     self.err(
                         Diagnostic::error("C0204", format!("`{l}` values can't be compared"), both)
                             .with_label(no_equality(&l)),
@@ -1536,7 +1543,8 @@ impl Checker<'_> {
             | Ty::Deque(_)
             | Ty::Buffer(_)
             | Ty::Func(..)
-            | Ty::Task(_) => false,
+            | Ty::Task(_)
+            | Ty::Stream(_) => false,
             // An interface by itself says nothing of how its values compare.
             Ty::Opaque(n, _)
                 if ["Comparable", "Equatable", "Display", "Iterable"].contains(&n.as_str()) =>
@@ -2761,6 +2769,20 @@ impl Checker<'_> {
     fn fn_body(&mut self, f: &FnDecl, sig: &FnSig) {
         let Some(body) = &f.body else { return };
         self.ctx.awaits = f.is_async;
+        // An `async Stream<T>` function yields its items and returns nothing.
+        let produced = match &sig.ret {
+            Ty::Stream(t) if f.is_async => Some((**t).clone()),
+            _ => None,
+        };
+        let ret = match &produced {
+            Some(_) => Ty::Void,
+            None => sig.ret.clone(),
+        };
+        if produced.is_some() {
+            self.ctx.ret = Some(Ty::Void);
+        }
+        self.ctx.yields = produced;
+        let sig = &FnSig { ret, ..sig.clone() };
         self.push();
         let body_end = match body {
             FnBody::Expr(e) => e.span.end,
@@ -3720,12 +3742,45 @@ impl Checker<'_> {
                 }
                 let it = self.header(|c| c.value(iter, None));
                 self.whole_value(iter, &it);
-                let elem = if *is_await {
-                    Ty::Unknown
-                } else {
-                    self.elem_ty(&it)
+                // `await foreach` pulls a stream's items; a plain `foreach` can't (0060).
+                let elem = match (*is_await, &it) {
+                    (true, Ty::Stream(t)) => (**t).clone(),
+                    (true, t) => {
+                        if !t.is_vague() && *t != Ty::Never {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0223",
+                                    format!("`await foreach` needs a stream, found `{t}`"),
+                                    iter.span,
+                                )
+                                .with_note("a collection that is already here is looped over with `foreach`"),
+                            );
+                        }
+                        Ty::Unknown
+                    }
+                    (false, Ty::Stream(t)) => {
+                        let start = e.span.start;
+                        self.err(
+                            Diagnostic::error(
+                                "C0223",
+                                "a stream is looped over with `await foreach`",
+                                iter.span,
+                            )
+                            .with_label("its items arrive over time")
+                            .with_certain_fix(
+                                "add `await`",
+                                vec![Edit {
+                                    span: Span::new(start as usize, start as usize),
+                                    replacement: "await ".into(),
+                                }],
+                            ),
+                        );
+                        (**t).clone()
+                    }
+                    (false, t) => self.elem_ty(t),
                 };
                 if !*is_await
+                    && !matches!(it, Ty::Stream(_))
                     && (it.is_numeric()
                         || matches!(
                             it,
@@ -3768,6 +3823,33 @@ impl Checker<'_> {
                 self.binding_pattern(pat, &elem, false);
                 self.loop_body(body);
                 self.pop();
+                Ty::Void
+            }
+            ExprKind::Yield(value) => {
+                match self.ctx.yields.clone() {
+                    Some(item) => {
+                        let t = self.value(value, Some(&item));
+                        self.expect_expr(value, &t, &item);
+                    }
+                    None => {
+                        self.value(value, None);
+                        let at = Span::new(e.span.start as usize, e.span.start as usize + 5);
+                        let note = if self.ctx.fn_name.is_some() && self.ctx.ret.is_some() {
+                            "a function gives a stream when it is written `async Stream<T>`; this one isn't"
+                        } else {
+                            "a stream comes from an `async Stream<T>` function; a lambda that awaits gives a task, and the program's statements give nothing"
+                        };
+                        self.err(
+                            Diagnostic::error(
+                                "C0260",
+                                "`yield` belongs in an `async Stream<T>` function",
+                                at,
+                            )
+                            .with_label("nothing here makes a stream")
+                            .with_note(note),
+                        );
+                    }
+                }
                 Ty::Void
             }
             ExprKind::Return(value) => {
@@ -4830,7 +4912,9 @@ impl Checker<'_> {
                     // value never arrived.)
                     self.open_type(lhs, &l);
                 }
-                if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_)) && self.assignable(&r, &l) {
+                if matches!(l, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_))
+                    && self.assignable(&r, &l)
+                {
                     self.err(
                         Diagnostic::error(
                             "C0204",
@@ -5566,14 +5650,18 @@ impl Checker<'_> {
             }
             t if t.is_vague() => Ty::Unknown,
             t => {
-                self.err(
-                    Diagnostic::error(
-                        "C0216",
-                        format!("`await` needs an async call, but this is `{t}`"),
-                        span,
-                    )
-                    .with_label("not async"),
-                );
+                let mut d = Diagnostic::error(
+                    "C0216",
+                    format!("`await` needs an async call, but this is `{t}`"),
+                    span,
+                )
+                .with_label("not async");
+                if matches!(t, Ty::Stream(_)) {
+                    d = d.with_note(
+                        "a stream isn't awaited: loop over its items with `await foreach`",
+                    );
+                }
+                self.err(d);
                 t
             }
         }
@@ -5648,8 +5736,9 @@ impl Checker<'_> {
         let saved_loops = std::mem::replace(&mut self.ctx.loops, 0);
         let saved_header = std::mem::replace(&mut self.ctx.in_header, false);
         let saved_infer = std::mem::replace(&mut self.ctx.infer_returns, exp_ret.is_none());
-        // A lambda whose body awaits is async, wherever it is written.
+        // A lambda whose body awaits is async, wherever it is written. It yields nothing.
         let saved_awaits = std::mem::replace(&mut self.ctx.awaits, true);
+        let saved_yields = self.ctx.yields.take();
         let saved_returns = std::mem::take(&mut self.returns);
         // `x => if (c) a else b` is used for its value, unless the lambda gives nothing back.
         let for_value = !matches!(body.kind, ExprKind::Block(_)) && exp_ret != Some(Ty::Void);
@@ -5664,6 +5753,7 @@ impl Checker<'_> {
         self.ctx.in_header = saved_header;
         self.ctx.infer_returns = saved_infer;
         self.ctx.awaits = saved_awaits;
+        self.ctx.yields = saved_yields;
         self.pop();
         let block = match &body.kind {
             ExprKind::Block(b) => Some(b),
@@ -6761,8 +6851,9 @@ impl Checker<'_> {
             | Ty::Deque(_)
             | Ty::Buffer(_)
             | Ty::Option(_)
-            | Ty::Result(..) => {
-                if name.name == "ToString" && args.is_empty() {
+            | Ty::Result(..)
+            | Ty::Stream(_) => {
+                if name.name == "ToString" && args.is_empty() && !matches!(bt, Ty::Stream(_)) {
                     return Ty::Str;
                 }
                 if name.name == "Slice" && args.len() == 1 {
@@ -6772,11 +6863,13 @@ impl Checker<'_> {
                 }
                 let method = stdlib::member(&bt, &name.name)
                     .or_else(|| stdlib::option_method(&bt, &name.name));
-                if let (Ty::List(_) | Ty::Option(_) | Ty::Result(..), Some(Ty::Func(ps, ret))) =
-                    (&bt, method)
+                if let (
+                    Ty::List(_) | Ty::Option(_) | Ty::Result(..) | Ty::Stream(_),
+                    Some(Ty::Func(ps, ret)),
+                ) = (&bt, method)
                 {
                     let e = match &bt {
-                        Ty::List(e) => (**e).clone(),
+                        Ty::List(e) | Ty::Stream(e) => (**e).clone(),
                         _ => Ty::Unknown,
                     };
                     // `Select<U>`, `SortBy<K>`: work the type out from the arguments.
@@ -6871,6 +6964,13 @@ impl Checker<'_> {
                                 }
                             }
                             made = ret.subst(&all).subst(&unknown);
+                        }
+                    }
+                    // A stream's `Select` with a function that starts a task awaits each, so
+                    // the stream is of what the tasks produce (decision 0060).
+                    if let (Ty::Stream(_), Ty::Stream(inner)) = (&bt, &made) {
+                        if let Ty::Task(produced) = &**inner {
+                            made = Ty::Stream(produced.clone());
                         }
                     }
                     self.check_keys(&made, name.span);
@@ -8444,6 +8544,7 @@ fn no_equality(t: &Ty) -> &'static str {
     match t {
         Ty::Void => "nothing to compare",
         Ty::Task(_) => "tasks have no `==`; `await` them and compare what they produce",
+        Ty::Stream(_) => "streams have no `==`; compare the items they give",
         _ => "functions have no `==`",
     }
 }
@@ -8512,6 +8613,7 @@ fn breaks_out(e: &Expr) -> bool {
         ExprKind::Binary { lhs, rhs, .. } => breaks_out(lhs) || breaks_out(rhs),
         ExprKind::Assign { target, value, .. } => breaks_out(target) || breaks_out(value),
         ExprKind::Return(v) => v.as_deref().is_some_and(breaks_out),
+        ExprKind::Yield(v) => breaks_out(v),
         ExprKind::List(es) | ExprKind::Tuple(es) => es.iter().any(breaks_out),
         ExprKind::Map(pairs) => pairs.iter().any(|(k, v)| breaks_out(k) || breaks_out(v)),
         ExprKind::Range { start, end, .. } => {

@@ -1,0 +1,14 @@
+error[C0223]: a stream is looped over with `await foreach`
+  --> errors/C0223-stream-loops.crn:10:19
+   |
+10 |     foreach (x in Count(3)) {
+   |                   ^^^^^^^^ its items arrive over time
+help: add `await`
+
+error[C0223]: `await foreach` needs a stream, found `List<int>`
+  --> errors/C0223-stream-loops.crn:13:25
+   |
+13 |     await foreach (x in [1, 2]) {
+   |                         ^^^^^^ 
+   = note: a collection that is already here is looped over with `foreach`
+

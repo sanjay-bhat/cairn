@@ -3737,7 +3737,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 {
                     return self.unwrap(base, &bt, span);
                 }
-                if ["Map", "AndThen", "OrElse"].contains(&name.name.as_str())
+                if ["Map", "AndThen", "OrElse", "MapErr"].contains(&name.name.as_str())
                     && matches!(bt, Ty::Option(_) | Ty::Result(..))
                 {
                     return self.option_method(base, &bt, &name.name, args, span);

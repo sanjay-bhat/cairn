@@ -99,6 +99,10 @@ let padded = "7".PadLeft(3);                // also PadRight, Repeat(n), Replace
 let price = $"{19.989:F2} {1234567:N0} {7:D3} {255:X}";   // 19.99 1,234,567 007 FF
 ```
 
+**`+` joins two strings, and only two strings** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). `"n = " + 5` is error C0290, with a certain fix to `$"n = {5}"`: with a number on one side the answer would hang on the order of the operators (`"x" + 1 + 2` would be `"x12"`, `1 + 2 + "x"` `"3x"`), and interpolation says where each value goes.
+
+**A list changed inside a `foreach` over it is a warning**, C0294 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)). The loop goes on over what is added and moves past what is removed (decision 0018), so it can skip items or never end; loop over a copy, or make the changes after the loop.
+
 Two lists are equal when their elements are, in order, and a list prints as `[2, 3, 5]`.
 
 **A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.Split("")` gives the same one-unit pieces. `text.Get(i)` is the question beside the brackets, a `string?`. `text.CodeAt(i)` is that unit as an `int` from 0 to 65,535, and `string.FromCode(n)` goes back (a `string?`, `None` past 65,535). `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
@@ -204,6 +208,10 @@ extend AppError : From<ParseError> {
 
 **A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
 
+**A value thrown away from something that changes nothing is a warning**, C0293 ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a statement that is only a call to a member of `string`, one of `List`'s members that give a new value (`Where`, `Select`, `Slice` and the like), `Map`, `AndThen`, `OrElse` or `MapErr`, or a `with`. Strings never change, so `name.Trim();` does nothing. `[MustUse("why")]` on a type or a function asks the same of a program's own, with its reason in the warning. `let _ = ...;` drops a value on purpose and says nothing.
+
+`MapErr` changes a `Result`'s error and leaves a value as it is: `Lookup(key).MapErr(k => AppError.NotFound(k))?`.
+
 **Bugs trap instead:** indexing out of range, integer overflow, `panic("...")` and `Unwrap()` on `None` or `Err` stop the program with a stack trace. They are not catchable. A host can restart a crashed worker; the program itself can't recover.
 
 ### How a library function fails
@@ -286,6 +294,7 @@ public interface Display {
 
 - A type implements an interface on its declaration (`record Point(...) : Display`) or in an `extend` block in the same package as the type or the interface.
 - Interfaces can have default method bodies.
+- **A method that implements an interface's method names its parameters as the interface does** ([decision 0067](../docs/decisions/0067-ideas-from-php-and-laravel.md)). A call may name its arguments, so a method that swapped them would make one call mean two things: error C0291, whose certain fix renames each parameter and every use of it, named arguments included. An editor's rename renames them together.
 - An interface used as a type (`let d: Display = point;`) is a value that carries its implementation. Generic code with a bound (`where T : Display`) is compiled per type instead and has no indirection.
 
 Standard interfaces: `Equatable<T>`, `Comparable<T>`, `Hashable`, `Display`, `From<T>`, `Iterable<T>`, `Schema` (chapter 5).

@@ -731,14 +731,15 @@ fn void_variables_have_no_storage() {
 }
 
 #[test]
-fn string_plus_converts_the_other_side() {
+fn interpolation_turns_each_value_into_text() {
+    // `+` joins only strings (decision 0067); interpolation writes the rest.
     prints(
         r#"let x = 2.5;
-           var s = "n=" + 1;
-           s += 2;
-           s += true;
-           Console.Print(s + x + "!");
-           Console.Print(1 + "a" + 2L + 1.5f);"#,
+           var s = $"n={1}";
+           s += $"{2}";
+           s += $"{true}";
+           Console.Print(s + $"{x}" + "!");
+           Console.Print($"{1}a{2L}{1.5f}");"#,
         &lines(&["n=12true2.5!", "1a21.5"]),
     );
 }

@@ -2152,8 +2152,9 @@ impl FnGen<'_, '_> {
         let f = self.new_local(fvt);
         self.emit(I::LocalSet(f));
         let is_option = matches!(t, Ty::Option(_));
-        let u = match (&ret, name) {
-            (Ty::Option(u) | Ty::Result(u, _), _) => (**u).clone(),
+        let (u, f_err) = match &ret {
+            Ty::Option(u) => ((**u).clone(), Ty::Void),
+            Ty::Result(u, e) => ((**u).clone(), (**e).clone()),
             _ => return Err(()),
         };
         self.has_value(t, v);
@@ -2190,6 +2191,13 @@ impl FnGen<'_, '_> {
                     self.held(t, v, 1, span)?;
                 }
                 self.call_local(closure, f);
+            }
+            // `MapErr`: the error the function makes, in an `Err` (decision 0066).
+            "MapErr" => {
+                self.emit(I::LocalGet(f));
+                self.held(t, v, 1, span)?;
+                self.call_local(closure, f);
+                self.wrap_case(&ret, 1, &f_err, span)?;
             }
             _ if is_option => self.none(&ret),
             _ => {

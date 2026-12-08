@@ -1,0 +1,24 @@
+// A value thrown away from something that changes nothing is a warning (decision 0066):
+// strings never change, so `name.Trim();` does nothing; `Where` and `with` make new values.
+// `[MustUse]` asks the same of a program's own types and functions. `let _ =` drops one on
+// purpose and says nothing.
+[MustUse("an approval nobody checks approves nothing")]
+record Approval(bool Granted, string By);
+
+Approval Ask(string what) => Approval(what != "", "sam");
+
+[MustUse]
+int Score(int x) => x * 2;
+
+let name = "  ada  ";
+name.Trim();
+name.ToUpper();
+let xs = [3, 1, 2];
+xs.Where(x => x > 1);
+let a = Ask("refund");
+a with { Granted = false };
+Ask("refund");
+Score(3);
+let _ = Ask("again");
+xs.Sort();
+Console.Print($"{name} {xs} {a.Granted}");

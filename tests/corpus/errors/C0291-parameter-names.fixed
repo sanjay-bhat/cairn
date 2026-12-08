@@ -1,0 +1,16 @@
+// A method that implements an interface names its parameters as the interface does
+// (decision 0067). A call may name its arguments, so with a swap the same call meant one
+// thing through `Pricer` and another on `Flat`: 25 and 52. The fix renames each parameter
+// and every use of it, named arguments included, so each call keeps its meaning.
+interface Pricer {
+    int Price(int cents, int qty);
+}
+
+record Flat(int Fee) : Pricer {
+    public int Price(int cents, int qty) => qty * 10 + cents;
+}
+
+int Through(Pricer p) => p.Price(cents: 5, qty: 2);
+
+Console.Print(Through(Flat(1)));
+Console.Print(Flat(1).Price(cents: 2, qty: 5));

@@ -775,6 +775,21 @@ impl<'a> Ide<'a> {
             return Err("fix the syntax errors first: a rename could miss names in the code that doesn't parse".to_string());
         }
         let mut spans = self.references(offset, true);
+        // A parameter of an interface's method is the same parameter in every method that
+        // implements it, here: they keep one name (decision 0067), so they are renamed
+        // together, with every use of each.
+        if let Target::Local(def) = target {
+            for other in self.param_family(*def) {
+                // Its declaration, which a method with no body doesn't record as a local.
+                spans.push(other);
+                spans.extend(
+                    self.uses
+                        .iter()
+                        .filter(|(_, t)| *t == Target::Local(other))
+                        .map(|(s, _)| *s),
+                );
+            }
+        }
         if matches!(target, Target::Func(_) | Target::Type(_)) {
             spans.extend(self.in_doc_examples(&old_name));
         }
@@ -785,6 +800,97 @@ impl<'a> Ide<'a> {
             .into_iter()
             .map(|s| (s, new_name.to_string()))
             .collect())
+    }
+
+    /// The parameters that must share the name of the parameter declared at `def`: if it
+    /// is a parameter of an interface's method, the same parameter of each method in this
+    /// file that implements it; if of an implementation, the interface's and the other
+    /// implementations'. Empty when it is neither.
+    fn param_family(&self, def: Span) -> Vec<Span> {
+        struct Method {
+            owner: String,
+            interfaces: Vec<String>,
+            is_interface: bool,
+            name: String,
+            params: Vec<Span>,
+        }
+        let (file, _) = parse_file(self.src);
+        let mut methods: Vec<Method> = Vec::new();
+        let base = |t: &crate::syntax::ast::Type| match &t.kind {
+            crate::syntax::ast::TypeKind::Named { path, .. } => path.to_string(),
+            _ => String::new(),
+        };
+        for d in &file.decls {
+            let crate::syntax::ast::TopDecl::Item(item) = d else {
+                continue;
+            };
+            use crate::syntax::ast::ItemKind as K;
+            let (owner, interfaces, is_interface, members) = match &item.kind {
+                K::Record(r) => (
+                    r.name.name.clone(),
+                    r.implements.iter().map(base).collect(),
+                    false,
+                    &r.members,
+                ),
+                K::Class(c) => (
+                    c.name.name.clone(),
+                    c.implements.iter().map(base).collect(),
+                    false,
+                    &c.members,
+                ),
+                K::Enum(e) => (
+                    e.name.name.clone(),
+                    e.implements.iter().map(base).collect(),
+                    false,
+                    &e.members,
+                ),
+                K::Extend(x) => (
+                    base(&x.target),
+                    x.implements.iter().map(base).collect(),
+                    false,
+                    &x.members,
+                ),
+                K::Interface(i) => (i.name.name.clone(), Vec::new(), true, &i.members),
+                _ => continue,
+            };
+            for m in members {
+                if let K::Function(f) = &m.kind {
+                    methods.push(Method {
+                        owner: owner.clone(),
+                        interfaces: interfaces.clone(),
+                        is_interface,
+                        name: f.name.name.clone(),
+                        params: f.params.iter().map(|p| p.name.span).collect(),
+                    });
+                }
+            }
+        }
+        let Some((this, at)) = methods
+            .iter()
+            .find_map(|m| m.params.iter().position(|p| *p == def).map(|i| (m, i)))
+        else {
+            return Vec::new();
+        };
+        let interfaces: Vec<&str> = if this.is_interface {
+            vec![this.owner.as_str()]
+        } else {
+            this.interfaces.iter().map(String::as_str).collect()
+        };
+        methods
+            .iter()
+            .filter(|m| m.name == this.name && m.params.len() == this.params.len())
+            .filter(|m| {
+                if m.is_interface {
+                    interfaces.contains(&m.owner.as_str())
+                } else {
+                    m.interfaces
+                        .iter()
+                        .any(|i| interfaces.contains(&i.as_str()))
+                }
+            })
+            .map(|m| m.params[at])
+            .filter(|p| *p != def)
+            .collect()
     }
 
     /// Checks a rename by doing it: the renamed text is checked, and has to have no new

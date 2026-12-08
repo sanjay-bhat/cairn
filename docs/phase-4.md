@@ -252,6 +252,8 @@ Beside milestone 6, seven small changes adopted from two independent agents' rep
 - `"n = " + 5` is an error, with interpolation as the fix (changed from a warning by [decision 0067](decisions/0067-ideas-from-php-and-laravel.md)).
 - From PHP and Laravel (decision 0067): a method that implements an interface keeps the interface's parameter names, an error with a certain fix. Today a rename makes `p.Price(cents: 5, qty: 2)` give 25 through the interface and 52 on the record.
 
+**Built**, each with a corpus program: C0290 (`+` between a string and something else, `errors/C0290-joined-not-string`), C0291 (parameter names, with a fix that renames every use, named arguments included; an editor's rename of such a parameter renames the interface's and the other implementations' in the same file), C0292 (unknown attributes), C0293 (thrown-away values and `[MustUse]`), C0294 (a list changed in its own loop), `MapErr` (`run/result-map-err`), and the order of evaluation (`run/evaluation-order`). Nothing outside the corpus relied on `+` with a number; four corpus programs and two projects that did now use interpolation, and `run/lists-nested`, which grows a list in its loop on purpose, now has the warning in its expected output. Not yet: a rename across files of a parameter shared with an interface (a project's rename refuses, since it would break the program).
+
 Later in the phase: `Std.Time` with no bare numbers for time (milestone 6), a warning for arguments that look swapped once its false alarms are counted, and new suppressions and `let _ =` drops listed in the pull-request report. Not started.
 
 ## After the phase

@@ -1,0 +1,7 @@
+warning[C0294]: `grow` is changed inside a loop over it
+  --> run/lists-nested.crn:58:40
+   |
+58 |     foreach (x in grow) { if (x < 4) { grow.Add(x + 1); } }
+   |                                        ^^^^^^^^^^^^^^^ `Add` changes `grow`
+   = note: a `foreach` over a list goes on over what is added and moves past what is removed, so this can skip items or never end: loop over a copy, or collect the changes and make them after the loop
+

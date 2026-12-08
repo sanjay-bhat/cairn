@@ -140,6 +140,8 @@ public Money Total(Order order) => Subtotal(order);
 - **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
 - A module's interface (chapter 6) shows the attribute whole, message and `use:` included.
 
+**An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]`, `[Pass]` and `[Replay]` (tests and evals), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Deprecated]` and `[MustUse]`.
+
 ## Statements
 
 ```cairn
@@ -230,7 +232,7 @@ let path = todo("find the shortest path");
 | `x is P` | Pattern test; binds the pattern's variables where the test is known true |
 | `!x` `-x` `await x` | Prefix. `await f()?` means `(await f())?`: the `?` applies to the awaited value |
 | `*` `/` `%` | |
-| `+` `-` | `+` also joins strings |
+| `+` `-` | `+` also joins two strings; a string and anything else is C0290 (chapter 2) |
 | `..` `..=` | Ranges |
 | `<` `>` `<=` `>=` | |
 | `==` `!=` | Value equality for records, enums and strings; identity for classes |

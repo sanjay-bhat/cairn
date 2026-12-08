@@ -1,0 +1,8 @@
+error[C0291]: `Flat.Price` names its parameters `qty, cents`, and `Pricer` names them `cents, qty`
+  --> errors/C0291-parameter-names.crn:10:26
+   |
+10 |     public int Price(int qty, int cents) => cents * 10 + qty;
+   |                          ^^^ `Pricer` calls this `cents`
+   = note: a call may name its arguments, so with other names the same call would mean one thing through the interface and another on the type: name them as the interface does
+help: name them as the interface does
+

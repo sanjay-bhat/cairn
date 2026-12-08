@@ -290,6 +290,11 @@ fn the_written_list_and_the_compiler_agree() {
         let opt = Ty::Option(Box::new(Ty::Int));
         assert!(stdlib::option_method(&opt, name).is_some(), "{name}");
     }
+    // A `Result`'s own: its error changed (decision 0066).
+    assert!(doc.contains_key("MapErr"), "docs/stdlib.md lacks `MapErr`");
+    let res = Ty::Result(Box::new(Ty::Int), Box::new(Ty::Str));
+    assert!(stdlib::option_method(&res, "MapErr").is_some());
+    assert!(stdlib::option_method(&Ty::Option(Box::new(Ty::Int)), "MapErr").is_none());
     assert_eq!(doc.get("Unwrap").map(String::as_str), Some("Unwrap"));
     let numbers = documented_all("Numbers");
     for name in stdlib::MATH {
@@ -654,6 +659,7 @@ const EDGES: &[(&str, &str, &[&str])] = &[
         "OrElse",
         &["O.OrElse(() => None)", "R.OrElse(e => Err(e))"],
     ),
+    ("Option", "MapErr", &["R.MapErr(e => e.Length)"]),
     ("Option", "Unwrap", &["O.Unwrap()", "R.Unwrap()"]),
     ("Math", "Math.PI", &["Math.PI"]),
     ("Math", "Math.E", &["Math.E"]),

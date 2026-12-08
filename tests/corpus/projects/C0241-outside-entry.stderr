@@ -34,10 +34,10 @@ error[C0241]: a constant is a number, a string or a `bool`, not `List<int>`
    = note: a value like this is made by a function: `Type Name() => ...;`
 
 error[C0241]: the compiler can't work out the constant `Shown`
-  --> src/billing/rates.crn:10:31
+  --> src/billing/rates.crn:10:29
    |
-10 | let Shown: string = "rate " + 0.5;
-   |                               ^^^ a `double` is turned into text when the program runs
+10 | let Shown: string = $"rate {0.5}";
+   |                             ^^^ a `double` is turned into text when the program runs
    = note: a constant is a literal, or operators and number conversions on literals and other constants; a value that has to be computed belongs in a function, or in `src/main.crn`
 
 error[C0241]: the constant `Later` has no value

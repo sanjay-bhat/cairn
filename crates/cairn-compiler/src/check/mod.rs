@@ -4,6 +4,7 @@
 //! library, which has no signatures yet: anything from it has type `Unknown`, which is
 //! compatible with everything. See `ty.rs`.
 
+mod attrs;
 pub mod consts;
 pub mod early;
 pub mod exhaust;
@@ -26,6 +27,52 @@ use std::sync::Arc;
 use symbols::{suggest, CaseSig, ConstSig, DefKind, FnSig, ParamSig, Resolver, Symbols, TypeDef};
 use ty::{Caps, Ty, PRIMITIVE_NAMES, STD_TYPES, STD_VALUES};
 use uses::{Under, Why};
+
+/// `List` members that give a new value and change nothing: throwing one away is C0293.
+const LIST_PURE: &[&str] = &[
+    "Get",
+    "First",
+    "Last",
+    "Contains",
+    "IndexOf",
+    "Slice",
+    "Indexed",
+    "ToSet",
+    "Where",
+    "Select",
+    "SelectMany",
+    "Any",
+    "All",
+    "Find",
+    "FindIndex",
+    "CountWhere",
+    "Fold",
+    "GroupBy",
+    "CountBy",
+    "Zip",
+    "Distinct",
+    "Chunk",
+    "Partition",
+    "MinBy",
+    "MaxBy",
+    "Min",
+    "Max",
+    "Sum",
+    "Join",
+    "ToBuffer",
+];
+
+/// `List` members that change the list: one inside a loop over it is C0294.
+const LIST_CHANGES: &[&str] = &[
+    "Add",
+    "InsertAt",
+    "RemoveAt",
+    "RemoveLast",
+    "Clear",
+    "Reverse",
+    "Sort",
+    "SortBy",
+];
 
 /// Checks a parsed file and returns its diagnostics.
 pub fn check_file(file: &File, src: &str) -> Vec<Diagnostic> {
@@ -321,6 +368,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             tests_needed: Vec::new(),
             tests_unsure: false,
             borrowed_types: HashMap::new(),
+            renames: Vec::new(),
+            must_use: attrs::must_use(within.map_or(file, |w| w.decls)),
         };
         c.file(file);
         let uses = c
@@ -350,6 +399,8 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         c.main_beside_statements(file);
         c.unread_tasks();
         c.diags.extend(early::early_reads(file));
+        c.diags.extend(attrs::unknown(file));
+        c.param_name_fixes();
         if let Some(names) = names {
             for d in &mut c.diags {
                 shorten(d, &c.syms, names.root());
@@ -673,6 +724,11 @@ struct Checker<'a> {
     /// Where each borrowed parameter's type ends, by where its name is declared, for the
     /// fix that writes `uses Nothing` there. A parameter leaves once the fix is offered.
     borrowed_types: HashMap<u32, u32>,
+    /// C0291's renames, by the error's place in `diags`: each parameter's declaration
+    /// and the interface's name for it. Their fix is made once every use is recorded.
+    renames: Vec<(usize, Vec<(Span, String)>)>,
+    /// Types and functions marked `[MustUse]`, by full name, and why (decision 0066).
+    must_use: HashMap<String, String>,
 }
 
 impl Checker<'_> {
@@ -2922,6 +2978,40 @@ impl Checker<'_> {
             .filter(|u| !m.uses.iter().any(|a| ty::covers(a, u)))
             .map(String::as_str)
             .collect();
+        // A call may name its arguments, so an implementation names its parameters as the
+        // interface does, or one call would mean two things (decision 0067).
+        let renamed: Vec<(Span, String)> = x
+            .params
+            .iter()
+            .zip(&m.params)
+            .filter(|(p, w)| {
+                p.name != w.name
+                    && !p.name.is_empty()
+                    && !w.name.is_empty()
+                    && p.span.end > p.span.start
+            })
+            .map(|(p, w)| (p.span, w.name.clone()))
+            .collect();
+        if matches && !renamed.is_empty() {
+            let mine: Vec<&str> = x.params.iter().map(|p| p.name.as_str()).collect();
+            let theirs: Vec<&str> = m.params.iter().map(|p| p.name.as_str()).collect();
+            let at = self.diags.len();
+            self.err(
+                Diagnostic::error(
+                    "C0291",
+                    format!(
+                        "`{ty_name}.{}` names its parameters `{}`, and `{iface}` names them `{}`",
+                        x.name,
+                        mine.join(", "),
+                        theirs.join(", ")
+                    ),
+                    renamed[0].0,
+                )
+                .with_label(format!("`{iface}` calls this `{}`", renamed[0].1))
+                .with_note("a call may name its arguments, so with other names the same call would mean one thing through the interface and another on the type: name them as the interface does"),
+            );
+            self.renames.push((at, renamed));
+        }
         if matches && !extra.is_empty() {
             let allowed = if m.uses.is_empty() {
                 "nothing".to_string()
@@ -3197,6 +3287,212 @@ impl Checker<'_> {
         }
     }
 
+    /// C0291's fix, once every use of every local is known: each parameter renamed to the
+    /// interface's name, where it is declared and wherever it is used. A swap is one fix.
+    /// None where a new name is already a name in the method, which the rename would take.
+    fn param_name_fixes(&mut self) {
+        for (at, renames) in std::mem::take(&mut self.renames) {
+            let decls: Vec<Span> = renames.iter().map(|(s, _)| *s).collect();
+            let Some(end) = decls
+                .iter()
+                .filter_map(|s| self.locals.defs.iter().find(|d| d.span == *s))
+                .map(|d| d.visible_to)
+                .max()
+            else {
+                continue;
+            };
+            let start = decls.iter().map(|s| s.start).min().unwrap_or(0);
+            let within = |s: Span| s.start >= start && s.end <= end;
+            let text = |s: Span| {
+                self.src
+                    .get((s.start - self.base) as usize..(s.end - self.base) as usize)
+                    .unwrap_or("")
+            };
+            let taken = renames.iter().any(|(_, new)| {
+                self.locals
+                    .defs
+                    .iter()
+                    .any(|d| d.name == *new && within(d.span) && !decls.contains(&d.span))
+                    || self
+                        .locals
+                        .names
+                        .iter()
+                        .any(|(s, _)| within(*s) && text(*s) == new)
+            });
+            if taken {
+                continue;
+            }
+            let mut edits = Vec::new();
+            for (decl, new) in &renames {
+                edits.push(Edit {
+                    span: *decl,
+                    replacement: new.clone(),
+                });
+                for (u, d) in &self.locals.uses {
+                    if d == decl {
+                        edits.push(Edit {
+                            span: *u,
+                            replacement: new.clone(),
+                        });
+                    }
+                }
+            }
+            if let Some(d) = self.diags.get_mut(at) {
+                let old = std::mem::replace(d, Diagnostic::error("C0291", "", Span::default()));
+                *d = old.with_certain_fix("name them as the interface does", edits);
+            }
+        }
+    }
+
+    /// `+` between a string and something else (C0290, decision 0067), with interpolation
+    /// as the fix where both sides can be written inside one.
+    fn joined_non_string(&mut self, lhs: &Expr, l: &Ty, rhs: &Expr, r: &Ty) {
+        let other = if *l == Ty::Str { r } else { l };
+        let mut d = Diagnostic::error(
+            "C0290",
+            format!("`+` joins two strings, and this side is `{other}`"),
+            if *l == Ty::Str { rhs.span } else { lhs.span },
+        )
+        .with_label("not a string")
+        .with_note("Cairn never turns a value into text by itself: write it with interpolation, as in `$\"n = {n}\"`");
+        let piece = |c: &Self, e: &Expr, t: &Ty| -> Option<String> {
+            let text = c
+                .src
+                .get((e.span.start - c.base) as usize..(e.span.end - c.base) as usize)?;
+            if *t == Ty::Str
+                && text.len() >= 2
+                && text.starts_with('"')
+                && !text.starts_with("\"\"\"")
+                && text.ends_with('"')
+            {
+                let inner = &text[1..text.len() - 1];
+                return (!inner.contains(['{', '}'])).then(|| inner.to_string());
+            }
+            let plain = !matches!(t, Ty::Func(..)) && !text.contains(['{', '}', '"', '\n']);
+            plain.then(|| format!("{{{text}}}"))
+        };
+        if let (Some(a), Some(b)) = (piece(self, lhs, l), piece(self, rhs, r)) {
+            d = d.with_certain_fix(
+                "write it with interpolation",
+                vec![Edit {
+                    span: Span {
+                        start: lhs.span.start,
+                        end: rhs.span.end,
+                    },
+                    replacement: format!("$\"{a}{b}\""),
+                }],
+            );
+        }
+        self.err(d);
+    }
+
+    /// A value thrown away from a member that changes nothing (C0293, decision 0066):
+    /// `name.Trim();` reads as if it changed `name`, and strings never change. Also a `with`,
+    /// and a value whose type or function is marked `[MustUse]`. `let _ = ...;` drops one
+    /// on purpose.
+    fn ignored_value(&mut self, expr: &Expr, t: &Ty) {
+        if matches!(t, Ty::Void | Ty::Never) || t.is_vague() {
+            return;
+        }
+        let what = match &expr.kind {
+            ExprKind::With { .. } => {
+                Some("a `with` makes a changed copy and leaves the record as it was".to_string())
+            }
+            ExprKind::Call { callee, .. } => match &callee.kind {
+                ExprKind::Field { base, name } => {
+                    let bt = self.types.of(base);
+                    let m = name.name.as_str();
+                    let pure = match &bt {
+                        Ty::Str => true,
+                        Ty::List(_) => LIST_PURE.contains(&m),
+                        Ty::Option(_) | Ty::Result(..) => {
+                            matches!(m, "Map" | "AndThen" | "OrElse" | "MapErr")
+                        }
+                        _ => false,
+                    };
+                    if pure {
+                        Some(match &bt {
+                            Ty::Str => {
+                                format!("`{m}` gives a new string, and a string never changes")
+                            }
+                            Ty::List(_) => {
+                                format!("`{m}` gives a new value and leaves the list as it was")
+                            }
+                            _ => format!("`{m}` gives a new value and leaves this one as it was"),
+                        })
+                    } else {
+                        self.must_use_of(t)
+                    }
+                }
+                ExprKind::Name(id) => {
+                    let full = self.full(&id.name);
+                    match self.must_use.get(&full) {
+                        Some(why) => Some(why.clone()),
+                        None => self.must_use_of(t),
+                    }
+                }
+                _ => self.must_use_of(t),
+            },
+            _ => None,
+        };
+        let Some(why) = what else {
+            return;
+        };
+        self.err(
+            Diagnostic::warning("C0293", "this value is thrown away", expr.span)
+                .with_label("nothing uses this")
+                .with_note(format!(
+                    "{why}: keep it with `let`, or write `let _ = ...;` to drop it on purpose"
+                )),
+        );
+    }
+
+    /// Why a value of `t` must be used: its type is marked `[MustUse]`.
+    fn must_use_of(&self, t: &Ty) -> Option<String> {
+        let Ty::Named(n, _) = t else { return None };
+        self.must_use.get(n).cloned()
+    }
+
+    /// A list changed inside a `foreach` over it (C0294, decision 0066). The loop goes on
+    /// over what is added (decision 0018), so it can skip items or never end.
+    fn list_changed_in_loop(&mut self, iter: &Expr, body: &Expr) {
+        let ExprKind::Name(id) = &iter.kind else {
+            return;
+        };
+        let decl_of =
+            |c: &Self, s: Span| c.locals.uses.iter().find(|(u, _)| *u == s).map(|(_, d)| *d);
+        let looped = decl_of(self, iter.span);
+        let mut found: Option<(Span, String)> = None;
+        let mut stack: Vec<&Expr> = vec![body];
+        while let Some(e) = stack.pop() {
+            if let ExprKind::Call { callee, .. } = &e.kind {
+                if let ExprKind::Field { base, name } = &callee.kind {
+                    if let ExprKind::Name(b) = &base.kind {
+                        if b.name == id.name
+                            && LIST_CHANGES.contains(&name.name.as_str())
+                            && decl_of(self, b.span) == looped
+                            && found.is_none()
+                        {
+                            found = Some((e.span, name.name.clone()));
+                        }
+                    }
+                }
+            }
+            crate::syntax::walk::children(e, &mut |c| stack.push(c));
+        }
+        let Some((at, m)) = found else { return };
+        let name = &id.name;
+        self.err(
+            Diagnostic::warning(
+                "C0294",
+                format!("`{name}` is changed inside a loop over it"),
+                at,
+            )
+            .with_label(format!("`{m}` changes `{name}`"))
+            .with_note("a `foreach` over a list goes on over what is added and moves past what is removed, so this can skip items or never end: loop over a copy, or collect the changes and make them after the loop"),
+        );
+    }
+
     /// A task started and dropped (C0259): nothing waits for it, and a task doesn't outlive
     /// what started it (decision 0047).
     fn ignored_task(&mut self, expr: &Expr, t: &Ty) {
@@ -3377,6 +3673,7 @@ impl Checker<'_> {
                 self.whole_value(expr, &t);
                 self.ignored_result(expr, &t);
                 self.ignored_task(expr, &t);
+                self.ignored_value(expr, &t);
                 t
             }
             StmtKind::Item(item) => {
@@ -4119,6 +4416,9 @@ impl Checker<'_> {
                 self.binding_pattern(pat, &elem, false);
                 self.loop_body(body);
                 self.pop();
+                if !*is_await && matches!(it, Ty::List(_)) {
+                    self.list_changed_in_loop(iter, body);
+                }
                 Ty::Void
             }
             ExprKind::Yield(value) => {
@@ -5332,10 +5632,11 @@ impl Checker<'_> {
                 let hint = expected.filter(|t| t.is_numeric()).cloned();
                 let (l, r) = self.operands(lhs, rhs, hint.as_ref());
                 if op == BinOp::Add && (l == Ty::Str || r == Ty::Str) {
-                    // `"n: " + x` joins anything that can be printed, once its type is whole.
-                    // A function can't be, as in `$"{f}"`: `"a" + Up` meant `"a" + Up(x)`.
-                    for (side, t) in [(lhs, &l), (rhs, &r)] {
-                        self.printable(side, t, "join");
+                    // Two strings join. A string and anything else don't (decision 0067):
+                    // `"x" + 1 + 2` is `"x12"` and `1 + 2 + "x"` is `"3x"`, so it is
+                    // written with interpolation, which says where each value goes.
+                    if l != r && !l.is_vague() && !r.is_vague() {
+                        self.joined_non_string(lhs, &l, rhs, &r);
                     }
                     self.whole_value(lhs, &l);
                     self.whole_value(rhs, &r);

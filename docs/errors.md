@@ -107,6 +107,11 @@ Reported by `cairn build` and `cairn run`, after checking succeeds.
 
 | Code | Meaning | Fix offered | Spec |
 |---|---|---|---|
+| C0290 | `+` between a string and something that isn't one, as in `"n = " + 5` (decision 0067) | Write it with interpolation, `$"n = {5}"`, where both sides fit in one | [Lists and strings](../spec/02-types.md#lists-and-strings) |
+| C0291 | A method that implements an interface's method names its parameters differently, so a call that names its arguments would mean one thing through the interface and another on the type (decision 0067) | Rename each parameter and every use of it to the interface's names | [Interfaces](../spec/02-types.md#interfaces) |
+| C0292 | An attribute Cairn doesn't know, such as a misspelt `[MaxLenght(3)]` (decision 0066). `[Obsolete]` is C0255 | Write the nearest known attribute | [Declarations](../spec/01-syntax.md#declarations) |
+| C0293 | **Warning:** a value thrown away from something that changes nothing: a `string` member, a `List` member that gives a new value, `Map`, `AndThen`, `OrElse`, `MapErr`, a `with`, or a type or function marked `[MustUse]` (decision 0066) | | [Errors: Result](../spec/02-types.md#errors-result) |
+| C0294 | **Warning:** a list changed (`Add`, `InsertAt`, `RemoveAt`, `RemoveLast`, `Clear`, `Reverse`, `Sort`, `SortBy`) inside a `foreach` over it (decision 0066) | | [Lists and strings](../spec/02-types.md#lists-and-strings) |
 | C0301 | Code that `cairn check` accepts but `cairn build` can't compile yet, such as an `async` method or a function declared inside a block. The message names the phase that brings it, when one has it on its list | | — |
 | C0302 | A `Main` function with parameters, or that returns something other than `void` or `int` | | [Source files](../spec/01-syntax.md#source-files) |
 | C0399 | Internal compiler error: the compiler produced invalid WebAssembly or skipped a function it should have compiled, or `cairn fmt` would have changed a file's code (it leaves the file as it was). Please report it | | — |

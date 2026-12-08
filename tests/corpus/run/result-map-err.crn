@@ -1,0 +1,20 @@
+// `MapErr` changes a `Result`'s error and leaves a value as it is (decision 0066), the
+// fourth of `std::expected`'s members; with `?` it turns one error type into another.
+enum AppError {
+    NotFound(string Key),
+    Bad(int Code),
+}
+
+Result<int, string> Lookup(string key) => if (key == "a") Ok(1) else Err(key);
+
+Result<int, AppError> Load(string key) {
+    let n = Lookup(key).MapErr(k => AppError.NotFound(k))?;
+    return Ok(n * 10);
+}
+
+Console.Print(Load("a"));
+Console.Print(Load("zz"));
+let failed: Result<int, string> = Err("boom");
+Console.Print(failed.MapErr(e => e.Length));
+let fine: Result<int, string> = Ok(4);
+Console.Print(fine.MapErr(e => AppError.Bad(e.Length)));

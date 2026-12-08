@@ -1,0 +1,31 @@
+error[C0292]: Cairn has no attribute `[MaxLenght]`
+  --> errors/C0292-unknown-attribute.crn:4:13
+   |
+ 4 | record Row([MaxLenght(3)] string Name, [Rnage(0, 1)] double Score);
+   |             ^^^^^^^^^ not an attribute
+   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Deprecated, MustUse
+help: write `MaxLength`
+
+error[C0292]: Cairn has no attribute `[Rnage]`
+  --> errors/C0292-unknown-attribute.crn:4:41
+   |
+ 4 | record Row([MaxLenght(3)] string Name, [Rnage(0, 1)] double Score);
+   |                                         ^^^^^ not an attribute
+   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Deprecated, MustUse
+help: write `Range`
+
+error[C0292]: Cairn has no attribute `[Tol]`
+  --> errors/C0292-unknown-attribute.crn:7:2
+   |
+ 7 | [Tol]
+   |  ^^^ not an attribute
+   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Deprecated, MustUse
+help: write `Tool`
+
+error[C0292]: Cairn has no attribute `[Inline]`
+  --> errors/C0292-unknown-attribute.crn:10:2
+   |
+10 | [Inline]
+   |  ^^^^^^ not an attribute
+   = note: the attributes are Allow, Pass, Replay, Tool, Range, MaxLength, Pattern, Example, Durable, Js, Deprecated, MustUse
+

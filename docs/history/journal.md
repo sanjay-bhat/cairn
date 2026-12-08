@@ -2480,3 +2480,28 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Next.** Build the seven: unknown attributes, thrown-away pure results and
   `[MustUse]`, `MapErr`, a list changed in its own loop, string `+`, parameter names,
   and the evaluation-order corpus program.
+
+## 2026-12-07: the seven small fixes from C++ and PHP (decisions 0066 and 0067)
+
+- **Built.** C0290 (`+` between a string and anything else, an error with a certain fix
+  to interpolation where both sides fit in one), C0291 (an implementation's parameter
+  names), C0292 (an attribute Cairn doesn't know, with the nearest name), C0293 (a value
+  thrown away from something that changes nothing, and `[MustUse]`), C0294 (a list
+  changed inside its own `foreach`), `MapErr`, and a corpus program for the order of
+  evaluation. C0290 to C0294 sit after the bindings' C0270s, leaving those room.
+- **C0291's fix.** Renaming the declaration alone would break the body, so the fix is
+  made after the whole file is checked, from the record of every local's uses: each
+  parameter and every use of it, named arguments at calls included. So each call keeps
+  its meaning: in the corpus program, `Flat(1).Price(qty: 2, cents: 5)` is left as a call
+  that still gives 52, now written so that it says so. A swap is one fix; the fix is left
+  out when a new name is already a name inside the method.
+- **What broke.** The editor's rename test: renaming a parameter that an interface
+  shares now broke the program (C0291), so the rename refused. An editor's rename of
+  such a parameter now renames the interface's and every implementation's in the file.
+  A trace showed an interface's parameter in a method with no body isn't a local, so its
+  declaration is added by hand. Across files it still refuses, which is safe.
+- **What else changed.** Nothing outside the corpus used `+` with a number. Four corpus
+  programs, the `constants` project (whose constant and runtime joins it compares) and
+  `C0241-outside-entry` now use interpolation; the old `C0204-function-joined` became
+  `C0290-joined-not-string`. `run/lists-nested` grows a list in its loop on purpose
+  (decision 0018), so its expected output now has the C0294 warning.

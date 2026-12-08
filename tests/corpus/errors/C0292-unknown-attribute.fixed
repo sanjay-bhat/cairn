@@ -1,0 +1,13 @@
+// An attribute Cairn doesn't know is an error (decision 0066), with the nearest name as
+// the fix. A misspelt limit was once checked clean, and the schema had no limit.
+/// A row a model fills in.
+record Row([MaxLength(3)] string Name, [Range(0, 1)] double Score);
+
+/// Doubles a number.
+[Tool]
+int Twice(int a) => a * 2;
+
+[Inline]
+int Same(int a) => a;
+
+Console.Print(Twice(Same(1)));

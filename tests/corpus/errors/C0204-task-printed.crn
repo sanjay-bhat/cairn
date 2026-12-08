@@ -1,10 +1,10 @@
-// A task has no text: printing one, or joining it to a string, meant `await` it.
+// A task has no text: printing one, or putting it in a string, meant `await` it.
 async int Double(int x) => x * 2;
 
 async void Main() {
     let t = Double(2);
     Console.Print(t);
     Console.Print($"{Double(3)}");
-    Console.Print("four is " + Double(2));
+    Console.Print($"four is {Double(2)}");
     Console.Print(await t);
 }

@@ -1,0 +1,13 @@
+// `+` joins two strings and nothing else (decision 0067). With a number on one side, the
+// answer would hang on the order: `"x" + 1 + 2` would be "x12" and `1 + 2 + "x"` "3x".
+// Interpolation says where each value goes, and the fix writes it. A function joined
+// meant a call: `"a" + Up` for `"a" + Up(x)`; that one has no fix.
+string Up(string s) => s.ToUpper();
+
+let count = 3;
+let ok = true;
+Console.Print("n = " + count);
+Console.Print(count + " items");
+Console.Print("ready: " + ok);
+Console.Print("name: " + Up);
+Console.Print("x" + 1 + 2);

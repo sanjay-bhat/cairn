@@ -14,7 +14,7 @@ enum Step {
 async void Main() {
     Console.Print([Depth]);
     Console.Print($"{Some(Depth)}");
-    Console.Print("pair: " + (1, Depth));
+    Console.Print($"pair: {(1, Depth)}");
     let started = [Load()];
     Console.Print(started);
     await started[0];

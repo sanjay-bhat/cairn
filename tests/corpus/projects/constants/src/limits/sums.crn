@@ -12,5 +12,5 @@ let Whole: int = int(-7.9);
 let Thin: float = float(0.1);
 // By UTF-16 code units, as the host orders strings: the emoji comes first.
 let Astral: bool = "～" < "😀";
-let Text: string = "n=" + Seven + true;
+let Text: string = $"n={Seven}{true}";
 let Never: bool = Two == 0 || Seven / Two > 3;

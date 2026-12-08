@@ -1,0 +1,34 @@
+// Evaluation goes left to right (chapter 1, decision 0066): operands, arguments, the
+// receiver before them, and in `a[i] = f()`, `a` and `i` before `f()`. In `x += f()`, `x`
+// is read before `f()` runs, so what `f()` does to `x` is overwritten.
+class Box {
+    int N = 0;
+}
+
+int Say(string s, int v) {
+    Console.Print(s);
+    return v;
+}
+
+int Grow(Box b) {
+    b.N = b.N + 100;
+    Console.Print("grow");
+    return 1;
+}
+
+int Sub(int a, int b) => a - b;
+
+Console.Print(Sub(Say("first argument", 5), Say("second argument", 2)));
+Console.Print(Say("left", 1) + Say("right", 2));
+let xs = [0, 0, 0];
+xs[Say("index", 1)] = Say("value", 7);
+Console.Print(xs);
+let box = Box();
+box.N += Grow(box);
+Console.Print(box.N);
+bool Check(string s, bool v) {
+    Console.Print(s);
+    return v;
+}
+
+Console.Print(Check("tested", true) || Check("never reached", false));

@@ -161,6 +161,7 @@ In the tables, **Kind** is `question`, a kind of promise, or `—` for a member 
 | `Map` | `U? Map<U>(Func<T, U> f)`; on a `Result`, `Result<U, E>` | — | built |
 | `AndThen` | `U? AndThen<U>(Func<T, U?> f)`; on a `Result`, `Result<U, E> AndThen<U>(Func<T, Result<U, E>> f)` | — | built |
 | `OrElse` | `T? OrElse(Func<T?> f)`; on a `Result`, `Result<T, F> OrElse<F>(Func<E, Result<T, F>> f)` | — | built |
+| `MapErr` | On a `Result` only: `Result<T, F> MapErr<F>(Func<E, F> f)`, the error changed and a value left as it is (decision 0066) | — | built |
 
 The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 

@@ -39,13 +39,13 @@ pub fn generics(t: &Ty, name: &str) -> &'static [&'static str] {
         (Ty::Stream(_), "Select") => &["$U"],
         (Ty::List(_), "MinBy" | "MaxBy" | "SortBy" | "GroupBy" | "CountBy") => &["$K"],
         (Ty::Option(_) | Ty::Result(..), "Map" | "AndThen") => &["$U"],
-        (Ty::Result(..), "OrElse") => &["$F"],
+        (Ty::Result(..), "OrElse" | "MapErr") => &["$F"],
         _ => &[],
     }
 }
 
-/// `Map`, `AndThen` and `OrElse` of an `Option` or a `Result` (decision 0041's list), with
-/// the value's types filled in.
+/// `Map`, `AndThen` and `OrElse` of an `Option` or a `Result` (decision 0041's list), and a
+/// `Result`'s `MapErr` (decision 0066), with the value's types filled in.
 pub fn option_method(t: &Ty, name: &str) -> Option<Ty> {
     match t {
         Ty::Option(v) => {
@@ -64,6 +64,7 @@ pub fn option_method(t: &Ty, name: &str) -> Option<Ty> {
                 "Map" => func(vec![func(vec![v()], u())], res(u(), e())),
                 "AndThen" => func(vec![func(vec![v()], res(u(), e()))], res(u(), e())),
                 "OrElse" => func(vec![func(vec![e()], res(v(), f()))], res(v(), f())),
+                "MapErr" => func(vec![func(vec![e()], f())], res(v(), f())),
                 _ => return None,
             })
         }

@@ -1,0 +1,19 @@
+// A tool gives the same result for the same arguments. `Answer` doesn't: it calls
+// `Remember`, which keeps answers in a top-level `Map`, so the second user to ask is given
+// the answer written for the first (decision 0072, found by research H).
+let answers: Map<string, string> = [:];
+
+string Remember(string prompt, string user) {
+    if (answers.ContainsKey(prompt)) {
+        return answers[prompt];
+    }
+    let made = $"(answer written for {user})";
+    answers[prompt] = made;
+    return made;
+}
+
+/// Answers a question for a user.
+[Tool]
+string Answer(string prompt, string user) => Remember(prompt, user);
+
+Console.Print(Answer("hi", "alice"));

@@ -2707,3 +2707,51 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   cancelled call) and a section on logs. `docs/stdlib.md` lists `Log`, `Std.Kv`,
   `Patch<T>` and `Page<T>`.
 - **Moved.** `fuzz` blocks from Phase 7 to Phase 5, ahead of contracts.
+
+## 2026-12-08: milestone 6's first adopted items, batch one
+
+- **Printing.** A string inside a printed value escapes the C1 controls and U+2028 and
+  U+2029 as well (decision 0073), in the loader's one rule; `run/print-control-characters`.
+- **C0295, a tool that keeps state** (decision 0072). `check/state.rs` records, as names
+  resolve, which entry-file functions and methods touch a top-level value (a write to a
+  `var`, or any use of one whose type can change) and which they mention; a `[Tool]` that
+  reaches one by a chain of calls is an error naming the chain. Only the entry file has
+  values that live between calls, so one file's check sees the whole graph. A handler and a
+  `[Durable]` function use the same answer when each is built. Reading a `var` that never
+  changes in a function stays legal, as the decision words it.
+- **Holes** (decision 0074): the JSON gains `locals`, `definitions` (one-line declarations
+  of the types involved) and `in` (the enclosing signature with its `uses`), and `nearby`
+  offers `xs.Count` and `name.Length`, which decision 0031 promised and the hole had never
+  given. `type_at`'s expected type waits for batch two.
+- **The spec's code blocks** (decision 0074). 37 blocks; 11 checked as written. Reading `...`
+  as `todo();` fixed two. Of the rest: the guide's `let x: int = "hello";` shows an error on
+  purpose (`expect: C0204`); chapter 7's serving example wrote `async request => ...`, which
+  isn't Cairn (a lambda is async if it awaits), and is fixed; nine use what isn't built
+  (`Http.Serve`, `Log`, the AI library, `Std.Db`); fourteen are fragments assuming a name.
+  Those 23 carry `<!-- unchecked: why -->`, and the check fails when one starts checking,
+  so the list only shrinks; preludes for the fragments are the next step. The site's reader
+  drops Markdown comments so the markers never show.
+- **Fuzzer, seed 46.** The first run of the state check overflowed the checker's stack: to
+  ask whether a top-level value can change, it looked into its type's fields, and a record
+  can hold itself (`record Node(int Value, Node? Next)`). It now stops at a type it has
+  already seen (`run/state-recursive-type`). The crash ended the fuzz process itself, so
+  that seed's run printed nothing: a silent seed is a finding, not a pass.
+- **Fuzzer, seed 46 again.** With the stack fixed, the seed found `Fold(None, ...)` with
+  `acc?.Count`: seed 42's narrow fix covered `acc.Count` only. The general fix: when a
+  generic method's seed is `None`, `[]` or `[:]`, the type expected of the call settles its
+  `U` before the function is checked, so `acc` is checked as `int?` from the start
+  (`errors/C0203-fold-accumulator-optional-member`). Seed 42's message now names `int?`
+  where it said "an optional value".
+- **Fuzzer, seed 46, a third time.** `let kept = Some(Point);` passed the checker: a `let`
+  with no type refused a type's name as its whole value, not one inside it. It now looks
+  inside (`errors/C0207-type-name-in-value`). Older than this work; the corpus programs
+  added today changed what the seed generates.
+- **A stack overflow in the tests, hidden by my own filter.** `check_errors` aborted on its
+  9,000-call builder chain: the checker goes through `receiver`, `call_of`, `call`,
+  `expr_inner`, `expr` and `value` once for each call, about 60 KB a level in a debug
+  build, `expr_inner` 32 KB and `call_of` 24 KB of it, against the 512 MB the compiler
+  gives itself. The hole's three new fields made every `Diagnostic` bigger, and a debug
+  build gives each temporary its own slot. The hole is boxed now, and a 9,990-call chain,
+  the longest the parser allows, checks. The earlier runs had "passed" because an abort
+  prints neither "FAILED" nor "panicked"; the filter now looks for "overflowed" and
+  "test failed" too.

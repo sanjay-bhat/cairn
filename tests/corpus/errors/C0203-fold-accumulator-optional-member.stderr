@@ -1,0 +1,6 @@
+error[C0203]: `int` has no member `Count`
+  --> errors/C0203-fold-accumulator-optional-member.crn:6:82
+   |
+ 6 |     let folded: int? = [1].Fold(None, (acc, x) => if (x > 1) { acc } else { acc?.Count });
+   |                                                                                  ^^^^^ a number has no members
+

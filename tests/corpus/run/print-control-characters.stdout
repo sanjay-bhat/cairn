@@ -1,0 +1,2 @@
+Note(Text: "a\u{2028}b\u{85}c\u{1b}d\u{2029}e\u{9f}f\u{7f}")
+["tab\there", "line\nbreak"]

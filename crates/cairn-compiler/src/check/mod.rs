@@ -11,6 +11,7 @@ pub mod exhaust;
 pub mod externs;
 pub mod fields;
 mod settle;
+mod state;
 pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
@@ -343,6 +344,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             holes: Vec::new(),
             assigning: None,
             globals: HashMap::new(),
+            state: state::StateGraph::default(),
             ctx: FnCtx {
                 top_level: true,
                 // Only the entry file's statements run, so only they can wait.
@@ -647,6 +649,9 @@ struct FnCtx {
     top_level: bool,
     /// The function or method being checked, so a hole in it isn't told to call itself.
     fn_name: Option<String>,
+    /// The function or method being checked, as `state.rs` keys it: `Answer`, or
+    /// `Cache#Get` for a method. A lambda in it counts as it.
+    state_key: Option<String>,
     /// Checking a field's initialiser, where the object isn't built yet.
     in_init: bool,
     /// `await` may be written here: an `async` function, the entry file's statements, a
@@ -673,6 +678,9 @@ struct Checker<'a> {
     scopes: Vec<HashMap<String, Local>>,
     /// Top-level `let` bindings of an entry file, visible to functions and tests.
     globals: HashMap<String, Local>,
+    /// What the entry file's functions touch and call, for the functions that keep state
+    /// (`state.rs`, decision 0072).
+    state: state::StateGraph,
     ctx: FnCtx,
     /// Names bound by `is` patterns in the condition being checked.
     is_bindings: Vec<(String, Local)>,
@@ -1021,7 +1029,38 @@ impl Checker<'_> {
             );
             return;
         }
+        // `Some(Point)`, `[Point]`: a type's name inside what is kept (fuzz seed 46).
+        if holds_type_name(t) {
+            if let Some((at, name)) = self.type_name_within(e) {
+                self.err(
+                    Diagnostic::error("C0207", format!("`{name}` is a type, not a value"), at)
+                        .with_label("a value goes here"),
+                );
+                return;
+            }
+        }
         self.open_type(e, t);
+    }
+
+    /// The first part of `e` that is a type's name used as a value: not a call's callee,
+    /// and not the base of a member (`Point.Origin`).
+    fn type_name_within(&self, e: &Expr) -> Option<(Span, String)> {
+        let skip = match &e.kind {
+            ExprKind::Call { callee, .. } => Some(callee.span),
+            ExprKind::Field { base, .. } => Some(base.span),
+            _ => None,
+        };
+        let mut found = None;
+        crate::syntax::walk::children(e, &mut |c| {
+            if found.is_some() || Some(c.span) == skip {
+                return;
+            }
+            found = match self.types.at(c.span) {
+                Ty::TypeName(name) => Some((c.span, name)),
+                _ => self.type_name_within(c),
+            };
+        });
+        found
     }
 
     /// A function or a task can't be printed: `$"{f}"` meant `$"{f(x)}"`, and `$"{t}"`
@@ -2501,6 +2540,7 @@ impl Checker<'_> {
                 self.item(item, None);
             }
         }
+        self.report_state();
         if self.role == Role::Entry {
             self.unused_line(file);
         }
@@ -2558,6 +2598,10 @@ impl Checker<'_> {
                     None => self.func(&f.name.name).cloned(),
                 };
                 if let Some(sig) = sig {
+                    if owner.is_none() && item.attrs.iter().any(|a| a.path.to_string() == "Tool") {
+                        let key = self.full(&sig.name);
+                        self.note_tool(key, f.name.span);
+                    }
                     self.function(f, &sig, owner, item.is_static);
                 }
             }
@@ -3070,8 +3114,13 @@ impl Checker<'_> {
             Some(_) => self.under_method(f, &sig.uses, is_static),
             None => self.under_function(f, &sig.uses),
         };
+        let state_key = Some(match owner {
+            Some(o) => format!("{o}#{}", sig.name),
+            None => self.full(&sig.name),
+        });
         let ctx = FnCtx {
             fn_name: Some(sig.name.clone()),
+            state_key,
             uses,
             ..ctx
         };
@@ -5200,9 +5249,13 @@ impl Checker<'_> {
     /// the checker itself looks. Every path that resolves a bare name calls this once.
     fn note_name(&mut self, id: &Ident) {
         if let Some(l) = self.lookup_local(&id.name) {
-            if !l.def.is_empty() {
-                let def = l.def;
+            let (def, ty, var) = (l.def, l.ty.clone(), l.mutable());
+            if !def.is_empty() {
                 self.locals.uses.push((id.span, def));
+            }
+            // A top-level value of the entry file, seen from a function (`state.rs`).
+            if !self.scopes.iter().any(|s| s.contains_key(&id.name)) {
+                self.touch_global(&id.name, id.span, &ty, var, false);
             }
             return;
         }
@@ -5211,12 +5264,17 @@ impl Checker<'_> {
             if let Some(owner) = self.ctx.self_def.clone() {
                 self.reach(&owner, &id.name, id.span);
             }
+            if let Some(owner) = self.ctx.self_def.clone() {
+                self.note_call(format!("{owner}#{}", id.name));
+            }
             self.ctx
                 .self_def
                 .clone()
                 .map(|owner| Named::Member(owner, id.name.clone()))
         } else if self.func(&id.name).is_some() {
-            Some(Named::Func(self.full(&id.name)))
+            let full = self.full(&id.name);
+            self.note_call(full.clone());
+            Some(Named::Func(full))
         } else if self.def(&id.name).is_some() {
             Some(Named::Type(self.full(&id.name)))
         } else {
@@ -5896,6 +5954,9 @@ impl Checker<'_> {
             ExprKind::Name(id) => {
                 self.note_name(id);
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
+                    if !self.scopes.iter().any(|s| s.contains_key(&id.name)) {
+                        self.touch_global(&id.name, id.span, &local.ty, local.mutable(), true);
+                    }
                     self.resolve_as(id.span, Resolved::Local);
                     if !local.mutable() {
                         let mut d = Diagnostic::error(
@@ -6187,7 +6248,7 @@ impl Checker<'_> {
     }
 
     fn untyped_literal(&mut self, init: &Expr, found: &Ty) {
-        if let Ty::TypeName(_) = found {
+        if matches!(found, Ty::TypeName(_)) || holds_type_name(found) {
             self.whole_value(init, found);
             return;
         }
@@ -7243,11 +7304,18 @@ impl Checker<'_> {
             None => "unfinished code".to_string(),
         };
         let mut d = Diagnostic::warning("C0231", message, span);
+        let visible = self.visible_names();
         let mut hole = crate::diag::Hole {
             ty: None,
             in_scope: Vec::new(),
             nearby: Vec::new(),
             functions: Vec::new(),
+            locals: visible
+                .iter()
+                .map(|(n, t)| (n.clone(), t.to_string()))
+                .collect(),
+            definitions: self.hole_definitions(wanted.as_ref(), &visible),
+            within: self.hole_enclosing(),
         };
         match &wanted {
             Some(Ty::Void) => {
@@ -7257,7 +7325,6 @@ impl Checker<'_> {
             Some(t) => {
                 d = d.with_label(format!("needs {} `{t}`", article(&t.to_string())));
                 hole.ty = Some(t.to_string());
-                let visible = self.visible_names();
                 hole.in_scope = visible
                     .iter()
                     .filter(|(_, ty)| self.fits(ty, t))
@@ -7294,7 +7361,7 @@ impl Checker<'_> {
                 d = d.with_label("not written yet");
             }
         }
-        d.hole = Some(hole);
+        d.hole = Some(Box::new(hole));
         self.err(d);
         match wanted {
             // Where a value is wanted, the hole is one, of that type.
@@ -7384,6 +7451,17 @@ impl Checker<'_> {
             };
             out.push(format!("{wrap}({name})"));
         }
+        // The language's own properties: `xs.Count`, `name.Length` (decision 0031's "one
+        // step away", which the hole didn't keep until decision 0074).
+        for (name, t) in visible {
+            for member in ["Count", "Length", "IsEmpty"] {
+                if let Some(mt) = stdlib::member(t, member) {
+                    if !matches!(mt, Ty::Func(..)) && self.fits(&mt, wanted) {
+                        out.push(format!("{name}.{member}"));
+                    }
+                }
+            }
+        }
         for (name, t) in visible {
             let Ty::Named(n, args) = t else { continue };
             let Some(def) = self.def(n) else { continue };
@@ -7415,6 +7493,70 @@ impl Checker<'_> {
         }
         out.truncate(MOST);
         out
+    }
+
+    /// What the types a hole involves are made of, one level deep: the type it wants and
+    /// the types of what is in scope, as declarations (decision 0074).
+    fn hole_definitions(&self, wanted: Option<&Ty>, visible: &[(String, Ty)]) -> Vec<String> {
+        const MOST: usize = 8;
+        let mut names: Vec<String> = Vec::new();
+        let collect = |t: &Ty, names: &mut Vec<String>| {
+            let mut stack = vec![t.clone()];
+            while let Some(t) = stack.pop() {
+                if let Ty::Named(n, _) = &t {
+                    if !names.contains(n) {
+                        names.push(n.clone());
+                    }
+                }
+                stack.extend(t.parts().into_iter().map(|p| (*p).clone()));
+            }
+        };
+        if let Some(t) = wanted {
+            collect(t, &mut names);
+        }
+        for (_, t) in visible {
+            collect(t, &mut names);
+        }
+        names
+            .iter()
+            .filter_map(|n| {
+                let def = self.def(n)?;
+                if self.walled(n).is_some() {
+                    return Some(format!("opaque {} {}", kind_word(def.kind), short_type(n)));
+                }
+                Some(declaration(def))
+            })
+            .take(MOST)
+            .collect()
+    }
+
+    /// The function or method a hole is in, as its signature: `int Steps(List<Cell> seen,
+    /// Cell start) uses Net`.
+    fn hole_enclosing(&self) -> Option<String> {
+        let name = self.ctx.fn_name.as_ref()?;
+        let sig = match &self.ctx.state_key {
+            Some(k) if k.contains('#') => {
+                let (owner, m) = k.split_once('#')?;
+                self.method_of(owner, m)?.clone()
+            }
+            _ => self.func(name)?.clone(),
+        };
+        let params: Vec<String> = sig
+            .params
+            .iter()
+            .map(|p| format!("{} {}", p.ty, p.name))
+            .collect();
+        let shown = sig.name.rsplit('.').next().unwrap_or(&sig.name);
+        let mut out = format!(
+            "{}{} {shown}({})",
+            if sig.is_async { "async " } else { "" },
+            sig.ret,
+            params.join(", ")
+        );
+        if !sig.uses.is_empty() {
+            out.push_str(&format!(" uses {}", sig.uses.join(", ")));
+        }
+        Some(out)
     }
 
     /// What can be called here by its bare name and returns a `wanted`: locals that hold
@@ -7562,6 +7704,43 @@ impl Checker<'_> {
         );
     }
 
+    /// `let folded: int? = xs.Fold(None, (acc, x) => ...)`: the seed says nothing of `U`,
+    /// so what is expected does, before the function is checked; otherwise `acc` would be
+    /// checked as an Option of nothing known, and a member of it let through (fuzz seeds 42
+    /// and 46). Returns the generic parameters settled, which `params` and `generics` no
+    /// longer hold. Its own function, never inlined, so that `method_call`'s frame stays
+    /// small: a chain of 9,000 calls goes 9,000 frames deep.
+    #[inline(never)]
+    fn preset_generics(
+        &mut self,
+        ret: &Ty,
+        expected: Option<&Ty>,
+        args: &[Arg],
+        params: &mut [ParamSig],
+        generics: &mut Vec<String>,
+    ) -> Vec<(String, Ty)> {
+        let mut preset: Vec<(String, Ty)> = Vec::new();
+        let Some(exp) = expected.filter(|e| !e.has_unknown() && !e.is_vague()) else {
+            return preset;
+        };
+        let mut found = Vec::new();
+        self.unify(ret, exp, &mut found);
+        for (n, t) in found {
+            let seeded_vaguely = params
+                .iter()
+                .zip(args)
+                .any(|(p, a)| p.ty == Ty::Param(n.clone()) && vague_literal(&a.value));
+            if generics.contains(&n) && !t.has_unknown() && seeded_vaguely {
+                generics.retain(|g| *g != n);
+                preset.push((n, t));
+            }
+        }
+        for p in params.iter_mut() {
+            p.ty = p.ty.subst(&preset);
+        }
+        preset
+    }
+
     /// `base.name(args)` where `base` has type `bt`.
     fn method_call(
         &mut self,
@@ -7578,6 +7757,7 @@ impl Checker<'_> {
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
             self.reach(tn, &name.name, name.span);
+            self.note_method_call(tn, &name.name);
         }
         let scalar = bt.is_numeric() || matches!(bt, Ty::Bool | Ty::Str);
         if scalar && name.name == "ToString" && args.is_empty() {
@@ -7778,7 +7958,7 @@ impl Checker<'_> {
                         .iter()
                         .map(|g| g.to_string())
                         .collect();
-                    let params: Vec<ParamSig> = ps
+                    let mut params: Vec<ParamSig> = ps
                         .iter()
                         .enumerate()
                         .map(|(i, t)| ParamSig {
@@ -7788,7 +7968,12 @@ impl Checker<'_> {
                             span: Span::new(0, 0),
                         })
                         .collect();
-                    let inferred = self.check_args(&params, &[], args, &name.name, span, &generics);
+                    let mut generics = generics;
+                    let preset =
+                        self.preset_generics(&ret, expected, args, &mut params, &mut generics);
+                    let mut inferred =
+                        self.check_args(&params, &[], args, &name.name, span, &generics);
+                    inferred.extend(preset);
                     if stdlib::needs_order(&name.name) {
                         let ordered = match inferred.first() {
                             Some((_, k)) => k.clone(),
@@ -9750,4 +9935,91 @@ fn pattern_name_spans(p: &Pattern, out: &mut Vec<(u32, u32)>) {
         }
         _ => {}
     }
+}
+
+/// `record`, `class`, `enum` or `interface`.
+fn kind_word(k: DefKind) -> &'static str {
+    match k {
+        DefKind::Record => "record",
+        DefKind::Class => "class",
+        DefKind::Enum => "enum",
+        DefKind::Interface => "interface",
+    }
+}
+
+/// A type's name without its namespace.
+fn short_type(n: &str) -> &str {
+    n.rsplit('.').next().unwrap_or(n)
+}
+
+/// A type as a one-line declaration, for a hole: `record Cell(int Row, int Col)`,
+/// `enum Shape { Circle(double Radius), Empty }`.
+fn declaration(def: &TypeDef) -> String {
+    let name = short_type(&def.name);
+    let generics = if def.generics.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", def.generics.join(", "))
+    };
+    let fields = |fs: &[(String, &Ty)]| {
+        fs.iter()
+            .map(|(n, t)| format!("{t} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let of_fields = |fs: &[symbols::FieldSig]| {
+        fields(
+            &fs.iter()
+                .map(|f| (f.name.clone(), &f.ty))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let of_params = |ps: &[symbols::ParamSig]| {
+        fields(
+            &ps.iter()
+                .map(|p| (p.name.clone(), &p.ty))
+                .collect::<Vec<_>>(),
+        )
+    };
+    match def.kind {
+        DefKind::Record => format!("record {name}{generics}({})", of_fields(&def.fields)),
+        DefKind::Class => format!("class {name}{generics} {{ {} }}", of_fields(&def.fields)),
+        DefKind::Enum => {
+            let cases: Vec<String> = def
+                .cases
+                .iter()
+                .map(|c| match &c.fields {
+                    Some(fs) => format!("{}({})", c.name, of_params(fs)),
+                    None => c.name.clone(),
+                })
+                .collect();
+            format!("enum {name}{generics} {{ {} }}", cases.join(", "))
+        }
+        DefKind::Interface => {
+            let ms: Vec<String> = def
+                .methods
+                .iter()
+                .map(|m| format!("{} {}(...)", m.ret, m.name))
+                .collect();
+            format!("interface {name}{generics} {{ {} }}", ms.join("; "))
+        }
+    }
+}
+
+/// `None`, `[]` or `[:]`: a value that says nothing of what it holds.
+fn vague_literal(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Name(id) => id.name == "None",
+        ExprKind::List(items) => items.is_empty(),
+        ExprKind::Map(entries) => entries.is_empty(),
+        _ => false,
+    }
+}
+
+/// Whether a type's name is a part of `t`: `Point?`, `List<Point>` where `Point` was
+/// written as a value.
+fn holds_type_name(t: &Ty) -> bool {
+    t.parts()
+        .iter()
+        .any(|p| matches!(p, Ty::TypeName(_)) || holds_type_name(p))
 }

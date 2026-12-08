@@ -45,7 +45,7 @@ Any of the three can be `opaque`: outside the file that declares it, nothing suc
 
 `==` compares records, enum cases, tuples, `Option`, `Result`, `List`, `Map` and `Set` **by value**: the same type (or case) with equal fields, compared by these same rules. Classes compare **by identity**. Numbers inside compare as numbers, so `NaN` is never equal to anything (decision 0015).
 
-A value prints as the code that would make it, with field names. Strings inside are quoted; a string on its own isn't. A type can declare `public string ToString()` to choose its own text.
+A value prints as the code that would make it, with field names. Strings inside are quoted, and every control character in them is written as its escape (`\n`, `\u{1b}`), the C1 controls and U+2028 and U+2029 included, so a printed value is always one line that a terminal or a log reader takes as text ([decision 0073](../docs/decisions/0073-logging.md)); a string on its own isn't quoted, and is printed as it is. A type can declare `public string ToString()` to choose its own text.
 
 ```cairn
 record Point(int X, int Y);
@@ -63,6 +63,7 @@ Interpolation, `ToString()` and `Console.Print` give the same text. A class prin
 
 `Option<T>` is either `Some(value)` or `None`. `T?` is shorthand for `Option<T>`.
 
+<!-- unchecked: a fragment: assumes `fullName` -->
 ```cairn
 let nickname: string? = None;
 let display = nickname ?? fullName;          // default
@@ -107,6 +108,7 @@ Two lists are equal when their elements are, in order, and a list prints as `[2,
 
 **A string's characters** ([decision 0042](../docs/decisions/0042-a-character-is-a-string.md)). A string's `Length`, its indexes and its ranges count UTF-16 units on every host, as in JavaScript and C#. There is no character type: `text[i]` is a `string` holding one unit, `text[a..b]` is `text.Slice(a..b)`, and `foreach (c in text)` visits `text[0]`, `text[1]` and on. `text.Split("")` gives the same one-unit pieces. `text.Get(i)` is the question beside the brackets, a `string?`. `text.CodeAt(i)` is that unit as an `int` from 0 to 65,535, and `string.FromCode(n)` goes back (a `string?`, `None` past 65,535). `text.Runes()` is the whole characters, each one or two units (an emoji is two). A string can't be changed: `text[i] = "x"` is an error.
 
+<!-- unchecked: a fragment: expressions shown with their values, not statements -->
 ```cairn
 let text = "a(b)😀";
 text[1] == "("              // true: two numbers compared, no string made
@@ -129,6 +131,7 @@ people.SortBy(p => p.Name);                     // in place and stable; Sort() o
 
 **What sorts** ([decision 0050](../docs/decisions/0050-values-that-sort.md)). Numbers, strings and `bool` (`false` first); tuples, records and enums whose fields all sort, `Option` and `Result` among them; and any type that declares `CompareTo`, which is then its order. A tuple or a record compares its first field, then on a tie the next, in the order they are declared. An enum compares by case first, in the order the cases are declared, so a sorted list of `int?` ends with its `None`s; two values of one case go by their fields. In a sort, in `Min` and `Max`, and inside a tuple, record or enum, a NaN counts as the largest number and equal to itself; between two numbers on their own, `<` is the machine's, where a NaN is neither smaller nor larger than anything. A class, a list, a map and a function have no order unless they declare `CompareTo`.
 
+<!-- unchecked: a fragment: assumes `picks` -->
 ```cairn
 record Pick(double Score, string Title);
 picks.Sort();                     // by Score, then Title
@@ -200,6 +203,7 @@ Result<int, ParseError> ParseDigit(string s, int offset) {
 
 **`?` propagates:** in a function returning `Result<T, E>`, `expr?` unwraps an `Ok` or returns the `Err`. The error types must match, or there must be a `From` conversion:
 
+<!-- unchecked: a fragment: assumes `AppError` -->
 ```cairn
 extend AppError : From<ParseError> {
     public static AppError From(ParseError e) => AppError.BadInput(e.ToString());
@@ -237,6 +241,7 @@ A fifth belongs to no line: running out of stack or memory. Nothing else in the 
 
 ## Pattern matching
 
+<!-- unchecked: a fragment: assumes `value` -->
 ```cairn
 let description = match value {
     Json.Null => "null",

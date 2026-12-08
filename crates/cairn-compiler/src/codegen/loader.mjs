@@ -565,9 +565,10 @@ const ESCAPES = { "\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t
 /** A string as a Cairn literal, for printing it inside a value (decision 0015). */
 function quoteString(s) {
   // Half a surrogate pair with no partner prints as the escape that writes it (decision
-  // 0042).
+  // 0042). So does every control character, the C1 ones and the line and paragraph
+  // separators included, which a terminal or a log reader would act on (decision 0073).
   const body = s.replace(
-    /[\\"\x00-\x1f\x7f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
+    /[\\"\x00-\x1f\x7f-\x9f\u2028\u2029]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
     (c) => ESCAPES[c] ?? `\\u{${c.charCodeAt(0).toString(16)}}`,
   );
   return '"' + body + '"';

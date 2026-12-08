@@ -67,10 +67,11 @@ Each instance of a program hashes `Map` and `Set` keys under a seed it draws fro
 
 ## Serving HTTP
 
+<!-- unchecked: `Http.Serve` and `Response` come in milestone 6 -->
 ```cairn
 uses Serve;
 
-await Http.Serve(async request => Response.Text($"hello from {request.Path}"));
+await Http.Serve(request => Response.Text($"hello from {request.Path}"));
 ```
 
 - A program serves by handing the host a function from a request to a response. It needs `Serve`, and whatever its handler uses (chapter 3).
@@ -87,6 +88,7 @@ await Http.Serve(async request => Response.Text($"hello from {request.Path}"));
 
 ## Logs
 
+<!-- unchecked: `Log` comes in milestone 6 -->
 ```cairn
 Log.Info($"charging {order.Id} for {cents}");
 ```

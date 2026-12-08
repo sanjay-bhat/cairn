@@ -1,0 +1,6 @@
+error[C0207]: `Point` is a type, not a value
+  --> errors/C0207-type-name-in-value.crn:11:21
+   |
+11 |     let kept = Some(Point);
+   |                     ^^^^^ a value goes here
+

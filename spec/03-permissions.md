@@ -4,6 +4,7 @@ Status: v0 draft. The decision and its reasoning are in [decision 0005](../docs/
 
 ## The `uses` clause
 
+<!-- unchecked: a fragment: assumes `Order` -->
 ```cairn
 async Result<Order, NotFound> GetOrder(string id) uses Net { ... }
 
@@ -71,6 +72,7 @@ Only a function, a method and the entry file's statements have somewhere to writ
 
 A parameter's default value is part of its function, which declares what the value uses. A class that needs a capability to be made is made by a function that declares it:
 
+<!-- unchecked: a fragment: assumes `Store` -->
 ```cairn
 class Pages {
     Store store;
@@ -87,6 +89,7 @@ Pages Open(Store store) uses Db.Read => Pages(store, store.Count("pages"));
 
 ## Functions passed as arguments
 
+<!-- unchecked: a fragment: assumes `Repo` -->
 ```cairn
 async List<Repo> LoadAll(List<string> names) uses Net {
     return await Task.All(names.Select(n => Load(n)));   // Select declares nothing

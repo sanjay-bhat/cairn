@@ -40,6 +40,9 @@ fi
 step "The histories are current with the decision records (scripts/history_site.py --check)"
 python3 scripts/history_site.py --check
 
+step "Every code block in the spec, the guide and the primer checks (scripts/check-spec-code.py)"
+python3 scripts/check-spec-code.py target/debug/cairn
+
 step "The journal has an entry for work on the compiler, the spec or the decisions (scripts/check-journal.py)"
 python3 scripts/check-journal.py
 

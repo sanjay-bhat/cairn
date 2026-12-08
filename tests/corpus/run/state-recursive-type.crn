@@ -1,0 +1,26 @@
+// Whether a top-level value can change looks into its type's fields, and a record can hold
+// itself: the look stops at a type it has already seen. The first version didn't, and a
+// program like this one overflowed the checker's stack (fuzz seed 46). A `Node` can't
+// change, so `First` keeps no state.
+record Node(int Value, Node? Next);
+
+enum Tree {
+    Leaf(int Value),
+    Branch(Tree Left, Tree Right),
+}
+
+let head = Node(1, Some(Node(2, None)));
+let tree = Tree.Branch(Tree.Leaf(3), Tree.Leaf(4));
+
+int First() => head.Value;
+
+int Sum(Tree t) => match t {
+    Leaf(v) => v,
+    Branch(l, r) => Sum(l) + Sum(r),
+};
+
+/// The first value, and the tree's sum.
+[Tool]
+int Both() => First() + Sum(tree);
+
+Console.Print(Both());

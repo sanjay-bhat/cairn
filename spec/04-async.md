@@ -4,6 +4,7 @@ Status: v0 draft.
 
 ## async and await
 
+<!-- unchecked: a fragment: assumes `User` -->
 ```cairn
 async Result<User, HttpError> LoadUser(string id) uses Net {
     let response = await Http.Get($"https://api.example.com/users/{id}")?;
@@ -20,6 +21,7 @@ async Result<User, HttpError> LoadUser(string id) uses Net {
 - **`Task.Race(tasks)`** gives what the first task to finish produced, `Ok` or `Err`, and cancels the others. Of an empty list it panics: nothing can finish first.
 - Both wait for what they cancel to stop before they give their answer, and each is a task of its own, awaited as any other.
 
+<!-- unchecked: a fragment: assumes `names` -->
 ```cairn
 let repos = await Task.All(names, n => Load(n), max: 5)?;   // at most 5 requests at once
 let reply = await Task.Race([Ask(fast), Ask(slow)]);         // the slower one is cancelled
@@ -71,6 +73,7 @@ Every `async` function can be cancelled.
 - From the moment the host knows of a panic, no paused stack is resumed, no task is started, and no call into the program is taken. A stack the host had already resumed can run as far as its next `await`, and no further.
 - The host is given the one panic, with the stack of the task it happened in.
 
+<!-- unchecked: a fragment: assumes `Summarize` -->
 ```cairn
 let task = Summarize(longText);
 let result = await task.WithTimeout(Duration.Seconds(30));   // uses Clock

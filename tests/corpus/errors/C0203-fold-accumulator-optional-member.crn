@@ -1,0 +1,10 @@
+// `Fold`'s seed is `None`, which says nothing of what it holds, so the `let`'s type
+// (`int?`) says what the accumulator is before the function is checked: `acc?.Count` asks
+// an `int` for a `Count`. Before, `acc` was checked as an Option of nothing known and the
+// program passed, then couldn't be built (fuzz seed 46).
+void Main() {
+    let folded: int? = [1].Fold(None, (acc, x) => if (x > 1) { acc } else { acc?.Count });
+    Console.Print(folded);
+}
+
+Main();

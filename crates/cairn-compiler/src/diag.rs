@@ -168,6 +168,14 @@ pub struct Hole {
     pub nearby: Vec<String>,
     /// Functions and methods callable here that return it, as `Name(int, string)`.
     pub functions: Vec<String>,
+    /// Every name in scope with its type, nearest first: what the hole can be made from
+    /// (decision 0074).
+    pub locals: Vec<(String, String)>,
+    /// What the types the hole and its locals involve are made of, one level deep:
+    /// `record Cell(int Row, int Col)`.
+    pub definitions: Vec<String>,
+    /// The function or method the hole is in: its signature with its `uses` clause.
+    pub within: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,8 +189,10 @@ pub struct Diagnostic {
     pub label: Option<String>,
     pub notes: Vec<String>,
     pub fixes: Vec<Fix>,
-    /// Set on C0231 only.
-    pub hole: Option<Hole>,
+    /// Set on C0231 only. Boxed: every diagnostic carries the field, and the checker's
+    /// biggest functions hold many diagnostics on a stack that a chain of 9,000 calls goes
+    /// through 9,000 times.
+    pub hole: Option<Box<Hole>>,
 }
 
 impl Diagnostic {
@@ -340,12 +350,22 @@ impl Diagnostic {
                     .join(",")
             };
             let ty = h.ty.as_deref().map_or("null".to_string(), json_str);
+            let locals: Vec<String> = h
+                .locals
+                .iter()
+                .map(|(n, t)| format!("{{\"name\":{},\"type\":{}}}", json_str(n), json_str(t)))
+                .collect();
+            let within = h.within.as_deref().map_or("null".to_string(), |w| {
+                format!("{{\"signature\":{}}}", json_str(w))
+            });
             let _ = write!(
                 out,
-                ",\"hole\":{{\"type\":{ty},\"inScope\":[{}],\"nearby\":[{}],\"functions\":[{}]}}",
+                ",\"hole\":{{\"type\":{ty},\"inScope\":[{}],\"nearby\":[{}],\"functions\":[{}],\"locals\":[{}],\"definitions\":[{}],\"in\":{within}}}",
                 list(&h.in_scope),
                 list(&h.nearby),
-                list(&h.functions)
+                list(&h.functions),
+                locals.join(","),
+                list(&h.definitions)
             );
         }
         out.push('}');

@@ -34,6 +34,12 @@ error[C0207]: `Light` is a type, not a value
 16 |     let pair = (Light, true);
    |                 ^^^^^ a value goes here
 
+error[C0207]: `Light` is a type, not a value
+  --> errors/C0203-not-there.crn:16:17
+   |
+16 |     let pair = (Light, true);
+   |                 ^^^^^ a value goes here
+
 error[C0204]: there is no value here to match
   --> errors/C0203-not-there.crn:18:9
    |

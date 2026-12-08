@@ -4,7 +4,7 @@ The language your model writes and your product can safely run (decision 0032): 
 
 ## Where things are
 
-- `spec/`: the language specification. **The source of truth.**
+- `spec/`: the language specification. **The source of truth.** Every `cairn` code block in it, in `docs/guide.md` and in the benchmark's primer is checked by `scripts/check-spec-code.py` (decision 0074): one that can't check yet says why in a comment above its fence, and the comment must come off once it does.
 - `docs/decisions/`: one record per design decision. Never rewrite an accepted record; supersede it with a new one.
 - `examples/`: eleven sample programs of one file, and `12-shop/`, a project of several (decision 0039). They must agree with the spec; CI checks each file is listed in `spec/README.md`, and `scripts/check.sh` the folders too.
 - `docs/roadmap.html`: the roadmap page (phases 0–13). It is also published as a claude.ai artifact and on GitHub Pages.

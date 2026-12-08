@@ -43,7 +43,12 @@ MAX_CODE = 3500
 
 def read(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-        return f.read()
+        text = f.read()
+    # An HTML comment in Markdown is never shown: the spec's markers for its code blocks
+    # (`<!-- unchecked: why -->`, scripts/check-spec-code.py) stay out of pages and search.
+    if path.endswith(".md"):
+        text = re.sub(r"^<!-- .*? -->\n", "", text, flags=re.M | re.S)
+    return text
 
 
 def exists(path):

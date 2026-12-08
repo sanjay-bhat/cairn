@@ -126,6 +126,7 @@ Such a block adds and never replaces: a member the language already gives the ty
 
 ### Deprecated
 
+<!-- unchecked: a fragment: `use:` names `TotalWithTax`, declared elsewhere -->
 ```cairn
 /// What the customer pays.
 [Deprecated("Totals now include tax.", use: "TotalWithTax")]
@@ -144,6 +145,7 @@ public Money Total(Order order) => Subtotal(order);
 
 ## Statements
 
+<!-- unchecked: a fragment: assumes `DivRem` -->
 ```cairn
 let total = 0;          // immutable binding
 let (q, r) = DivRem(17, 5);   // tuple destructuring
@@ -178,6 +180,7 @@ A statement that starts with `match`, `if`, `while`, `for`, `foreach` or `{` end
 
 A block `{ ... }` is an expression: its value is its last expression, written without a semicolon.
 
+<!-- unchecked: a fragment: assumes `score` -->
 ```cairn
 // if is an expression. There is no ?: operator (see below).
 let label = if (score > 0.5) "positive" else "negative";

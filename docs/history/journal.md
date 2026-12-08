@@ -2677,3 +2677,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   generic call now refuses a parameter that would hold `void` once its type parameters are
   inferred, as a written one is (`errors/C0204-void-inside-argument`); a `Result<void, E>`
   and a function that returns nothing still pass.
+
+## 2026-12-08: four researches, G to J
+
+- **Asked.** The maintainer asked what Cairn should learn from GraphQL, from Redis and
+  Memcached, from logging practice (Datadog included), and from Lean. Four independent
+  agents, read-only, ran in parallel, each told to search without naming the project.
+- **Kept.** Each report is in `docs/research/` as handed back (report I with the path of
+  the compiler it ran shortened, since it named a home folder), with 48 proposals in the
+  index, each "To validate".
+- **Checked the day they came back, and held:** a function with no `uses` kept answers in
+  a top-level `Map` and gave Bob the one written for Alice, though chapter 3 calls such a
+  function pure (H); a misspelt `"dryRun": true` decoded as `DryRun: None`, and of two
+  equal keys the last won (G); a newline in a printed value wrote a forged second line,
+  and U+2028 passed raw inside a printed record (I); `[Range(1, 5)]` on a field let
+  `Review(9, ...)` build (J).

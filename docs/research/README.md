@@ -10,6 +10,10 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research D: PHP and Laravel](2026-12-07-php-laravel.md) | What qualities of PHP and Laravel can Cairn adopt? (asked 7 December 2026; [decision 0067](../decisions/0067-ideas-from-php-and-laravel.md) adopted all fourteen proposals) |
 | [Research E: JavaScript and npm](2026-12-07-javascript-npm.md) | What should Cairn learn from the vulnerabilities of JavaScript, Node and npm, at its JavaScript boundary above all? (asked 7 December 2026; [decision 0068](../decisions/0068-lessons-from-javascript-and-python-security.md) adopted all fifteen proposals) |
 | [Research F: Python and AI agents](2026-12-07-python-ai.md) | What should Cairn learn from the vulnerabilities of Python, PyPI and the AI-agent frameworks? (asked 7 December 2026; [decision 0068](../decisions/0068-lessons-from-javascript-and-python-security.md) adopted all sixteen proposals) |
+| [Research G: GraphQL](2026-12-08-graphql.md) | What should Cairn learn from GraphQL's design ideas and its security history? (asked 8 December 2026) |
+| [Research H: Redis and Memcached](2026-12-08-redis-memcached.md) | What should Cairn learn from Redis's and Memcached's design ideas and their security history? (asked 8 December 2026) |
+| [Research I: logging and Datadog](2026-12-08-logging.md) | How should Cairn make logging, Datadog included, very easy to set up and use, with logs of the best industry standard? (asked 8 December 2026) |
+| [Research J: Lean](2026-12-08-lean.md) | What is useful to Cairn from Lean, and how much of it? (asked 8 December 2026) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -25,7 +29,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 25 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 0 of 14 from report D, 0 of 15 from report E, 0 of 16 from report F.
+Open now: 25 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 0 of 14 from report D, 0 of 15 from report E, 0 of 16 from report F, 12 of 12 from report G, 13 of 13 from report H, 13 of 13 from report I, 10 of 10 from report J.
 
 ## Report A: builders
 
@@ -207,3 +211,71 @@ What it declined is not listed: it stays declined.
 | F-14 | A default worked out at each call, in the spec | Phase 4 | Adopted, written in chapter 1 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | F-15 | Contracts checked everywhere by default | Phase 7 | Adopted, Phase 7; widens 0066 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
 | F-16 | A guard against invented packages | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+
+## Report G: GraphQL
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| G-1 | A request body is JSON sent on purpose and decoded strictly: simple cross-site writes refused, unknown properties an `Err` coming in (lenient where Cairn is the client), equal keys refused | Phase 4 | To validate |
+| G-2 | A panic ends its own request (an instance per request in flight), and a client never sees a panic's message, stack or Cairn names | Phase 4 | To validate |
+| G-3 | Code mode costs a model's program before it runs: calls to a tool that writes bounded through `[Tool(maxItems:)]`, refused before the first call; the check under time and memory limits | Phase 6 | To validate |
+| G-4 | The viewer comes from the host, never the model: a tool's `context:` parameter left out of its schema, opaque ids, a warning for a tool taking an id with no viewer | Phase 6 | To validate |
+| G-5 | `cairn check --emit wire` prints what crosses the program's edge, and the pull-request Action posts its diff; a `Secret<T>` can't leave | Phase 4 | To validate |
+| G-6 | A list that reaches a response or a model is bounded: an unbounded `select` warns, grants cap rows read, `Page<T>` with a sealed `Cursor` | Phase 5 | To validate |
+| G-7 | N+1 found through `uses`, across files (widening D-6) | Phase 5 | To validate |
+| G-8 | A tool's result projected when compiling: `[Tool(fields: [...])]` checked against the result type | Phase 6 | To validate |
+| G-9 | `Patch<T>` (`Keep`, `Clear`, `Set`) tells a missing property, `null` and a value apart where values cross | Phase 4 | To validate |
+| G-10 | Clients for GraphQL APIs generated from operations checked against a committed schema, as SQL is checked | Phase 8 | To validate |
+| G-11 | `[Deprecated]` on positional fields, parameters and enum cases, carried into generated schemas | Phase 4 | To validate |
+| G-12 | A stream that outlives its request checks who may listen: identity with an expiry, WebSocket origins listed, streams per caller capped | Phase 5 | To validate |
+
+## Report H: Redis and Memcached
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| H-1 | A cancelled call never leaves its connection to the next caller | Phase 4 | To validate |
+| H-2 | The checker finds functions that keep state across calls (a top-level value that changes), and a handler, `[Durable]` or `[Tool]` function refuses them | Phase 4 | To validate |
+| H-3 | `Std.Kv`: a store the host holds, as it holds the database, with lifetimes, test stand-ins and simulated faults | Phase 5 | To validate |
+| H-4 | Keys and values that can't collide, be forged or run: typed keys the host encodes, tenant prefixes, envelopes | Phase 5 | To validate |
+| H-5 | `GetOrAdd`: one fill per key, stale on error, no cached errors | Phase 5 | To validate |
+| H-6 | Reused model answers keep provenance, tag and tenant | Phase 5 | To validate |
+| H-7 | Only tools that read are memoised; embeddings cached by model and tenant | Phase 6 | To validate |
+| H-8 | Serving listens on loopback by default, with limits before identity | Phase 4 | To validate |
+| H-9 | Responses are `no-store` unless declared public; `Vary` from what the handler read | Phase 4 | To validate |
+| H-10 | Rates in budgets; idempotent endpoints in the framework | Phase 5 | To validate |
+| H-11 | Queues acknowledge when a durable job finishes | Phase 8 | To validate |
+| H-12 | No lock API; leases only with fencing tokens | Phase 5 | To validate |
+| H-13 | `Kv` calls in a loop warn; adapters batch | Phase 5 | To validate |
+
+## Report I: logging and Datadog
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| I-1 | `Log`: one structured logger in the prelude whose message is a template the compiler checks (a literal or `$"..."` at the call, holes named), with a table of events in a `cairn.logs` section | Phase 4 | To validate |
+| I-2 | Right by default on every host: pretty on a terminal, JSON lines on stderr otherwise, console objects in browsers and workers, `instantiate({ log })` for an embedding host | Phase 4 | To validate |
+| I-3 | Context follows the task tree: an id for each request, W3C `traceparent` in and out, `Log.With` scoped to the function and copied to tasks | Phase 4 | To validate |
+| I-4 | Logs that can't be forged: nothing in a logged value is read for directives, every control character escaped (printing gains C1, U+2028 and U+2029), keys only from the compiler | Phase 4 | To validate |
+| I-5 | A `Secret<T>` hole is a compile error; `[Personal]` on a type or field with a host policy (drop, mask, keyed hash); the host's scrub covers logs; no model text in the host's records | Phase 5 | To validate |
+| I-6 | One switch to Datadog or OTLP, owned by the host: no `Net`, no key in the program, a missing key refuses the start | Phase 5 | To validate |
+| I-7 | Logging never blocks or fails the program: a bounded queue that drops low levels first and counts drops, flushed on exit and panic, a panic as one record | Phase 4 | To validate |
+| I-8 | Cheap when off, bounded when on: holes not evaluated at a disabled level, `Debug` left out of release builds, sampling per event, value limits, levels per namespace | Phase 4 | To validate |
+| I-9 | One canonical line per request and per run, written by the host | Phase 4 | To validate |
+| I-10 | `cairn check --emit logs`: the log catalogue, and its diff in the pull-request summary | Phase 4 | To validate |
+| I-11 | Replay-aware logs: records from replayed code not written again on resume; `cairn replay` exports nothing by default | Phase 5 | To validate |
+| I-12 | An audit stream only the host writes, hash-chained | Phase 5 | To validate |
+| I-13 | Logs where agents and tests look: `cairn mcp`'s `run` and `test` return records, `Assert.Logged` by template, a strict-profile lint on `Console.Print` in a handler | Phase 4 | To validate |
+
+## Report J: Lean
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| J-1 | A hole shows its whole goal: every local's type, the definitions of the types involved, the enclosing signature and `uses`, built-in properties in `nearby`; `type_at` gains the expected type | Phase 4 | To validate |
+| J-2 | `fuzz` blocks before contracts: values made from types, the smallest counterexample printed as code, seeds kept, a differential form | Phase 5 | To validate |
+| J-3 | A ledger of what code rests on: `cairn why todo`, `Unwrap`, `panic` and `Ffi`, `restsOn` in `--emit reach`, a release build refusing a reachable hole | Phase 4 | To validate |
+| J-4 | A weakened spec is reported, never silent: removed or changed tests, doc examples and schema limits in the pull-request report, later contracts | Phase 4 | To validate |
+| J-5 | Record invariants, with `[Range]`, `[MaxLength]` and `[Pattern]` as sugar, checked in code, through `with`, in decoding and in model output | Phase 6 | To validate |
+| J-6 | Candidate fills checked in place: a `fill` tool in `cairn mcp`, Cairn's `exact?` | Phase 4 | To validate |
+| J-7 | Outline then fill, measured in the model benchmark, with a small model filling | Phase 5 | To validate |
+| J-8 | Contracts checked at run time, decided when constant, never an SMT solver: written into the Phase 7 design now | Phase 7 | To validate |
+| J-9 | Every `cairn` code block in the spec, the primer and `llms.txt` is checked in CI | Phase 4 | To validate |
+| J-10 | Compile-time evaluation with fuel, one answer, nothing run at build, and doc examples of pure calls checked by `cairn check` | Phase 8 | To validate |

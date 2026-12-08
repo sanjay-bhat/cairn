@@ -8,7 +8,7 @@ updates:
       cargo:
         patterns: ['*']
     commit-message:
-      prefix: chore
+      prefix: "🐸 Kermitted chore"
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -17,7 +17,7 @@ updates:
       github-actions:
         patterns: ['*']
     commit-message:
-      prefix: chore
+      prefix: "🐸 Kermitted chore"
   - package-ecosystem: npm
     directories: [/editors, /editors/vscode, /.github/deploy]
     schedule:
@@ -26,4 +26,4 @@ updates:
       npm:
         patterns: ['*']
     commit-message:
-      prefix: chore
+      prefix: "🐸 Kermitted chore"

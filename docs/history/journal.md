@@ -2555,3 +2555,24 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   `int` panics rather than giving 5.
 - **Left.** Everything but scalar types, `async extern`, members, `JsValue` and npm
   packages: refused with C0301 naming each, and listed as known gaps for the fuzzer.
+
+## 2026-12-07: 🐸 Kermitted, with no exceptions
+
+- **What happened.** The maintainer found a commit header without `🐸 Kermitted`:
+  Dependabot's `chore: Bump the npm group ...` (PR 34). Looking for every other way in
+  found three more: GitHub's `Merge pull request #N` commits, a merge made here with
+  `git merge -m` (`chore: merge main (v0.0.50) back into phase-4`), which the hook left
+  alone by design, and `git config cairn.header ""`, which turned it off.
+- **Decided.** It is a rule, not a default: every commit's subject and every pull
+  request's title starts with `🐸 Kermitted`, merges, squashes, amends, reverts and
+  Dependabot's included, and nothing changes or drops it.
+- **Built.** `scripts/kermit.sh` spells it once. `prepare-commit-msg` adds it to every
+  commit; a new `commit-msg` hook puts it back if it was taken out in the editor (a
+  subject that is the header alone is taken out instead, so git still refuses an empty
+  message: the first try committed one). The pre-push hook refuses any commit not yet on
+  a remote without it, and the `headers` workflow refuses a pull request whose title or
+  any commit lacks it. Dependabot's prefix is `🐸 Kermitted chore`, which takes effect
+  once it reaches `main`.
+- **Left.** GitHub writes its own merge commits; a repository setting can make them the
+  pull request's title, and that is the maintainer's to change. Commits already on `main`
+  stay as they are.

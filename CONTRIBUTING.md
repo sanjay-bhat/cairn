@@ -16,7 +16,7 @@ Every push to `main` becomes a GitHub release with the `cairn` CLI for macOS, Li
 
 The release notes are those commit subjects, grouped by kind. Use `spec:` for changes to the specification or decision records.
 
-**🐸 Kermitted.** A subject starts with a header before its type, `🐸 Kermitted` by default: `🐸 Kermitted feat: parse match expressions`. `.githooks/prepare-commit-msg` adds it when the hooks are on (`git config core.hooksPath .githooks`, which also runs the checks before a push), so write the subject as `feat: ...` and the hook does the rest. It is a default, not a rule: `git config cairn.header "🦄 Unicorned"` changes it for your clone, `git config cairn.header ""` turns it off, and a subject you start with your own words before the type is left as you wrote it. The release script reads from the type on, whatever comes before it.
+**🐸 Kermitted.** Every commit's subject and every pull request's title starts with `🐸 Kermitted` before its type: `🐸 Kermitted feat: parse match expressions`. No exceptions: merges, squashes, amends, reverts and Dependabot's commits get it too, and it can't be changed or turned off. With the hooks on (`git config core.hooksPath .githooks`, which also runs the checks before a push), `prepare-commit-msg` and `commit-msg` add it to every commit, so write the subject as `feat: ...` and the hooks do the rest; write it yourself at the start of a pull request's title. The pre-push hook refuses a commit without it, and the `headers` workflow refuses a pull request whose title or any commit lacks it. `scripts/kermit.sh` spells it, and the release script reads from the type on.
 
 ## Branches
 

@@ -5,40 +5,71 @@
   </picture>
 </p>
 
-<p align="center"><b>The language your model writes and your product can safely run.</b></p>
+<h3 align="center">The language your model writes and your product can safely run.</h3>
+
+<p align="center">
+  Reads like C#. Behaves like Rust. Compiles to WebAssembly.<br>
+  Deeply suspicious of whatever your AI just wrote.
+</p>
 
 <p align="center">
   <a href="https://github.com/sanjay-bhat/cairn/releases"><img alt="latest release" src="https://img.shields.io/github/v/release/sanjay-bhat/cairn?include_prereleases&style=for-the-badge&label=release&color=465263"></a>
+  <a href="https://github.com/sanjay-bhat/cairn/actions/workflows/release.yml"><img alt="main builds" src="https://img.shields.io/github/actions/workflow/status/sanjay-bhat/cairn/release.yml?branch=main&style=for-the-badge&label=main"></a>
   <img alt="status: Phase 4, runs everywhere" src="https://img.shields.io/badge/status-Phase%204%20%C2%B7%20runs%20everywhere-d8b46a?style=for-the-badge">
   <img alt="licence: MIT or Apache 2.0" src="https://img.shields.io/badge/licence-MIT%20%7C%20Apache--2.0-2f3946?style=for-the-badge">
-  <img alt="built with Claude" src="https://img.shields.io/badge/built%20with-Claude-d97757?style=for-the-badge">
 </p>
 
 <p align="center">
-  <a href="https://cairnlang.ing/play/"><b>Playground</b></a> ·
-  <a href="https://cairnlang.ing/">Website</a> ·
-  <a href="spec/README.md">Spec</a> ·
-  <a href="https://cairnlang.ing/roadmap/">Roadmap</a> ·
-  <a href="https://cairnlang.ing/history/">History</a> ·
-  <a href="https://cairnlang.ing/bench/">Benchmarks</a>
+  <a href="https://cairnlang.ing/play/"><b>Try it in your browser</b></a>&nbsp;&nbsp;•&nbsp;&nbsp;<a href="https://cairnlang.ing/">Website</a>&nbsp;&nbsp;•&nbsp;&nbsp;<a href="spec/README.md">Spec</a>&nbsp;&nbsp;•&nbsp;&nbsp;<a href="https://cairnlang.ing/roadmap/">Roadmap</a>&nbsp;&nbsp;•&nbsp;&nbsp;<a href="https://cairnlang.ing/history/">History</a>
 </p>
 
-# Cairn
+---
 
-Yes, another programming language. Hear it out.
+## Your agent writes this
 
-Your AI agent writes code faster than you can read it, and then you run that code. On your machine. With your API keys. Cairn is a language built for exactly that arrangement: **easy for a model to get right, and hard for the result to hurt you.**
+```cairn
+enum Plan { Free, Pro, Team }
 
-- It looks like **C#**, so you can read it on day one.
-- It has **Rust's** habits: no `null`, no exceptions, no forgotten cases.
-- Every function that touches the outside world says so (`uses Net`, `uses Fs`). Today that is written down, not checked; from Phase 5 it is enforced, and "what's the worst this code can do?" gets a one-line answer.
-- It compiles to **WebAssembly**, so the same program runs in a browser, on a server and at the edge, inside a sandbox.
+/// What one seat costs a month, in dollars.
+int SeatPrice(Plan plan) => match plan {
+    Free => 0,
+    Pro => 12,
+};
+```
 
-## Try it before you believe it
+Someone added `Team` last week. The agent didn't notice.
 
-**No install:** the [playground](https://cairnlang.ing/play/) runs the real compiler in your browser. Nothing you type leaves your machine.
+## Cairn notices
 
-**Install:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it:
+```text
+$ cairn check seats.crn
+error[C0209]: `match` doesn't handle `Team`
+  --> seats.crn:4:29
+   |
+ 4 | int SeatPrice(Plan plan) => match plan {
+   |                             ^^^^^ missing cases
+   = note: add the missing cases, or `_ => ...` to handle everything else
+help: add the missing case
+```
+
+The fix adds the case as `Team => panic("not handled yet")`, so the program builds and the gap stays loud. It's a guess (nobody but you knows what a Team seat costs), so `cairn fix`, which applies every fix the compiler is certain of, leaves this one for you to choose. `--format json` hands the error, its place and its fix to an agent.
+
+**In the next release:** every function that touches the outside world says so, `uses Net`, the compiler checks it all the way up the calls, and a host refuses to run a program that wants what it wasn't granted. The models write the code; you decide what it can reach.
+
+## Why another language?
+
+- 🧠 **Made for the one writing it.** Every error has a code that never changes, many come with a fix a tool can apply, and `--format json` hands it all to an agent. Write `todo()` anywhere and the compiler says what fits there: its type, and the names in scope that have it.
+- 🔐 **Permissions you can read.** `uses Net`, `uses Db.Read`, written on the function. From the next release the compiler checks them and a host refuses what it didn't grant, so "What's the worst this code can do?" has an answer one line long.
+- 🦀 **Rust's habits in C#'s clothes.** No `null`, no exceptions, no forgotten `match` case. `Option`, `Result` and `?`, in syntax you can read on day one.
+- 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd.
+- ⚡ **Small and quick.** Hello world is under 20 KB compressed, loader included, and benchmarks against TypeScript and Rust run in CI and fail on a slowdown.
+- 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if it says "no errors", the program builds.
+
+## Try it
+
+**In your browser:** the [playground](https://cairnlang.ing/play/) runs the real compiler locally. Nothing you type leaves your machine.
+
+**On your machine:** grab `cairn` for macOS, Linux or Windows from [Releases](https://github.com/sanjay-bhat/cairn/releases) ([how to check the download](SECURITY.md#checking-a-download)), or build it:
 
 ```bash
 cargo install --git https://github.com/sanjay-bhat/cairn cairn
@@ -48,9 +79,7 @@ cargo install --git https://github.com/sanjay-bhat/cairn cairn
 echo 'Console.Print("hello");' > hello.crn && cairn run hello.crn
 ```
 
-## What it looks like
-
-This runs today:
+## A taste
 
 ```cairn
 /// The indices of the two numbers in `nums` that add up to `target`, if there are any.
@@ -72,22 +101,10 @@ test "finds the pair" {
 
 That `?` after `(int, int)` means "there might be no answer", and the compiler won't let you forget it.
 
-## A compiler that does more than complain
+<details>
+<summary><b>Where it's going: a typed model call, tested offline (Phase 6)</b></summary>
 
-Write `null` out of habit and you get this:
-
-```text
-error[C0113]: Cairn has no `null`
-  --> errors/C0113-null.crn:2:21
-   |
- 2 | let name: string? = null;
-   |                     ^^^^ absence is `None`
-help: use `None`
-```
-
-Every error has a code that never changes. About a third carry a fix that a tool can apply without guessing, and `--format json` hands the whole thing to your agent. Not sure what goes somewhere? Write `todo()` and the compiler tells you the type it needs and which names in scope already have it.
-
-## Where it's going
+<br>
 
 This passes `cairn check` today and runs when Phase 6 lands:
 
@@ -111,36 +128,41 @@ test "a broken lid is a problem" {
 
 No schema written by hand, no JSON parsed by hand, and a test that never calls the model.
 
-## The honest part
+</details>
 
-The tagline is where Cairn is going. Half of it is true today, and we'd rather tell you which half ([decision 0032](docs/decisions/0032-positioning.md)).
+## Honestly, today
 
-| Works today | Not yet |
+The tagline is where Cairn is going. We'd rather tell you which half is already true ([decision 0032](docs/decisions/0032-positioning.md)).
+
+| ✅ Works today | ⏳ Not yet |
 |---|---|
-| Numbers, strings, records, classes, enums, generics, interfaces, closures | Programs in more than one file (Phase 4) |
-| `Option`, `Result`, lists, maps, sets, deques, bytes shared with JavaScript | `async`, the network, files (Phase 4) |
-| `cairn check`, `build`, `run`, `test`, `fmt` | **Permissions being checked or enforced (Phase 5)** |
-| A language server and five tested editors | Model calls, tools, evals (Phases 6 and 7) |
-| An MCP server so agents can question the compiler | Packages (Phase 8) |
-| A playground, benchmarks, and a fuzzer that attacks the compiler daily | |
+| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | `uses` checked by the compiler, grants refused by the host, calling JavaScript (the next release) |
+| Programs of many files, with namespaces and `opaque` types | The network, the clock, randomness, serving HTTP and logs (this phase) |
+| `async` and `await`, tasks that can't outlive their owner, streams | Importing Cairn from TypeScript, and npm (this phase) |
+| Seven hosts in CI, five tested editors, a language server, an MCP server, a playground | Files, secrets and budgets (Phase 5); model calls, tools and agents (Phase 6); packages and v0.1 (Phase 8) |
 
-That bold one matters. Today `uses` is written down and read, and that's all: nothing checks it and nothing enforces it. What keeps a program contained right now is simpler: it is only given a way to print. [SECURITY.md](SECURITY.md) has the full list of what protects you and what doesn't yet.
+Today a program can only print. That's most of why it's safe today, and [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet.
 
-## The tools
+<details>
+<summary><b>The toolbox</b></summary>
+
+<br>
 
 | Command | What it does |
 |---|---|
-| `cairn check` | Syntax and type errors, as text or as JSON with fixes. `--watch` keeps going |
+| `cairn check` | Errors and warnings, as text or as JSON with fixes. `--watch` keeps going |
 | `cairn run` | Builds and runs with Node.js 22 or later |
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
-| `cairn test` | Runs `test` blocks and the examples in doc comments, each on a fresh copy of the program |
+| `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |
 | `cairn fmt` | One style, no options, no arguments about tabs |
-| `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses for you |
+| `cairn fix` | Applies every fix the compiler is certain of, across a project; leaves the guesses to you |
 | `cairn why Net` | The chains of calls behind a capability: what declares it, and everything that reaches it |
 | `cairn lsp` | The language server: errors with quick fixes, hover, rename, completion ([editors](editors/README.md)) |
 | `cairn mcp` | The same answers for coding agents, over the Model Context Protocol ([connect one](docs/agents.md)) |
 
-A [GitHub Action](action/README.md) puts each problem on a pull request's diff with its fix, and says what the change does to what the code can reach. A panic names the file, line and column of every frame. Code the compiler can't build yet gets an error that says so, and names the phase that brings it when one does.
+A [GitHub Action](action/README.md) puts each problem on a pull request's diff with its fix, and says what the change does to what the code can reach. A panic names the file, line and column of every frame.
+
+</details>
 
 ## Roadmap
 
@@ -157,35 +179,37 @@ A [GitHub Action](action/README.md) puts each problem on a pull request's diff w
 | 8 | Packages, docs, **v0.1** | A Cairn library installs from npm into a TypeScript project |
 | 9–13 | After v0.1 | Notebook, UI with signals, WebGPU and Rust interop, typed data tables, native iOS and Android apps |
 
-The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why. [docs/phase-4.md](docs/phase-4.md) has this phase's milestones.
+The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers and why; [docs/phase-4.md](docs/phase-4.md) tracks this one.
 
-## How this gets built
+## Built by an AI, on a short leash
 
-Mostly by an AI agent, with one human making the calls. That sounds reckless, so here are the rules that keep it from being:
+Most of Cairn is written by an AI agent, with one human making the calls. That sounds reckless, so here are the rules that keep it from being:
 
-- **Every decision is written down** with the options it turned down, and never rewritten. There are [37 of them](docs/decisions/README.md).
-- **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
-- **Every phase from Phase 4 on ends with two more**: a security audit of the whole project, and a score out of 100 for how far Cairn is from building enterprise AI applications, on [a scale that doesn't move](docs/audits/README.md). A phase with an open critical or high finding isn't done, and CI says so.
-- **A fuzzer throws 60,000 mangled programs at the compiler every day** and holds it to one promise above all: if it says "no errors", the program builds.
-- **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.
+- 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [60 of them so far](docs/decisions/README.md).
+- 🔍 **Independent agents research before anything big**: what other languages and tools got right, and how they got broken into. [Every proposal they make](docs/research/README.md) gets a verdict.
+- 🥊 **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
+- 🛡️ **Every phase ends with a security audit and a score out of 100** for how far Cairn is from enterprise AI work, on [a scale that doesn't move](docs/audits/README.md). An open critical or high finding means the phase isn't done, and CI says so.
+- ✋ **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.
 
 The whole story, mistakes included, is told three ways in the [History](https://cairnlang.ing/history/): for experienced developers, for people new to programming, and as a storybook.
 
+## FAQ
+
+**How do you say it?** Like the pile of stones hikers stack to mark a trail: *kairn*. The logo is one, wearing a haircut.
+
+**Is it ready for production?** No. v0.1 is Phase 8. Until then it's ready for curiosity, the playground, and telling us what's wrong.
+
+**Why not just TypeScript or Python?** Use them, and Cairn will fit inside: by Phase 8 a Cairn library installs into a TypeScript project from npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
+
+**Can my coding agent use it?** That's the point. `cairn mcp` lets an agent check code, ask the type at a position, find definitions and references across a project, run a snippet with nothing granted, and call a "manager" when it's stuck on an error. The repository also ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`.
+
 ## Read more
 
-- **[Guide](docs/guide.md)**: what Cairn is, setting up, and every phase step by step
-- **[Language specification](spec/README.md)**: seven chapters, from syntax to the runtime
-- **[Sample programs](examples/)**: eleven complete programs, three of them AI programs
+- **[Guide](docs/guide.md)**: what Cairn is, setting up, and each phase step by step
+- **[Specification](spec/README.md)**: eight chapters, from syntax to databases
+- **[Sample programs](examples/)**: eleven programs and a project of several files
 - **[Error codes](docs/errors.md)**: every one, and the fix it offers
-- **[Editors](editors/README.md)**: VS Code (and Cursor), Neovim, Emacs, Vim and Helix are tested by running them; Zed, Sublime Text, JetBrains and Visual Studio have drafts or instructions that say so
+- **[Editors](editors/README.md)**: VS Code (and Cursor), Neovim, Emacs, Vim and Helix, each tested by running it
 - **[Brand](brand/BRAND.md)**: the logo, colours and rules
 
-Working on Cairn with [Claude Code](https://claude.com/claude-code)? The repository ships two skills in `.claude/skills/`: **cairn-code** writes Cairn that follows the spec, and **cairn-spec** changes the language the right way.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Commit messages decide the release version, so choose your prefix wisely. Found a security problem? [SECURITY.md](SECURITY.md) says how to report it privately.
-
-## Licence
-
-[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
+**Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md); commit messages decide the release version, so choose your prefix wisely. **Security:** [SECURITY.md](SECURITY.md) says how to report a problem privately. **Licence:** [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.

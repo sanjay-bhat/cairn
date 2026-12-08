@@ -123,6 +123,29 @@ pub(super) enum Import {
     /// paused does: each holds on to some of the engine's stack until then (milestone 5's
     /// review).
     TaskBreathe,
+    // What an `extern`'s compound values travel as between the module and the loader
+    // (decision 0069): plain arrays of numbers, booleans, strings and arrays, which the
+    // loader turns into the shapes chapter 7 promises, and back, checking as it goes.
+    /// `() -> array`
+    JsArray,
+    /// `(array, value)`
+    JsPush,
+    /// `(array, index) -> value`
+    JsAt,
+    /// `(array) -> int`
+    JsLen,
+    /// `(value) -> bool`: whether it is `undefined`, a `None`.
+    JsIsUndefined,
+    /// `() -> undefined`
+    JsUndefined,
+    JsFromI32,
+    JsFromI64,
+    JsFromF64,
+    JsFromBool,
+    JsToI32,
+    JsToI64,
+    JsToF64,
+    JsToBool,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -199,6 +222,20 @@ impl Import {
             Import::StreamYield => ("cairn", "stream_yield"),
             Import::StreamClose => ("cairn", "stream_close"),
             Import::TaskBreathe => ("cairn", "task_breathe"),
+            Import::JsArray => ("cairn", "js_array"),
+            Import::JsPush => ("cairn", "js_push"),
+            Import::JsAt => ("cairn", "js_at"),
+            Import::JsLen => ("cairn", "js_len"),
+            Import::JsIsUndefined => ("cairn", "js_is_undefined"),
+            Import::JsUndefined => ("cairn", "js_undefined"),
+            Import::JsFromI32 => ("cairn", "js_from_i32"),
+            Import::JsFromI64 => ("cairn", "js_from_i64"),
+            Import::JsFromF64 => ("cairn", "js_from_f64"),
+            Import::JsFromBool => ("cairn", "js_from_bool"),
+            Import::JsToI32 => ("cairn", "js_to_i32"),
+            Import::JsToI64 => ("cairn", "js_to_i64"),
+            Import::JsToF64 => ("cairn", "js_to_f64"),
+            Import::JsToBool => ("cairn", "js_to_bool"),
             Import::StrIndexPanic => ("cairn", "str_index_panic"),
             Import::StrRuneNext => ("cairn", "str_rune_next"),
             Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
@@ -248,6 +285,22 @@ impl Import {
             Import::StreamYield => (vec![super::tasks::ANYREF, ValType::I32], vec![]),
             Import::StreamClose => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
             Import::TaskBreathe => (vec![ValType::I32], vec![]),
+            Import::JsArray | Import::JsUndefined => (vec![], vec![ValType::EXTERNREF]),
+            Import::JsPush => (vec![ValType::EXTERNREF, ValType::EXTERNREF], vec![]),
+            Import::JsAt => (
+                vec![ValType::EXTERNREF, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
+            Import::JsLen | Import::JsIsUndefined | Import::JsToI32 | Import::JsToBool => {
+                (vec![ValType::EXTERNREF], vec![ValType::I32])
+            }
+            Import::JsFromI32 | Import::JsFromBool => {
+                (vec![ValType::I32], vec![ValType::EXTERNREF])
+            }
+            Import::JsFromI64 => (vec![ValType::I64], vec![ValType::EXTERNREF]),
+            Import::JsFromF64 => (vec![ValType::F64], vec![ValType::EXTERNREF]),
+            Import::JsToI64 => (vec![ValType::EXTERNREF], vec![ValType::I64]),
+            Import::JsToF64 => (vec![ValType::EXTERNREF], vec![ValType::F64]),
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),

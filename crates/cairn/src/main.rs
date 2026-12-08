@@ -1148,21 +1148,7 @@ fn run_command(args: &[String]) -> Outcome {
         }
         _ => None,
     };
-    let wanted = codegen::externs_lines(&wasm);
-    let named: Vec<String> = {
-        let mut m: Vec<String> = wanted
-            .iter()
-            .filter_map(|l| {
-                l.split('\t')
-                    .nth(1)
-                    .filter(|m| !m.is_empty())
-                    .map(String::from)
-            })
-            .collect();
-        m.sort();
-        m.dedup();
-        m
-    };
+    let named = codegen::extern_modules(&wasm);
     let listed: Vec<(String, String, PathBuf)> = match &modules_from {
         Some((root, list)) => list
             .iter()

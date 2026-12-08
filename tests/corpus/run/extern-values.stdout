@@ -1,0 +1,7 @@
+{"Items":[{"Name":"pen","Cents":150,"Size":"Small"},{"Name":"ink","Cents":400,"Size":"Large","Note":"blue"}],"Ref":[7,"A7"]}
+Ok(Order(Items: [Item(Name: "pen", Cents: 150, Size: Small, Note: None), Item(Name: "ink", Cents: 400, Size: Large, Note: Some("blue"))], Ref: (7, "A7")))
+true
+Ok([Some(1), None, Some(3)])
+Err(JsError(Name: "TypeError", Message: "`Numbers` gave a string at `[1]` from JavaScript, where its type says `int`"))
+Err(JsError(Name: "TypeError", Message: "`Read` gave an array of 1 at `.Ref` from JavaScript, where its type says `(int, string)`"))
+SyntaxError

@@ -2556,6 +2556,36 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Left.** Everything but scalar types, `async extern`, members, `JsValue` and npm
   packages: refused with C0301 naming each, and listed as known gaps for the fuzzer.
 
+## 2026-12-07: `extern`, second cut (decision 0070)
+
+- **Problem.** A Wasm GC struct can't be read from JavaScript, and a JavaScript object
+  can't be read from Wasm, so compound values need taking apart and building on each side.
+- **Chosen.** A plain form between module and loader (arrays of fields in order, case
+  numbers, `undefined` for `None`, `[tag, value]` for a `Result`), with `Member::ToJs`
+  and `Member::FromJs` generated per type in `codegen/externs.rs` from fourteen imports.
+  The loader converts the plain form to chapter 7's shapes from JSON descriptors in
+  `cairn.externs` (the section's format changed from the first cut's tabs to JSON lines).
+- **Kept from 0068.** One read per property into a fresh array, `Object.hasOwn` only,
+  `defineProperty` rather than assignment, loops rather than `Array.prototype` methods,
+  depth 64 and a million items. `crates/cairn/tests/bindings.rs` pollutes
+  `Object.prototype.Coupon` and returns a getter that answers 7 then "seven": the coupon
+  is `None`, the getter is read once, and Cairn gets 7.
+- **JsError.** A built-in record, defined unless the program has its own; its constructor
+  had no syntax to build from, so the generator makes it directly (the first try was an
+  internal error, "no code was generated").
+- **Slips.** The CLI still read the first cut's tab format, so it handed nothing over
+  and the loader said every module was missing; `codegen::extern_modules` now reads the
+  JSON. Inserting `mod externs;` took `pub` off `mod lines;`. Engines word `SyntaxError`
+  differently, so the corpus prints only the error's name.
+- **Fuzzer, seed 42.** A break older than this cut:
+  `let folded: int? = [1].Fold(None, (acc, x) => ... acc.Count)` checked clean and then
+  couldn't be built. `U` is first worked out from `None`, so `acc` is checked as an
+  Option of a type not yet known, and a member of one was let through with no error. The
+  `let`'s type settles `U` afterwards, but only the lambda's type is compared again, not
+  its body. An Option has no `Count` whatever is inside it, so C0203 now says so, naming
+  it "an optional value" while its type isn't known
+  (`errors/C0203-fold-accumulator-member`).
+
 ## 2026-12-07: 🐸 Kermitted, with no exceptions
 
 - **What happened.** The maintainer found a commit header without `🐸 Kermitted`:

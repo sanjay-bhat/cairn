@@ -889,6 +889,12 @@ Record: [0068](../decisions/0068-lessons-from-javascript-and-python-security.md)
 
 Record: [0069](../decisions/0069-bindings-checked.md). Spec: [chapter 7](../../spec/07-runtime.md#javascript-interop).
 
+### 0070: `extern`, second cut
+
+**Asked** by building on 0069: records, lists, options and `Result`s had to cross, and a Wasm GC value can't be read from JavaScript, nor a JavaScript object from Wasm. **The builder's calls**: between the module and the loader a value travels as plain arrays and numbers (a record as its fields in order, an enum case as its number, `None` as `undefined`, a `Result` as `[tag, value]`), taken apart and built back by two functions the code generator makes for each type from fourteen small imports; the loader turns that form into chapter 7's shapes and back from descriptors in `cairn.externs`, and is the one place a value from JavaScript is checked: never converted, read once, own properties only, 64 deep and a million items at most, copied fresh going out. `Result<T, JsError>` makes an exception or a wrong value an `Err` naming where; `JsError` is a record the language declares. A polluted `Object.prototype` and a getter that changes between reads were tried against it and held. **Left**: maps, enums with data, `Bytes`, functions, `async extern`, `extern class`, `JsValue`, npm.
+
+Record: [0070](../decisions/0070-extern-compound-values.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -1,6 +1,7 @@
 // What can't cross between Cairn and JavaScript (decisions 0049 and 0068): a task, which
-// an `async extern` gives the value of instead; and a field JavaScript would read as an
-// object's prototype, or as an enum case's name.
+// an `async extern` gives the value of instead; a field JavaScript would read as an
+// object's prototype, or as an enum case's name; and an option inside an option, whose
+// `None` and `Some(None)` would both be `undefined`.
 uses Dom;
 
 record Odd(int __proto__);
@@ -20,3 +21,8 @@ extern void Draw(Shape s) uses Dom;
 
 Send(Odd(1));
 Draw(Shape.Square("big"));
+
+[Js("maybe", module: "kit")]
+extern int?? Maybe() uses Dom;
+
+Console.Print(Maybe());

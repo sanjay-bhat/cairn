@@ -1,0 +1,9 @@
+// `Fold`'s accumulator is an Option here, so it has no `Count`, even while its own type is
+// still being worked out from `None` and the `let`'s type. Found by the fuzzer (seed 42),
+// which built a program the checker had passed and the code generator couldn't.
+void Main() {
+    let folded: int? = [1].Fold(None, (acc, x) => if (x > 5) { acc } else { acc.Count });
+    Console.Print(folded);
+}
+
+Main();

@@ -101,6 +101,41 @@ pub struct TypeDef {
     pub opaque: bool,
 }
 
+/// `JsError(string Name, string Message)`: what an `extern` whose result is
+/// `Result<T, JsError>` gives when its JavaScript throws, or gives a value of the wrong
+/// shape (decision 0069).
+pub const JS_ERROR: &str = "JsError";
+
+/// The definition of `JsError`, which the language declares.
+pub fn js_error_def() -> TypeDef {
+    let field = |name: &str| FieldSig {
+        name: name.to_string(),
+        ty: Ty::Str,
+        mutable: false,
+        span: Span::new(0, 0),
+    };
+    let param = |name: &str| ParamSig {
+        name: name.to_string(),
+        ty: Ty::Str,
+        has_default: false,
+        span: Span::new(0, 0),
+    };
+    TypeDef {
+        name: JS_ERROR.to_string(),
+        kind: DefKind::Record,
+        generics: Vec::new(),
+        fields: vec![field("Name"), field("Message")],
+        cases: Vec::new(),
+        methods: Vec::new(),
+        properties: Vec::new(),
+        ctor: Some(vec![param("Name"), param("Message")]),
+        implements: Vec::new(),
+        span: Span::new(0, 0),
+        private_members: HashMap::new(),
+        opaque: false,
+    }
+}
+
 /// The name a `private` constructor is kept under in `TypeDef::private_members`: no member
 /// can be called this.
 pub const PRIVATE_CTOR: &str = "()";
@@ -336,6 +371,11 @@ impl Resolver<'_> {
                             );
                         }
                         Ty::Named(name, args)
+                    }
+                    // What JavaScript threw, or why its value didn't fit (decision 0069): a
+                    // record the language declares, unless the program has its own.
+                    _ if written == JS_ERROR && args.is_empty() => {
+                        Ty::Named(JS_ERROR.into(), Vec::new())
                     }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ if self
@@ -918,6 +958,10 @@ pub fn collect_in(
                 },
             );
         }
+    }
+    // `JsError`, unless the program declares a type of that name itself.
+    if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
+        symbols.types.insert(JS_ERROR.to_string(), js_error_def());
     }
     symbols
 }

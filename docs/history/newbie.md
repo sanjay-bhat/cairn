@@ -697,6 +697,12 @@ What comes back is checked at the door. Ask JavaScript for a whole number and ge
 
 For now only simple values go through: numbers, true/false, text. Lists, records and functions come next, through the same door with the same doorman.
 
+### Bigger parcels (decision 70)
+
+Next, the parcels got bigger: whole records, lists of them, things that might be missing, and answers that might be errors. Cairn and JavaScript keep their data in ways neither can read, so everything is unpacked into plain lists and numbers at the door, checked, and packed again on the other side.
+
+The doorman got stricter too. He reads each label exactly once, so a sneaky value that says "7" the first time and "seven" the second can't slip through. He ignores anything a value merely inherited, so a library that scribbled on every object in the program can't hand Cairn a free coupon. And a JavaScript function that might blow up can be declared as giving back "a result or an error", in which case its explosion arrives as a tidy error value the program can deal with, not a crash.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

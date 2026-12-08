@@ -14,6 +14,7 @@
 mod buffers;
 mod closures;
 mod deques;
+mod externs;
 pub mod lines;
 mod list_fns;
 mod lists;
@@ -244,6 +245,38 @@ pub fn externs_section(lines: &[String]) -> Vec<u8> {
     lines_of(EXTERNS, lines)
 }
 
+/// The JavaScript modules a module's `extern`s bind, each once, in order: what its host has
+/// to hand it (decision 0063).
+pub fn extern_modules(wasm: &[u8]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in externs_lines(wasm) {
+        let Some(at) = line.find("\"module\":\"") else {
+            continue;
+        };
+        // A JSON string, as `externs::json_str` wrote it.
+        let mut name = String::new();
+        let mut chars = line[at + 10..].chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => match chars.next() {
+                    Some('u') => {
+                        let hex: String = chars.by_ref().take(4).collect();
+                        name.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+                    }
+                    Some(c) => name.push(c),
+                    None => break,
+                },
+                c => name.push(c),
+            }
+        }
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// The `cairn.uses` section for `names`, for a module that lost its own.
 pub fn uses_section(names: &[String]) -> Vec<u8> {
     lines_of(USES, names)
@@ -287,32 +320,25 @@ struct ExternImport {
     /// The function's full name: the import's own name, and what a panic says.
     name: String,
     binds: crate::check::externs::Extern,
-    /// Each parameter's kind, then the result's, as the loader checks them.
-    params: Vec<&'static str>,
-    ret: &'static str,
+    /// How each parameter crosses, and the result, as JSON descriptors (`externs.rs`).
+    params: Vec<String>,
+    ret: String,
     sig: Sig,
 }
 
-/// How a value of `t` crosses to JavaScript in this first cut of `extern`: its kind, as the
-/// loader names it. `None` for a type that doesn't cross yet.
-fn extern_kind(t: &Ty) -> Option<&'static str> {
-    Some(match t {
-        Ty::Int => "int",
-        Ty::Byte => "byte",
-        Ty::Long => "long",
-        Ty::Float => "float",
-        Ty::Double => "double",
-        Ty::Bool => "bool",
-        Ty::Str => "string",
-        Ty::Void => "void",
-        _ => return None,
-    })
-}
-
-/// The `cairn.externs` section: one line for each `extern`, its fields separated by tabs:
-/// the import's name, the module (empty for a global), the JavaScript name, the
-/// parameters' kinds separated by commas, and the result's kind.
+/// The `cairn.externs` section: a line of JSON for each `extern` (`name`, `module`, `js`,
+/// `params` and `ret`, each type as a descriptor), and a last line with `types`, the records
+/// and enums the descriptors name. Read by the loader (decision 0069).
 pub const EXTERNS: &str = "cairn.externs";
+
+/// Whether a value of `t` crosses as itself, a number, a `bool` or a string, or in the
+/// plain form of `externs.rs`, as an `externref`.
+fn crosses_as_itself(t: &Ty) -> bool {
+    matches!(
+        t,
+        Ty::Int | Ty::Byte | Ty::Long | Ty::Float | Ty::Double | Ty::Bool | Ty::Str | Ty::Void
+    )
+}
 
 /// A function before it has its final index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -453,6 +479,8 @@ struct Gen<'a> {
     fn_names: HashMap<String, usize>,
     /// The `extern`s called, each one import (decision 0069).
     externs: Vec<ExternImport>,
+    /// The records and enums the externs' descriptors name, each as JSON.
+    js_types: std::collections::BTreeMap<String, String>,
     globals: Vec<UserGlobal>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
@@ -584,6 +612,7 @@ impl<'a> Gen<'a> {
             fns: Vec::new(),
             fn_names: HashMap::new(),
             externs: Vec::new(),
+            js_types: std::collections::BTreeMap::new(),
             globals: Vec::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
@@ -1335,20 +1364,26 @@ impl<'a> Gen<'a> {
             bytes.extend(uses_section(&uses));
         }
         if !self.externs.is_empty() {
-            let lines: Vec<String> = self
+            let mut lines: Vec<String> = self
                 .externs
                 .iter()
                 .map(|x| {
                     format!(
-                        "{}\t{}\t{}\t{}\t{}",
-                        x.name,
-                        x.binds.module.as_deref().unwrap_or(""),
-                        x.binds.js,
+                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}}}",
+                        externs::json_str(&x.name),
+                        externs::json_str(x.binds.module.as_deref().unwrap_or("")),
+                        externs::json_str(&x.binds.js),
                         x.params.join(","),
                         x.ret
                     )
                 })
                 .collect();
+            let types: Vec<String> = self
+                .js_types
+                .iter()
+                .map(|(n, d)| format!("{}:{d}", externs::json_str(n)))
+                .collect();
+            lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
             bytes.extend(lines_of(EXTERNS, &lines));
         }
         if !self.sources.is_empty() {
@@ -1720,18 +1755,58 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 decl.name.span,
             );
         }
-        let mut kinds = Vec::new();
+        // How each value crosses (`externs.rs`): a number, a `bool` or a string as itself,
+        // anything else in the plain form the loader checks and turns into its shape.
+        let mut types = std::mem::take(&mut self.m.js_types);
+        let mut descs = Vec::new();
+        let mut failed = None;
         for (p, t) in decl.params.iter().zip(params) {
-            match extern_kind(t).filter(|k| *k != "void") {
-                Some(k) => kinds.push(k),
-                None => {
-                    let span = p.ty.as_ref().map_or(p.span, |t| t.span);
-                    return self.unsupported(&format!("an `extern` whose types aren't numbers, `bool`, `string` or `void` (here `{t}`)"), 4, span);
+            match self.m.js_desc(t, &mut types) {
+                Ok(d) => descs.push(d),
+                Err(part) => {
+                    failed = Some((part, p.ty.as_ref().map_or(p.span, |t| t.span)));
+                    break;
                 }
             }
         }
-        let Some(ret_kind) = extern_kind(ret) else {
-            return self.unsupported(&format!("an `extern` whose types aren't numbers, `bool`, `string` or `void` (here `{ret}`)"), 4, decl.ret.span);
+        // `Result<T, JsError>`: what JavaScript throws, or a value of the wrong shape, is
+        // its `Err` (chapter 7).
+        let js_result = match ret {
+            Ty::Result(ok, err) if matches!(&**err, Ty::Named(n, a) if n == crate::check::symbols::JS_ERROR && a.is_empty()) => {
+                Some((**ok).clone())
+            }
+            _ => None,
+        };
+        let ret_desc = match &js_result {
+            Some(ok) => self
+                .m
+                .js_desc(ok, &mut types)
+                .map(|d| format!("{{\"jsres\":{d}}}")),
+            None => self.m.js_desc(ret, &mut types),
+        };
+        self.m.js_types = types;
+        if let Some((part, span)) = failed {
+            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+        }
+        let ret_desc = match ret_desc {
+            Ok(d) => d,
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, decl.ret.span),
+        };
+        let import_params: Vec<ValType> = params
+            .iter()
+            .zip(&param_types)
+            .map(|(t, vt)| {
+                if crosses_as_itself(t) {
+                    *vt
+                } else {
+                    ValType::EXTERNREF
+                }
+            })
+            .collect();
+        let import_results: Vec<ValType> = if crosses_as_itself(ret) {
+            results.clone()
+        } else {
+            vec![ValType::EXTERNREF]
         };
         let sig: Sig = (param_types.clone(), results);
         let k = match self.m.externs.iter().position(|x| x.name == decl.name.name) {
@@ -1740,17 +1815,23 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.m.externs.push(ExternImport {
                     name: decl.name.name.clone(),
                     binds,
-                    params: kinds,
-                    ret: ret_kind,
-                    sig: sig.clone(),
+                    params: descs,
+                    ret: ret_desc,
+                    sig: (import_params, import_results),
                 });
                 self.m.externs.len() - 1
             }
         };
-        for i in 0..param_types.len() {
+        for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
+            if !crosses_as_itself(t) {
+                self.plain_out(t);
+            }
         }
         self.call(FuncKey::Extern(k as u32));
+        if !crosses_as_itself(ret) {
+            self.plain_in(ret);
+        }
         self.code.push(Instruction::End);
         Ok(sig)
     }

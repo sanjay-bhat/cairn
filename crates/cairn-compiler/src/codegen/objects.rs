@@ -139,6 +139,9 @@ pub(super) enum Member {
     Order(Ty),
     /// A value's text (decision 0015).
     Str(Ty),
+    /// A compound value taken apart for JavaScript, and one built back (decision 0069).
+    ToJs(Ty),
+    FromJs(Ty),
     /// A function of a list type (`codegen/lists.rs`).
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
@@ -938,6 +941,8 @@ impl<'a> Gen<'a> {
             Member::Eq(t) => self.eq_body(&t),
             Member::Order(t) => self.order_body(&t),
             Member::Str(t) => self.str_body(&t),
+            Member::ToJs(t) => self.plain_out_body(&t),
+            Member::FromJs(t) => self.plain_in_body(&t),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
             Member::Runes => self.runes_body(),
@@ -1325,6 +1330,23 @@ impl<'a> Gen<'a> {
 
     fn ctor_body(&mut self, t: &Ty) -> Option<Body> {
         let def = self.def_of(t)?;
+        // `JsError(name, message)`: a record the language declares, with no syntax of its
+        // own to build from (decision 0069).
+        if matches!(t, Ty::Named(n, _) if n == crate::check::symbols::JS_ERROR && !self.type_asts.contains_key(n))
+        {
+            let mut g = FnGen::new(self, Ty::Void, false);
+            let vt = g.param_vt(t, def.span).ok()?;
+            let s = g.m.struct_index(t);
+            g.nparams = 2;
+            g.emit(I::LocalGet(0));
+            g.emit(I::LocalGet(1));
+            g.emit(I::StructNew(s));
+            g.code.push(I::End);
+            return Some(g.finish(
+                (vec![ValType::EXTERNREF, ValType::EXTERNREF], vec![vt]),
+                "JsError".into(),
+            ));
+        }
         let params: Vec<Ty> = def.ctor.iter().flatten().map(|p| p.ty.clone()).collect();
         let written = self.ctor_params(t);
         let members = match t {

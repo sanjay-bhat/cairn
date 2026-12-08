@@ -1,0 +1,36 @@
+// Records, lists, options, tuples, enums and `Result`s crossing to JavaScript and back
+// (decision 0070), through `JSON`, which every host has. Going out, a record is an object
+// with its fields and a `None` is left out; coming in, each value is checked once against
+// its type, and what doesn't fit is the `Err` of a `Result<T, JsError>`.
+//@ grant: Ffi
+uses Ffi;
+
+enum Size { Small, Large }
+
+record Item(string Name, int Cents, Size Size, string? Note);
+
+record Order(List<Item> Items, (int, string) Ref);
+
+[Js("JSON.stringify")]
+extern string Write(Order order) uses Ffi;
+
+[Js("JSON.parse")]
+extern Result<Order, JsError> Read(string text) uses Ffi;
+
+[Js("JSON.parse")]
+extern Result<List<int?>, JsError> Numbers(string text) uses Ffi;
+
+let order = Order([Item("pen", 150, Size.Small, None), Item("ink", 400, Size.Large, Some("blue"))], (7, "A7"));
+let text = Write(order);
+Console.Print(text);
+Console.Print(Read(text));
+Console.Print(Read(text) == Ok(order));
+Console.Print(Numbers("[1, null, 3]"));
+Console.Print(Numbers("[1, \"2\"]"));
+Console.Print(Read("{\"Items\": [], \"Ref\": [1]}"));
+// What JavaScript says of broken JSON differs between engines; its name doesn't.
+let broken = match Read("{") {
+    Ok(_) => "parsed",
+    Err(e) => e.Name,
+};
+Console.Print(broken);

@@ -43,8 +43,8 @@ const KNOWN: &[(&str, &str)] = &[
     // What milestone 6's `extern` crosses next (decision 0069): the first cut crosses
     // numbers, `bool`, `string` and `void`, and binds no `async` function or member.
     (
-        "an `extern` whose types aren't numbers",
-        "records, lists, options, `Result` and functions crossing to JavaScript",
+        "an `extern` whose types aren't yet ones that cross",
+        "maps, enums with data, `Bytes` and functions crossing to JavaScript",
     ),
     ("an `async extern`", "a binding that returns a promise"),
     (

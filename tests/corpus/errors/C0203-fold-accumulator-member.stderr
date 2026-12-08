@@ -1,0 +1,7 @@
+error[C0203]: an optional value has no member `Count`: it may be `None`
+  --> errors/C0203-fold-accumulator-member.crn:5:81
+   |
+ 5 |     let folded: int? = [1].Fold(None, (acc, x) => if (x > 5) { acc } else { acc.Count });
+   |                                                                                 ^^^^^ use `?.`, or get the value with `??`, `match` or `Unwrap()`
+help: use `?.`
+

@@ -3448,6 +3448,35 @@
             "decision:0068",
             "doc:tests/corpus/run/extern-wrong-shape.crn"
           ]
+        },
+        {
+          "id": "d0070-extern-values",
+          "title": "Unpacked at the door",
+          "scene": "code",
+          "caption": "Records, lists, options and Results cross to JavaScript now, unpacked into plain arrays at the door and checked once on the way in. A JavaScript failure can be an ordinary `Err`.",
+          "file": "tests/corpus/run/extern-values.crn",
+          "lines": [
+            "[Js(\"JSON.parse\")]",
+            "extern Result<Order, JsError> Read(string text) uses Ffi;",
+            "",
+            "Console.Print(Read(text) == Ok(order));   // true",
+            "Console.Print(Read(\"{\\\"Items\\\": [], \\\"Ref\\\": [1]}\"));",
+            "// Err(JsError(Name: \"TypeError\", Message:",
+            "//   \"`Read` gave an array of 1 at `.Ref` ...\"))"
+          ],
+          "stamp": "0070",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A polluted `Object.prototype.Coupon` is no coupon."
+            }
+          ],
+          "sources": [
+            "decision:0070",
+            "decision:0068",
+            "doc:tests/corpus/run/extern-values.crn"
+          ]
         }
       ]
     },

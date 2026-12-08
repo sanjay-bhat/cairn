@@ -244,7 +244,9 @@ Known gaps:
 
 **Built.** An `extern` is checked as a function, with C0270 to C0276 for its attribute, its `uses` clause, `Ffi`, types that can't cross, functions from JavaScript and modules a project doesn't list. Each binding is an import in its module's own namespace, listed in a `cairn.externs` section, and the loader wraps each one: numbers, `bool`, `string` and `void` cross, checked and never converted, and a wrong value or a JavaScript exception stops the program, naming the binding. `cairn run` hands over modules from `[modules]` (files in the project) or `--module`. `run/extern-globals` runs on every host; `projects/bindings` runs a module from a file.
 
-**Next cut.** Records, lists, options, tuples, maps, enums and `Result<T, JsError>`, each value read once from own properties; `Bytes` copied; functions handed to JavaScript and revoked after the call; `async extern` with `signal:`; `extern class`; `JsValue`; npm packages pinned by version and hash; Node's permission model for `cairn run`.
+**Second cut** ([decision 0070](decisions/0070-extern-compound-values.md)). Records, lists, tuples, options, enums with no data and `Result`s cross, in a plain form between the module and the loader, which checks each value once from its own properties and builds chapter 7's shapes. `Result<T, JsError>` makes an exception or a wrong value an `Err`. `run/extern-values` runs on every host; `crates/cairn/tests/bindings.rs` holds pollution and a changing getter against the loader.
+
+**Next cut.** Maps and sets, enums with data, generic records, `Bytes` copied, functions handed to JavaScript and revoked after the call, `async extern` with `signal:`, `extern class`, `JsValue`, npm packages pinned by version and hash, Node's permission model for `cairn run`.
 
 ## From C++ and PHP (decisions 0066 and 0067)
 

@@ -140,15 +140,16 @@ export function bindExterns(module, modules, hooks) {
   const lines = sectionLines(module, "cairn.externs");
   const out = { __proto__: null };
   if (lines.length === 0) return out;
+  const parsed = lines.map((l) => JSON.parse(l));
+  const types = parsed.at(-1).types ?? {};
   const handed = (name) => {
     if (modules instanceof Map) return modules.has(name) ? modules.get(name) : undefined;
     if (modules !== null && typeof modules === "object" && hasOwn(modules, name)) return modules[name];
     return undefined;
   };
   const missing = [];
-  for (const line of lines) {
-    const [name, from, js, paramText, ret] = line.split("\t");
-    const params = paramText === "" ? [] : paramText.split(",");
+  for (const x of parsed.slice(0, -1)) {
+    const { name, module: from, js, params, ret } = x;
     const shown = name.split(".").pop();
     // Where the function is: an export of a module handed over, or a global of the host
     // reached through its own properties, `Math.hypot` from `Math`.
@@ -178,25 +179,33 @@ export function bindExterns(module, modules, hooks) {
         continue;
       }
     }
-    const fits = FITS[ret];
+    const jsResult = ret !== null && typeof ret === "object" && hasOwn(ret, "jsres");
+    const want = jsResult ? ret.jsres : ret;
     out[`js:${from}`] ??= { __proto__: null };
     out[`js:${from}`][name] = (...args) => {
-      for (let i = 0; i < params.length; i++) {
-        if (params[i] === "bool") args[i] = args[i] !== 0;
-      }
+      for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], types, true);
       let v;
       hooks.enter();
       try {
         v = apply(fn, self, args);
       } catch (e) {
+        if (jsResult) return [1, errorOf(e)];
         hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
       } finally {
         hooks.leave();
       }
-      if (!fits(v)) hooks.panic(`\`${shown}\` gave ${shapeOf(v)} from JavaScript, where its type says \`${ret}\``);
-      if (ret === "bool") return v ? 1 : 0;
-      if (ret === "void") return undefined;
-      return v;
+      let plain;
+      try {
+        plain = fromShape(want, v, types, "", 0);
+      } catch (e) {
+        if (!(e instanceof WrongShape)) throw e;
+        const said = `\`${shown}\` gave ${e.what}${e.path ? ` at \`${e.path}\`` : ""} from JavaScript, where its type says \`${e.wanted}\``;
+        if (jsResult) return [1, ["TypeError", said]];
+        hooks.panic(said);
+      }
+      if (jsResult) return [0, plain];
+      if (want === "bool") return plain ? 1 : 0;
+      return plain;
     };
   }
   if (missing.length > 0) {
@@ -204,6 +213,143 @@ export function bindExterns(module, modules, hooks) {
     throw new CairnHostError(`this program binds ${list}, which its host didn't hand it`);
   }
   return out;
+}
+
+// `JsError(Name, Message)` in the plain form, from what JavaScript threw.
+function errorOf(e) {
+  if (e instanceof Error) {
+    const n = e.name;
+    return [typeof n === "string" ? n : "Error", thrown(e)];
+  }
+  return ["Error", thrown(e)];
+}
+
+/** A value from JavaScript that isn't what its type says: where, and what it was. */
+class WrongShape extends Error {
+  constructor(path, what, wanted) {
+    super(what);
+    this.path = path;
+    this.what = what;
+    this.wanted = wanted;
+  }
+}
+
+// How deep a value from JavaScript may go, and how many items a list may hold, before it
+// is refused rather than read (decision 0068): no input stops the program by its size.
+const MAX_DEPTH = 64;
+const MAX_ITEMS = 1_000_000;
+const isArray = Array.isArray;
+const defineProperty = Object.defineProperty;
+
+// A descriptor as the message says the type.
+function said(d, types) {
+  if (typeof d === "string") return d;
+  if (hasOwn(d, "opt")) return `${said(d.opt, types)}?`;
+  if (hasOwn(d, "list")) return `List<${said(d.list, types)}>`;
+  if (hasOwn(d, "tuple")) return `(${d.tuple.map((x) => said(x, types)).join(", ")})`;
+  if (hasOwn(d, "res")) return `Result<${said(d.res[0], types)}, ${said(d.res[1], types)}>`;
+  if (hasOwn(d, "rec")) return d.rec.split(".").pop();
+  if (hasOwn(d, "enum")) return d.enum.split(".").pop();
+  return "?";
+}
+
+// A fresh plain object, its properties defined, not set: a setter on `Object.prototype`
+// can't see them.
+function own(entries) {
+  const o = {};
+  for (const [k, v] of entries) defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+  return o;
+}
+
+/**
+ * A value of descriptor `d`, in the plain form the module made, as the shape chapter 7
+ * promises JavaScript: numbers, booleans and strings as themselves, a list or a tuple as
+ * an array, a record as an object with its fields (a `None` left out), an enum case as its
+ * name, a `Result` as `{ ok, value }` or `{ ok, error }`. Always a fresh copy.
+ */
+function toShape(d, v, types, top) {
+  if (typeof d === "string") return d === "bool" && top ? v !== 0 : v;
+  if (hasOwn(d, "opt")) return v === undefined ? undefined : toShape(d.opt, v, types, false);
+  if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
+    const out = [];
+    for (let i = 0; i < v.length; i++) {
+      const each = hasOwn(d, "list") ? d.list : d.tuple[i];
+      defineProperty(out, i, { value: toShape(each, v[i], types, false), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  if (hasOwn(d, "res")) {
+    return v[0] === 0
+      ? own([["ok", true], ["value", toShape(d.res[0], v[1], types, false)]])
+      : own([["ok", false], ["error", toShape(d.res[1], v[1], types, false)]]);
+  }
+  if (hasOwn(d, "rec")) {
+    const fields = types[d.rec].fields;
+    const entries = [];
+    for (let i = 0; i < fields.length; i++) {
+      const [name, fd] = fields[i];
+      const x = toShape(fd, v[i], types, false);
+      if (!(x === undefined && typeof fd === "object" && hasOwn(fd, "opt"))) entries[entries.length] = [name, x];
+    }
+    return own(entries);
+  }
+  if (hasOwn(d, "enum")) return types[d.enum].cases[v];
+  return v;
+}
+
+/**
+ * A value from JavaScript, checked against descriptor `d` and copied into the plain form
+ * the module reads. Each property is read once, and only an object's own (decision 0068);
+ * nothing is converted. A value that doesn't fit throws `WrongShape` with its path.
+ */
+function fromShape(d, v, types, path, depth) {
+  if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
+  if (typeof d === "string") {
+    if (!FITS[d](v)) throw new WrongShape(path, shapeOf(v), d);
+    return v;
+  }
+  if (hasOwn(d, "opt")) return v === undefined || v === null ? undefined : fromShape(d.opt, v, types, path, depth + 1);
+  if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
+    if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const n = v.length;
+    if (hasOwn(d, "tuple") && n !== d.tuple.length) {
+      throw new WrongShape(path, `an array of ${n}`, said(d, types));
+    }
+    if (n > MAX_ITEMS) throw new WrongShape(path, `an array of ${n} items`, said(d, types));
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const item = hasOwn(v, i) ? v[i] : undefined;
+      const each = hasOwn(d, "list") ? d.list : d.tuple[i];
+      defineProperty(out, i, { value: fromShape(each, item, types, `${path}[${i}]`, depth + 1), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  if (hasOwn(d, "res")) {
+    if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const ok = hasOwn(v, "ok") ? v.ok : undefined;
+    if (ok === true) return [0, fromShape(d.res[0], hasOwn(v, "value") ? v.value : undefined, types, `${path}.value`, depth + 1)];
+    if (ok === false) return [1, fromShape(d.res[1], hasOwn(v, "error") ? v.error : undefined, types, `${path}.error`, depth + 1)];
+    throw new WrongShape(`${path}.ok`, shapeOf(ok), "bool");
+  }
+  if (hasOwn(d, "rec")) {
+    if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const out = [];
+    const fields = types[d.rec].fields;
+    for (let i = 0; i < fields.length; i++) {
+      const [name, fd] = fields[i];
+      const x = hasOwn(v, name) ? v[name] : undefined;
+      defineProperty(out, i, { value: fromShape(fd, x, types, `${path}.${name}`, depth + 1), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  if (hasOwn(d, "enum")) {
+    const cases = types[d.enum].cases;
+    let k = -1;
+    for (let i = 0; i < cases.length && typeof v === "string"; i++) if (cases[i] === v) k = i;
+    if (k < 0) throw new WrongShape(path, typeof v === "string" ? `"${v.length > 40 ? v.slice(0, 40) + "…" : v}"` : shapeOf(v), said(d, types));
+    return k;
+  }
+  throw new WrongShape(path, shapeOf(v), said(d, types));
 }
 
 export function ungranted(module, granted = []) {
@@ -491,6 +637,24 @@ export async function instantiate(given = {}) {
     trap: (code) => {
       throw new CairnPanic(TRAPS[code] ?? `a bug in the compiler: trap ${code}`, { module });
     },
+    // The plain form an `extern`'s values travel in (decision 0069): arrays the loader
+    // makes and reads, their items defined rather than set.
+    js_array: () => [],
+    js_push: (a, v) => {
+      defineProperty(a, a.length, { value: v, writable: true, enumerable: true, configurable: true });
+    },
+    js_at: (a, i) => a[i],
+    js_len: (a) => a.length,
+    js_is_undefined: (v) => (v === undefined ? 1 : 0),
+    js_undefined: () => undefined,
+    js_from_i32: (n) => n,
+    js_from_i64: (n) => n,
+    js_from_f64: (n) => n,
+    js_from_bool: (b) => b !== 0,
+    js_to_i32: (v) => v,
+    js_to_i64: (v) => v,
+    js_to_f64: (v) => v,
+    js_to_bool: (v) => (v ? 1 : 0),
     int_to_string: (n) => String(n),
     long_to_string: (n) => String(n),
     float_to_string: floatToString,

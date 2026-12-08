@@ -3588,6 +3588,11 @@ impl Checker<'_> {
                 "C0274",
             )),
             Ty::Never => Some(("a function that never returns has no value to cross".into(), "C0274")),
+            // JavaScript's `undefined` is `None`, so `Some(None)` would read as `None`.
+            Ty::Option(x) if matches!(**x, Ty::Option(_)) => Some((
+                format!("`{t}` can't cross to JavaScript: `None` and `Some(None)` would both be `undefined`"),
+                "C0274",
+            )),
             Ty::Option(x) | Ty::List(x) | Ty::Set(x) | Ty::Buffer(x) => self.crosses(x, incoming, caps, seen),
             Ty::Map(k, v) | Ty::Result(k, v) => self
                 .crosses(k, incoming, caps, seen)
@@ -5439,9 +5444,9 @@ impl Checker<'_> {
                 if name.name == "Unwrap" {
                     return Ty::Func(Vec::new(), inner.clone(), Caps::default());
                 }
-                if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str())
-                    || base.has_unknown()
-                {
+                // Whatever is inside, the Option or Result itself has no other member: an
+                // accumulator that `Fold(None, ...)` hasn't learnt the type of yet included.
+                if ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str()) {
                     return Ty::Unknown;
                 }
                 let is_option = matches!(base, Ty::Option(_));
@@ -5456,9 +5461,15 @@ impl Checker<'_> {
                         "get the value with `?`, `match` or `Unwrap()`",
                     )
                 };
+                // `_?` says nothing to a reader: before its type is known, say what it is.
+                let shown = match (base.has_unknown(), is_option) {
+                    (false, _) => format!("`{base}`"),
+                    (true, true) => "an optional value".to_string(),
+                    (true, false) => "a `Result`".to_string(),
+                };
                 let mut d = Diagnostic::error(
                     "C0203",
-                    format!("`{base}` has no member `{}`: {why}", name.name),
+                    format!("{shown} has no member `{}`: {why}", name.name),
                     name.span,
                 )
                 .with_label(how);

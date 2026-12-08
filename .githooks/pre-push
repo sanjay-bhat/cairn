@@ -10,6 +10,16 @@ root=$(git rev-parse --show-toplevel)
 # <local ref> <local sha> <remote ref> <remote sha>. A deleted ref's local sha is all zeros.
 pushed=$(awk '$2 !~ /^0+$/ { print $2 }' | sort -u)
 
+# Every commit not yet on a remote starts with "🐸 Kermitted", no exceptions
+# (scripts/kermit.sh). This runs first, and even when the checks below have already passed.
+if [ -n "$pushed" ]; then
+  # shellcheck disable=SC2086 # one argument a commit
+  if ! bash "$root/scripts/kermit.sh" check $pushed --not --remotes; then
+    printf '\n\033[31mPush stopped: reword those commits so they start with the header.\033[0m\n' >&2
+    exit 1
+  fi
+fi
+
 # scripts/check.sh leaves a note naming the commit when every check passed on it with a
 # clean tree. If that is exactly what is being pushed, and nothing has changed since, the
 # checks have already passed on it: running them again would only hold the connection open

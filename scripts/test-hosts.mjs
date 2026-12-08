@@ -52,7 +52,8 @@ const REFUSAL = "can't pause WebAssembly";
 // Programs that declare capabilities, and what a host has to grant to run each (decision
 // 0063). Every host runs one with the grant, and must refuse it without, before any of it
 // runs.
-const GRANTED = { uses: ["Db", "Clock"] };
+// `uses` also waits, so a host that can't is held to that refusal instead.
+const GRANTED = { uses: { grant: ["Db", "Clock"], waits: true } };
 const UNGRANTED = "which its host doesn't grant";
 
 const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));
@@ -60,7 +61,7 @@ const built = [...PROGRAMS, ...WAITING, ...Object.keys(GRANTED)].map((name) => {
   const src = resolve("tests/corpus/run", `${name}.crn`);
   execFileSync(cairn, ["build", src, "-o", join(dir, `${name}.wasm`)], { stdio: "pipe" });
   const expected = readFileSync(resolve("tests/corpus/run", `${name}.stdout`), "utf8");
-  return { name, expected, waits: WAITING.includes(name), grant: GRANTED[name] };
+  return { name, expected, waits: WAITING.includes(name) || !!GRANTED[name]?.waits, grant: GRANTED[name]?.grant };
 });
 
 const run = (cmd, argv, opts = {}) =>

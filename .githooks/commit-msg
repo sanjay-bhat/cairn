@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The last word on a commit's subject: if "🐸 Kermitted" was taken out in the editor, it goes
+# back in (see prepare-commit-msg).
+set -euo pipefail
+exec bash "$(dirname "$0")/../scripts/kermit.sh" ensure "$1"

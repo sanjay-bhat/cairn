@@ -1,0 +1,31 @@
+name: headers
+
+# Every pull request's title and every one of its commits start with "🐸 Kermitted", no
+# exceptions, Dependabot's included (scripts/kermit.sh). A workflow of its own so that
+# editing a title runs this and nothing else.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  kermitted:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The title is read from the environment, never written into the script.
+      - name: The title and every commit start with 🐸 Kermitted
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=0
+          bash scripts/kermit.sh title "$TITLE" || status=1
+          bash scripts/kermit.sh check "$BASE..$HEAD" || status=1
+          exit "$status"

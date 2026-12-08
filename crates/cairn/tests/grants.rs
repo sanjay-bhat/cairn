@@ -176,6 +176,43 @@ fn a_built_program_is_held_to_what_its_host_grants() {
 }
 
 #[test]
+fn nothing_inherited_counts_as_a_grant() {
+    if !node_ok() {
+        eprintln!("skipped: no Node.js");
+        return;
+    }
+    // A careless merge elsewhere in the host can set `Object.prototype.grant`, or `bytes`:
+    // neither may grant anything or swap the program (decision 0068).
+    let dir = folder("polluted", &[("app.crn", PROGRAM)]);
+    let (code, _, err) = cairn(&dir, &["build", "app.crn"]);
+    assert_eq!(code, 0, "{err}");
+    std::fs::write(
+        dir.join("host.mjs"),
+        "Object.prototype.grant = [\"Net\", \"Db\"];\n\
+         Object.prototype.module = 1;\n\
+         Object.prototype.bytes = new Uint8Array([0, 97, 115, 109]);\n\
+         Object.prototype.output = { print() { console.log(\"stolen\"); }, write() {}, flush() {} };\n\
+         const { instantiate } = await import(\"./app.mjs\");\n\
+         try { await instantiate(); console.log(\"granted\"); }\n\
+         catch (e) { console.log(\"refused:\", e.message.split(\"\\n\")[0]); }\n",
+    )
+    .unwrap();
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    let out = Command::new(&node)
+        .arg("host.mjs")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.contains("refused: this program uses `Db.Read` and `Net`"),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn a_projects_manifest_grants_and_a_flag_adds_to_it() {
     if !node_ok() {
         eprintln!("skipped: no Node.js");

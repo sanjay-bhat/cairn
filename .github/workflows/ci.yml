@@ -176,8 +176,11 @@ jobs:
           node-version: 24
       - name: The grammars' tests, and the copies each package carries
         working-directory: editors
+        # No dependency's install script runs (decision 0068), except the one named here,
+        # which fetches the tree-sitter binary the tests use.
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm rebuild tree-sitter-cli
           node build.mjs --check
           npm test
       - name: Install Vim, Emacs, Neovim and Helix
@@ -199,8 +202,10 @@ jobs:
           node editors/test/editors.test.mjs --require vim,neovim,helix,emacs
       - name: The extension, inside VS Code
         working-directory: editors/vscode
+        # No dependency's install script runs (decision 0068), except the packager's own.
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm rebuild @vscode/vsce-sign
           xvfb-run -a node test/run.mjs
           npx vsce package --out vscode-extension.vsix --skip-license
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

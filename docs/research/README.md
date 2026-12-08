@@ -8,6 +8,8 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Feature research B: languages](2026-12-05-features-languages.md) | What do comparable languages have that Cairn lacks, what do they get wrong, and what can only Cairn do? |
 | [Research C: C++](2026-12-07-cpp.md) | What qualities of C++ can Cairn adopt? (asked 7 December 2026; [decision 0066](../decisions/0066-ideas-from-cpp.md) adopted all twelve proposals) |
 | [Research D: PHP and Laravel](2026-12-07-php-laravel.md) | What qualities of PHP and Laravel can Cairn adopt? (asked 7 December 2026; [decision 0067](../decisions/0067-ideas-from-php-and-laravel.md) adopted all fourteen proposals) |
+| [Research E: JavaScript and npm](2026-12-07-javascript-npm.md) | What should Cairn learn from the vulnerabilities of JavaScript, Node and npm, at its JavaScript boundary above all? (asked 7 December 2026; [decision 0068](../decisions/0068-lessons-from-javascript-and-python-security.md) adopted all fifteen proposals) |
+| [Research F: Python and AI agents](2026-12-07-python-ai.md) | What should Cairn learn from the vulnerabilities of Python, PyPI and the AI-agent frameworks? (asked 7 December 2026; [decision 0068](../decisions/0068-lessons-from-javascript-and-python-security.md) adopted all sixteen proposals) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -23,7 +25,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 25 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 0 of 14 from report D.
+Open now: 25 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 0 of 14 from report D, 0 of 15 from report E, 0 of 16 from report F.
 
 ## Report A: builders
 
@@ -160,3 +162,48 @@ What it declined is not listed: it stays declined. The framework's items are mar
 | D-12 | Decoding goes through a type's own check | Phase 6 | Adopted, Phase 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-13 | Jobs as durable functions with data-only arguments | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-14 | One shape for validation errors | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+
+## Report E: JavaScript and npm
+
+What it declined is not listed: it stays declined.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| E-1 | The loader reads only options passed to it; imports with no prototype | Phase 4 | Adopted, fixed in Phase 4 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-2 | The crossing never coerces and reads each value once; no raw exports | Phase 4 | Adopted, built with `extern` in milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-3 | Own data properties only; no `__proto__` fields across | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-4 | `Bytes` handed to an `extern` are copied | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-5 | An import namespace per capability; one section of each kind; a module hash | Phase 4 | Adopted, milestone 6 (the hash in 6 or 7) ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-6 | Number parsing in linear time; `[Pattern]` that can't backtrack | Phase 4 | Adopted: the parsing fixed in Phase 4, patterns in Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-7 | Decoding limits with no panics; a `long` from a JSON number's digits | Phase 4 | Adopted, milestone 6 with `Std.Http` ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-8 | `[modules]` pinned, aged and checked to exist | Phase 4 | Adopted, milestones 6 and 7 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-9 | `cairn run` and `cairn test` under Node's permission model | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-10 | npm publishing hygiene; no install scripts in CI | Phase 4 | Adopted: CI fixed in Phase 4, publishing in milestone 7 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-11 | A strict Content-Security-Policy and Trusted Types test; no HTML string sink | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-12 | Built-ins captured when the loader loads; works after `lockdown()` | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-13 | Only borrowed callbacks re-enter during a synchronous `extern` call | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-14 | npm modules in compartments, optional | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-15 | The lockfile regenerated and compared; advisories filtered by reach | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+
+## Report F: Python and AI agents
+
+What it declined is not listed: it stays declined.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| F-1 | Traces sealed by the host; approvals never replayed into a live run | Phase 5 | Adopted, Phase 5 (format) and 7 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-2 | Model-written SQL only through `Sql.Check`; checking never runs code | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-3 | A size limit on what the compiler works out for a constant | Phase 4 | Adopted, fixed in Phase 4 (C0244) ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-4 | Each turn of a `for` loop has its own variable | Phase 4 | Adopted, built in Phase 4; changes decision 0019 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-5 | Prompt templates filled by name only, checked when compiling | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-6 | A warning for an agent with the lethal trifecta of tools | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-7 | `Net` kept from private and metadata addresses | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-8 | `RelPath`, and files opened beneath the host's root | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-9 | The host scrubs the secrets it handed out from traces and spans | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-10 | JavaScript modules pinned, no install scripts, shown as whole-host | Phase 4 | Adopted, milestone 6 and Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-11 | Scoped grants per dependency in the lockfile; the compiler verified | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-12 | MCP tool definitions pinned by hash | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-13 | `[Pattern]` without unbounded backtracking, beside `[MaxLength]` | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-14 | A default worked out at each call, in the spec | Phase 4 | Adopted, written in chapter 1 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-15 | Contracts checked everywhere by default | Phase 7 | Adopted, Phase 7; widens 0066 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-16 | A guard against invented packages | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |

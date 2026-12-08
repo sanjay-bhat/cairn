@@ -1,0 +1,8 @@
+error[C0244]: the constant `L13` would be longer than 65536 bytes of text
+  --> src/texts.crn:17:19
+   |
+17 | let L13: string = L12 + L12;
+   |                   ^^^^^^^^^ too long for a constant
+   = note: a constant is worked out by the compiler, which holds it whole; text this long belongs in a file the program reads, or is made when it runs
+
+Checked 2 files: 1 error.

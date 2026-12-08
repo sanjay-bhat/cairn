@@ -679,6 +679,16 @@ The second: `"x" + 1 + 2` gives `"x12"`, but `1 + 2 + "x"` gives `"3x"`. The ans
 
 The third waits for Cairn's web server: a request handler that remembers things between requests can leak one user's data to the next. Laravel's fast mode has pages of warnings about it. Cairn plans to make it a compile error instead of a page of warnings.
 
+### Two burglars hired to case the house (decision 68)
+
+Then came the part where you hire burglars. Two AI researchers were sent to study how JavaScript and Python programs get broken into, and then to try the same tricks on Cairn.
+
+They got in. A sneaky trick in JavaScript lets one careless library quietly change the default settings of every object in the program. The researchers used it to tell Cairn's brand-new permission check "yes, the network is allowed" when nobody had said so. That check had been written the same day. It now only listens to what it's actually told.
+
+Three more: a long run of digits followed by a letter could keep the number reader busy for seconds (now it takes a blink); thirty lines of text that each doubled the one before made the compiler eat 24 GB of memory (now there's a size limit); and functions made inside a counting loop all remembered the loop's last number instead of their own (now each turn of the loop keeps its own, as Go and modern JavaScript do).
+
+The rest of their list is about the door Cairn is building next, the one that lets it talk to JavaScript libraries. Every value that comes through gets checked once and never quietly converted, and a library gets a copy of your data, not a window into all of it.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

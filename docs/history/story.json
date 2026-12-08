@@ -3383,6 +3383,42 @@
             "decision:0066",
             "doc:docs/research/2026-12-07-php-laravel.md"
           ]
+        },
+        {
+          "id": "d0068-security-history",
+          "title": "Burglars, invited",
+          "scene": "ledger",
+          "caption": "Two agents studied how JavaScript and Python programs get broken into, then tried it on Cairn. Four tricks worked, and each is fixed.",
+          "file": "decision 0068",
+          "rows": [
+            [
+              "Object.prototype.grant",
+              "granted Net to anyone; fixed"
+            ],
+            [
+              "20,000 digits and a letter",
+              "1.8 s to parse; now linear"
+            ],
+            [
+              "30 doubling constants",
+              "24 GB in the checker; capped"
+            ],
+            [
+              "lambdas in a for loop",
+              "all saw 3; each turn its own"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The four fixed now are holes, not choices."
+            }
+          ],
+          "sources": [
+            "decision:0068",
+            "doc:docs/research/2026-12-07-javascript-npm.md",
+            "doc:docs/research/2026-12-07-python-ai.md"
+          ]
         }
       ]
     },

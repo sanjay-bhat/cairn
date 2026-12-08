@@ -1,0 +1,9 @@
+// A long run of digits that isn't a number is refused in time linear in its length
+// (decision 0068): the loader's pattern for `double.Parse` once backtracked, and 20,000
+// digits and a letter took two seconds.
+let digits = "1".Repeat(1_000_000);
+Console.Print(double.Parse(digits + "x"));
+Console.Print(double.Parse("12.5e3"));
+Console.Print(double.Parse(".5"));
+Console.Print(double.Parse("5."));
+Console.Print(double.Parse("1e"));

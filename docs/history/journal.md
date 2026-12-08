@@ -2505,3 +2505,31 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   `C0241-outside-entry` now use interpolation; the old `C0204-function-joined` became
   `C0290-joined-not-string`. `run/lists-nested` grows a list in its loop on purpose
   (decision 0018), so its expected output now has the C0294 warning.
+
+## 2026-12-07: what JavaScript's and Python's security history teaches (decision 0068)
+
+- **Asked.** Two more independent agents, read-only: one on JavaScript, Node and npm,
+  one on Python, PyPI and the AI-agent frameworks, each asked for vulnerabilities and to
+  try them on Cairn. Their reports are research E and F.
+- **Checked.** Four findings, on the compiler: `Object.prototype.grant = ["Db","Clock"]`
+  made the loader run `run/uses.crn` with nothing granted; `double.Parse`'s pattern took
+  1.8 s on 20,000 digits and a letter; lambdas made in `for (var i ...)` all gave 3; and
+  doubling string constants doubled `cairn check`'s memory with each line (337 MB at 22).
+- **Fixed.** The loader copies only its own options into an object with no prototype,
+  validates the grant list, and gives its import objects no prototype. The pattern is
+  `(?:\d+(?:\.\d*)?|\.\d+)`, the same strings in linear time. A constant's text is
+  capped at 65,536 bytes (C0244); the thirty-line project now stops at `L13` in 0.02 s.
+  A `for` loop's captured variable gets a fresh box, holding the same value, before
+  each step, which is Go's rule: a lambda keeps its turn's value and a change in the body
+  still reaches the step.
+- **CI.** `--ignore-scripts` everywhere npm installs, with `npm rebuild` for the two
+  packages whose scripts are needed: `tree-sitter-cli` (its binary) and
+  `@vscode/vsce-sign`. A blanket switch would have broken the editors' tests.
+- **Decided for later.** The `extern` boundary's rules, built next in milestone 6, and
+  the rest in Phases 5 to 8, all in the record.
+- **Fuzz seed 36, an older bug.** A lambda kept in a local, called with type arguments
+  (`at<(int, int)>()`), checked clean, its missing argument unnoticed, and the build
+  failed with an internal error. The checker said nothing because a function value
+  skipped the "takes no type arguments" error. It is C0205 now, with
+  `errors/C0205-lambda-type-arguments.crn`. The pushed tip had the same bug; nothing in
+  today's changes caused it. Seed 37 was clean.

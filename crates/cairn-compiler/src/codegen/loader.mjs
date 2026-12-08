@@ -28,7 +28,7 @@ export class CairnPanic extends Error {
     super(message, options);
     this.name = "CairnPanic";
     // The compiled module it came from, when that is known: its lines are read from it.
-    if (options?.module) Object.defineProperty(this, "module", { value: options.module });
+    if (options && Object.hasOwn(options, "module")) Object.defineProperty(this, "module", { value: options.module });
   }
 }
 
@@ -229,6 +229,7 @@ const stringMethods = {
 
 // JS String Builtins, written in JavaScript for engines that don't provide them natively.
 const jsString = {
+  __proto__: null,
   concat: (a, b) => a + b,
   equals: (a, b) => (a === b ? 1 : 0),
   compare: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
@@ -287,7 +288,13 @@ async function readModule() {
  * which runs one of the exports by name and resolves to what it gives: use it for anything
  * that may wait (`call("main")`), since a program that waits has to be entered through it.
  */
-export async function instantiate(options = {}) {
+export async function instantiate(given = {}) {
+  // Only what the caller passed counts, never what an object inherits: a polluted
+  // `Object.prototype.grant` must not grant anything (decision 0068).
+  const options = Object.create(null);
+  for (const key of ["module", "bytes", "grant", "output", "buffers"]) {
+    if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
+  }
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
   // already holds (the playground compiles one in the browser); otherwise it's the .wasm
@@ -321,7 +328,8 @@ export async function instantiate(options = {}) {
   // Nothing is granted unless the host says so (decision 0063): `options.grant` lists the
   // capabilities it gives this program. One the program declares and the host doesn't
   // grant stops it here, before any of it runs.
-  const missing = ungranted(module, options.grant ?? []);
+  const granted = Array.isArray(options.grant) ? options.grant.filter((g) => typeof g === "string") : [];
+  const missing = ungranted(module, granted);
   if (missing.length > 0) {
     const names = missing.map((c) => `\`${c}\``);
     const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names.at(-1);
@@ -331,7 +339,7 @@ export async function instantiate(options = {}) {
   // engine with the built-ins supplies it; for the others, each name is its own value.
   // Asked for by name, not listed with `WebAssembly.Module.imports`, which Safari can't do
   // for every module.
-  const strings = new Proxy({}, { get: (_, name) => (typeof name === "string" ? name : undefined) });
+  const strings = new Proxy(Object.create(null), { get: (_, name) => (typeof name === "string" ? name : undefined) });
   // `options.output` ({ print, write, flush }) takes what the program prints, in place of
   // stdout or the console: `cairn test` uses it to keep each test's output with the test.
   const output = options.output ?? makeOutput();
@@ -344,7 +352,10 @@ export async function instantiate(options = {}) {
     typeof FinalizationRegistry === "function"
       ? new FinalizationRegistry(({ ptr, bytes }) => wasm["cairn.release"]?.(ptr, bytes))
       : null;
+  // No prototype on what the module imports from: an import the loader doesn't define
+  // must not be found on a polluted `Object.prototype`.
   const cairn = {
+    __proto__: null,
     print: (s) => output.print(s),
     write: (s) => output.write(s),
     panic: (message) => {
@@ -365,7 +376,8 @@ export async function instantiate(options = {}) {
     parse_ok: (s, kind) => {
       // A number too big for a `double` doesn't fit the type, so it isn't one.
       if (kind === 2) {
-        const ok = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) && Number.isFinite(Number(s));
+        // Written so it can't backtrack: a long run of digits takes linear time (decision 0068).
+        const ok = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s) && Number.isFinite(Number(s));
         return ok ? 1 : 0;
       }
       if (!/^[+-]?\d+$/.test(s)) return 0;
@@ -736,6 +748,7 @@ export async function instantiate(options = {}) {
   cairn.stream_close = waiting ? new WebAssembly.Suspending(streamClose) : streamClose;
   cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
   const instance = await WebAssembly.instantiate(module, {
+    __proto__: null,
     cairn,
     "wasm:js-string": jsString,
     "'": strings,

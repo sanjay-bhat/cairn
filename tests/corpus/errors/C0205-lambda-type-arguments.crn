@@ -1,0 +1,10 @@
+// A lambda kept in a local isn't generic, so it takes no type arguments. `at<(int, int)>()`
+// once checked clean, its missing argument unnoticed, and couldn't be built: the fuzzer
+// found it in a changed copy of bench/models/tasks/023-shortest-path (seed 36).
+int Twice(int x) {
+    let at = (int r) => r * 2;
+    let seen = at<(int, int)>();
+    return x + at<int>(1);
+}
+
+Console.Print(Twice(2));

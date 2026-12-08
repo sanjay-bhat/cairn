@@ -124,7 +124,8 @@ jobs:
       - name: Package the extension
         working-directory: editors/vscode
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm rebuild @vscode/vsce-sign
           npm version "${{ needs.version.outputs.version }}" --no-git-tag-version --allow-same-version
           npx vsce package --out "cairn-vscode-${{ needs.version.outputs.tag }}.vsix" --skip-license
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

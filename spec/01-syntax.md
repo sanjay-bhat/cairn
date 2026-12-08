@@ -164,6 +164,10 @@ foreach (i in 0..=n) { ... }    // 0 to n
 break; continue; return value;
 ```
 
+**Each turn of a `for` loop has its own variable** ([decision 0068](../docs/decisions/0068-lessons-from-javascript-and-python-security.md)), as in Go and JavaScript's `for (let ...)`: a lambda made in one turn keeps that turn's value, and the next turn starts from a copy of it before the step runs. A change the body makes to it still reaches the step. `foreach` already gives each turn its own.
+
+**A default argument is worked out at each call**, in the function called: `List<int> acc = []` is a new list every time (decision 0068).
+
 `++` and `--` are statements, not expressions: `i++` can't appear inside another expression.
 
 `break` and `continue` leave the innermost loop around them, and only from its body: not from a loop's condition, step or range, where it would be unclear which loop they mean (as in Rust).

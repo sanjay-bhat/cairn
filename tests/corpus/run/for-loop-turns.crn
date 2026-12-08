@@ -1,0 +1,17 @@
+// Each turn of a `for` loop has its own variable (decision 0068): a lambda made in a turn
+// keeps that turn's value, where all three once saw the last. A change the body makes still
+// reaches the step, and a lambda made after it sees it.
+var made: List<Func<int>> = [];
+for (var i = 0; i < 3; i += 1) {
+    made.Add(() => i);
+}
+Console.Print(made.Select(f => f()));
+
+var skipped: List<Func<int>> = [];
+for (var i = 0; i < 6; i += 1) {
+    if (i == 1) {
+        i += 2;
+    }
+    skipped.Add(() => i * 10);
+}
+Console.Print(skipped.Select(f => f()));

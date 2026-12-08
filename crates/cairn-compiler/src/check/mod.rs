@@ -6869,6 +6869,20 @@ impl Checker<'_> {
                         Diagnostic::error("C0205", "this takes no type arguments", base.span)
                             .with_label("not a generic function or type"),
                     );
+                } else if let (Ty::Func(..), ExprKind::Name(id)) = (&t, &base.kind) {
+                    // `at<int>(1)` where `at` is a lambda kept in a local: a lambda isn't
+                    // generic, and this once checked clean and couldn't be built (fuzz seed 36).
+                    if self.lookup_local(&id.name).is_some() {
+                        self.err(
+                            Diagnostic::error(
+                                "C0205",
+                                format!("`{}` is a function kept in a value, and takes no type arguments", id.name),
+                                base.span,
+                            )
+                            .with_label("a lambda isn't generic")
+                            .with_note("call it without them: its parameters already have their types"),
+                        );
+                    }
                 }
                 self.args_unknown(args);
                 Ty::Unknown

@@ -256,6 +256,18 @@ Beside milestone 6, seven small changes adopted from two independent agents' rep
 
 Later in the phase: `Std.Time` with no bare numbers for time (milestone 6), a warning for arguments that look swapped once its false alarms are counted, and new suppressions and `let _ =` drops listed in the pull-request report. Not started.
 
+## From JavaScript's and Python's security history (decision 0068)
+
+Two independent agents studied the vulnerabilities of JavaScript and npm ([research E](research/2026-12-07-javascript-npm.md)) and of Python and its AI frameworks ([research F](research/2026-12-07-python-ai.md)). Fixed now, each with a test:
+
+- **The loader reads only options passed to it**, and its import objects have no prototype. A polluted `Object.prototype.grant` had made it run a program nothing granted, undoing decision 0063 (`crates/cairn/tests/grants.rs`).
+- **Number parsing can't backtrack.** 20,000 digits and a letter took 1.8 s in `double.Parse`; a million now take a moment (`run/parse-long-number`).
+- **A constant's text is capped at 64 KB** (C0244). Thirty lines that each doubled a string had made `cairn check` use 24 GB; now the first line past the cap is an error (`projects/C0244-constant-too-long`).
+- **Each turn of a `for` loop has its own variable**, changing decision 0019: lambdas made in three turns give 0, 1 and 2, not 3, 3 and 3 (`run/for-loop-turns`). And a default argument is worked out at each call, now written in chapter 1.
+- **CI runs no npm install script** but the two named that the editors' tests and the packager need.
+
+Decided for the `extern` boundary, which milestone 6 builds next: values never coerced and each read once, own properties only, `Bytes` copied, an import namespace per capability, decoding limits with no panics, `[modules]` pinned by hash, the loader's built-ins captured, a re-entry rule, Node's permission model for `cairn run`, a strict Content-Security-Policy test.
+
 ## After the phase
 
 Cairn's first real library, an unofficial typed client for Stripe's API, is written once Phase 4 lands (decision 0033). It is where Cairn's own generator of clients is built.

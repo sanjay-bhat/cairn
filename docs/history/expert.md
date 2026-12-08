@@ -877,6 +877,12 @@ Record: [0066](../decisions/0066-ideas-from-cpp.md). Research: [report C](../res
 
 Record: [0067](../decisions/0067-ideas-from-php-and-laravel.md). Research: [report D](../research/2026-12-07-php-laravel.md).
 
+### 0068: what JavaScript's and Python's security history teaches
+
+**Asked** by the maintainer, after C++ and PHP: which languages to study for their vulnerabilities. Two independent agents went, one to JavaScript, Node and npm, one to Python, PyPI and the AI-agent frameworks. Four of their findings were confirmed against the compiler: a polluted `Object.prototype.grant` made the loader run a program nothing granted (decision 0063's rule, built that day); the loader's pattern for `double.Parse` took 1.8 s on 20,000 digits and a letter; three lambdas made in a `for` loop all saw 3 (decision 0019's rule); and doubling string constants made `cairn check` use memory that doubled with each line, 24 GB at thirty. **Chosen by the maintainer**, everything, as recommended. Fixed now: the loader reads only its own options and builds imports with no prototype; the pattern can't backtrack; a constant's text is capped at 64 KB (C0244); each turn of a `for` loop has its own variable; CI runs only two named install scripts. Decided for milestone 6's `extern` boundary: no coercion and one read for each value crossing, own properties only, `Bytes` copied, an import namespace per capability, decoding limits with no panics, `[modules]` pinned by hash. Later: sealed traces and no approvals replayed into live runs, `Net` kept from private addresses, file confinement, secret scrubbing (Phase 5); model-written SQL only through the checker, templates by name, a lethal-trifecta warning, pinned MCP tools (Phase 6); contracts checked everywhere (Phase 7); lockfile and package checks (Phase 8).
+
+Record: [0068](../decisions/0068-lessons-from-javascript-and-python-security.md). Research: [report E](../research/2026-12-07-javascript-npm.md), [report F](../research/2026-12-07-python-ai.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

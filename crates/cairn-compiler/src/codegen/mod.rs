@@ -2468,7 +2468,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, &t, e.span),
             ExprKind::While { cond, body } => {
                 self.scopes.push(HashMap::new());
-                let r = self.loop_(Some(cond), None, body);
+                let r = self.loop_(Some(cond), None, body, &[]);
                 self.scopes.pop();
                 r?;
                 Ok(Ty::Void)
@@ -2479,7 +2479,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 step,
                 body,
             } => {
-                // The loop's own `var` is shared with the lambdas in the loop, like any other.
+                // Each turn of the loop has its own `var` (decision 0068): a lambda made in
+                // one turn keeps that turn's value. Captured, it lives in a box, and a new
+                // box holding the same value is made before each step.
                 let mut inside = std::collections::HashSet::new();
                 crate::syntax::walk::lambda_names(e, &mut inside);
                 self.captured.push(inside);
@@ -2488,7 +2490,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     if let Some(s) = init {
                         self.stmt(s)?;
                     }
-                    self.loop_(cond.as_deref(), step.as_deref(), body)
+                    let fresh: Vec<(u32, u32)> = self
+                        .scopes
+                        .last()
+                        .map(|s| {
+                            s.values()
+                                .filter_map(|v| match v {
+                                    Var::Boxed { local, idx, .. } => Some((*local, *idx)),
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    self.loop_(cond.as_deref(), step.as_deref(), body, &fresh)
                 })();
                 self.scopes.pop();
                 self.captured.pop();
@@ -3355,7 +3369,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
     // ------------------------------------------------------------------------ control flow
 
     /// `while`, and `for` after its initialiser. `step` runs after the body and on `continue`.
-    fn loop_(&mut self, cond: Option<&Expr>, step: Option<&Expr>, body: &Expr) -> R {
+    /// `fresh`: the boxes of a `for` loop's captured variables, each replaced by a new box
+    /// holding the same value before the step, so every turn has its own.
+    fn loop_(
+        &mut self,
+        cond: Option<&Expr>,
+        step: Option<&Expr>,
+        body: &Expr,
+        fresh: &[(u32, u32)],
+    ) -> R {
         use Instruction as I;
         self.emit(I::Block(BlockType::Empty));
         self.labels.push(Label::Break);
@@ -3379,6 +3401,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
         r?;
         self.labels.pop();
         self.emit(I::End);
+        for &(local, idx) in fresh {
+            self.emit(I::LocalGet(local));
+            self.emit(I::StructGet {
+                struct_type_index: idx,
+                field_index: 0,
+            });
+            self.emit(I::StructNew(idx));
+            self.emit(I::LocalSet(local));
+        }
         if let Some(s) = step {
             self.expr_as(s, &Ty::Void)?;
         }

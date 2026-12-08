@@ -8457,6 +8457,30 @@ impl Checker<'_> {
                     )
                     .with_label("this gives no value"),
                 );
+            } else if let Some(p) = params.iter().find(|p| holds_void(&p.ty.subst(&inferred))) {
+                // `Box([], Some(()))`: the `()` inside an argument makes `T` `void`, and a
+                // parameter such as `List<T> Items` would then hold it, as a written
+                // `List<void>` would (found by the fuzzer, seed 43).
+                let at = args
+                    .iter()
+                    .find(|a| {
+                        let t = self.types.at(a.value.span);
+                        holds_void(&t)
+                    })
+                    .map_or(span, |a| a.value.span);
+                let whose = if p.name.starts_with('#') {
+                    String::new()
+                } else {
+                    format!(": its `{}` would be `{}`", p.name, p.ty.subst(&inferred))
+                };
+                self.err(
+                    Diagnostic::error(
+                        "C0204",
+                        format!("`{label}` would hold `void` here{whose}"),
+                        at,
+                    )
+                    .with_label("this holds no value"),
+                );
             }
         }
         inferred

@@ -56,7 +56,7 @@ pub(super) enum MapFn {
 /// The Wasm types of one map or set type.
 #[derive(Clone, Copy)]
 pub(super) struct MapTy {
-    map: u32,
+    pub(super) map: u32,
     entry: u32,
     entries: u32,
     index: u32,
@@ -1213,7 +1213,7 @@ impl FnGen<'_, '_> {
         Ok(())
     }
 
-    fn map_parts(&mut self, t: &Ty, span: Span) -> R<(MapTy, Ty, Ty)> {
+    pub(super) fn map_parts(&mut self, t: &Ty, span: Span) -> R<(MapTy, Ty, Ty)> {
         self.valtype(t, span)?;
         self.m.map_ty(t).ok_or(())
     }

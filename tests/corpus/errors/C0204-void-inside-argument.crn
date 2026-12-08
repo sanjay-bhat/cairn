@@ -1,0 +1,6 @@
+// The `()` inside `Some(())` makes `T` `void`, and `Items` would then be a `List<void>`,
+// which holds nothing. Found by the fuzzer (seed 43): the checker passed it and the code
+// generator couldn't build it.
+record Box<T>(List<T> Items, T? Extra);
+
+let box = Box([], Some(()));

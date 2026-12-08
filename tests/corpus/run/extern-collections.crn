@@ -1,0 +1,95 @@
+// Maps, sets, enums with data, generic records and `Bytes` crossing to JavaScript and back
+// (decision 0071). `Object.freeze` hands back the object it was given, so a value sent to
+// it comes back as the `Map`s, `Set`s and `Uint8Array` that went out, and has crossed both
+// ways; `JSON.stringify` shows what went out, and `JSON.parse` makes what comes in, wrong
+// shapes included. (Not `structuredClone`: on workerd it isn't the global object's own.)
+//@ grant: Ffi
+uses Ffi;
+
+enum Shape {
+    Circle(double Radius),
+    Rect(double Width, double Height),
+    Empty,
+}
+
+enum Size { Small, Large }
+
+record Box<T>(T Item, List<T> Spares, string? Label);
+
+record Stock(
+    Map<string, int> Counts,
+    Set<Size> Sizes,
+    Map<(int, int), string> Grid,
+    List<Shape> Shapes,
+    Box<int> Box,
+    Bytes Data);
+
+[Js("Object.freeze")]
+extern Result<Stock, JsError> Copy(Stock stock) uses Ffi;
+
+[Js("JSON.stringify")]
+extern string ShowShapes(List<Shape> shapes) uses Ffi;
+
+[Js("JSON.stringify")]
+extern string ShowGrid(Map<(int, int), string> grid) uses Ffi;
+
+[Js("JSON.stringify")]
+extern string ShowCounts(Map<string, int> counts) uses Ffi;
+
+[Js("JSON.stringify")]
+extern string ShowBox(Box<string> box) uses Ffi;
+
+[Js("JSON.parse")]
+extern Result<Map<(int, int), string>, JsError> ReadGrid(string text) uses Ffi;
+
+[Js("JSON.parse")]
+extern Result<Shape, JsError> ReadShape(string text) uses Ffi;
+
+[Js("JSON.parse")]
+extern Result<Map<string, int>, JsError> ReadCounts(string text) uses Ffi;
+
+[Js("JSON.parse")]
+extern Result<Bytes, JsError> ReadBytes(string text) uses Ffi;
+
+let sizes: Set<Size> = [Size.Large].ToSet();
+let data = Bytes(3);
+data[0] = 7;
+data[2] = 255;
+let stock = Stock(
+    ["pens": 3, "ink": 0],
+    sizes,
+    [(0, 0): "start", (2, 1): "end"],
+    [Shape.Circle(1.5), Shape.Rect(2.0, 3.0), Shape.Empty],
+    Box(1, [2, 3], None),
+    data);
+
+// Going out, and back.
+let back = Copy(stock).Unwrap();
+Console.Print(back.Counts);
+Console.Print(back.Sizes);
+Console.Print(back.Grid);
+Console.Print(back.Shapes);
+Console.Print(back.Box);
+Console.Print($"{back.Data.Count} bytes: {back.Data[0]} {back.Data[1]} {back.Data[2]}");
+Console.Print(back.Counts == stock.Counts && back.Grid == stock.Grid && back.Shapes == stock.Shapes);
+
+// A copy, not the same memory: changing one leaves the other.
+back.Data[0] = 1;
+Console.Print($"{stock.Data[0]} {back.Data[0]}");
+
+// What went out: a case with data is `{ kind, ...fields }`; a map whose keys JavaScript
+// compares as Cairn does is a `Map` (which JSON writes as `{}`), and any other is pairs.
+Console.Print(ShowShapes(stock.Shapes));
+Console.Print(ShowGrid(stock.Grid));
+Console.Print(ShowCounts(stock.Counts));
+Console.Print(ShowBox(Box("a", ["b"], Some("c"))));
+
+// What comes in is checked as it is copied.
+Console.Print(ReadGrid("[[[1, 2], \"a\"], [[3, 4], \"b\"]]"));
+Console.Print(ReadGrid("[[[1, 2], \"a\"], [[1, 2], \"b\"]]"));
+Console.Print(ReadGrid("[[[1, 2]]]"));
+Console.Print(ReadShape("{\"kind\": \"Rect\", \"Width\": 1, \"Height\": 2}"));
+Console.Print(ReadShape("{\"kind\": \"Triangle\"}"));
+Console.Print(ReadShape("{\"kind\": \"Circle\", \"Radius\": \"big\"}"));
+Console.Print(ReadCounts("{\"pens\": 3}"));
+Console.Print(ReadBytes("[1, 2]"));

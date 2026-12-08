@@ -703,6 +703,12 @@ Next, the parcels got bigger: whole records, lists of them, things that might be
 
 The doorman got stricter too. He reads each label exactly once, so a sneaky value that says "7" the first time and "seven" the second can't slip through. He ignores anything a value merely inherited, so a library that scribbled on every object in the program can't hand Cairn a free coupon. And a JavaScript function that might blow up can be declared as giving back "a result or an error", in which case its explosion arrives as a tidy error value the program can deal with, not a crash.
 
+### Boxes of boxes (decision 71)
+
+Then came the awkward parcels: dictionaries, bags of things where each appears once, values that come in several flavours each carrying different stuff, and raw bytes. Each now crosses the door in a shape JavaScript knows: a dictionary becomes a JavaScript `Map` (or, when JavaScript can't compare its keys the way Cairn does, a list of pairs), and a flavoured value says which flavour it is in a `kind` label.
+
+The doorman learned to spot forgeries. Asked "are you a Map?", a value could just say yes, so he never asks the value: he asks the JavaScript engine itself, using tools he pocketed the moment he started work, before anyone could swap them out. A dictionary that lies about how many things it holds, or a library that rewires every dictionary in the program just before handing one over, gets exactly nowhere. Raw bytes are photocopied in both directions, so neither side can peek at the other's memory later. And a list of pairs that names the same key twice is sent back, because "which one did you mean?" is not a question a program should have to guess at.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

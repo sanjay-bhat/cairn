@@ -895,6 +895,12 @@ Record: [0069](../decisions/0069-bindings-checked.md). Spec: [chapter 7](../../s
 
 Record: [0070](../decisions/0070-extern-compound-values.md).
 
+### 0071: `extern`, third cut
+
+**Asked** by the rest of chapter 7's table: maps, sets, enums with data, generic records and `Bytes`, the values left after 0070 (functions, `async extern`, `extern class` and `JsValue` are handles, and go to a fourth cut). **The builder's calls**: a map or a set whose key JavaScript compares as Cairn does (a string, a whole number, a `bool`, an enum with no data) is a `Map` or a `Set`, any other an array of pairs or items, and a key given twice coming in is refused, found by writing each checked key as text in the loader; an enum with data is `{ kind, ...fields }`; `Bytes` is copied each way, through the buffer functions the module already exports, and may be 256 MB. The loader knows a `Map`, a `Set` or a `Uint8Array` by the engine's own getters taken at load (`Map.prototype`'s `size` throws on anything else) and reads them with the built-ins it took then, by index, never through an iterator. **Tried against it**: a binding returning a `Map` subclass that lies about its size and entries, replacing `Map.prototype.entries`, `Set.prototype.values` and the array iterator before it returns, defining `length` on a `Uint8Array`, and keeping a `Bytes` it was handed. Cairn got what each held, nothing replaced was called, and what JavaScript kept was a copy. The test's first count of calls was Node's own crypto code, loaded when the program drew its hash seed. **Left**: functions handed over, `async extern`, `extern class`, `JsValue`; `Buffer<T>` other than `Bytes`, and `Deque<T>`.
+
+Record: [0071](../decisions/0071-extern-collections-and-bytes.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

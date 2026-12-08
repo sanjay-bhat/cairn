@@ -117,7 +117,8 @@ function shapeOf(v) {
   if (typeof v === "bigint") return `\`${v}n\``;
   if (typeof v === "string") return "a string";
   if (v === undefined) return "nothing";
-  return `a ${typeof v === "function" ? "function" : typeof v}`;
+  if (Array.isArray(v)) return "an array";
+  return typeof v === "object" ? "an object" : `a ${typeof v}`;
 }
 
 // What a thrown value says, read once.
@@ -134,7 +135,9 @@ function thrown(e) {
  * bindings name, filled only with what the host handed over, `modules` (a `Map`, or an
  * object whose own properties count). A module or an export the host didn't hand over
  * stops the program before any of it runs. `hooks.panic(message)` throws a panic;
- * `hooks.enter` and `hooks.leave` mark a call into JavaScript.
+ * `hooks.enter` and `hooks.leave` mark a call into JavaScript; `hooks.bytesOut(bytes)` and
+ * `hooks.bytesIn(array, length)` copy a `Bytes` out of the module's memory and into a new
+ * one (decision 0071).
  */
 export function bindExterns(module, modules, hooks) {
   const lines = sectionLines(module, "cairn.externs");
@@ -142,6 +145,8 @@ export function bindExterns(module, modules, hooks) {
   if (lines.length === 0) return out;
   const parsed = lines.map((l) => JSON.parse(l));
   const types = parsed.at(-1).types ?? {};
+  // What the shapes need: the types, and the instance's hooks for copying `Bytes`.
+  const cx = { __proto__: null, types, bytesOut: hooks.bytesOut, bytesIn: hooks.bytesIn };
   const handed = (name) => {
     if (modules instanceof Map) return modules.has(name) ? modules.get(name) : undefined;
     if (modules !== null && typeof modules === "object" && hasOwn(modules, name)) return modules[name];
@@ -183,7 +188,7 @@ export function bindExterns(module, modules, hooks) {
     const want = jsResult ? ret.jsres : ret;
     out[`js:${from}`] ??= { __proto__: null };
     out[`js:${from}`][name] = (...args) => {
-      for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], types, true);
+      for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], cx, true);
       let v;
       hooks.enter();
       try {
@@ -196,7 +201,7 @@ export function bindExterns(module, modules, hooks) {
       }
       let plain;
       try {
-        plain = fromShape(want, v, types, "", 0);
+        plain = fromShape(want, v, cx, "", 0);
       } catch (e) {
         if (!(e instanceof WrongShape)) throw e;
         const said = `\`${shown}\` gave ${e.what}${e.path ? ` at \`${e.path}\`` : ""} from JavaScript, where its type says \`${e.wanted}\``;
@@ -238,18 +243,67 @@ class WrongShape extends Error {
 // is refused rather than read (decision 0068): no input stops the program by its size.
 const MAX_DEPTH = 64;
 const MAX_ITEMS = 1_000_000;
+// `Bytes` from JavaScript: as much as the module's buffers may hold.
+const MAX_BYTES = 256 * 1024 * 1024;
 const isArray = Array.isArray;
 const defineProperty = Object.defineProperty;
 
+// `Map`, `Set` and `Uint8Array` as the loader found them (decision 0071). Whether a value
+// is one is asked of the engine (a getter that throws on anything else), never of the
+// value, and its contents are read through these, so neither an own property nor a
+// replaced prototype method changes what Cairn gets.
+const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
+const JsMap = Map;
+const JsSet = Set;
+const mapSize = getter(Map.prototype, "size");
+const setSize = getter(Set.prototype, "size");
+const mapEntries = Map.prototype.entries;
+const setValues = Set.prototype.values;
+const mapSet = Map.prototype.set;
+const setAdd = Set.prototype.add;
+const setHas = Set.prototype.has;
+const mapIterNext = Object.getPrototypeOf(new Map().entries()).next;
+const setIterNext = Object.getPrototypeOf(new Set().values()).next;
+const TypedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
+const typedTag = getter(TypedArrayProto, Symbol.toStringTag);
+const typedLength = getter(TypedArrayProto, "length");
+const typedSet = TypedArrayProto.set;
+const JsUint8Array = Uint8Array;
+const stringify = JSON.stringify;
+
+// How many entries a `Map` (or `Set`, with `size`) holds, or -1 if `v` isn't one.
+function sizeOf(size, v) {
+  try {
+    return apply(size, v, []);
+  } catch {
+    return -1;
+  }
+}
+
+// What a checked key is, as text, so two keys equal in Cairn are equal here: a map
+// whose keys JavaScript can't compare comes as pairs, and a key given twice is refused.
+function keyText(p) {
+  if (isArray(p)) {
+    let out = "[";
+    for (let i = 0; i < p.length; i++) out += (i ? "," : "") + keyText(p[i]);
+    return out + "]";
+  }
+  if (typeof p === "bigint") return `${p}n`;
+  if (typeof p === "string") return apply(stringify, JSON, [p]);
+  return `${p}`;
+}
+
 // A descriptor as the message says the type.
 function said(d, types) {
-  if (typeof d === "string") return d;
+  if (typeof d === "string") return d === "bytes" ? "Bytes" : d;
   if (hasOwn(d, "opt")) return `${said(d.opt, types)}?`;
   if (hasOwn(d, "list")) return `List<${said(d.list, types)}>`;
   if (hasOwn(d, "tuple")) return `(${d.tuple.map((x) => said(x, types)).join(", ")})`;
   if (hasOwn(d, "res")) return `Result<${said(d.res[0], types)}, ${said(d.res[1], types)}>`;
-  if (hasOwn(d, "rec")) return d.rec.split(".").pop();
-  if (hasOwn(d, "enum")) return d.enum.split(".").pop();
+  if (hasOwn(d, "map")) return `Map<${said(d.map[0], types)}, ${said(d.map[1], types)}>`;
+  if (hasOwn(d, "set")) return `Set<${said(d.set, types)}>`;
+  if (hasOwn(d, "rec")) return types[d.rec].name;
+  if (hasOwn(d, "enum")) return types[d.enum].name;
   return "?";
 }
 
@@ -257,58 +311,113 @@ function said(d, types) {
 // can't see them.
 function own(entries) {
   const o = {};
-  for (const [k, v] of entries) defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+  for (let i = 0; i < entries.length; i++) defineProperty(o, entries[i][0], { value: entries[i][1], writable: true, enumerable: true, configurable: true });
   return o;
+}
+
+// An array made fresh, each item defined, not set.
+function fresh(items) {
+  const out = [];
+  for (let i = 0; i < items.length; i++) defineProperty(out, i, { value: items[i], writable: true, enumerable: true, configurable: true });
+  return out;
 }
 
 /**
  * A value of descriptor `d`, in the plain form the module made, as the shape chapter 7
  * promises JavaScript: numbers, booleans and strings as themselves, a list or a tuple as
  * an array, a record as an object with its fields (a `None` left out), an enum case as its
- * name, a `Result` as `{ ok, value }` or `{ ok, error }`. Always a fresh copy.
+ * name, or with data as `{ kind, ...fields }`, a `Result` as `{ ok, value }` or
+ * `{ ok, error }`, a map or a set as a `Map` or a `Set` where JavaScript compares its keys
+ * as Cairn does and as an array of pairs or of items where it doesn't, and `Bytes` as a
+ * `Uint8Array`. Always a fresh copy. `cx` holds the types and the instance's hooks.
  */
-function toShape(d, v, types, top) {
-  if (typeof d === "string") return d === "bool" && top ? v !== 0 : v;
-  if (hasOwn(d, "opt")) return v === undefined ? undefined : toShape(d.opt, v, types, false);
+function toShape(d, v, cx, top) {
+  if (typeof d === "string") {
+    if (d === "bytes") return cx.bytesOut(v);
+    return d === "bool" && top ? v !== 0 : v;
+  }
+  if (hasOwn(d, "opt")) return v === undefined ? undefined : toShape(d.opt, v, cx, false);
   if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
     const out = [];
     for (let i = 0; i < v.length; i++) {
       const each = hasOwn(d, "list") ? d.list : d.tuple[i];
-      defineProperty(out, i, { value: toShape(each, v[i], types, false), writable: true, enumerable: true, configurable: true });
+      defineProperty(out, i, { value: toShape(each, v[i], cx, false), writable: true, enumerable: true, configurable: true });
     }
     return out;
   }
   if (hasOwn(d, "res")) {
     return v[0] === 0
-      ? own([["ok", true], ["value", toShape(d.res[0], v[1], types, false)]])
-      : own([["ok", false], ["error", toShape(d.res[1], v[1], types, false)]]);
+      ? own([["ok", true], ["value", toShape(d.res[0], v[1], cx, false)]])
+      : own([["ok", false], ["error", toShape(d.res[1], v[1], cx, false)]]);
   }
-  if (hasOwn(d, "rec")) {
-    const fields = types[d.rec].fields;
-    const entries = [];
-    for (let i = 0; i < fields.length; i++) {
-      const [name, fd] = fields[i];
-      const x = toShape(fd, v[i], types, false);
-      if (!(x === undefined && typeof fd === "object" && hasOwn(fd, "opt"))) entries[entries.length] = [name, x];
+  if (hasOwn(d, "map")) {
+    const keys = v[0];
+    const values = v[1];
+    const out = d.keyed ? new JsMap() : [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = toShape(d.map[0], keys[i], cx, false);
+      const x = toShape(d.map[1], values[i], cx, false);
+      if (d.keyed) apply(mapSet, out, [k, x]);
+      else defineProperty(out, i, { value: fresh([k, x]), writable: true, enumerable: true, configurable: true });
     }
-    return own(entries);
+    return out;
   }
-  if (hasOwn(d, "enum")) return types[d.enum].cases[v];
+  if (hasOwn(d, "set")) {
+    const out = d.keyed ? new JsSet() : [];
+    for (let i = 0; i < v.length; i++) {
+      const k = toShape(d.set, v[i], cx, false);
+      if (d.keyed) apply(setAdd, out, [k]);
+      else defineProperty(out, i, { value: k, writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  if (hasOwn(d, "rec")) return own(fieldsOut(cx.types[d.rec].fields, v, 0, cx));
+  if (hasOwn(d, "enum")) {
+    const t = cx.types[d.enum];
+    if (!hasOwn(t, "data")) return t.cases[v];
+    const k = v[0];
+    const entries = fieldsOut(t.data[k] ?? [], v, 1, cx);
+    const all = [["kind", t.cases[k]]];
+    for (let i = 0; i < entries.length; i++) all[i + 1] = entries[i];
+    return own(all);
+  }
   return v;
+}
+
+// A record's or a case's fields from the plain form, starting at `from`, a `None` left out.
+function fieldsOut(fields, v, from, cx) {
+  const entries = [];
+  for (let i = 0; i < fields.length; i++) {
+    const name = fields[i][0];
+    const fd = fields[i][1];
+    const x = toShape(fd, v[from + i], cx, false);
+    if (!(x === undefined && typeof fd === "object" && hasOwn(fd, "opt"))) entries[entries.length] = [name, x];
+  }
+  return entries;
 }
 
 /**
  * A value from JavaScript, checked against descriptor `d` and copied into the plain form
  * the module reads. Each property is read once, and only an object's own (decision 0068);
- * nothing is converted. A value that doesn't fit throws `WrongShape` with its path.
+ * a `Map`, a `Set` or a `Uint8Array` is known by asking the engine, and read with the
+ * built-ins the loader took when it started (decision 0071). Nothing is converted. A value
+ * that doesn't fit throws `WrongShape` with its path.
  */
-function fromShape(d, v, types, path, depth) {
+function fromShape(d, v, cx, path, depth) {
+  const types = cx.types;
   if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
   if (typeof d === "string") {
+    if (d === "bytes") {
+      const tag = v !== null && typeof v === "object" ? apply(typedTag, v, []) : undefined;
+      if (tag !== "Uint8Array") throw new WrongShape(path, tag ? `a ${tag}` : shapeOf(v), "Bytes");
+      const n = apply(typedLength, v, []);
+      if (n > MAX_BYTES) throw new WrongShape(path, `${n} bytes`, "Bytes");
+      return cx.bytesIn(v, n);
+    }
     if (!FITS[d](v)) throw new WrongShape(path, shapeOf(v), d);
     return v;
   }
-  if (hasOwn(d, "opt")) return v === undefined || v === null ? undefined : fromShape(d.opt, v, types, path, depth + 1);
+  if (hasOwn(d, "opt")) return v === undefined || v === null ? undefined : fromShape(d.opt, v, cx, path, depth + 1);
   if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
     if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
     const n = v.length;
@@ -320,36 +429,105 @@ function fromShape(d, v, types, path, depth) {
     for (let i = 0; i < n; i++) {
       const item = hasOwn(v, i) ? v[i] : undefined;
       const each = hasOwn(d, "list") ? d.list : d.tuple[i];
-      defineProperty(out, i, { value: fromShape(each, item, types, `${path}[${i}]`, depth + 1), writable: true, enumerable: true, configurable: true });
+      defineProperty(out, i, { value: fromShape(each, item, cx, `${path}[${i}]`, depth + 1), writable: true, enumerable: true, configurable: true });
     }
     return out;
   }
   if (hasOwn(d, "res")) {
     if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
     const ok = hasOwn(v, "ok") ? v.ok : undefined;
-    if (ok === true) return [0, fromShape(d.res[0], hasOwn(v, "value") ? v.value : undefined, types, `${path}.value`, depth + 1)];
-    if (ok === false) return [1, fromShape(d.res[1], hasOwn(v, "error") ? v.error : undefined, types, `${path}.error`, depth + 1)];
+    if (ok === true) return [0, fromShape(d.res[0], hasOwn(v, "value") ? v.value : undefined, cx, `${path}.value`, depth + 1)];
+    if (ok === false) return [1, fromShape(d.res[1], hasOwn(v, "error") ? v.error : undefined, cx, `${path}.error`, depth + 1)];
     throw new WrongShape(`${path}.ok`, shapeOf(ok), "bool");
+  }
+  if (hasOwn(d, "map") || hasOwn(d, "set")) {
+    const isMap = hasOwn(d, "map");
+    const kd = isMap ? d.map[0] : d.set;
+    const keys = [];
+    const values = [];
+    // Each entry as `[key, value]` with the path to it, read once.
+    const entries = [];
+    if (d.keyed) {
+      const n = sizeOf(isMap ? mapSize : setSize, v);
+      if (n < 0) throw new WrongShape(path, isArray(v) ? "an array" : shapeOf(v), said(d, types));
+      if (n > MAX_ITEMS) throw new WrongShape(path, `a ${isMap ? "Map" : "Set"} of ${n} entries`, said(d, types));
+      const it = apply(isMap ? mapEntries : setValues, v, []);
+      const next = isMap ? mapIterNext : setIterNext;
+      for (let i = 0; i < n; i++) {
+        const step = apply(next, it, []);
+        if (step.done) break;
+        const e = step.value;
+        entries[entries.length] = isMap ? [e[0], e[1]] : [e, undefined];
+      }
+      for (let i = 0; i < entries.length; i++) {
+        const k = entries[i][0];
+        const x = entries[i][1];
+        const shown = typeof k === "string" ? apply(stringify, JSON, [k.length > 40 ? k.slice(0, 40) + "…" : k]) : typeof k === "bigint" ? `${k}n` : `${k}`;
+        keys[i] = fromShape(kd, k, cx, isMap ? `${path}.keys()[${i}]` : `${path}.values()[${i}]`, depth + 1);
+        if (isMap) values[i] = fromShape(d.map[1], x, cx, `${path}.get(${shown})`, depth + 1);
+      }
+    } else {
+      // Keys JavaScript can't compare as Cairn does: pairs, or items, in an array.
+      if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+      const n = v.length;
+      if (n > MAX_ITEMS) throw new WrongShape(path, `an array of ${n} items`, said(d, types));
+      const seen = new JsSet();
+      for (let i = 0; i < n; i++) {
+        const item = hasOwn(v, i) ? v[i] : undefined;
+        let k = item;
+        let x;
+        if (isMap) {
+          if (!isArray(item) || item.length !== 2) throw new WrongShape(`${path}[${i}]`, isArray(item) ? `an array of ${item.length}` : shapeOf(item), `(${said(kd, types)}, ${said(d.map[1], types)})`);
+          k = hasOwn(item, 0) ? item[0] : undefined;
+          x = hasOwn(item, 1) ? item[1] : undefined;
+        }
+        const at = isMap ? `${path}[${i}][0]` : `${path}[${i}]`;
+        const key = fromShape(kd, k, cx, at, depth + 2);
+        const text = keyText(key);
+        if (apply(setHas, seen, [text])) throw new WrongShape(at, "a key it already gave", said(d, types));
+        apply(setAdd, seen, [text]);
+        keys[i] = key;
+        if (isMap) values[i] = fromShape(d.map[1], x, cx, `${path}[${i}][1]`, depth + 2);
+      }
+    }
+    return isMap ? fresh([fresh(keys), fresh(values)]) : fresh(keys);
   }
   if (hasOwn(d, "rec")) {
     if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
-    const out = [];
-    const fields = types[d.rec].fields;
-    for (let i = 0; i < fields.length; i++) {
-      const [name, fd] = fields[i];
-      const x = hasOwn(v, name) ? v[name] : undefined;
-      defineProperty(out, i, { value: fromShape(fd, x, types, `${path}.${name}`, depth + 1), writable: true, enumerable: true, configurable: true });
-    }
-    return out;
+    return fresh(fieldsIn(types[d.rec].fields, v, cx, path, depth));
   }
   if (hasOwn(d, "enum")) {
-    const cases = types[d.enum].cases;
+    const t = types[d.enum];
+    const cases = t.cases;
+    // With data, a case is `{ kind: "Case", ...fields }`; without, its name.
+    const data = hasOwn(t, "data");
+    if (data && (v === null || typeof v !== "object" || isArray(v))) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const name = data ? (hasOwn(v, "kind") ? v.kind : undefined) : v;
     let k = -1;
-    for (let i = 0; i < cases.length && typeof v === "string"; i++) if (cases[i] === v) k = i;
-    if (k < 0) throw new WrongShape(path, typeof v === "string" ? `"${v.length > 40 ? v.slice(0, 40) + "…" : v}"` : shapeOf(v), said(d, types));
-    return k;
+    for (let i = 0; i < cases.length && typeof name === "string"; i++) if (cases[i] === name) k = i;
+    if (k < 0) {
+      const what = typeof name === "string" ? `"${name.length > 40 ? name.slice(0, 40) + "…" : name}"` : shapeOf(name);
+      throw new WrongShape(data ? `${path}.kind` : path, what, said(d, types));
+    }
+    if (!data) return k;
+    const fields = fieldsIn(t.data[k] ?? [], v, cx, path, depth);
+    const out = [k];
+    for (let i = 0; i < fields.length; i++) out[i + 1] = fields[i];
+    return fresh(out);
   }
   throw new WrongShape(path, shapeOf(v), said(d, types));
+}
+
+// A record's or a case's fields from an object's own properties, each read once.
+function fieldsIn(fields, v, cx, path, depth) {
+  const out = [];
+  for (let i = 0; i < fields.length; i++) {
+    const name = fields[i][0];
+    const fd = fields[i][1];
+    const x = hasOwn(v, name) ? v[name] : undefined;
+    out[i] = fromShape(fd, x, cx, `${path}.${name}`, depth + 1);
+  }
+  return out;
 }
 
 export function ungranted(module, granted = []) {
@@ -607,6 +785,21 @@ export async function instantiate(given = {}) {
     },
     enter: () => inJs++,
     leave: () => inJs--,
+    // A copy each way, never a view of the module's memory (decision 0068). Neither
+    // calls anything a binding could have replaced.
+    bytesOut: (b) => {
+      const ptr = wasm["cairn.buffer_ptr"](b) >>> 0;
+      const n = wasm["cairn.buffer_len"](b);
+      const out = new JsUint8Array(n);
+      apply(typedSet, out, [new JsUint8Array(memoryBuffer(wasm), ptr, n)]);
+      return out;
+    },
+    bytesIn: (src, n) => {
+      const b = wasm["cairn.bytes_new"](n);
+      const ptr = wasm["cairn.buffer_ptr"](b) >>> 0;
+      apply(typedSet, new JsUint8Array(memoryBuffer(wasm), ptr, n), [src]);
+      return b;
+    },
   });
   // A string constant is imported under its own text (`importedStringConstants`): an
   // engine with the built-ins supplies it; for the others, each name is its own value.

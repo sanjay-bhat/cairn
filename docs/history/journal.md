@@ -2640,3 +2640,40 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Found.** vscode-languageclient 12 needs VS Code 1.91 or later, so the extension's
   `engines` is `^1.91.0` (from `^1.82.0`). The grammar's tests pass on the new parser, all
   204 programs parse, and the extension packages; the run inside VS Code is CI's.
+
+## 2026-12-08: `extern`, third cut (decision 0071)
+
+- **Split.** What was left of chapter 7's table is two kinds of thing: values (maps, sets,
+  enums with data, generic records, `Bytes`) and handles (functions, `async extern`,
+  `extern class`, `JsValue`), which need an `externref` held by Cairn and questions of
+  their own. This cut is the values; the handles are the fourth.
+- **Built.** Descriptors for each (`{"map":[K,V],"keyed":bool}`, `{"set":K,...}`,
+  `"bytes"`, and an enum's `data`), and plain forms built from what 0070 had: a map as
+  `[keys, values]` from its own `Keys` and `Values`, rebuilt with `Put`; an enum with data
+  as `[case, ...fields]`; `Bytes` as itself, copied by the loader through the buffer
+  functions the module exports. A generic record needed only its key: `Box<int>` and
+  `Box<string>` are described apart.
+- **The loader.** A `Map`, a `Set` or a `Uint8Array` is known by the engine's getters
+  taken at load, and read with the built-ins taken then. Writing it found that the second
+  cut destructured descriptors (`const [name, fd] = ...`), which runs the array iterator a
+  binding can replace: everything is read by index now, and `slice`, which asks an array
+  for its `constructor`, is replaced by a `set` into a new array.
+- **The hostile test.** Its first run said 7 calls of replaced built-ins. Two were the
+  test's own (a `Set` built after the iterator was replaced, and a restore written with
+  `for...of`); the other five were Node loading its crypto code while the program drew the
+  hash seed for its first map key. With the seed drawn first, and counting stopped by a
+  second binding, the count is 0.
+- **Messages.** "gave a object" is "gave an object" (and "an array"), a duplicate is "a key
+  it already gave", and a pair that isn't one names the pair's type.
+- **Workerd.** The corpus program first went to JavaScript and back through
+  `structuredClone`, and workerd refused to start it: there `structuredClone` is on the
+  global object's prototype, and a binding reaches only the global's own properties
+  (decision 0069). The program uses `Object.freeze`, which hands back what it was given;
+  the rule is left open in 0071 for the fourth cut.
+- **Fuzzer, seed 43.** Seed 43 was clean this morning; with one more program in the corpus
+  it made others, and found `Box([], Some(()))`: `T` inferred as `void` from inside
+  `Some(())`, so `List<T> Items` was a `List<void>` the code generator can't build. The
+  checker refused `()` passed straight in, and a written `List<void>`, but not this. A
+  generic call now refuses a parameter that would hold `void` once its type parameters are
+  inferred, as a written one is (`errors/C0204-void-inside-argument`); a `Result<void, E>`
+  and a function that returns nothing still pass.

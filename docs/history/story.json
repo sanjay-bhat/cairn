@@ -3477,6 +3477,34 @@
             "decision:0068",
             "doc:tests/corpus/run/extern-values.crn"
           ]
+        },
+        {
+          "id": "d0071-extern-collections",
+          "title": "Forgeries refused",
+          "scene": "code",
+          "caption": "Maps, sets, enums with data and raw bytes cross to JavaScript now. A JavaScript `Map` is read through the engine's own tools, taken before anyone could swap them, so a map that lies about what it holds gives Cairn what it really holds.",
+          "file": "tests/corpus/run/extern-collections.crn",
+          "lines": [
+            "[Js(\"JSON.parse\")]",
+            "extern Result<Map<(int, int), string>, JsError> ReadGrid(string text) uses Ffi;",
+            "",
+            "Console.Print(ReadGrid(\"[[[1, 2], \\\"a\\\"], [[1, 2], \\\"b\\\"]]\"));",
+            "// Err(JsError(Name: \"TypeError\", Message:",
+            "//   \"`ReadGrid` gave a key it already gave at `[1][0]` ...\"))"
+          ],
+          "stamp": "0071",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A `Map` is known by asking the engine, never the value."
+            }
+          ],
+          "sources": [
+            "decision:0071",
+            "decision:0068",
+            "doc:tests/corpus/run/extern-collections.crn"
+          ]
         }
       ]
     },

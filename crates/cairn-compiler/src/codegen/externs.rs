@@ -6,6 +6,7 @@
 //! chapter 7 promises, and back, checking every value once as it comes in (decision 0068).
 //! The descriptors in the `cairn.externs` section tell it which is which.
 
+use super::maps::MapFn;
 use super::objects::Member;
 use super::runtime::Import;
 use super::{Body, FnGen, Gen};
@@ -13,7 +14,32 @@ use crate::check::symbols::DefKind;
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use std::collections::BTreeMap;
-use wasm_encoder::{BlockType, Instruction as I, ValType};
+use wasm_encoder::{BlockType, HeapType, Instruction as I, ValType};
+
+/// A map's key and value types, or a set's key type and no value.
+fn map_parts_of(t: &Ty) -> (Ty, Option<Ty>) {
+    match t {
+        Ty::Map(k, v) => ((**k).clone(), Some((**v).clone())),
+        Ty::Set(k) => ((**k).clone(), None),
+        _ => (Ty::Void, None),
+    }
+}
+
+/// A type as a message about a value names it: without its namespace, `Box<Item>`.
+fn short(t: &Ty) -> String {
+    match t {
+        Ty::Named(n, args) => {
+            let base = n.rsplit('.').next().unwrap_or(n);
+            if args.is_empty() {
+                base.to_string()
+            } else {
+                let args: Vec<String> = args.iter().map(short).collect();
+                format!("{base}<{}>", args.join(", "))
+            }
+        }
+        _ => t.to_string(),
+    }
+}
 
 /// A string as JSON writes it.
 pub(super) fn json_str(s: &str) -> String {
@@ -62,35 +88,77 @@ impl Gen<'_> {
                 self.js_desc(a, types)?,
                 self.js_desc(b, types)?
             ),
-            Ty::Named(n, args) if args.is_empty() => {
+            // A copy each way (decision 0068): the module's memory is never shared with
+            // what a binding calls.
+            Ty::Buffer(x) if **x == Ty::Byte => "\"bytes\"".into(),
+            // A JavaScript `Map` or `Set` where JavaScript compares the key as Cairn does,
+            // and otherwise an array of pairs or of items (chapter 7).
+            Ty::Map(k, v) => format!(
+                "{{\"map\":[{},{}],\"keyed\":{}}}",
+                self.js_desc(k, types)?,
+                self.js_desc(v, types)?,
+                self.keyed(k)
+            ),
+            Ty::Set(k) => format!(
+                "{{\"set\":{},\"keyed\":{}}}",
+                self.js_desc(k, types)?,
+                self.keyed(k)
+            ),
+            Ty::Named(..) => {
                 let Some(def) = self.def_of(t) else {
                     return Err(t.clone());
                 };
-                let key = json_str(n);
+                // A generic type is described once for each set of arguments: `Box<int>`.
+                let name = t.to_string();
+                let key = json_str(&name);
+                let shown = json_str(&short(t));
                 match def.kind {
                     DefKind::Record => {
-                        if !types.contains_key(n) {
+                        if !types.contains_key(&name) {
                             // Taken before its fields, so a field can be the record itself.
-                            types.insert(n.clone(), String::new());
-                            let mut fields = Vec::new();
-                            for f in &def.fields {
-                                fields.push(format!(
-                                    "[{},{}]",
-                                    json_str(&f.name),
-                                    self.js_desc(&f.ty, types)?
-                                ));
-                            }
+                            types.insert(name.clone(), String::new());
+                            let fields =
+                                self.js_fields(def.fields.iter().map(|f| (&f.name, &f.ty)), types)?;
                             types.insert(
-                                n.clone(),
-                                format!("{{\"fields\":[{}]}}", fields.join(",")),
+                                name.clone(),
+                                format!("{{\"name\":{shown},\"fields\":[{fields}]}}"),
                             );
                         }
                         format!("{{\"rec\":{key}}}")
                     }
-                    DefKind::Enum if def.cases.iter().all(|c| c.fields.is_none()) => {
-                        let cases: Vec<String> =
-                            def.cases.iter().map(|c| json_str(&c.name)).collect();
-                        types.insert(n.clone(), format!("{{\"cases\":[{}]}}", cases.join(",")));
+                    DefKind::Enum => {
+                        if !types.contains_key(&name) {
+                            types.insert(name.clone(), String::new());
+                            let cases: Vec<String> =
+                                def.cases.iter().map(|c| json_str(&c.name)).collect();
+                            // An enum with data names each case's fields; one without has
+                            // no `data`, and travels as its case's number.
+                            let data = if def.cases.iter().all(|c| c.fields.is_none()) {
+                                String::new()
+                            } else {
+                                let mut each = Vec::new();
+                                for c in &def.cases {
+                                    each.push(match &c.fields {
+                                        None => "null".to_string(),
+                                        Some(fs) => format!(
+                                            "[{}]",
+                                            self.js_fields(
+                                                fs.iter().map(|f| (&f.name, &f.ty)),
+                                                types
+                                            )?
+                                        ),
+                                    });
+                                }
+                                format!(",\"data\":[{}]", each.join(","))
+                            };
+                            types.insert(
+                                name.clone(),
+                                format!(
+                                    "{{\"name\":{shown},\"cases\":[{}]{data}}}",
+                                    cases.join(",")
+                                ),
+                            );
+                        }
                         format!("{{\"enum\":{key}}}")
                     }
                     _ => return Err(t.clone()),
@@ -98,6 +166,37 @@ impl Gen<'_> {
             }
             _ => return Err(t.clone()),
         })
+    }
+
+    /// Fields as the descriptors list them: `["Cents","int"],...`.
+    fn js_fields<'f>(
+        &mut self,
+        fields: impl Iterator<Item = (&'f String, &'f Ty)>,
+        types: &mut BTreeMap<String, String>,
+    ) -> Result<String, Ty> {
+        let mut out = Vec::new();
+        for (name, ty) in fields {
+            out.push(format!("[{},{}]", json_str(name), self.js_desc(ty, types)?));
+        }
+        Ok(out.join(","))
+    }
+
+    /// Whether JavaScript's `Map` compares a key of `k` as Cairn's `==` does: a string, a
+    /// whole number, a `bool`, or an enum with no data (as its case's name).
+    fn keyed(&self, k: &Ty) -> bool {
+        match k {
+            Ty::Str | Ty::Int | Ty::Byte | Ty::Long | Ty::Bool => true,
+            Ty::Named(..) => self.def_of(k).is_some_and(|d| {
+                d.kind == DefKind::Enum && d.cases.iter().all(|c| c.fields.is_none())
+            }),
+            _ => false,
+        }
+    }
+
+    /// Whether `t` is an enum any of whose cases has data.
+    fn data_enum(&self, t: &Ty) -> bool {
+        self.def_of(t)
+            .is_some_and(|d| d.kind == DefKind::Enum && d.cases.iter().any(|c| c.fields.is_some()))
     }
 
     /// `(value) -> externref`: a compound value in the plain form.
@@ -180,6 +279,71 @@ impl Gen<'_> {
                 g.emit(I::Br(0));
                 g.emit(I::End);
                 g.emit(I::End);
+                g.emit(I::LocalGet(arr));
+            }
+            // A map as `[keys, values]`, a set as its keys: lists, in the order they were
+            // added.
+            Ty::Map(..) | Ty::Set(_) => {
+                let (k, v) = map_parts_of(t);
+                let arr = g.new_local(ValType::EXTERNREF);
+                if v.is_some() {
+                    g.import(Import::JsArray);
+                    g.emit(I::LocalSet(arr));
+                    g.emit(I::LocalGet(arr));
+                }
+                g.emit(I::LocalGet(0));
+                g.map_fn(t, MapFn::Keys);
+                g.plain_out(&Ty::List(Box::new(k)));
+                if let Some(v) = v {
+                    g.import(Import::JsPush);
+                    g.emit(I::LocalGet(arr));
+                    g.emit(I::LocalGet(0));
+                    g.map_fn(t, MapFn::Values);
+                    g.plain_out(&Ty::List(Box::new(v)));
+                    g.import(Import::JsPush);
+                    g.emit(I::LocalGet(arr));
+                }
+            }
+            // An enum with data as `[case, ...its fields]`.
+            _ if g.m.data_enum(t) => {
+                let def = g.m.def_of(t)?;
+                let base = g.m.struct_index(t);
+                let arr = g.new_local(ValType::EXTERNREF);
+                let tag = g.new_local(ValType::I32);
+                g.import(Import::JsArray);
+                g.emit(I::LocalSet(arr));
+                g.emit(I::LocalGet(0));
+                g.emit(I::StructGet {
+                    struct_type_index: base,
+                    field_index: 0,
+                });
+                g.emit(I::LocalSet(tag));
+                g.emit(I::LocalGet(arr));
+                g.emit(I::LocalGet(tag));
+                g.import(Import::JsFromI32);
+                g.import(Import::JsPush);
+                for (k, case) in def.cases.iter().enumerate() {
+                    let Some(fields) = case.fields.as_ref().filter(|fs| !fs.is_empty()) else {
+                        continue;
+                    };
+                    let cs = g.case_struct(t, k, span).ok()?;
+                    g.emit(I::LocalGet(tag));
+                    g.emit(I::I32Const(k as i32));
+                    g.emit(I::I32Eq);
+                    g.emit(I::If(BlockType::Empty));
+                    for (j, f) in fields.iter().enumerate() {
+                        g.emit(I::LocalGet(arr));
+                        g.emit(I::LocalGet(0));
+                        g.emit(I::RefCastNullable(HeapType::Concrete(cs)));
+                        g.emit(I::StructGet {
+                            struct_type_index: cs,
+                            field_index: j as u32 + 1,
+                        });
+                        g.plain_out(&f.ty);
+                        g.import(Import::JsPush);
+                    }
+                    g.emit(I::End);
+                }
                 g.emit(I::LocalGet(arr));
             }
             Ty::Tuple(_) | Ty::Named(..) => {
@@ -298,6 +462,97 @@ impl Gen<'_> {
                 g.emit(I::LocalGet(n));
                 g.emit(I::StructNew(lt.list));
             }
+            // From `[keys, values]` or a set's keys, which the loader has checked, a key
+            // given twice included.
+            Ty::Map(..) | Ty::Set(_) => {
+                let (k, v) = map_parts_of(t);
+                let (mt, _, _) = g.map_parts(t, span).ok()?;
+                g.new_map(t, span).ok()?;
+                let m = g.new_local(super::objects::ref_to(mt.map));
+                let keys = g.new_local(ValType::EXTERNREF);
+                let vals = g.new_local(ValType::EXTERNREF);
+                let n = g.new_local(ValType::I32);
+                let i = g.new_local(ValType::I32);
+                g.emit(I::LocalSet(m));
+                if v.is_some() {
+                    for (at, local) in [(0, keys), (1, vals)] {
+                        g.emit(I::LocalGet(0));
+                        g.emit(I::I32Const(at));
+                        g.import(Import::JsAt);
+                        g.emit(I::LocalSet(local));
+                    }
+                } else {
+                    g.emit(I::LocalGet(0));
+                    g.emit(I::LocalSet(keys));
+                }
+                g.emit(I::LocalGet(keys));
+                g.import(Import::JsLen);
+                g.emit(I::LocalSet(n));
+                g.emit(I::Block(BlockType::Empty));
+                g.emit(I::Loop(BlockType::Empty));
+                g.emit(I::LocalGet(i));
+                g.emit(I::LocalGet(n));
+                g.emit(I::I32GeS);
+                g.emit(I::BrIf(1));
+                g.emit(I::LocalGet(m));
+                g.emit(I::LocalGet(keys));
+                g.emit(I::LocalGet(i));
+                g.import(Import::JsAt);
+                g.plain_in(&k);
+                if let Some(v) = &v {
+                    g.emit(I::LocalGet(vals));
+                    g.emit(I::LocalGet(i));
+                    g.import(Import::JsAt);
+                    g.plain_in(v);
+                }
+                g.map_fn(t, MapFn::Put);
+                g.emit(I::Drop);
+                g.emit(I::LocalGet(i));
+                g.emit(I::I32Const(1));
+                g.emit(I::I32Add);
+                g.emit(I::LocalSet(i));
+                g.emit(I::Br(0));
+                g.emit(I::End);
+                g.emit(I::End);
+                g.emit(I::LocalGet(m));
+            }
+            // From `[case, ...its fields]`.
+            _ if g.m.data_enum(t) => {
+                let def = g.m.def_of(t)?;
+                let base = g.m.struct_index(t);
+                let tag = g.new_local(ValType::I32);
+                g.emit(I::LocalGet(0));
+                g.emit(I::I32Const(0));
+                g.import(Import::JsAt);
+                g.import(Import::JsToI32);
+                g.emit(I::LocalSet(tag));
+                g.emit(I::Block(BlockType::Result(vt)));
+                for (k, case) in def.cases.iter().enumerate() {
+                    g.emit(I::LocalGet(tag));
+                    g.emit(I::I32Const(k as i32));
+                    g.emit(I::I32Eq);
+                    g.emit(I::If(BlockType::Empty));
+                    g.emit(I::I32Const(k as i32));
+                    match &case.fields {
+                        None => g.emit(I::StructNew(base)),
+                        Some(fields) => {
+                            let cs = g.case_struct(t, k, span).ok()?;
+                            for (j, f) in fields.iter().enumerate() {
+                                g.emit(I::LocalGet(0));
+                                g.emit(I::I32Const(j as i32 + 1));
+                                g.import(Import::JsAt);
+                                g.plain_in(&f.ty);
+                            }
+                            g.emit(I::StructNew(cs));
+                        }
+                    }
+                    g.emit(I::Br(1));
+                    g.emit(I::End);
+                }
+                // The loader gives only a case the enum has.
+                g.emit(I::Unreachable);
+                g.emit(I::End);
+            }
             Ty::Tuple(_) | Ty::Named(..) => {
                 let def = g.m.def_of(t);
                 let enumeration = def.as_ref().is_some_and(|d| d.kind == DefKind::Enum);
@@ -340,6 +595,8 @@ impl FnGen<'_, '_> {
             Ty::Double => self.import(Import::JsFromF64),
             Ty::Bool => self.import(Import::JsFromBool),
             Ty::Str => {}
+            // The `Bytes` itself, for the loader to copy out of the module's memory.
+            Ty::Buffer(x) if **x == Ty::Byte => self.emit(I::ExternConvertAny),
             _ => {
                 let key = self.m.member_key(Member::ToJs(t.clone()));
                 self.call(key);
@@ -359,6 +616,13 @@ impl FnGen<'_, '_> {
             Ty::Double => self.import(Import::JsToF64),
             Ty::Bool => self.import(Import::JsToBool),
             Ty::Str => {}
+            // A fresh `Bytes` the loader made and copied into.
+            Ty::Buffer(x) if **x == Ty::Byte => {
+                self.emit(I::AnyConvertExtern);
+                if let Ok(s) = self.m.buffer_type(&Ty::Byte) {
+                    self.emit(I::RefCastNullable(HeapType::Concrete(s)));
+                }
+            }
             _ => {
                 let key = self.m.member_key(Member::FromJs(t.clone()));
                 self.call(key);

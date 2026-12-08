@@ -1,6 +1,6 @@
 # 0066: Twelve ideas from C++
 
-- Status: accepted (v0)
+- Status: accepted (v0); item 6 changed by [0067](0067-ideas-from-php-and-laravel.md), which makes it an error
 - Date: 2026-12-07
 
 ## Context

@@ -2464,3 +2464,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   loop and for `"n = " + 5` (a warning, not the report's error, so nothing stops
   building). The rest are placed in Phases 4 to 8.
 - **Also started.** A second agent on PHP and Laravel, asked the same way.
+
+## 2026-12-07: fourteen ideas from PHP and Laravel (decision 0067)
+
+- **Asked.** A second independent agent, read-only, on PHP and Laravel, prompted by the
+  Laravel-in-Rust video. Its report is research report D.
+- **Checked.** Its worst finding, on the compiler: a record implementing
+  `Price(int cents, int qty)` as `Price(int qty, int cents)` checks clean, and
+  `Price(cents: 5, qty: 2)` gives 25 through the interface and 52 on the record.
+- **Decided.** The maintainer adopted all fourteen as recommended. The parameter-name
+  rule is built now with decision 0066's batch, and `"n = " + 5` becomes an error rather
+  than 0066's warning: two reports argued for it, and `"x" + 1 + 2` against
+  `1 + 2 + "x"` shows a warning doesn't make it safe. 0066's status line says so; the
+  record itself is unchanged.
+- **Next.** Build the seven: unknown attributes, thrown-away pure results and
+  `[MustUse]`, `MapErr`, a list changed in its own loop, string `+`, parameter names,
+  and the evaluation-order corpus program.

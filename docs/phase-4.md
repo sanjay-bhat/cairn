@@ -240,16 +240,17 @@ Known gaps:
 - The compiler's table says what the library's namespaces use. The library declares its own from Phase 5.
 - `cairn build` doesn't compare a project's `[run]` list with what the program declares; the list is read only when the program is run (open in decision 0063).
 
-## From C++ (decision 0066)
+## From C++ and PHP (decisions 0066 and 0067)
 
-Beside milestone 6, six small changes adopted from an independent agent's report on C++ ([research](research/2026-12-07-cpp.md)), each a slip an agent makes today that the compiler doesn't mention:
+Beside milestone 6, seven small changes adopted from two independent agents' reports, on C++ ([research](research/2026-12-07-cpp.md)) and on PHP and Laravel ([research](research/2026-12-07-php-laravel.md)), each a slip an agent makes today that the compiler doesn't mention:
 
 - An attribute the compiler doesn't know is an error, with the nearest known names as the fix.
 - A thrown-away result of a member that changes nothing (`name.Trim();`, `xs.Where(...);`, a `with`) is a warning; `[MustUse("why")]` puts it on a program's own type or function.
 - The order of evaluation is in chapter 1 (written down; it was already so), with a corpus program.
 - `MapErr` on `Result`.
 - A list changed inside its own `foreach` is a warning.
-- `"n = " + 5` is a warning, with interpolation as the fix.
+- `"n = " + 5` is an error, with interpolation as the fix (changed from a warning by [decision 0067](decisions/0067-ideas-from-php-and-laravel.md)).
+- From PHP and Laravel (decision 0067): a method that implements an interface keeps the interface's parameter names, an error with a certain fix. Today a rename makes `p.Price(cents: 5, qty: 2)` give 25 through the interface and 52 on the record.
 
 Later in the phase: `Std.Time` with no bare numbers for time (milestone 6), a warning for arguments that look swapped once its false alarms are counted, and new suppressions and `let _ =` drops listed in the pull-request report. Not started.
 

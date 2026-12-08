@@ -871,6 +871,12 @@ Record: [0065](../decisions/0065-lessons-from-rusts-adoption.md).
 
 Record: [0066](../decisions/0066-ideas-from-cpp.md). Research: [report C](../research/2026-12-07-cpp.md). Spec: [chapter 1](../../spec/01-syntax.md#expressions).
 
+### 0067: fourteen ideas from PHP and Laravel
+
+**Asked** by the maintainer after the Laravel video (0065), of a second independent agent: what can Cairn take from PHP and Laravel? It ran the compiler and found three of PHP's old mistakes in Cairn. The worst was confirmed again: an implementation may rename its interface's parameters, and since any call may name its arguments, `p.Price(cents: 5, qty: 2)` gave 25 through the interface and 52 on the record, with no error. **Chosen by the maintainer**, all fourteen, as recommended: built now, an implementation keeps its interface's parameter names (an error with a certain fix), and `+` between a string and a non-string becomes an error, changing 0066's warning, because `1 + 2 + "x"` is `"3x"` while `"x" + 1 + 2` is `"x12"`, which PHP 8 had to fix. Later: request handlers that share nothing between requests, designed with `Http.Serve` (Laravel Octane's documented failure), capability ceilings per namespace, configuration as a typed record checked at load, a warning for a query in a loop, Laravel's lessons for "who may call", warning baselines, agent guidelines shipped by packages (after Laravel Boost), `cairn dev`, upgrade guides as data, decoding through a type's own check, jobs as durable functions, one validation-error shape. **Left open**: where a handler's "changes" ends for collections, and catching a renamed parameter across packages before Phase 8.
+
+Record: [0067](../decisions/0067-ideas-from-php-and-laravel.md). Research: [report D](../research/2026-12-07-php-laravel.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

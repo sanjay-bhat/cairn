@@ -7,6 +7,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Feature research A: builders](2026-12-05-features-builders.md) | What would make Cairn the language a team building AI software, and the coding agents writing it, would choose and stay with? |
 | [Feature research B: languages](2026-12-05-features-languages.md) | What do comparable languages have that Cairn lacks, what do they get wrong, and what can only Cairn do? |
 | [Research C: C++](2026-12-07-cpp.md) | What qualities of C++ can Cairn adopt? (asked 7 December 2026; [decision 0066](../decisions/0066-ideas-from-cpp.md) adopted all twelve proposals) |
+| [Research D: PHP and Laravel](2026-12-07-php-laravel.md) | What qualities of PHP and Laravel can Cairn adopt? (asked 7 December 2026; [decision 0067](../decisions/0067-ideas-from-php-and-laravel.md) adopted all fourteen proposals) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -22,7 +23,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 25 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C.
+Open now: 25 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 0 of 14 from report D.
 
 ## Report A: builders
 
@@ -135,6 +136,27 @@ Items 1 to 12 are the report's ranked proposals; M2, M4 and M5 are mistakes it f
 | C-10 | `MapErr` on `Result` | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-11 | Suppressions with a reason, listed in the pull-request report | Phase 8 | Adopted: the report in Phase 4, `[Suppress]` in Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-12 | Constants of records, tuples and lists | Phase 8 | Adopted, Phase 8 or after v0.1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
-| C-M2 | Mistake: `"n = " + 5` compiles | Phase 4 | Adopted as a warning with interpolation as the fix ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-M2 | Mistake: `"n = " + 5` compiles | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)), then as an error ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | C-M4 | Mistake: a list changed inside its own loop | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | To validate (decision 0023's open item) |
+
+## Report D: PHP and Laravel
+
+What it declined is not listed: it stays declined. The framework's items are marked Phase 8, the last phase before it.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| D-1 | Request handlers share nothing between requests; instances recycled or fresh | Phase 4 | Adopted, designed with `Http.Serve` in milestone 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-2 | An implementation keeps its interface's parameter names | Phase 4 | Adopted, built in Phase 4; publish check in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-3 | `+` between a string and a non-string is an error | Phase 4 | Adopted, built in Phase 4 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-4 | Capability ceilings per namespace | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-5 | Typed configuration checked at load | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-6 | A warning for a query inside a loop | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-7 | "Who may call": deny by default, a named marker, opaque proof of identity | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-8 | Warning baselines | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-9 | Agent guidelines and skills shipped by packages | Phase 8 | Adopted: composing in M7, packages in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, M7 or Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-11 | Upgrade guides as data | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-12 | Decoding goes through a type's own check | Phase 6 | Adopted, Phase 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-13 | Jobs as durable functions with data-only arguments | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-14 | One shape for validation errors | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |

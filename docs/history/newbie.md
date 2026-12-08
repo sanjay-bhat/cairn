@@ -669,6 +669,16 @@ Sanjay sent an AI researcher off to study it, with one rule: don't suggest what 
 
 Sanjay adopted all twelve. Six small ones get built now. The rest wait for the part of Cairn they belong to: time values that always carry their unit, so nobody confuses seconds with milliseconds again; and safety checks that can't be switched off where an AI model calls into your code.
 
+### PHP's scars (decision 67)
+
+Then a second researcher went off to study PHP, the language half the web was built on, and Laravel, its most loved framework. PHP is the language everyone makes fun of, which makes it an even better teacher than C++: it has been laughed at for every mistake, and fixed most of them.
+
+The researcher found Cairn making three of them. The scariest: if you promise, in an interface, that a function takes `(cents, qty)`, Cairn let the real code quietly swap them to `(qty, cents)`. Call it by name, `Price(cents: 5, qty: 2)`, and you got 25 one way and 52 the other. Same call, two answers, no error. That's now an error, with a fix that puts the names back.
+
+The second: `"x" + 1 + 2` gives `"x12"`, but `1 + 2 + "x"` gives `"3x"`. The answer depends on which side the text is on. Earlier the same day Cairn had decided to just warn about mixing text and numbers with `+`; with two researchers now pointing at the same trap, Sanjay made it an error. Write `$"n = {n}"` instead, and the compiler offers to do it for you.
+
+The third waits for Cairn's web server: a request handler that remembers things between requests can leak one user's data to the next. Laravel's fast mode has pages of warnings about it. Cairn plans to make it a compile error instead of a page of warnings.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

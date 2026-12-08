@@ -3354,6 +3354,35 @@
             "decision:0066",
             "doc:docs/research/2026-12-07-cpp.md"
           ]
+        },
+        {
+          "id": "d0067-from-php",
+          "title": "Same call, two answers",
+          "scene": "code",
+          "caption": "A second agent studied PHP and Laravel and ran the compiler. An implementation could swap its interface's parameter names, so one call by name gave two answers. It becomes an error, and so does `\"n = \" + 5`.",
+          "file": "docs/research/2026-12-07-php-laravel.md",
+          "lines": [
+            "interface Pricer { int Price(int cents, int qty); }",
+            "record Flat(int Fee) : Pricer {",
+            "    public int Price(int qty, int cents) => ...;",
+            "}",
+            "",
+            "p.Price(cents: 5, qty: 2)        // 25",
+            "Flat(1).Price(cents: 5, qty: 2)  // 52"
+          ],
+          "stamp": "0067",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "It is the kind of bug the compiler exists to stop."
+            }
+          ],
+          "sources": [
+            "decision:0067",
+            "decision:0066",
+            "doc:docs/research/2026-12-07-php-laravel.md"
+          ]
         }
       ]
     },

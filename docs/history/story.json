@@ -3505,6 +3505,105 @@
             "decision:0068",
             "doc:tests/corpus/run/extern-collections.crn"
           ]
+        },
+        {
+          "id": "d0072-serving-state",
+          "title": "Bob got Alice's answer",
+          "scene": "ledger",
+          "caption": "Two agents studied GraphQL, Redis and Memcached, then tried their lessons on Cairn before it serves anything. Three tricks worked, and each is fixed before the first request.",
+          "file": "decision 0072",
+          "rows": [
+            [
+              "a top-level answer cache",
+              "Bob got Alice's; state now found"
+            ],
+            [
+              "\"dryRun\": true, misspelt",
+              "a real transfer; now an error"
+            ],
+            [
+              "one panic",
+              "ended every request; now its own"
+            ],
+            [
+              "serving",
+              "on this machine, no-store, by default"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Each is cheap while Http.Serve is written and expensive afterwards."
+            }
+          ],
+          "sources": [
+            "decision:0072",
+            "doc:docs/research/2026-12-08-graphql.md",
+            "doc:docs/research/2026-12-08-redis-memcached.md"
+          ]
+        },
+        {
+          "id": "d0073-logging",
+          "title": "A diary nobody can forge",
+          "scene": "code",
+          "caption": "Logging arrives with the server: a template the compiler checks, records written the way Datadog already reads them, and nothing in a value that can forge a line or run code.",
+          "file": "docs/decisions/0073-logging.md",
+          "lines": [
+            "Log.Info($\"charging {order.Id} for {cents}\");",
+            "",
+            "// {\"level\":\"INFO\",\"message\":\"charging A-1042 for 1250\",",
+            "//  \"event\":\"charging {order.id} for {cents}\",",
+            "//  \"trace_id\":\"4bf92f35...\", \"order\":{\"id\":\"A-1042\"}, ...}",
+            "",
+            "// cairn.toml:  [log] export = \"datadog\""
+          ],
+          "stamp": "0073",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "Log4Shell was code running on a log record. Nothing in Cairn's log path runs code."
+            }
+          ],
+          "sources": [
+            "decision:0073",
+            "doc:docs/research/2026-12-08-logging.md"
+          ]
+        },
+        {
+          "id": "d0074-lean",
+          "title": "The workbench, not the logic",
+          "scene": "ledger",
+          "caption": "An agent asked how much of Lean, the language of proofs, Cairn should take. Its answer: models write code well and proofs badly, so take the tools around Lean's checker and leave the maths.",
+          "file": "decision 0074",
+          "rows": [
+            [
+              "proofs by the best models",
+              "under 5%: not taken"
+            ],
+            [
+              "a hole's whole context",
+              "about 3x the tests passed: taken"
+            ],
+            [
+              "property tests at Cedar",
+              "21 bugs, against 4 from proofs"
+            ],
+            [
+              "[Range(1, 5)] and a 9",
+              "built anyway; invariants coming"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A model will change the question to pass, so a weakened test is reported."
+            }
+          ],
+          "sources": [
+            "decision:0074",
+            "doc:docs/research/2026-12-08-lean.md"
+          ]
         }
       ]
     },

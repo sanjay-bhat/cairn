@@ -901,6 +901,24 @@ Record: [0070](../decisions/0070-extern-compound-values.md).
 
 Record: [0071](../decisions/0071-extern-collections-and-bytes.md).
 
+### 0072: serving, state and caches
+
+**Asked** by the maintainer: what GraphQL, and Redis and Memcached, should teach Cairn. Two independent agents (reports G and H). **Found and checked**: a function with no `uses` kept answers in a top-level `Map` and gave Bob the answer written for Alice, though chapter 3 called it pure; a misspelt `"dryRun": true` decoded as `DryRun: None`, and of two equal keys the last won; one panic ends every request in flight. **Chosen** (everything, as recommended): before anything serves, the checker finds functions that keep state and a handler, durable function or tool refuses them; request bodies are JSON sent on purpose, decoded strictly, with a browser's cross-site write refused; a panic ends its own request, and no response shows a stack; loopback and `no-store` by default, with limits before the caller is known; a cancelled call never leaves its connection to the next caller; `Patch<T>`; `[Deprecated]` on fields, parameters and cases; `--emit wire`. Phase 5: `Std.Kv`, a store the host holds, with typed keys, lifetimes, `GetOrAdd` and no locks. Phase 6: code mode priced before it runs, the viewer from the host through `context:`, reuse that keeps provenance. **Not taken**: a GraphQL server or schema language, runtime field selection, introspection, Redlock, `EVAL`, a semantic cache in the library.
+
+Record: [0072](../decisions/0072-serving-state-and-caches.md).
+
+### 0073: logging
+
+**Asked** by the maintainer: logging, Datadog included, very easy to set up and of the best industry standard. One independent agent (report I). **Found**: no single standard for a line, but OpenTelemetry's data model, OTLP for export, its attribute names, and the keys Datadog, the Collector and Elastic read from JSON without setup; and, checked, a newline in a printed value forges a second line. **Chosen** (everything): `Log.Info($"...")` in the prelude, using nothing, its message a template the compiler splits into named, typed attributes; records that are OpenTelemetry's; pretty on a terminal, JSON lines on stderr otherwise; request ids and W3C trace context carried on the task tree; nothing in a value read for directives and every control character escaped; never blocking, bounded, a disabled level costing nothing; one line per request; a catalogue of events for review. Phase 5: a `Secret` can't be logged, `[Personal]` on a type, and Datadog or OTLP export owned by the host, one line in `cairn.toml` with the key in the host's environment. **Not taken**: `uses Log`, appenders written in Cairn, lookups, more than four levels, a Datadog-specific API.
+
+Record: [0073](../decisions/0073-logging.md).
+
+### 0074: what Lean teaches
+
+**Asked** by the maintainer: how much of Lean is useful. One independent agent (report J). **Found**: models write correct code 61 to 73% of the time and proofs under 5% (VERINA); a hole's full context in a small new language roughly tripled test performance; Cedar found 21 bugs with property and differential tests against 4 with proofs; and, checked, `[Range(1, 5)]` let a 9-star review build. **Chosen** (everything): little of Lean the language and much of its workbench. Holes show their whole goal; the spec's code blocks are checked; `cairn why todo` and what each public function rests on; a weakened test or schema limit reported in review; a `fill` tool; an outline-then-fill condition in the benchmark; `fuzz` blocks moved to Phase 5; record invariants in Phase 6; contracts checked at run time and decided when constant, never by an SMT solver. **Not taken**: dependent types, tactics, SMT, termination checking, macros, coercions, reference counting (on Wasm GC it would free nothing).
+
+Record: [0074](../decisions/0074-what-lean-teaches.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

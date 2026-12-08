@@ -76,8 +76,27 @@ await Http.Serve(async request => Response.Text($"hello from {request.Path}"));
 - A program serves by handing the host a function from a request to a response. It needs `Serve`, and whatever its handler uses (chapter 3).
 - `Http.Serve` is `async` and finishes when the host stops serving. The handler is borrowed for that long, each request is a task the call owns, and stopping cancels the requests in flight (chapter 4).
 - A program is started once it is serving: the loader's start is over when the entry file's statements have finished or have reached `Http.Serve`. On an edge worker the program starts with the first request, so nothing of it runs or waits before one.
-- **The host decides where it listens.** The program names no port and no address: on an edge worker the platform calls the handler, and elsewhere the loader listens where the host's configuration says.
+- **The host decides where it listens.** The program names no port and no address: on an edge worker the platform calls the handler, and elsewhere the loader listens where the host's configuration says, on `127.0.0.1` unless it names another address. Another address without TLS or a layer that authenticates is refused at start ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md)).
+- **Limits come before the handler, and before the caller is known**: body size, header count and decoding depth, tighter for a caller not yet identified. A streamed response waits for its reader and gives up past a cap.
+- **A request body is JSON sent on purpose.** A `POST`, `PUT`, `PATCH` or `DELETE` a browser could send from another site without a preflight (no custom header, and no `Content-Type` or a simple one) is refused before the handler runs, unless the program serves forms and the framework checks an anti-forgery token. `request.Json<T>()` takes `application/json` and `+json`, and decodes strictly: a property `T` doesn't have is an `Err` naming it and the nearest field, and two equal keys are refused. Where Cairn is the client, unknown properties are ignored.
+- **A panic ends its own request** (chapter 4). A response never carries a panic's message, a stack, a file name or a Cairn name: the host logs them under a request id, and the response carries the id.
+- **A response is `Cache-Control: no-store` unless it is declared public**, and `Public(maxAge:)` is refused when the handler read `Authorization`, `Cookie` or the caller's identity. The host writes `Vary` from the headers the handler read.
+- **A handler keeps no state** (chapter 3), so nothing it does reaches another request.
+- **A cancelled call never leaves its connection to the next caller.** Once a request has been written on a pooled connection (a database's, a cache's), cancelling the task that wrote it never returns the connection to its pool until the reply has been read and dropped; past the adapter's limit the connection is closed. Where the protocol carries request ids, each reply is checked against its request.
 - Built in milestone 6.
+
+## Logs
+
+```cairn
+Log.Info($"charging {order.Id} for {cents}");
+```
+
+- **`Log` is in the prelude and uses nothing**, like `Console` ([decision 0073](../docs/decisions/0073-logging.md)). `Debug`, `Info`, `Warn` and `Error` take a message written at the call, a literal or `$"..."`, which the compiler splits into a fixed template and named, typed attributes (`{order.Id}` becomes `order.id`); a string made while running is an error with a fix. `Log.With(...)` adds attributes to every record until the function returns, and the tasks it starts carry them.
+- **A record is an OpenTelemetry log record.** Written to a stream it is one JSON line with the keys Datadog, the OpenTelemetry Collector and Elastic read without setup (`timestamp`, `level`, `message`, `event`, `service`, `env`, `version`, `logger.name`, `trace_id`, `span_id`, the attributes, `code.file.path`, `code.line.number`); exported, it is OTLP.
+- **The host decides where records go.** On a terminal they are drawn for a person; otherwise JSON lines on stderr; in a browser or a worker, the console's objects. From Phase 5, `[log] export = "datadog"` or `"otlp"` in `cairn.toml` sends them, with the key read from the host's environment: the program holds no key and names no destination.
+- **Nothing in a logged value is read for directives**, every control character is escaped, and attribute names come from the compiler. A `Secret<T>` can't be logged, and a `[Personal]` value is dropped, masked or hashed as the host's policy says (Phase 5).
+- **A log call never waits and never fails the program.** A disabled level evaluates nothing; each event is rate-limited; a panic is one `FATAL` record.
+- Built in milestones 6 and 7; export, secrets and personal data in Phase 5.
 
 ## Cryptography
 

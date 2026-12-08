@@ -709,6 +709,14 @@ Then came the awkward parcels: dictionaries, bags of things where each appears o
 
 The doorman learned to spot forgeries. Asked "are you a Map?", a value could just say yes, so he never asks the value: he asks the JavaScript engine itself, using tools he pocketed the moment he started work, before anyone could swap them out. A dictionary that lies about how many things it holds, or a library that rewires every dictionary in the program just before handing one over, gets exactly nowhere. Raw bytes are photocopied in both directions, so neither side can peek at the other's memory later. And a list of pairs that names the same key twice is sent back, because "which one did you mean?" is not a question a program should have to guess at.
 
+### Four detectives (decisions 72 to 74)
+
+The maintainer sent four detectives out at once, each to study someone else's mistakes: GraphQL (how web apps ask servers for data), Redis and Memcached (the fast memory everyone bolts onto servers), logging (the diary every program keeps), and Lean (a language where you can prove your code correct, the way you prove a maths theorem).
+
+They came back with receipts. A function that looked harmless kept a little notebook of answers, and handed Bob the answer it had written for Alice. A typo in `dryRun` quietly turned a practice money transfer into a real one. One crash on a server took everyone else's requests down with it. A sneaky newline in a name wrote a fake line into the program's diary. Each of these is now on the list to fix before Cairn serves a single web request, and the program that kept a notebook will be refused outright.
+
+The logging detective's advice was simple: write your diary the way the big monitoring companies already read it, so that pointing it at Datadog is one line of settings and not a week of plumbing. And the Lean detective's verdict was the funniest: AI models are good at writing code and dreadful at writing proofs (under 5%), so Cairn borrows Lean's toolbox, not its maths homework. Holes in half-written code will show everything around them, every example in the rulebook gets checked, and a pull request that quietly weakens a test gets called out.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

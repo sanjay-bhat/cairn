@@ -41,7 +41,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - Scoped capabilities such as `Net("api.example.com")`
 - Which model providers ship adapters in v0.1 ([chapter 5](05-ai.md#models-and-providers))
 - Each host's exact versions, from CI, and whether an edge worker needs a setting to wait on a promise ([decision 0046](../docs/decisions/0046-hosts.md))
-- How many tasks may run at once, a time limit for a test that waits, and keeping a panic to one request ([decision 0047](../docs/decisions/0047-async.md))
+- How many tasks may run at once, and a time limit for a test that waits ([decision 0047](../docs/decisions/0047-async.md)); keeping a panic to one request is settled by [decision 0072](../docs/decisions/0072-serving-state-and-caches.md)
 - How a value that holds functions is charged, such as an agent's `tools:`; whether a list of functions can be borrowed; WebSockets ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md))
 - An option inside an option seen from TypeScript, and another name for a field ([decision 0049](../docs/decisions/0049-npm-and-typescript.md))
 - How an `opaque` type takes part in schemas and typed model output ([decision 0040](../docs/decisions/0040-what-a-module-shows.md))

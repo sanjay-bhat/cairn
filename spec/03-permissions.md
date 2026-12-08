@@ -117,7 +117,7 @@ async List<Repo> LoadAll(List<string> names) uses Net {
 - For an `async` function the call lasts as long as its task or its stream (chapter 4).
 - A function handed to JavaScript through a binding is borrowed in the same way, and the loader holds JavaScript to it ([chapter 7](07-runtime.md#javascript-interop)).
 
-So every piece of I/O happens under a function that declared it, or in work such a function started. A function without `uses` starts no I/O of its own; given no function, task or stream that uses something, it is pure. A `Task` and a `Stream` are work somebody holding the capability already asked for: waiting for one, or taking a stream's next item, needs nothing, and chapter 4 keeps each inside the scope of the function that asked.
+So every piece of I/O happens under a function that declared it, or in work such a function started. A function without `uses` starts no I/O of its own; given no function, task or stream that uses something, and reaching no top-level value that changes, it is pure. A function that writes a top-level `var`, changes or reads a top-level value of a type that can change (a class, `List`, `Map`, `Set`, `Deque` or `Buffer`), or calls one that does, keeps state: the checker works this out from the calls as it does `uses`, and a handler given to `Http.Serve`, a `[Durable]` function, a `[Tool]` and compile-time evaluation refuse it ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md); built in milestone 6). The entry file's own statements may still change top-level values. A `Task` and a `Stream` are work somebody holding the capability already asked for: waiting for one, or taking a stream's next item, needs nothing, and chapter 4 keeps each inside the scope of the function that asked.
 
 A list of functions isn't borrowed, nor an optional one. How a value that holds functions is charged, such as an agent's `tools:` (chapter 5), is designed in Phase 6.
 
@@ -184,7 +184,7 @@ A replayed run makes no model calls or network requests and behaves exactly as t
 Decision 0045 adds to this, each built in the phase named:
 
 - **Shadow replay** (Phase 7): `cairn replay run.trace --live Llm` answers every capability from the recording except those named, which run for real. A new model or prompt meets recorded inputs with no side effects.
-- **Durable runs** (Phase 7): a `[Durable]` function saves its trace at each capability call and resumes by replaying it, after a crash or a wait of days. A function without `uses` is pure, so what runs between calls is the same each time; the trace holds a hash of the function's code, and resuming on changed code is an error.
+- **Durable runs** (Phase 7): a `[Durable]` function saves its trace at each capability call and resumes by replaying it, after a crash or a wait of days. A function without `uses` that keeps no state is pure, so what runs between calls is the same each time; the trace holds a hash of the function's code, and resuming on changed code is an error.
 - **A key for each write** (the trace format, Phase 5): the runtime gives each write a key made from the run and the call's place in it, and a resumed run doesn't send again a write that was recorded as sent.
 - **Where a value came from** (Phases 5 to 7): the host tags values that came from `Net`, `Fs`, a tool or a model, and a grant's policy can refuse a tagged value at a call ("the `to` of `SendEmail` may not come from fetched content").
 - **Spans** (Phases 5 and 6): the same layer emits OpenTelemetry spans for every capability call, with secrets redacted.

@@ -162,6 +162,8 @@ In the tables, **Kind** is `question`, a kind of promise, or `—` for a member 
 | `AndThen` | `U? AndThen<U>(Func<T, U?> f)`; on a `Result`, `Result<U, E> AndThen<U>(Func<T, Result<U, E>> f)` | — | built |
 | `OrElse` | `T? OrElse(Func<T?> f)`; on a `Result`, `Result<T, F> OrElse<F>(Func<E, Result<T, F>> f)` | — | built |
 | `MapErr` | On a `Result` only: `Result<T, F> MapErr<F>(Func<E, F> f)`, the error changed and a value left as it is (decision 0066) | — | built |
+| `Patch<T>` | `Keep`, `Clear` or `Set(T Value)`: a missing property, `null` or a value where values cross ([decision 0072](decisions/0072-serving-state-and-caches.md)) | — | Phase 4, milestone 6 or 7 |
+| `Page<T>`, `Cursor` | a page of results, and a cursor the host seals ([decision 0072](decisions/0072-serving-state-and-caches.md)) | — | Phase 6 or the framework |
 
 The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 
@@ -185,6 +187,8 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 |---|---|---|---|
 | `Console.Print` | `void Print(T value)`: its text and a line break | — | built |
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
+| `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | Phase 4, milestone 6 |
+| `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 6 |
 | `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
 | `panic`, `todo` | | saying so | built |
 
@@ -222,6 +226,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Json` | Typed values to and from JSON text | Phase 6 |
 | `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`) | Phase 6 |
 | `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | Phase 5 |
+| `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | Phase 5 |
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
 

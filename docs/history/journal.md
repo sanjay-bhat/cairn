@@ -2692,3 +2692,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   equal keys the last won (G); a newline in a printed value wrote a forged second line,
   and U+2028 passed raw inside a printed record (I); `[Range(1, 5)]` on a field let
   `Review(9, ...)` build (J).
+
+## 2026-12-08: research G to J adopted (decisions 0072 to 0074)
+
+- **Decided.** The maintainer adopted all 48 proposals. Three records, one for each kind of
+  thing: 0072 for serving, state and caches (reports G and H), 0073 for logging (I), 0074
+  for what Lean teaches (J). Two older rows were answered on the way: A-M1 (typed context
+  for tools) by G-4, and A-M7 (record invariants for model output) by J-5.
+- **Changed now in the spec.** Chapter 3's purity rule: a function that reaches a top-level
+  value that changes is not pure, and a handler, durable function or tool refuses one that
+  keeps state. Chapter 4's panic rule: a panic ends its own request. Chapter 7 gains
+  serving's defaults (loopback, limits before identity, strict JSON bodies, cross-site
+  writes refused, `no-store`, no internals in a response, connections never reused after a
+  cancelled call) and a section on logs. `docs/stdlib.md` lists `Log`, `Std.Kv`,
+  `Patch<T>` and `Page<T>`.
+- **Moved.** `fuzz` blocks from Phase 7 to Phase 5, ahead of contracts.

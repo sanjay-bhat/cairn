@@ -18,6 +18,7 @@ and isn't counted. `scripts/check.sh` and CI run this.
 """
 
 import os
+import re
 import subprocess
 import sys
 
@@ -30,6 +31,27 @@ OPT_OUT = "no-journal"
 def git(*args):
     r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
     return r.returncode, r.stdout.strip()
+
+
+# A version as a manifest writes it: "0.264.0", "^1.2", "=0.3.1-beta.2".
+VERSION = re.compile(r'"[\^~=<>]*\d[\w.+-]*"')
+
+
+def only_versions(commit, touched):
+    """Whether all a commit changes in the watched paths is the versions of dependencies in
+    `Cargo.toml` files, as Dependabot's bumps do (`wasmparser = "0.263.0"` to `"0.264.0"`).
+    Nothing to record there. A dependency added, removed or given new features is a change
+    of its own, and still needs its entry."""
+    if not all(os.path.basename(n) == "Cargo.toml" for n in touched):
+        return False
+    _, diff = git("show", "--format=", "-U0", commit, "--", *touched)
+    lines = diff.splitlines()
+    removed = [l[1:] for l in lines if l.startswith("-") and not l.startswith("---")]
+    added = [l[1:] for l in lines if l.startswith("+") and not l.startswith("+++")]
+    return bool(removed) and len(removed) == len(added) and all(
+        VERSION.search(old) and VERSION.sub('"V"', old) == VERSION.sub('"V"', new)
+        for old, new in zip(removed, added)
+    )
 
 
 def find_base():
@@ -65,7 +87,7 @@ def main():
     code, log = git("log", "--no-merges", "--format=%H", f"{base}..HEAD")
     if code:
         sys.exit(f"check-journal: `git log {base}..HEAD` failed")
-    needing, skipped = [], 0
+    needing, skipped, bumped = [], 0, 0
     for commit in filter(None, log.splitlines()):
         _, message = git("show", "-s", "--format=%B", commit)
         _, names = git("show", "--format=", "--name-only", commit)
@@ -74,6 +96,9 @@ def main():
             continue
         if any(line.strip().lower().startswith(OPT_OUT) for line in message.splitlines()):
             skipped += 1
+            continue
+        if only_versions(commit, touched):
+            bumped += 1
             continue
         _, subject = git("show", "-s", "--format=%h %s", commit)
         needing.append((subject, touched))
@@ -98,6 +123,7 @@ def main():
         sys.exit(1)
     print(f"ok: {len(needing)} commits change the compiler, the spec or the decisions"
           + (f" ({skipped} more say {OPT_OUT})" if skipped else "")
+          + (f" ({bumped} more only change dependencies' versions)" if bumped else "")
           + (f"; the journal has {added} new lines" if needing else "; no entry needed"))
 
 

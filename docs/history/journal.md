@@ -2622,3 +2622,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Slip.** Checking the pull request's branch in a second worktree with the build folder
   shared built `phase-4`'s CLI against `main`'s compiler library: twelve errors that
   weren't real. The folder isn't shared any more.
+
+## 2026-12-08: Dependabot's two red pull requests
+
+- **What happened.** Once Dependabot's titles started with `🐸 Kermitted`, two of its
+  pull requests were still red, as they had been before. #50 (wasm-encoder and wasmparser
+  0.263 to 0.264) failed the journal check: it changes `crates/cairn-compiler/Cargo.toml`,
+  and a bot can't write a journal entry. #34 (tree-sitter-cli 0.25.10 to 0.27.2,
+  vscode-textmate, vscode-languageclient 9 to 12, @vscode/test-electron and @vscode/vsce)
+  failed the editors job: the new tree-sitter generates a different `parser.c`, and the
+  job stopped there, so the extension had never been run on the new client.
+- **Decided.** The journal check passes a commit when all it changes in the watched paths
+  is the version of a dependency in a `Cargo.toml`, whoever makes it; a dependency added,
+  removed or given features still needs an entry (it says so of `a3813b6`, which added
+  them). Both bumps are taken into one pull request with the parser regenerated, so
+  Dependabot closes its own two once they are in `main`.
+- **Found.** vscode-languageclient 12 needs VS Code 1.91 or later, so the extension's
+  `engines` is `^1.91.0` (from `^1.82.0`). The grammar's tests pass on the new parser, all
+  204 programs parse, and the extension packages; the run inside VS Code is CI's.

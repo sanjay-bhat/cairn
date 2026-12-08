@@ -2606,3 +2606,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Left.** GitHub writes its own merge commits; a repository setting can make them the
   pull request's title, and that is the maintainer's to change. Commits already on `main`
   stay as they are.
+
+## 2026-12-07: hello world over its size budget, from the loader's comments
+
+- **What happened.** `scripts/check.sh` stopped the second `extern` cut: hello world, as
+  `cairn build --release` writes it, was 55,768 bytes against decision 0007's ceiling of
+  51,200 (15,720 with Brotli, under its 20,480). The `.wasm` is 486 bytes; the rest is the
+  loader, copied whole with its comments, which grew from 39.6 KB at milestone 5's merge
+  to 48.2 KB with the first cut and 55.3 KB with the second.
+- **Decided.** The loader ships without its comment lines and blank lines, keeping its
+  first line, for every caller: `cairn build`, `cairn run` and `test`, the playground and
+  the test suites, so what is tested is what ships. Hello world is 39,299 bytes. No string
+  or template literal in the loader spans lines, so dropping whole lines is safe, and a
+  test holds the loader to that.
+- **Slip.** Checking the pull request's branch in a second worktree with the build folder
+  shared built `phase-4`'s CLI against `main`'s compiler library: twelve errors that
+  weren't real. The folder isn't shared any more.

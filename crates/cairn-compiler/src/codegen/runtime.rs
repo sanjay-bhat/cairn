@@ -571,6 +571,96 @@ const LOADER: &str = include_str!("loader.mjs");
 /// The JavaScript loader for `<name>.wasm`. `cairn build` writes it next to the module as
 /// `<name>.mjs`; `node <name>.mjs` runs the program.
 pub fn loader_js(wasm_file_name: &str) -> String {
+    static SHIPPED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let quoted = crate::diag::json_str(wasm_file_name);
-    LOADER.replace("\"__CAIRN_WASM__\"", &quoted)
+    SHIPPED
+        .get_or_init(|| without_comments(LOADER))
+        .replace("\"__CAIRN_WASM__\"", &quoted)
+}
+
+/// The loader as it ships: its first line (what wrote it), and none of its other comment
+/// lines or blank lines, which are a fifth of it and count against hello world's size budget
+/// (decision 0007). Whole lines only: a comment after code stays. That is safe because no
+/// string or template literal in the loader spans lines, which
+/// `the_loader_has_no_string_that_spans_lines` holds it to.
+fn without_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut in_block = false;
+    for (i, line) in src.lines().enumerate() {
+        let t = line.trim();
+        if in_block {
+            in_block = !t.ends_with("*/");
+            continue;
+        }
+        if i > 0 && (t.is_empty() || t.starts_with("//")) {
+            continue;
+        }
+        if t.starts_with("/*") {
+            in_block = !t.ends_with("*/");
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod loader_tests {
+    use super::*;
+
+    #[test]
+    fn the_loader_has_no_string_that_spans_lines() {
+        // A line with an odd number of backticks or quotes opens a string another line
+        // closes, and stripping whole comment lines inside it would change its text.
+        for (i, line) in LOADER.lines().enumerate() {
+            let code = line.split(" // ").next().unwrap_or(line);
+            let ticks = code.matches('`').count() - code.matches("\\`").count();
+            assert!(
+                ticks % 2 == 0,
+                "loader.mjs line {}: a template literal spans lines",
+                i + 1
+            );
+        }
+        // A block comment ends at the end of its line, so nothing after `*/` is dropped.
+        let mut in_block = false;
+        for (i, line) in LOADER.lines().enumerate() {
+            let t = line.trim();
+            if t.starts_with("/*") || in_block {
+                if let Some(at) = t.find("*/") {
+                    assert_eq!(
+                        at + 2,
+                        t.len(),
+                        "loader.mjs line {}: code after `*/`",
+                        i + 1
+                    );
+                    in_block = false;
+                } else {
+                    in_block = true;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_shipped_loader_keeps_every_line_of_code() {
+        let shipped = without_comments(LOADER);
+        assert!(shipped.starts_with("// Loader written by `cairn build`"));
+        let code = |s: &str| {
+            s.lines()
+                .filter(|l| {
+                    let t = l.trim();
+                    !(t.is_empty()
+                        || t.starts_with("//")
+                        || t.starts_with('*')
+                        || t.starts_with("/*"))
+                })
+                .count()
+        };
+        assert_eq!(code(&shipped), code(LOADER));
+        assert!(
+            shipped.len() * 10 < LOADER.len() * 9,
+            "comments are more than a tenth of it"
+        );
+    }
 }

@@ -152,7 +152,7 @@ fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
         if let Some(k) = m
             .func_keys
             .iter()
-            .find(|k| !matches!(k, FuncKey::Import(_)) && !m.bodies.contains_key(k))
+            .find(|k| !k.is_import() && !m.bodies.contains_key(k))
         {
             return Err(vec![internal_error(&format!(
                 "no code was generated for {k:?}"
@@ -235,6 +235,15 @@ pub fn declared_uses(wasm: &[u8]) -> Vec<String> {
     section_lines(wasm, USES)
 }
 
+/// The `cairn.externs` section's lines, and the section again for a module that lost it.
+pub fn externs_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, EXTERNS)
+}
+
+pub fn externs_section(lines: &[String]) -> Vec<u8> {
+    lines_of(EXTERNS, lines)
+}
+
 /// The `cairn.uses` section for `names`, for a module that lost its own.
 pub fn uses_section(names: &[String]) -> Vec<u8> {
     lines_of(USES, names)
@@ -266,10 +275,51 @@ pub fn waits(wasm: &[u8]) -> bool {
 
 // ---------------------------------------------------------------------------- index spaces
 
+impl FuncKey {
+    /// Imported from the host: numbered before every function the module defines.
+    fn is_import(&self) -> bool {
+        matches!(self, FuncKey::Import(_) | FuncKey::Extern(_))
+    }
+}
+
+/// An `extern`'s import: what the loader binds it to and holds it to (decision 0069).
+struct ExternImport {
+    /// The function's full name: the import's own name, and what a panic says.
+    name: String,
+    binds: crate::check::externs::Extern,
+    /// Each parameter's kind, then the result's, as the loader checks them.
+    params: Vec<&'static str>,
+    ret: &'static str,
+    sig: Sig,
+}
+
+/// How a value of `t` crosses to JavaScript in this first cut of `extern`: its kind, as the
+/// loader names it. `None` for a type that doesn't cross yet.
+fn extern_kind(t: &Ty) -> Option<&'static str> {
+    Some(match t {
+        Ty::Int => "int",
+        Ty::Byte => "byte",
+        Ty::Long => "long",
+        Ty::Float => "float",
+        Ty::Double => "double",
+        Ty::Bool => "bool",
+        Ty::Str => "string",
+        Ty::Void => "void",
+        _ => return None,
+    })
+}
+
+/// The `cairn.externs` section: one line for each `extern`, its fields separated by tabs:
+/// the import's name, the module (empty for a global), the JavaScript name, the
+/// parameters' kinds separated by commas, and the result's kind.
+pub const EXTERNS: &str = "cairn.externs";
+
 /// A function before it has its final index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum FuncKey {
     Import(Import),
+    /// An `extern`'s JavaScript function, by its position in `Gen::externs` (decision 0069).
+    Extern(u32),
     Helper(Helper),
     /// A top-level function, by its position in `Gen::fns`.
     User(usize),
@@ -401,6 +451,8 @@ struct Gen<'a> {
     diags: Vec<Diagnostic>,
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
+    /// The `extern`s called, each one import (decision 0069).
+    externs: Vec<ExternImport>,
     globals: Vec<UserGlobal>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
@@ -531,6 +583,7 @@ impl<'a> Gen<'a> {
             diags: Vec::new(),
             fns: Vec::new(),
             fn_names: HashMap::new(),
+            externs: Vec::new(),
             globals: Vec::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
@@ -627,7 +680,8 @@ impl<'a> Gen<'a> {
         // Pass 2: function bodies.
         for i in 0..self.fns.len() {
             let f = &self.fns[i];
-            if !f.decl.generics.is_empty() || f.decl.body.is_none() {
+            let bound = self.syms.externs.contains_key(&f.decl.name.name);
+            if !f.decl.generics.is_empty() || (f.decl.body.is_none() && !bound) {
                 continue; // reported where they're called
             }
             let key = FuncKey::User(i);
@@ -777,7 +831,7 @@ impl<'a> Gen<'a> {
     }
 
     fn declare_item(&mut self, item: &'a Item) {
-        let ItemKind::Function(decl) = &item.kind else {
+        let (ItemKind::Function(decl) | ItemKind::Extern(decl)) = &item.kind else {
             return; // tests and evals aren't code yet; types are declared by `declare_type`
         };
         if self.fn_names.contains_key(&decl.name.name) {
@@ -943,13 +997,13 @@ impl<'a> Gen<'a> {
         let mut final_func = vec![0u32; self.func_keys.len()];
         let mut next = 0;
         for (v, k) in self.func_keys.iter().enumerate() {
-            if matches!(k, FuncKey::Import(_)) {
+            if k.is_import() {
                 final_func[v] = next;
                 next += 1;
             }
         }
         for (v, k) in self.func_keys.iter().enumerate() {
-            if !matches!(k, FuncKey::Import(_)) {
+            if !k.is_import() {
                 final_func[v] = next;
                 next += 1;
             }
@@ -1004,6 +1058,15 @@ impl<'a> Gen<'a> {
                 imports.import(module, field, EntityType::Function(t));
                 func_names.append(final_func[v], &format!("{module}.{field}"));
             }
+            // An `extern`'s module is a namespace of its own, which the loader fills only
+            // when its host hands that module over (decision 0068).
+            if let FuncKey::Extern(x) = k {
+                let x = &self.externs[*x as usize];
+                let module = format!("js:{}", x.binds.module.as_deref().unwrap_or(""));
+                let t = sig_index(&x.sig, &mut sigs);
+                imports.import(&module, &x.name, EntityType::Function(t));
+                func_names.append(final_func[v], &x.name);
+            }
         }
         for k in &self.global_keys {
             if let GlobalKey::Str(s) = k {
@@ -1041,7 +1104,7 @@ impl<'a> Gen<'a> {
             .func_keys
             .iter()
             .enumerate()
-            .filter(|(_, k)| !matches!(k, FuncKey::Import(_)))
+            .filter(|(_, k)| !k.is_import())
             .map(|(v, k)| (final_func[v], *k))
             .collect();
         order.sort_by_key(|(i, _)| *i);
@@ -1270,6 +1333,23 @@ impl<'a> Gen<'a> {
         }
         if !uses.is_empty() {
             bytes.extend(uses_section(&uses));
+        }
+        if !self.externs.is_empty() {
+            let lines: Vec<String> = self
+                .externs
+                .iter()
+                .map(|x| {
+                    format!(
+                        "{}\t{}\t{}\t{}\t{}",
+                        x.name,
+                        x.binds.module.as_deref().unwrap_or(""),
+                        x.binds.js,
+                        x.params.join(","),
+                        x.ret
+                    )
+                })
+                .collect();
+            bytes.extend(lines_of(EXTERNS, &lines));
         }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(
@@ -1585,9 +1665,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 None => return self.unsupported("a `void` parameter", 2, p.span),
             }
         }
-        let results = self.valtype(ret, decl.ret.span)?.into_iter().collect();
+        let results: Vec<ValType> = self.valtype(ret, decl.ret.span)?.into_iter().collect();
         let Some(body) = decl.body.as_ref() else {
-            return Err(());
+            // An `extern`: its body hands the arguments to its JavaScript function, which the
+            // loader holds to this signature (decision 0069).
+            return self.extern_body(decl, params, ret, param_types, results);
         };
         // An `async Stream<T>` function's maker: the arguments become the stream.
         if let Some((key, item)) = self.producer.clone() {
@@ -1614,6 +1696,63 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.close_owner();
         self.code.push(Instruction::End);
         Ok((param_types, results))
+    }
+
+    /// An `extern`'s body: its arguments, as they are, to its import.
+    fn extern_body(
+        &mut self,
+        decl: &FnDecl,
+        params: &[Ty],
+        ret: &Ty,
+        param_types: Vec<ValType>,
+        results: Vec<ValType>,
+    ) -> R<Sig> {
+        let Some(binds) = self.m.syms.externs.get(&decl.name.name).cloned() else {
+            return Err(());
+        };
+        if decl.is_async {
+            return self.unsupported("an `async extern`", 4, decl.name.span);
+        }
+        if binds.member.is_some() {
+            return self.unsupported(
+                "an `extern` that binds a member (`method:`, `get:`, `set:`)",
+                4,
+                decl.name.span,
+            );
+        }
+        let mut kinds = Vec::new();
+        for (p, t) in decl.params.iter().zip(params) {
+            match extern_kind(t).filter(|k| *k != "void") {
+                Some(k) => kinds.push(k),
+                None => {
+                    let span = p.ty.as_ref().map_or(p.span, |t| t.span);
+                    return self.unsupported(&format!("an `extern` whose types aren't numbers, `bool`, `string` or `void` (here `{t}`)"), 4, span);
+                }
+            }
+        }
+        let Some(ret_kind) = extern_kind(ret) else {
+            return self.unsupported(&format!("an `extern` whose types aren't numbers, `bool`, `string` or `void` (here `{ret}`)"), 4, decl.ret.span);
+        };
+        let sig: Sig = (param_types.clone(), results);
+        let k = match self.m.externs.iter().position(|x| x.name == decl.name.name) {
+            Some(k) => k,
+            None => {
+                self.m.externs.push(ExternImport {
+                    name: decl.name.name.clone(),
+                    binds,
+                    params: kinds,
+                    ret: ret_kind,
+                    sig: sig.clone(),
+                });
+                self.m.externs.len() - 1
+            }
+        };
+        for i in 0..param_types.len() {
+            self.emit(Instruction::LocalGet(i as u32));
+        }
+        self.call(FuncKey::Extern(k as u32));
+        self.code.push(Instruction::End);
+        Ok(sig)
     }
 
     fn emit(&mut self, ins: Instruction<'static>) {
@@ -3897,9 +4036,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn user_call(&mut self, i: usize, args: &[Arg], span: Span) -> R<Ty> {
         let f = &self.m.fns[i];
         let decl = f.decl;
-        if decl.body.is_none() {
-            return self.unsupported("`extern` functions", 4, span);
-        }
         let params = f.params.clone();
         let ret = f.ret.clone();
         // An `async` function awaited where it is called is a plain call; otherwise the

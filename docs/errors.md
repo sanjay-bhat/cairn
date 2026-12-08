@@ -107,6 +107,13 @@ Reported by `cairn build` and `cairn run`, after checking succeeds.
 
 | Code | Meaning | Fix offered | Spec |
 |---|---|---|---|
+| C0270 | An `extern` without `[Js(...)]`, which says what JavaScript it binds (decision 0069) | | [JavaScript interop](../spec/07-runtime.md#javascript-interop) |
+| C0271 | A `[Js(...)]` written wrong: a name that isn't a string written out, a second name, a `module:` that isn't one, a flag that isn't `true` or `false`, a label it doesn't take, two member flags, or `signal: true` on an `extern` that isn't `async` (decision 0069) | | [JavaScript interop](../spec/07-runtime.md#javascript-interop) |
+| C0272 | An `extern` with no `uses` clause: the compiler can't see into JavaScript, so a binding can't claim to use nothing (decision 0048) | Declare `Ffi` (a guess: a narrower capability may be right) | [JavaScript interop](../spec/07-runtime.md#javascript-interop) |
+| C0273 | An `extern` with no `module:`, which binds a global of the host, or one that binds a member of a JavaScript object, without `Ffi` (decision 0048) | Declare `Ffi` | [JavaScript interop](../spec/07-runtime.md#javascript-interop) |
+| C0274 | A type in an `extern` that can't cross to JavaScript: a `Task` or a `Stream` (an `async extern` gives what its promise settles to), a function that never returns, or a record or enum case with a field named `__proto__`, or `kind` on a case (decisions 0049, 0068, 0069) | | [JavaScript interop](../spec/07-runtime.md#javascript-interop) |
+| C0275 | A function that comes from JavaScript (in an `extern`'s result, or passed by JavaScript to a function Cairn handed it) whose type doesn't say it uses at least what the binding does (chapter 7) | | [JavaScript interop](../spec/07-runtime.md#javascript-interop) |
+| C0276 | In a project, an `extern` that names a JavaScript module `cairn.toml`'s `[modules]` doesn't list (decision 0063) | | [JavaScript interop](../spec/07-runtime.md#javascript-interop) |
 | C0290 | `+` between a string and something that isn't one, as in `"n = " + 5` (decision 0067) | Write it with interpolation, `$"n = {5}"`, where both sides fit in one | [Lists and strings](../spec/02-types.md#lists-and-strings) |
 | C0291 | A method that implements an interface's method names its parameters differently, so a call that names its arguments would mean one thing through the interface and another on the type (decision 0067) | Rename each parameter and every use of it to the interface's names | [Interfaces](../spec/02-types.md#interfaces) |
 | C0292 | An attribute Cairn doesn't know, such as a misspelt `[MaxLenght(3)]` (decision 0066). `[Obsolete]` is C0255 | Write the nearest known attribute | [Declarations](../spec/01-syntax.md#declarations) |

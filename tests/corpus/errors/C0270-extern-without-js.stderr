@@ -1,0 +1,7 @@
+error[C0270]: `extern Hypot` doesn't say what it binds
+  --> errors/C0270-extern-without-js.crn:5:15
+   |
+ 5 | extern double Hypot(double a, double b) uses Ffi;
+   |               ^^^^^ no `[Js(...)]`
+   = note: write the JavaScript it binds before it: `[Js("Hypot", module: "...")]` for an export of a module, or `[Js("Hypot")]` for a global of the host, which needs `Ffi`
+

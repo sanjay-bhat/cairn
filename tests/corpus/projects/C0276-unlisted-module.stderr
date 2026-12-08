@@ -1,0 +1,8 @@
+error[C0276]: `Confetti` binds the JavaScript module `canvas-confetti`, which `cairn.toml` doesn't list
+  --> src/main.crn:5:2
+   |
+ 5 | [Js("confetti", module: "canvas-confetti")]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not in `[modules]`
+   = note: a project's JavaScript comes only from what its manifest lists: add `"canvas-confetti" = "canvas-confetti"` for an installed package, or `"canvas-confetti" = "./path/to/canvas-confetti.mjs"` for a file in the project, under `[modules]` in `cairn.toml`
+
+Checked 1 file: 1 error.

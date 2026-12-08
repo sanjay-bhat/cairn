@@ -1,0 +1,8 @@
+// An `extern` always says what it uses (decision 0048): the compiler can't see into
+// JavaScript, so a binding can't claim to use nothing. The fix declares `Ffi`, which a
+// narrower capability can replace.
+
+[Js("now", module: "clock")]
+extern long Now() uses Ffi;
+
+Console.Print(Now());

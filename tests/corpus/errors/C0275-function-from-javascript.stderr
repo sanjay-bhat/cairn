@@ -1,0 +1,14 @@
+error[C0275]: a function that comes from JavaScript needs `uses Dom` on its type: `Func<int>` doesn't say what it uses
+  --> errors/C0275-function-from-javascript.crn:7:8
+   |
+ 7 | extern Func<int> Handler() uses Dom;
+   |        ^^^^^^^^^ a function from JavaScript
+   = note: JavaScript's function can do anything the binding can, so its type says so: write `uses` on it, covering at least the binding's own
+
+error[C0275]: a function that comes from JavaScript needs `uses Dom` on its type: `Func<int>` doesn't say what it uses
+  --> errors/C0275-function-from-javascript.crn:10:18
+   |
+10 | extern void Each(Func<Func<int>, int> f) uses Dom;
+   |                  ^^^^^^^^^^^^^^^^^^^^ a function from JavaScript
+   = note: JavaScript's function can do anything the binding can, so its type says so: write `uses` on it, covering at least the binding's own
+

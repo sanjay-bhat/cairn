@@ -1,0 +1,12 @@
+// A project's JavaScript comes from the modules its `cairn.toml` lists (decision 0063);
+// `cairn run` hands each over, and the loader holds what comes back to its type.
+uses Dom;
+
+[Js("area", module: "shapes")]
+extern int Area(int w, int h) uses Dom;
+
+[Js("label", module: "shapes")]
+extern string Label(int n) uses Dom;
+
+Console.Print(Area(3, 4));
+Console.Print(Label(7));

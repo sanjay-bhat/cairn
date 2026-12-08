@@ -53,7 +53,8 @@ const REFUSAL = "can't pause WebAssembly";
 // 0063). Every host runs one with the grant, and must refuse it without, before any of it
 // runs.
 // `uses` also waits, so a host that can't is held to that refusal instead.
-const GRANTED = { uses: { grant: ["Db", "Clock"], waits: true } };
+// `extern-globals` binds JavaScript the host has (decision 0069), under `Ffi`.
+const GRANTED = { uses: { grant: ["Db", "Clock"], waits: true }, "extern-globals": { grant: ["Ffi"], waits: false } };
 const UNGRANTED = "which its host doesn't grant";
 
 const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));

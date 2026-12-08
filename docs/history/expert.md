@@ -883,6 +883,12 @@ Record: [0067](../decisions/0067-ideas-from-php-and-laravel.md). Research: [repo
 
 Record: [0068](../decisions/0068-lessons-from-javascript-and-python-security.md). Research: [report E](../research/2026-12-07-javascript-npm.md), [report F](../research/2026-12-07-python-ai.md).
 
+### 0069: `extern`, first cut
+
+**Asked** by building milestone 6's second piece, the bindings decision 0048 designed, under 0063's rule for modules and 0068's for crossing. Until then an `extern` was parsed and ignored. **The builder's calls**: an `extern` is a function to the checker, so calls are checked and its `uses` clause charged like any other; `[Js(...)]` gives the JavaScript name (the Cairn one when left out), `module:` and the flags; errors C0270 to C0276 cover a missing or wrong attribute, a missing `uses` clause, a global or member without `Ffi`, types that can't cross, functions from JavaScript without a `uses` clause, and in a project a module `cairn.toml` doesn't list. Each binding is an import in its module's own namespace (`js:shapes`), so the engine refuses one the host didn't hand over. The first cut crosses numbers, `bool`, `string` and `void`, checked and never converted: `parseInt("x")` bound as an `int` stops the program, naming the binding, where a conversion would have made it 0. `cairn run` hands over files listed in `[modules]`, or `--module` for a file on its own. **Left for the next cut**: records, lists, options and `Result<T, JsError>` crossing, functions handed over, `async extern`, `extern class`, `JsValue`, npm packages.
+
+Record: [0069](../decisions/0069-bindings-checked.md). Spec: [chapter 7](../../spec/07-runtime.md#javascript-interop).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

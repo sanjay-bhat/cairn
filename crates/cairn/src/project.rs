@@ -16,6 +16,8 @@ pub struct Found {
     /// What its manifest grants a run and a test run (decision 0063).
     pub run_grant: Vec<String>,
     pub test_grant: Vec<String>,
+    /// The JavaScript modules its manifest lists, and where each comes from.
+    pub modules: Vec<(String, String)>,
 }
 
 /// What Phase 4 reads of `cairn.toml`: two keys under `[package]`, and what a run and a
@@ -29,6 +31,37 @@ pub struct Manifest {
     /// `[test]`'s `grant`: the capabilities `cairn test` gives tests that allow themselves
     /// one.
     pub test_grant: Vec<String>,
+    /// `[modules]`: each JavaScript module the bindings may name, and where it comes from:
+    /// a file in the project (`./js/shapes.mjs`) or an npm package's name (decision 0063).
+    pub modules: Vec<(String, String)>,
+}
+
+/// One `[modules]` line: `"shapes" = "./js/shapes.mjs"`. Keys may be bare or quoted.
+fn module_line(line: &str) -> Result<Option<(String, String)>, String> {
+    let Some((key, value)) = line.split_once('=') else {
+        return Ok(None);
+    };
+    let unquote = |s: &str| {
+        let s = s.trim();
+        s.strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .map(str::to_string)
+    };
+    let key = unquote(key).unwrap_or_else(|| key.trim().to_string());
+    let Some(value) = unquote(value) else {
+        return Err(format!(
+            "`{key}` in `[modules]` must be text in double quotes: an npm package's name, or a file in the project such as \"./js/{key}.mjs\""
+        ));
+    };
+    if key.is_empty() || value.is_empty() {
+        return Err("a line of `[modules]` names a module and where it comes from".into());
+    }
+    if value.starts_with('/') || value.split('/').any(|part| part == "..") {
+        return Err(format!(
+            "`{key}` in `[modules]` leads out of the project: a file is written from the project's folder, as \"./js/{key}.mjs\""
+        ));
+    }
+    Ok(Some((key, value)))
 }
 
 /// Capabilities as a host is told them: `Net,Db.Read`. Each must be one that exists.
@@ -80,6 +113,15 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
         let line = raw.split('#').next().unwrap_or("").trim();
         if let Some(rest) = line.strip_prefix('[') {
             table = rest.trim_end_matches(']').trim().to_string();
+            continue;
+        }
+        if table == "modules" {
+            if let Some((name, from)) = module_line(line)? {
+                if m.modules.iter().any(|(n, _)| *n == name) {
+                    return Err(format!("`{name}` is in `[modules]` twice"));
+                }
+                m.modules.push((name, from));
+            }
             continue;
         }
         if table == "run" || table == "test" {
@@ -299,11 +341,13 @@ pub fn load(root: &Path) -> Result<Found, String> {
         root,
         name: m.name,
         layout: Layout {
+            modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
             root: root_space,
             members,
         },
         run_grant: m.run_grant,
         test_grant: m.test_grant,
+        modules: m.modules,
     })
 }
 

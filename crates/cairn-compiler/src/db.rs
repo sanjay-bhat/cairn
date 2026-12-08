@@ -489,8 +489,10 @@ impl Database {
             let mut st = self.project.lock().unwrap();
             let analysis = self.member_analysis(&mut st, i);
             let consts = self.consts(&mut st);
-            let mut diags = st.seen[i].as_ref().expect("refreshed").parsed.diags.clone();
+            let parsed = st.seen[i].as_ref().expect("refreshed").parsed.clone();
+            let mut diags = parsed.diags.clone();
             diags.extend(analysis.diags.iter().cloned());
+            diags.extend(self.unlisted_modules(&parsed.file));
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             drop(st);
             // Outside the compiler a place is a place in the file's own text.
@@ -617,6 +619,47 @@ impl Database {
     /// Decision 0055 in a project: what is wrong with how `path` marks a declaration
     /// `[Deprecated]`, and each of its uses of one marked anywhere in the project. Found as
     /// `references` finds them, so it runs after the checks, with places local to `path`.
+    /// C0276 for each `extern` in `file` that names a JavaScript module the project's
+    /// `cairn.toml` doesn't list (decision 0063): a new JavaScript dependency is a line in a
+    /// reviewed file before it is a call.
+    fn unlisted_modules(&self, file: &crate::syntax::ast::File) -> Vec<Diagnostic> {
+        use crate::syntax::ast::{ItemKind, TopDecl};
+        let Some(listed) = self.layout.as_ref().and_then(|l| l.modules.as_ref()) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for d in &file.decls {
+            let TopDecl::Item(item) = d else { continue };
+            let ItemKind::Extern(f) = &item.kind else {
+                continue;
+            };
+            let Some(x) = crate::check::externs::read(&item.attrs, f, &mut Vec::new()) else {
+                continue;
+            };
+            let Some(m) = x.module else { continue };
+            if listed.contains(&m) {
+                continue;
+            }
+            let at = item
+                .attrs
+                .iter()
+                .find(|a| a.path.to_string() == "Js")
+                .map_or(f.name.span, |a| a.span);
+            out.push(
+                Diagnostic::error(
+                    "C0276",
+                    format!("`{}` binds the JavaScript module `{m}`, which `cairn.toml` doesn't list", f.name.name.rsplit('.').next().unwrap_or(&f.name.name)),
+                    at,
+                )
+                .with_label("not in `[modules]`")
+                .with_note(format!(
+                    "a project's JavaScript comes only from what its manifest lists: add `\"{m}\" = \"{m}\"` for an installed package, or `\"{m}\" = \"./path/to/{m}.mjs\"` for a file in the project, under `[modules]` in `cairn.toml`"
+                )),
+            );
+        }
+        out
+    }
+
     fn project_deprecations(&self, path: &str) -> Vec<Diagnostic> {
         let Some(layout) = self.layout() else {
             return Vec::new();
@@ -1204,6 +1247,7 @@ mod tests {
     fn project(files: &[(&str, &str, Role, &str)]) -> Database {
         let mut db = Database::new();
         db.set_project(Layout {
+            modules: None,
             root: files[0].1.split('.').next().unwrap_or("").to_string(),
             members: files
                 .iter()

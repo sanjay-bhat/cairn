@@ -162,6 +162,11 @@ impl Local<'_> {
                 .values()
                 .map(|f| (self.name(&f.name), self.sig(f, true)))
                 .collect(),
+            externs: syms
+                .externs
+                .iter()
+                .map(|(n, x)| (self.name(n), x.clone()))
+                .collect(),
             consts: syms
                 .consts
                 .values()

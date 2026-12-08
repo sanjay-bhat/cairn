@@ -1,0 +1,5 @@
+[package]
+name = "shapes-app"
+
+[modules]
+"shapes" = "./js/shapes.mjs"

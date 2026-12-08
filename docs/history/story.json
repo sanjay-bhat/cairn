@@ -3419,6 +3419,35 @@
             "doc:docs/research/2026-12-07-javascript-npm.md",
             "doc:docs/research/2026-12-07-python-ai.md"
           ]
+        },
+        {
+          "id": "d0069-extern-first-cut",
+          "title": "Checked at the door",
+          "scene": "code",
+          "caption": "Cairn can call JavaScript now, if it says which and what it may do. What comes back is held to its type: a string where a number was promised stops the program, naming the binding, instead of quietly becoming the number.",
+          "file": "tests/corpus/run/extern-wrong-shape.crn",
+          "lines": [
+            "[Js(\"parseInt\")]",
+            "extern int ParseInt(string text) uses Ffi;",
+            "",
+            "Console.Print(ParseInt(\"x\"));",
+            "",
+            "// panic: `ParseInt` gave `NaN` from JavaScript,",
+            "//        where its type says `int`"
+          ],
+          "stamp": "0069",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A value coming back is checked as it is, never converted."
+            }
+          ],
+          "sources": [
+            "decision:0069",
+            "decision:0068",
+            "doc:tests/corpus/run/extern-wrong-shape.crn"
+          ]
         }
       ]
     },

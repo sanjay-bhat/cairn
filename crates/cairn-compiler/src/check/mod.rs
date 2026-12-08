@@ -8,6 +8,7 @@ mod attrs;
 pub mod consts;
 pub mod early;
 pub mod exhaust;
+pub mod externs;
 pub mod fields;
 mod settle;
 pub(crate) use settle::called_name;
@@ -2765,7 +2766,7 @@ impl Checker<'_> {
                 self.tests_needed.extend(needed.0);
                 self.tests_unsure |= needed.1 || self.hole_within(item.span);
             }
-            ItemKind::Extern(_) => {}
+            ItemKind::Extern(f) => self.extern_decl(item, f),
         }
     }
 
@@ -3491,6 +3492,159 @@ impl Checker<'_> {
             .with_label(format!("`{m}` changes `{name}`"))
             .with_note("a `foreach` over a list goes on over what is added and moves past what is removed, so this can skip items or never end: loop over a copy, or collect the changes and make them after the loop"),
         );
+    }
+
+    /// An `extern` (decision 0069): its attribute, its `uses` clause, and the types that
+    /// cross between Cairn and JavaScript.
+    fn extern_decl(&mut self, item: &Item, f: &FnDecl) {
+        let found = externs::read(&item.attrs, f, &mut self.diags);
+        let Some(sig) = self.func(&f.name.name).cloned() else {
+            return;
+        };
+        for u in &f.uses {
+            if let Err(d) = symbols::capability(u) {
+                self.err(*d);
+            }
+        }
+        let name = &f.name;
+        if f.uses.is_empty() {
+            self.err(
+                Diagnostic::error(
+                    "C0272",
+                    format!("`extern {}` doesn't say what it uses", name.name),
+                    name.span,
+                )
+                .with_label("no `uses` clause")
+                .with_note("the compiler can't see into JavaScript, so a binding can't claim to use nothing: declare what the JavaScript reaches, or `Ffi`")
+                .with_fix("declare `Ffi`", vec![externs::add_ffi(f)]),
+            );
+        } else if let Some(x) = &found {
+            let ffi = sig.uses.iter().any(|u| u == "Ffi");
+            if x.module.is_none() && !ffi {
+                self.err(
+                    Diagnostic::error(
+                        "C0273",
+                        format!("`extern {}` binds a global of the host, so it uses `Ffi`", name.name),
+                        name.span,
+                    )
+                    .with_label("no `module:`, and no `Ffi`")
+                    .with_note("a global can be anything the host has, so nothing narrower can be believed of it: name the module it comes from with `module:`, or declare `Ffi`")
+                    .with_fix("declare `Ffi`", vec![externs::add_ffi(f)]),
+                );
+            }
+            if x.member.is_some() && !ffi {
+                self.err(
+                    Diagnostic::error(
+                        "C0273",
+                        format!("`extern {}` binds a member of a JavaScript object, so it uses `Ffi`", name.name),
+                        name.span,
+                    )
+                    .with_label("a member binding without `Ffi`")
+                    .with_note("from one JavaScript object every other can be reached, so nothing narrower can be believed of it")
+                    .with_fix("declare `Ffi`", vec![externs::add_ffi(f)]),
+                );
+            }
+        }
+        // What crosses: the parameters go out, the result comes in.
+        let caps = ty::Caps::of(sig.uses.iter().cloned());
+        let mut seen = std::collections::HashSet::new();
+        for (p, ast) in sig.params.iter().zip(&f.params) {
+            if let Some(why) = self.crosses(&p.ty, false, &caps, &mut seen) {
+                self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
+            }
+        }
+        // An `async extern`'s result is what its promise settles to.
+        if let Some(why) = self.crosses(&sig.ret, true, &caps, &mut seen) {
+            self.extern_type_error(&why, f.ret.span);
+        }
+    }
+
+    fn extern_type_error(&mut self, why: &(String, &'static str), span: Span) {
+        let (msg, code) = why;
+        let d = match *code {
+            "C0275" => Diagnostic::error("C0275", msg.clone(), span)
+                .with_label("a function from JavaScript")
+                .with_note("JavaScript's function can do anything the binding can, so its type says so: write `uses` on it, covering at least the binding's own"),
+            _ => Diagnostic::error("C0274", msg.clone(), span)
+                .with_label("can't cross to JavaScript")
+                .with_note("chapter 7's table says how each type crosses"),
+        };
+        self.err(d);
+    }
+
+    /// Why `t` can't cross between Cairn and JavaScript in an `extern`, if it can't, and
+    /// the code to say it with. `incoming`: it comes from JavaScript (a result, or what
+    /// JavaScript passes to a function Cairn handed it). `caps`: the binding's own.
+    fn crosses(
+        &self,
+        t: &Ty,
+        incoming: bool,
+        caps: &ty::Caps,
+        seen: &mut std::collections::HashSet<String>,
+    ) -> Option<(String, &'static str)> {
+        match t {
+            Ty::Task(_) | Ty::Stream(_) => Some((
+                format!("a `{t}` doesn't cross to JavaScript: an `async extern` gives what its promise settles to"),
+                "C0274",
+            )),
+            Ty::Never => Some(("a function that never returns has no value to cross".into(), "C0274")),
+            Ty::Option(x) | Ty::List(x) | Ty::Set(x) | Ty::Buffer(x) => self.crosses(x, incoming, caps, seen),
+            Ty::Map(k, v) | Ty::Result(k, v) => self
+                .crosses(k, incoming, caps, seen)
+                .or_else(|| self.crosses(v, incoming, caps, seen)),
+            Ty::Tuple(xs) => xs.iter().find_map(|x| self.crosses(x, incoming, caps, seen)),
+            Ty::Func(ps, r, fcaps) => {
+                if incoming && (fcaps.open || !caps.within(fcaps)) {
+                    let need = if caps.names.is_empty() { "`uses`".to_string() } else { format!("`uses {}`", caps.list()) };
+                    return Some((
+                        format!("a function that comes from JavaScript needs {need} on its type: `{t}` doesn't say what it uses"),
+                        "C0275",
+                    ));
+                }
+                ps.iter()
+                    .find_map(|p| self.crosses(p, !incoming, caps, seen))
+                    .or_else(|| self.crosses(r, incoming, caps, seen))
+            }
+            Ty::Named(n, args) => {
+                if let Some(why) = args.iter().find_map(|a| self.crosses(a, incoming, caps, seen)) {
+                    return Some(why);
+                }
+                if !seen.insert(n.clone()) {
+                    return None;
+                }
+                let def = self.def(n)?.clone();
+                match def.kind {
+                    DefKind::Record => {
+                        // A field JavaScript would read as the object's prototype
+                        // (decision 0068).
+                        if let Some(f) = def.fields.iter().find(|f| f.name == "__proto__") {
+                            return Some((
+                                format!("`{n}` has a field named `{}`, which JavaScript reads as an object's prototype", f.name),
+                                "C0274",
+                            ));
+                        }
+                        def.fields.iter().find_map(|f| self.crosses(&f.ty, incoming, caps, seen))
+                    }
+                    DefKind::Enum => {
+                        for c in &def.cases {
+                            let fields = c.fields.clone().unwrap_or_default();
+                            if let Some(f) = fields.iter().find(|f| f.name == "kind" || f.name == "__proto__") {
+                                return Some((
+                                    format!("`{n}.{}` has a field named `{}`, which JavaScript uses for the case's name", c.name, f.name),
+                                    "C0274",
+                                ));
+                            }
+                            if let Some(why) = fields.iter().find_map(|f| self.crosses(&f.ty, incoming, caps, seen)) {
+                                return Some(why);
+                            }
+                        }
+                        None
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// A task started and dropped (C0259): nothing waits for it, and a task doesn't outlive

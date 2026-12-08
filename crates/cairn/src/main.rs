@@ -97,7 +97,7 @@ fn usage() -> String {
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
@@ -625,6 +625,9 @@ struct BuildOptions {
     /// `cairn run --grant Net`: the capabilities this run gives the program (decision
     /// 0063).
     grant: Vec<String>,
+    /// `cairn run --module shapes=./shapes.mjs`: a JavaScript module handed to a program of
+    /// one file, which has no manifest to list it (decision 0063).
+    modules: Vec<(String, String)>,
 }
 
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
@@ -645,6 +648,16 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 None => {
                     return Err(Outcome::fail(
                         "error: `--grant` needs a capability, like `--grant Net`".into(),
+                    ))
+                }
+            },
+            "--module" if !allow_out => match it.next().and_then(|m| m.split_once('=')) {
+                Some((name, path)) if !name.is_empty() && !path.is_empty() => {
+                    o.modules.push((name.to_string(), path.to_string()))
+                }
+                _ => {
+                    return Err(Outcome::fail(
+                        "error: `--module` names a module and its file, like `--module shapes=./shapes.mjs`".into(),
                     ))
                 }
             },
@@ -932,6 +945,13 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                     bytes.extend(codegen::uses_section(&uses));
                     changed = true;
                 }
+                // And what its `extern`s bind: the loader builds each one's checks from it
+                // (decision 0069).
+                let externs = codegen::externs_lines(&original);
+                if codegen::externs_lines(&bytes) != externs {
+                    bytes.extend(codegen::externs_section(&externs));
+                    changed = true;
+                }
                 if changed {
                     std::fs::write(path, &bytes)
                         .map_err(|e| format!("error: can't write {}: {e}", path.display()))?;
@@ -1055,6 +1075,24 @@ fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> S
     out
 }
 
+/// `path` as a `file://` URL, which every host's `import()` takes.
+fn file_url(path: &Path) -> String {
+    let mut out = String::from("file://");
+    let text = path.to_string_lossy().replace('\\', "/");
+    if !text.starts_with('/') {
+        out.push('/');
+    }
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 /// `cairn run`: build into a temporary directory and run the program with Node.
 fn run_command(args: &[String]) -> Outcome {
     let o = match build_options(args, false) {
@@ -1098,13 +1136,90 @@ fn run_command(args: &[String]) -> Outcome {
     // the project's manifest. The loader holds the same rule; said here first, it can name
     // the command to type.
     let mut granted = o.grant.clone();
+    // The JavaScript modules this run hands the program: a project's from its manifest, a
+    // file's from `--module` (decision 0063). Each a file, as a URL Node can import.
+    let mut handed: Vec<(String, String)> = Vec::new();
+    let mut modules_from = None;
     let manifest = match project::of_file(Path::new(&o.file)) {
         Ok(Some((found, _))) => {
             granted.extend(found.run_grant.iter().cloned());
+            modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
         }
         _ => None,
     };
+    let wanted = codegen::externs_lines(&wasm);
+    let named: Vec<String> = {
+        let mut m: Vec<String> = wanted
+            .iter()
+            .filter_map(|l| {
+                l.split('\t')
+                    .nth(1)
+                    .filter(|m| !m.is_empty())
+                    .map(String::from)
+            })
+            .collect();
+        m.sort();
+        m.dedup();
+        m
+    };
+    let listed: Vec<(String, String, PathBuf)> = match &modules_from {
+        Some((root, list)) => list
+            .iter()
+            .map(|(n, from)| (n.clone(), from.clone(), root.clone()))
+            .collect(),
+        None => {
+            let here = std::env::current_dir().unwrap_or_default();
+            o.modules
+                .iter()
+                .map(|(n, from)| (n.clone(), from.clone(), here.clone()))
+                .collect()
+        }
+    };
+    for name in &named {
+        let Some((_, from, base)) = listed.iter().find(|(n, _, _)| n == name) else {
+            let how = if modules_from.is_some() {
+                format!("list it under `[modules]` in `cairn.toml`: `\"{name}\" = \"./path/to/{name}.mjs\"`")
+            } else {
+                format!(
+                    "hand it over: `cairn run --module {name}=./path/to/{name}.mjs {}`",
+                    o.file
+                )
+            };
+            return Outcome {
+                stderr: format!("{notes}error: this program binds the JavaScript module `{name}`, which this run wasn't given\nhelp: {how}\n"),
+                success: false,
+                code: Some(2),
+                ..Outcome::default()
+            };
+        };
+        if !from.starts_with("./") && !from.starts_with('/') && modules_from.is_some() {
+            return Outcome::fail(format!(
+                "{notes}error: `{name}` in `[modules]` is an npm package, which `cairn run` hands over from milestone 7\nhelp: for now, list a file in the project, as `\"{name}\" = \"./js/{name}.mjs\"`\n"
+            ));
+        }
+        let path = base.join(from);
+        let real = match std::fs::canonicalize(&path) {
+            Ok(p) => p,
+            Err(e) => {
+                return Outcome::fail(format!(
+                    "{notes}error: can't read the module `{name}` at {}: {e}\n",
+                    path.display()
+                ))
+            }
+        };
+        // A project's module is a file of the project, and can't lead out of it.
+        if let Some((root, _)) = &modules_from {
+            let root = std::fs::canonicalize(root).unwrap_or(root.clone());
+            if !real.starts_with(&root) {
+                return Outcome::fail(format!(
+                    "{notes}error: the module `{name}` is outside the project, at {}\n",
+                    real.display()
+                ));
+            }
+        }
+        handed.push((name.clone(), file_url(&real)));
+    }
     let missing: Vec<String> = codegen::declared_uses(&wasm)
         .into_iter()
         .filter(|c| !granted.iter().any(|g| covers(g, c)))
@@ -1139,6 +1254,9 @@ fn run_command(args: &[String]) -> Outcome {
             command.arg(&loader);
             if !granted.is_empty() {
                 command.arg("--grant").arg(granted.join(","));
+            }
+            for (name, url) in &handed {
+                command.arg("--module").arg(format!("{name}={url}"));
             }
             command
                 .status()

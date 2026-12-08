@@ -142,6 +142,9 @@ pub struct Symbols {
     pub std_ext: Vec<(Ty, TypeDef)>,
     /// Where each such block's type is written, and the entry of `std_ext` it added to.
     pub std_ext_at: Vec<(Span, usize)>,
+    /// What each `extern` binds, by the function's name (decision 0069). The function
+    /// itself is in `funcs`, like any other.
+    pub externs: HashMap<String, super::externs::Extern>,
 }
 
 impl Symbols {
@@ -576,7 +579,13 @@ pub fn collect_in(
     // Pass 2: signatures.
     for item in &items {
         match &item.kind {
-            ItemKind::Function(f) => {
+            ItemKind::Function(f) | ItemKind::Extern(f) => {
+                if let ItemKind::Extern(_) = &item.kind {
+                    // What is wrong with its attribute is said when its file is checked.
+                    if let Some(x) = super::externs::read(&item.attrs, f, &mut Vec::new()) {
+                        symbols.externs.insert(f.name.name.clone(), x);
+                    }
+                }
                 let sig = fn_sig(&resolver, f, item.is_static, &[], diags);
                 diags.extend(kept(&f.name));
                 // In a project a function and a type of one namespace can't share a name:

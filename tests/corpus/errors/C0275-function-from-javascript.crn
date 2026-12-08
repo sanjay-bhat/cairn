@@ -1,0 +1,17 @@
+// A function that comes from JavaScript says on its type what it uses, at least what the
+// binding does (chapter 7): JavaScript's function can do anything the binding can. One
+// Cairn hands to JavaScript is borrowed, and needs no clause.
+uses Dom;
+
+[Js("handler", module: "kit")]
+extern Func<int> Handler() uses Dom;
+
+[Js("each", module: "kit")]
+extern void Each(Func<Func<int>, int> f) uses Dom;
+
+[Js("fine", module: "kit")]
+extern Func<int> uses Dom Fine() uses Dom;
+
+Console.Print(Handler()());
+Each(g => g());
+Console.Print(Fine()());

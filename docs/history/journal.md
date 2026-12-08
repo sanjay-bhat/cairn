@@ -2533,3 +2533,25 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   skipped the "takes no type arguments" error. It is C0205 now, with
   `errors/C0205-lambda-type-arguments.crn`. The pushed tip had the same bug; nothing in
   today's changes caused it. Seed 37 was clean.
+
+## 2026-12-07: `extern`, first cut (decision 0069)
+
+- **Found.** An `extern` was parsed and then ignored: calling one said "unknown name",
+  and the code generator refused it. `[Js("x", module: "m")]` was C0111, because
+  `module` is a reserved word; a label declares nothing, so labels may be reserved words.
+- **Built, checker.** Externs collected as functions (so `uses` is charged at each call),
+  `[Js(...)]` read in `check/externs.rs`, and C0270 to C0275 checked per file. C0276, a
+  module the manifest doesn't list, is checked by the database, which now holds the
+  project's `[modules]` names in its `Layout`, so the language server sees it too.
+- **Built, crossing.** Each binding is an import `js:<module>` / its full name, with a
+  generated body that passes its arguments through. A `cairn.externs` section (tabs:
+  import, module, JavaScript name, parameter kinds, result kind) tells the loader what to
+  check. The loader's `bindExterns` fills a namespace only for a module handed over,
+  reads exports and globals through own properties, checks results with `typeof` and
+  ranges only, and panics with the binding's name on a wrong value or an exception.
+- **Tried.** `Math.hypot`, `Number.isInteger`, `parseInt` as globals under `Ffi`; a
+  module from a file with `--module`; a project with `[modules]`. `parseInt("x")` as an
+  `int` panics where JavaScript would have coerced; an export returning `"5"` for an
+  `int` panics rather than giving 5.
+- **Left.** Everything but scalar types, `async extern`, members, `JsValue` and npm
+  packages: refused with C0301 naming each, and listed as known gaps for the fuzzer.

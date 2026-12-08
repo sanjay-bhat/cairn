@@ -40,6 +40,17 @@ use std::time::{Duration, Instant};
 /// new ones: a part of the message that tells it apart, and where it is recorded. Empty is
 /// the aim. An entry here is a bug waiting, not an excuse.
 const KNOWN: &[(&str, &str)] = &[
+    // What milestone 6's `extern` crosses next (decision 0069): the first cut crosses
+    // numbers, `bool`, `string` and `void`, and binds no `async` function or member.
+    (
+        "an `extern` whose types aren't numbers",
+        "records, lists, options, `Result` and functions crossing to JavaScript",
+    ),
+    ("an `async extern`", "a binding that returns a promise"),
+    (
+        "an `extern` that binds a member",
+        "`method:`, `get:` and `set:` on an `extern class`",
+    ),
     // Valid Cairn that this phase doesn't compile yet. Each already says so plainly
     // (C0301); they are listed in docs/phase-3.md, "Known gaps after M8".
     (

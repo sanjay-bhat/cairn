@@ -1,0 +1,21 @@
+error[C0274]: `Odd` has a field named `__proto__`, which JavaScript reads as an object's prototype
+  --> errors/C0274-cannot-cross.crn:13:18
+   |
+13 | extern void Send(Odd o) uses Dom;
+   |                  ^^^ can't cross to JavaScript
+   = note: chapter 7's table says how each type crosses
+
+error[C0274]: a `Task<int>` doesn't cross to JavaScript: an `async extern` gives what its promise settles to
+  --> errors/C0274-cannot-cross.crn:16:8
+   |
+16 | extern Task<int> Load() uses Dom;
+   |        ^^^^^^^^^ can't cross to JavaScript
+   = note: chapter 7's table says how each type crosses
+
+error[C0274]: `Shape.Square` has a field named `kind`, which JavaScript uses for the case's name
+  --> errors/C0274-cannot-cross.crn:19:18
+   |
+19 | extern void Draw(Shape s) uses Dom;
+   |                  ^^^^^ can't cross to JavaScript
+   = note: chapter 7's table says how each type crosses
+

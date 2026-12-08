@@ -1,0 +1,8 @@
+// A binding with no `module:` reaches a global of the host, which can be anything, so it
+// uses `Ffi` (decision 0048); naming the module it comes from is the other way.
+uses Dom;
+
+[Js("random")]
+extern double Pick() uses Dom;
+
+Console.Print(Pick());

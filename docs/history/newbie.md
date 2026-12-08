@@ -689,6 +689,14 @@ Three more: a long run of digits followed by a letter could keep the number read
 
 The rest of their list is about the door Cairn is building next, the one that lets it talk to JavaScript libraries. Every value that comes through gets checked once and never quietly converted, and a library gets a copy of your data, not a window into all of it.
 
+### The door opens, a crack (decision 69)
+
+Then the door got built, or the first slice of it. A Cairn program can now call a function written in JavaScript, if it says so in two places: a label saying which JavaScript it means (`[Js("area", module: "shapes")]`), and a permission slip saying what that JavaScript might do. Leave either out and the compiler stops you, with a fix where it can guess one.
+
+What comes back is checked at the door. Ask JavaScript for a whole number and get back the text `"5"`, and Cairn doesn't shrug and use 5, which is what plain JavaScript would do. It stops, and says which function handed it the wrong thing. Same for `NaN`, a not-a-number that JavaScript loves to return when something goes wrong.
+
+For now only simple values go through: numbers, true/false, text. Lists, records and functions come next, through the same door with the same doorman.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

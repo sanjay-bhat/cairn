@@ -89,6 +89,123 @@ function covers(granted, capability) {
 }
 
 /** The capabilities the module declares that `granted` doesn't cover. */
+// What the loader relies on, taken now, before any other code can replace it (decision
+// 0068): a binding's checks must mean what they say whatever a module does afterwards.
+const apply = Reflect.apply;
+const hasOwn = Object.hasOwn;
+const isInteger = Number.isInteger;
+const asIntN = BigInt.asIntN;
+
+// What a value from JavaScript must be to cross into each Cairn type, checked as it is,
+// never converted (decision 0068): `"5"` is not an `int`, and `2 ** 32` doesn't wrap.
+const FITS = {
+  __proto__: null,
+  int: (v) => typeof v === "number" && isInteger(v) && v >= -2147483648 && v <= 2147483647,
+  byte: (v) => typeof v === "number" && isInteger(v) && v >= 0 && v <= 255,
+  long: (v) => typeof v === "bigint" && asIntN(64, v) === v,
+  float: (v) => typeof v === "number",
+  double: (v) => typeof v === "number",
+  bool: (v) => typeof v === "boolean",
+  string: (v) => typeof v === "string",
+  void: () => true,
+};
+
+// A value as a message says it, without running any of its code.
+function shapeOf(v) {
+  if (v === null) return "`null`";
+  if (typeof v === "number" || typeof v === "boolean") return `\`${v}\``;
+  if (typeof v === "bigint") return `\`${v}n\``;
+  if (typeof v === "string") return "a string";
+  if (v === undefined) return "nothing";
+  return `a ${typeof v === "function" ? "function" : typeof v}`;
+}
+
+// What a thrown value says, read once.
+function thrown(e) {
+  if (e instanceof Error) {
+    const m = e.message;
+    return typeof m === "string" ? m : "an error";
+  }
+  return typeof e === "string" ? e : shapeOf(e);
+}
+
+/**
+ * The imports for a module's `extern`s (decision 0069): one namespace for each module its
+ * bindings name, filled only with what the host handed over, `modules` (a `Map`, or an
+ * object whose own properties count). A module or an export the host didn't hand over
+ * stops the program before any of it runs. `hooks.panic(message)` throws a panic;
+ * `hooks.enter` and `hooks.leave` mark a call into JavaScript.
+ */
+export function bindExterns(module, modules, hooks) {
+  const lines = sectionLines(module, "cairn.externs");
+  const out = { __proto__: null };
+  if (lines.length === 0) return out;
+  const handed = (name) => {
+    if (modules instanceof Map) return modules.has(name) ? modules.get(name) : undefined;
+    if (modules !== null && typeof modules === "object" && hasOwn(modules, name)) return modules[name];
+    return undefined;
+  };
+  const missing = [];
+  for (const line of lines) {
+    const [name, from, js, paramText, ret] = line.split("\t");
+    const params = paramText === "" ? [] : paramText.split(",");
+    const shown = name.split(".").pop();
+    // Where the function is: an export of a module handed over, or a global of the host
+    // reached through its own properties, `Math.hypot` from `Math`.
+    let fn, self;
+    if (from === "") {
+      let at = globalThis;
+      for (const part of js.split(".")) {
+        const holds = at !== null && (typeof at === "object" || typeof at === "function") && hasOwn(at, part);
+        self = at;
+        at = holds ? at[part] : undefined;
+      }
+      fn = at;
+      if (typeof fn !== "function") {
+        missing.push(`\`${js}\`, a global this host doesn't have`);
+        continue;
+      }
+    } else {
+      const m = handed(from);
+      if (m === undefined || m === null || (typeof m !== "object" && typeof m !== "function")) {
+        missing.push(`the module \`${from}\``);
+        continue;
+      }
+      fn = hasOwn(m, js) ? m[js] : undefined;
+      self = undefined;
+      if (typeof fn !== "function") {
+        missing.push(`\`${js}\` from the module \`${from}\``);
+        continue;
+      }
+    }
+    const fits = FITS[ret];
+    out[`js:${from}`] ??= { __proto__: null };
+    out[`js:${from}`][name] = (...args) => {
+      for (let i = 0; i < params.length; i++) {
+        if (params[i] === "bool") args[i] = args[i] !== 0;
+      }
+      let v;
+      hooks.enter();
+      try {
+        v = apply(fn, self, args);
+      } catch (e) {
+        hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+      } finally {
+        hooks.leave();
+      }
+      if (!fits(v)) hooks.panic(`\`${shown}\` gave ${shapeOf(v)} from JavaScript, where its type says \`${ret}\``);
+      if (ret === "bool") return v ? 1 : 0;
+      if (ret === "void") return undefined;
+      return v;
+    };
+  }
+  if (missing.length > 0) {
+    const list = missing.length === 1 ? missing[0] : missing.slice(0, -1).join(", ") + " and " + missing.at(-1);
+    throw new CairnHostError(`this program binds ${list}, which its host didn't hand it`);
+  }
+  return out;
+}
+
 export function ungranted(module, granted = []) {
   return declares(module).filter((c) => !granted.some((g) => covers(g, c)));
 }
@@ -292,7 +409,7 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -335,6 +452,16 @@ export async function instantiate(given = {}) {
     const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names.at(-1);
     throw new CairnHostError(`this program uses ${list}, which its host doesn't grant`, missing);
   }
+  // What the program's `extern`s bind, from the modules the host handed over (decision
+  // 0069). While one of them is running, the program can't be entered again.
+  let inJs = 0;
+  const bound = bindExterns(module, options.modules, {
+    panic: (message) => {
+      throw new CairnPanic(message, { module });
+    },
+    enter: () => inJs++,
+    leave: () => inJs--,
+  });
   // A string constant is imported under its own text (`importedStringConstants`): an
   // engine with the built-ins supplies it; for the others, each name is its own value.
   // Asked for by name, not listed with `WebAssembly.Module.imports`, which Safari can't do
@@ -749,12 +876,16 @@ export async function instantiate(given = {}) {
   cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
   const instance = await WebAssembly.instantiate(module, {
     __proto__: null,
+    ...bound,
     cairn,
     "wasm:js-string": jsString,
     "'": strings,
   });
   wasm = instance.exports;
   const call = async (name, ...args) => {
+    if (inJs > 0) {
+      throw new CairnHostError("this program can't be entered while it is calling JavaScript");
+    }
     if (over) {
       throw new CairnHostError("this instance of the program has panicked; make a new one");
     }
@@ -1000,13 +1131,21 @@ export async function run() {
   // (more than once, or `--grant Net,Db.Read`) grants a capability (decision 0063).
   const args = HOST === "deno" ? Deno.args : typeof process !== "undefined" ? process.argv.slice(2) : [];
   const grant = [];
+  // `--module shapes=file:///.../shapes.mjs`: a JavaScript module the command hands the
+  // program, by the name its bindings use (decision 0063). `cairn run` passes these.
+  const modules = new Map();
   for (let i = 0; i < args.length; i++) {
     const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
     if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
+    const given = args[i] === "--module" ? args[++i] : args[i]?.startsWith("--module=") ? args[i].slice(9) : null;
+    if (given) {
+      const at = given.indexOf("=");
+      if (at > 0) modules.set(given.slice(0, at), await import(given.slice(at + 1)));
+    }
   }
   let made;
   try {
-    made = await instantiate({ grant });
+    made = await instantiate({ grant, modules });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);

@@ -1,0 +1,21 @@
+error[C0271]: `[Js(...)]` has no `color:`
+  --> errors/C0271-js-attribute.crn:6:31
+   |
+ 6 | [Js("draw", module: "canvas", color: "red")]
+   |                               ^^^^^ not what `[Js(...)]` takes
+   = note: `[Js("name", module: "package", signal: true)]`: the JavaScript name, then `module:`, and `true` for `signal:`, `method:`, `get:` or `set:`
+
+error[C0271]: `signal: true` is for an `async extern`
+  --> errors/C0271-js-attribute.crn:9:2
+   |
+ 9 | [Js(module: "canvas", signal: true)]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this binding doesn't wait
+   = note: the signal says a task was cancelled, and only a call that is awaited is a task
+
+error[C0271]: `[Js(...)]` takes one name; the rest are named, as `module: "..."`
+  --> errors/C0271-js-attribute.crn:12:13
+   |
+12 | [Js("size", "width", module: "canvas")]
+   |             ^^^^^^^ not what `[Js(...)]` takes
+   = note: `[Js("name", module: "package", signal: true)]`: the JavaScript name, then `module:`, and `true` for `signal:`, `method:`, `get:` or `set:`
+

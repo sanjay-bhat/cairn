@@ -1961,9 +1961,14 @@ impl<'a> Parser<'a> {
             let name = if matches!(self.peek(), TokenKind::Ident(_))
                 && *self.peek_n(1) == TokenKind::Punct(P::Colon)
             {
-                let n = self.ident()?;
+                // A label names a parameter; it declares nothing, so a reserved word is
+                // one: `[Js("confetti", module: "canvas-confetti")]` (decision 0069).
+                let TokenKind::Ident(name) = self.peek().clone() else {
+                    unreachable!("checked above")
+                };
+                let span = self.bump().span;
                 self.bump();
-                Some(n)
+                Some(Ident { name, span })
             } else {
                 None
             };

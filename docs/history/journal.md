@@ -2881,3 +2881,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   with suggested uses (a framework for interfaces, where packages come from, a host outside
   JavaScript) that the decision starting each piece of work settles. Calling packages
   "stones" is left to Phase 8.
+
+## 2026-12-12: a quick check before pushing, and the fuzzer in CI
+
+- **What happened.** The maintainer said the laptop ran "really hot". That day I had run
+  two full `scripts/check.sh` runs at once (the main checkout and a worktree, each with its
+  own build), after fuzzing; Spotlight then indexed the new build output, the load reached
+  about 14, Emacs missed its five minutes in the editor tests twice, the Mac slept, and two
+  pushes failed to reach GitHub. Run alone, the editor tests took 43 seconds.
+- **Decided** by the maintainer, of two options ("quick local, full CI" or "full local,
+  fewer cores"): the pre-push hook runs `scripts/check.sh --quick` (formatting, lints, the
+  compiler's and the CLI's own tests, the corpus, the docs, journal and history checks),
+  and CI, which already ran all of the full check and more on every push, also runs two
+  fuzz seeds of 60,000 programs on every push or pull request that changes the compiler or
+  a Cairn program. This replaces fuzzing on the laptop before each push (chosen on 8
+  December): a break is found minutes after a push to a phase branch, and `main` still
+  takes nothing that isn't green. On a laptop, `check.sh` holds cargo to four jobs, and
+  heavy jobs run one at a time.

@@ -642,21 +642,25 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 4], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 5], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     let logs = !super::logs_lines(wasm).is_empty();
     let host = imports_with_prefix(wasm, "host_");
     let json = imports_with_prefix(wasm, "json_");
+    // The loader's own request function, for a module `Std.Http` is joined to.
+    let http = super::extern_modules_all(wasm)
+        .iter()
+        .any(|m| m == "cairn:http");
     // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
     let bindings = logs || json || !super::externs_lines(wasm).is_empty();
-    if logs && host && json {
+    if logs && host && json && http {
         return loader_js(wasm_file_name);
     }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry([logs, host, json, bindings])
+        .entry([logs, host, json, http, bindings])
         .or_insert_with(|| {
             let mut src = LOADER.to_string();
             if !logs {
@@ -672,6 +676,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             }
             if !json {
                 src = without_region(&src, "json", "const makeJson = () => ({});");
+            }
+            if !http {
+                src = without_region(&src, "http", "const OWN_HTTP = null;");
             }
             if !bindings {
                 src = without_region(
@@ -828,9 +835,19 @@ mod loader_tests {
         assert!(!has(&json, "log_record") && !has(&slim, "function jsonParse"));
         let mut all = importing(&["host_now_nanos", "json_read"]);
         all.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
+        assert!(!has(
+            &loader_js_for("p.wasm", &all),
+            "async function httpSend"
+        ));
+        // The loader's own request function goes with a binding of `cairn:http`.
+        all.extend(super::super::externs_section(&[
+            "{\"name\":\"Send\",\"module\":\"cairn:http\",\"js\":\"send\",\"params\":[],\"ret\":\"void\"}"
+                .to_string(),
+            "{\"types\":{}}".to_string(),
+        ]));
         assert_eq!(loader_js_for("p.wasm", &all), full);
         // The markers are where `without_region` looks for them, each once.
-        for name in ["logs", "host", "host-wait", "bindings", "json"] {
+        for name in ["logs", "host", "host-wait", "bindings", "json", "http"] {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");
             assert_eq!(LOADER.matches(&begin).count(), 1, "{name}");

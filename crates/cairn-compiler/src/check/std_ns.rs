@@ -30,7 +30,7 @@ pub struct Namespace {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 3] = [
+pub static NAMESPACES: [Namespace; 4] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -49,12 +49,23 @@ pub static NAMESPACES: [Namespace; 3] = [
         src: include_str!("../std/json.crn"),
         names: &["Json", "JsonError"],
     },
+    Namespace {
+        path: "Std.Http",
+        file: FIRST_FILE + 3,
+        src: include_str!("../std/http.crn"),
+        names: &["Http", "HttpResponse", "HttpError", "Request", "Body"],
+    },
 ];
 
 /// The methods of the standard namespaces whose type parameter is a value that is written
 /// as JSON or read from it (decision 0078), by the type they belong to and their name: a
 /// call of one is held to a type JSON can carry (`Checker::carried_as_json`).
-pub const CARRIES_JSON: &[(&str, &str)] = &[("Std.Json", "Write"), ("Std.Json", "Read")];
+pub const CARRIES_JSON: &[(&str, &str)] = &[
+    ("Std.Json", "Write"),
+    ("Std.Json", "Read"),
+    // `Body.Json(value)` and `response.Json<T>()`.
+    ("Std.Http", "Json"),
+];
 
 /// Whether the method declared at `at` and called `name` is one of `CARRIES_JSON`.
 pub fn carries_json(at: Span, name: &str) -> bool {
@@ -129,7 +140,12 @@ pub fn declaring(name: &str) -> Option<&'static Namespace> {
 
 /// A namespace's declarations, parsed once.
 pub fn parsed(ns: &Namespace) -> &'static File {
-    static FILES: [OnceLock<File>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    static FILES: [OnceLock<File>; 4] = [
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+    ];
     FILES[ns.file - FIRST_FILE].get_or_init(|| {
         let (file, diags) = crate::syntax::parse_file_at(ns.src, file_base(ns.file));
         debug_assert!(diags.is_empty(), "{}: {diags:?}", ns.path);
@@ -137,15 +153,22 @@ pub fn parsed(ns: &Namespace) -> &'static File {
     })
 }
 
-/// A namespace's own check: what its declarations are, and the types of its bodies, which the
-/// code generator takes when it compiles them with a program.
-pub fn analysis(ns: &Namespace) -> crate::check::Analysis {
-    crate::check::analyze_in(parsed(ns), ns.src, file_base(ns.file), None)
+/// A namespace's own check, made once: what its declarations are, and the types of its
+/// bodies, which the code generator takes when it compiles them with a program.
+pub fn analysis(ns: &Namespace) -> &'static crate::check::Analysis {
+    static MADE: [OnceLock<crate::check::Analysis>; 4] = [
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+        OnceLock::new(),
+    ];
+    MADE[ns.file - FIRST_FILE]
+        .get_or_init(|| crate::check::analyze_in(parsed(ns), ns.src, file_base(ns.file), None))
 }
 
 /// The namespaces `files` open with `using`, in the order of `NAMESPACES`, less any whose
-/// types the program declares itself.
-pub fn opened<'a>(files: impl IntoIterator<Item = &'a File> + Clone) -> Vec<&'static Namespace> {
+/// types the program declares itself: the ones whose types a file may name.
+pub fn opened_directly<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Namespace> {
     let mut paths = Vec::new();
     let mut declared = Vec::new();
     for file in files {
@@ -167,6 +190,61 @@ pub fn opened<'a>(files: impl IntoIterator<Item = &'a File> + Clone) -> Vec<&'st
         .filter(|ns| paths.iter().any(|p| p == ns.path))
         .filter(|ns| !ns.names.iter().any(|n| declared.iter().any(|d| d == n)))
         .collect()
+}
+
+/// Those, and the namespaces they are built on in turn (`Std.Http` opens `Std.Json` and
+/// `Std.Time`), in the order of `NAMESPACES`: the ones whose code joins the program.
+pub fn opened<'a>(files: impl IntoIterator<Item = &'a File>) -> Vec<&'static Namespace> {
+    let mut all = opened_directly(files);
+    let mut at = 0;
+    while at < all.len() {
+        for ns in opened_directly(std::iter::once(parsed(all[at]))) {
+            if !all.iter().any(|x| x.file == ns.file) {
+                all.push(ns);
+            }
+        }
+        at += 1;
+    }
+    all.sort_by_key(|ns| ns.file);
+    all
+}
+
+/// A type the program declares that has the name of a type of a namespace it opens only
+/// through another (`Json`, in a program that opens `Std.Http`): the two can't both be in
+/// one program, and this one's has to give way. Where it is declared, its name, and the
+/// namespace that needs the other.
+pub fn clashes<'a>(
+    files: impl IntoIterator<Item = &'a File> + Clone,
+) -> Vec<(Span, String, &'static str)> {
+    let direct = opened_directly(files.clone());
+    let behind: Vec<&Namespace> = opened(files.clone())
+        .into_iter()
+        .filter(|ns| !direct.iter().any(|d| d.file == ns.file))
+        .collect();
+    let mut out = Vec::new();
+    for file in files {
+        for d in &file.decls {
+            let TopDecl::Item(item) = d else { continue };
+            let Some((name, at)) = type_ident(&item.kind) else {
+                continue;
+            };
+            let short = crate::project::short(name);
+            if let Some(ns) = behind.iter().find(|ns| ns.names.contains(&short)) {
+                out.push((at, short.to_string(), ns.path));
+            }
+        }
+    }
+    out
+}
+
+fn type_ident(kind: &ItemKind) -> Option<(&str, Span)> {
+    match kind {
+        ItemKind::Record(r) => Some((&r.name.name, r.name.span)),
+        ItemKind::Class(c) => Some((&c.name.name, c.name.span)),
+        ItemKind::Enum(e) => Some((&e.name.name, e.name.span)),
+        ItemKind::Interface(i) => Some((&i.name.name, i.name.span)),
+        _ => None,
+    }
 }
 
 fn type_name(kind: &ItemKind) -> Option<&str> {

@@ -5,7 +5,9 @@ uses Net;
 
 using Std.Http;
 
-record Repo(string FullName, int Stars, string? Description);
+// JSON's `full_name` fills `FullName` (a client forgives the spelling); `stargazers_count`
+// is no spelling of `Stars`, so the field says its name.
+record Repo(string FullName, [Name("stargazers_count")] int Stars, string? Description);
 
 enum LoadError {
     Http(HttpError Error),

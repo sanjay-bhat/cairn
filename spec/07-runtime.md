@@ -112,7 +112,21 @@ await Http.Serve(request => Response.Text($"hello from {request.Path}"));
   | `Patch<T>` | Left out for `Keep`, `null` for `Clear`, the value for `Set` |
 
   What JSON can't carry is refused where it is written or read (C0299): a class, a buffer, a `Deque`, a function, a task, an opaque type, two fields of a record a client would take for one property, and a type parameter, since the type has to be known there. The reader is the loader's own, since JavaScript's can't see a key given twice, keeps no limit on depth and loses a `long` past 2^53: a key given twice is an `Err`, and so is a value nested more than 32 deep.
-- **Requests out need `Net`**: `Http.Get`, `Post`, `Put`, `Patch`, `Delete` and `Send` give a `Result<HttpResponse, HttpError>`, where a response of any status is `Ok` and `Err` means none arrived. Every request has a timeout, 30 seconds unless it says otherwise; a response is read up to 10 MB; the loader follows at most 5 redirects itself, one hop at a time, and never from `https` to `http`; only `http` and `https` are requested. Cancelling a task aborts its request.
+- **Requests out need `Net`**, built: `Http.Get`, `Post`, `Put`, `Patch`, `Delete` and `Send` give a `Result<HttpResponse, HttpError>`, where a response of any status is `Ok` and `Err` means none arrived. Every request has a timeout, 30 seconds unless `timeout:` says otherwise; a response is read up to 10 MB; the loader follows at most 5 redirects itself, one hop at a time, never from `https` to `http`, and without the caller's `Authorization` or `Cookie` once the origin changes; only `http` and `https` are requested. Cancelling a task aborts its request. In a browser the browser follows redirects, since a page's script can't see one.
+
+  ```cairn
+  using Std.Http;
+  using Std.Time;
+
+  record Repo(string FullName, [Name("stargazers_count")] int Stars);
+
+  async Result<Repo, HttpError> Load(string name) uses Net {
+      let response = await Http.Get($"https://api.github.com/repos/{name}", headers: ["Accept": "application/json"], timeout: Duration.Seconds(5L))?;
+      return response.Json<Repo>();
+  }
+  ```
+
+  `response.Status`, `response.Ok` (a 2xx), `response.Header(name)` (whatever its case), `response.Text()` and `response.Json<T>()`, which reads as a client reads (above) unless `strict: true`. A body is `Body.Json(value)` or `Body.Text(text)`.
 - Built in milestone 6, buffered bodies first and streamed ones after.
 
 ## Logs

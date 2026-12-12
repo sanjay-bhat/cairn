@@ -104,6 +104,16 @@ pub fn read(attrs: &[Attribute], f: &FnDecl, diags: &mut Vec<Diagnostic>) -> Opt
                 }
             }
             Some(label) if label.name == "module" => match text(&arg.value) {
+                // The loader's own functions, which the standard library's namespaces are
+                // written over (decision 0078), are theirs alone to bind.
+                Some(m) if m.starts_with("cairn:") && !super::std_ns::is_std(name.span) => {
+                    diags.push(bad(
+                        arg.value.span,
+                        format!("`{m}` is the loader's own, bound only by the standard library"),
+                    ));
+                    // It did name a module: nothing more is said of that.
+                    out.module = Some(m);
+                }
                 Some(m) if !m.is_empty() => out.module = Some(m),
                 _ => diags.push(bad(
                     arg.value.span,

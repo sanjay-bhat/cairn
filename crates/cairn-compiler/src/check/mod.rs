@@ -311,23 +311,41 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
             }
             // With the standard library's namespaces it opens (`std_ns`), whose own
             // mistakes, if any, are their tests' to find.
+            // (A namespace is checked this way too, with those it is built on.)
             None => {
-                let opened = std_ns::opened(std::iter::once(file));
-                let syms = if opened.is_empty() || std_ns::is_std(crate::diag::Span::at(base)) {
+                let opened: Vec<&std_ns::Namespace> = std_ns::opened(std::iter::once(file))
+                    .into_iter()
+                    .filter(|ns| ns.file != here)
+                    .collect();
+                let syms = if opened.is_empty() {
                     symbols::collect(file, &mut diags)
                 } else {
                     let mut all = Vec::new();
                     let syms = symbols::collect(&std_ns::joined(file, &opened), &mut all);
-                    diags.extend(all.into_iter().filter(|d| !std_ns::is_std(d.span)));
+                    diags.extend(
+                        all.into_iter()
+                            .filter(|d| !std_ns::is_std(d.span) || d.span.file() == here),
+                    );
                     syms
                 };
+                for (at, name, needs) in std_ns::clashes(std::iter::once(file)) {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0211",
+                            format!("`{name}` is also a type of `{needs}`, which this program opens through another namespace"),
+                            at,
+                        )
+                        .with_label("give this one another name")
+                        .with_note("the standard library's namespaces are joined to the program under their own names, so the two can't both be `{name}`".replace("{name}", &name)),
+                    );
+                }
                 let type_names = Arc::new(type_names(&syms));
                 (Arc::new(syms), type_names)
             }
         };
-        // The namespaces this file sees: those it opens, or, for a namespace's own check,
-        // itself.
-        let opened_std: Vec<usize> = std_ns::opened(std::iter::once(file))
+        // The namespaces whose types this file may name: those it opens itself, and, for a
+        // namespace's own check, itself.
+        let opened_std: Vec<usize> = std_ns::opened_directly(std::iter::once(file))
             .iter()
             .map(|ns| ns.file)
             .chain(std_ns::of_span(crate::diag::Span::at(base)).map(|ns| ns.file))

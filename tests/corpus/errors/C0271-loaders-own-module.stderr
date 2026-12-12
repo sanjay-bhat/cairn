@@ -1,0 +1,7 @@
+error[C0271]: `cairn:http` is the loader's own, bound only by the standard library
+  --> errors/C0271-loaders-own-module.crn:6:21
+   |
+ 6 | [Js("send", module: "cairn:http")]
+   |                     ^^^^^^^^^^^^ not what `[Js(...)]` takes
+   = note: `[Js("name", module: "package", signal: true)]`: the JavaScript name, then `module:`, and `true` for `signal:`, `method:`, `get:` or `set:`
+

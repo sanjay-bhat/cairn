@@ -290,6 +290,13 @@ pub fn json_section(lines: &[String]) -> Vec<u8> {
 /// The JavaScript modules a module's `extern`s bind, each once, in order: what its host has
 /// to hand it (decision 0063).
 pub fn extern_modules(wasm: &[u8]) -> Vec<String> {
+    // The loader's own (`cairn:http`) are its to supply, not the host's.
+    let mut out = extern_modules_all(wasm);
+    out.retain(|m| !m.starts_with("cairn:"));
+    out
+}
+
+pub(crate) fn extern_modules_all(wasm: &[u8]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in externs_lines(wasm) {
         let Some(at) = line.find("\"module\":\"") else {
@@ -4479,11 +4486,23 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// A parameter's default value. Only literals for now: anything else would need the
-    /// callee's scope.
+    /// callee's scope. The standard library's own parameters may also take a value made of
+    /// nothing but its types (`[:]`, `Duration.Seconds(30L)`, `Body.Empty()`; decision
+    /// 0078), which is worked out here with none of the caller's names in sight.
     fn default_arg(&mut self, p: &Param, t: &Ty) -> R {
         let Some(d) = &p.default else {
             return Err(()); // the checker reported the missing argument
         };
+        if crate::check::std_ns::is_std(d.span) && !matches!(d.kind, ExprKind::Lit(_)) {
+            let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+            let this = self.this.take();
+            let owner = self.owner.take();
+            let made = self.expr_as(d, t);
+            self.scopes = scopes;
+            self.this = this;
+            self.owner = owner;
+            return made.map(|_| ());
+        }
         match &d.kind {
             ExprKind::Lit(lit @ Lit::Str(segs))
                 if segs

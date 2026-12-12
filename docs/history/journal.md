@@ -3065,3 +3065,32 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   now says which file and place it failed at.
 - **Not in the quick check:** the editor tests take 76 seconds, more than the rest of it
   together. CI found this in minutes, on the phase branch, which is the split as chosen.
+
+## 2026-12-12: `Std.Http`'s requests, the fourth step of decision 0078
+
+- **Groundwork.** A standard namespace can now be built on others: `Std.Http` opens
+  `Std.Json` and `Std.Time`, and a program that opens it has all three joined, though it
+  may name only the types of those it opens itself. A program's own type with the name of
+  one behind a namespace it opens (`Json`, under `Std.Http`) is refused, since the two
+  would be one name in the program. Each namespace's check is made once and kept.
+- **The loader's own `fetch`.** `Std.Http` is Cairn over one `async extern` of
+  `cairn:http`, a module the loader supplies itself, to a program granted `Net` and no
+  other; a program that names a `cairn:` module is refused (C0271), or it could reach the
+  network under any capability it chose to write.
+- **Decided while building:** a `Duration?` parameter made callers write
+  `timeout: Some(Duration.Seconds(5))`, so the timeout and the body are plain parameters
+  with defaults (`Duration.Seconds(30L)`, `Body.Empty()`, `[:]`). The compiler only wrote
+  literal defaults at a call; the standard library's own parameters may now default to a
+  value made of its types, worked out with none of the caller's names in sight. A
+  program's own non-literal defaults are still to come.
+- **Redirects** are followed by the loader hop by hop (`redirect: "manual"`), a `303` and
+  a `POST`'s `301` or `302` going on as `GET`, as `fetch` has them, and `Authorization`,
+  `Cookie` and `Proxy-Authorization` dropped once the origin changes. In a browser a
+  script sees no redirect, so the browser follows them: the spec says so.
+- **A body that isn't text** comes back one character a byte, so nothing has to be freed
+  for a response nobody reads as bytes. **Not built in this step:** `response.Bytes()` and
+  `Body.Bytes`, which come with streamed bodies; and an `async` function exported to the
+  host, so the test's program gets its server's address from a binding.
+- **Found:** `examples/07-async-fetch.crn` checks against the real namespace (its `Stars`
+  field given its `[Name]`), but can't be built: a `?` that converts the error through
+  `From` isn't compiled yet. That is its own piece of work.

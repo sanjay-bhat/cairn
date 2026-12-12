@@ -177,7 +177,13 @@ export function bindExterns(module, modules, hooks) {
         continue;
       }
     } else {
-      const m = handed(from);
+      // One of the loader's own, for a program granted what it needs; else the host's.
+      const mine = from.startsWith("cairn:") ? OWN_MODULES[from] : undefined;
+      if (from.startsWith("cairn:") && (mine === undefined || mine === null || !hooks.granted(mine.needs))) {
+        missing.push(`\`${from}\`, which is the loader's own and needs \`${mine?.needs ?? "a loader that has it"}\``);
+        continue;
+      }
+      const m = mine ? mine.exports : handed(from);
       if (m === undefined || m === null || (typeof m !== "object" && typeof m !== "function")) {
         missing.push(`the module \`${from}\``);
         continue;
@@ -923,6 +929,148 @@ function makeLogs(module, options) {
 }
 // @end logs
 
+// @region http: left out of a module that binds none of `cairn:http` (`loader_js_for`).
+// What `Std.Http` is written over (decision 0078): one request, sent with the host's
+// `fetch`. Every request has a time limit and a size limit; redirects are followed here,
+// one hop at a time and at most `maxRedirects`, so that each hop can be held to what the
+// program may reach, never from `https` to `http`, and without a caller's credentials once
+// the origin changes. A failure is an `Error` whose `name` is the `HttpError` case.
+// A page's script can't see a redirect, so in a browser the browser follows them.
+const HTTP_TEXT = /^(text\/|application\/([a-z0-9.-]+\+)?(json|xml)\b|application\/(javascript|x-www-form-urlencoded)\b)/i;
+const HTTP_METHOD = /^[A-Za-z]+$/;
+
+async function httpSend(method, url, names, values, body, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+  const fail = (name, message) => {
+    const e = new Error(message);
+    e.name = name;
+    return e;
+  };
+  if (!HTTP_METHOD.test(method)) throw fail("Refused", `\`${method}\` isn't an HTTP method`);
+  let at;
+  try {
+    at = new URL(url);
+  } catch {
+    throw fail("Refused", "that isn't a URL");
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Number(timeoutMs));
+  if (signal.aborted) controller.abort();
+  else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  let headerNames = names;
+  let headerValues = values;
+  try {
+    for (let hop = 0; ; hop++) {
+      if (at.protocol !== "http:" && at.protocol !== "https:") throw fail("Refused", `only http and https are requested, not \`${at.protocol}\``);
+      const headers = new Headers();
+      try {
+        for (let i = 0; i < headerNames.length; i++) headers.append(headerNames[i], headerValues[i]);
+        if (body !== undefined && contentType !== "" && !headers.has("content-type")) headers.set("content-type", contentType);
+      } catch {
+        throw fail("Refused", "a header's name or value isn't one HTTP allows");
+      }
+      let response;
+      try {
+        response = await fetch(at, { method, headers, body, redirect: "manual", signal: controller.signal });
+        if (response.type === "opaqueredirect") response = await fetch(at, { method, headers, body, signal: controller.signal });
+      } catch (e) {
+        if (timedOut) throw fail("TimedOut", "");
+        throw fail("Unreachable", e instanceof Error && typeof e.message === "string" ? e.message : "the request failed");
+      }
+      const to = response.status >= 300 && response.status < 400 && response.status !== 304 ? response.headers.get("location") : null;
+      if (to !== null) {
+        if (hop >= maxRedirects) throw fail("TooManyRedirects", "");
+        let next;
+        try {
+          next = new URL(to, at);
+        } catch {
+          throw fail("Unreachable", "a redirect to something that isn't a URL");
+        }
+        if (at.protocol === "https:" && next.protocol === "http:") throw fail("Refused", "a redirect from https to http");
+        // As `fetch` itself does: a `303`, and a `301` or `302` of a `POST`, go on as a `GET`.
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && method.toUpperCase() === "POST")) {
+          method = "GET";
+          body = undefined;
+        }
+        if (next.origin !== at.origin) {
+          const keptNames = [];
+          const keptValues = [];
+          for (let i = 0; i < headerNames.length; i++) {
+            if (/^(authorization|cookie|proxy-authorization)$/i.test(headerNames[i])) continue;
+            keptNames.push(headerNames[i]);
+            keptValues.push(headerValues[i]);
+          }
+          headerNames = keptNames;
+          headerValues = keptValues;
+        }
+        try {
+          await response.body?.cancel();
+        } catch {}
+        at = next;
+        continue;
+      }
+      // The body, up to the limit and no further.
+      const limit = Number(maxBytes);
+      const chunks = [];
+      let total = 0;
+      try {
+        const reader = response.body?.getReader();
+        for (; reader; ) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.length;
+          if (total > limit) {
+            controller.abort();
+            throw fail("TooLarge", "");
+          }
+          chunks.push(value);
+        }
+      } catch (e) {
+        if (e instanceof Error && e.name === "TooLarge") throw e;
+        if (timedOut) throw fail("TimedOut", "");
+        throw fail("Unreachable", "the response ended early");
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        bytes.set(c, offset);
+        offset += c.length;
+      }
+      const outNames = [];
+      const outValues = [];
+      response.headers.forEach((value, name) => {
+        outNames.push(name);
+        outValues.push(value);
+      });
+      // Text when it says it is, or says nothing, and is UTF-8; anything else stays bytes,
+      // one character a byte.
+      let content = "";
+      let binary = "";
+      const type = response.headers.get("content-type");
+      let text = null;
+      if (type === null || HTTP_TEXT.test(type.trim())) {
+        try {
+          text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+        } catch {}
+      }
+      if (text !== null) content = text;
+      else for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+      return { Status: response.status, HeaderNames: outNames, HeaderValues: outValues, Content: content, Binary: binary, IsBinary: text === null };
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const OWN_HTTP = { __proto__: null, needs: "Net", exports: { __proto__: null, send: httpSend } };
+// @end http
+
+// The loader's own modules, which the standard library's namespaces bind (decision 0078):
+// each is handed over only to a program granted the capability it needs.
+const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP };
+
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript
 // by, in the plain form. A field's third entry is its name in JSON: its `[Name]`, or its
@@ -1542,6 +1690,7 @@ export async function instantiate(given = {}) {
   let waitForExtern = null;
   const bound = bindExterns(module, options.modules, {
     suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
+    granted: (capability) => granted.some((g) => covers(g, capability)),
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
       throw new CairnPanic(message, { module });

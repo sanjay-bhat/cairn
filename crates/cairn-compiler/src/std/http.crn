@@ -1,0 +1,147 @@
+// Std.Http (decision 0078): requests over the host's `fetch`, under `Net`. A response of
+// any status is `Ok`, and `Err` means none arrived. Every request has a timeout, 30 seconds
+// unless it says otherwise; a response is read up to 10 MB; redirects are followed by the
+// loader, at most 5, one hop at a time and never from `https` to `http`. Cancelling the task
+// that waits aborts the request.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Http;`. `Host.X(...)` and the `extern` below reach the
+// loader's own functions, which only a file of the standard library may.
+using Std.Json;
+using Std.Time;
+
+/// Why no response arrived, or why one wasn't what was wanted.
+public enum HttpError {
+    /// No answer: the name didn't resolve, the connection failed, or it ended early.
+    Unreachable(string Why),
+    TimedOut(Duration After),
+    /// The response was larger than the limit, in bytes.
+    TooLarge(long Limit),
+    TooManyRedirects(int Limit),
+    /// Not sent: not `http` or `https`, a redirect from `https` to `http`, or a method or
+    /// header HTTP doesn't allow.
+    Refused(string Why),
+    /// The body wasn't the JSON wanted: where in it, what was wanted, what was found.
+    Decode(string Path, string Wanted, string Found),
+}
+
+/// What a request carries: `Body.Json(order)`, `Body.Text("hi")`, or nothing.
+public opaque record Body(string Content, string ContentType) {
+    /// No body at all.
+    public static Body Empty() => Body("", "");
+
+    /// Whether there is one to send.
+    public bool IsEmpty => Content == "" && ContentType == "";
+
+    /// `value` as JSON, sent as `application/json`.
+    public static Body Json<T>(T value) => Body(Host.JsonWrite(value), "application/json");
+
+    /// Text, sent as `text/plain` unless `contentType` says otherwise.
+    public static Body Text(string text, string contentType = "text/plain; charset=utf-8") => Body(text, contentType);
+}
+
+/// A request: `Request.Get(url)`, `Request.Post(url, Body.Json(order))`.
+public opaque record Request(string Method, string Url, Map<string, string> Headers, Body Sent) {
+    public static Request Get(string url, Map<string, string> headers = [:]) => Request("GET", url, headers, Body.Empty());
+    public static Request Delete(string url, Map<string, string> headers = [:]) => Request("DELETE", url, headers, Body.Empty());
+    public static Request Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("POST", url, headers, body);
+    public static Request Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PUT", url, headers, body);
+    public static Request Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PATCH", url, headers, body);
+
+    /// The header called `name`, whatever its case.
+    public string? Header(string name) {
+        let wanted = name.ToLower();
+        foreach ((key, value) in Headers) {
+            if (key.ToLower() == wanted) {
+                return Some(value);
+            }
+        }
+        return None;
+    }
+}
+
+/// What came back. Any status is a response: `Ok` says whether it is a 2xx.
+public opaque record HttpResponse(int Status, List<string> HeaderNames, List<string> HeaderValues, string Content, string Binary, bool IsBinary) {
+    /// Whether the status is from 200 to 299.
+    public bool Ok => Status >= 200 && Status < 300;
+
+    /// The header called `name`, whatever its case. Several of one name are joined by `, `.
+    public string? Header(string name) {
+        let wanted = name.ToLower();
+        for (var i = 0; i < HeaderNames.Count; i++) {
+            if (HeaderNames[i].ToLower() == wanted) {
+                return Some(HeaderValues[i]);
+            }
+        }
+        return None;
+    }
+
+    /// The body as text. One that isn't text (an image, say) gives its bytes one character
+    /// each, as they are.
+    public string Text() => if (IsBinary) Binary else Content;
+
+    /// The body read as a `T`, as a client reads an API it doesn't own: a property fills the
+    /// field of its name whatever its case, `_` or `-`, and one `T` doesn't have is passed
+    /// over. `strict: true` reads exactly.
+    public Result<T, HttpError> Json<T>(bool strict = false) {
+        let read = Host.JsonRead<T>(Content, strict);
+        if (read is Err(e)) {
+            return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
+        }
+        return Ok(read.Unwrap());
+    }
+}
+
+[Js("send", module: "cairn:http", signal: true)]
+async extern Result<HttpResponse, JsError> HostHttpSend(string method, string url, List<string> names, List<string> values, string? body, string contentType, long timeoutMs, long maxBytes, int maxRedirects) uses Net;
+
+/// Requests: `await Http.Get(url)`, `await Http.Post(url, Body.Json(order))`.
+public opaque record Http() {
+    public static async Result<HttpResponse, HttpError> Get(string url, Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
+        => await Http.Send(Request.Get(url, headers), timeout);
+
+    public static async Result<HttpResponse, HttpError> Delete(string url, Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
+        => await Http.Send(Request.Delete(url, headers), timeout);
+
+    public static async Result<HttpResponse, HttpError> Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
+        => await Http.Send(Request.Post(url, body, headers), timeout);
+
+    public static async Result<HttpResponse, HttpError> Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
+        => await Http.Send(Request.Put(url, body, headers), timeout);
+
+    public static async Result<HttpResponse, HttpError> Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:], Duration timeout = Duration.Seconds(30L)) uses Net
+        => await Http.Send(Request.Patch(url, body, headers), timeout);
+
+    /// Sends `request`. The response of any status is `Ok`; `Err` says why none arrived.
+    public static async Result<HttpResponse, HttpError> Send(Request request, Duration timeout = Duration.Seconds(30L)) uses Net {
+        var names: List<string> = [];
+        var values: List<string> = [];
+        foreach ((name, value) in request.Headers) {
+            names.Add(name);
+            values.Add(value);
+        }
+        var text: string? = None;
+        var contentType = "";
+        if (!request.Sent.IsEmpty) {
+            text = Some(request.Sent.Content);
+            contentType = request.Sent.ContentType;
+        }
+        let sent = await HostHttpSend(request.Method, request.Url, names, values, text, contentType, timeout.TotalMilliseconds, 10485760L, 5);
+        if (sent is Err(e)) {
+            if (e.Name == "TimedOut") {
+                return Err(HttpError.TimedOut(timeout));
+            }
+            if (e.Name == "TooLarge") {
+                return Err(HttpError.TooLarge(10485760L));
+            }
+            if (e.Name == "TooManyRedirects") {
+                return Err(HttpError.TooManyRedirects(5));
+            }
+            if (e.Name == "Refused") {
+                return Err(HttpError.Refused(e.Message));
+            }
+            return Err(HttpError.Unreachable(e.Message));
+        }
+        return Ok(sent.Unwrap());
+    }
+}

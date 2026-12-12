@@ -54,7 +54,7 @@ const REFUSAL = "can't pause WebAssembly";
 // runs.
 // `uses` also waits, so a host that can't is held to that refusal instead.
 // `extern-globals` binds JavaScript the host has (decision 0069), under `Ffi`.
-const GRANTED = { uses: { grant: ["Db", "Clock"], waits: true }, "extern-globals": { grant: ["Ffi"], waits: false }, "extern-values": { grant: ["Ffi"], waits: false }, "extern-collections": { grant: ["Ffi"], waits: false }, "extern-patch": { grant: ["Ffi"], waits: false }, "std-time-and-random": { grant: ["Clock", "Random"], waits: true }, "async-extern": { grant: ["Ffi"], waits: true }, "plain-function-as-task": { grant: ["Clock"], waits: true } };
+const GRANTED = { uses: { grant: ["Db", "Clock"], waits: true }, "extern-globals": { grant: ["Ffi"], waits: false }, "extern-values": { grant: ["Ffi"], waits: false }, "extern-collections": { grant: ["Ffi"], waits: false }, "extern-patch": { grant: ["Ffi"], waits: false }, "std-time-and-random": { grant: ["Clock", "Random"], waits: true }, "async-extern": { grant: ["Ffi"], waits: true }, "plain-function-as-task": { grant: ["Clock"], waits: true }, "std-http-refused": { grant: ["Net"], waits: true } };
 const UNGRANTED = "which its host doesn't grant";
 
 const dir = mkdtempSync(join(tmpdir(), "cairn-hosts-"));

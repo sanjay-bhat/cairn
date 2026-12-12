@@ -686,7 +686,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                 src = without_region(
                     &src,
                     "serve",
-                    "const OWN_SERVE = null;\nconst makeServer = null;",
+                    "const OWN_SERVE = null;\nconst makeServer = null;\nconst commandServes = null;",
                 );
             }
             if !bindings {

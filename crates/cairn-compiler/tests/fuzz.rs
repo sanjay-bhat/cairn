@@ -794,7 +794,7 @@ fn a_break_is_noticed_and_cut_down() {
     // A program that names something from a later phase may wait for that phase.
     let waiting = seeds()
         .into_iter()
-        .find(|s| !s.builds && (s.text.contains("Http.") || s.text.contains("Llm.")))
+        .find(|s| !s.builds && s.text.contains("Llm."))
         .expect("a program that waits for a later phase");
     assert!(judge(&waiting.text, false, 1).is_none());
     assert!(judge(&waiting.text, true, 1).is_none());
@@ -806,7 +806,7 @@ fn a_break_is_noticed_and_cut_down() {
     assert_eq!(broken.promise, "a program with no errors builds");
     assert!(broken.known(), "{}", broken.said);
     // A name from a later phase in a comment, or as a member, doesn't make a program wait.
-    let named = format!("// Like Http.Get, later.\n{nested}");
+    let named = format!("// Like Llm.Ask, later.\n{nested}");
     assert!(judge(&named, true, 1).is_some());
     // Two gaps that differ in their syntax are two kinds of break.
     let one = Broken {

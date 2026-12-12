@@ -1622,6 +1622,42 @@ function makeServer(options, spawn, emit) {
   };
 }
 
+// A program that serves, started from a command line (`run`): an interrupt stops it, and
+// so does the going of `cairn run`, which can't hand on a signal sent to it alone (a
+// `kill`, where a terminal's Ctrl-C reaches both) and so says who it is. One instance
+// ending, by a panic or because it was stopped, doesn't end the others: the server is
+// over when it says so, and what this gives back waits for that and is the exit code.
+function commandServes(serving, watch, finish) {
+  const stop = () => serving.stop();
+  if (HOST === "deno") {
+    for (const signal of ["SIGINT", "SIGTERM"]) {
+      try {
+        Deno.addSignalListener(signal, stop);
+      } catch {
+        // A host that has no such signal.
+      }
+    }
+  } else if (watch) {
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  }
+  const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
+  if (parent > 0 && watch) {
+    const timer = setInterval(() => {
+      if (process.ppid === parent) return;
+      clearInterval(timer);
+      stop();
+    }, 500);
+    timer.unref?.();
+  }
+  return async () => {
+    await serving.finished;
+    finish();
+    if (serving.failure) console.error("error: " + serving.failure.message);
+    return serving.failure ? 2 : 0;
+  };
+}
+
 const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.serve() };
 // @end serve
 
@@ -3100,39 +3136,12 @@ export async function run() {
   // a panic or because it was stopped, doesn't end the others: the server is over when it
   // says so.
   const serving = made.serve;
-  const served = async () => {
-    await serving.finished;
-    finished = true;
-    output.flush();
-    if (serving.failure) console.error("error: " + serving.failure.message);
-    return serving.failure ? 2 : 0;
-  };
-  if (serving) {
-    const stop = () => serving.stop();
-    if (HOST === "deno") {
-      for (const signal of ["SIGINT", "SIGTERM"]) {
-        try {
-          Deno.addSignalListener(signal, stop);
-        } catch {
-          // A host that has no such signal.
-        }
-      }
-    } else if (watch) {
-      process.once("SIGINT", stop);
-      process.once("SIGTERM", stop);
-    }
-    // `cairn run` can't hand on a signal sent to it alone (a `kill`, where a terminal's
-    // Ctrl-C reaches both): it says who it is, and the program stops once it is gone.
-    const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
-    if (parent > 0 && watch) {
-      const timer = setInterval(() => {
-        if (process.ppid === parent) return;
-        clearInterval(timer);
-        stop();
-      }, 500);
-      timer.unref?.();
-    }
-  }
+  const served = serving
+    ? commandServes(serving, watch, () => {
+        finished = true;
+        output.flush();
+      })
+    : null;
   try {
     const result = await call("main");
     if (serving?.serving) return await served();

@@ -3213,3 +3213,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   signal's. The pool's and the queue's sizes wait for the benchmark against Rust.
   Hello world's loader grew by 2,016 bytes, to 34,397 with its module against a budget of
   51,200: the parts of serving inside `instantiate` and `run` aren't in a region yet.
+
+## 2026-12-12: CI's two objections to the server
+
+- **What happened.** CI went red on the `Http.Serve` commit in two jobs; the fuzzer passed.
+- **Tests that leaned on the placeholder.** Five tests of the checker and the code
+  generator wrote `Http.Get` or `HttpError` as a name from a later phase. They use `Llm`
+  and `ModelError` now. The pre-push check runs neither file, which is how they got
+  through: after a change to what the checker knows, the whole of `cargo test` is run
+  once before the push.
+- **Deno, stopped by the wrong process.** CI installs the hosts with scripts off, which
+  leaves `deno` as a script that starts the real binary and waits. The interrupt that
+  stops a serving program ended the script, so the test saw `SIGINT` where it wanted a
+  clean exit; here the command is the binary itself, so it passed. The hosts script
+  runs the binary from Deno's platform package, as it already did for Bun.
+- **While waiting.** The command-line side of serving (signals, and the watch on
+  `cairn run`) moved into the loader's `serve` region: hello world is 33,739 bytes, 658
+  fewer.

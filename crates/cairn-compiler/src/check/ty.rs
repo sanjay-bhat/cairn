@@ -131,7 +131,7 @@ pub enum Ty {
     Named(String, Vec<Ty>),
     /// A generic parameter such as `T`.
     Param(String),
-    /// A standard-library type with no signatures yet, such as `HttpError` or `Deque`.
+    /// A standard-library type with no signatures yet, such as `ModelError` or `Deque`.
     Opaque(String, Vec<Ty>),
     /// A type used as a value: `Shape` in `Shape.Circle(1.0)`, `Point` in `Point(1, 2)`.
     TypeName(String),

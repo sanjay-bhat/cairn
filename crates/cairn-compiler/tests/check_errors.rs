@@ -303,7 +303,7 @@ fn interfaces() {
 
 #[test]
 fn standard_library_is_not_flagged() {
-    let src = "uses Net;\nlet r = await Http.Get(\"https://example.com\");\nConsole.Print(Math.Sqrt(2.0));";
+    let src = "uses Llm;\nlet r = await Llm.Ask(\"why\");\nConsole.Print(Math.Sqrt(2.0));";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
 
@@ -739,7 +739,7 @@ fn no_cascades() {
 
 #[test]
 fn standard_library_enum_cases_are_lenient() {
-    let src = "string F(Result<int, HttpError> r) => match r {\n    Ok(n) => \"ok\",\n    Err(HttpError.Timeout) => \"slow\",\n    Err(HttpError.Status(c)) => \"bad\",\n};";
+    let src = "string F(Result<int, ModelError> r) => match r {\n    Ok(n) => \"ok\",\n    Err(ModelError.Timeout) => \"slow\",\n    Err(ModelError.Status(c)) => \"bad\",\n};";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
 

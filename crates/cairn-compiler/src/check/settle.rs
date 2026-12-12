@@ -442,7 +442,7 @@ impl<'a> Settle<'a> {
         // A name was settled, or complained about, where it was declared.
         let named = matches!(e.kind, ExprKind::Name(_)) && self.uses.contains_key(&key);
         if !ends && !named && t.has_unknown() && !t.is_vague() {
-            // A part from a later phase's module (`(1, Http.Get(url))`) is unknown for a
+            // A part from a later phase's module (`(1, Llm.Ask(text))`) is unknown for a
             // reason of its own, and the builder says which phase brings it.
             if !self.untyped_part(e) {
                 self.open.push((e.span, t));

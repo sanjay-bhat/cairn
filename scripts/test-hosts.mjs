@@ -30,6 +30,16 @@ const bunBin = () => {
   const own = resolve(`tests/hosts/node_modules/@oven/bun-${process.platform}-${arch}/bin/bun`);
   return existsSync(own) ? own : bin("bun");
 };
+// Deno's own binary, likewise: installed with scripts off, the `deno` package's command
+// is a script that starts the binary and waits, and an interrupt meant for a program
+// that serves would end the script in its place.
+const denoBin = () => {
+  for (const name of [`${process.platform}-${process.arch}`, `${process.platform}-${process.arch}-glibc`]) {
+    const own = resolve(`tests/hosts/node_modules/@deno/${name}/deno`);
+    if (existsSync(own)) return own;
+  }
+  return bin("deno");
+};
 
 // Programs that print and finish: strings, maps, records, closures, buffers and the newest
 // syntax, so each host is asked for everything the loader hands a program today.
@@ -185,7 +195,7 @@ const flags = (grant = []) => (grant.length ? ["--grant", grant.join(",")] : [])
 
 const HOSTS = {
   node: { have: () => true, serve: listens(process.execPath), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
-  deno: { have: () => existsSync(bin("deno")), serve: listens(bin("deno"), ["run", "--allow-read", "--allow-net"]), run: (p, grant) => run(bin("deno"), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
+  deno: { have: () => existsSync(bin("deno")), serve: () => listens(denoBin(), ["run", "--allow-read", "--allow-net"])(), run: (p, grant) => run(denoBin(), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
   bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
   workerd: {
     have: () => existsSync(bin("workerd")),

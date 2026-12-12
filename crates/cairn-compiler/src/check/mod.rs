@@ -1027,9 +1027,9 @@ impl Checker<'_> {
         if !t.has_unknown() || t.is_vague() {
             return;
         }
-        // A part that comes from a later phase's module (`Http.Get(...)`, a `let` that
+        // A part that comes from a later phase's module (`Llm.Ask(...)`, a `let` that
         // holds one) is unknown for a reason of its own, and what holds it is open only
-        // because of that: `(1, Http.Get(url))`, `[Schema.Of(5)]`.
+        // because of that: `(1, Llm.Ask(text))`, `[Schema.Of(5)]`.
         if self.has_untyped_part(e) {
             return;
         }
@@ -7347,7 +7347,7 @@ impl Checker<'_> {
                         return Ty::Unknown;
                     }
                     // The types this phase builds aren't functions. A type a later phase
-                    // brings (`HttpResponse`, `AgentError`) may well be made by calling it.
+                    // brings (`ModelError`, `AgentError`) may well be made by calling it.
                     const NOT_CALLED: &[&str] = &[
                         "Option",
                         "Result",

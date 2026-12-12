@@ -723,6 +723,10 @@ Two more detectives went out while the program's diary was still being built. Th
 
 The second detective studied zero-knowledge proofs: maths that lets you prove something ("I'm over 18") without showing the thing itself (your birthday). Its verdict was blunt. Making such proofs needs a room full of graphics cards, so Cairn will never make them; it will only *check* them, the way a bouncer checks an ID without photocopying it. It also spotted a name problem: Cairo, a language built for exactly these proofs, is one letter away from Cairn, so the FAQ now says plainly that Cairn is not Cairo.
 
+### Naming the stones (decision 76)
+
+The framework Cairn will grow after its first release got a name: Dolmen. A dolmen is a few standing stones with a big flat one laid across the top, built as a shelter about 5,000 years ago. A cairn marks the trail; a dolmen is where you shelter. The maintainer pointed out that a cairn is many stones stacked together, so more than one framework can stand on Cairn, and three more stone names were put aside for later: Lintel (the stone over a doorway), Quarry (where stones come from) and Basalt (the hard rock under everything). Names like Bedrock and Granite were left alone: big AI companies already use them, and nobody wants to explain which Granite they meant.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

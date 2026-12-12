@@ -925,6 +925,12 @@ Record: [0074](../decisions/0074-what-lean-teaches.md).
 
 Record: [0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md).
 
+### 0076: names from stone
+
+**Asked** by the maintainer: what the framework of decision 0044 would be called, a synonym of stone or rock, since a cairn is a pile of stones; and, as stones stack into a cairn, several frameworks could stand on Cairn. **Set aside**: names AI or developer tools already own (Bedrock, Granite, Keystone, Slate, Pebble, Flint, Tor, Rock, Basecamp, Trailhead), and stone words that read badly for something one builds on (Scree, Talus, Cobble, Menhir). **Chosen**: Dolmen, standing stones with a capstone, a shelter built of stone, for the framework; Lintel (a framework for interfaces), Quarry (where packages come from) and Basalt (a host outside JavaScript) kept for Cairn, each use settled when its work begins. Nothing registered or published.
+
+Record: [0076](../decisions/0076-names-from-stone.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

@@ -2866,3 +2866,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Lesson about reporting.** Both reports were saved, journaled and committed, but the
   maintainer heard almost nothing of them until asking; a report that comes back gets its
   summary to the maintainer when it lands, not at the end of the batch.
+
+## 2026-12-12: decision 0076, names from stone
+
+- **Asked.** What the framework of decision 0044 would be called, a synonym of stone or
+  rock; and, the maintainer thinking out loud, that stones stack into a cairn as
+  frameworks could stack on Cairn, which decision 0044 already expects.
+- **What happened.** Bare names were looked up on npm and crates.io only: `dolmen` is a
+  small npm package and free on crates.io, while `lintel`, `quarry` and `basalt` are
+  taken by small packages on both. That matters little, since Cairn packages come from git
+  and npm releases are scoped. Names big AI or developer tools own (Bedrock, Granite,
+  Keystone) were set aside.
+- **Decided** by the maintainer: Dolmen for the framework; Lintel, Quarry and Basalt kept,
+  with suggested uses (a framework for interfaces, where packages come from, a host outside
+  JavaScript) that the decision starting each piece of work settles. Calling packages
+  "stones" is left to Phase 8.

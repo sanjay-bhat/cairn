@@ -3640,6 +3640,41 @@
             "doc:docs/research/2026-12-11-breadcrumbs.md",
             "doc:docs/research/2026-12-11-zero-knowledge.md"
           ]
+        },
+        {
+          "id": "d0076-names",
+          "title": "Stones with names",
+          "scene": "ledger",
+          "caption": "The framework got its name, Dolmen: standing stones with a capstone, built as a shelter. Three more stone names were kept for what Cairn builds next.",
+          "rows": [
+            [
+              "Dolmen",
+              "the framework for services and agents"
+            ],
+            [
+              "Lintel",
+              "kept: a framework for interfaces"
+            ],
+            [
+              "Quarry",
+              "kept: where packages come from"
+            ],
+            [
+              "Basalt",
+              "kept: a host outside JavaScript"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Stones stack into a cairn; frameworks can stack on Cairn."
+            }
+          ],
+          "file": "decision 0076",
+          "sources": [
+            "decision:0076",
+            "decision:0044"
+          ]
         }
       ]
     },

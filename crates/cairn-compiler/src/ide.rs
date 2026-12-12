@@ -486,7 +486,7 @@ impl<'a> Ide<'a> {
                 }
             }
         }
-        let grouped: Vec<(Span, Target)> = out
+        let mut grouped: Vec<(Span, Target)> = out
             .into_iter()
             .map(|(span, target)| (span, root(&group, &target)))
             .collect();
@@ -494,6 +494,9 @@ impl<'a> Ide<'a> {
         for d in &mut self.decls {
             d.target = root(&group, &d.target);
         }
+        // Only places in this file: a name of the standard library's own code (the
+        // `strict` of `Json.Read`) is declared where no editor can go (decision 0077).
+        grouped.retain(|(s, _)| !crate::check::std_ns::is_std(*s));
         self.uses = grouped;
     }
 
@@ -564,6 +567,9 @@ impl<'a> Ide<'a> {
     /// Where the name at `offset` is declared.
     pub fn definition(&self, offset: u32) -> Option<Span> {
         match &self.at(offset)?.1 {
+            // A name of the standard library's own code (the `strict:` of `Json.Read`) is
+            // declared in no file an editor can open (decision 0077).
+            Target::Local(def) if crate::check::std_ns::is_std(*def) => None,
             Target::Local(def) => Some(*def),
             other => self.decl(other).map(|d| d.name),
         }
@@ -584,6 +590,8 @@ impl<'a> Ide<'a> {
             .iter()
             .filter(|(s, t)| t == target && (with_declaration || Some(*s) != declared))
             .map(|(s, _)| *s)
+            // Only places in this file: not the standard library's own declaration.
+            .filter(|s| !crate::check::std_ns::is_std(*s))
             .collect();
         out.sort_by_key(|s| s.start);
         out
@@ -594,7 +602,8 @@ impl<'a> Ide<'a> {
     pub fn can_rename(&self, offset: u32) -> Option<Span> {
         let (span, target) = self.at(offset)?;
         let declared = match target {
-            Target::Local(_) => true,
+            // A parameter of the standard library's can't be renamed from here.
+            Target::Local(def) => !crate::check::std_ns::is_std(*def),
             Target::Member(_, name) if KNOWN_METHODS.contains(&name.as_str()) => false,
             // The function a program starts at.
             Target::Func(name) if name == "Main" => false,
@@ -943,6 +952,9 @@ impl<'a> Ide<'a> {
                 _ => o.clone(),
             };
             match t {
+                // A name of the standard library's own code (`strict:` of `Json.Read`) is
+                // where it was: no edit to this file moves it (decision 0077).
+                Target::Local(def) if crate::check::std_ns::is_std(*def) => t.clone(),
                 Target::Local(def) => Target::Local(span_moved(*def)),
                 Target::Func(n) => Target::Func(name_moved(n, this)),
                 Target::Type(n) => Target::Type(name_moved(n, this)),

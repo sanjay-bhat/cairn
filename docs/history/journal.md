@@ -3050,3 +3050,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Not yet:** `Bytes` as JSON (base64 is the likely form), a type's own way of writing
   itself (an opaque `Duration` or `Instant` inside a record is refused today), and
   `Json.Read` into a class.
+
+## 2026-12-12: an editor's view of a file ends at the file
+
+- **What happened.** CI failed on `Std.Json`'s push in the editor tests, which ask every
+  question at every place of every corpus program: `strict: false`, a label naming a
+  parameter of `Json.Read`, has its declaration in the standard library's own source, and
+  the list of a file's uses held that declaration, a place in no file an editor can open.
+  "Go to definition" pointed outside the file, and a rename of any other name was refused,
+  its check having moved that place with the edit. `Std.Time`'s corpus program had no
+  named argument, so nothing had shown it.
+- **Decided.** A file's uses are places in that file; a name of the standard library's own
+  code has no definition to go to and can't be renamed from a program. The rename test
+  now says which file and place it failed at.
+- **Not in the quick check:** the editor tests take 76 seconds, more than the rest of it
+  together. CI found this in minutes, on the phase branch, which is the split as chosen.

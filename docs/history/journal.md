@@ -2945,3 +2945,14 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **The virtual clock.** A sleep in a test is a timer the loader fires, earliest first,
   after every pending turn has run, so a 30-second timeout test takes about 4 ms and the
   clock then reads exactly 30 seconds later. The generator is sfc32 seeded by splitmix32.
+
+## 2026-12-12: CI caught what the quick check didn't
+
+- **What happened.** The first push of `Std.Time` passed the quick check and failed CI:
+  `tests/stdlib.rs` holds every panic the loader can raise to decision 0041's list, and the
+  loader had a new one, for `Time.Sleep` on a host that can't wait. That branch can't run:
+  a module that sleeps says in `cairn.needs` that it waits, and such a host refuses it
+  before it starts. It is a no-op now, as `host_finishes`'s is.
+- **Decided.** The quick check now runs `tests/stdlib.rs` and `tests/examples.rs` too:
+  each takes a few seconds, and this is what the quick check should catch. The split
+  itself worked as meant: CI found it minutes after the push, on a phase branch.

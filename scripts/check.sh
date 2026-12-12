@@ -57,8 +57,8 @@ if [ "$quick" -eq 1 ]; then
   step "Lints (cargo clippy)"
   cargo clippy --all-targets --locked -- -D warnings
 
-  step "The compiler's own tests, the corpus, and the CLI's own tests (cargo test)"
-  cargo test --locked --quiet -p cairn-compiler --lib --test corpus
+  step "The compiler's own tests, the corpus, the library's rules, the examples, and the CLI's own tests (cargo test)"
+  cargo test --locked --quiet -p cairn-compiler --lib --test corpus --test stdlib --test examples
   cargo test --locked --quiet -p cairn --bin cairn
 
   step "Every code block in the spec, the guide and the primer checks (scripts/check-spec-code.py)"

@@ -1319,9 +1319,9 @@ export async function instantiate(given = {}) {
     );
   };
   cairn.host_finishes = waiting ? new WebAssembly.Suspending(hostFinishes) : () => 1;
-  cairn.host_sleep = waiting ? new WebAssembly.Suspending(hostSleep) : () => {
-    throw new CairnPanic("`Time.Sleep` waits, and this host can't wait on a promise", { module });
-  };
+  // A module that sleeps says it waits (`cairn.needs`), so a host that can't wait refuses it
+  // before it starts: without waiting, these are never called.
+  cairn.host_sleep = waiting ? new WebAssembly.Suspending(hostSleep) : () => {};
   // @end host-wait
   cairn.owner_open = () => {
     owners.set(nextOwner, new Set());

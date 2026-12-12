@@ -200,6 +200,7 @@ impl Local<'_> {
                 .map(|(k, v)| (key(k), v.iter().map(|t| self.ty(t)).collect()))
                 .collect(),
             t.2.iter().map(key).collect(),
+            t.3.iter().map(|(k, v)| (key(k), self.ty(v))).collect(),
         );
         let l = &analysis.locals;
         let locals = Locals {

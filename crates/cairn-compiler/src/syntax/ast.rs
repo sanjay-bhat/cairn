@@ -160,6 +160,8 @@ pub struct ClassDecl {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumCase {
+    /// `[Deprecated(use: "Closed")] Done`: attributes written before the case.
+    pub attrs: Vec<Attribute>,
     pub doc: Option<String>,
     pub name: Ident,
     /// `None` for a case without data.

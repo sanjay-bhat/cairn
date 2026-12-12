@@ -809,6 +809,29 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// How many tokens the attributes at the parser's place take, `[A(1), B] [C]`: 0 if
+    /// none start here. Brackets and parentheses inside are matched, and an unclosed one
+    /// stops the count at the end of the file.
+    fn attributes_ahead(&self) -> usize {
+        let mut n = 0;
+        while matches!(self.peek_n(n), TokenKind::Punct(P::LBracket)) {
+            let mut depth = 0usize;
+            loop {
+                match self.peek_n(n) {
+                    TokenKind::Punct(P::LBracket | P::LParen) => depth += 1,
+                    TokenKind::Punct(P::RBracket | P::RParen) => depth = depth.saturating_sub(1),
+                    TokenKind::Eof => return n,
+                    _ => {}
+                }
+                n += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
+        n
+    }
+
     fn attributes(&mut self) -> PResult<Vec<Attribute>> {
         let mut attrs = Vec::new();
         while self.at(P::LBracket) {
@@ -1150,9 +1173,12 @@ impl<'a> Parser<'a> {
         self.expect(P::LBrace)?;
         let mut cases = Vec::new();
         loop {
-            let is_case = matches!(self.peek(), TokenKind::Ident(_))
+            // A case may have attributes first: `[Deprecated] Done,`. Skip past them to see
+            // whether a case follows, or a member with attributes of its own.
+            let skip = self.attributes_ahead();
+            let is_case = matches!(self.peek_n(skip), TokenKind::Ident(_))
                 && matches!(
-                    self.peek_n(1),
+                    self.peek_n(skip + 1),
                     TokenKind::Punct(P::LParen | P::Comma | P::RBrace | P::Semi)
                 );
             if !is_case {
@@ -1160,6 +1186,7 @@ impl<'a> Parser<'a> {
             }
             let start = self.span();
             let doc = self.tok().doc.clone();
+            let attrs = self.attributes()?;
             let case_name = self.ident()?;
             let params = if self.at(P::LParen) {
                 Some(self.params()?)
@@ -1167,6 +1194,7 @@ impl<'a> Parser<'a> {
                 None
             };
             cases.push(EnumCase {
+                attrs,
                 doc,
                 name: case_name,
                 params,

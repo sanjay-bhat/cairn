@@ -193,6 +193,7 @@ const total = Price({ Items: items, Coupon: undefined });
 | `enum`, none of whose cases has data | A union of its cases' names as strings |
 | `enum`, any of whose cases has data | A union of objects, each with `kind: "Case"` and the case's fields; a case with no data is `{ kind: "Case" }` |
 | `Result<T, E>` | `{ ok: true, value: T } \| { ok: false, error: E }` |
+| `Patch<T>` | Going out, `Keep` is a property left out, `Clear` is `null` and `Set(x)` is `x`; coming in, the same: a missing property is `Keep` and `null` is `Clear` ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md)). A `Patch` of an option can't cross (C0274) |
 | `Bytes`, `Buffer<T>` | Going out, a typed array on the module's memory, shared and not copied (decisions 0022 and 0023). Coming in, a typed array's contents are copied into the module's memory |
 | An `opaque` type, a `class`, a value of an interface's type | A handle: TypeScript can hold it and hand it back, and can't read or make one |
 | `Task<T>`, `Stream<T>` | `Promise<T>`, `AsyncIterable<T>`, in a result only |

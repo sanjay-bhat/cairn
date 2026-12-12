@@ -106,6 +106,44 @@ pub struct TypeDef {
 /// shape (decision 0069).
 pub const JS_ERROR: &str = "JsError";
 
+/// `Patch<T>`: `Keep`, `Clear` or `Set(T Value)`, which tells a property left out, `null`
+/// and a value apart where values cross (decision 0072). The language declares it, unless
+/// the program declares its own; this is its source, which the code generator builds from.
+pub const PATCH: &str = "Patch";
+pub const PATCH_SOURCE: &str = "enum Patch<T> { Keep, Clear, Set(T Value) }";
+
+pub fn patch_def() -> TypeDef {
+    let value = ParamSig {
+        name: "Value".to_string(),
+        ty: Ty::Param("T".into()),
+        has_default: false,
+        span: Span::new(0, 0),
+    };
+    let case = |name: &str, fields: Option<Vec<ParamSig>>| CaseSig {
+        name: name.to_string(),
+        span: Span::new(0, 0),
+        fields,
+    };
+    TypeDef {
+        name: PATCH.to_string(),
+        kind: DefKind::Enum,
+        generics: vec!["T".to_string()],
+        fields: Vec::new(),
+        cases: vec![
+            case("Keep", None),
+            case("Clear", None),
+            case("Set", Some(vec![value])),
+        ],
+        methods: Vec::new(),
+        properties: Vec::new(),
+        ctor: None,
+        implements: Vec::new(),
+        span: Span::new(0, 0),
+        private_members: HashMap::new(),
+        opaque: false,
+    }
+}
+
 /// The definition of `JsError`, which the language declares.
 pub fn js_error_def() -> TypeDef {
     let field = |name: &str| FieldSig {
@@ -377,6 +415,7 @@ impl Resolver<'_> {
                     _ if written == JS_ERROR && args.is_empty() => {
                         Ty::Named(JS_ERROR.into(), Vec::new())
                     }
+                    _ if written == PATCH && args.len() == 1 => Ty::Named(PATCH.into(), args),
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ if self
                         .names
@@ -962,6 +1001,9 @@ pub fn collect_in(
     // `JsError`, unless the program declares a type of that name itself.
     if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
         symbols.types.insert(JS_ERROR.to_string(), js_error_def());
+    }
+    if !symbols.types.contains_key(PATCH) && !type_names.contains_key(PATCH) {
+        symbols.types.insert(PATCH.to_string(), patch_def());
     }
     symbols
 }

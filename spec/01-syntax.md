@@ -133,10 +133,10 @@ Such a block adds and never replaces: a member the language already gives the ty
 public Money Total(Order order) => Subtotal(order);
 ```
 
-`[Deprecated]` marks a function, a method, a type, a field or a property as on its way out (decision 0055). Every use of it is warning C0253, with the message if there is one. Uses inside a declaration that is itself marked, and in its own doc comment, aren't warned about: code on its way out may use what goes with it.
+`[Deprecated]` marks a function, a method, a type, a field or a property as on its way out (decision 0055), and so can a record's positional field, a parameter and an enum case, which are what crosses the wire ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md)). A parameter's uses are the calls that pass it, by name or in its place; its `use:` names the parameter to pass instead, and is said, not fixed. Every use of it is warning C0253, with the message if there is one. Uses inside a declaration that is itself marked, and in its own doc comment, aren't warned about: code on its way out may use what goes with it.
 
 - **`use:` names what replaces it:** a declaration beside it, in the same namespace for a function or a type, or a member of the same type for a member. Each warning then has a fix that writes the new name in place of the old. The fix is certain, so `cairn fix` applies it, only when switching can't change what the call means: the same parameter types and names with no defaults, the same result, type parameters and capabilities, no less visible, and nothing else by that name declared in the caller's file. Otherwise it is a guess. A `use:` that names nothing beside it is error C0254.
-- **The arguments are literals:** an optional message, then `use:`, both strings written out. Anything else, or `[Deprecated]` on a parameter, a constructor, a test or a case, is C0254.
+- **The arguments are literals:** an optional message, then `use:`, both strings written out. Anything else, or `[Deprecated]` on a constructor, a test or an evaluation, is C0254.
 - **It is always a warning.** The next step is removing the declaration.
 - **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
 - A module's interface (chapter 6) shows the attribute whole, message and `use:` included.

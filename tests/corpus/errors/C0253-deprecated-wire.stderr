@@ -1,0 +1,26 @@
+warning[C0253]: `Cents` is deprecated: Totals now include tax.
+  --> errors/C0253-deprecated-wire.crn:13:21
+   |
+13 |     Console.Print(o.Cents);
+   |                     ^^^^^ deprecated
+help: use `Total`
+
+warning[C0253]: `Done` is deprecated
+  --> errors/C0253-deprecated-wire.crn:14:26
+   |
+14 |     Console.Print(Status.Done);
+   |                          ^^^^ deprecated
+help: use `Closed`
+
+warning[C0253]: `withTax` is deprecated: the tax is worked out now
+  --> errors/C0253-deprecated-wire.crn:15:29
+   |
+15 |     Console.Print(Charge(o, true));
+   |                             ^^^^ deprecated
+
+warning[C0253]: `withTax` is deprecated: the tax is worked out now
+  --> errors/C0253-deprecated-wire.crn:16:29
+   |
+16 |     Console.Print(Charge(o, withTax: false));
+   |                             ^^^^^^^ deprecated
+

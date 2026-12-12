@@ -53,7 +53,16 @@ fn item_attrs(item: &Item, out: &mut Vec<Diagnostic>) {
         }
         ItemKind::Record(r) => (r.params.iter().map(|p| &p.attrs[..]).collect(), &r.members),
         ItemKind::Class(c) => (Vec::new(), &c.members),
-        ItemKind::Enum(e) => (Vec::new(), &e.members),
+        ItemKind::Enum(e) => (
+            e.cases
+                .iter()
+                .flat_map(|c| {
+                    std::iter::once(&c.attrs[..])
+                        .chain(c.params.iter().flatten().map(|p| &p.attrs[..]))
+                })
+                .collect(),
+            &e.members,
+        ),
         ItemKind::Interface(i) => (Vec::new(), &i.members),
         ItemKind::Extend(x) => (Vec::new(), &x.members),
         _ => (Vec::new(), &[]),

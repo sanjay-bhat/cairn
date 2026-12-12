@@ -104,6 +104,12 @@ impl Gen<'_> {
                 self.js_desc(k, types)?,
                 self.keyed(k)
             ),
+            // A property left out is `Keep`, `null` is `Clear`, a value is `Set` (decision 0072).
+            Ty::Named(n, args)
+                if n == crate::check::symbols::PATCH && self.builtin_patch && args.len() == 1 =>
+            {
+                format!("{{\"patch\":{}}}", self.js_desc(&args[0], types)?)
+            }
             Ty::Named(..) => {
                 let Some(def) = self.def_of(t) else {
                     return Err(t.clone());

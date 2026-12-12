@@ -1,0 +1,20 @@
+// What crosses the wire can be on its way out too (decision 0072): a record's positional
+// field, an enum case and a parameter. A parameter's uses are the calls that pass it, by
+// name or in its place; a call that leaves it out isn't one.
+record Order(string Id, [Deprecated("Totals now include tax.", use: "Total")] long Cents, long Total);
+
+enum Status { Open, [Deprecated(use: "Closed")] Done, Closed }
+
+/// Charges an order.
+long Charge(Order order, [Deprecated("the tax is worked out now")] bool withTax = false) => order.Total;
+
+void Main() {
+    let o = Order("A-1", 100, 120);
+    Console.Print(o.Cents);
+    Console.Print(Status.Done);
+    Console.Print(Charge(o, true));
+    Console.Print(Charge(o, withTax: false));
+    Console.Print(Charge(o));
+}
+
+Main();

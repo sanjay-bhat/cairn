@@ -137,6 +137,9 @@ pub struct Types(
     HashMap<(u32, u32), Vec<Ty>>,
     /// The expressions that never finish (`diverges`).
     std::collections::HashSet<(u32, u32)>,
+    /// What the code around an expression wanted it to be, where that was known: what an
+    /// editor or an agent asks of a position (decision 0074).
+    HashMap<(u32, u32), Ty>,
 );
 
 impl Types {
@@ -146,6 +149,17 @@ impl Types {
         self.0.extend(other.0.iter().map(|(k, v)| (*k, v.clone())));
         self.1.extend(other.1.iter().map(|(k, v)| (*k, v.clone())));
         self.2.extend(other.2.iter().copied());
+        self.3.extend(other.3.iter().map(|(k, v)| (*k, v.clone())));
+    }
+
+    /// The type wanted of the smallest expression around `offset` that had one: what fits
+    /// there, whatever is written now.
+    pub fn expected_at(&self, offset: u32) -> Option<(Span, Ty)> {
+        self.3
+            .iter()
+            .filter(|((start, end), _)| *start <= offset && offset <= *end)
+            .min_by_key(|((start, end), _)| (end - start, *start))
+            .map(|((start, end), ty)| (Span::new(*start as usize, *end as usize), ty.clone()))
     }
 
     /// Does working out the expression at `span` never finish? Its type is `never` or
@@ -3659,6 +3673,17 @@ impl Checker<'_> {
                     .find_map(|p| self.crosses(p, !incoming, caps, seen))
                     .or_else(|| self.crosses(r, incoming, caps, seen))
             }
+            // `Set(None)` would be left out or `null`, which are `Keep` and `Clear`.
+            Ty::Named(n, args)
+                if n == symbols::PATCH
+                    && self.def(n).is_some_and(|d| d.span.is_empty())
+                    && matches!(args.first(), Some(Ty::Option(_))) =>
+            {
+                Some((
+                    format!("`{t}` can't cross to JavaScript: `Set(None)` would read as `Keep` or `Clear`"),
+                    "C0274",
+                ))
+            }
             Ty::Named(n, args) => {
                 if let Some(why) = args.iter().find_map(|a| self.crosses(a, incoming, caps, seen)) {
                     return Some(why);
@@ -4050,6 +4075,15 @@ impl Checker<'_> {
 
     // ------------------------------------------------------------------ expressions
 
+    /// Records what the code around wanted at `span`, when it says. Not inlined: `expr` is
+    /// on the stack once for each level of nesting, and its frame stays small.
+    #[inline(never)]
+    fn note_expected(&mut self, span: Span, expected: Option<&Ty>) {
+        if let Some(t) = expected.filter(|t| !t.is_vague() && !t.has_unknown()) {
+            self.types.3.insert((span.start, span.end), t.clone());
+        }
+    }
+
     fn expr(&mut self, e: &Expr, expected: Option<&Ty>) -> Ty {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
@@ -4068,6 +4102,7 @@ impl Checker<'_> {
         if lent {
             self.lending = None;
         }
+        self.note_expected(e.span, expected);
         let mut t = self.expr_inner(e, expected);
         self.depth -= 1;
         self.mention(e, &t, lent);

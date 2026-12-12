@@ -1,0 +1,20 @@
+// `Patch<T>` tells "leave it", "clear it" and "set it" apart where values cross (decision
+// 0072): a property left out is `Keep`, `null` is `Clear`, and a value is `Set`. Going out,
+// `Keep` is left out and `Clear` is `null`. An update endpoint needs all three, which `T?`
+// can't say: to it, a missing property and `null` are both `None`.
+//@ grant: Ffi
+uses Ffi;
+
+record ProfileChange(Patch<string> Name, Patch<string> Nickname);
+
+[Js("JSON.parse")]
+extern Result<ProfileChange, JsError> Read(string text) uses Ffi;
+
+[Js("JSON.stringify")]
+extern string Write(ProfileChange change) uses Ffi;
+
+Console.Print(Read("{\"Nickname\": null}"));
+Console.Print(Read("{\"Name\": \"Ann\"}"));
+Console.Print(Read("{\"Name\": 5}"));
+Console.Print(Write(ProfileChange(Patch.Set("Bo"), Patch.Clear)));
+Console.Print(Write(ProfileChange(Patch.Keep, Patch.Set(Value: "B"))));

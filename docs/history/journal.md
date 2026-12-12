@@ -2755,3 +2755,25 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   the longest the parser allows, checks. The earlier runs had "passed" because an abort
   prints neither "FAILED" nor "panicked"; the filter now looks for "overflowed" and
   "test failed" too.
+
+## 2026-12-11: batch two, part one: type_at's expected type, `[Deprecated]` on the wire, `Patch<T>`
+
+- **`type_at` says what is expected** (decision 0074). The checker records, beside each
+  expression's type, the type the code around wanted of it, through a function of its own
+  that is never inlined, so `expr`'s frame doesn't grow (batch one's lesson). `type_at`
+  gives `expected` where it differs from what is written: `"name"` is a `string` where an
+  `int` is expected.
+- **`[Deprecated]` on a record's positional field, a parameter and an enum case**
+  (decision 0072). A field's and a case's uses are found as references are; a parameter's
+  are the calls that pass it, by name or in its place, found from the references to its
+  function by a walk of the file's calls. An enum case couldn't carry an attribute at all:
+  the parser looks past any attributes to see whether a case follows, the tree-sitter
+  grammar does the same, and the token-based formatter needed nothing. C0254's corpus
+  program marked a parameter to show a refusal; it marks a test now.
+- **`Patch<T>`** (decision 0072): `Keep`, `Clear` or `Set(T Value)`, declared by the
+  language unless a program has its own. The first plan, a type made by hand as `JsError`
+  is, would have built `Patch.Set(Value: "B")` badly, since the code generator reads
+  argument names from a declaration's source; so the code generator builds it from its
+  one line of source, parsed once. Crossing to JavaScript, a property left out is `Keep`
+  and `null` is `Clear`, both ways; a `Patch` of an option is C0274, since `Set(None)`
+  would read as one of them.

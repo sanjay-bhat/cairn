@@ -1642,6 +1642,17 @@ impl Server {
                         fields.push(("type", t.to_string().into()));
                     }
                 }
+                // What the code around wants there: what would fit, whatever is written now
+                // (decision 0074). Left out where nothing says, or it says what is written.
+                if let Some((s, want)) = analysis.types.expected_at(offset) {
+                    let found = ty.as_ref().map(|(_, t)| t.to_string());
+                    if span.start <= s.start
+                        && s.end <= span.end
+                        && found.as_deref() != Some(&want.to_string())
+                    {
+                        fields.push(("expected", want.to_string().into()));
+                    }
+                }
                 if let Some(h) = &hover {
                     fields.push(("declaration", h.code.as_str().into()));
                     if let Some(doc) = &h.doc {

@@ -167,7 +167,7 @@ export default grammar({
         field("body", $.enum_body),
       ),
     enum_body: ($) => seq("{", commaSep($.enum_case), repeat($._member), "}"),
-    enum_case: ($) => seq(field("name", $.identifier), optional(field("parameters", $.parameters))),
+    enum_case: ($) => seq(repeat($.attribute), field("name", $.identifier), optional(field("parameters", $.parameters))),
     interface_declaration: ($) =>
       seq(
         repeat($.attribute),

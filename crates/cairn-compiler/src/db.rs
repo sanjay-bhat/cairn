@@ -603,7 +603,16 @@ impl Database {
                     let inside: Vec<crate::diag::Span> = marked.iter().map(|m| m.span).collect();
                     let symbols = ide.symbols();
                     for m in &marked {
-                        let uses = ide.references(m.name_span.start, false);
+                        // A parameter's uses are the arguments passed to it (decision 0072).
+                        let uses = match &m.param {
+                            Some((k, name)) => crate::deprecated::param_uses(
+                                &parsed.file,
+                                &ide.references(m.owner_span.start, false),
+                                *k,
+                                name,
+                            ),
+                            None => ide.references(m.name_span.start, false),
+                        };
                         // The replacement is declared here; anything else by its name shadows it.
                         let shadowed = m.replacement.as_ref().is_some_and(|r| {
                             declared_named(&symbols, &analysis.locals.defs, r) > 1
@@ -708,13 +717,22 @@ impl Database {
         }
         let view = self.view(path);
         let symbols = view.ide().symbols();
+        // The file being checked, for the calls that pass a marked parameter.
+        let here = crate::syntax::parse_file(&self.text(path)).0;
         for (declared, m, there) in &marked_in {
-            let uses: Vec<crate::diag::Span> = self
-                .references(declared, m.name_span.start, false)
-                .into_iter()
-                .filter(|p| p.path == path)
-                .map(|p| p.span)
-                .collect();
+            let refs = |at: u32| -> Vec<crate::diag::Span> {
+                self.references(declared, at, false)
+                    .into_iter()
+                    .filter(|p| p.path == path)
+                    .map(|p| p.span)
+                    .collect()
+            };
+            let uses = match &m.param {
+                Some((k, name)) => {
+                    crate::deprecated::param_uses(&here, &refs(m.owner_span.start), *k, name)
+                }
+                None => refs(m.name_span.start),
+            };
             // The use's file may declare something else by the replacement's name.
             let shadowed = m.replacement.as_ref().is_some_and(|r| {
                 let expected = usize::from(there.as_deref() == Some(path));

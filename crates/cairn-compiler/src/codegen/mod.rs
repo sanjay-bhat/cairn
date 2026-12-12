@@ -333,6 +333,12 @@ pub const EXTERNS: &str = "cairn.externs";
 
 /// Whether a value of `t` crosses as itself, a number, a `bool` or a string, or in the
 /// plain form of `externs.rs`, as an `externref`.
+/// The language's `Patch<T>`, parsed once from its source.
+fn patch_file() -> &'static crate::syntax::ast::File {
+    static FILE: std::sync::OnceLock<crate::syntax::ast::File> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| crate::syntax::parse_file(crate::check::symbols::PATCH_SOURCE).0)
+}
+
 fn crosses_as_itself(t: &Ty) -> bool {
     matches!(
         t,
@@ -455,6 +461,8 @@ struct Gen<'a> {
     /// The syntax of each record, class and enum, with its `extend` blocks, and the order
     /// they're declared in.
     type_asts: HashMap<String, TypeAst<'a>>,
+    /// The program uses the language's own `Patch<T>`, not one it declares.
+    builtin_patch: bool,
     type_order: Vec<String>,
     /// What `extend` blocks add to types the program didn't declare (`extend int`): the
     /// type, and the members as written.
@@ -598,6 +606,7 @@ impl<'a> Gen<'a> {
             root: String::new(),
             type_names,
             type_asts: HashMap::new(),
+            builtin_patch: false,
             ext_asts: Vec::new(),
             type_order: Vec::new(),
             members: Vec::new(),
@@ -689,6 +698,14 @@ impl<'a> Gen<'a> {
         for d in &file.decls {
             if let TopDecl::Item(item) = d {
                 self.declare_type(item);
+            }
+        }
+        // `Patch<T>`, which the language declares unless the program has its own
+        // (decision 0072): built from its source, as a program's own enum is.
+        if !self.type_asts.contains_key(crate::check::symbols::PATCH) {
+            if let Some(TopDecl::Item(item)) = patch_file().decls.first() {
+                self.declare_type(item);
+                self.builtin_patch = true;
             }
         }
         for d in &file.decls {

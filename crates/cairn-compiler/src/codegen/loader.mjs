@@ -302,6 +302,7 @@ function said(d, types) {
   if (hasOwn(d, "res")) return `Result<${said(d.res[0], types)}, ${said(d.res[1], types)}>`;
   if (hasOwn(d, "map")) return `Map<${said(d.map[0], types)}, ${said(d.map[1], types)}>`;
   if (hasOwn(d, "set")) return `Set<${said(d.set, types)}>`;
+  if (hasOwn(d, "patch")) return `Patch<${said(d.patch, types)}>`;
   if (hasOwn(d, "rec")) return types[d.rec].name;
   if (hasOwn(d, "enum")) return types[d.enum].name;
   return "?";
@@ -337,6 +338,8 @@ function toShape(d, v, cx, top) {
     return d === "bool" && top ? v !== 0 : v;
   }
   if (hasOwn(d, "opt")) return v === undefined ? undefined : toShape(d.opt, v, cx, false);
+  // `Keep` is left out, `Clear` is `null`, `Set(x)` is `x` (decision 0072).
+  if (hasOwn(d, "patch")) return v[0] === 0 ? undefined : v[0] === 1 ? null : toShape(d.patch, v[1], cx, false);
   if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
     const out = [];
     for (let i = 0; i < v.length; i++) {
@@ -391,7 +394,7 @@ function fieldsOut(fields, v, from, cx) {
     const name = fields[i][0];
     const fd = fields[i][1];
     const x = toShape(fd, v[from + i], cx, false);
-    if (!(x === undefined && typeof fd === "object" && hasOwn(fd, "opt"))) entries[entries.length] = [name, x];
+    if (!(x === undefined && typeof fd === "object" && (hasOwn(fd, "opt") || hasOwn(fd, "patch")))) entries[entries.length] = [name, x];
   }
   return entries;
 }
@@ -418,6 +421,12 @@ function fromShape(d, v, cx, path, depth) {
     return v;
   }
   if (hasOwn(d, "opt")) return v === undefined || v === null ? undefined : fromShape(d.opt, v, cx, path, depth + 1);
+  // A property left out is `Keep`, `null` is `Clear`, anything else is `Set` (decision 0072).
+  if (hasOwn(d, "patch")) {
+    if (v === undefined) return fresh([0]);
+    if (v === null) return fresh([1]);
+    return fresh([2, fromShape(d.patch, v, cx, path, depth + 1)]);
+  }
   if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
     if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
     const n = v.length;

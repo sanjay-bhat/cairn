@@ -1,0 +1,10 @@
+// An `extern`'s `uses` clause is checked once, as every function's is: `Nothing` on it, and a
+// capability that doesn't exist, are each one error (found by research L, 11 December 2026,
+// when each came out twice).
+[Js("verify", module: "zk")]
+extern bool Verify(string proof) uses Nothing;
+
+[Js("hash", module: "zk")]
+extern string Hash(string text) uses Net;
+
+Console.Print(Verify("x"));

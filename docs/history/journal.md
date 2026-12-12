@@ -2898,3 +2898,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   December): a break is found minutes after a push to a phase branch, and `main` still
   takes nothing that isn't green. On a laptop, `check.sh` holds cargo to four jobs, and
   heavy jobs run one at a time.
+
+## 2026-12-12: three bugs research K and L found
+
+- **A field named after its own type** (`record Line(Product Product, int Qty)`) hid that
+  type's constructor inside the record's methods: `Product("copy", 1)` was C0207. C#
+  allows both ("Color Color"); models trained on C# write it. A call by such a name now
+  builds the type, in the checker (recorded as a use of the type, for rename) and in the
+  code generator, which had found the field first too and called it "calling this".
+- **`Some(Home())` where a `Place?` is wanted** checked but was C0301 when built: the
+  checker typed it `Home?`, and the code generator can't turn an option of a record into
+  an option of an interface after it is made. `Some`, `Ok` and `Err` now take the
+  interface wanted as their contents' type when the value implements it, so the option is
+  built as a `Place?` from the start.
+- **`uses Nothing` on an `extern`** said C0262 twice: an `extern`'s clause was checked when
+  declarations were collected, as every function's is, and again by the `extern` check.
+  The second is gone; a project still reports it once.
+- Each has a corpus program. Verified with the quick check; CI runs the rest and fuzzes.

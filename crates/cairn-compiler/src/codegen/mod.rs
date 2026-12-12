@@ -4149,7 +4149,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.get(&v);
                     self.call_value(&ft, args, span)
                 }
-                _ => self.unsupported("calling this", 2, callee.span),
+                // C#'s "Color Color" rule, as the checker has it: a field named after its own
+                // type (`record Line(Product Product, int Qty)`) holds no function, so a call
+                // by its name builds the type.
+                _ => {
+                    let full = self.full(&id.name);
+                    if let Some(def) = self.m.syms.types.get(&full) {
+                        if matches!(def.kind, DefKind::Record | DefKind::Class) {
+                            let ty = match &here {
+                                Ty::Named(n, _) if *n == full => here.clone(),
+                                _ => Ty::Named(full, Vec::new()),
+                            };
+                            return self.construct(&ty, args, callee.span);
+                        }
+                    }
+                    self.unsupported("calling this", 2, callee.span)
+                }
             },
             // Anything else that gives a function: `Make()(1)`, `(f)(1)`, `handlers[0](x)`.
             _ if matches!(self.ty(callee), Ty::Func(..)) => {

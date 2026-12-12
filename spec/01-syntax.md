@@ -104,7 +104,7 @@ extend Shape : HasArea {
 public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
 ```
 
-**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`.
+**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field.
 
 **Visibility:** declarations are visible within their package by default. `public` exports them from the package.
 

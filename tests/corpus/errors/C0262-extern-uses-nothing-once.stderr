@@ -1,0 +1,15 @@
+error[C0262]: `Nothing` is written only on a function type
+  --> errors/C0262-extern-uses-nothing-once.crn:5:39
+   |
+ 5 | extern bool Verify(string proof) uses Nothing;
+   |                                       ^^^^^^^ a function that uses nothing has no `uses` clause
+   = note: on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`
+
+error[C0262]: there is no capability `Nett`
+  --> errors/C0262-extern-uses-nothing-once.crn:8:38
+   |
+ 8 | extern string Hash(string text) uses Nett;
+   |                                      ^^^^ not a capability
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write
+help: change it to `Net`
+

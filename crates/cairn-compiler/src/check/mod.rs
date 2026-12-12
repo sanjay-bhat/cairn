@@ -3565,11 +3565,9 @@ impl Checker<'_> {
         let Some(sig) = self.func(&f.name.name).cloned() else {
             return;
         };
-        for u in &f.uses {
-            if let Err(d) = symbols::capability(u) {
-                self.err(*d);
-            }
-        }
+        // Each name in its `uses` clause was checked when the declarations were collected
+        // (`symbols::declared`), as every function's is: checking them here too said each
+        // mistake twice (found by research L, 11 December 2026).
         let name = &f.name;
         if f.uses.is_empty() {
             self.err(
@@ -5349,6 +5347,29 @@ impl Checker<'_> {
         })
     }
 
+    /// Whether `name`, inside a type's member, is a field or property of the type whose type
+    /// is the record or class of the same name, with no local or method of that name: C#'s
+    /// "Color Color" case, where a call by the name builds the type.
+    fn field_named_as_its_type(&self, name: &str) -> bool {
+        if self.lookup_local(name).is_some() {
+            return false;
+        }
+        let Some(owner) = self.ctx.self_def.clone() else {
+            return false;
+        };
+        if self.method_of(&owner, name).is_some() {
+            return false;
+        }
+        let Some(Ty::Named(n, _)) = self.self_member(name) else {
+            return false;
+        };
+        let full = self.full(name);
+        n == full
+            && self
+                .def(name)
+                .is_some_and(|d| matches!(d.kind, DefKind::Record | DefKind::Class))
+    }
+
     /// An unqualified name inside a method that refers to the type's own member.
     fn self_member(&self, name: &str) -> Option<Ty> {
         let def = self.def(self.ctx.self_def.as_ref()?)?;
@@ -6811,6 +6832,14 @@ impl Checker<'_> {
                 // so rename and references mustn't count them as its uses.
                 let own_case = matches!(id.name.as_str(), "Some" | "Ok" | "Err")
                     && self.lookup_local(&id.name).is_none();
+                // C#'s "Color Color" rule: in a type's member, a field or property named
+                // after its own type (`record Line(Product Product, int Qty)`) holds no
+                // function, so calling the name means the type: `Product("pen", 2)` builds one.
+                if !own_case && self.field_named_as_its_type(&id.name) {
+                    let full = self.full(&id.name);
+                    self.locals.names.push((id.span, Named::Type(full.clone())));
+                    return self.construct(&full, None, args, expected, span, id.span);
+                }
                 if !own_case {
                     self.note_name(id);
                 }
@@ -8138,6 +8167,24 @@ impl Checker<'_> {
     }
 
     /// `Some(x)`, `Ok(x)`, `Err(e)`.
+    /// `Some(Home())` where a `Place?` is wanted: a value of a type that implements the
+    /// interface wanted is that interface's value inside, so the option made is a `Place?`,
+    /// which the code generator builds directly (an option of a record can't become an
+    /// option of an interface after it is made). Found by research K, 11 December 2026.
+    fn as_interface_wanted(&self, t: Ty, want: Option<&Ty>) -> Ty {
+        match want {
+            Some(w @ Ty::Named(n, _))
+                if t != *w
+                    && !t.is_vague()
+                    && self.def(n).is_some_and(|d| d.kind == DefKind::Interface)
+                    && self.assignable(&t, w) =>
+            {
+                w.clone()
+            }
+            _ => t,
+        }
+    }
+
     fn builtin_ctor(&mut self, name: &str, args: &[Arg], expected: Option<&Ty>) -> Option<Ty> {
         let one = |c: &mut Self, want: Option<Ty>| -> Ty {
             if args.len() != 1 {
@@ -8163,9 +8210,11 @@ impl Checker<'_> {
                     _ => None,
                 };
                 // `Some(panic("x"))` never gets as far as the `Some`.
-                match one(self, want) {
+                match one(self, want.clone()) {
                     Ty::Never => Some(Ty::Never),
-                    t => Some(Ty::Option(Box::new(t))),
+                    t => Some(Ty::Option(Box::new(
+                        self.as_interface_wanted(t, want.as_ref()),
+                    ))),
                 }
             }
             "Ok" | "Err" => {
@@ -8174,14 +8223,20 @@ impl Checker<'_> {
                     _ => (Ty::Unknown, Ty::Unknown),
                 };
                 if name == "Ok" {
-                    match one(self, Some(ok).filter(|t| *t != Ty::Unknown)) {
+                    match one(self, Some(ok.clone()).filter(|t| *t != Ty::Unknown)) {
                         Ty::Never => Some(Ty::Never),
-                        t => Some(Ty::Result(Box::new(t), Box::new(err))),
+                        t => {
+                            let t = self.as_interface_wanted(t, Some(&ok));
+                            Some(Ty::Result(Box::new(t), Box::new(err)))
+                        }
                     }
                 } else {
-                    match one(self, Some(err).filter(|t| *t != Ty::Unknown)) {
+                    match one(self, Some(err.clone()).filter(|t| *t != Ty::Unknown)) {
                         Ty::Never => Some(Ty::Never),
-                        e => Some(Ty::Result(Box::new(ok), Box::new(e))),
+                        e => {
+                            let e = self.as_interface_wanted(e, Some(&err));
+                            Some(Ty::Result(Box::new(ok), Box::new(e)))
+                        }
                     }
                 }
             }

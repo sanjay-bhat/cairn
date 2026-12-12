@@ -1,0 +1,28 @@
+// `Some(Home())` where a `Place?` is wanted is a `Place?`, and `Ok(Home())` a `Result<Place, _>`:
+// built as the interface's option, not converted after. Found by research K, 11 December 2026.
+interface Place {
+    string Crumb();
+}
+
+record Home() : Place {
+    public string Crumb() => "Home";
+}
+
+enum Lost {
+    Nowhere,
+}
+
+Place? Find(bool there) {
+    if (there) {
+        return Some(Home());
+    }
+    return None;
+}
+
+Result<Place, Lost> Look(bool there) => if (there) Ok(Home()) else Err(Lost.Nowhere);
+
+let found: Place? = Some(Home());
+Console.Print(Find(true).Map((p) => p.Crumb()));
+Console.Print(Find(false).Map((p) => p.Crumb()));
+Console.Print(found.Map((p) => p.Crumb()));
+Console.Print(Look(true).Map((p) => p.Crumb()));

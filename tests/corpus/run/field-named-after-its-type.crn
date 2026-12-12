@@ -1,0 +1,22 @@
+// A field named after its own type (C#'s "Color Color"): calling the name builds the type,
+// in a record's methods and a class's alike. Found by research K, 11 December 2026.
+record Product(string Name, int Cents);
+
+class Basket {
+    Product Product = Product("empty", 0);
+
+    public void Put(string name, int cents) {
+        Product = Product(name, cents);
+    }
+
+    public string Show() => $"{Product.Name} at {Product.Cents}";
+}
+
+record Line(Product Product, int Qty) {
+    public Line Again() => Line(Product(Product.Name + "!", Product.Cents * 2), Qty);
+}
+
+let b = Basket();
+b.Put("pen", 3);
+Console.Print(b.Show());
+Console.Print(Line(Product("a", 2), 3).Again());

@@ -14,6 +14,8 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research H: Redis and Memcached](2026-12-08-redis-memcached.md) | What should Cairn learn from Redis's and Memcached's design ideas and their security history? (asked 8 December 2026; [decision 0072](../decisions/0072-serving-state-and-caches.md) adopted all thirteen proposals) |
 | [Research I: logging and Datadog](2026-12-08-logging.md) | How should Cairn make logging, Datadog included, very easy to set up and use, with logs of the best industry standard? (asked 8 December 2026; [decision 0073](../decisions/0073-logging.md) adopted all thirteen proposals) |
 | [Research J: Lean](2026-12-08-lean.md) | What is useful to Cairn from Lean, and how much of it? (asked 8 December 2026; [decision 0074](../decisions/0074-what-lean-teaches.md) adopted all ten proposals) |
+| [Research K: breadcrumbs](2026-12-11-breadcrumbs.md) | A breadcrumbs feature like Angular's, or one from a framework or language that does it better, or Cairn's own equivalent of it? (asked 11 December 2026) |
+| [Research L: zero-knowledge proofs](2026-12-11-zero-knowledge.md) | Zero-knowledge proofs seem novel: can Cairn use them in any capacity? (asked 11 December 2026) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -279,3 +281,25 @@ What it declined is not listed: it stays declined.
 | J-8 | Contracts checked at run time, decided when constant, never an SMT solver: written into the Phase 7 design now | Phase 7 | Adopted, Phase 7 ([0074](../decisions/0074-what-lean-teaches.md)) |
 | J-9 | Every `cairn` code block in the spec, the primer and `llms.txt` is checked in CI | Phase 4 | Adopted, Phase 4 ([0074](../decisions/0074-what-lean-teaches.md)) |
 | J-10 | Compile-time evaluation with fuel, one answer, nothing run at build, and doc examples of pure calls checked by `cairn check` | Phase 8 | Adopted, Phase 8 ([0074](../decisions/0074-what-lean-teaches.md)) |
+
+## Report K: breadcrumbs
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| K-1 | A ring of crumbs the host keeps for each request, test or run: every `Log` call, written or not, and every capability call, names and numbers only, carried by the `FATAL` record, a 5xx's canonical line, a failed test and an agent's failure; `[log] crumbs = 50` | Phase 4 | To validate |
+| K-2 | `agent.Steps`: a typed trail of an agent's model calls, tool calls and approvals with no content, in records, `cairn mcp` and `Manager` | Phase 4 | To validate |
+| K-3 | `[trace] keep = "failed"`: a failed request's recording kept, sealed and replayable, everything else dropped | Phase 4 | To validate |
+| K-4 | Error return traces that start at the capability call that failed and note each `From` and `MapErr` | Phase 4 | To validate |
+| K-5 | Navigation crumbs from typed places in the framework after v0.1, with ARIA, `BreadcrumbList` and `--emit routes` | Phase 4 | To validate |
+
+## Report L: zero-knowledge proofs
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| L-1 | Run receipts: signed by the host's own key, chained to the audit stream, checked by `cairn replay --verify`, optionally logged to a transparency log | Phase 4 | To validate |
+| L-2 | ECDSA P-256 verification in `Std.Crypto`, the algorithm set by the key's type and never by the message; ECDH-ES P-256 with keys in Phase 5 | Phase 4 | To validate |
+| L-3 | Verified credentials (SD-JWT VC, mdoc) as proof-of-identity types in a package; zero-knowledge presentations later behind the same call | Phase 4 | To validate |
+| L-4 | A pure WebAssembly module, refused at load if it imports anything, bound by an `extern` that needs no `uses` | Phase 4 | To validate |
+| L-5 | Five rules for any proof verifier (the statement passed in, the key pinned when compiling, the system a type, a `Result` with limits, the security level stated), and no prover or trusted setup in the toolchain | Phase 4 | To validate |
+| L-6 | A model's reply carries the provider's evidence (attestation, later a proof), checked by the host; a grant can require it | Phase 4 | To validate |
+| L-7 | "Not StarkWare's Cairo" said once in the FAQ and `llms.txt`, the benchmark watching for Cairo's words, and no zero-knowledge in the headline | Phase 4 | To validate |

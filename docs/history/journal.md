@@ -2816,3 +2816,22 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Deferred to milestone 7**, as planned: `Log.With`, request ids and trace context, the
   panic's `FATAL` record, `[log] release`, `--emit logs`, and records beside output in
   `cairn mcp`'s `run`.
+
+## 2026-12-11: research K (breadcrumbs) and L (zero-knowledge proofs)
+
+- **Asked.** Mid-way through `Log`, the maintainer asked for research on breadcrumbs "like
+  Angular, or any framework or language that does it better", and then on whether
+  zero-knowledge proofs belong in Cairn in any capacity. Each went to an independent,
+  read-only agent, as reports A to J did; `Log` went on meanwhile.
+- **What came back.** K says navigation crumbs wait for the framework, and that Cairn's
+  real version is the crash trail Sentry calls breadcrumbs, kept by the host and holding
+  names and numbers only. L says Cairn should check proofs others make (an age credential,
+  some day a provider's proof of inference) and never prove anything itself, with signed
+  run receipts and P-256 verification as the near-term pieces. Twelve rows are "To
+  validate" in `docs/research/README.md`.
+- **Side findings, checked and held, not yet fixed:** a record field named after its own
+  type (`record Line(Product Product, int Qty)`) hides the type's constructor inside the
+  record's methods (C0207, no fix), where C# allows both; `Some(Home())` returned as a
+  `Place?` checks but is C0301 when built; `uses Nothing` on an `extern` reports C0262
+  twice. The roadmap's Phase 4 card lists HMAC and HKDF among `Std.Crypto`'s keyless parts,
+  which decision 0036 puts in Phase 5.

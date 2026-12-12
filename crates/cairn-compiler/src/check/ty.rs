@@ -403,8 +403,6 @@ pub const STD_TYPES: &[&str] = &[
     "Equatable",
     "From",
     "Hashable",
-    "HttpError",
-    "HttpResponse",
     "Iterable",
     "JsValue",
     "ModelError",
@@ -413,8 +411,8 @@ pub const STD_TYPES: &[&str] = &[
 
 /// Standard-library values: namespaces and functions with no signatures yet.
 pub const STD_VALUES: &[&str] = &[
-    "Agent", "Assert", "Chat", "Console", "Dataset", "Http", "Llm", "Log", "Math", "Schema",
-    "Score", "Std", "Task", "panic",
+    "Agent", "Assert", "Chat", "Console", "Dataset", "Llm", "Log", "Math", "Schema", "Score",
+    "Std", "Task", "panic",
 ];
 
 /// Built-in type names that can also be used as values, as in `double.Parse(text)`.

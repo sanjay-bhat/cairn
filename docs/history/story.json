@@ -3745,6 +3745,42 @@
             "decision:0078",
             "decision:0072"
           ]
+        },
+        {
+          "id": "d0078-serve",
+          "title": "A copy for every caller",
+          "scene": "ledger",
+          "caption": "The server was built. Each request being answered has a copy of the program to itself, so one that blows up takes nobody else with it, and running it on four hosts found what reading the code couldn't.",
+          "rows": [
+            [
+              "a panic in one request",
+              "one 500, with an id and nothing else"
+            ],
+            [
+              "a counter kept between requests",
+              "refused: C0295"
+            ],
+            [
+              "a form posted from another site",
+              "403, before the handler runs"
+            ],
+            [
+              "workerd, the first try",
+              "every second request failed"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A request that finds none free waits in a bounded queue, and past it gets a 503."
+            }
+          ],
+          "file": "spec chapter 7",
+          "sources": [
+            "decision:0078",
+            "doc:spec/07-runtime.md",
+            "doc:docs/phase-4.md"
+          ]
         }
       ]
     },

@@ -14,9 +14,11 @@
 //! other file can name the entry file's declarations. So the whole graph is in one file's
 //! check.
 //!
-//! Today a `[Tool]` refuses a function that keeps state (C0295). A handler given to
-//! `Http.Serve`, a `[Durable]` function and compile-time evaluation do the same when each
-//! is built.
+//! A `[Tool]` refuses a function that keeps state, and so does a handler given to
+//! `Http.Serve` (C0295): each request in flight has an instance of the program to itself
+//! (decision 0078), so what a handler kept would be there for some requests and not for
+//! others. A `[Durable]` function and compile-time evaluation do the same when each is
+//! built.
 
 use super::ty::Ty;
 use super::Checker;
@@ -32,6 +34,9 @@ pub(super) struct StateGraph {
     calls: HashMap<String, Vec<String>>,
     /// The `[Tool]` functions, by key, with where their names are written.
     tools: Vec<(String, Span)>,
+    /// The handlers given to `Http.Serve`, each under a key of its own, with where the
+    /// handler is written.
+    handlers: Vec<(String, Span)>,
 }
 
 /// Whether a value of `t` can be changed in place: a class, a collection or a buffer, or
@@ -108,6 +113,14 @@ impl Checker<'_> {
         self.state.tools.push((key, span));
     }
 
+    /// `Http.Serve(handler)`, called at `call` with the handler written at `span`: the key
+    /// under which what the handler touches and mentions is kept while the call is checked.
+    pub(super) fn note_handler(&mut self, call: Span, span: Span) -> String {
+        let key = format!("<handler {}>", call.start);
+        self.state.handlers.push((key.clone(), span));
+        key
+    }
+
     /// The chain by which `key` keeps state, `[Answer]` then the value, or `None` if it
     /// doesn't: the shortest found, so the message names the nearest cause.
     pub(super) fn keeps_state(&self, key: &str) -> Option<(Vec<String>, Span, String)> {
@@ -131,9 +144,16 @@ impl Checker<'_> {
         None
     }
 
-    /// After the file's items are checked: each `[Tool]` that keeps state is an error.
+    /// After the file's items are checked: each `[Tool]` that keeps state is an error, and
+    /// so is each handler given to `Http.Serve`.
     pub(super) fn report_state(&mut self) {
-        for (key, span) in std::mem::take(&mut self.state.tools) {
+        let tools = std::mem::take(&mut self.state.tools);
+        let handlers = std::mem::take(&mut self.state.handlers);
+        let all = tools
+            .into_iter()
+            .map(|t| (t, true))
+            .chain(handlers.into_iter().map(|h| (h, false)));
+        for ((key, span), tool) in all {
             let Some((path, at, value)) = self.keeps_state(&key) else {
                 continue;
             };
@@ -150,17 +170,26 @@ impl Checker<'_> {
                     chain.join(", which calls ")
                 )
             };
-            self.err(
-                Diagnostic::error(
-                    "C0295",
+            let (message, label, instead) = if tool {
+                (
                     format!("the tool `{}` keeps state between calls: {how}, a top-level value that outlives the call", shown(&key)),
-                    span,
+                    "a tool gives the same result for the same arguments",
+                    "pass what it needs as an argument",
                 )
-                .with_label("a tool gives the same result for the same arguments")
-                .with_note(format!(
-                    "`{value}` is touched at line {}; pass what it needs as an argument, or keep it in the host's store (`Kv`, Phase 5), keyed by whom it is for",
-                    self.line_of(at)
-                )),
+            } else {
+                (
+                    format!("the handler given to `Http.Serve` keeps state between requests: {how}, which is there before the request and after it"),
+                    "each request in flight has an instance of the program to itself, so what this keeps is there for some requests and not for others",
+                    "make it inside the handler, or a constant the handler only reads (a number, a string, a record of them)",
+                )
+            };
+            self.err(
+                Diagnostic::error("C0295", message, span)
+                    .with_label(label)
+                    .with_note(format!(
+                        "`{value}` is touched at line {}; {instead}, or keep it in the host's store (`Kv`, Phase 5), keyed by whom it is for",
+                        self.line_of(at)
+                    )),
             );
         }
     }

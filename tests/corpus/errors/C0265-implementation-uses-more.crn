@@ -2,6 +2,8 @@
 // implementation may use fewer, never more: a caller holding the interface would not have
 // been asked (chapter 3). A capability with a dot is a narrower one, so `Db` is more than
 // `Db.Read`.
+using Std.Http;
+
 interface Store {
     int Count(string table) uses Db.Read;
     void Add(string table, string row) uses Db.Write;

@@ -9,10 +9,11 @@
 // which macOS has but which has to be switched on once (`sudo safaridriver --enable`).
 // A host that isn't installed is skipped and said so, unless `--hosts` named it.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -88,6 +89,83 @@ const harness = (name, grant = []) => `
   await call("main");
   return lines.join("");`;
 
+// A program that serves (decision 0078): `tests/host/serve.crn`, sent the requests of
+// `serve-requests.mjs` beside it. Node, Deno and Bun listen for themselves and are stopped
+// by an interrupt; a worker is handed each request, and has an instance made for each.
+// Every one of them has to say what `tests/host/serve-outside.txt` says, which
+// `crates/cairn/tests/http_serve.rs` records from Node.
+const SERVED = readFileSync(resolve("tests/host/serve-outside.txt"), "utf8");
+let serveBuilt = false;
+const serveBuild = () => {
+  if (serveBuilt) return;
+  execFileSync(cairn, ["build", resolve("tests/host/serve.crn"), "-o", join(dir, "serve.wasm")], { stdio: "pipe" });
+  for (const file of ["serve-requests.mjs", "serve-outside.mjs"]) copyFileSync(resolve("tests/host", file), join(dir, file));
+  serveBuilt = true;
+};
+// Where what a host said parts from what it should have, or null.
+const parts = (got, want) => {
+  const [g, w] = [got.split("\n"), want.split("\n")];
+  const at = w.findIndex((line, i) => line !== g[i]);
+  if (at < 0 && g.length === w.length) return null;
+  const i = at < 0 ? w.length : at;
+  return `line ${i + 1}: wanted \`${w[i] ?? "(nothing more)"}\`, got \`${g[i] ?? "(nothing)"}\``;
+};
+const listens = (cmd, argv = []) => async () => {
+  serveBuild();
+  const r = await run(process.execPath, ["serve-outside.mjs", "--", cmd, ...argv, "serve.mjs", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0"]);
+  return parts(r.out + r.err, SERVED);
+};
+// A worker's way: nothing listens, and each `fetch` is handed to `serve.handle`.
+const handed = async () => {
+  serveBuild();
+  writeFileSync(join(dir, "serve.worker.mjs"), `
+    import compiled from "./serve.wasm";
+    import { instantiate } from "./serve.mjs";
+    let made;
+    export default {
+      async fetch(request) {
+        made ??= instantiate({ module: compiled, grant: ["Serve", "Clock"], serve: { listen: false } });
+        return (await made).serve.handle(request);
+      },
+    };`);
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  writeFileSync(join(dir, "serve.capnp"), `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [(name = "main", worker = .w)],
+  sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")],
+);
+const w :Workerd.Worker = (
+  modules = [
+    (name = "worker.mjs", esModule = embed "serve.worker.mjs"),
+    (name = "./serve.mjs", esModule = embed "serve.mjs"),
+    (name = "./serve.wasm", wasm = embed "serve.wasm"),
+  ],
+  compatibilityDate = "2026-12-01",
+);
+`);
+  const proc = spawn(bin("workerd"), ["serve", "serve.capnp"], { cwd: dir });
+  let err = "";
+  proc.stderr.on("data", (d) => (err += d));
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    let up = false;
+    for (let i = 0; i < 100 && !up; i++) {
+      up = await fetch(`${base}/hello`).then(() => true, () => false);
+      if (!up) await new Promise((ok) => setTimeout(ok, 100));
+    }
+    if (!up) return err || "workerd didn't answer";
+    const { requests } = await import(pathToFileURL(resolve("tests/host/serve-requests.mjs")).href);
+    const got = await requests(base);
+    // What the requests brought back: the lines before how the command ended.
+    const want = SERVED.split("\n");
+    return parts(got.join("\n"), want.slice(0, want.findIndex((line) => line.startsWith("ended:"))).join("\n"));
+  } catch (e) {
+    return `${e.message}${e.cause ? `: ${e.cause.message}` : ""} ${err.trim().split("\n")[0]}`;
+  } finally {
+    proc.kill();
+  }
+};
+
 // A static server for the browsers, on a free port.
 async function serve() {
   const types = { ".mjs": "text/javascript", ".wasm": "application/wasm", ".html": "text/html" };
@@ -106,11 +184,12 @@ async function serve() {
 const flags = (grant = []) => (grant.length ? ["--grant", grant.join(",")] : []);
 
 const HOSTS = {
-  node: { have: () => true, run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
-  deno: { have: () => existsSync(bin("deno")), run: (p, grant) => run(bin("deno"), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
-  bun: { have: () => existsSync(bunBin()), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
+  node: { have: () => true, serve: listens(process.execPath), run: (p, grant) => run(process.execPath, [`${p}.mjs`, ...flags(grant)]) },
+  deno: { have: () => existsSync(bin("deno")), serve: listens(bin("deno"), ["run", "--allow-read", "--allow-net"]), run: (p, grant) => run(bin("deno"), ["run", "--allow-read", `${p}.mjs`, ...flags(grant)]) },
+  bun: { have: () => existsSync(bunBin()), serve: () => listens(bunBin())(), run: (p, grant) => run(bunBin(), [`${p}.mjs`, ...flags(grant)]) },
   workerd: {
     have: () => existsSync(bin("workerd")),
+    serve: handed,
     // A worker imports the module already compiled, and hands it to the loader.
     run: async (p, grant = []) => {
       writeFileSync(join(dir, `${p}.worker.mjs`), `
@@ -283,13 +362,20 @@ for (const host of names) {
       }
     }
   }
+  // Serving waits, so a host that can't wait has already been held to its refusal.
+  let served = "";
+  if (h.serve && WAITS[host] && !off) {
+    const wrong = await h.serve();
+    if (wrong) bad.push(`serving: ${wrong}`);
+    served = ", and it serves";
+  }
   await h.close?.();
   if (off) {
     console.log(`${host}: skipped, its automation is off here (\`sudo safaridriver --enable\`)`);
     continue;
   }
   const waited = WAITS[host] ? `${WAITING.length} of them waiting` : `${WAITING.length} that wait refused`;
-  console.log(bad.length ? `${host}: FAILED\n  ${bad.join("\n  ")}` : `${host}: ${built.length} programs, all as expected (${waited})`);
+  console.log(bad.length ? `${host}: FAILED\n  ${bad.join("\n  ")}` : `${host}: ${built.length} programs, all as expected (${waited})${served}`);
   failed += bad.length ? 1 : 0;
 }
 if (safariSession) {

@@ -1,0 +1,20 @@
+hello: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store] hello, café au lait
+order: 201 [content-type: application/json; cache-control: no-store; location: /orders/7] {"id":7,"sku":"pen","qty":2}
+order, wrong type: 400 [content-type: application/json; cache-control: no-store] {"error":"invalid","path":"$.qty","wanted":"int","found":"a string"}
+order, a property too many: 400 [content-type: application/json; cache-control: no-store] {"error":"invalid","path":"$.free","wanted":"a property this takes","found":"a property it doesn't have"}
+order, a key twice: 400 [content-type: application/json; cache-control: no-store] {"error":"invalid","path":"$.qty","wanted":"one `qty`","found":"it twice"}
+a form's POST: 403 [content-type: application/json; cache-control: no-store] {"error":"refused","why":"a `POST` a page on another site could send unasked: send it as `application/json`"}
+a POST with a header of its own: 400 [content-type: application/json; cache-control: no-store] {"error":"invalid","path":"$","wanted":"a body sent as `application/json`","found":"`text/plain`"}
+public: 200 [content-type: application/json; cache-control: public, max-age=300] {"pen":120}
+public, but it asked who: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store; vary: authorization] Bearer abc
+vary: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store; vary: accept-language] fr
+headers: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store; x-a: ok] x
+missing: 404 [cache-control: no-store] 
+head: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store] 
+too large: 413 [content-type: application/json; cache-control: no-store] {"error":"refused","why":"a body of more than 1048576 bytes"}
+panic: 500 [content-type: application/json; cache-control: no-store] {"error":"internal","requestId":"ID"}
+the panic's id is on the response: true
+after the panic: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store] hello, world
+ended: 0
+printed: starting | starting | stopped
+a line for each request: 16

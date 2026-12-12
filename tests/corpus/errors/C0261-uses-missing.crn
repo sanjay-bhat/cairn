@@ -1,6 +1,8 @@
 // What a call needs, its caller declares (chapter 3, decision 0048): a function with no
 // clause, one whose clause lacks it, a lambda lent to `Select`, a method, and the file's
 // own statements. The fix writes it where the clause goes; one fix for each body.
+using Std.Http;
+
 interface Store {
     int Count(string table) uses Db.Read;
 }

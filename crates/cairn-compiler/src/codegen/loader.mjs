@@ -192,7 +192,7 @@ export function bindExterns(module, modules, hooks) {
           hooks.panic(`\`${shown}\` needs \`${mine.needs}\`, which this program's host doesn't grant`);
         continue;
       }
-      const m = mine ? mine.exports : handed(from);
+      const m = mine ? (typeof mine.exports === "function" ? mine.exports(hooks) : mine.exports) : handed(from);
       if (m === undefined || m === null || (typeof m !== "object" && typeof m !== "function")) {
         missing.push(`the module \`${from}\``);
         continue;
@@ -849,9 +849,11 @@ function drawn(r, color) {
 
 function makeLogs(module, options) {
   const lines = sectionLines(module, "cairn.logs").map((l) => JSON.parse(l));
-  if (lines.length === 0) return { log_on: () => 0, log_record: () => {} };
+  // A module that never logs has no section, and the host may still write records of its
+  // own for it (`emit`).
   const events = lines.slice(0, -1);
-  const cx = { __proto__: null, types: lines.at(-1).types ?? {}, bytesOut: () => new Uint8Array(0), bytesIn: () => undefined };
+  const head = lines.at(-1) ?? { __proto__: null };
+  const cx = { __proto__: null, types: head.types ?? {}, bytesOut: () => new Uint8Array(0), bytesIn: () => undefined };
   const levels = levelsFrom(options.logLevel ?? hostEnv("CAIRN_LOG"));
   const threshold = (logger) => {
     for (const [ns, level] of levels.by) if (logger === ns || logger.startsWith(ns + ".")) return level;
@@ -868,7 +870,6 @@ function makeLogs(module, options) {
   })();
   // Datadog's unified service tags: the package's name and version unless the host's
   // environment says otherwise.
-  const head = lines.at(-1);
   const service = {
     service: hostEnv("CAIRN_SERVICE") ?? hostEnv("DD_SERVICE") ?? (typeof head.service === "string" ? head.service : undefined),
     env: hostEnv("CAIRN_ENV") ?? hostEnv("DD_ENV"),
@@ -886,7 +887,14 @@ function makeLogs(module, options) {
   let seq = 0;
   const counts = new Map();
   let second = 0;
-  return {
+  const send = (record) => {
+    if (sink) return sink(record);
+    if (isNode || HOST === "deno") return write(terminal ? drawn(record, true) : jsonLine(record));
+    const method = { DEBUG: "debug", INFO: "info", WARN: "warn" }[record.level] ?? "error";
+    console[method](record);
+  };
+  // `imports` is what the program calls; `emit` is the host's own.
+  const imports = {
     log_on(k) {
       const e = events[k];
       if (!e || LEVELS[e.level] < threshold(e.logger)) return 0;
@@ -929,10 +937,21 @@ function makeLogs(module, options) {
       if (e.file) record.code = { file: { path: e.file }, line: { number: e.line } };
       record.seq = ++seq;
       if (cut.any) record.cairn = { truncated: true };
-      if (sink) return sink(record);
-      if (isNode || HOST === "deno") return write(terminal ? drawn(record, true) : jsonLine(record));
-      const method = { DEBUG: "debug", INFO: "info", WARN: "warn" }[e.level] ?? "error";
-      console[method](record);
+      send(record);
+    },
+  };
+  return {
+    imports,
+    // A record the host writes itself, as the program's own are written: the line for
+    // each request served (decision 0073). `attrs` is dotted names and plain values.
+    emit(level, logger, event, message, attrs) {
+      if (LEVELS[level] < threshold(logger)) return;
+      const record = { timestamp: new Date().toISOString(), level, message, event };
+      for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
+      record.logger = { name: logger };
+      for (const [name, value] of attrs) put(record, name, value);
+      record.seq = ++seq;
+      send(record);
     },
   };
 }
@@ -1076,9 +1095,539 @@ async function httpSend(method, url, names, values, body, contentType, timeoutMs
 const OWN_HTTP = { __proto__: null, needs: "Net", exports: { __proto__: null, send: httpSend } };
 // @end http
 
+// @region serve: left out of a module that binds none of `cairn:serve` (`loader_js_for`).
+// `Http.Serve` (decisions 0072 and 0078). A program serves by running up to its
+// `Http.Serve`, which asks here for one request at a time and answers it. Each request in
+// flight has an instance of the program to itself, so a panic ends its own request and no
+// other: the instances come from a pool, a request that finds none free waits in a
+// bounded queue, and past the queue it is told to come back. What a request must be
+// before a handler sees it is checked here, and so is what goes out with a response.
+// Cloudflare's worker runtime, which says it is Node where it stands in for Node.
+const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
+const SERVE_DEFAULTS = { __proto__: null, instances: 16, queue: 256, maxBody: 1048576, maxHeaders: 100 };
+// What a browser sends from another site without asking first (a "simple" request).
+const SIMPLE_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]);
+// Headers a browser or a proxy writes itself. None says a request was written on purpose.
+const NOT_ON_PURPOSE = new Set([
+  "accept", "accept-charset", "accept-encoding", "accept-language", "cache-control", "connection", "content-language",
+  "content-length", "content-type", "cookie", "date", "dnt", "expect", "forwarded", "host", "keep-alive", "origin",
+  "pragma", "priority", "range", "referer", "te", "trailer", "transfer-encoding", "true-client-ip", "upgrade",
+  "upgrade-insecure-requests", "user-agent", "via", "traceparent", "tracestate",
+]);
+const NOT_ON_PURPOSE_STARTS = ["sec-", "proxy-", "x-forwarded-", "x-real-", "x-request-", "x-amz", "x-envoy-", "x-cloud-", "x-vercel-", "cf-", "cdn-", "fly-"];
+// What the host writes on a response itself, whatever the handler set.
+const HOSTS_OWN = new Set(["cache-control", "connection", "content-length", "keep-alive", "transfer-encoding", "vary"]);
+// A header's name is a token (RFC 9110): letters, digits and `!#$%&'*+-.^_|~` with the
+// backtick, written here by their numbers so that no line of this file opens a string.
+const HEADER_NAME = /^[!#$%&\x27*+\-.^_\x60|~0-9A-Za-z]+$/;
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
+// Whether a request that changes something was written on purpose (decision 0072). A
+// page on another site can make a visitor's browser send a `POST` with the visitor's
+// cookies, unasked, as long as it looks like a form: no header of the page's own, and no
+// `Content-Type` or a form's. Anything else a browser asks about first (a preflight),
+// which a program that doesn't answer one refuses. So such a `POST` is refused here.
+function onPurpose(method, headers) {
+  if (method !== "POST") return true;
+  let type = "";
+  for (const [name, value] of headers) {
+    if (name === "content-type") type = value.split(";")[0].trim().toLowerCase();
+    // A browser sends `Basic` credentials it remembers, as it sends cookies.
+    else if (name === "authorization") {
+      if (!/^basic\s/i.test(value)) return true;
+    } else if (!NOT_ON_PURPOSE.has(name) && !NOT_ON_PURPOSE_STARTS.some((start) => name.startsWith(start))) return true;
+  }
+  return type !== "" && !SIMPLE_TYPES.has(type);
+}
+
+function loopback(hostname) {
+  return hostname === "localhost" || hostname === "::1" || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
+}
+
+// Listens on this host: `answer` takes a request's method, path, headers (lower-case
+// names, each once), how many header lines there were and a way to read the body up to a
+// size, and gives `{ status, headers, body }`.
+async function serveListen(hostname, port, answer, web) {
+  if (HOST === "deno") {
+    const server = Deno.serve({ hostname, port, onListen() {} }, web);
+    return { port: server.addr.port, close: () => server.shutdown() };
+  }
+  if (HOST === "bun") {
+    const server = Bun.serve({ hostname, port, fetch: web });
+    return { port: server.port, close: () => server.stop(true) };
+  }
+  if (!isNode) throw new CairnHostError("this host can't listen for requests: it serves by calling `serve.handle(request)`");
+  const http = await import("node:http");
+  const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const server = http.createServer((req, res) => {
+    const headers = [];
+    for (const name in req.headers) {
+      const value = req.headers[name];
+      headers.push([name, Array.isArray(value) ? value.join(", ") : value]);
+    }
+    // A body past the limit is refused as soon as that is known, and what is still
+    // arriving is dropped as it comes, so the caller can read the refusal; one that keeps
+    // coming loses its connection.
+    const read = (max) =>
+      new Promise((resolve) => {
+        const chunks = [];
+        let size = 0;
+        if (Number(req.headers["content-length"]) > max) resolve(null);
+        req.on("data", (chunk) => {
+          size += chunk.length;
+          if (size > max) {
+            chunks.length = 0;
+            resolve(null);
+            if (size > 8 * max) req.socket.destroy();
+          } else chunks.push(chunk);
+        });
+        req.on("end", () => {
+          try {
+            resolve(strict.decode(Buffer.concat(chunks)));
+          } catch {
+            resolve(undefined);
+          }
+        });
+        req.on("error", () => resolve(undefined));
+      });
+    answer(req.method, req.url, headers, req.rawHeaders.length >> 1, read).then((a) => {
+      const flat = [];
+      for (const [name, value] of a.headers) flat.push(name, value);
+      res.writeHead(a.status, flat);
+      res.end(req.method === "HEAD" ? undefined : a.body);
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, hostname, resolve);
+  });
+  return {
+    port: server.address().port,
+    // No new connection is taken, and one with nothing in flight is closed; the rest have
+    // a moment to carry their answers away.
+    close: () => {
+      server.close();
+      server.closeIdleConnections?.();
+      setTimeout(() => server.closeAllConnections?.(), 250).unref?.();
+    },
+  };
+}
+
+// One server for a program, shared by every instance of it. `spawn` makes one more
+// instance and runs it; `emit` writes a log record.
+function makeServer(options, spawn, emit) {
+  const config = options.serve !== null && typeof options.serve === "object" ? options.serve : { __proto__: null };
+  const sized = (name) => (Number.isInteger(config[name]) && config[name] > 0 ? config[name] : SERVE_DEFAULTS[name]);
+  const maxInstances = sized("instances");
+  const maxQueue = sized("queue");
+  const maxBody = sized("maxBody");
+  const maxHeaders = sized("maxHeaders");
+  // A worker (Cloudflare's, a browser's) ends what one request started when that request
+  // is over, and won't let another request wake it: an instance left waiting there for
+  // its next request would never answer it. So in a worker each request has an instance
+  // made for it: after its one request its `Http.Serve` returns, the rest of the program
+  // runs, and the answer goes out when it has finished, so nothing of it outlives the
+  // request. (An instance left paused is never freed.) Anywhere else an instance answers
+  // one request after another. `serve.fresh` says which, where the host knows better.
+  const fresh = typeof config.fresh === "boolean" ? config.fresh : HOST === "web" || IN_WORKERD;
+  const seats = new Set();
+  // Instances waiting for a request, and requests waiting for an instance.
+  const idle = [];
+  const queue = [];
+  let count = 0;
+  let stopped = false;
+  let failure = null;
+  let listener = null;
+  let opening = false;
+  // Instances the server is starting: those not made yet, and (`soon`) those made or not
+  // that haven't asked for their first request. And how many in a row ended without ever
+  // asking: a program that can't reach its `Http.Serve` isn't started again for every
+  // request.
+  let unmade = 0;
+  let unasked = 0;
+  let barren = 0;
+  const soon = () => unmade + unasked;
+  let finish;
+  const finished = new Promise((resolve) => (finish = resolve));
+  let heard;
+  const listening = new Promise((resolve) => (heard = resolve));
+  // Under which a panic is logged, and which its response carries: nothing else of it.
+  const stamp = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+  const plain = (status, error, why, extra = []) => ({
+    status,
+    headers: [["content-type", "application/json"], ["cache-control", "no-store"], ...extra],
+    body: JSON.stringify(why === undefined ? { error } : { error, why }),
+  });
+  // What went wrong inside is in the log, under the id this carries, and nowhere else.
+  const internal = (id) => ({
+    status: 500,
+    headers: [["content-type", "application/json"], ["cache-control", "no-store"], ["x-request-id", id]],
+    body: JSON.stringify({ error: "internal", requestId: id }),
+  });
+
+  // A handler's answer as it goes out (chapter 7): `no-store` unless it was declared
+  // public and the handler asked for nothing that says who is calling, and `Vary` from
+  // the headers the handler asked for.
+  const made = (a, id) => {
+    let status = a.status;
+    if (!Number.isInteger(status) || status < 200 || status > 599) {
+      emit("ERROR", "Std.Http", "http.response.refused", `a handler answered with the status ${status}, which isn't one`, [["http.request.id", id]]);
+      return internal(id);
+    }
+    const headers = [];
+    let type = a.contentType;
+    for (let i = 0; i < a.names.length; i++) {
+      const name = a.names[i].toLowerCase();
+      // A name or a value that would start another header or another response is dropped.
+      if (!HEADER_NAME.test(name) || !HEADER_VALUE.test(a.values[i]) || HOSTS_OWN.has(name)) continue;
+      if (name === "content-type") type = a.values[i];
+      else headers.push([name, a.values[i]]);
+    }
+    const bodiless = status === 204 || status === 205 || status === 304;
+    if (type !== "" && !bodiless && HEADER_VALUE.test(type)) headers.push(["content-type", type]);
+    const personal = a.seen.includes("authorization") || a.seen.includes("cookie");
+    if (a.maxAge >= 0 && personal) {
+      emit("WARN", "Std.Http", "http.response.not_public", "a response declared `Public` was sent `no-store`: its handler asked for `Authorization` or `Cookie`", [["http.request.id", id]]);
+    }
+    headers.push(["cache-control", a.maxAge >= 0 && !personal ? `public, max-age=${Math.floor(a.maxAge)}` : "no-store"]);
+    const vary = a.seen.filter((name) => HEADER_NAME.test(name) && name !== "host").sort();
+    if (vary.length > 0) headers.push(["vary", vary.join(", ")]);
+    return { status, headers, body: bodiless ? "" : a.content };
+  };
+
+  // Starts as many instances as there are requests waiting, up to the pool's size.
+  const grow = () => {
+    while (!stopped && soon() < queue.length && seats.size + unmade < maxInstances) {
+      if (barren >= 3) {
+        // The program ends, or panics, before it serves: nothing will ever take these.
+        for (const job of queue.splice(0)) job.resolve({ gone: true });
+        return;
+      }
+      // An instance the host made and never ran (an edge worker's first) before a new one.
+      const unrun = [...seats].find((seat) => !seat.entered && !seat.awaited && seat.enter);
+      let run;
+      if (unrun) {
+        unrun.awaited = true;
+        unasked++;
+        run = unrun.enter();
+      } else {
+        unmade++;
+        const asked = { __proto__: null, seat: null };
+        run = spawn(asked).then(
+          (made) => made.call("main"),
+          (error) => {
+            // It couldn't be made at all (the host is out of memory, say): the requests
+            // counting on it are counted again.
+            if (asked.seat) asked.seat.died(error);
+            else {
+              unmade = Math.max(0, unmade - 1);
+              barren++;
+            }
+            emit("ERROR", "Std.Http", "http.instance.failed", String(error?.message ?? error), [["error.kind", "Host"]]);
+            grow();
+          },
+        );
+      }
+      // How it ends is the instance's own to say (`closed`, `died`).
+      Promise.resolve(run).catch(() => {});
+    }
+  };
+
+  const answer = async (method, url, headers, lines, read) => {
+    const began = performance.now();
+    const id = `${stamp}-${++count}`;
+    method = String(method).toUpperCase();
+    const path = url.split("?")[0].split("#")[0];
+    const done = (a) => {
+      const ms = Math.round((performance.now() - began) * 1000) / 1000;
+      emit(a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, [
+        ["http.request.method", method],
+        ["url.path", path],
+        ["http.response.status_code", a.status],
+        ["duration_ms", ms],
+        ["http.request.id", id],
+      ]);
+      return a;
+    };
+    if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    if (lines > maxHeaders) return done(plain(431, "refused", `more than ${maxHeaders} headers`));
+    if (!onPurpose(method, headers)) {
+      return done(plain(403, "refused", "a `POST` a page on another site could send unasked: send it as `application/json`"));
+    }
+    let content = "";
+    if (method !== "GET" && method !== "HEAD") {
+      const got = await read(maxBody);
+      if (got === null) return done(plain(413, "refused", `a body of more than ${maxBody} bytes`));
+      if (got === undefined) return done(plain(400, "refused", "a body that isn't text in UTF-8"));
+      content = got;
+    }
+    let type = "";
+    const flat = ["1", id, method, url, content, ""];
+    for (const [name, value] of headers) {
+      if (name === "content-type") type = value;
+      flat.push(name, value);
+    }
+    flat[5] = type;
+    const a = await new Promise((resolve) => {
+      const job = { id, flat, resolve };
+      const waiting = idle.shift();
+      if (waiting) return waiting.give(job);
+      // The queue's bound is on requests no instance is coming for: one being started,
+      // and one that could still be, each takes a request of its own.
+      const coming = soon() + Math.max(0, maxInstances - seats.size - unmade);
+      if (queue.length >= maxQueue + coming) return resolve({ full: true });
+      queue.push(job);
+      grow();
+    });
+    if (a.full) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
+    if (a.gone) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    if (a.panic !== undefined) {
+      // A response never carries what a panic said or where it was: the log does, under
+      // the id the response carries.
+      const panic = asPanic(a.panic);
+      const frames = panic ? cairnFrames(panic) : [];
+      emit("ERROR", "Std.Http", "http.request.panic", panic ? panic.message : String(a.panic?.message ?? a.panic), [
+        ["http.request.id", id],
+        ["error.kind", "Panic"],
+        ["code.stacktrace", frames.join("\n")],
+      ]);
+      return done(internal(id));
+    }
+    return done(made(a, id));
+  };
+
+  // The same, for a host that hands over a `Request` and wants a `Response`: Deno, Bun,
+  // and an edge worker, whose `fetch` is `serve.handle`.
+  const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const web = async (request) => {
+    const headers = [];
+    for (const [name, value] of request.headers) headers.push([name.toLowerCase(), value]);
+    const full = request.url;
+    const from = full.indexOf("/", full.indexOf("://") + 3);
+    const read = async (max) => {
+      if (!request.body) return Number(request.headers.get("content-length")) > max ? null : "";
+      const reader = request.body.getReader();
+      // Too large: the rest is read and dropped, within reason, so that a client still
+      // sending it can read the answer. Past that the host ends it.
+      const drop = async (size) => {
+        try {
+          while (size <= max * 8) {
+            const { done, value } = await reader.read();
+            if (done) return null;
+            size += value.length;
+          }
+          await reader.cancel();
+        } catch {
+          // The client went away.
+        }
+        return null;
+      };
+      if (Number(request.headers.get("content-length")) > max) return drop(0);
+      const chunks = [];
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > max) return drop(size);
+        chunks.push(value);
+      }
+      const all = new Uint8Array(size);
+      let at = 0;
+      for (const chunk of chunks) {
+        all.set(chunk, at);
+        at += chunk.length;
+      }
+      try {
+        return strict.decode(all);
+      } catch {
+        return undefined;
+      }
+    };
+    const a = await answer(request.method, from < 0 ? "/" : full.slice(from), headers, headers.length, read);
+    const bodiless = request.method === "HEAD" || a.status === 204 || a.status === 205 || a.status === 304;
+    // No body at all for an empty one, or the host says what type the nothing is.
+    return new Response(bodiless || a.body === "" ? null : a.body, { status: a.status, headers: a.headers });
+  };
+
+  // Where the host's configuration says, on this machine unless it names another address
+  // (decision 0072); `listen: false` for a host that calls `serve.handle` itself.
+  const open = async () => {
+    if (opening || config.listen === false || !(isNode || HOST === "deno")) return;
+    opening = true;
+    const given = typeof config.listen === "string" ? config.listen : (hostEnv("CAIRN_LISTEN") ?? "");
+    const at = given.lastIndexOf(":");
+    const hostname = (at > 0 ? given.slice(0, at) : given.includes(".") || given === "localhost" ? given : "") || "127.0.0.1";
+    const port = Number(at >= 0 ? given.slice(at + 1) : given === "" || hostname === given ? (hostEnv("PORT") ?? 8080) : given);
+    try {
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CairnHostError(`\`${given}\` isn't an address to listen on: write \`127.0.0.1:8080\``);
+      if (!loopback(hostname)) {
+        throw new CairnHostError(
+          `listening on \`${hostname}\` would serve beyond this machine, which needs TLS or a layer that authenticates in front (decision 0072), and this loader can't yet be told there is one: listen on 127.0.0.1 behind it`,
+        );
+      }
+      listener = await serveListen(hostname, port, answer, web);
+      if (stopped) return listener.close();
+      emit("INFO", "Std.Http", "http.listening", `listening on http://${hostname}:${listener.port}`, [
+        ["server.address", hostname],
+        ["server.port", listener.port],
+      ]);
+      heard({ hostname, port: listener.port });
+    } catch (error) {
+      failure = error instanceof CairnHostError ? error : new CairnHostError(`can't listen on ${hostname}:${port}: ${error?.message ?? error}`);
+      stop();
+    }
+  };
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    listener?.close();
+    for (const waiting of idle.splice(0)) waiting.end();
+    for (const job of queue.splice(0)) job.resolve({ gone: true });
+    // Requests in flight are cancelled (chapter 7): their callers are told now, and the
+    // tasks answering them are cancelled where they wait.
+    for (const seat of seats) {
+      const job = seat.current;
+      if (!job) continue;
+      seat.current = null;
+      job.resolve({ gone: true });
+      seat.cancel?.();
+    }
+    heard(null);
+    finish();
+  };
+
+  // An instance's place: what `cairn:serve` is to it.
+  const seat = (asked) => {
+    // `awaited`: the server started it, and counts on it asking for a request.
+    const mine = { __proto__: null, current: null, held: null, entered: false, asked: false, awaited: false, given: false, enter: null, cancel: null };
+    // An instance the server asked for, which says so with what it was asked with.
+    if (asked) {
+      asked.seat = mine;
+      unmade = Math.max(0, unmade - 1);
+      unasked++;
+      mine.awaited = true;
+    }
+    seats.add(mine);
+    const settle = () => {
+      if (mine.awaited) {
+        mine.awaited = false;
+        unasked = Math.max(0, unasked - 1);
+      }
+    };
+    const leave = () => {
+      seats.delete(mine);
+      const at = idle.findIndex((waiting) => waiting.seat === mine);
+      if (at >= 0) idle.splice(at, 1);
+      settle();
+      if (!mine.asked) {
+        mine.asked = true;
+        barren++;
+      }
+    };
+    // The answer of an instance made for one request, kept until the instance was over.
+    const sent = () => {
+      const held = mine.held;
+      mine.held = null;
+      if (held) held.job.resolve(held.answer);
+    };
+    mine.exports = {
+      // The next request, as a list: whether there is one, its id, method, URL, body and
+      // content type, then each header's name and value.
+      next: (signal) =>
+        new Promise((resolve, reject) => {
+          if (!mine.asked) {
+            mine.asked = true;
+            mine.entered = true;
+            settle();
+            barren = 0;
+            open();
+          }
+          // A request left unanswered (its handler was never reached) is answered now.
+          const left = mine.current;
+          mine.current = null;
+          if (left) left.resolve({ gone: true });
+          if (stopped) return resolve(["0"]);
+          // It has answered the request it was made for: serving is over for it.
+          if (fresh && mine.given) return resolve(["0"]);
+          const give = (job) => {
+            mine.given = true;
+            mine.current = job;
+            resolve(job.flat);
+          };
+          const job = queue.shift();
+          if (job) return give(job);
+          const waiting = { seat: mine, give, end: () => resolve(["0"]) };
+          idle.push(waiting);
+          signal?.addEventListener("abort", () => {
+            const at = idle.indexOf(waiting);
+            if (at >= 0) idle.splice(at, 1);
+            reject(new Error("cancelled"));
+          });
+        }),
+      respond: (id, status, names, values, content, contentType, maxAge, seen) => {
+        const job = mine.current;
+        if (!job || job.id !== id) return;
+        mine.current = null;
+        const answer = { status, names, values, content, contentType, maxAge: Number(maxAge), seen };
+        // An instance made for this request: its answer goes out when it has finished.
+        if (fresh) mine.held = { job, answer };
+        else job.resolve(answer);
+      },
+    };
+    // The instance panicked: its request is answered with a `500`, and it is replaced when
+    // a request next needs one.
+    mine.died = (error) => {
+      const job = mine.current;
+      mine.current = null;
+      const served = mine.asked;
+      leave();
+      sent();
+      if (job) job.resolve({ panic: error });
+      else if (served && !stopped) {
+        const panic = asPanic(error);
+        emit("ERROR", "Std.Http", "http.instance.panic", panic ? panic.message : String(error?.message ?? error), [["error.kind", "Panic"]]);
+      }
+      grow();
+    };
+    // The instance's program finished.
+    mine.closed = () => {
+      const job = mine.current;
+      mine.current = null;
+      leave();
+      sent();
+      if (job) job.resolve({ gone: true });
+      grow();
+    };
+    return mine;
+  };
+
+  return {
+    seat,
+    front: {
+      // `export default { fetch: serve.handle }` is an edge worker.
+      handle: web,
+      stop,
+      finished,
+      listening,
+      get serving() {
+        return count > 0 || listener !== null || [...seats].some((s) => s.asked);
+      },
+      get failure() {
+        return failure;
+      },
+    },
+  };
+}
+
+const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.serve() };
+// @end serve
+
 // The loader's own modules, which the standard library's namespaces bind (decision 0078):
 // each is handed over only to a program granted the capability it needs.
-const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP };
+const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE };
 
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript
@@ -1649,7 +2198,7 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -1697,7 +2246,26 @@ export async function instantiate(given = {}) {
   let inJs = 0;
   // Set once the tasks exist, below: how an `async extern`'s task waits.
   let waitForExtern = null;
+  const logs = makeLogs(module, options);
+  // A program that serves (decision 0078): the server every instance of it shares, which
+  // the first instance makes and hands to each one it starts, and this instance's place
+  // in it.
+  let server = null;
+  let seat = null;
+  const serve = () => {
+    if (!server) {
+      const again = (asked) => instantiate({ ...options, module, serving: server, seated: asked });
+      server = options.serving ?? makeServer(options, again, (...record) => logs.emit?.(...record));
+      seat = server.seat(options.serving ? options.seated : undefined);
+      seat.enter = () => call("main");
+      seat.cancel = () => {
+        for (const task of tasks.values()) cancel(task);
+      };
+    }
+    return seat.exports;
+  };
   const bound = bindExterns(module, options.modules, {
+    serve,
     suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
     granted: (capability) => granted.some((g) => covers(g, capability)),
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
@@ -1756,7 +2324,7 @@ export async function instantiate(given = {}) {
     // The plain form an `extern`'s values travel in (decision 0069): arrays the loader
     // makes and reads, their items defined rather than set.
     js_array: () => [],
-    ...makeLogs(module, options),
+    ...logs.imports,
     ...hostClock.imports,
     ...makeJson(module),
     js_push: (a, v) => {
@@ -1867,6 +2435,8 @@ export async function instantiate(given = {}) {
   const end = (error) => {
     over = true;
     if (error !== ENDED) fail(error);
+    // One of a server's instances: its request is answered, and it is replaced.
+    if (error !== ENDED) seat?.died(error);
   };
   const entries = new Map();
   const entry = (name) => {
@@ -2237,6 +2807,7 @@ export async function instantiate(given = {}) {
     const id = nextTask++;
     const root = { id, cancelled: false, finished: false, wake: null };
     tasks.set(id, root);
+    if (name === "main" && seat) seat.entered = true;
     const fresh = [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0], ["cairn.task.started", 0]];
     for (const [name, value] of fresh) {
       if (wasm[name]) wasm[name].value = value;
@@ -2252,9 +2823,12 @@ export async function instantiate(given = {}) {
       return died;
     } finally {
       tasks.delete(id);
+      if (name === "main") seat?.closed();
     }
   };
-  return { exports: instance.exports, output, module, call, waits: waiting };
+  // `serve`, for a program that serves: `handle(request)` answers one, which is all an
+  // edge worker's `fetch` is; `stop()` ends it; `listening` says where, once it listens.
+  return { exports: instance.exports, output, module, call, waits: waiting, serve: server?.front };
 }
 
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
@@ -2477,9 +3051,15 @@ export async function run() {
   // `--module shapes=file:///.../shapes.mjs`: a JavaScript module the command hands the
   // program, by the name its bindings use (decision 0063). `cairn run` passes these.
   const modules = new Map();
+  let listen;
   for (let i = 0; i < args.length; i++) {
     const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
     if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
+    // `--listen 127.0.0.1:8080`: where a program that serves listens (decision 0072).
+    if (args[i] === "--listen" || args[i]?.startsWith("--listen=")) {
+      listen = args[i] === "--listen" ? args[++i] : args[i].slice(9);
+      continue;
+    }
     const given = args[i] === "--module" ? args[++i] : args[i]?.startsWith("--module=") ? args[i].slice(9) : null;
     if (given) {
       const at = given.indexOf("=");
@@ -2488,7 +3068,7 @@ export async function run() {
   }
   let made;
   try {
-    made = await instantiate({ grant, modules });
+    made = await instantiate({ grant, modules, serve: listen === undefined ? undefined : { listen } });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);
@@ -2516,12 +3096,51 @@ export async function run() {
   };
   const watch = typeof process !== "undefined" && typeof process.once === "function";
   if (watch) process.once("beforeExit", stuck);
+  // A program that serves does so until it is told to stop. One instance of it ending, by
+  // a panic or because it was stopped, doesn't end the others: the server is over when it
+  // says so.
+  const serving = made.serve;
+  const served = async () => {
+    await serving.finished;
+    finished = true;
+    output.flush();
+    if (serving.failure) console.error("error: " + serving.failure.message);
+    return serving.failure ? 2 : 0;
+  };
+  if (serving) {
+    const stop = () => serving.stop();
+    if (HOST === "deno") {
+      for (const signal of ["SIGINT", "SIGTERM"]) {
+        try {
+          Deno.addSignalListener(signal, stop);
+        } catch {
+          // A host that has no such signal.
+        }
+      }
+    } else if (watch) {
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+    }
+    // `cairn run` can't hand on a signal sent to it alone (a `kill`, where a terminal's
+    // Ctrl-C reaches both): it says who it is, and the program stops once it is gone.
+    const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
+    if (parent > 0 && watch) {
+      const timer = setInterval(() => {
+        if (process.ppid === parent) return;
+        clearInterval(timer);
+        stop();
+      }, 500);
+      timer.unref?.();
+    }
+  }
   try {
     const result = await call("main");
+    if (serving?.serving) return await served();
     finished = true;
     output.flush();
     return typeof result === "number" ? result : 0;
   } catch (error) {
+    if (serving?.serving) return await served();
     finished = true;
     output.flush();
     if (error instanceof CancelledError) {

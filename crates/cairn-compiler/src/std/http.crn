@@ -339,4 +339,36 @@ public opaque record Http() {
         }
         return Ok(sent.Unwrap());
     }
+
+    /// Serves until the host stops: each request is handed to `handler`, which answers it,
+    /// waiting or not. The host decides where it listens, and what a request must be
+    /// before `handler` sees it; a program names no port. Each request in flight has an
+    /// instance of the program to itself, so the handler keeps nothing between requests.
+    public static async void Serve(Func<Request, Task<Response>> handler) uses Serve {
+        while (true) {
+            let next = await HostServeNext();
+            if (next is Err(_)) {
+                return;
+            }
+            let given = next.Unwrap();
+            if (given[0] != "1") {
+                return;
+            }
+            var fields: Map<string, string> = [:];
+            for (var i = 6; i + 1 < given.Count; i += 2) {
+                fields[given[i]] = given[i + 1];
+            }
+            let request = Request(given[2], given[3], fields, Body(given[4], given[5]), []);
+            let response = await handler(request);
+            HostServeRespond(given[1], response.Code, response.HeaderNames, response.HeaderValues, response.Written, response.ContentType, response.MaxAge, request.Seen);
+        }
+    }
 }
+
+// The loader's side of serving (`cairn:serve`). A request comes as a list: whether there is
+// one, its id, method, URL, body and content type, then each header's name and value.
+[Js("next", module: "cairn:serve", signal: true)]
+async extern Result<List<string>, JsError> HostServeNext() uses Serve;
+
+[Js("respond", module: "cairn:serve")]
+extern void HostServeRespond(string id, int status, List<string> names, List<string> values, string content, string contentType, long maxAge, List<string> seen) uses Serve;

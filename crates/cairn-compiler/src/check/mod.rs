@@ -714,6 +714,10 @@ struct FnCtx {
     /// The function or method being checked, as `state.rs` keys it: `Answer`, or
     /// `Cache#Get` for a method. A lambda in it counts as it.
     state_key: Option<String>,
+    /// Inside the check of an `Http.Serve(handler)` call, which sets `state_key` to the
+    /// handler's own: how many scopes there were where the call is written. A name from
+    /// one of those is from outside the handler, and outlives each request.
+    serving: Option<usize>,
     /// Checking a field's initialiser, where the object isn't built yet.
     in_init: bool,
     /// `await` may be written here: an `async` function, the entry file's statements, a
@@ -5544,6 +5548,17 @@ impl Checker<'_> {
         Ty::Unknown
     }
 
+    /// Whether the value `name` is there before and after the call being checked
+    /// (`state.rs`): a top-level value of the entry file seen from a function, or, in a
+    /// handler given to `Http.Serve`, anything from outside the handler, which is there
+    /// for every request an instance answers.
+    fn outlives_the_call(&self, name: &str) -> bool {
+        match self.scopes.iter().rposition(|s| s.contains_key(name)) {
+            None => true,
+            Some(at) => self.ctx.serving.is_some_and(|depth| at < depth),
+        }
+    }
+
     /// Records, for editors, what a name written on its own means here: a local, a
     /// member of the type the code is in, a top-level function or a type, in the order
     /// the checker itself looks. Every path that resolves a bare name calls this once.
@@ -5554,7 +5569,7 @@ impl Checker<'_> {
                 self.locals.uses.push((id.span, def));
             }
             // A top-level value of the entry file, seen from a function (`state.rs`).
-            if !self.scopes.iter().any(|s| s.contains_key(&id.name)) {
+            if self.outlives_the_call(&id.name) {
                 self.touch_global(&id.name, id.span, &ty, var, false);
             }
             return;
@@ -6277,7 +6292,7 @@ impl Checker<'_> {
             ExprKind::Name(id) => {
                 self.note_name(id);
                 if let Some(local) = self.lookup_local(&id.name).cloned() {
-                    if !self.scopes.iter().any(|s| s.contains_key(&id.name)) {
+                    if self.outlives_the_call(&id.name) {
                         self.touch_global(&id.name, id.span, &local.ty, local.mutable(), true);
                     }
                     self.resolve_as(id.span, Resolved::Local);
@@ -8206,6 +8221,26 @@ impl Checker<'_> {
         if bt == Ty::Never {
             self.args_unknown(args);
             return Ty::Never;
+        }
+        // `Http.Serve(handler)`: what the handler touches and mentions, a lambda's body
+        // included, is kept under a key of the call's own, and a handler that keeps state
+        // is refused (`state.rs`, C0295).
+        if name.name == "Serve" && self.ctx.serving.is_none() {
+            let serves = matches!(&bt, Ty::TypeName(tn) if self.def(tn).is_some_and(|d| {
+                std_ns::is_std(d.span) && crate::project::short(&d.name) == "Http"
+            }));
+            if serves {
+                let written = args.first().map_or(span, |a| a.value.span);
+                let key = self.note_handler(span, written);
+                // The function the call is in mentions the handler.
+                self.note_call(key.clone());
+                let outer = self.ctx.state_key.replace(key);
+                self.ctx.serving = Some(self.scopes.len());
+                let result = self.method_call(bt, name, args, expected, span);
+                self.ctx.serving = None;
+                self.ctx.state_key = outer;
+                return result;
+            }
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
             self.reach(tn, &name.name, name.span);

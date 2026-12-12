@@ -3147,3 +3147,69 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   other. What a program reads of a response or a request is a public property; the
   fields behind them have other names.
 - **Not built.** `request.Bytes()` and `Response.Bytes`, with streamed bodies.
+
+## 2026-12-12: `Http.Serve`, and what four hosts said about it
+
+- **Built.** Step 5 of decision 0078. `Http.Serve(handler)` is a loop in Cairn over two
+  functions of the loader's own module `cairn:serve`: wait for the next request, answer
+  it. The loader's `serve` region is the server. Each instance of the program runs the
+  entry file up to `Http.Serve` and holds a seat; the server keeps a pool of them (16),
+  a queue behind it (256), and makes a new instance when a request finds none free. A
+  panic ends its request with a `500` that carries a request id and nothing else, and its
+  instance, which is replaced when one is next needed. A program that never reaches
+  `Http.Serve` three times running stops being restarted for every request.
+- **Before the handler.** More than 100 headers is a `431`; a `POST` with no header of
+  the sender's own and no `Content-Type` or a form's is a `403`; a body over 1 MiB a
+  `413`; a body that isn't UTF-8 a `400`. Only `POST` is checked: a browser asks first
+  about a `PUT`, a `PATCH` or a `DELETE` from another site, and a program that doesn't
+  answer a preflight has refused it. `Basic` credentials don't count as written on
+  purpose, since a browser sends the ones it remembers as it sends cookies.
+- **Going out.** `no-store` unless `Public` and the handler read neither `Authorization`
+  nor `Cookie`; when it did, the response goes out `no-store` and the log says so,
+  where the spec had said "refused". Refusing would turn a caching mistake into an
+  outage, and the safe answer was already to hand. `Vary` is written from the headers
+  the handler asked for. A header whose value would start another header is dropped.
+- **Stopping.** An interrupt stops the listening; a request in flight gets a `503`;
+  idle instances are told serving is over, `Http.Serve` returns in each and what follows
+  it runs. The first try cancelled every instance, idle ones too, so nothing after
+  `Http.Serve` ever ran: only an instance with a request in flight is cancelled now.
+- **The pool miscounted.** Under seven requests at once the count of instances being
+  started drifted with timing, and a request could wait for an instance nobody was
+  making. Instances not made yet and instances made but not yet asking are counted
+  apart now, and an instance the server asked for says so with what it was asked with,
+  in place of a guess from the order they arrive in. An instance that can't be made at
+  all (the host out of memory) is counted too, so its requests don't wait for good.
+- **Found on `workerd`.** Every second request failed. A worker's host ends what one
+  request started when that request is over, and cancels it if another request wakes
+  it: an instance waiting for its next request is exactly that. First fix tried: let
+  the instance go after its one request and leave it paused. Measured under Node over
+  30,000 requests: about 45 KB lost a request, and a hang at request 16,375. A paused
+  instance is never freed. **Decided:** in a worker each request has an instance made
+  for it; after its one request `Http.Serve` returns, the rest of the program runs, and
+  the answer goes out when the instance has finished, so nothing outlives the request.
+  The same 30,000 requests then hold steady, at about half a millisecond each on a debug
+  build against 83 microseconds for an instance that stays. `workerd` says it is Node
+  under a recent compatibility date, so it is known by what it calls itself.
+- **Also from the hosts.** An oversized body answered before it was read reset the
+  connection, so the client never saw the `413`: the rest is read and dropped, up to
+  eight times the limit. An empty answer got a content type from the host; it has no
+  body now. With those, Node, Deno, Bun and `workerd` print the same 17 lines, and
+  `scripts/test-hosts.mjs` holds each to them on every push.
+- **A handler keeps no state.** C0295 covers a handler given to `Http.Serve`: what it
+  touches and calls is kept under a key of the call's own, so the chain is found as a
+  `[Tool]`'s is. A lambda written in the entry file's own statements slipped through,
+  the file's top-level values being its locals; so inside a handler anything from
+  outside the handler that can change counts, a function's local included.
+- **`cairn run`.** `--listen 127.0.0.1:3000` says where; otherwise `CAIRN_LISTEN`, `PORT`,
+  or `127.0.0.1:8080`. An address off this machine is refused. The command can't catch a
+  signal (no `unsafe`, no dependency), so a `kill` aimed at it alone would have left the
+  program serving: the program is told who started it and stops within half a second of
+  that command going. A terminal's Ctrl-C reaches both anyway.
+- **Out of the table.** `Http`, `HttpError` and `HttpResponse` left the checker's list of
+  names for later phases, so a program that forgets `using Std.Http;` is told so, with
+  the fix. Three corpus programs gained the line and two took another later-phase name.
+- **Left.** A namespace written in full (`Std.Http.Http.Get`) still checks and then isn't
+  compiled, `Std` being in that table. The command's exit code after a signal is the
+  signal's. The pool's and the queue's sizes wait for the benchmark against Rust.
+  Hello world's loader grew by 2,016 bytes, to 34,397 with its module against a budget of
+  51,200: the parts of serving inside `instantiate` and `run` aren't in a region yet.

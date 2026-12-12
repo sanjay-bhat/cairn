@@ -97,7 +97,7 @@ fn usage() -> String {
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
-    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... <file.crn>\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
@@ -628,6 +628,9 @@ struct BuildOptions {
     /// `cairn run --module shapes=./shapes.mjs`: a JavaScript module handed to a program of
     /// one file, which has no manifest to list it (decision 0063).
     modules: Vec<(String, String)>,
+    /// `cairn run --listen 127.0.0.1:8080`: where a program that serves listens (decision
+    /// 0072). The loader refuses an address beyond this machine.
+    listen: Option<String>,
 }
 
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
@@ -648,6 +651,16 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
                 None => {
                     return Err(Outcome::fail(
                         "error: `--grant` needs a capability, like `--grant Net`".into(),
+                    ))
+                }
+            },
+            "--listen" if !allow_out => match it.next() {
+                Some(address) if !address.is_empty() && !address.starts_with('-') => {
+                    o.listen = Some(address.clone())
+                }
+                _ => {
+                    return Err(Outcome::fail(
+                        "error: `--listen` needs an address, like `--listen 127.0.0.1:8080`".into(),
                     ))
                 }
             },
@@ -1254,6 +1267,11 @@ fn run_command(args: &[String]) -> Outcome {
             for (name, url) in &handed {
                 command.arg("--module").arg(format!("{name}={url}"));
             }
+            if let Some(address) = &o.listen {
+                command.arg("--listen").arg(address);
+            }
+            // A program that serves stops when this command is gone (the loader's `run`).
+            command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
             command
                 .status()
                 .map_err(|e| format!("error: couldn't start {node}: {e}"))

@@ -690,6 +690,7 @@ const jsString = {
   fromCharCode: (c) => String.fromCharCode(c),
 };
 
+// @region logs: left out of a module with no `cairn.logs` section (`loader_js_for`).
 // Logs (decision 0073). Each `Log` call is an event in the module's `cairn.logs` section:
 // its level, template, attributes and their descriptors, logger and place. `log_on` says
 // whether an event is on, before the program works out anything for it; `log_record` makes
@@ -885,6 +886,7 @@ function makeLogs(module, options) {
     },
   };
 }
+// @end logs
 
 function makeOutput() {
   if (isNode) {

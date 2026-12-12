@@ -854,7 +854,7 @@ fn write_program(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let loader = wasm_path.with_extension("mjs");
-    std::fs::write(&loader, codegen::loader_js(&name)).map_err(|e| fail(e, &loader))?;
+    std::fs::write(&loader, codegen::loader_js_for(&name, wasm)).map_err(|e| fail(e, &loader))?;
     Ok(loader)
 }
 

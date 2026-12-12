@@ -594,6 +594,48 @@ pub fn loader_js(wasm_file_name: &str) -> String {
         .replace("\"__CAIRN_WASM__\"", &quoted)
 }
 
+/// The loader for one module, as `cairn build` writes it: without the parts the module
+/// can't reach. A module that never logs has no `cairn.logs` section and imports neither
+/// `log_on` nor `log_record`, so the loader's logs (decision 0073) are left out, and a
+/// hello world stays within its size budget (decision 0007).
+pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
+    static WITHOUT_LOGS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if !super::logs_lines(wasm).is_empty() {
+        return loader_js(wasm_file_name);
+    }
+    let quoted = crate::diag::json_str(wasm_file_name);
+    WITHOUT_LOGS
+        .get_or_init(|| {
+            without_comments(&without_region(
+                LOADER,
+                "logs",
+                "const makeLogs = () => ({});",
+            ))
+        })
+        .replace("\"__CAIRN_WASM__\"", &quoted)
+}
+
+/// `src` with the lines from `// @region name` to `// @end name` replaced by `stub`.
+fn without_region(src: &str, name: &str, stub: &str) -> String {
+    let begin = format!("// @region {name}");
+    let end = format!("// @end {name}");
+    let mut out = String::with_capacity(src.len());
+    let mut inside = false;
+    for line in src.lines() {
+        if line.starts_with(&begin) {
+            inside = true;
+            out.push_str(stub);
+            out.push('\n');
+        } else if inside {
+            inside = !line.starts_with(&end);
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// The loader as it ships: its first line (what wrote it), and none of its other comment
 /// lines or blank lines, which are a fifth of it and count against hello world's size budget
 /// (decision 0007). Whole lines only: a comment after code stays. That is safe because no
@@ -624,6 +666,32 @@ fn without_comments(src: &str) -> String {
 #[cfg(test)]
 mod loader_tests {
     use super::*;
+
+    /// A module that never logs gets a loader without its logs; one that logs, the whole.
+    #[test]
+    fn a_module_that_never_logs_gets_a_loader_without_its_logs() {
+        let full = loader_js("p.wasm");
+        let slim = loader_js_for("p.wasm", b"\0asm\x01\0\0\0");
+        assert!(full.contains("log_record"), "the whole loader has the logs");
+        assert!(!slim.contains("log_record"), "the region was left in");
+        assert!(
+            slim.contains("const makeLogs = () => ({});"),
+            "the stub is missing"
+        );
+        assert!(
+            full.len() > slim.len() + 4000,
+            "{} against {}",
+            full.len(),
+            slim.len()
+        );
+        // The markers are where `without_region` looks for them.
+        assert_eq!(LOADER.matches("\n// @region logs").count(), 1);
+        assert_eq!(LOADER.matches("\n// @end logs").count(), 1);
+        let logs = super::super::logs_section(&["{\"types\":{}}".to_string()]);
+        let mut module = b"\0asm\x01\0\0\0".to_vec();
+        module.extend(logs);
+        assert_eq!(loader_js_for("p.wasm", &module), full);
+    }
 
     #[test]
     fn the_loader_has_no_string_that_spans_lines() {

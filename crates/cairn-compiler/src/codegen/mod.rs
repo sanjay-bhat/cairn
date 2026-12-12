@@ -42,7 +42,7 @@ use wasm_encoder::{
     StructType, SubType, TypeSection, ValType,
 };
 
-pub use runtime::loader_js;
+pub use runtime::{loader_js, loader_js_for};
 
 /// A `test` block in a module built by `compile_tests`.
 #[derive(Clone, Debug, PartialEq, Eq)]

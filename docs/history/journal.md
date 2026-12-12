@@ -2835,3 +2835,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   `Place?` checks but is C0301 when built; `uses Nothing` on an `extern` reports C0262
   twice. The roadmap's Phase 4 card lists HMAC and HKDF among `Std.Crypto`'s keyless parts,
   which decision 0036 puts in Phase 5.
+
+## 2026-12-12: the loader leaves out the logs of a module that never logs
+
+- **What happened.** `scripts/check.sh` failed after `Log` was committed: hello world was
+  53,997 bytes against decision 0007's 51,200 (13,776 against 20,480 with Brotli), since
+  every module's loader now carried the logs' sinks, levels, escapes and limits.
+- **Decided.** The loader's logs sit between `// @region logs` and `// @end logs`, and
+  `cairn build` writes a loader without them, with a one-line stub, for a module with no
+  `cairn.logs` section, which imports neither `log_on` nor `log_record`. Hello world is
+  46,645 bytes again; a module that logs gets the whole loader. Every other caller (tests,
+  the playground, `cairn mcp`'s `run`) keeps the whole loader. The next part of the loader
+  that only some modules reach (`Http.Serve`'s, the exporters') goes in a region too:
+  AGENTS.md says so.

@@ -30,7 +30,7 @@ pub struct Namespace {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 2] = [
+pub static NAMESPACES: [Namespace; 3] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -43,7 +43,27 @@ pub static NAMESPACES: [Namespace; 2] = [
         src: include_str!("../std/random.crn"),
         names: &["Random"],
     },
+    Namespace {
+        path: "Std.Json",
+        file: FIRST_FILE + 2,
+        src: include_str!("../std/json.crn"),
+        names: &["Json", "JsonError"],
+    },
 ];
+
+/// The methods of the standard namespaces whose type parameter is a value that is written
+/// as JSON or read from it (decision 0078), by the type they belong to and their name: a
+/// call of one is held to a type JSON can carry (`Checker::carried_as_json`).
+pub const CARRIES_JSON: &[(&str, &str)] = &[("Std.Json", "Write"), ("Std.Json", "Read")];
+
+/// Whether the method declared at `at` and called `name` is one of `CARRIES_JSON`.
+pub fn carries_json(at: Span, name: &str) -> bool {
+    of_span(at).is_some_and(|ns| {
+        CARRIES_JSON
+            .iter()
+            .any(|(p, n)| *p == ns.path && *n == name)
+    })
+}
 
 /// `Host.NowNanos()` and the rest: the loader's own functions, which only a namespace's file
 /// may call. Each is checked as a function of this signature: its parameters, what it
@@ -64,6 +84,18 @@ pub fn host(name: &str) -> Option<(Vec<Ty>, Ty, &'static str, bool)> {
         // From the first up to but not including the second, each as likely.
         "RandomInt" => (vec![Ty::Int, Ty::Int], Ty::Int, "Random", false),
         "RandomDouble" => (vec![], Ty::Double, "Random", false),
+        // A value of any type JSON can carry, as JSON text; and a text read as a `T`,
+        // exactly or as a client reads (decision 0078). They use nothing.
+        "JsonWrite" => (vec![Ty::Param("T".into())], Ty::Str, "", false),
+        "JsonRead" => (
+            vec![Ty::Str, Ty::Bool],
+            Ty::Result(
+                Box::new(Ty::Param("T".into())),
+                Box::new(Ty::Named("JsonError".into(), Vec::new())),
+            ),
+            "",
+            false,
+        ),
         _ => return None,
     })
 }
@@ -76,6 +108,8 @@ pub const HOST: &[&str] = &[
     "Finishes",
     "RandomInt",
     "RandomDouble",
+    "JsonWrite",
+    "JsonRead",
 ];
 
 /// Whether `span` is in one of the namespaces' files.
@@ -95,7 +129,7 @@ pub fn declaring(name: &str) -> Option<&'static Namespace> {
 
 /// A namespace's declarations, parsed once.
 pub fn parsed(ns: &Namespace) -> &'static File {
-    static FILES: [OnceLock<File>; 2] = [OnceLock::new(), OnceLock::new()];
+    static FILES: [OnceLock<File>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
     FILES[ns.file - FIRST_FILE].get_or_init(|| {
         let (file, diags) = crate::syntax::parse_file_at(ns.src, file_base(ns.file));
         debug_assert!(diags.is_empty(), "{}: {diags:?}", ns.path);

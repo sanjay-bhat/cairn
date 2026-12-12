@@ -149,6 +149,11 @@ pub(super) enum Import {
     HostFinishes,
     HostRandomInt,
     HostRandomDouble,
+    /// `(plain, descriptor) -> string`: a value as JSON text; and `(text, descriptor,
+    /// strict) -> plain`: a text read as a value, a `Result` in the plain form (decision
+    /// 0078).
+    JsonWrite,
+    JsonRead,
     /// `(event) -> bool`: whether a `Log` event is on (decision 0073).
     LogOn,
     /// `(event, message, values, error)`: a log record.
@@ -249,6 +254,8 @@ impl Import {
             Import::HostFinishes => ("cairn", "host_finishes"),
             Import::HostRandomInt => ("cairn", "host_random_int"),
             Import::HostRandomDouble => ("cairn", "host_random_double"),
+            Import::JsonWrite => ("cairn", "json_write"),
+            Import::JsonRead => ("cairn", "json_read"),
             Import::LogOn => ("cairn", "log_on"),
             Import::Log => ("cairn", "log"),
             Import::JsFromI32 => ("cairn", "js_from_i32"),
@@ -317,6 +324,14 @@ impl Import {
             ),
             Import::HostRandomInt => (vec![ValType::I32, ValType::I32], vec![ValType::I32]),
             Import::HostRandomDouble => (vec![], vec![ValType::F64]),
+            Import::JsonWrite => (
+                vec![ValType::EXTERNREF, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
+            Import::JsonRead => (
+                vec![ValType::EXTERNREF, ValType::I32, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
             Import::LogOn => (vec![ValType::I32], vec![ValType::I32]),
             Import::LogRecord => (
                 vec![
@@ -627,20 +642,21 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<(bool, bool, bool), &'static str>>;
+    type Made = Mutex<HashMap<[bool; 4], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     let logs = !super::logs_lines(wasm).is_empty();
     let host = imports_with_prefix(wasm, "host_");
-    // The checks values cross by: for a module's `extern`s, and for what its logs carry.
-    let bindings = logs || !super::externs_lines(wasm).is_empty();
-    if logs && host {
+    let json = imports_with_prefix(wasm, "json_");
+    // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
+    let bindings = logs || json || !super::externs_lines(wasm).is_empty();
+    if logs && host && json {
         return loader_js(wasm_file_name);
     }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry((logs, host, bindings))
+        .entry([logs, host, json, bindings])
         .or_insert_with(|| {
             let mut src = LOADER.to_string();
             if !logs {
@@ -653,6 +669,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                     "const makeHost = () => ({ imports: {}, timer: () => ({ done: Promise.resolve(), stop() {} }) });",
                 );
                 src = without_region(&src, "host-wait", "");
+            }
+            if !json {
+                src = without_region(&src, "json", "const makeJson = () => ({});");
             }
             if !bindings {
                 src = without_region(
@@ -746,17 +765,21 @@ mod loader_tests {
         let bare = b"\0asm\x01\0\0\0".to_vec();
         let mut logs = bare.clone();
         logs.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
-        let host = {
+        // A module that imports the named functions of the loader's.
+        let importing = |names: &[&str]| {
             use wasm_encoder::{EntityType, ImportSection, Module, TypeSection, ValType};
             let mut types = TypeSection::new();
             types.ty().function([], [ValType::I64]);
             let mut imports = ImportSection::new();
-            imports.import("cairn", "host_now_nanos", EntityType::Function(0));
+            for name in names {
+                imports.import("cairn", name, EntityType::Function(0));
+            }
             let mut m = Module::new();
             m.section(&types);
             m.section(&imports);
             m.finish()
         };
+        let host = importing(&["host_now_nanos"]);
         let mut both = host.clone();
         both.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
         let has = |js: &str, what: &str| js.contains(what);
@@ -797,9 +820,17 @@ mod loader_tests {
             has(&timing, "host_sleep"),
             "the host-wait region went with the host's"
         );
-        assert_eq!(loader_js_for("p.wasm", &both), full);
+        assert!(!has(&loader_js_for("p.wasm", &both), "function jsonParse"));
+        // JSON goes with the checks values cross by, and a module with every part gets
+        // the whole loader.
+        let json = loader_js_for("p.wasm", &importing(&["json_read"]));
+        assert!(has(&json, "function jsonParse") && has(&json, "function fresh"));
+        assert!(!has(&json, "log_record") && !has(&slim, "function jsonParse"));
+        let mut all = importing(&["host_now_nanos", "json_read"]);
+        all.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
+        assert_eq!(loader_js_for("p.wasm", &all), full);
         // The markers are where `without_region` looks for them, each once.
-        for name in ["logs", "host", "host-wait", "bindings"] {
+        for name in ["logs", "host", "host-wait", "bindings", "json"] {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");
             assert_eq!(LOADER.matches(&begin).count(), 1, "{name}");

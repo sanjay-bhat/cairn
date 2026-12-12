@@ -267,6 +267,11 @@ impl Ty {
         }
     }
 
+    /// Does a type parameter (`T`) appear anywhere in this type?
+    pub fn has_param(&self) -> bool {
+        matches!(self, Ty::Param(_)) || self.parts().into_iter().any(Ty::has_param)
+    }
+
     /// Does `_` appear anywhere in this type's name?
     pub fn has_unknown(&self) -> bool {
         *self == Ty::Unknown || self.parts().into_iter().any(Ty::has_unknown)

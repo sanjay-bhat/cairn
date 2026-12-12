@@ -957,6 +957,11 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                     bytes.extend(codegen::logs_section(&logs));
                     changed = true;
                 }
+                let json = codegen::json_lines(&original);
+                if codegen::json_lines(&bytes) != json {
+                    bytes.extend(codegen::json_section(&json));
+                    changed = true;
+                }
                 if changed {
                     std::fs::write(path, &bytes)
                         .map_err(|e| format!("error: can't write {}: {e}", path.display()))?;

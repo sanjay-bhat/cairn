@@ -123,8 +123,11 @@ impl Gen<'_> {
                         if !types.contains_key(&name) {
                             // Taken before its fields, so a field can be the record itself.
                             types.insert(name.clone(), String::new());
-                            let fields =
-                                self.js_fields(def.fields.iter().map(|f| (&f.name, &f.ty)), types)?;
+                            let fields = self.js_fields(
+                                &def.name,
+                                def.fields.iter().map(|f| (&f.name, &f.ty)),
+                                types,
+                            )?;
                             types.insert(
                                 name.clone(),
                                 format!("{{\"name\":{shown},\"fields\":[{fields}]}}"),
@@ -149,6 +152,7 @@ impl Gen<'_> {
                                         Some(fs) => format!(
                                             "[{}]",
                                             self.js_fields(
+                                                &format!("{}.{}", def.name, c.name),
                                                 fs.iter().map(|f| (&f.name, &f.ty)),
                                                 types
                                             )?
@@ -174,17 +178,63 @@ impl Gen<'_> {
         })
     }
 
-    /// Fields as the descriptors list them: `["Cents","int"],...`.
+    /// Fields as the descriptors list them: `["Cents","int","cents"],...`, the last the
+    /// field's name in JSON (decision 0078): its `[Name]`, or its own in camelCase. `owner`
+    /// is the type, or `Type.Case`.
     fn js_fields<'f>(
         &mut self,
+        owner: &str,
         fields: impl Iterator<Item = (&'f String, &'f Ty)>,
         types: &mut BTreeMap<String, String>,
     ) -> Result<String, Ty> {
         let mut out = Vec::new();
         for (name, ty) in fields {
-            out.push(format!("[{},{}]", json_str(name), self.js_desc(ty, types)?));
+            let wire = self.syms.wire_name(owner, name);
+            out.push(format!(
+                "[{},{},{}]",
+                json_str(name),
+                self.js_desc(ty, types)?,
+                json_str(&wire)
+            ));
         }
         Ok(out.join(","))
+    }
+
+    /// The number of `t`'s descriptor in the module's `cairn.json` section, for reading
+    /// and writing a value of it as JSON (decision 0078). `Err` names the part JSON can't
+    /// carry.
+    pub(super) fn json_desc(&mut self, t: &Ty) -> Result<u32, Ty> {
+        // The checker has refused what JSON can't carry (`Checker::carried_as_json`); this
+        // is for a type it couldn't see, in generic code.
+        if matches!(t, Ty::Buffer(_)) {
+            return Err(t.clone());
+        }
+        let mut types = std::mem::take(&mut self.json_types);
+        let d = self.js_desc(t, &mut types);
+        self.json_types = types;
+        let d = d?;
+        Ok(match self.json_descs.iter().position(|x| *x == d) {
+            Some(k) => k as u32,
+            None => {
+                self.json_descs.push(d);
+                self.json_descs.len() as u32 - 1
+            }
+        })
+    }
+
+    /// The `cairn.json` section's lines: a descriptor each, then the types they name.
+    pub(super) fn json_lines(&self) -> Vec<String> {
+        if self.json_descs.is_empty() {
+            return Vec::new();
+        }
+        let mut lines = self.json_descs.clone();
+        let types: Vec<String> = self
+            .json_types
+            .iter()
+            .map(|(n, d)| format!("{}:{d}", json_str(n)))
+            .collect();
+        lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
+        lines
     }
 
     /// Whether JavaScript's `Map` compares a key of `k` as Cairn's `==` does: a string, a

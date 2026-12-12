@@ -192,6 +192,23 @@ impl Local<'_> {
                 .iter()
                 .map(|(s, i)| (self.span(*s), *i))
                 .collect(),
+            wire: syms
+                .wire
+                .iter()
+                .map(|(k, v)| {
+                    // `Type.Field` or `Type.Case.Field`: the type as this file names it.
+                    let (owner, rest) = k.split_at(k.find('.').unwrap_or(k.len()));
+                    let full = syms
+                        .types
+                        .keys()
+                        .filter(|t| k.starts_with(&format!("{t}.")))
+                        .max_by_key(|t| t.len());
+                    match full {
+                        Some(t) => (format!("{}{}", self.name(t), &k[t.len()..]), v.clone()),
+                        None => (format!("{owner}{rest}"), v.clone()),
+                    }
+                })
+                .collect(),
         };
         let t = &analysis.types;
         let types = Types(

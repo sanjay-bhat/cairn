@@ -1,0 +1,28 @@
+error[C0298]: `[Name]` goes on a record's field, or a field of an enum's case
+  --> errors/C0298-name-written-wrong.crn:5:2
+   |
+ 5 | [Name("order")]
+   |  ^^^^^^^^^^^^^ names nothing here
+   = note: it gives the field another name in JSON: `record Repo([Name("full_name")] string FullName)`
+
+error[C0298]: `[Name]` takes one name, in quotes
+  --> errors/C0298-name-written-wrong.crn:6:15
+   |
+ 6 | record Order([Name()] string Id, [Name(3)] int Cents, [Name("ok")] bool Paid);
+   |               ^^^^^^ not a name
+   = note: as in `[Name("id")] Id`: the name the field has in JSON
+
+error[C0298]: `[Name]` takes one name, in quotes
+  --> errors/C0298-name-written-wrong.crn:6:35
+   |
+ 6 | record Order([Name()] string Id, [Name(3)] int Cents, [Name("ok")] bool Paid);
+   |                                   ^^^^^^^ not a name
+   = note: as in `[Name("cents")] Cents`: the name the field has in JSON
+
+error[C0298]: `[Name]` goes on a record's field, or a field of an enum's case
+  --> errors/C0298-name-written-wrong.crn:8:12
+   |
+ 8 | int Total([Name("n")] int cents) => cents;
+   |            ^^^^^^^^^ names nothing here
+   = note: it gives the field another name in JSON: `record Repo([Name("full_name")] string FullName)`
+

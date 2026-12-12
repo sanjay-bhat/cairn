@@ -218,9 +218,21 @@ pub struct Symbols {
     /// What each `extern` binds, by the function's name (decision 0069). The function
     /// itself is in `funcs`, like any other.
     pub externs: HashMap<String, super::externs::Extern>,
+    /// The fields given another name on the wire with `[Name("...")]` (decision 0078), by
+    /// `Type.Field`, or `Type.Case.Field` for a field of an enum's case.
+    pub wire: HashMap<String, String>,
 }
 
 impl Symbols {
+    /// The name a field has in JSON (decision 0078): its `[Name]`, or its own in camelCase.
+    /// `owner` is the type, or `Type.Case`.
+    pub fn wire_name(&self, owner: &str, field: &str) -> String {
+        self.wire
+            .get(&format!("{owner}.{field}"))
+            .cloned()
+            .unwrap_or_else(|| camel(field))
+    }
+
     /// What `extend` blocks add to `t`, a type the program didn't declare.
     pub fn ext(&self, t: &Ty) -> Option<&TypeDef> {
         self.std_ext.iter().find(|(x, _)| x == t).map(|(_, d)| d)
@@ -472,6 +484,77 @@ impl Resolver<'_> {
     }
 }
 
+/// A field's name as JSON has it: `FullName` is `fullName`, `ID` is `id`, `HTTPStatus` is
+/// `httpStatus` (the capitals a name opens with go lower, but for the last of several, which
+/// opens the next word).
+pub fn camel(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let mut out = String::with_capacity(name.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let opening = chars[..i].iter().all(|p| p.is_uppercase());
+        let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+        if c.is_uppercase() && opening && (i == 0 || !next_lower) {
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A name with its case, `_` and `-` set aside: how a client matches a property to a field
+/// (decision 0078), and how two fields' names are found to meet.
+pub fn loose(name: &str) -> String {
+    name.chars()
+        .filter(|c| *c != '_' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// `[Name("full_name")]` on each field of `ps`, into `wire` under `owner`. One written
+/// wrong is C0298.
+fn wire_names(
+    owner: &str,
+    ps: &[ast::Param],
+    wire: &mut HashMap<String, String>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for p in ps {
+        for a in p.attrs.iter().filter(|a| a.path.to_string() == "Name") {
+            let given = match &a.args[..] {
+                [one] if one.name.is_none() => super::externs::text(&one.value),
+                _ => None,
+            };
+            match given {
+                Some(name) if !name.is_empty() => {
+                    wire.insert(format!("{owner}.{}", p.name.name), name);
+                }
+                _ => diags.push(
+                    Diagnostic::error("C0298", "`[Name]` takes one name, in quotes", a.span)
+                        .with_label("not a name")
+                        .with_note(format!(
+                            "as in `[Name(\"{}\")] {}`: the name the field has in JSON",
+                            loose_snake(&p.name.name),
+                            p.name.name
+                        )),
+                ),
+            }
+        }
+    }
+}
+
+/// `FullName` as `full_name`, for a message's example.
+fn loose_snake(name: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
 /// Is this a capability that exists? If not, the error that says so (C0262), with the
 /// nearest one that does.
 pub fn capability(u: &ast::Ident) -> Result<(), Box<Diagnostic>> {
@@ -690,6 +773,7 @@ pub fn collect_in(
                 }
                 let generics = generic_names(&r.generics);
                 let params = param_sigs(&resolver, &r.params, &generics, false, diags);
+                wire_names(&r.name.name, &r.params, &mut symbols.wire, diags);
                 let mut def = TypeDef {
                     name: r.name.name.clone(),
                     kind: DefKind::Record,
@@ -769,6 +853,10 @@ pub fn collect_in(
                             .with_label("second declaration"),
                         );
                         continue;
+                    }
+                    if let Some(ps) = &c.params {
+                        let owner = format!("{}.{}", e.name.name, c.name.name);
+                        wire_names(&owner, ps, &mut symbols.wire, diags);
                     }
                     cases.push(CaseSig {
                         name: c.name.name.clone(),
@@ -1230,5 +1318,38 @@ mod tests {
         assert_eq!(suggest("Shpae", ["Shape", "Point"]), Some("Shape".into()));
         assert_eq!(suggest("strng", ["string", "int"]), Some("string".into()));
         assert_eq!(suggest("Banana", ["Shape", "Point"]), None);
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::{camel, loose};
+
+    /// A field's name in JSON, and what a client's spelling of it is matched by: the
+    /// loader matches with the same rule (`looseName` in `loader.mjs`), and the corpus's
+    /// `std-json` program holds the two together.
+    #[test]
+    fn a_fields_name_in_json() {
+        for (name, want) in [
+            ("FullName", "fullName"),
+            ("Id", "id"),
+            ("ID", "id"),
+            ("HTTPStatus", "httpStatus"),
+            ("XMLHttpRequest", "xmlHttpRequest"),
+            ("X", "x"),
+            ("full_name", "full_name"),
+            ("already", "already"),
+            ("IOStream2", "ioStream2"),
+        ] {
+            assert_eq!(camel(name), want, "{name}");
+        }
+        for (a, b) in [
+            ("full_name", "FullName"),
+            ("FULL-NAME", "fullName"),
+            ("userId", "User_Id"),
+        ] {
+            assert_eq!(loose(a), loose(b), "{a} and {b}");
+        }
+        assert_ne!(loose("user"), loose("users"));
     }
 }

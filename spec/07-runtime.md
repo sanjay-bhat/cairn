@@ -85,7 +85,33 @@ await Http.Serve(request => Response.Text($"hello from {request.Path}"));
 - **A response is `Cache-Control: no-store` unless it is declared public**, and `Public(maxAge:)` is refused when the handler read `Authorization`, `Cookie` or the caller's identity. The host writes `Vary` from the headers the handler read.
 - **A handler keeps no state** (chapter 3), so nothing it does reaches another request.
 - **A cancelled call never leaves its connection to the next caller.** Once a request has been written on a pooled connection (a database's, a cache's), cancelling the task that wrote it never returns the connection to its pool until the reply has been read and dropped; past the adapter's limit the connection is closed. Where the protocol carries request ids, each reply is checked against its request.
-- **JSON is written in camelCase** ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)): a field `FullName` is the property `fullName`, and `[Name("full_name")]` on a field gives it another name both ways. A server reads exactly those names. A client reading an API it doesn't own (`response.Json<T>()`) matches a property to a field without regard to case, `_` or `-`, an exact match winning and two properties for one field an `Err`; `strict: true` makes it exact. Two fields of one record whose names would meet are a compile error.
+- **JSON is written in camelCase** ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)): a field `FullName` is the property `fullName`, and `[Name("full_name")]` on a field gives it another name both ways (C0298 when written wrong). A server reads exactly those names. A client reading an API it doesn't own (`response.Json<T>()`) matches a property to a field without regard to case, `_` or `-`, an exact match winning and two properties for one field an `Err`; `strict: true` makes it exact.
+- **`Std.Json` is the reading and writing itself**, built: `Json.Write(value)` gives the text, and `Json.Read<T>(text)` a `Result<T, JsonError>`, exact unless `strict: false`. A `JsonError` says where (`$.items[2].cents`), what was wanted and what was found.
+
+  ```cairn
+  using Std.Json;
+
+  record Repo(string FullName, [Name("stargazers_count")] int Stars, string? Description);
+
+  string Card(string body) {
+      let read = Json.Read<Repo>(body, strict: false);
+      return if (read is Ok(repo)) $"{repo.FullName}: {repo.Stars}" else "not a repository";
+  }
+  ```
+
+  | Cairn | JSON |
+  |---|---|
+  | `int`, `byte`, `long`, `float`, `double` | A number. A `long` keeps every digit, read and written; a number that isn't finite is written `null` |
+  | `bool`, `string` | `true` or `false`; a string |
+  | A record | An object, a property for each field. A `None` is left out |
+  | An enum's case | Its name; with data, an object whose `kind` is the name, beside its fields |
+  | `T?` | The value, or nothing: a property left out, or `null` |
+  | `List<T>`, `Set<T>`, a tuple | An array. A set given an item twice is an `Err` |
+  | `Map<string, V>` | An object. Any other `Map<K, V>`: an array of pairs |
+  | `Result<T, E>` | `{ "ok": true, "value": ... }` or `{ "ok": false, "error": ... }` |
+  | `Patch<T>` | Left out for `Keep`, `null` for `Clear`, the value for `Set` |
+
+  What JSON can't carry is refused where it is written or read (C0299): a class, a buffer, a `Deque`, a function, a task, an opaque type, two fields of a record a client would take for one property, and a type parameter, since the type has to be known there. The reader is the loader's own, since JavaScript's can't see a key given twice, keeps no limit on depth and loses a `long` past 2^53: a key given twice is an `Err`, and so is a value nested more than 32 deep.
 - **Requests out need `Net`**: `Http.Get`, `Post`, `Put`, `Patch`, `Delete` and `Send` give a `Result<HttpResponse, HttpError>`, where a response of any status is `Ok` and `Err` means none arrived. Every request has a timeout, 30 seconds unless it says otherwise; a response is read up to 10 MB; the loader follows at most 5 redirects itself, one hop at a time, and never from `https` to `http`; only `http` and `https` are requested. Cancelling a task aborts its request.
 - Built in milestone 6, buffered bodies first and streamed ones after.
 

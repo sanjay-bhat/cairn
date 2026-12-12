@@ -275,6 +275,18 @@ pub fn logs_section(lines: &[String]) -> Vec<u8> {
     lines_of(logs::LOGS, lines)
 }
 
+/// The name of the section that says how each type read or written as JSON is laid out
+/// (decision 0078), its lines, and the section again for a module that lost it.
+pub const JSON: &str = "cairn.json";
+
+pub fn json_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, JSON)
+}
+
+pub fn json_section(lines: &[String]) -> Vec<u8> {
+    lines_of(JSON, lines)
+}
+
 /// The JavaScript modules a module's `extern`s bind, each once, in order: what its host has
 /// to hand it (decision 0063).
 pub fn extern_modules(wasm: &[u8]) -> Vec<String> {
@@ -526,6 +538,10 @@ struct Gen<'a> {
     logs: Vec<logs::LogEvent>,
     log_types: std::collections::BTreeMap<String, String>,
     package: Option<(String, String)>,
+    /// The types read and written as JSON (decision 0078): each one's descriptor, and the
+    /// records and enums they name.
+    json_descs: Vec<String>,
+    json_types: std::collections::BTreeMap<String, String>,
     globals: Vec<UserGlobal>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
@@ -662,6 +678,8 @@ impl<'a> Gen<'a> {
             logs: Vec::new(),
             log_types: std::collections::BTreeMap::new(),
             package: None,
+            json_descs: Vec::new(),
+            json_types: std::collections::BTreeMap::new(),
             globals: Vec::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
@@ -1457,6 +1475,10 @@ impl<'a> Gen<'a> {
         let log_lines = self.logs_lines();
         if !log_lines.is_empty() {
             bytes.extend(lines_of(logs::LOGS, &log_lines));
+        }
+        let json_lines = self.json_lines();
+        if !json_lines.is_empty() {
+            bytes.extend(lines_of(JSON, &json_lines));
         }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(
@@ -3884,6 +3906,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 _ => self.host_finishes(&args[0].value, &args[1].value),
             };
         }
+        // A value as JSON text, and a text read as a `T` (decision 0078): the value crosses
+        // in the plain form, with the number of its type's descriptor.
+        if name == "JsonWrite" || name == "JsonRead" {
+            return self.host_json(name == "JsonRead", args, &ret, span);
+        }
         for (a, t) in args.iter().zip(&params) {
             if self.expr_as(&a.value, t)? == Ty::Never {
                 return Ok(Ty::Never);
@@ -3896,6 +3923,49 @@ impl<'g, 'a> FnGen<'g, 'a> {
             _ => Import::HostRandomDouble,
         });
         Ok(ret)
+    }
+
+    fn host_json(&mut self, read: bool, args: &[Arg], ret: &Ty, span: Span) -> R<Ty> {
+        // What `T` is here: written (`JsonRead<T>`), or the argument's own type.
+        let t = match read {
+            true => {
+                let given = self.m.types.call_args(span).cloned().unwrap_or_default();
+                self.concrete(given.first().cloned().ok_or(())?)
+            }
+            false => self.ty(&args[0].value),
+        };
+        let k = match self.m.json_desc(&t) {
+            Ok(k) => k,
+            Err(part) => {
+                let what = format!("JSON for a `{part}`");
+                return self.unsupported(&what, 4, span);
+            }
+        };
+        if !read {
+            if self.expr_as(&args[0].value, &t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            self.valtype(&t, span)?;
+            self.plain_out(&t);
+            self.emit(Instruction::I32Const(k as i32));
+            self.import(Import::JsonWrite);
+            return Ok(Ty::Str);
+        }
+        for (a, want) in args.iter().zip([Ty::Str, Ty::Bool]) {
+            if self.expr_as(&a.value, &want)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        // The descriptor's number goes between the text and `strict`.
+        let strict = self.new_local(ValType::I32);
+        self.emit(Instruction::LocalSet(strict));
+        self.emit(Instruction::I32Const(k as i32));
+        self.emit(Instruction::LocalGet(strict));
+        self.import(Import::JsonRead);
+        let made = self.concrete(ret.clone().subst(&[("T".to_string(), t)]));
+        self.valtype(&made, span)?;
+        self.plain_in(&made);
+        Ok(made)
     }
 
     fn call_expr(&mut self, callee: &Expr, args: &[Arg], span: Span) -> R<Ty> {

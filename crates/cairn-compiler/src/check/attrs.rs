@@ -25,6 +25,8 @@ pub const KNOWN: &[&str] = &[
     "Durable",
     // Bindings (chapter 7).
     "Js",
+    // A field's name in JSON (decision 0078).
+    "Name",
     // Declarations on their way out (decision 0055), and a result that must be used
     // (decision 0066).
     "Deprecated",
@@ -45,8 +47,35 @@ pub fn unknown(file: &File) -> Vec<Diagnostic> {
     out
 }
 
+/// `[Name("...")]` is a field's name in JSON (decision 0078): on anything else it names
+/// nothing, and says so (C0298).
+fn not_a_field(attrs: &[Attribute], out: &mut Vec<Diagnostic>) {
+    for a in attrs.iter().filter(|a| a.path.to_string() == "Name") {
+        out.push(
+            Diagnostic::error(
+                "C0298",
+                "`[Name]` goes on a record's field, or a field of an enum's case",
+                a.span,
+            )
+            .with_label("names nothing here")
+            .with_note("it gives the field another name in JSON: `record Repo([Name(\"full_name\")] string FullName)`"),
+        );
+    }
+}
+
 fn item_attrs(item: &Item, out: &mut Vec<Diagnostic>) {
     check(&item.attrs, out);
+    not_a_field(&item.attrs, out);
+    if let ItemKind::Function(f) | ItemKind::Extern(f) = &item.kind {
+        for p in &f.params {
+            not_a_field(&p.attrs, out);
+        }
+    }
+    if let ItemKind::Enum(e) = &item.kind {
+        for c in &e.cases {
+            not_a_field(&c.attrs, out);
+        }
+    }
     let (params, members): (Vec<&[crate::syntax::ast::Attribute]>, &[Item]) = match &item.kind {
         ItemKind::Function(f) | ItemKind::Extern(f) => {
             (f.params.iter().map(|p| &p.attrs[..]).collect(), &[])

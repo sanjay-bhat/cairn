@@ -1241,6 +1241,17 @@ impl Checker<'_> {
     /// `Host.NowNanos()` and the rest (`std_ns::host`): a loader's own function, which only
     /// a standard namespace's file calls, checked as a function of its signature.
     fn host_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        self.host_call_of(name, None, args, span)
+    }
+
+    /// The same, with the type arguments written: `Host.JsonRead<T>(text, strict)`.
+    fn host_call_of(
+        &mut self,
+        name: &Ident,
+        explicit: Option<&[Ty]>,
+        args: &[Arg],
+        span: Span,
+    ) -> Ty {
         let Some((params, ret, uses, is_async)) = std_ns::host(&name.name) else {
             self.args_unknown(args);
             let mut d = Diagnostic::error(
@@ -1260,9 +1271,7 @@ impl Checker<'_> {
             self.err(d);
             return Ty::Unknown;
         };
-        let generic = params
-            .iter()
-            .any(|p| matches!(p, Ty::Task(t) if matches!(**t, Ty::Param(_))));
+        let generic = params.iter().chain([&ret]).any(Ty::has_param);
         let sig = FnSig {
             name: format!("Host.{}", name.name),
             generics: if generic {
@@ -1285,11 +1294,15 @@ impl Checker<'_> {
             is_static: true,
             has_body: true,
             bounds: Vec::new(),
-            uses: vec![uses.to_string()],
+            uses: if uses.is_empty() {
+                Vec::new()
+            } else {
+                vec![uses.to_string()]
+            },
             span: name.span,
         };
         let label = sig.name.clone();
-        self.call_sig(&sig, &[], None, args, &label, span)
+        self.call_sig(&sig, &[], explicit, args, &label, span)
     }
 
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
@@ -3840,6 +3853,87 @@ impl Checker<'_> {
                         None
                     }
                     _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Why a value of `t` can't be written as JSON or read from it (decision 0078), if it
+    /// can't: C0299 says so at the call.
+    fn carried_as_json(
+        &self,
+        t: &Ty,
+        seen: &mut std::collections::HashSet<String>,
+    ) -> Option<String> {
+        match t {
+            Ty::Param(n) => Some(format!("`{n}` stands for any type here, and which one has to be known where JSON is read or written")),
+            Ty::Buffer(_) => Some("a buffer has no JSON form".into()),
+            Ty::Deque(_) => Some("a `Deque` has no JSON form; a `List` has".into()),
+            Ty::Func(..) => Some("a function has no JSON form".into()),
+            Ty::Task(_) | Ty::Stream(_) => Some(format!("a `{t}` is work, not a value")),
+            Ty::Option(x) if matches!(**x, Ty::Option(_)) => {
+                Some(format!("in a `{t}`, `None` and `Some(None)` would both be a property left out"))
+            }
+            Ty::Option(x) | Ty::List(x) | Ty::Set(x) => self.carried_as_json(x, seen),
+            Ty::Map(k, v) | Ty::Result(k, v) => self
+                .carried_as_json(k, seen)
+                .or_else(|| self.carried_as_json(v, seen)),
+            Ty::Tuple(xs) => xs.iter().find_map(|x| self.carried_as_json(x, seen)),
+            Ty::Named(n, args) => {
+                if let Some(why) = args.iter().find_map(|a| self.carried_as_json(a, seen)) {
+                    return Some(why);
+                }
+                if n == symbols::PATCH && matches!(args.first(), Some(Ty::Option(_))) {
+                    return Some(format!("in a `{t}`, `Set(None)` would read as `Keep` or `Clear`"));
+                }
+                if !seen.insert(n.clone()) {
+                    return None;
+                }
+                let def = self.def(n)?.clone();
+                let shown = crate::project::short(n);
+                // `Box<int>`'s fields are of `int`, not of `T`.
+                let filled = self.type_subst(n, args);
+                // Two fields a client would take for one, or one a case's name would hide.
+                let meet = |owner: &str, fields: &[(String, Ty)], case: bool| -> Option<String> {
+                    let wires: Vec<(String, String)> = fields
+                        .iter()
+                        .map(|(f, _)| (f.clone(), symbols::loose(&self.syms.wire_name(owner, f))))
+                        .collect();
+                    let shown = crate::project::short(owner);
+                    if let Some((f, _)) = wires.iter().find(|(_, w)| case && w == "kind") {
+                        return Some(format!("`{shown}`'s field `{f}` would be `kind` in JSON, which says the case"));
+                    }
+                    for (i, (a, wa)) in wires.iter().enumerate() {
+                        if let Some((b, _)) = wires[..i].iter().find(|(_, wb)| wb == wa) {
+                            return Some(format!("`{shown}`'s fields `{b}` and `{a}` would be one property to a client: give one a `[Name(\"...\")]`"));
+                        }
+                    }
+                    None
+                };
+                match def.kind {
+                    _ if def.opaque => Some(format!("`{shown}` is opaque: what it is made of doesn't show outside its file")),
+                    DefKind::Record => {
+                        let fields: Vec<(String, Ty)> = def
+                            .fields
+                            .iter()
+                            .map(|f| (f.name.clone(), f.ty.subst(&filled)))
+                            .collect();
+                        meet(&def.name, &fields, false)
+                            .or_else(|| fields.iter().find_map(|(_, ty)| self.carried_as_json(ty, seen)))
+                    }
+                    DefKind::Enum => def.cases.iter().find_map(|c| {
+                        let fields: Vec<(String, Ty)> = c
+                            .fields
+                            .iter()
+                            .flatten()
+                            .map(|f| (f.name.clone(), f.ty.subst(&filled)))
+                            .collect();
+                        meet(&format!("{}.{}", def.name, c.name), &fields, true)
+                            .or_else(|| fields.iter().find_map(|(_, ty)| self.carried_as_json(ty, seen)))
+                    }),
+                    DefKind::Class => Some(format!("`{shown}` is a class, and only records and enums are written as JSON")),
+                    DefKind::Interface => Some(format!("`{shown}` is an interface, and which type is behind it isn't known")),
                 }
             }
             _ => None,
@@ -7272,6 +7366,11 @@ impl Checker<'_> {
                     }
                 }
                 if let ExprKind::Field { base: inner, name } = &base.kind {
+                    if std_ns::is_std(Span::at(self.base))
+                        && matches!(&inner.kind, ExprKind::Name(b) if b.name == "Host")
+                    {
+                        return self.host_call_of(name, Some(&tys), args, span);
+                    }
                     // `int.Zero<T>()`, `3.As<T>()`: what an `extend` block added.
                     if let Some(sig) = self.ext_static(inner, &name.name) {
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
@@ -8573,6 +8672,24 @@ impl Checker<'_> {
         subst.extend(leftover);
         self.never_inferred(&subst, &sig.generics, label, span);
         self.check_bounds(sig, &subst, label, span);
+        // `Json.Write(cart)`: what is written or read as JSON has to be a type JSON can
+        // carry (decision 0078), said here, where the type is known and the call is.
+        if std_ns::carries_json(sig.span, &sig.name) && !std_ns::is_std(Span::at(self.base)) {
+            if let Some((_, t)) = subst.first().cloned() {
+                let mut seen = std::collections::HashSet::new();
+                if let Some(why) = self.carried_as_json(&t, &mut seen) {
+                    self.err(
+                        Diagnostic::error(
+                            "C0299",
+                            format!("a `{t}` can't be carried as JSON: {why}"),
+                            span,
+                        )
+                        .with_label("no JSON for this")
+                        .with_note("JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums"),
+                    );
+                }
+            }
+        }
         if !sig.generics.is_empty() {
             let args = sig
                 .generics

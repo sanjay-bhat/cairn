@@ -24,7 +24,7 @@ pub struct Extern {
 const FLAGS: &[&str] = &["signal", "method", "get", "set"];
 
 /// A string literal with no interpolation, as written.
-fn text(e: &crate::syntax::ast::Expr) -> Option<String> {
+pub(super) fn text(e: &crate::syntax::ast::Expr) -> Option<String> {
     let ExprKind::Lit(Lit::Str(parts)) = &e.kind else {
         return None;
     };

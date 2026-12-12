@@ -3024,3 +3024,29 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Not done:** a named plain function given to a typed `let`, a field or a `return` of a
   task-returning type; only arguments and lambdas, which is what handlers are. The spec
   says so.
+
+## 2026-12-12: `Std.Json` and `[Name]`, the third step of decision 0078
+
+- **Decided while building:** JSON is its own namespace, `Std.Json` (`Json.Write`,
+  `Json.Read<T>`, `JsonError`), brought forward from Phase 6 where the accepted list had
+  it, since `Std.Http` needs all of it and a program can test it with no network. Read
+  alone, it is exact unless `strict: false`: which way to lean can't come from who is
+  calling, as it does in `Std.Http`, so it leans to the safe side.
+- **How.** A value crosses to the loader in the plain form with the number of its type's
+  descriptor (a new `cairn.json` section), the same descriptors bindings use; each field's
+  entry gained its name in JSON, its `[Name]` or its own in camelCase, worked out by the
+  compiler. The loader has its own reader and writer for the plain form. **Dead end:**
+  reading with `JSON.parse` and the bindings' checks would have lost a key given twice, a
+  `long` past 2^53 and any limit on depth, and its errors would have named Cairn's fields,
+  not the JSON's.
+- **The checker says what JSON can't carry at the call** (C0299), where the type is known:
+  the namespace's own code is generic, and by the time it is compiled for a type the only
+  place to point at would be inside the standard library. A type parameter there is
+  refused too. **Found by the corpus program:** the check read a generic type's fields
+  without its arguments, and refused every `Patch<string>` as "`T` stands for any type".
+- **A slip in a name is said as the unknown property, not the missing field:** strict
+  reading first settles which property is each field's, then reports one it doesn't have
+  (with the nearest field when one is close by edit distance), then reads the values.
+- **Not yet:** `Bytes` as JSON (base64 is the likely form), a type's own way of writing
+  itself (an opaque `Duration` or `Instant` inside a record is refused today), and
+  `Json.Read` into a class.

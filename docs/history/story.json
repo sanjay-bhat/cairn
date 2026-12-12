@@ -3710,6 +3710,41 @@
             "decision:0077",
             "doc:docs/stdlib.md"
           ]
+        },
+        {
+          "id": "d0078-http",
+          "title": "Manners for the internet",
+          "scene": "ledger",
+          "caption": "The plan for calling web APIs and serving them: safe defaults nobody has to remember, one rule for JSON's names, and a one-line server that counts.",
+          "rows": [
+            [
+              "a request with no timeout",
+              "there is none: 30 seconds by default"
+            ],
+            [
+              "FullName, as JSON",
+              "written fullName"
+            ],
+            [
+              "full_name from someone's API",
+              "read anyway, as a client"
+            ],
+            [
+              "request => Response.Text(\"hi\")",
+              "a handler, though it waits for nothing"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Strict where a program is reached, forgiving where it reaches."
+            }
+          ],
+          "file": "decision 0078",
+          "sources": [
+            "decision:0078",
+            "decision:0072"
+          ]
         }
       ]
     },

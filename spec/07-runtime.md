@@ -74,7 +74,8 @@ uses Serve;
 await Http.Serve(request => Response.Text($"hello from {request.Path}"));
 ```
 
-- A program serves by handing the host a function from a request to a response. It needs `Serve`, and whatever its handler uses (chapter 3).
+- A program serves by handing the host a function from a `Request` to a `Response`. It needs `Serve`, and whatever its handler uses (chapter 3). The handler may wait or not: a plain function stands where a task-returning one is wanted (chapter 4).
+- **A request has** `Method`, `Path`, `Query(name)`, `Header(name)`, `Text()`, `Bytes()` and `Json<T>()`; **a response is made by** `Response.Text`, `Response.Json`, `Response.Bytes`, `Response.Status` or `Response.Invalid`, then `WithStatus`, `WithHeader` and `Public(maxAge:)` ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)). `Request.Get(path)` and `Request.Post(path, body)` make a request by hand, so a test calls its handler directly, with no network and no grant.
 - `Http.Serve` is `async` and finishes when the host stops serving. The handler is borrowed for that long, each request is a task the call owns, and stopping cancels the requests in flight (chapter 4).
 - A program is started once it is serving: the loader's start is over when the entry file's statements have finished or have reached `Http.Serve`. On an edge worker the program starts with the first request, so nothing of it runs or waits before one.
 - **The host decides where it listens.** The program names no port and no address: on an edge worker the platform calls the handler, and elsewhere the loader listens where the host's configuration says, on `127.0.0.1` unless it names another address. Another address without TLS or a layer that authenticates is refused at start ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md)).
@@ -84,7 +85,9 @@ await Http.Serve(request => Response.Text($"hello from {request.Path}"));
 - **A response is `Cache-Control: no-store` unless it is declared public**, and `Public(maxAge:)` is refused when the handler read `Authorization`, `Cookie` or the caller's identity. The host writes `Vary` from the headers the handler read.
 - **A handler keeps no state** (chapter 3), so nothing it does reaches another request.
 - **A cancelled call never leaves its connection to the next caller.** Once a request has been written on a pooled connection (a database's, a cache's), cancelling the task that wrote it never returns the connection to its pool until the reply has been read and dropped; past the adapter's limit the connection is closed. Where the protocol carries request ids, each reply is checked against its request.
-- Built in milestone 6.
+- **JSON is written in camelCase** ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)): a field `FullName` is the property `fullName`, and `[Name("full_name")]` on a field gives it another name both ways. A server reads exactly those names. A client reading an API it doesn't own (`response.Json<T>()`) matches a property to a field without regard to case, `_` or `-`, an exact match winning and two properties for one field an `Err`; `strict: true` makes it exact. Two fields of one record whose names would meet are a compile error.
+- **Requests out need `Net`**: `Http.Get`, `Post`, `Put`, `Patch`, `Delete` and `Send` give a `Result<HttpResponse, HttpError>`, where a response of any status is `Ok` and `Err` means none arrived. Every request has a timeout, 30 seconds unless it says otherwise; a response is read up to 10 MB; the loader follows at most 5 redirects itself, one hop at a time, and never from `https` to `http`; only `http` and `https` are requested. Cancelling a task aborts its request.
+- Built in milestone 6, buffered bodies first and streamed ones after.
 
 ## Logs
 

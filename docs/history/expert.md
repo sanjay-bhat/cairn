@@ -937,6 +937,12 @@ Record: [0076](../decisions/0076-names-from-stone.md).
 
 Record: [0077](../decisions/0077-time-and-randomness.md).
 
+### 0078: requests and serving
+
+**Asked** of the maintainer, after a design round: what decisions 0046, 0048, 0064 and 0072 left open for `Std.Http`. **Found by trying the compiler**: chapter 7's own `Http.Serve(request => Response.Text(...))` couldn't check, a plain lambda being refused for a `Func<Request, Task<Response>>`; example 07 decodes `full_name` into `FullName` with nothing saying how; `async extern` checks but doesn't build. **Chosen**: requests out that carry a 30-second timeout, a 10 MB cap and at most 5 redirects the loader follows hop by hop, with any status `Ok`; `Request` and `Response` types, a handler being a function a test calls directly; JSON written in camelCase, read exactly by a server and tolerantly by a client (case, `_` and `-` ignored), `[Name]` brought forward from Phase 6; a plain function accepted wherever a task-returning one is wanted. **Order**: `async extern` first, so `Std.Http` is Cairn over the loader's own functions; then JSON, the client, serving, the benchmark against Rust; streamed bodies in a second cut. **Left**: WebSockets, cookies, forms, `--emit wire`.
+
+Record: [0078](../decisions/0078-http-requests-and-serving.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

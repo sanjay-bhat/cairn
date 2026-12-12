@@ -2956,3 +2956,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Decided.** The quick check now runs `tests/stdlib.rs` and `tests/examples.rs` too:
   each takes a few seconds, and this is what the quick check should catch. The split
   itself worked as meant: CI found it minutes after the push, on a phase branch.
+
+## 2026-12-12: decision 0078, the design of `Std.Http`
+
+- **Attempt.** A design round before building, on what decisions 0046, 0048, 0064 and
+  0072 left open. Three probes of the compiler shaped it: a plain lambda is refused for
+  `Func<Request, Task<Response>>`, so chapter 7's first example couldn't check; an
+  `async extern` checks but is C0301 when built; functions and awaiting lambdas passed as
+  handlers, with one task a request, already work.
+- **Decided** by the maintainer, both as recommended: JSON written in camelCase, read
+  exactly by a server and tolerantly by a client, with `[Name]` brought forward from Phase
+  6; and a plain function accepted where a task-returning one is wanted, as a rule about
+  function values. **Considered and not recommended:** names exactly as written (every
+  field of a real API would need an attribute), one convention per type (more to
+  remember), and tolerant reading on a server (it would read a request differently from
+  the proxy in front of it, the fault decision 0072 took from GraphQL's history).
+- **The order**, mine: `async extern` first, so `Std.Http` is Cairn over the loader's own
+  functions, as decision 0048 said, and not a longer list of `Host.X` intrinsics; then the
+  plain-function rule, JSON, the client, serving, the benchmark; streamed bodies second.

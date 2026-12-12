@@ -731,6 +731,10 @@ The framework Cairn will grow after its first release got a name: Dolmen. A dolm
 
 Cairn learned to tell the time and roll dice, and it did it in Cairn itself: the code that turns a number of nanoseconds into "1h30m0s", or a moment into `2026-12-12T09:30:00.000Z`, is ordinary Cairn that ships inside the compiler, joined to any program that asks for it with `using Std.Time;`. Forget the `using` and the compiler tells you exactly which line to add. The clever part is in tests: there the clock is make-believe. It starts at midnight on 1 January 2026 and only moves when every part of the program is waiting, so a test that waits thirty seconds finishes before you can blink, and says exactly thirty seconds went by. The dice are loaded too, in the good way: in a test they roll the same numbers every time, so a test of chance gives the same answer twice.
 
+### Talking to the internet, politely (decision 78)
+
+Next came the plan for the part everyone actually wants: calling web APIs and being a web server. Most of the safety rules were already settled, so this round was about manners. Every request Cairn sends gets a 30-second timeout whether you remember to ask or not, because "the program hung forever waiting on a dead server" is the oldest bug in the book. Then the naming squabble: Cairn spells things `FullName`, the web spells them `full_name` or `fullName`. The peace treaty: Cairn writes `fullName`, insists on exactly that when strangers send it data, and is easygoing about spelling when it's the one reading somebody else's API. And the simplest possible server, one line that answers "hi", now counts as a real handler even though it never waits for anything. The building starts with the plumbing underneath.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

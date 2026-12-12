@@ -218,7 +218,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 
 | Namespace | What | Status |
 |---|---|---|
-| `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 |
+| `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 ([below](#stdhttps-names)) |
 | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
 | `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
 | `Std.Dom` | The page, canvas and events, in a browser (`Dom`) | Phase 4, milestone 6 |
@@ -231,6 +231,21 @@ What is above needs no `using`. The rest of the standard library is in namespace
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
 
 `Std.Time` and `Std.Random` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+
+### Std.Http's names
+
+From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is written in camelCase, read exactly by a server and tolerantly by a client, and `[Name("...")]` on a field gives it another name.
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Http.Get(url)`, `Post(url, body)`, `Put`, `Patch`, `Delete`, `Send(request)`, with `headers:` and `timeout:` | `Result<HttpResponse, HttpError>`: any status is `Ok`; 30 seconds, 10 MB and 5 redirects unless said otherwise | `Net` | Phase 4, milestone 6 |
+| `response.Status`, `Ok`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>()` | What came back; `Header` is a question, `Json<T>()` a `Result<T, HttpError>` | question | Phase 4, milestone 6 |
+| `Body.Json(value)`, `Body.Text(text)`, `Body.Bytes(bytes)` | What a request or a response carries | — | Phase 4, milestone 6 |
+| `HttpError` | `Unreachable`, `TimedOut`, `TooLarge`, `TooManyRedirects`, `Refused`, `Decode(Path, Wanted, Found)` | — | Phase 4, milestone 6 |
+| `Http.Serve(handler)` | Serves until the host stops; the handler takes a `Request` and gives a `Response`, waiting or not | `Serve` | Phase 4, milestone 6 |
+| `request.Method`, `Path`, `Query(name)`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>()` | The request; `Json<T>()` is strict | question | Phase 4, milestone 6 |
+| `Response.Text`, `Json`, `Bytes`, `Status`, `Invalid`; `WithStatus`, `WithHeader`, `Public(maxAge:)` | A response; `no-store` unless `Public` | — | Phase 4, milestone 6 |
+| `Request.Get(path)`, `Request.Post(path, body)`, and the rest | A request made by hand, for a test to call a handler with | — | Phase 4, milestone 6 |
 
 ### Std.Time's names
 

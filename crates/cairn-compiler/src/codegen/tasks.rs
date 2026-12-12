@@ -618,7 +618,14 @@ impl FnGen<'_, '_> {
             }
         } else {
             let f = given.get(1).ok_or(())?;
-            let fty = self.ty(&f.value);
+            // A function that gives a `T` stands for one that gives a `Task<T>` (decision
+            // 0078): `expr_as`, below, makes it one.
+            let fty = match self.ty(&f.value) {
+                Ty::Func(ps, r, caps) if !matches!(&*r, Ty::Task(_)) => {
+                    Ty::Func(ps, Box::new(Ty::Task(r)), caps)
+                }
+                other => other,
+            };
             let Ty::Func(_, fr, _) = &fty else {
                 return Err(());
             };

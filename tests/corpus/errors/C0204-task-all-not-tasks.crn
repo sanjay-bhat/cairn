@@ -1,5 +1,6 @@
-// `Task.All` and `Task.Race` wait for tasks: a list of numbers isn't, a function that
-// gives a plain value starts none, and tasks whose `Ok` holds nothing make no list.
+// `Task.All` and `Task.Race` wait for tasks: a list of numbers isn't, a string isn't, and
+// tasks whose `Ok` holds nothing make no list. A function that gives a plain value is no
+// longer refused: it stands for one that gives a task (decision 0078), so `b` is fine.
 int Double(int x) => x * 2;
 
 async Result<void, string> Check(int n) => Ok(());

@@ -1,0 +1,66 @@
+//@ grant: Clock
+// A plain function stands where one that gives a task is wanted (decision 0078): a lambda
+// that waits for nothing, a named function, a function held in a variable, in a generic
+// function, in `Task.All`, and one that gives nothing. Beside them, the functions that
+// already gave a task, which are left as they are.
+using Std.Time;
+uses Clock;
+
+record Request(string Path);
+record Response(int Status, string Body);
+
+async List<string> Serve(Func<Request, Task<Response>> handler, List<string> paths) {
+    var out: List<string> = [];
+    foreach (p in paths) {
+        let r = await handler(Request(p));
+        out.Add($"{r.Status} {r.Body}");
+    }
+    return out;
+}
+
+Response Plain(Request r) => Response(200, $"plain {r.Path}");
+
+async Response Waits(Request r) uses Clock {
+    await Time.Sleep(Duration.Milliseconds(1L));
+    return Response(200, $"waits {r.Path}");
+}
+
+Task<Response> GivesATask(Request r) uses Clock => Waits(r);
+
+let paths = ["/a", "/b"];
+let prefix = "hi";
+Console.Print(await Serve((r) => Response(200, $"{prefix} {r.Path}"), paths));
+Console.Print(await Serve((r) => { if (r.Path == "/a") { return Response(404, "none"); } return Response(200, "found"); }, paths));
+Console.Print(await Serve(Plain, paths));
+Console.Print(await Serve(Waits, paths));
+Console.Print(await Serve((r) => Waits(r), paths));
+Console.Print(await Serve((r) => { await Time.Sleep(Duration.Milliseconds(1L)); return Plain(r); }, paths));
+let held: Func<Request, Response> = Plain;
+Console.Print(await Serve(held, paths));
+let typed: Func<Request, Task<Response>> = (r) => Response(201, r.Path);
+Console.Print(await Serve(typed, paths));
+let doubled = await Task.All([1, 2, 3], (n) => n * 2, max: 2);
+Console.Print(doubled);
+int Double(int n) => n * 2;
+
+async List<U> MapEach<T, U>(List<T> items, Func<T, Task<U>> f) {
+    var out: List<U> = [];
+    foreach (x in items) {
+        out.Add(await f(x));
+    }
+    return out;
+}
+
+async void Each(List<string> items, Func<string, Task<void>> f) {
+    foreach (x in items) {
+        await f(x);
+    }
+}
+
+Console.Print(await Task.All([1, 2, 3], Double, max: 2));
+Console.Print(await MapEach([1, 2, 3], (n) => $"#{n}"));
+Console.Print(await MapEach(["a", "b"], (s) => s.ToUpper()));
+Console.Print(await MapEach([1, 2], Double));
+await Each(["x", "y"], (s) => { Console.Print(s); });
+let clock = Stopwatch.Start();
+Console.Print(await MapEach([1], (n) => clock.Elapsed().IsNegative));

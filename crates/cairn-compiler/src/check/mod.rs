@@ -142,6 +142,9 @@ pub struct Types(
     /// What the code around an expression wanted it to be, where that was known: what an
     /// editor or an agent asks of a position (decision 0074).
     HashMap<(u32, u32), Ty>,
+    /// The bodies of lambdas that wait for nothing and stand where a function that gives a
+    /// task is wanted (decision 0078): the code generator runs each as a task.
+    std::collections::HashSet<(u32, u32)>,
 );
 
 impl Types {
@@ -152,6 +155,13 @@ impl Types {
         self.1.extend(other.1.iter().map(|(k, v)| (*k, v.clone())));
         self.2.extend(other.2.iter().copied());
         self.3.extend(other.3.iter().map(|(k, v)| (*k, v.clone())));
+        self.4.extend(other.4.iter().copied());
+    }
+
+    /// Whether the lambda whose body is at `body` waits for nothing but stands where a
+    /// function that gives a task is wanted (decision 0078).
+    pub fn plain_as_task(&self, body: Span) -> bool {
+        self.4.contains(&(body.start, body.end))
     }
 
     /// The type wanted of the smallest expression around `offset` that had one: what fits
@@ -6776,14 +6786,29 @@ impl Checker<'_> {
         let mut inside = Under::lambda();
         inside.in_test = self.ctx.uses.in_test;
         let saved_uses = std::mem::replace(&mut self.ctx.uses, inside);
+        // A task of something not known yet is wanted (`Task<U>`, as `Task.All` asks).
+        let task_of_unknown = matches!(&exp_ret, Some(Ty::Task(t)) if t.has_unknown());
         // A result type that isn't known yet (`U` of `Select<U>`) is for the lambda to say.
         let exp_ret = exp_ret.filter(|r| !r.has_unknown());
         // A lambda whose body awaits is async: it gives a task of what its body produces,
         // so a function that gives `Task<T>` wants a body that produces a `T`.
         let is_async = crate::syntax::walk::awaits(body);
         let mut not_a_task = None;
+        // A lambda that waits for nothing, where a function that gives a `Task<T>` is
+        // wanted (decision 0078): it may give a `T`, and stands for one that gives a task
+        // already finished; or it may give the task itself (`x => Load(x)`). Which, its
+        // body says, so its result is worked out and then held to what is wanted.
+        let mut plain_for = None;
         let exp_ret = match exp_ret {
             Some(Ty::Task(inner)) if is_async => Some(*inner),
+            Some(Ty::Task(inner)) => {
+                plain_for = Some(*inner);
+                None
+            }
+            None if task_of_unknown && !is_async => {
+                plain_for = Some(Ty::Unknown);
+                None
+            }
             Some(other) if is_async => {
                 self.err(
                     Diagnostic::error(
@@ -6833,10 +6858,15 @@ impl Checker<'_> {
         let saved_yields = self.ctx.yields.take();
         let saved_returns = std::mem::take(&mut self.returns);
         // `x => if (c) a else b` is used for its value, unless the lambda gives nothing back.
-        let for_value = !matches!(body.kind, ExprKind::Block(_)) && exp_ret != Some(Ty::Void);
+        let for_value = !matches!(body.kind, ExprKind::Block(_))
+            && exp_ret != Some(Ty::Void)
+            && plain_for != Some(Ty::Void);
         let saved_value = std::mem::replace(&mut self.value_ctx, for_value);
         // A `void` lambda's value is discarded, so nothing is expected of it.
-        let body_expected = exp_ret.as_ref().filter(|r| **r != Ty::Void);
+        let body_expected = exp_ret
+            .as_ref()
+            .or(plain_for.as_ref())
+            .filter(|r| **r != Ty::Void);
         let body_ty = self.expr(body, body_expected);
         let returned = std::mem::replace(&mut self.returns, saved_returns);
         self.value_ctx = saved_value;
@@ -6929,6 +6959,36 @@ impl Checker<'_> {
                 )
                 .with_label("add a `return` before this"),
             );
+        }
+        if let Some(inner) = plain_for {
+            let tail = block
+                .and_then(|b| b.tail.as_ref())
+                .map_or(body.span, |t| t.span);
+            // What kind of task is wanted may be for the lambda to say (`Task<U>`).
+            let open = inner.has_unknown();
+            return match rt {
+                // It gives the task itself.
+                Ty::Task(_) if open => Ty::Func(ptys, Box::new(rt), caps),
+                Ty::Task(_) => {
+                    self.expect_ty(tail, &rt, &Ty::Task(Box::new(inner.clone())));
+                    Ty::Func(ptys, Box::new(Ty::Task(Box::new(inner))), caps)
+                }
+                // Nothing is known of what it gives: nothing is said of it here.
+                _ if open && rt.is_vague() => Ty::Func(ptys, Box::new(rt), caps),
+                // It gives the value, and stands for a function that gives the task.
+                _ => {
+                    let gives = if open { rt.clone() } else { inner.clone() };
+                    if !open
+                        && !rt.is_vague()
+                        && rt != Ty::Never
+                        && !(falls_off && inner == Ty::Void)
+                    {
+                        self.expect_ty(tail, &rt, &inner);
+                    }
+                    self.types.4.insert((body.span.start, body.span.end));
+                    Ty::Func(ptys, Box::new(Ty::Task(Box::new(gives))), caps)
+                }
+            };
         }
         match not_a_task {
             Some(wanted) => Ty::Func(ptys, Box::new(wanted), caps),
@@ -8688,6 +8748,23 @@ impl Checker<'_> {
             self.lending = Some((e.span.start, e.span.end));
         }
         let at = self.value(e, Some(want));
+        // A function that gives a `T`, passed where one that gives a `Task<T>` is wanted,
+        // stands for one that gives a task already finished (decision 0078). A lambda has
+        // said so itself (`lambda`).
+        let at = match (at, want) {
+            // Only where it would then fit: a function of the wrong shape is reported as
+            // the function it is.
+            (Ty::Func(ps, r, caps), Ty::Func(wps, wr, _))
+                if matches!(&**wr, Ty::Task(inner) if inner.has_unknown() || self.assignable(&r, inner))
+                    && !matches!(&*r, Ty::Task(_))
+                    && !r.is_vague()
+                    && ps.len() == wps.len()
+                    && !matches!(e.kind, ExprKind::Lambda { .. }) =>
+            {
+                Ty::Func(ps, Box::new(Ty::Task(r)), caps)
+            }
+            (at, _) => at,
+        };
         if lends {
             self.lending = None;
             if let Ty::Func(_, _, c) = &at {

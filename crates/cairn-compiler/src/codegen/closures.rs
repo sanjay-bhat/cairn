@@ -253,8 +253,12 @@ impl FnGen<'_, '_> {
 
         // A lambda that awaits is async (decision 0047): its body is a function of its own,
         // and the closure's code starts that as a task. `body_key` is where the body goes.
+        // So is one that waits for nothing where a function that gives a task is wanted
+        // (decision 0078): its task is finished by the time it is given.
         let produced = match &**ret {
-            Ty::Task(inner) if walk::awaits(body) => Some((**inner).clone()),
+            Ty::Task(inner) if walk::awaits(body) || self.m.types.plain_as_task(body.span) => {
+                Some((**inner).clone())
+            }
             _ => None,
         };
         let (body_key, body_ret, body_results) = match &produced {
@@ -412,6 +416,85 @@ impl FnGen<'_, '_> {
         }
         self.call_local(base, f);
         Ok((**ret).clone())
+    }
+
+    /// With a function value of type `from`, which gives a `T`, on the stack: one of type
+    /// `to`, which gives a `Task<T>` (decision 0078). The new value holds the old, and its
+    /// code starts a task that calls it, as an async lambda's code starts its body.
+    pub(super) fn as_task_fn(&mut self, from: &Ty, to: &Ty, span: Span) -> R {
+        let Ty::Func(_, r, _) = from else {
+            return Err(());
+        };
+        self.valtype(from, span)?;
+        self.valtype(to, span)?;
+        let inner_base = self.m.closure_type(from).map_err(|_| ())?;
+        let base = self.m.closure_type(to).map_err(|_| ())?;
+        let Some((sig_params, sig_results)) = self.m.gc[base as usize + 1].func.clone() else {
+            return Err(());
+        };
+        let body_results: Vec<ValType> = self.valtype(r, span)?.into_iter().collect();
+        let env = self.m.gc.len() as u32;
+        let fields = vec![
+            self.m.gc[base as usize].fields[0],
+            field(ref_to(inner_base), false),
+        ];
+        self.m.gc.push(GcDef {
+            fields,
+            is_final: true,
+            supertype: Some(base),
+            func: None,
+            array: false,
+        });
+        let key_of = |m: &mut Gen| {
+            let id = m.lambdas;
+            m.lambdas += 1;
+            let k = m.member_key(Member::Lambda(id));
+            (k, m.func(k))
+        };
+        let (key, func) = key_of(self.m);
+        let (body_key, _) = key_of(self.m);
+        // The task's code: the function held, called with the arguments given.
+        {
+            let mut g = FnGen::new(&mut *self.m, (**r).clone(), false);
+            g.nparams = sig_params.len() as u32;
+            let hands = g.m.holds_work(r);
+            g.open_owner(hands);
+            let f = g.new_local(ref_to(inner_base));
+            g.emit(I::LocalGet(0));
+            g.emit(I::RefCastNullable(HeapType::Concrete(env)));
+            g.emit(I::StructGet {
+                struct_type_index: env,
+                field_index: 1,
+            });
+            g.emit(I::LocalTee(f));
+            for k in 1..sig_params.len() {
+                g.emit(I::LocalGet(k as u32));
+            }
+            g.call_local(inner_base, f);
+            g.close_owner();
+            g.emit(I::End);
+            let b = g.finish((sig_params.clone(), body_results), "lambda".into());
+            self.m.bodies.insert(body_key, b);
+        }
+        // The value's own code: itself and the arguments, started as a task.
+        {
+            let mut g = FnGen::new(&mut *self.m, Ty::Void, false);
+            g.nparams = sig_params.len() as u32;
+            for k in 0..sig_params.len() {
+                g.emit(I::LocalGet(k as u32));
+            }
+            g.start_task(body_key, &sig_params, r, span)?;
+            g.emit(I::End);
+            let mut b = g.finish((sig_params, sig_results), "lambda.start".into());
+            b.type_index = Some(base + 1);
+            self.m.bodies.insert(key, b);
+        }
+        let held = self.new_local(ref_to(inner_base));
+        self.emit(I::LocalSet(held));
+        self.emit(I::RefFunc(func));
+        self.emit(I::LocalGet(held));
+        self.emit(I::StructNew(env));
+        Ok(())
     }
 
     /// With the function value in local `f` and then its arguments on the stack: calls it.

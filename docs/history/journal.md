@@ -3003,3 +3003,24 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   go through the same checks, and left out otherwise. Hello world is 32,169 bytes, a third
   smaller than it has been since the bindings arrived. Only three captured built-ins of
   the region are named outside it, inside functions that never run without a binding.
+
+## 2026-12-12: a plain function where a task is wanted, the second step of decision 0078
+
+- **How a function value is held** decided the shape: one of type `Func<A, Task<T>>` is
+  code that gives a task, so a function that gives a `T` can't simply be relabelled. A
+  lambda's own code is made the way an awaiting lambda's is (its body a task's), told by
+  a mark the checker leaves on its body. Any other function value passed as an argument
+  is wrapped where it is passed (`expr_as`): a small value that holds it and starts a
+  task that calls it.
+- **The checker.** A lambda that waits for nothing, where a `Task<T>` is wanted, has its
+  result worked out and then held to `T`; one that gives the task itself (`x => Load(x)`)
+  is left alone. Where the task's kind isn't known yet (`Task.All`'s `Task<U>`, a generic
+  `Func<T, Task<U>>`), the lambda says it.
+- **Found: a statement that vanished.** `await Task.All([1, 2, 3], Double)` compiled to
+  nothing: `Task.All`'s code gave up on a function that gives no task, said nothing, and
+  the statement was left out; the program printed around the hole. `Task.All` wraps the
+  function now, and a statement that can't be compiled and says nothing is reported as
+  the compiler's own fault (C0399), never dropped.
+- **Not done:** a named plain function given to a typed `let`, a field or a `return` of a
+  task-returning type; only arguments and lambdas, which is what handlers are. The spec
+  says so.

@@ -1,0 +1,18 @@
+error[C0204]: expected `Response`, found `int`
+  --> errors/C0204-plain-function-wrong-result.crn:15:34
+   |
+15 | Console.Print(await Serve((r) => 5));
+   |                                  ^ this is `int`
+
+error[C0204]: expected `Func<Request, Task<Response>>`, found `Func<Request, int>`
+  --> errors/C0204-plain-function-wrong-result.crn:16:27
+   |
+16 | Console.Print(await Serve(Wrong));
+   |                           ^^^^^ this is `Func<Request, int>`
+
+error[C0204]: expected `Func<Request, Task<Response>>`, found `Func<Request, int, Response>`
+  --> errors/C0204-plain-function-wrong-result.crn:17:27
+   |
+17 | Console.Print(await Serve(TwoArgs));
+   |                           ^^^^^^^ this is `Func<Request, int, Response>`
+

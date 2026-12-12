@@ -1034,6 +1034,7 @@ impl<'a> Gen<'a> {
                 Ok(false) => break,
                 // The error may have left blocks open; the next statement is top-level.
                 Err(()) => {
+                    g.gave_up_silently(s.span);
                     g.labels.clear();
                     g.scopes.truncate(1);
                     g.is_binds.clear();
@@ -1920,6 +1921,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(sig)
     }
 
+    /// A statement that couldn't be compiled has said why, always: one that gave up and
+    /// said nothing would be left out of the program without a word, so that is the
+    /// compiler's own fault, and reported as one. (Found when `Task.All` was given a plain
+    /// function, decision 0078, and its statement vanished.)
+    fn gave_up_silently(&mut self, span: Span) {
+        if self.m.diags.is_empty() {
+            let mut d = internal_error("a statement couldn't be compiled, and nothing said why");
+            d.span = span;
+            self.m.diags.push(d);
+        }
+    }
+
     fn emit(&mut self, ins: Instruction<'static>) {
         if self.at != NO_PLACE && self.marks.last().is_none_or(|m| m.1 != self.at) {
             self.marks.push((self.code.len() as u32, self.at));
@@ -2374,6 +2387,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             self.m.next_global = first_global + self.m.top_bindings(pat, &t).len();
         }
         if r.is_err() {
+            self.gave_up_silently(pat.span);
             // Later uses of these names would only repeat the error.
             self.cut_back(before);
             let mut names = Vec::new();
@@ -2539,6 +2553,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         let t = self.expr_with(e, Some(want))?;
+        // A function that gives a `T` where one that gives a `Task<T>` is wanted (decision
+        // 0078): wrapped as one whose task has finished by the time it is given.
+        if let (Ty::Func(_, r, _), Ty::Func(_, wr, _)) = (&t, want) {
+            if matches!(&**wr, Ty::Task(_)) && !matches!(&**r, Ty::Task(_)) {
+                self.as_task_fn(&t, want, e.span)?;
+                return Ok(want.clone());
+            }
+        }
         let have = self.vt(&t);
         let need = self.valtype(want, e.span)?;
         match (have, need) {

@@ -1067,7 +1067,7 @@ async function httpSend(method, url, names, values, body, contentType, timeoutMs
       }
       if (text !== null) content = text;
       else for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-      return { Status: response.status, HeaderNames: outNames, HeaderValues: outValues, Content: content, Binary: binary, IsBinary: text === null };
+      return { Code: response.status, HeaderNames: outNames, HeaderValues: outValues, Content: content, Binary: binary, IsBinary: text === null };
     }
   } finally {
     clearTimeout(timer);

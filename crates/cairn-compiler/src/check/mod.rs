@@ -2188,7 +2188,6 @@ impl Checker<'_> {
     /// A member written `private` belongs to the file it is declared in (decision 0039):
     /// reports a use of type `tn`'s member `name` from another file.
     fn reach(&mut self, tn: &str, name: &str, span: Span) {
-        let Some(names) = self.names else { return };
         let Some(def) = self.def(tn) else { return };
         // An opaque type's fields, cases and constructor, from another file.
         if let Some(path) = self.walled(tn) {
@@ -2240,7 +2239,13 @@ impl Checker<'_> {
             symbols::PRIVATE_CTOR => format!("{owner}'s constructor"),
             name => format!("{owner}.{name}"),
         };
-        let d = symbols::private_to(&what, names.path(at), span);
+        // The standard library's files are files like any other (decision 0077).
+        let path = match (std_ns::of_span(at), self.names) {
+            (Some(ns), _) => format!("the standard library's `{}`", ns.path),
+            (None, Some(names)) => names.path(at).to_string(),
+            (None, None) => return,
+        };
+        let d = symbols::private_to(&what, &path, span);
         // An assignment reads its target twice.
         if !self
             .diags
@@ -2254,17 +2259,23 @@ impl Checker<'_> {
     /// If `tn` is an opaque type declared in another file of the project: that file's
     /// path. There, what the type is made of doesn't exist (decision 0040).
     fn walled(&self, tn: &str) -> Option<String> {
-        let names = self.names?;
         let def = self.def(tn)?;
-        (def.opaque && def.span.file() != Span::at(self.base).file())
-            .then(|| names.path(def.span).to_string())
+        if !def.opaque || def.span.file() == Span::at(self.base).file() {
+            return None;
+        }
+        // One of the standard library's, whose files are files like any other (decision
+        // 0077): a program of one file is outside them too.
+        if let Some(ns) = std_ns::of_span(def.span) {
+            return Some(format!("the standard library's `{}`", ns.path));
+        }
+        Some(self.names?.path(def.span).to_string())
     }
 
     /// Adds to an opaque type's error the ways this file has of getting one (decision
     /// 0040): the type's static methods and the functions this file can name that return
     /// it, plain or inside an `Option` or a `Result`.
     fn with_ways(&self, tn: &str, d: Diagnostic) -> Diagnostic {
-        let (Some(names), Some(def)) = (self.names, self.def(tn)) else {
+        let Some(def) = self.def(tn) else {
             return d;
         };
         fn gives(t: &Ty, tn: &str) -> bool {
@@ -2288,15 +2299,18 @@ impl Checker<'_> {
             })
             .map(|m| format!("`{owner}.{}`", m.name))
             .collect();
-        let mut funcs: Vec<&str> = names
-            .visible(here)
-            .filter(|short| {
-                self.syms
-                    .funcs
-                    .get(names.full(short, here))
-                    .is_some_and(|f| gives(&f.ret, &def.name))
-            })
-            .collect();
+        let mut funcs: Vec<&str> = match self.names {
+            Some(names) => names
+                .visible(here)
+                .filter(|short| {
+                    self.syms
+                        .funcs
+                        .get(names.full(short, here))
+                        .is_some_and(|f| gives(&f.ret, &def.name))
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         funcs.sort_unstable();
         ways.extend(funcs.into_iter().map(|f| format!("`{f}`")));
         ways.truncate(6);

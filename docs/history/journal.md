@@ -3124,3 +3124,26 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   `HttpError` and `HttpResponse` are also in the checker's table of names for later
   phases, and is then told a later phase compiles it. They leave the table when
   `Http.Serve` lands and the name is whole; six corpus programs gain their `using` then.
+
+## 2026-12-12: a handler's `Request` and `Response`, and a wall the standard library lacked
+
+- **Built.** The handler's side of `Std.Http`, in Cairn with no host behind it: a request's
+  `Method`, `Path`, `Query(name)`, `Header(name)`, `Text()` and a strict `Json<T>()`;
+  `Response.Text`, `Json`, `Status` and `Invalid`, then `WithStatus`, `WithHeader` and
+  `Public(maxAge)`. One `Request` type is the one `Http.Send` sends and the one a handler
+  is given, so `Request.Post("/orders", Body.Json(order))` calls a handler in a test.
+- **Decided while building.** `Path` is the path as it was sent, nothing decoded, so the
+  program sees what every proxy in front of it saw; `Query` decodes (`+`, `%C3%A9`) and
+  leaves what isn't an escape as written. A request remembers which headers were asked
+  for, which is what the host will write `Vary` from. `Response.Invalid` leaves the name
+  of the program's type out of what it says. A response is read back in a test through
+  `StatusCode`, `Header` and `Content`, since `Response.Status`, `Text` and `Json` are
+  already the ways of making one and a type has one member of a name.
+- **Found.** `opaque` held only between the files of a project, so a program of one file
+  could write `Body("x", "y")`, read `Duration`'s nanoseconds, or call a helper the
+  standard library never meant to offer. Nothing dangerous is opaque yet, but the keys of
+  `Std.Crypto` will be, and "it has no bytes to read" has to be true of them. The wall
+  (C0252) and `private` (C0246) now treat the standard library's files as files like any
+  other. What a program reads of a response or a request is a public property; the
+  fields behind them have other names.
+- **Not built.** `request.Bytes()` and `Response.Bytes`, with streamed bodies.

@@ -1,0 +1,31 @@
+error[C0252]: `Body` is opaque: only the standard library's `Std.Http` can make one
+  --> errors/C0252-standard-library-opaque.crn:8:12
+   |
+ 8 | let made = Body("{}", "application/json");
+   |            ^^^^ its constructor doesn't exist here
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Body` comes from a function or a static method that returns one
+   = note: here, these return one: `Body.Empty`, `Body.Json`, `Body.Text`
+
+error[C0252]: `Request` is opaque: `Address` can be used only in the standard library's `Std.Http`
+  --> errors/C0252-standard-library-opaque.crn:10:23
+   |
+10 | Console.Print(request.Address);
+   |                       ^^^^^^^ its fields don't exist here
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Request` comes from a function or a static method that returns one
+   = note: here, these return one: `Request.Get`, `Request.Delete`, `Request.Post`, `Request.Put`, `Request.Patch`
+
+error[C0252]: `Duration` is opaque: `Ns` can be used only in the standard library's `Std.Time`
+  --> errors/C0252-standard-library-opaque.crn:11:36
+   |
+11 | Console.Print(Duration.Seconds(2L).Ns);
+   |                                    ^^ its fields don't exist here
+   = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Duration` comes from a function or a static method that returns one
+   = note: here, these return one: `Duration.Zero`, `Duration.Nanoseconds`, `Duration.Microseconds`, `Duration.Milliseconds`, `Duration.Seconds`, `Duration.Minutes`
+
+error[C0246]: `Request.Hex` is private to the standard library's `Std.Http`
+  --> errors/C0252-standard-library-opaque.crn:12:23
+   |
+12 | Console.Print(Request.Hex(byte(65)));
+   |                       ^^^ only that file can use it
+   = note: `private` means the file it is written in; without it, the whole package can use the declaration
+

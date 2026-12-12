@@ -40,20 +40,212 @@ public opaque record Body(string Content, string ContentType) {
     public static Body Text(string text, string contentType = "text/plain; charset=utf-8") => Body(text, contentType);
 }
 
-/// A request: `Request.Get(url)`, `Request.Post(url, Body.Json(order))`.
-public opaque record Request(string Method, string Url, Map<string, string> Headers, Body Sent) {
-    public static Request Get(string url, Map<string, string> headers = [:]) => Request("GET", url, headers, Body.Empty());
-    public static Request Delete(string url, Map<string, string> headers = [:]) => Request("DELETE", url, headers, Body.Empty());
-    public static Request Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("POST", url, headers, body);
-    public static Request Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PUT", url, headers, body);
-    public static Request Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PATCH", url, headers, body);
+/// A request: one to send (`Request.Get(url)`, `Request.Post(url, Body.Json(order))`), and
+/// the one a handler is given. A test makes one by hand and calls its handler with it, with
+/// no network and no grant.
+public opaque record Request(string Verb, string Address, Map<string, string> Fields, Body Sent, List<string> Seen) {
+    /// `GET`, `POST` and the rest, in capitals.
+    public string Method => Verb;
+
+    /// The URL to send to, or, of a request being served, its path and query as sent.
+    public string Url => Address;
+
+    public static Request Get(string url, Map<string, string> headers = [:]) => Request("GET", url, headers, Body.Empty(), []);
+    public static Request Delete(string url, Map<string, string> headers = [:]) => Request("DELETE", url, headers, Body.Empty(), []);
+    public static Request Post(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("POST", url, headers, body, []);
+    public static Request Put(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PUT", url, headers, body, []);
+    public static Request Patch(string url, Body body = Body.Empty(), Map<string, string> headers = [:]) => Request("PATCH", url, headers, body, []);
+
+    /// The header called `name`, whatever its case. Several of one name are joined by `, `.
+    /// The host writes `Vary` from the headers a handler asked for.
+    public string? Header(string name) {
+        let wanted = name.ToLower();
+        if (!Seen.Contains(wanted)) {
+            Seen.Add(wanted);
+        }
+        foreach ((key, value) in Fields) {
+            if (key.ToLower() == wanted) {
+                return Some(value);
+            }
+        }
+        return None;
+    }
+
+    /// The path as it was sent, `/orders/7` of `/orders/7?full=1`: nothing in it is decoded,
+    /// so it is the path every proxy in front of the program saw.
+    public string Path => Request.Before(Request.Before(Request.FromPath(Address), "#"), "?");
+
+    /// The first `name` of the query, decoded: `Query("q")` of `/find?q=caf%C3%A9+au+lait`
+    /// is `café au lait`. `None` if the query has none; `""` for a bare `?q`.
+    public string? Query(string name) {
+        let rest = Request.Before(Request.FromPath(Address), "#");
+        if (rest.IndexOf("?") is Some(at)) {
+            foreach (pair in rest[(at + 1)..].Split("&")) {
+                let key = Request.Decoded(Request.Before(pair, "="));
+                if (key == name && pair != "") {
+                    return Some(if (pair.IndexOf("=") is Some(eq)) Request.Decoded(pair[(eq + 1)..]) else "");
+                }
+            }
+        }
+        return None;
+    }
+
+    /// The body as text.
+    public string Text() => Sent.Content;
+
+    /// The body read as a `T`, exactly: it has to have been sent as `application/json` (or
+    /// `+json`), a property `T` doesn't have is an `Err` that names it, and so is one given
+    /// twice. `Response.Invalid(error)` answers with what was wrong.
+    public Result<T, HttpError> Json<T>() {
+        let sent = Request.Before(Sent.ContentType, ";").Trim().ToLower();
+        if (sent != "application/json" && !sent.EndsWith("+json")) {
+            return Err(HttpError.Decode("$", "a body sent as `application/json`", if (sent == "") "no `Content-Type`" else $"`{sent}`"));
+        }
+        let read = Host.JsonRead<T>(Sent.Content, true);
+        if (read is Err(e)) {
+            return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
+        }
+        return Ok(read.Unwrap());
+    }
+
+    /// `text` up to its first `mark`, or all of it.
+    private static string Before(string text, string mark) => if (text.IndexOf(mark) is Some(at)) text[..at] else text;
+
+    /// A URL from its path on: `/a?b` of `https://example.com/a?b`, and of `/a?b`.
+    private static string FromPath(string url) {
+        if (url.StartsWith("/")) {
+            return url;
+        }
+        if (url.IndexOf("://") is Some(at)) {
+            let after = url[(at + 3)..];
+            var cut = after.Length;
+            foreach (mark in ["/", "?", "#"]) {
+                if (after.IndexOf(mark) is Some(found)) {
+                    if (found < cut) {
+                        cut = found;
+                    }
+                }
+            }
+            let rest = after[cut..];
+            return if (rest.StartsWith("/")) rest else "/" + rest;
+        }
+        return "/" + url;
+    }
+
+    /// A part of a query, decoded: `+` is a space and `%C3%A9` is `é`. What isn't an
+    /// escape, or doesn't decode to text, is left as it was written.
+    private static string Decoded(string part) {
+        if (!part.Contains("%") && !part.Contains("+")) {
+            return part;
+        }
+        let raw = part.Replace("+", " ").ToBytes();
+        let out = Bytes(raw.Count);
+        var n = 0;
+        var i = 0;
+        while (i < raw.Count) {
+            var unit = raw[i];
+            if (unit == 37 && i + 2 < raw.Count) {
+                let high = Request.Hex(raw[i + 1]);
+                let low = Request.Hex(raw[i + 2]);
+                if (high >= 0 && low >= 0) {
+                    unit = byte(high * 16 + low);
+                    i += 2;
+                }
+            }
+            out[n] = unit;
+            n += 1;
+            i += 1;
+        }
+        return out[..n].ToText() ?? part;
+    }
+
+    /// The value of a hexadecimal digit's code, or -1.
+    private static int Hex(byte unit) {
+        let code = int(unit);
+        if (code >= 48 && code <= 57) {
+            return code - 48;
+        }
+        if (code >= 65 && code <= 70) {
+            return code - 55;
+        }
+        if (code >= 97 && code <= 102) {
+            return code - 87;
+        }
+        return -1;
+    }
+}
+
+/// What a handler answers with: `Response.Text("hi")`, `Response.Json(order)`,
+/// `Response.Status(404)`, then `.WithStatus(201)`, `.WithHeader("Location", url)` and
+/// `.Public(maxAge: Duration.Minutes(5L))`. The host sends it `Cache-Control: no-store`
+/// unless it is `Public`.
+public opaque record Response(int Code, List<string> HeaderNames, List<string> HeaderValues, string Written, string ContentType, long MaxAge) {
+    /// The status: what a test asks of its handler's answer, with `Header` and `Content`.
+    public int StatusCode => Code;
+
+    /// The body, as text. `Json.Read<T>(response.Content)` reads it.
+    public string Content => Written;
+
+    /// `text` as `text/plain`, with status 200.
+    public static Response Text(string text, string contentType = "text/plain; charset=utf-8") => Response(200, [], [], text, contentType, -1L);
+
+    /// `value` as JSON, with status 200.
+    public static Response Json<T>(T value) => Response(200, [], [], Host.JsonWrite(value), "application/json", -1L);
+
+    /// A status and no body: `Response.Status(404)`.
+    public static Response Status(int code) => Response(code, [], [], "", "", -1L);
+
+    /// A `400` that says what was wrong with the request's JSON, in one shape: where
+    /// (`$.items[2].qty`), what was wanted and what was found. Nothing of the program is
+    /// in it.
+    public static Response Invalid(HttpError error) {
+        var said = ["error": "invalid", "path": "$", "wanted": "a request this program can read", "found": "one it can't"];
+        if (error is HttpError.Decode(path, wanted, found)) {
+            // Without the name of the program's type: `a property of NewOrder; the nearest
+            // is `sku`` says `a property this takes; the nearest is `sku``.
+            var kind = wanted;
+            if (wanted.StartsWith("a property of ")) {
+                kind = if (wanted.IndexOf(";") is Some(at)) "a property this takes" + wanted[at..] else "a property this takes";
+            }
+            said = ["error": "invalid", "path": path, "wanted": kind, "found": found];
+        }
+        return Response(400, [], [], Host.JsonWrite(said), "application/json", -1L);
+    }
+
+    /// The same response with another status.
+    public Response WithStatus(int code) => Response(code, HeaderNames, HeaderValues, Written, ContentType, MaxAge);
+
+    /// The same response with a header more. One of the same name, whatever its case, is
+    /// replaced.
+    public Response WithHeader(string name, string value) {
+        let wanted = name.ToLower();
+        var names: List<string> = [];
+        var values: List<string> = [];
+        for (var i = 0; i < HeaderNames.Count; i++) {
+            if (HeaderNames[i].ToLower() != wanted) {
+                names.Add(HeaderNames[i]);
+                values.Add(HeaderValues[i]);
+            }
+        }
+        names.Add(name);
+        values.Add(value);
+        return Response(Code, names, values, Written, ContentType, MaxAge);
+    }
+
+    /// The same response, which any cache may keep for `maxAge` and hand to anyone. The
+    /// host sends it `no-store` all the same if the handler asked for `Authorization` or
+    /// `Cookie`: what was answered to one caller isn't for the next.
+    public Response Public(Duration maxAge) => Response(Code, HeaderNames, HeaderValues, Written, ContentType, maxAge.TotalMilliseconds / 1000L);
 
     /// The header called `name`, whatever its case.
     public string? Header(string name) {
         let wanted = name.ToLower();
-        foreach ((key, value) in Headers) {
-            if (key.ToLower() == wanted) {
-                return Some(value);
+        if (wanted == "content-type" && ContentType != "") {
+            return Some(ContentType);
+        }
+        for (var i = 0; i < HeaderNames.Count; i++) {
+            if (HeaderNames[i].ToLower() == wanted) {
+                return Some(HeaderValues[i]);
             }
         }
         return None;
@@ -61,9 +253,12 @@ public opaque record Request(string Method, string Url, Map<string, string> Head
 }
 
 /// What came back. Any status is a response: `Ok` says whether it is a 2xx.
-public opaque record HttpResponse(int Status, List<string> HeaderNames, List<string> HeaderValues, string Content, string Binary, bool IsBinary) {
+public opaque record HttpResponse(int Code, List<string> HeaderNames, List<string> HeaderValues, string Content, string Binary, bool IsBinary) {
+    /// The status, whatever it is.
+    public int Status => Code;
+
     /// Whether the status is from 200 to 299.
-    public bool Ok => Status >= 200 && Status < 300;
+    public bool Ok => Code >= 200 && Code < 300;
 
     /// The header called `name`, whatever its case. Several of one name are joined by `, `.
     public string? Header(string name) {
@@ -116,7 +311,7 @@ public opaque record Http() {
     public static async Result<HttpResponse, HttpError> Send(Request request, Duration timeout = Duration.Seconds(30L)) uses Net {
         var names: List<string> = [];
         var values: List<string> = [];
-        foreach ((name, value) in request.Headers) {
+        foreach ((name, value) in request.Fields) {
             names.Add(name);
             values.Add(value);
         }

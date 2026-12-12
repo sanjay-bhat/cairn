@@ -53,7 +53,14 @@ pub static NAMESPACES: [Namespace; 4] = [
         path: "Std.Http",
         file: FIRST_FILE + 3,
         src: include_str!("../std/http.crn"),
-        names: &["Http", "HttpResponse", "HttpError", "Request", "Body"],
+        names: &[
+            "Http",
+            "HttpResponse",
+            "HttpError",
+            "Request",
+            "Response",
+            "Body",
+        ],
     },
 ];
 

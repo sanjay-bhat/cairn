@@ -1,0 +1,13 @@
+// The standard library's namespaces are files like any other (decision 0077), so what
+// their opaque types are made of doesn't exist in a program: a `Body` comes from
+// `Body.Json` or `Body.Text`, a `Duration` from `Duration.Seconds`, and what they hold is
+// read through their properties. A helper of theirs written `private` is theirs (C0246).
+using Std.Http;
+using Std.Time;
+
+let made = Body("{}", "application/json");
+let request = Request.Get("/orders/7");
+Console.Print(request.Address);
+Console.Print(Duration.Seconds(2L).Ns);
+Console.Print(Request.Hex(byte(65)));
+Console.Print(request.Path);

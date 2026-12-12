@@ -2848,3 +2848,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   the playground, `cairn mcp`'s `run`) keeps the whole loader. The next part of the loader
   that only some modules reach (`Http.Serve`'s, the exporters') goes in a region too:
   AGENTS.md says so.
+
+## 2026-12-12: decision 0075, the verdicts on research K and L
+
+- **Decided** by the maintainer, choosing the recommendation over adopting everything.
+  Adopted: the host's crash trail (milestone 7), `agent.Steps` (Phase 6), error traces
+  from the failing call (Phase 5), P-256 verification (milestone 6), rules for any proof
+  verifier, pure WebAssembly modules bound with no capability (`extern`'s fourth cut or
+  Phase 8), signed run receipts (Phases 5 and 7), a provider's evidence (fields now,
+  checking after v0.1), and "not StarkWare's Cairo" in the README's FAQ. Deferred: keeping
+  failed requests' recordings (Phase 5 must first choose between personal data kept
+  encrypted and replay that stops at a masked value), navigation crumbs (the framework),
+  credentials and zero-knowledge age proofs (after v0.1).
+- **What happened.** The roadmap's Phase 4 card had listed HMAC and HKDF among
+  `Std.Crypto`'s keyless parts, against decision 0036; it says hashing, comparing, random
+  bytes and verifying a signature now, Ed25519 and P-256.
+- **Lesson about reporting.** Both reports were saved, journaled and committed, but the
+  maintainer heard almost nothing of them until asking; a report that comes back gets its
+  summary to the maintainer when it lands, not at the end of the batch.

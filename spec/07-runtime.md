@@ -107,6 +107,7 @@ void Charge(Order order, int cents) {
 - **Levels are the host's.** `INFO` and above are written unless `CAIRN_LOG` says otherwise: `CAIRN_LOG=debug`, `warn` or `off`, and per namespace, `CAIRN_LOG=info,Acme.Billing=debug` (a namespace's setting covers those inside it). A host that embeds the program passes `logLevel` instead.
 - **Nothing in a logged value is read for directives**, every control character is escaped (in JSON, U+0000–U+001F as JSON does, and U+007F–U+009F, U+2028 and U+2029 too; on a terminal, as `\u{1b}`), and attribute names come from the compiler. A `Secret<T>` can't be logged, and a `[Personal]` value is dropped, masked or hashed as the host's policy says (Phase 5).
 - **A log call never waits and never fails the program.** A disabled level evaluates nothing. A string longer than 8,192 characters, a list or map past 100 items and a value nested past 8 levels are cut, and the record says `"cairn":{"truncated":true}`. Each event is written at most 100 times in a second, then one time in a hundred; `WARN` and `ERROR` never are sampled. A panic is one `FATAL` record (milestone 7).
+- **A failure carries what led to it** ([decision 0075](../docs/decisions/0075-crash-trails-receipts-and-checked-proofs.md), milestone 7). The host keeps a short trail for each request, test or run: every `Log` call, written or not, and every capability call, as names and numbers only (a template, a function's name, a model's or a table's name, a status, a duration), never a value. The panic's record, a 5xx's line, a failed test and an agent's failed run carry it as `cairn.crumbs`. The program can't read it; `[log] crumbs = 50` sets its length, `0` turns it off.
 - Built in milestone 6: `Log` and the four levels, the table of events, where records go, levels, escapes and limits. In milestone 7: `Log.With`, request ids and trace context, the panic's record, `[log] release`, `--emit logs`. Export, secrets and personal data in Phase 5.
 
 ## Cryptography
@@ -116,6 +117,8 @@ Encryption, hashing and signing are done by the host's Web Cryptography API, whi
 - A key is an opaque value (`AeadKey`, `SigningKey`, `KeyPair`): it has no bytes to read, and prints as `AeadKey(***)`.
 - `key.Seal(data)` draws its own nonce and returns one `Bytes`; `key.Open(sealed)` returns a `Result`, and never part of the plaintext.
 - What draws randomness declares `uses Random`. Hashing and verifying are host calls with no capability.
+- **A signature is checked by the algorithm of the key's type**, never by a field in the message: `PublicKey` is Ed25519, `P256PublicKey` is ECDSA on P-256, the one passkeys and digital credentials use ([decision 0075](../docs/decisions/0075-crash-trails-receipts-and-checked-proofs.md)).
+- **A proof is checked, never made.** A verifier of any proof takes the statement with the proof, has its key pinned when compiling, names its system as a type, answers with a `Result`, and states its security level. Nothing in Cairn's toolchain proves, compiles circuits or runs a trusted setup.
 
 Designed, not built: the parts that hold no key arrive with `async` in Phase 4, and keys with `Secret<T>` in Phase 5.
 

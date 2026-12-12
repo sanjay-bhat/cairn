@@ -206,6 +206,8 @@ The whole story, mistakes included, is told three ways in the [History](https://
 
 **Why not just TypeScript or Python?** Use them, and Cairn will fit inside: by Phase 8 a Cairn library installs into a TypeScript project from npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
 
+**Is this StarkWare's Cairo?** No. Cairo, one letter away, is a language for zero-knowledge proofs and blockchains. Cairn is a language for AI software, compiled to WebAssembly, and it proves nothing: it can check a signature, and later a proof someone else made, and that's it.
+
 **Can my coding agent use it?** That's the point. `cairn mcp` lets an agent check code, ask the type at a position, find definitions and references across a project, run a snippet with nothing granted, and call a "manager" when it's stuck on an error. The repository also ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`.
 
 ## Read more

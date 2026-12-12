@@ -224,7 +224,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Dom` | The page, canvas and events, in a browser (`Dom`) | Phase 4, milestone 6 |
 | `Std.Crypto` | Below | Phase 4, milestone 6 (no key); Phase 5 (keys) |
 | `Std.Json` | Typed values to and from JSON text | Phase 6 |
-| `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`) | Phase 6 |
+| `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
 | `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | Phase 5 |
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | Phase 5 |
 
@@ -239,6 +239,7 @@ From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every ca
 | `Crypto.Sha256(Bytes)`, `Crypto.Sha512(Bytes)` | A hash | nothing | Phase 4, milestone 6 |
 | `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ | nothing | Phase 4, milestone 6 |
 | `PublicKey.Verify(Bytes message, Bytes signature)` | An Ed25519 signature checked: a `bool` | nothing | Phase 4, milestone 6 |
+| `P256PublicKey.ImportJwk(Bytes)`, `ImportCose(Bytes)`, `key.Verify(Bytes message, Bytes signature)` | An ECDSA P-256 signature checked, raw or DER: the algorithm is the key's type, never the message's ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | nothing | Phase 4, milestone 6 |
 | `Crypto.RandomBytes(int)`, `Crypto.RandomId()` | From the host's generator | `Random` | Phase 4, milestone 6 |
 | `AeadKey.Generate()`, `key.Seal(Bytes, context:)`, `key.Open(Bytes, context:)` | AES-256-GCM; `Open` is a question | `Random` to make or seal | Phase 5 |
 | `AeadKey.Import(Secret<string>)`, `key.Export()` | A key in and out, as a `Secret` | | Phase 5 |

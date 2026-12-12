@@ -919,6 +919,12 @@ Record: [0073](../decisions/0073-logging.md).
 
 Record: [0074](../decisions/0074-what-lean-teaches.md).
 
+### 0075: crash trails and checked proofs
+
+**Asked** by the maintainer, mid-way through `Log`: breadcrumbs like Angular's, or better; and whether zero-knowledge proofs belong in Cairn at all. Two independent agents (reports K and L). **Found**: "breadcrumbs" is a navigation trail and also a crash reporter's trail of recent events, and Cairn had neither (the `DEBUG` record before a panic was never made, and nothing joined a record to the panic); proving needs GPUs and gigabytes, replay already verifies a Cairn program's own run, and every identity format signs with P-256, which Cairn didn't plan; StarkWare's Cairo, a ZK language, is one letter away. **Checked and held**: a field named after its own type hides the constructor (C0207), `Some(record)` as an interface option is C0301 when built, `uses Nothing` on an `extern` says C0262 twice. **Chosen** (as recommended): a crash trail the host keeps for each request (every `Log` call, written or not, and every capability call, names and numbers only) carried by the panic's record, a 5xx, a failed test and an agent's failure (milestone 7); `agent.Steps`, typed and without content (Phase 6); error traces from the call that failed (Phase 5); P-256 verification, the algorithm set by the key's type (milestone 6); rules for any proof verifier; pure WebAssembly modules bound with no capability; signed run receipts that `cairn replay --verify` checks; a provider's evidence on a model's reply; and "not StarkWare's Cairo" in the FAQ. **Deferred**: keeping failed requests' recordings (Phase 5 has to settle its privacy), navigation crumbs (the framework), credentials and ZK age proofs (after v0.1). **Not taken**: a breadcrumb API, hooks on crumbs, values in crumbs, a proving API, Cairn as a circuit language, a zkVM backend, ZK in the positioning.
+
+Record: [0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

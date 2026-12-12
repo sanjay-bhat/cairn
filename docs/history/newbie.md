@@ -717,6 +717,12 @@ They came back with receipts. A function that looked harmless kept a little note
 
 The logging detective's advice was simple: write your diary the way the big monitoring companies already read it, so that pointing it at Datadog is one line of settings and not a week of plumbing. And the Lean detective's verdict was the funniest: AI models are good at writing code and dreadful at writing proofs (under 5%), so Cairn borrows Lean's toolbox, not its maths homework. Holes in half-written code will show everything around them, every example in the rulebook gets checked, and a pull request that quietly weakens a test gets called out.
 
+### Crumbs and secret handshakes (decision 75)
+
+Two more detectives went out while the program's diary was still being built. The first was asked about breadcrumbs, the "Home > Billing > Invoice 42" trail at the top of a website. It came back saying the word has a second meaning that matters far more: the trail of the last few things a program did before it crashed, the way a black box on a plane records the last minutes of a flight. So Cairn's host will keep a short trail for each request, writing down every diary call (even the ones nobody switched on) and every time the program touched the outside world, and hand it over with the crash. The clever part: the trail holds only names and numbers, never anyone's data, so it's safe to send anywhere. The website kind of breadcrumbs waits for the framework, which comes later.
+
+The second detective studied zero-knowledge proofs: maths that lets you prove something ("I'm over 18") without showing the thing itself (your birthday). Its verdict was blunt. Making such proofs needs a room full of graphics cards, so Cairn will never make them; it will only *check* them, the way a bouncer checks an ID without photocopying it. It also spotted a name problem: Cairo, a language built for exactly these proofs, is one letter away from Cairn, so the FAQ now says plainly that Cairn is not Cairo.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

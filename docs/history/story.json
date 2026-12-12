@@ -3604,6 +3604,42 @@
             "decision:0074",
             "doc:docs/research/2026-12-08-lean.md"
           ]
+        },
+        {
+          "id": "d0075-crumbs-proofs",
+          "title": "Crumbs, and proofs nobody makes",
+          "scene": "ledger",
+          "caption": "Two agents asked about breadcrumbs and zero-knowledge proofs. Both said: keep what the host already sees, check what others prove, and prove nothing yourself.",
+          "rows": [
+            [
+              "DEBUG before a panic",
+              "never made: the host will keep it"
+            ],
+            [
+              "a crumb",
+              "names and numbers, never a value"
+            ],
+            [
+              "proving",
+              "GPUs and gigabytes: not taken"
+            ],
+            [
+              "Cairo, one letter away",
+              "the FAQ says: not us"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Replay already proves what a Cairn program did, by running it again."
+            }
+          ],
+          "file": "decision 0075",
+          "sources": [
+            "decision:0075",
+            "doc:docs/research/2026-12-11-breadcrumbs.md",
+            "doc:docs/research/2026-12-11-zero-knowledge.md"
+          ]
         }
       ]
     },

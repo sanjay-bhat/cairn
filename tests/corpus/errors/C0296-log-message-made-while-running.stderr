@@ -1,0 +1,7 @@
+error[C0296]: a log message is written where it is logged, so each kind of record has one template
+  --> errors/C0296-log-message-made-while-running.crn:5:14
+   |
+ 5 |     Log.Info(message);
+   |              ^^^^^^^ a string made while running
+help: write it as `$"{message}"`, and better, as the words around its values
+

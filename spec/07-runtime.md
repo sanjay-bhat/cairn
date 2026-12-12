@@ -88,17 +88,26 @@ await Http.Serve(request => Response.Text($"hello from {request.Path}"));
 
 ## Logs
 
-<!-- unchecked: `Log` comes in milestone 6 -->
 ```cairn
-Log.Info($"charging {order.Id} for {cents}");
+record Order(string Id, int Cents);
+
+void Charge(Order order, int cents) {
+    Log.Info($"charging {order.Id} for {cents}");
+    Log.Error($"refused {order.Id}", error: "card declined");
+}
 ```
 
-- **`Log` is in the prelude and uses nothing**, like `Console` ([decision 0073](../docs/decisions/0073-logging.md)). `Debug`, `Info`, `Warn` and `Error` take a message written at the call, a literal or `$"..."`, which the compiler splits into a fixed template and named, typed attributes (`{order.Id}` becomes `order.id`); a string made while running is an error with a fix. `Log.With(...)` adds attributes to every record until the function returns, and the tasks it starts carry them.
-- **A record is an OpenTelemetry log record.** Written to a stream it is one JSON line with the keys Datadog, the OpenTelemetry Collector and Elastic read without setup (`timestamp`, `level`, `message`, `event`, `service`, `env`, `version`, `logger.name`, `trace_id`, `span_id`, the attributes, `code.file.path`, `code.line.number`); exported, it is OTLP.
-- **The host decides where records go.** On a terminal they are drawn for a person; otherwise JSON lines on stderr; in a browser or a worker, the console's objects. From Phase 5, `[log] export = "datadog"` or `"otlp"` in `cairn.toml` sends them, with the key read from the host's environment: the program holds no key and names no destination.
-- **Nothing in a logged value is read for directives**, every control character is escaped, and attribute names come from the compiler. A `Secret<T>` can't be logged, and a `[Personal]` value is dropped, masked or hashed as the host's policy says (Phase 5).
-- **A log call never waits and never fails the program.** A disabled level evaluates nothing; each event is rate-limited; a panic is one `FATAL` record.
-- Built in milestones 6 and 7; export, secrets and personal data in Phase 5.
+- **`Log` is in the prelude and uses nothing**, like `Console` ([decision 0073](../docs/decisions/0073-logging.md)). `Debug`, `Info`, `Warn` and `Error` take a message written at the call, a literal or `$"..."`, which the compiler splits into a fixed template, the record's `event`, and named, typed attributes. A string made while running is an error (C0296), so every record of one kind has one template to search by.
+- **Each value in the message is a name or a chain of members** (C0297), and that names its attribute: in snake case, joined by dots, as OpenTelemetry writes them (`{order.Id}` is `order.id`, `{customerId}` is `customer_id`, and `{this.Total}` is `total`). A record or an enum value becomes an object with its fields named the same way. An attribute whose first part is one of the record's own keys (`level`, `message`, `trace_id`, ...) goes under `attributes`, so no value can set them. `error:` takes any value: `error.kind` is its record's type or its enum's case, `error.message` the value as it prints.
+- **A call asks the host first whether its level is on**, and only then works out its values, each once. A user's own declaration named `Log` hides this one, as with `Console`.
+- `Log.With(...)` adds attributes to every record until the function returns, and the tasks it starts carry them (milestone 7, with request ids).
+- **A record is an OpenTelemetry log record.** Written to a stream it is one JSON line with the keys Datadog, the OpenTelemetry Collector and Elastic read without setup (`timestamp`, `level`, `message`, `event`, `service`, `env`, `version`, `logger.name`, `trace_id`, `span_id`, the attributes, `error.kind`, `error.message`, `code.file.path`, `code.line.number`, `seq`); exported, it is OTLP. `logger.name` is the namespace of the file the call is in (`main` in a program of one file). `service` and `version` are the package's name and version from `cairn.toml`, unless the host's `CAIRN_SERVICE` or `DD_SERVICE` and `DD_VERSION` say otherwise; `env` is `CAIRN_ENV` or `DD_ENV`.
+- **The compiler lists every event** in the module's `cairn.logs` section, one JSON line each (level, template, attributes and how each crosses, logger, file and line), so a record crosses as the event's number and its values.
+- **The host decides where records go.** On a terminal they are drawn for a person, one coloured line each; otherwise JSON lines on stderr, or stdout where `CAIRN_LOG_STREAM=stdout`; in a browser or a worker, `console.debug`, `info`, `warn` or `error` with the record. `cairn test` keeps each test's records with what it printed, and a host that embeds the program takes them itself with `instantiate({ log })`. From Phase 5, `[log] export = "datadog"` or `"otlp"` in `cairn.toml` sends them, with the key read from the host's environment: the program holds no key and names no destination.
+- **Levels are the host's.** `INFO` and above are written unless `CAIRN_LOG` says otherwise: `CAIRN_LOG=debug`, `warn` or `off`, and per namespace, `CAIRN_LOG=info,Acme.Billing=debug` (a namespace's setting covers those inside it). A host that embeds the program passes `logLevel` instead.
+- **Nothing in a logged value is read for directives**, every control character is escaped (in JSON, U+0000–U+001F as JSON does, and U+007F–U+009F, U+2028 and U+2029 too; on a terminal, as `\u{1b}`), and attribute names come from the compiler. A `Secret<T>` can't be logged, and a `[Personal]` value is dropped, masked or hashed as the host's policy says (Phase 5).
+- **A log call never waits and never fails the program.** A disabled level evaluates nothing. A string longer than 8,192 characters, a list or map past 100 items and a value nested past 8 levels are cut, and the record says `"cairn":{"truncated":true}`. Each event is written at most 100 times in a second, then one time in a hundred; `WARN` and `ERROR` never are sampled. A panic is one `FATAL` record (milestone 7).
+- Built in milestone 6: `Log` and the four levels, the table of events, where records go, levels, escapes and limits. In milestone 7: `Log.With`, request ids and trace context, the panic's record, `[log] release`, `--emit logs`. Export, secrets and personal data in Phase 5.
 
 ## Cryptography
 

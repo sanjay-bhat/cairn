@@ -10,6 +10,7 @@ pub mod early;
 pub mod exhaust;
 pub mod externs;
 pub mod fields;
+pub mod log;
 mod settle;
 mod state;
 pub(crate) use settle::called_name;
@@ -4226,6 +4227,9 @@ impl Checker<'_> {
                 if self.is_std(base, "Console") {
                     return self.console_member(name, e.span);
                 }
+                if self.is_std(base, "Log") {
+                    return self.log_member(name, e.span);
+                }
                 // `Task.All` and `Task.Race` are called; they aren't values (review of M5).
                 if self.is_std(base, "Task") {
                     let known = ["All", "Race"].contains(&name.name.as_str());
@@ -6889,7 +6893,7 @@ impl Checker<'_> {
                 // modules that are here already (`Console`, `Math`, `Assert`) can't be.
                 if let Some(module) = self.std_module(callee) {
                     self.args_unknown(args);
-                    if ["Console", "Math", "Assert", "Std"].contains(&module) {
+                    if ["Console", "Log", "Math", "Assert", "Std"].contains(&module) {
                         self.err(
                             Diagnostic::error(
                                 "C0207",
@@ -7170,6 +7174,9 @@ impl Checker<'_> {
                 }
                 if self.is_std(base, "Console") {
                     return self.console_call(name, args, span);
+                }
+                if self.is_std(base, "Log") {
+                    return self.log_call(name, args, span);
                 }
                 if self.is_math(base) {
                     return self.math_call(name, args, expected, span);

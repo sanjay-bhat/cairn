@@ -1,0 +1,8 @@
+// A log message is written where it is logged, so every record of one kind has one
+// template a log search can group by; a string made while running has none.
+void Charge(string orderId) {
+    let message = "charging " + orderId;
+    Log.Info($"{message}");
+}
+
+Charge("A-1");

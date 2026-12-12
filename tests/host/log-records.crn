@@ -1,0 +1,40 @@
+// What a log record holds, held to decision 0073 by `log-records.mjs`.
+record Order(string CustomerId, int Cents);
+
+enum Failure {
+    Declined(string Reason),
+    Timeout,
+}
+
+string Noisy() {
+    Console.Print("noisy ran");
+    return "e";
+}
+
+public void Records() {
+    let order = Order("A-1", 250);
+    Log.Info($"charging {order.CustomerId} for {order.Cents}");
+    Log.Warn($"odd {order}");
+    Log.Error($"failed", error: Failure.Declined("no funds"));
+    let level = "FATAL";
+    let traceId = "forged";
+    Log.Info($"input {level} {traceId}");
+    let evil = "x\n{\"level\":\"FATAL\"}\u{2028}";
+    Log.Info($"evil {evil}");
+    Log.Debug($"quiet", error: Noisy());
+}
+
+public void Big() {
+    var big = "";
+    for (var i = 0; i < 9000; i++) {
+        big = big + "a";
+    }
+    let items = [big, big];
+    Log.Info($"big {big} {items}");
+}
+
+public void Hot() {
+    for (var i = 0; i < 300; i++) {
+        Log.Info($"hot {i}");
+    }
+}

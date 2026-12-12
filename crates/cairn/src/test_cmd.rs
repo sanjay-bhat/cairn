@@ -64,7 +64,12 @@ for (const [setup, name, needs] of tests) {
     // A test may wait (decision 0047), so it is entered through `call`.
     // The module lists what all its tests allow themselves; which of them run was
     // decided above, test by test.
-    const { exports, call } = await instantiate({ output, buffers, grant: __GRANT__ });
+    // Its log records too (decision 0073), a line each, control characters escaped.
+    const log = (r) => {
+      const err = r.error ? `  ${r.error.kind}: ${r.error.message}` : "";
+      printed += `${r.level.padEnd(5)} ${r.message}${err}`.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`) + "\n";
+    };
+    const { exports, call } = await instantiate({ output, buffers, log, grant: __GRANT__ });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();

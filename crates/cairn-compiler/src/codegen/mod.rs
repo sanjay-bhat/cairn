@@ -18,6 +18,7 @@ mod externs;
 pub mod lines;
 mod list_fns;
 mod lists;
+mod logs;
 mod maps;
 mod objects;
 mod runtime;
@@ -106,6 +107,8 @@ pub struct Whole<'a> {
     /// Each file's text and name, by its number, for the module's table of lines. Empty
     /// for a module without one.
     pub sources: &'a [SourceFile],
+    /// The package's name and version, for its log records.
+    pub package: Option<&'a (String, String)>,
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
@@ -119,6 +122,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.consts = Some(whole.consts);
         m.sources = whole.sources;
         m.root = whole.root.to_string();
+        m.package = whole.package.cloned();
         // With no entry file, no file's spans are the entry's.
         m.entry_at = Span::at(crate::diag::file_base(
             whole.entry.unwrap_or(crate::diag::MAX_PROJECT_FILES - 1),
@@ -243,6 +247,16 @@ pub fn externs_lines(wasm: &[u8]) -> Vec<String> {
 
 pub fn externs_section(lines: &[String]) -> Vec<u8> {
     lines_of(EXTERNS, lines)
+}
+
+/// The `cairn.logs` section's lines (decision 0073), and the section again for a module
+/// that lost it to `wasm-opt`.
+pub fn logs_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, logs::LOGS)
+}
+
+pub fn logs_section(lines: &[String]) -> Vec<u8> {
+    lines_of(logs::LOGS, lines)
 }
 
 /// The JavaScript modules a module's `extern`s bind, each once, in order: what its host has
@@ -489,6 +503,10 @@ struct Gen<'a> {
     externs: Vec<ExternImport>,
     /// The records and enums the externs' descriptors name, each as JSON.
     js_types: std::collections::BTreeMap<String, String>,
+    /// Each `Log` call (`logs.rs`, decision 0073), and the records and enums their values name.
+    logs: Vec<logs::LogEvent>,
+    log_types: std::collections::BTreeMap<String, String>,
+    package: Option<(String, String)>,
     globals: Vec<UserGlobal>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
@@ -622,6 +640,9 @@ impl<'a> Gen<'a> {
             fn_names: HashMap::new(),
             externs: Vec::new(),
             js_types: std::collections::BTreeMap::new(),
+            logs: Vec::new(),
+            log_types: std::collections::BTreeMap::new(),
+            package: None,
             globals: Vec::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
@@ -1402,6 +1423,10 @@ impl<'a> Gen<'a> {
                 .collect();
             lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
             bytes.extend(lines_of(EXTERNS, &lines));
+        }
+        let log_lines = self.logs_lines();
+        if !log_lines.is_empty() {
+            bytes.extend(lines_of(logs::LOGS, &log_lines));
         }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(
@@ -3905,6 +3930,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 }
                 if let ExprKind::Name(b) = &base.kind {
+                    if b.name == "Log"
+                        && self.lookup("Log").is_none()
+                        && !self.has_type("Log")
+                        && crate::check::log::LEVELS.contains(&name.name.as_str())
+                    {
+                        return self.log_call(&name.name, args, span);
+                    }
                     if b.name == "Console"
                         && self.lookup("Console").is_none()
                         && matches!(name.name.as_str(), "Print" | "Write")

@@ -34,7 +34,7 @@ const bunBin = () => {
 // syntax, so each host is asked for everything the loader hands a program today.
 // The last awaits only on calls where they are made, so it never pauses and runs on every
 // host, one without JSPI included.
-const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes", "await-only-on-calls", "stream-made-never-pulled"];
+const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes", "await-only-on-calls", "stream-made-never-pulled", "log-records"];
 // Programs that wait (decision 0047): tasks started, running beside each other, awaited.
 const WAITING = ["await-and-tasks", "tasks-take-turns", "async-lambdas-values-interfaces", "tasks-cancelled-with-their-owner", "task-all-and-race", "streams"];
 // The hosts that run a program that waits. Any other must refuse one before it starts,

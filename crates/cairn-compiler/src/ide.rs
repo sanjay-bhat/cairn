@@ -82,6 +82,7 @@ const KNOWN_METHODS: &[&str] = &["ToString", "Equals", "GetHashCode", "CompareTo
 /// Names the language and its standard library provide, offered where a name can start.
 const STD_NAMES: &[(&str, &str)] = &[
     ("Console", "module"),
+    ("Log", "module"),
     ("Math", "module"),
     ("Assert", "module"),
     ("List", "type"),
@@ -1168,6 +1169,7 @@ impl<'a> Ide<'a> {
             let module: &[&str] = match name {
                 _ if own => &[],
                 "Console" => &["Print", "Write"],
+                "Log" => crate::check::log::LEVELS,
                 "Math" => stdlib::MATH,
                 "Assert" => stdlib::ASSERT,
                 _ => &[],

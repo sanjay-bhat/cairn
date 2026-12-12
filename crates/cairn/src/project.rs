@@ -25,6 +25,8 @@ pub struct Found {
 #[derive(Debug, Default, PartialEq)]
 pub struct Manifest {
     pub name: String,
+    /// `[package]`'s `version`, which log records carry (decision 0073).
+    pub version: Option<String>,
     pub namespace: Option<String>,
     /// `[run]`'s `grant`: the capabilities `cairn run` gives the project's program.
     pub run_grant: Vec<String>,
@@ -150,6 +152,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
         match (key.trim(), text) {
             ("name", Some(v)) => name = Some(v),
             ("namespace", Some(v)) => m.namespace = Some(v),
+            ("version", Some(v)) => m.version = Some(v),
             ("name" | "namespace", None) => {
                 return Err(format!(
                     "`{}` in `[package]` must be text in double quotes, not `{value}`",
@@ -339,12 +342,13 @@ pub fn load(root: &Path) -> Result<Found, String> {
     }
     Ok(Found {
         root,
-        name: m.name,
         layout: Layout {
             modules: Some(m.modules.iter().map(|(n, _)| n.clone()).collect()),
             root: root_space,
             members,
+            package: Some((m.name.clone(), m.version.clone().unwrap_or_default())),
         },
+        name: m.name,
         run_grant: m.run_grant,
         test_grant: m.test_grant,
         modules: m.modules,
@@ -451,6 +455,7 @@ mod tests {
             m,
             Manifest {
                 name: "acme-support".into(),
+                version: Some("0.3.0".into()),
                 namespace: None,
                 ..Manifest::default()
             }

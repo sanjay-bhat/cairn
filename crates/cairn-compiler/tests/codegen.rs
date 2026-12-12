@@ -1050,3 +1050,47 @@ fn javascript_shares_bytes_without_a_copy() {
     );
     assert_eq!(lines.next(), Some("live after Free: 0 3"), "{stderr}");
 }
+
+/// Decision 0073: a log record's fields and attributes, a level that is off evaluating
+/// nothing, keys a value can't forge, values cut at the limits, an event sampled past 100
+/// a second, and one JSON line a record on stderr, U+2028 escaped, when the host takes none.
+#[test]
+fn log_records_are_structured_bounded_and_unforgeable() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}log-records.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}log-records.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "levels: INFO,WARN,ERROR,INFO,INFO\n\
+         debug off evaluates nothing: true\n\
+         event: charging {order.customer_id} for {order.cents} | charging A-1 for 250\n\
+         attributes: {\"customer_id\":\"A-1\",\"cents\":250} {\"customer_id\":\"A-1\",\"cents\":250}\n\
+         logger and seq: main 1,2,3,4,5\n\
+         error: {\"kind\":\"Declined\",\"message\":\"Declined(Reason: \\\"no funds\\\")\"}\n\
+         keys can't be forged: INFO {\"level\":\"FATAL\",\"trace_id\":\"forged\"}\n\
+         value kept whole: true\n\
+         debug on: DEBUG noisy ran\n\
+         cut: 8193 8193 2 true\n\
+         sampled: 102\n\
+         json lines: 5 true false true\n",
+        "{stderr}"
+    );
+}

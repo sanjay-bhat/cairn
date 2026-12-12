@@ -690,6 +690,202 @@ const jsString = {
   fromCharCode: (c) => String.fromCharCode(c),
 };
 
+// Logs (decision 0073). Each `Log` call is an event in the module's `cairn.logs` section:
+// its level, template, attributes and their descriptors, logger and place. `log_on` says
+// whether an event is on, before the program works out anything for it; `log_record` makes
+// the record, an OpenTelemetry log record with the names Datadog, the Collector and Elastic
+// read, and writes it: to the host's own `log`, if it gave one, else drawn for a person on a
+// terminal, as one JSON line on stderr otherwise, or to the console in a browser or a worker.
+// Nothing in a value is read for directives, every control character is escaped, a value is
+// cut past set sizes, and an event logs at most 100 times a second before it is sampled.
+const LEVELS = { __proto__: null, DEBUG: 5, INFO: 9, WARN: 13, ERROR: 17, FATAL: 21 };
+const RESERVED = new Set(["timestamp", "level", "message", "event", "service", "env", "version", "logger", "trace_id", "span_id", "code", "seq", "error", "status", "dd", "cairn"]);
+const MAX_TEXT = 8192;
+const MAX_LIST = 100;
+const MAX_NEST = 8;
+
+function hostEnv(name) {
+  try {
+    if (isNode) return process.env[name];
+    if (HOST === "deno") return Deno.env.get(name);
+  } catch {
+    // Deno without `--allow-env`: as if unset.
+  }
+  return undefined;
+}
+
+// `info,Acme.Billing=debug`: a level for all, and one for a namespace and those inside it;
+// `off` writes nothing.
+function levelsFrom(spec) {
+  const out = { all: LEVELS.INFO, by: [] };
+  for (const part of String(spec ?? "").split(",")) {
+    const [a, b] = part.split("=").map((x) => x.trim());
+    if (!a) continue;
+    const name = (b ?? a).toUpperCase();
+    const level = name === "OFF" ? Infinity : LEVELS[name];
+    if (level === undefined) continue;
+    if (b === undefined) out.all = level;
+    else out.by.push([a, level]);
+  }
+  out.by.sort((x, y) => y[0].length - x[0].length);
+  return out;
+}
+
+// Control characters as their escapes: a value can't start a line or move a cursor.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const escapeControl = (s) => s.replace(CONTROL, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`);
+const jsonLine = (o) => JSON.stringify(o).replace(/[\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+// `CustomerId` as `customer_id`, as the compiler names an attribute.
+const snake = (name) => name.replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => (a ? `${a}_${b}` : `${c}_${d}`)).toLowerCase();
+
+// A value cut to the limits, and whether anything was; a record's fields named as its
+// attributes are.
+function limited(v, depth, cut) {
+  if (typeof v === "string") {
+    if (v.length <= MAX_TEXT) return v;
+    cut.any = true;
+    return v.slice(0, MAX_TEXT) + "…";
+  }
+  if (v === null || typeof v !== "object") return v;
+  if (depth >= MAX_NEST) {
+    cut.any = true;
+    return "…";
+  }
+  if (v instanceof Map) v = [...v];
+  if (v instanceof Set) v = [...v];
+  if (Array.isArray(v)) {
+    const out = [];
+    for (let i = 0; i < v.length && i < MAX_LIST; i++) out[i] = limited(v[i], depth + 1, cut);
+    if (v.length > MAX_LIST) cut.any = true;
+    return out;
+  }
+  if (v instanceof Uint8Array) return `Bytes(${v.length})`;
+  const out = {};
+  for (const k of Object.keys(v)) out[k === "kind" ? k : snake(k)] = limited(v[k], depth + 1, cut);
+  return out;
+}
+
+// `order.id` into `{ order: { id } }`, beside what is already there.
+function put(record, dotted, value) {
+  const parts = dotted.split(".");
+  let at = record;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (at[parts[i]] === null || typeof at[parts[i]] !== "object" || Array.isArray(at[parts[i]])) at[parts[i]] = {};
+    at = at[parts[i]];
+  }
+  at[parts.at(-1)] = value;
+}
+
+function drawn(r, color) {
+  const paint = (code, s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
+  const level = r.level.padEnd(5);
+  const shade = { DEBUG: "90", INFO: "36", WARN: "33", ERROR: "31", FATAL: "35" }[r.level] ?? "0";
+  const attrs = [];
+  const walk = (o, prefix) => {
+    for (const [k, v] of Object.entries(o)) {
+      if (prefix === "" && (RESERVED.has(k) && k !== "attributes")) continue;
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) walk(v, `${prefix}${k}.`);
+      else attrs.push(`${prefix}${k}=${escapeControl(typeof v === "string" ? v : JSON.stringify(v))}`);
+    }
+  };
+  walk(r, "");
+  const time = r.timestamp.slice(11, 23);
+  const err = r.error ? `  ${paint("31", `${r.error.kind}: ${escapeControl(r.error.message)}`)}` : "";
+  const where = r.code?.file?.path ? paint("90", `  (${r.code.file.path}:${r.code.line.number})`) : "";
+  return `${paint("90", time)} ${paint(shade, level)} ${r.logger.name}  ${escapeControl(r.message)}${attrs.length ? "  " + attrs.join("  ") : ""}${err}${where}`;
+}
+
+function makeLogs(module, options) {
+  const lines = sectionLines(module, "cairn.logs").map((l) => JSON.parse(l));
+  if (lines.length === 0) return { log_on: () => 0, log_record: () => {} };
+  const events = lines.slice(0, -1);
+  const cx = { __proto__: null, types: lines.at(-1).types ?? {}, bytesOut: () => new Uint8Array(0), bytesIn: () => undefined };
+  const levels = levelsFrom(options.logLevel ?? hostEnv("CAIRN_LOG"));
+  const threshold = (logger) => {
+    for (const [ns, level] of levels.by) if (logger === ns || logger.startsWith(ns + ".")) return level;
+    return levels.all;
+  };
+  const sink = typeof options.log === "function" ? options.log : null;
+  const fd = hostEnv("CAIRN_LOG_STREAM") === "stdout" ? 1 : 2;
+  const terminal = (() => {
+    try {
+      if (isNode) return !!(fd === 1 ? process.stdout : process.stderr).isTTY;
+      if (HOST === "deno") return (fd === 1 ? Deno.stdout : Deno.stderr).isTerminal();
+    } catch {}
+    return false;
+  })();
+  // Datadog's unified service tags: the package's name and version unless the host's
+  // environment says otherwise.
+  const head = lines.at(-1);
+  const service = {
+    service: hostEnv("CAIRN_SERVICE") ?? hostEnv("DD_SERVICE") ?? (typeof head.service === "string" ? head.service : undefined),
+    env: hostEnv("CAIRN_ENV") ?? hostEnv("DD_ENV"),
+    version: hostEnv("DD_VERSION") ?? (typeof head.version === "string" ? head.version : undefined),
+  };
+  const bytes = HOST === "deno" ? new TextEncoder() : null;
+  const write = (line) => {
+    if (isNode) (fd === 1 ? process.stdout : process.stderr).write(line + "\n");
+    else if (HOST === "deno") {
+      const b = bytes.encode(line + "\n");
+      const out = fd === 1 ? Deno.stdout : Deno.stderr;
+      for (let at = 0; at < b.length; ) at += out.writeSync(b.subarray(at));
+    }
+  };
+  let seq = 0;
+  const counts = new Map();
+  let second = 0;
+  return {
+    log_on(k) {
+      const e = events[k];
+      if (!e || LEVELS[e.level] < threshold(e.logger)) return 0;
+      // At most 100 a second for each event, then one in a hundred; a warning or worse,
+      // always.
+      if (LEVELS[e.level] >= LEVELS.WARN) return 1;
+      const now = Date.now();
+      if (now - second >= 1000) {
+        second = now;
+        counts.clear();
+      }
+      const n = (counts.get(k) ?? 0) + 1;
+      counts.set(k, n);
+      return n <= 100 || n % 100 === 0 ? 1 : 0;
+    },
+    log_record(k, message, values, error) {
+      const e = events[k];
+      const cut = { any: false };
+      const record = { timestamp: new Date().toISOString(), level: e.level, message: limited(message, 0, cut), event: e.event };
+      for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
+      record.logger = { name: e.logger };
+      for (let i = 0; i < e.attrs.length; i++) {
+        const [name, d] = e.attrs[i];
+        const value = limited(toShape(d, values[i], cx, false), 0, cut);
+        put(record, RESERVED.has(name.split(".")[0]) ? `attributes.${name}` : name, value);
+      }
+      // `error.kind` is a record's type, an enum's case, or `Error` for a string;
+      // `error.message` is the value as Cairn prints it.
+      if (e.error !== null && error !== undefined) {
+        const [text, plain] = error;
+        const d = e.error;
+        let kind = "Error";
+        if (d !== null && typeof d === "object" && hasOwn(d, "rec")) kind = String(d.rec).replace(/<.*$/, "").split(".").at(-1);
+        else if (d !== null && typeof d === "object" && hasOwn(d, "enum")) {
+          const v = toShape(d, plain, cx, false);
+          kind = typeof v === "string" ? v : typeof v?.kind === "string" ? v.kind : kind;
+        }
+        record.error = { kind, message: limited(text, 0, cut) };
+      }
+      if (e.file) record.code = { file: { path: e.file }, line: { number: e.line } };
+      record.seq = ++seq;
+      if (cut.any) record.cairn = { truncated: true };
+      if (sink) return sink(record);
+      if (isNode || HOST === "deno") return write(terminal ? drawn(record, true) : jsonLine(record));
+      const method = { DEBUG: "debug", INFO: "info", WARN: "warn" }[e.level] ?? "error";
+      console[method](record);
+    },
+  };
+}
+
 function makeOutput() {
   if (isNode) {
     return {
@@ -743,7 +939,7 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -843,6 +1039,7 @@ export async function instantiate(given = {}) {
     // The plain form an `extern`'s values travel in (decision 0069): arrays the loader
     // makes and reads, their items defined rather than set.
     js_array: () => [],
+    ...makeLogs(module, options),
     js_push: (a, v) => {
       defineProperty(a, a.length, { value: v, writable: true, enumerable: true, configurable: true });
     },

@@ -2777,3 +2777,42 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   one line of source, parsed once. Crossing to JavaScript, a property left out is `Keep`
   and `null` is `Clear`, both ways; a `Patch` of an option is C0274, since `Set(None)`
   would read as one of them.
+
+## 2026-12-11: batch two, part two: `Log`
+
+- **The checker** (decision 0073, items 1, 2, 4 to 6). `Log` is a standard module, as
+  `Console` is, and uses nothing. Its message must be written at the call (C0296, with a
+  guessed fix that wraps a name in `$"{...}"`), and each value in it must be a name or a
+  chain of members (C0297), which names its attribute in snake case: `{order.CustomerId}`
+  is `order.customer_id`. `Log.Inf` suggests `Info`, `Log.Warn` without a call and
+  `Log(...)` are refused as `Console`'s are, and a declaration of one's own named `Log`
+  hides it.
+- **The code generator** writes each call as an event in a `cairn.logs` section, one JSON
+  line each, its attributes described as an `extern`'s values are, so a record crosses as
+  an index and plain values. A call asks the loader first whether its event is on, and
+  only then works out its values, each once, into locals; the message is built from them.
+  **Dead end:** the import was to be `Import::Log`, `cairn.log`, but `Math.Log` already
+  has both names; it is `LogRecord`, `cairn.log_record`.
+- **The loader** draws a record for a person on a terminal, writes a JSON line to stderr
+  otherwise, and uses the console's four methods in a browser or a worker; `cairn test`
+  keeps a test's records with what it printed. `CAIRN_LOG` sets levels, per namespace
+  too, and `off`. Values are cut at 8,192 characters, 100 items and 8 levels, and marked;
+  an event is written 100 times a second, then once in a hundred. **What happened:** a
+  whole record logged as `{order}` kept its fields as written (`CustomerId`) while
+  `{order.CustomerId}` became `customer_id`; the loader now names a record's fields by
+  the compiler's rule, and a test holds the two `snake` functions to the same answers
+  (they disagreed on a digit before a capital). An enum given as `error:` came out as
+  JSON; the code generator now sends its printed text beside its value, and the loader
+  takes `error.kind` from the case. The message itself was never cut, only its values;
+  it is now.
+- **Sampling by the clock's second made a test flaky by design:** 300 records that
+  straddle a second's edge would pass 200. The window now starts at an event's first
+  record.
+- **The run corpus refuses anything on stderr**, which logs now use; the corpus runner
+  sets `CAIRN_LOG=off`, and `tests/host/log-records.mjs` holds the records to their
+  format instead. The run program that logs runs on six hosts, unchanged.
+- **The package's name and version** reach the code generator for `service` and
+  `version`: `cairn.toml`'s `version` is read now, and a `Layout` carries both.
+- **Deferred to milestone 7**, as planned: `Log.With`, request ids and trace context, the
+  panic's `FATAL` record, `[log] release`, `--emit logs`, and records beside output in
+  `cairn mcp`'s `run`.

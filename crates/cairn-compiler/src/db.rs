@@ -428,6 +428,7 @@ impl Database {
             root: &layout.root,
             consts: &consts.values,
             sources: &sources,
+            package: layout.package.as_ref(),
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.
@@ -1266,6 +1267,7 @@ mod tests {
         let mut db = Database::new();
         db.set_project(Layout {
             modules: None,
+            package: None,
             root: files[0].1.split('.').next().unwrap_or("").to_string(),
             members: files
                 .iter()

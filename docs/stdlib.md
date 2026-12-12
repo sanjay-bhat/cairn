@@ -187,8 +187,8 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 |---|---|---|---|
 | `Console.Print` | `void Print(T value)`: its text and a line break | — | built |
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
-| `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | Phase 4, milestone 6 |
-| `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 6 |
+| `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | built |
+| `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 7 |
 | `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
 | `panic`, `todo` | | saying so | built |
 

@@ -138,6 +138,10 @@ pub(super) enum Import {
     JsIsUndefined,
     /// `() -> undefined`
     JsUndefined,
+    /// `(event) -> bool`: whether a `Log` event is on (decision 0073).
+    LogOn,
+    /// `(event, message, values, error)`: a log record.
+    LogRecord,
     JsFromI32,
     JsFromI64,
     JsFromF64,
@@ -194,7 +198,7 @@ impl Import {
             Import::FormatLong => ("cairn", "format_long"),
             Import::HashSeed => ("cairn", "hash_seed"),
             Import::Pow => ("cairn", "pow"),
-            Import::Log => ("cairn", "log"),
+            Import::LogRecord => ("cairn", "log_record"),
             Import::Exp => ("cairn", "exp"),
             Import::ParseOk => ("cairn", "parse_ok"),
             Import::ParseLong => ("cairn", "parse_long"),
@@ -228,6 +232,8 @@ impl Import {
             Import::JsLen => ("cairn", "js_len"),
             Import::JsIsUndefined => ("cairn", "js_is_undefined"),
             Import::JsUndefined => ("cairn", "js_undefined"),
+            Import::LogOn => ("cairn", "log_on"),
+            Import::Log => ("cairn", "log"),
             Import::JsFromI32 => ("cairn", "js_from_i32"),
             Import::JsFromI64 => ("cairn", "js_from_i64"),
             Import::JsFromF64 => ("cairn", "js_from_f64"),
@@ -286,6 +292,16 @@ impl Import {
             Import::StreamClose => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
             Import::TaskBreathe => (vec![ValType::I32], vec![]),
             Import::JsArray | Import::JsUndefined => (vec![], vec![ValType::EXTERNREF]),
+            Import::LogOn => (vec![ValType::I32], vec![ValType::I32]),
+            Import::LogRecord => (
+                vec![
+                    ValType::I32,
+                    ValType::EXTERNREF,
+                    ValType::EXTERNREF,
+                    ValType::EXTERNREF,
+                ],
+                vec![],
+            ),
             Import::JsPush => (vec![ValType::EXTERNREF, ValType::EXTERNREF], vec![]),
             Import::JsAt => (
                 vec![ValType::EXTERNREF, ValType::I32],

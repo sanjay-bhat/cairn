@@ -165,6 +165,7 @@ pub(super) fn std_needs(path: &[&str]) -> Option<&'static [&'static str]> {
         ["Random", ..] => &["Random"],
         ["Dom", ..] => &["Dom"],
         ["Console", ..]
+        | ["Log", ..]
         | ["Math", ..]
         | ["Assert", ..]
         | ["Score", ..]

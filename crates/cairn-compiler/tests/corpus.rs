@@ -164,6 +164,9 @@ fn run(node: &str, wasm: &[u8], rel: &str, grant: Option<&str>) -> Ran {
     std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
     let mut command = Command::new(node);
     command.arg(dir.join("p.mjs"));
+    // Log records (decision 0073) go to stderr, which a run program must leave empty: they
+    // are off here, and `tests/host/log-records.mjs` holds them to their format.
+    command.env("CAIRN_LOG", "off");
     // `//@ grant: Db,Clock`: what the host grants this run (decision 0063). Without the
     // line it grants nothing, as `cairn run` does.
     if let Some(list) = grant {

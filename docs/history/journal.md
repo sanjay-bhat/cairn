@@ -2992,3 +2992,14 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Worked first time**, but for the expected text of one message in the new test
   (`.Cents`, as the loader writes a path). A module with an `async extern` says it waits
   (`cairn.needs`), so a host that can't is refused at start, as for `await`.
+
+## 2026-12-12: a hello world without the bindings' code
+
+- **What happened.** `async extern` brought hello world to 48,518 bytes of its 51,200:
+  every loader carried the code that binds `extern`s and checks what crosses, whether or
+  not the module bound anything, and `Std.Http` is about to add more.
+- **Decided.** That code (what a value must be to cross, the shapes each way, `bindExterns`)
+  is a region of the loader now, kept for a module with an `extern` or a log, whose values
+  go through the same checks, and left out otherwise. Hello world is 32,169 bytes, a third
+  smaller than it has been since the bindings arrived. Only three captured built-ins of
+  the region are named outside it, inside functions that never run without a binding.

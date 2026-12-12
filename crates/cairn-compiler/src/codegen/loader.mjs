@@ -96,6 +96,7 @@ const hasOwn = Object.hasOwn;
 const isInteger = Number.isInteger;
 const asIntN = BigInt.asIntN;
 
+// @region bindings: left out of a module with no `extern` and no log (`loader_js_for`).
 // What a value from JavaScript must be to cross into each Cairn type, checked as it is,
 // never converted (decision 0068): `"5"` is not an `int`, and `2 ** 32` doesn't wrap.
 const FITS = {
@@ -571,6 +572,7 @@ function fieldsIn(fields, v, cx, path, depth) {
   }
   return out;
 }
+// @end bindings
 
 export function ungranted(module, granted = []) {
   return declares(module).filter((c) => !granted.some((g) => covers(g, c)));

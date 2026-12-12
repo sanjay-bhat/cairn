@@ -626,10 +626,13 @@ pub fn loader_js(wasm_file_name: &str) -> String {
 pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    // One loader for each set of regions left out, made once.
-    static MADE: OnceLock<Mutex<HashMap<(bool, bool), &'static str>>> = OnceLock::new();
+    // One loader for each set of regions kept, made once.
+    type Made = Mutex<HashMap<(bool, bool, bool), &'static str>>;
+    static MADE: OnceLock<Made> = OnceLock::new();
     let logs = !super::logs_lines(wasm).is_empty();
     let host = imports_with_prefix(wasm, "host_");
+    // The checks values cross by: for a module's `extern`s, and for what its logs carry.
+    let bindings = logs || !super::externs_lines(wasm).is_empty();
     if logs && host {
         return loader_js(wasm_file_name);
     }
@@ -637,7 +640,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry((logs, host))
+        .entry((logs, host, bindings))
         .or_insert_with(|| {
             let mut src = LOADER.to_string();
             if !logs {
@@ -650,6 +653,13 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
                     "const makeHost = () => ({ imports: {}, timer: () => ({ done: Promise.resolve(), stop() {} }) });",
                 );
                 src = without_region(&src, "host-wait", "");
+            }
+            if !bindings {
+                src = without_region(
+                    &src,
+                    "bindings",
+                    "const bindExterns = () => ({ __proto__: null });",
+                );
             }
             Box::leak(without_comments(&src).into_boxed_str())
         });
@@ -766,17 +776,30 @@ mod loader_tests {
             full.len(),
             slim.len()
         );
+        // The checks values cross by go with a module's bindings and its logs, and with
+        // nothing else: a hello world carries none of them.
+        assert!(has(&slim, "const bindExterns = () =>") && !has(&slim, "function fromShape"));
         let logging = loader_js_for("p.wasm", &logs);
         assert!(has(&logging, "log_record") && !has(&logging, "host_now_nanos"));
+        assert!(has(&logging, "function toShape"));
         let timing = loader_js_for("p.wasm", &host);
         assert!(!has(&timing, "log_record") && has(&timing, "host_now_nanos"));
+        assert!(!has(&timing, "function fromShape"));
+        let binding = {
+            let mut m = bare.clone();
+            m.extend(super::super::externs_section(&[
+                "{\"types\":{}}".to_string()
+            ]));
+            loader_js_for("p.wasm", &m)
+        };
+        assert!(has(&binding, "function fromShape") && !has(&binding, "log_record"));
         assert!(
             has(&timing, "host_sleep"),
             "the host-wait region went with the host's"
         );
         assert_eq!(loader_js_for("p.wasm", &both), full);
         // The markers are where `without_region` looks for them, each once.
-        for name in ["logs", "host", "host-wait"] {
+        for name in ["logs", "host", "host-wait", "bindings"] {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");
             assert_eq!(LOADER.matches(&begin).count(), 1, "{name}");

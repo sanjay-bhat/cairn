@@ -3094,3 +3094,33 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Found:** `examples/07-async-fetch.crn` checks against the real namespace (its `Stars`
   field given its `[Name]`), but can't be built: a `?` that converts the error through
   `From` isn't compiled yet. That is its own piece of work.
+
+## 2026-12-12: `?` that converts an error, which CI found missing
+
+- **What happened.** The push of `Std.Http`'s requests went red on one step: the examples'
+  test blocks. Examples 07 and 09 had been skipped for as long as `Http.Get` was a name for
+  a later phase. With `Http` real, they reached their `?`, which turns an `HttpError` into
+  the function's own error through `From`, and the code generator had never compiled that.
+- **Found.** Chapter 2 has promised that `?` since Phase 2, and nothing held it: the
+  checker let a `?` carry any error type out of a function that fails with any other, with
+  or without a `From`, and the build then said no phase had it on its list.
+- **Built.** The checker's rule (C0214, widened): the two error types are the same, or
+  the function's has a `public static` `From` that takes exactly the other and gives
+  itself, with a body, not `async`, not generic. The message says which to write: the
+  `extend ... : From<...>` block, or `.MapErr(e => ...)?` where the type can't have one.
+  The `?` is a call, so what `From` uses is asked of the function the `?` is in. The code
+  generator asks the same question and calls it on the way out.
+- **Not built.** A type has one `From`, since a type has one method of a name: a second
+  `extend AppError : From<IoError>` is still C0211. Telling several apart by what they
+  take is a design question of its own, and the spec now says so.
+- **Found on the way.** Example 07 built for the first time, so its test ran, and failed:
+  a test's setup runs the file's top-level `let`s, and the example's was its two requests.
+  The loader had refused to start any module joined to `Std.Http` without `Net`; now it
+  starts, and the request function stops whatever calls it ungranted, since code that
+  reaches it has to declare `Net` and a program that declares it ungranted never starts.
+  The example keeps its tuple `await` in a function, so its pure test stays pure. Run with
+  a stand-in for `fetch`, it prints one repository and one that doesn't exist.
+- **Left.** A program that forgets `using Std.Http;` still checks, because `Http`,
+  `HttpError` and `HttpResponse` are also in the checker's table of names for later
+  phases, and is then told a later phase compiles it. They leave the table when
+  `Http.Serve` lands and the name is whole; six corpus programs gain their `using` then.

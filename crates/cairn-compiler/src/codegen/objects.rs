@@ -850,6 +850,27 @@ impl<'a> Gen<'a> {
         iface.methods.iter().find(|m| m.name == name).cloned()
     }
 
+    /// The `From` by which `?` turns a `failed` into a `wanted`, as the checker found it
+    /// (`Checker::error_from`: the two must agree).
+    pub(super) fn error_from(&self, failed: &Ty, wanted: &Ty) -> Option<Member> {
+        let Ty::Named(_, args) = wanted else {
+            return None;
+        };
+        if !args.is_empty() {
+            return None;
+        }
+        let from = self.method_sig(wanted, "From")?;
+        let (_, decl) = self.method_decl(wanted, "From")?;
+        (from.is_static
+            && !from.is_async
+            && decl.body.is_some()
+            && from.generics.is_empty()
+            && from.params.len() == 1
+            && from.params[0].ty == *failed
+            && from.ret == *wanted)
+            .then(|| Member::Method(wanted.clone(), "From".to_string(), Vec::new()))
+    }
+
     /// The method as written in the type's (or interface's) own declaration.
     fn own_decl(&self, t: &Ty, name: &str) -> Option<(&'a Item, &'a FnDecl)> {
         let Ty::Named(n, _) = t else {
@@ -2288,11 +2309,14 @@ impl FnGen<'_, '_> {
     pub(super) fn try_(&mut self, inner: &Expr, span: Span) -> R<Ty> {
         let t = self.ty(inner);
         let ret = self.ret.clone();
+        // One error type turned into another by the function's own `From` (chapter 2).
+        let convert = match (&t, &ret) {
+            (Ty::Result(_, e), Ty::Result(_, f)) if e != f => self.m.error_from(e, f),
+            _ => None,
+        };
         let ok = match (&t, &ret) {
             (Ty::Option(_), Ty::Option(_)) => true,
-            // Turning one error type into another (`From`) comes with the interfaces'
-            // static methods.
-            (Ty::Result(_, e), Ty::Result(_, f)) => e == f,
+            (Ty::Result(_, e), Ty::Result(_, f)) => e == f || convert.is_some(),
             _ => false,
         };
         if !ok {
@@ -2327,6 +2351,10 @@ impl FnGen<'_, '_> {
             let cs = self.case_struct(&ret, 1, span)?;
             self.emit(I::I32Const(1));
             self.held(&t, v, 1, span)?;
+            if let Some(from) = convert {
+                let key = self.m.member_key(from);
+                self.call(key);
+            }
             self.emit(I::StructNew(cs));
         }
         self.free_scoped(0);

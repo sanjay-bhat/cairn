@@ -201,14 +201,25 @@ Result<int, ParseError> ParseDigit(string s, int offset) {
 }
 ```
 
-**`?` propagates:** in a function returning `Result<T, E>`, `expr?` unwraps an `Ok` or returns the `Err`. The error types must match, or there must be a `From` conversion:
+**`?` propagates:** in a function returning `Result<T, E>`, `expr?` unwraps an `Ok` or returns the `Err`. The error types must match, or the function's error type must say how it is made from the other, with a static `From`:
 
-<!-- unchecked: a fragment: assumes `AppError` -->
 ```cairn
+enum ParseError { Bad(string Text) }
+enum AppError { BadInput(string Why) }
+
 extend AppError : From<ParseError> {
     public static AppError From(ParseError e) => AppError.BadInput(e.ToString());
 }
+
+Result<int, ParseError> Parse(string s) => if (s == "1") Ok(1) else Err(ParseError.Bad(s));
+
+Result<int, AppError> Next(string s) {
+    let n = Parse(s)?;      // an `Err(ParseError)` leaves as `Err(AppError.From(it))`
+    return Ok(n + 1);
+}
 ```
+
+The `?` calls `From` on the way out, so what `From` uses is asked of the function the `?` is in. The conversion is a `public static` method named `From` that takes exactly the one type and gives the other, with a body, not `async` and not generic. A type has one `From` today, so it converts from one other type; a second error type is converted where it arises, `Parse(s).MapErr(e => ...)?`. Anything else is C0214, which says which of the two to write.
 
 **A `Result` can't be dropped by accident.** A statement whose value is a `Result`, such as `Save(note);`, gets a warning: the error in it would be lost. Pass it on with `?`, deal with it with `match` or `is Err(e)`, or write `let _ = Save(note);` to drop it on purpose ([decision 0037](../docs/decisions/0037-an-ignored-result-is-a-warning.md)). An `Option` left unused gets no warning: dropping one, as `list.RemoveLast();` does, is ordinary.
 

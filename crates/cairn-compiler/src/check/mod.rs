@@ -4700,8 +4700,9 @@ impl Checker<'_> {
                         self.check_try_context(e.span, true);
                         *v
                     }
-                    Ty::Result(v, _) => {
+                    Ty::Result(v, failed) => {
                         self.check_try_context(e.span, false);
+                        self.try_converts(&failed, e.span);
                         *v
                     }
                     t if t.is_vague() => Ty::Unknown,
@@ -6825,6 +6826,61 @@ impl Checker<'_> {
                 .with_label("can't return early from here"),
             );
         }
+    }
+
+    /// `x?` where `x` fails with one type and the function with another: the function's
+    /// error type has to say how it is made from the other, with a static `From` (chapter
+    /// 2). The `?` calls it, so what it uses is asked of the function the `?` is in.
+    fn try_converts(&mut self, failed: &Ty, span: Span) {
+        let Some(Ty::Result(_, wanted)) = self.ctx.ret.clone() else {
+            return;
+        };
+        if *failed == *wanted || failed.is_vague() || wanted.is_vague() {
+            return;
+        }
+        if let Some(from) = self.error_from(failed, &wanted) {
+            self.need(&from.uses, span, Why::Calls(&format!("{wanted}.From")));
+            return;
+        }
+        let mut d = Diagnostic::error(
+            "C0214",
+            format!("`?` can't turn a `{failed}` into the `{wanted}` this function fails with"),
+            span,
+        )
+        .with_label(format!("this fails with `{failed}`"));
+        d = match &*wanted {
+            Ty::Named(n, args) if args.is_empty() && self.method_of(n, "From").is_some() => d
+                .with_note(format!(
+                    "`{wanted}.From` isn't that conversion: one is `public static {wanted} From({failed} e)`, with a body, not `async` and not generic, and a type has one `From`"
+                ))
+                .with_note("or convert here: `.MapErr(e => ...)?`"),
+            Ty::Named(_, args) if args.is_empty() => d.with_note(format!(
+                "say how with `extend {wanted} : From<{failed}> {{ public static {wanted} From({failed} e) => ...; }}`, or convert here: `.MapErr(e => ...)?`"
+            )),
+            _ => d.with_note("convert it here: `.MapErr(e => ...)?`"),
+        };
+        self.err(d);
+    }
+
+    /// The `From` by which `?` turns a `failed` into a `wanted`: a static method of
+    /// `wanted`, with a body, that takes exactly a `failed` and gives a `wanted`. The code
+    /// generator asks the same question (`Gen::error_from`), and the two answers must agree.
+    fn error_from(&self, failed: &Ty, wanted: &Ty) -> Option<FnSig> {
+        let Ty::Named(n, args) = wanted else {
+            return None;
+        };
+        if !args.is_empty() {
+            return None;
+        }
+        let from = self.method_of(n, "From")?;
+        (from.is_static
+            && !from.is_async
+            && from.has_body
+            && from.generics.is_empty()
+            && from.params.len() == 1
+            && from.params[0].ty == *failed
+            && from.ret == *wanted)
+            .then_some(from)
     }
 
     fn await_ty(&mut self, t: Ty, span: Span) -> Ty {

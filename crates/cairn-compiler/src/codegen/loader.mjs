@@ -179,8 +179,17 @@ export function bindExterns(module, modules, hooks) {
     } else {
       // One of the loader's own, for a program granted what it needs; else the host's.
       const mine = from.startsWith("cairn:") ? OWN_MODULES[from] : undefined;
-      if (from.startsWith("cairn:") && (mine === undefined || mine === null || !hooks.granted(mine.needs))) {
-        missing.push(`\`${from}\`, which is the loader's own and needs \`${mine?.needs ?? "a loader that has it"}\``);
+      if (from.startsWith("cairn:") && (mine === undefined || mine === null)) {
+        missing.push(`\`${from}\`, which this loader doesn't have`);
+        continue;
+      }
+      // Not granted: the code that reaches it declares the capability, and a program that
+      // declares one it isn't granted never starts. Code that only sits beside it (a test
+      // of the same file) runs, and the function itself stops whatever does call it.
+      if (mine && !hooks.granted(mine.needs)) {
+        out[`js:${from}`] ??= { __proto__: null };
+        out[`js:${from}`][name] = () =>
+          hooks.panic(`\`${shown}\` needs \`${mine.needs}\`, which this program's host doesn't grant`);
         continue;
       }
       const m = mine ? mine.exports : handed(from);

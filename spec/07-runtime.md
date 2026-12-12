@@ -148,12 +148,27 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
   |---|---|---|
   | `Std.Http` | Requests over the host's `fetch`; a body as text, a typed value, `Bytes` or a `Stream<Bytes>`; cancelling a task aborts its request | `Net` |
   | `Std.Http` | `Http.Serve` | `Serve` |
-  | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, a stream of ticks, `WithTimeout` | `Clock` |
-  | `Std.Random` | Numbers and bytes from the host's cryptographic generator; there is no weaker one | `Random` |
+  | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (built); a stream of ticks, with `Std.Dom` | `Clock` |
+  | `Std.Random` | Numbers and bytes from the host's cryptographic generator; there is no weaker one (built) | `Random` |
   | `Std.Dom` | The page and canvas, in a browser. Events arrive as streams (`await foreach (click in button.Clicks())`), so the standard library hands the host no function to keep; what must be settled while the browser delivers the event is said when subscribing (`form.Submits(preventDefault: true)`) | `Dom` |
   | `Std.Crypto` | Hashing, and verifying a signature | none |
 
   `Fs` and `Env` wait for Phase 5, with scoped grants and `Secret<T>`.
+- **A namespace is Cairn code over a few of the host's own functions** ([decision 0077](../docs/decisions/0077-time-and-randomness.md)): `Std.Time` and `Std.Random` are files of Cairn carried in the compiler, joined to a program that opens them with `using`. Only their own code reaches the host, through calls no program can write. A file that doesn't open a namespace doesn't see its types (C0202 says which `using` to add), and a program that declares a type of one of its names has its own. In `cairn test` the clock is virtual, starting at 2026-01-01T00:00:00Z and moving only when every task waits, and the generator is seeded, so a test of time or chance gives one answer, at once.
+
+  ```cairn
+  using Std.Time;
+
+  async string Summary(string text) uses Clock {
+      await Time.Sleep(Duration.Milliseconds(250L));
+      return text;
+  }
+
+  async string Quick(string text) uses Clock {
+      let r = await Summary(text).WithTimeout(Duration.Seconds(30L));
+      return if (r is Ok(s)) s else "too slow";
+  }
+  ```
 - **`extern` declarations** bind other JS functions with a Cairn signature and a `uses` clause:
 
   ```cairn

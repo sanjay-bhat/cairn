@@ -3675,6 +3675,41 @@
             "decision:0076",
             "decision:0044"
           ]
+        },
+        {
+          "id": "d0077-time-random",
+          "title": "A clock that waits for you",
+          "scene": "ledger",
+          "caption": "Std.Time and Std.Random arrived, written in Cairn itself. In a test the clock is make-believe and the dice are loaded, so time and chance give one answer.",
+          "rows": [
+            [
+              "Duration.Seconds(90)",
+              "prints 1m30s"
+            ],
+            [
+              "a 30-second timeout, tested",
+              "4 milliseconds"
+            ],
+            [
+              "Random.Int(1, 7) in a test",
+              "the same rolls every run"
+            ],
+            [
+              "Time.Now() with no using",
+              "a certain fix adds it"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The namespaces are Cairn code over a few of the host's own functions."
+            }
+          ],
+          "file": "decision 0077",
+          "sources": [
+            "decision:0077",
+            "doc:docs/stdlib.md"
+          ]
         }
       ]
     },

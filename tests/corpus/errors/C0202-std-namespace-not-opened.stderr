@@ -1,0 +1,7 @@
+error[C0202]: unknown name `Time`
+  --> errors/C0202-std-namespace-not-opened.crn:6:11
+   |
+ 6 | let now = Time.Now();
+   |           ^^^^ `Time` is in `Std.Time`
+help: add `using Std.Time;` at the top of the file
+

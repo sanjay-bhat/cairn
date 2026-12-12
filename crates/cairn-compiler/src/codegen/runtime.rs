@@ -138,6 +138,17 @@ pub(super) enum Import {
     JsIsUndefined,
     /// `() -> undefined`
     JsUndefined,
+    /// The loader's own functions that the standard library's namespaces call as `Host.X`
+    /// (`check::std_ns::host`, decision 0077): `() -> i64` nanoseconds of the wall clock and
+    /// of the clock that never goes backwards; `(task, i64)` a pause of that many
+    /// nanoseconds; `(i32, i32) -> i32` and `() -> f64` from the host's generator.
+    HostNowNanos,
+    HostMonotonicNanos,
+    HostSleep,
+    /// `(task, waited for, i64) -> bool`: whether the task finished in time.
+    HostFinishes,
+    HostRandomInt,
+    HostRandomDouble,
     /// `(event) -> bool`: whether a `Log` event is on (decision 0073).
     LogOn,
     /// `(event, message, values, error)`: a log record.
@@ -232,6 +243,12 @@ impl Import {
             Import::JsLen => ("cairn", "js_len"),
             Import::JsIsUndefined => ("cairn", "js_is_undefined"),
             Import::JsUndefined => ("cairn", "js_undefined"),
+            Import::HostNowNanos => ("cairn", "host_now_nanos"),
+            Import::HostMonotonicNanos => ("cairn", "host_monotonic_nanos"),
+            Import::HostSleep => ("cairn", "host_sleep"),
+            Import::HostFinishes => ("cairn", "host_finishes"),
+            Import::HostRandomInt => ("cairn", "host_random_int"),
+            Import::HostRandomDouble => ("cairn", "host_random_double"),
             Import::LogOn => ("cairn", "log_on"),
             Import::Log => ("cairn", "log"),
             Import::JsFromI32 => ("cairn", "js_from_i32"),
@@ -292,6 +309,14 @@ impl Import {
             Import::StreamClose => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
             Import::TaskBreathe => (vec![ValType::I32], vec![]),
             Import::JsArray | Import::JsUndefined => (vec![], vec![ValType::EXTERNREF]),
+            Import::HostNowNanos | Import::HostMonotonicNanos => (vec![], vec![ValType::I64]),
+            Import::HostSleep => (vec![ValType::I32, ValType::I64], vec![]),
+            Import::HostFinishes => (
+                vec![ValType::I32, ValType::EXTERNREF, ValType::I64],
+                vec![ValType::I32],
+            ),
+            Import::HostRandomInt => (vec![ValType::I32, ValType::I32], vec![ValType::I32]),
+            Import::HostRandomDouble => (vec![], vec![ValType::F64]),
             Import::LogOn => (vec![ValType::I32], vec![ValType::I32]),
             Import::LogRecord => (
                 vec![
@@ -599,20 +624,48 @@ pub fn loader_js(wasm_file_name: &str) -> String {
 /// `log_on` nor `log_record`, so the loader's logs (decision 0073) are left out, and a
 /// hello world stays within its size budget (decision 0007).
 pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
-    static WITHOUT_LOGS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    if !super::logs_lines(wasm).is_empty() {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    // One loader for each set of regions left out, made once.
+    static MADE: OnceLock<Mutex<HashMap<(bool, bool), &'static str>>> = OnceLock::new();
+    let logs = !super::logs_lines(wasm).is_empty();
+    let host = imports_with_prefix(wasm, "host_");
+    if logs && host {
         return loader_js(wasm_file_name);
     }
+    let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
+    let shipped = *made
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry((logs, host))
+        .or_insert_with(|| {
+            let mut src = LOADER.to_string();
+            if !logs {
+                src = without_region(&src, "logs", "const makeLogs = () => ({});");
+            }
+            if !host {
+                src = without_region(
+                    &src,
+                    "host",
+                    "const makeHost = () => ({ imports: {}, timer: () => ({ done: Promise.resolve(), stop() {} }) });",
+                );
+                src = without_region(&src, "host-wait", "");
+            }
+            Box::leak(without_comments(&src).into_boxed_str())
+        });
     let quoted = crate::diag::json_str(wasm_file_name);
-    WITHOUT_LOGS
-        .get_or_init(|| {
-            without_comments(&without_region(
-                LOADER,
-                "logs",
-                "const makeLogs = () => ({});",
-            ))
-        })
-        .replace("\"__CAIRN_WASM__\"", &quoted)
+    shipped.replace("\"__CAIRN_WASM__\"", &quoted)
+}
+
+/// Whether the module imports a function of the loader's whose name starts with `prefix`.
+fn imports_with_prefix(wasm: &[u8], prefix: &str) -> bool {
+    wasmparser::Parser::new(0).parse_all(wasm).any(|p| match p {
+        Ok(wasmparser::Payload::ImportSection(reader)) => reader
+            .into_imports()
+            .flatten()
+            .any(|i| i.module == "cairn" && i.name.starts_with(prefix)),
+        _ => false,
+    })
 }
 
 /// `src` with the lines from `// @region name` to `// @end name` replaced by `stub`.
@@ -621,13 +674,21 @@ fn without_region(src: &str, name: &str, stub: &str) -> String {
     let end = format!("// @end {name}");
     let mut out = String::with_capacity(src.len());
     let mut inside = false;
+    // A marker is its own line, indented or not, followed by nothing or by `: why`: so
+    // `host` never matches `host-wait`.
+    let begins = |line: &str| {
+        let t = line.trim_start();
+        t == begin
+            || t.strip_prefix(&begin)
+                .is_some_and(|rest| rest.starts_with(':'))
+    };
     for line in src.lines() {
-        if line.starts_with(&begin) {
+        if begins(line) {
             inside = true;
             out.push_str(stub);
             out.push('\n');
         } else if inside {
-            inside = !line.starts_with(&end);
+            inside = line.trim_start() != end;
         } else {
             out.push_str(line);
             out.push('\n');
@@ -667,30 +728,60 @@ fn without_comments(src: &str) -> String {
 mod loader_tests {
     use super::*;
 
-    /// A module that never logs gets a loader without its logs; one that logs, the whole.
+    /// A module gets a loader without the parts it can't reach: the logs without a
+    /// `cairn.logs` section, the clock and the generator without a `host_` import.
     #[test]
-    fn a_module_that_never_logs_gets_a_loader_without_its_logs() {
+    fn a_module_gets_a_loader_without_what_it_cannot_reach() {
         let full = loader_js("p.wasm");
-        let slim = loader_js_for("p.wasm", b"\0asm\x01\0\0\0");
-        assert!(full.contains("log_record"), "the whole loader has the logs");
-        assert!(!slim.contains("log_record"), "the region was left in");
+        let bare = b"\0asm\x01\0\0\0".to_vec();
+        let mut logs = bare.clone();
+        logs.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
+        let host = {
+            use wasm_encoder::{EntityType, ImportSection, Module, TypeSection, ValType};
+            let mut types = TypeSection::new();
+            types.ty().function([], [ValType::I64]);
+            let mut imports = ImportSection::new();
+            imports.import("cairn", "host_now_nanos", EntityType::Function(0));
+            let mut m = Module::new();
+            m.section(&types);
+            m.section(&imports);
+            m.finish()
+        };
+        let mut both = host.clone();
+        both.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
+        let has = |js: &str, what: &str| js.contains(what);
+        let slim = loader_js_for("p.wasm", &bare);
+        assert!(!has(&slim, "log_record") && !has(&slim, "host_now_nanos"));
         assert!(
-            slim.contains("const makeLogs = () => ({});"),
-            "the stub is missing"
+            has(&slim, "const makeLogs = () => ({});"),
+            "the logs' stub is missing"
         );
         assert!(
-            full.len() > slim.len() + 4000,
+            has(&slim, "const makeHost = () =>"),
+            "the host's stub is missing"
+        );
+        assert!(
+            full.len() > slim.len() + 8000,
             "{} against {}",
             full.len(),
             slim.len()
         );
-        // The markers are where `without_region` looks for them.
-        assert_eq!(LOADER.matches("\n// @region logs").count(), 1);
-        assert_eq!(LOADER.matches("\n// @end logs").count(), 1);
-        let logs = super::super::logs_section(&["{\"types\":{}}".to_string()]);
-        let mut module = b"\0asm\x01\0\0\0".to_vec();
-        module.extend(logs);
-        assert_eq!(loader_js_for("p.wasm", &module), full);
+        let logging = loader_js_for("p.wasm", &logs);
+        assert!(has(&logging, "log_record") && !has(&logging, "host_now_nanos"));
+        let timing = loader_js_for("p.wasm", &host);
+        assert!(!has(&timing, "log_record") && has(&timing, "host_now_nanos"));
+        assert!(
+            has(&timing, "host_sleep"),
+            "the host-wait region went with the host's"
+        );
+        assert_eq!(loader_js_for("p.wasm", &both), full);
+        // The markers are where `without_region` looks for them, each once.
+        for name in ["logs", "host", "host-wait"] {
+            let begin = format!("// @region {name}:");
+            let end = format!("// @end {name}\n");
+            assert_eq!(LOADER.matches(&begin).count(), 1, "{name}");
+            assert_eq!(LOADER.matches(&end).count(), 1, "{name}");
+        }
     }
 
     #[test]

@@ -1666,7 +1666,7 @@ mod tests {
         }
         let later = temp_program(
             "later.crn",
-            "test \"later\" { let d = Duration.Seconds(4); Assert.Equal(d.Count, 4); }\n",
+            "test \"later\" { let d = Schema.Of(4); Assert.Equal(d.Count, 4); }\n",
         );
         let out = run(&args(&["test", &later.to_string_lossy()]));
         assert!(out.success, "{}", out.stdout);
@@ -1709,16 +1709,13 @@ mod tests {
 
     #[test]
     fn build_reports_type_errors_and_later_phases() {
-        let path = temp_program(
-            "bad.crn",
-            "let x: int = \"no\";\nlet xs = Duration.Seconds(4);\n",
-        );
+        let path = temp_program("bad.crn", "let x: int = \"no\";\nlet xs = Schema.Of(4);\n");
         let out = run(&args(&["build", &path.to_string_lossy()]));
         assert!(!out.success);
         assert!(out.stderr.contains("error[C0204]"), "{}", out.stderr);
         // Type errors come first; code generation only runs on a program that checks.
         assert!(!out.stderr.contains("C0301"), "{}", out.stderr);
-        std::fs::write(&path, "let xs = Duration.Seconds(4);\n").unwrap();
+        std::fs::write(&path, "let xs = Schema.Of(4);\n").unwrap();
         let out = run(&args(&["build", &path.to_string_lossy()]));
         assert!(out.stderr.contains("error[C0301]"), "{}", out.stderr);
         assert!(out.stderr.contains("later phase"), "{}", out.stderr);

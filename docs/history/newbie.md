@@ -727,6 +727,10 @@ The second detective studied zero-knowledge proofs: maths that lets you prove so
 
 The framework Cairn will grow after its first release got a name: Dolmen. A dolmen is a few standing stones with a big flat one laid across the top, built as a shelter about 5,000 years ago. A cairn marks the trail; a dolmen is where you shelter. The maintainer pointed out that a cairn is many stones stacked together, so more than one framework can stand on Cairn, and three more stone names were put aside for later: Lintel (the stone over a doorway), Quarry (where stones come from) and Basalt (the hard rock under everything). Names like Bedrock and Granite were left alone: big AI companies already use them, and nobody wants to explain which Granite they meant.
 
+### Clocks and dice (decision 77)
+
+Cairn learned to tell the time and roll dice, and it did it in Cairn itself: the code that turns a number of nanoseconds into "1h30m0s", or a moment into `2026-12-12T09:30:00.000Z`, is ordinary Cairn that ships inside the compiler, joined to any program that asks for it with `using Std.Time;`. Forget the `using` and the compiler tells you exactly which line to add. The clever part is in tests: there the clock is make-believe. It starts at midnight on 1 January 2026 and only moves when every part of the program is waiting, so a test that waits thirty seconds finishes before you can blink, and says exactly thirty seconds went by. The dice are loaded too, in the good way: in a test they roll the same numbers every time, so a test of chance gives the same answer twice.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

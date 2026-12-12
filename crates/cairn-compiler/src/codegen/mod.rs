@@ -138,7 +138,23 @@ fn compile_with(
     source: Option<&SourceFile>,
 ) -> Result<TestBuild, Vec<Diagnostic>> {
     crate::with_big_stack(|| {
-        let mut m = Gen::new(file, &analysis.types, &analysis.syms);
+        // The standard library's namespaces the program opens are compiled with it: their
+        // declarations joined to its, and their bodies' types from their own check.
+        let opened = crate::check::std_ns::opened(std::iter::once(file));
+        let joined;
+        let mut types;
+        let (file, types) = if opened.is_empty() {
+            (file, &analysis.types)
+        } else {
+            joined = crate::check::std_ns::joined(file, &opened);
+            types = crate::check::Types::default();
+            types.absorb(&analysis.types);
+            for ns in &opened {
+                types.absorb(&crate::check::std_ns::analysis(ns).types);
+            }
+            (&joined, &types)
+        };
+        let mut m = Gen::new(file, types, &analysis.syms);
         m.test_mode = tests;
         m.sources = source.map(std::slice::from_ref).unwrap_or(&[]);
         finish_program(m)
@@ -1379,14 +1395,16 @@ impl<'a> Gen<'a> {
         // anything (decision 0046): a program that can wait says so (decision 0047).
         let mut needs = Vec::new();
         // What can make a program pause: starting or awaiting a task, pulling an item, and
-        // waiting on a group (milestone 5's review: `Task.All` of an empty list pauses too).
-        // A producer's own `yield` runs only once something pulls, and a group's cancelling
-        // or a stream's closing only after one of these.
+        // waiting on a group (milestone 5's review: `Task.All` of an empty list pauses too),
+        // and sleeping (decision 0077). A producer's own `yield` runs only once something
+        // pulls, and a group's cancelling or a stream's closing only after one of these.
         if [
             runtime::Import::TaskStart,
             runtime::Import::TaskAwait,
             runtime::Import::StreamNext,
             runtime::Import::GroupNext,
+            runtime::Import::HostSleep,
+            runtime::Import::HostFinishes,
         ]
         .iter()
         .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
@@ -1475,6 +1493,9 @@ fn lines_section(
             continue;
         };
         let (file, local) = match one {
+            // A standard namespace's code, compiled with a program of one file, is from no
+            // file of it.
+            true if crate::check::std_ns::is_std(Span::at(offset)) => (usize::MAX, 0),
             true => (0, offset),
             false => {
                 let file = Span::at(offset).file();
@@ -3804,6 +3825,36 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     // ------------------------------------------------------------------------ calls
 
+    /// `Host.NowNanos()` and the rest (`check::std_ns::host`): one of the loader's own
+    /// functions, called from a standard namespace's code (decision 0077).
+    fn host_call(&mut self, name: &str, args: &[Arg], span: Span) -> R<Ty> {
+        let Some((params, ret, _, _)) = crate::check::std_ns::host(name) else {
+            return self.unsupported(&format!("`Host.{name}`"), 0, span);
+        };
+        if name == "Sleep" || name == "Finishes" {
+            if !self.awaited_here(span) {
+                let what = format!("a `Host.{name}` not awaited where it is called");
+                return self.unsupported(&what, 0, span);
+            }
+            return match name {
+                "Sleep" => self.host_sleep(&args[0].value),
+                _ => self.host_finishes(&args[0].value, &args[1].value),
+            };
+        }
+        for (a, t) in args.iter().zip(&params) {
+            if self.expr_as(&a.value, t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        self.import(match name {
+            "NowNanos" => Import::HostNowNanos,
+            "MonotonicNanos" => Import::HostMonotonicNanos,
+            "RandomInt" => Import::HostRandomInt,
+            _ => Import::HostRandomDouble,
+        });
+        Ok(ret)
+    }
+
     fn call_expr(&mut self, callee: &Expr, args: &[Arg], span: Span) -> R<Ty> {
         // `Id<int>(1)` and `Box<int>(1)`: the checker recorded the types with the call.
         let callee = match &callee.kind {
@@ -3930,6 +3981,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 }
                 if let ExprKind::Name(b) = &base.kind {
+                    if b.name == "Host" && crate::check::std_ns::is_std(callee.span) {
+                        return self.host_call(&name.name, args, span);
+                    }
                     if b.name == "Log"
                         && self.lookup("Log").is_none()
                         && !self.has_type("Log")
@@ -3964,6 +4018,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return self.unsupported("static methods of a generic type", 2, callee.span);
                 }
                 let bt = self.ty(base);
+                // `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s
+                // `Time.Bound(task, limit)`, as the checker has it.
+                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
+                    let mut all = vec![Arg {
+                        name: None,
+                        value: (**base).clone(),
+                    }];
+                    all.extend(args.iter().cloned());
+                    let time = Ty::Named("Time".into(), Vec::new());
+                    return self.method_call(&time, "Bound", &all, callee.span, span);
+                }
                 // `Shape.Circle(1.0)` and `Counter.Create()`.
                 if let Ty::TypeName(tn) = &bt {
                     if let Some(def) = self.m.syms.types.get(tn) {

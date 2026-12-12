@@ -888,6 +888,113 @@ function makeLogs(module, options) {
 }
 // @end logs
 
+// @region host: left out of a module that calls none of these (`loader_js_for`).
+// The loader's own functions that the standard library's namespaces call as `Host.X`
+// (decision 0077): the wall clock and the clock that never goes backwards, in nanoseconds,
+// and numbers from the host's cryptographic generator. With `clock: "virtual"`, which
+// `cairn test` passes, the clock starts at 2026-01-01T00:00:00Z and moves only when every task waits:
+// a sleep is a timer the loader fires, earliest first, once nothing else can run. With
+// `seed`, numbers come from a seeded generator, the same on every run.
+function makeHost(options) {
+  const virtual = options.clock === "virtual";
+  let wall = 1767225600000n * 1000000n;
+  let mono = 0n;
+  const timers = [];
+  let ticking = false;
+  const tick = () => {
+    ticking = false;
+    timers.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    const next = timers.shift();
+    if (!next) return;
+    wall += next.at - mono;
+    mono = next.at;
+    next.fire();
+    if (timers.length && !ticking) {
+      ticking = true;
+      setTimeout(tick, 0);
+    }
+  };
+  const nowNanos = virtual ? () => wall : () => BigInt(Date.now()) * 1000000n;
+  const start = typeof performance === "object" ? performance.now() : Date.now();
+  const elapsed = () => (typeof performance === "object" ? performance.now() : Date.now()) - start;
+  const monotonicNanos = virtual ? () => mono : () => BigInt(Math.round(elapsed() * 1e6));
+  // A promise that settles after `nanos`, and a way to settle it sooner (when cancelled).
+  const timer = (nanos) => {
+    let fire;
+    const done = new Promise((resolve) => (fire = resolve));
+    if (virtual) {
+      const entry = { at: mono + (nanos > 0n ? nanos : 0n), fire };
+      timers.push(entry);
+      if (!ticking) {
+        ticking = true;
+        setTimeout(tick, 0);
+      }
+      return { done, stop: () => { const i = timers.indexOf(entry); if (i >= 0) timers.splice(i, 1); fire(); } };
+    }
+    let left = Number(nanos > 0n ? nanos : 0n) / 1e6;
+    let handle;
+    const wait = () => {
+      const step = Math.min(left, 2147483647);
+      left -= step;
+      handle = setTimeout(() => (left > 0 ? wait() : fire()), step);
+    };
+    wait();
+    return { done, stop: () => { clearTimeout(handle); fire(); } };
+  };
+  // 32 random bits: the host's generator, or a seeded sfc32.
+  let bits;
+  if (options.seed !== undefined) {
+    let s = Number(options.seed) >>> 0;
+    const mix = () => {
+      s = (s + 0x9e3779b9) >>> 0;
+      let z = s;
+      z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0;
+      z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+      return (z ^ (z >>> 16)) >>> 0;
+    };
+    let a = mix(), b = mix(), c = mix(), d = mix();
+    bits = () => {
+      const t = (((a + b) >>> 0) + d) >>> 0;
+      d = (d + 1) >>> 0;
+      a = b ^ (b >>> 9);
+      b = (c + (c << 3)) >>> 0;
+      c = ((c << 21) | (c >>> 11)) >>> 0;
+      c = (c + t) >>> 0;
+      return t;
+    };
+  } else {
+    const pool = new Uint32Array(64);
+    let used = pool.length;
+    bits = () => {
+      if (used === pool.length) {
+        globalThis.crypto.getRandomValues(pool);
+        used = 0;
+      }
+      return pool[used++];
+    };
+  }
+  // Uniform in [min, max), by rejection, so no number is likelier than another.
+  const randomInt = (min, max) => {
+    const range = max - min;
+    if (range <= 0) return min;
+    const limit = Math.floor(4294967296 / range) * range;
+    let x;
+    do x = bits(); while (x >= limit);
+    return min + (x % range);
+  };
+  const randomDouble = () => ((bits() >>> 5) * 67108864 + (bits() >>> 6)) / 9007199254740992;
+  return {
+    timer,
+    imports: {
+      host_now_nanos: nowNanos,
+      host_monotonic_nanos: monotonicNanos,
+      host_random_int: randomInt,
+      host_random_double: randomDouble,
+    },
+  };
+}
+// @end host
+
 function makeOutput() {
   if (isNode) {
     return {
@@ -941,7 +1048,7 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -1026,6 +1133,8 @@ export async function instantiate(given = {}) {
     typeof FinalizationRegistry === "function"
       ? new FinalizationRegistry(({ ptr, bytes }) => wasm["cairn.release"]?.(ptr, bytes))
       : null;
+  // The clock and the generator the standard library's namespaces read (decision 0077).
+  const hostClock = makeHost(options);
   // No prototype on what the module imports from: an import the loader doesn't define
   // must not be found on a polluted `Object.prototype`.
   const cairn = {
@@ -1042,6 +1151,7 @@ export async function instantiate(given = {}) {
     // makes and reads, their items defined rather than set.
     js_array: () => [],
     ...makeLogs(module, options),
+    ...hostClock.imports,
     js_push: (a, v) => {
       defineProperty(a, a.length, { value: v, writable: true, enumerable: true, configurable: true });
     },
@@ -1181,6 +1291,38 @@ export async function instantiate(given = {}) {
     return new Promise((resolve) => promise.then((value) => over || resolve(value), () => {}));
   };
   cairn.task_state = (me) => (tasks.get(me)?.cancelled ? 1 : 0);
+  // @region host-wait: left out with the host region (`loader_js_for`).
+  // `await Time.Sleep(d)` (decision 0077): a pause that ends after `nanos`, or at once when
+  // its task is cancelled.
+  const hostSleep = (me, nanos) => {
+    const self = tasks.get(me);
+    const t = hostClock.timer(nanos);
+    if (self) self.wake = () => t.stop();
+    return pause(t.done.finally(() => {
+      if (self) self.wake = null;
+    }));
+  };
+  // `await task.WithTimeout(limit)` (decision 0077): whether the task finishes before the
+  // timer does; if not, the task is cancelled. A cancelled waiter stops at once.
+  const hostFinishes = (me, task, nanos) => {
+    const self = tasks.get(me);
+    const t = hostClock.timer(nanos);
+    if (self) self.wake = () => t.stop();
+    return pause(
+      Promise.race([task.done.then(() => 1, () => 1), t.done.then(() => 0)]).then((finished) => {
+        if (finished) t.stop();
+        else cancel(task);
+        return finished;
+      }).finally(() => {
+        if (self) self.wake = null;
+      }),
+    );
+  };
+  cairn.host_finishes = waiting ? new WebAssembly.Suspending(hostFinishes) : () => 1;
+  cairn.host_sleep = waiting ? new WebAssembly.Suspending(hostSleep) : () => {
+    throw new CairnPanic("`Time.Sleep` waits, and this host can't wait on a promise", { module });
+  };
+  // @end host-wait
   cairn.owner_open = () => {
     owners.set(nextOwner, new Set());
     return nextOwner++;

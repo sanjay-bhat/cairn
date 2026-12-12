@@ -1,0 +1,70 @@
+// Std.Random (decision 0077): numbers, choices and bytes from the host's cryptographic
+// generator. Everything in it uses `Random`; in `cairn test` that is a seeded generator, so a
+// test gets the same numbers on every run.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Random;`. `Host.X(...)` calls the loader's own
+// functions, and only a file of the standard library may.
+
+/// Random values: `Random.Int(1, 7)`, `Random.Pick(names)`.
+public opaque record Random() {
+    /// A whole number from `min` up to but not including `max`, as C#'s `Random.Next` has
+    /// it: `Random.Int(1, 7)` is a die. A `max` at or below `min` gives `min`.
+    public static int Int(int min, int max) uses Random => if (max <= min) min else Host.RandomInt(min, max);
+
+    /// A number from 0 up to but not including 1.
+    public static double Double() uses Random => Host.RandomDouble();
+
+    public static bool Bool() uses Random => Host.RandomInt(0, 2) == 1;
+
+    /// One of `items`, each as likely as the others: `None` when there are none.
+    public static T? Pick<T>(List<T> items) uses Random {
+        if (items.Count == 0) {
+            return None;
+        }
+        return Some(items[Host.RandomInt(0, items.Count)]);
+    }
+
+    /// A copy of `items` in a random order, every order as likely as the others.
+    public static List<T> Shuffle<T>(List<T> items) uses Random {
+        var out = items[0..items.Count];
+        var i = out.Count - 1;
+        while (i > 0) {
+            let j = Host.RandomInt(0, i + 1);
+            let held = out[i];
+            out[i] = out[j];
+            out[j] = held;
+            i -= 1;
+        }
+        return out;
+    }
+
+    /// `count` random bytes, freed as any `Bytes` is.
+    public static Bytes Bytes(int count) uses Random {
+        var out = Buffer<byte>(count);
+        for (var i = 0; i < count; i++) {
+            out[i] = byte(Host.RandomInt(0, 256));
+        }
+        return out;
+    }
+
+    /// A random UUID (version 4), as 36 characters: `3f2b8c1e-...`.
+    public static string Id() uses Random {
+        let hex = "0123456789abcdef";
+        var text = "";
+        for (var i = 0; i < 16; i++) {
+            var b = Host.RandomInt(0, 256);
+            if (i == 6) {
+                b = 64 + b % 16;
+            }
+            if (i == 8) {
+                b = 128 + b % 64;
+            }
+            if (i == 4 || i == 6 || i == 8 || i == 10) {
+                text += "-";
+            }
+            text += hex[b / 16] + hex[b % 16];
+        }
+        return text;
+    }
+}

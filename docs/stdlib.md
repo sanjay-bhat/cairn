@@ -219,8 +219,8 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | Namespace | What | Status |
 |---|---|---|
 | `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 |
-| `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, ticks, `WithTimeout` (`Clock`) | Phase 4, milestone 6 |
-| `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | Phase 4, milestone 6 |
+| `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
+| `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
 | `Std.Dom` | The page, canvas and events, in a browser (`Dom`) | Phase 4, milestone 6 |
 | `Std.Crypto` | Below | Phase 4, milestone 6 (no key); Phase 5 (keys) |
 | `Std.Json` | Typed values to and from JSON text | Phase 6 |
@@ -229,6 +229,33 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | Phase 5 |
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
+
+`Std.Time` and `Std.Random` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+
+### Std.Time's names
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066) | — | built |
+| `d.TotalNanoseconds`, `TotalMilliseconds`, `TotalSeconds`, `IsZero`, `IsNegative` | What it holds; `TotalSeconds` is a `double` | — | built |
+| `d.Plus(Duration)`, `Minus`, `Times(long)`, `Abs()`, `CompareTo` | Arithmetic and order; it sorts | — | built |
+| `d.ToString()` | As Go writes one: `1h30m0s`, `1.5s`, `250ms`, `500ns` | — | built |
+| `Time.Now()` | `Instant`: a moment in UTC, from the wall clock | `Clock` | built |
+| `t.Since(Instant)`, `t.Plus(Duration)`, `t.Minus(Duration)`, `t.UnixMilliseconds`, `Instant.FromUnixMilliseconds(long)`, `CompareTo` | The `Duration` between two moments, and moments moved | — | built |
+| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset | question | built |
+| `Stopwatch.Start()`, `watch.Elapsed()` | A `Duration` from a clock that never goes backwards: not an `Instant` | `Clock` | built |
+| `await Time.Sleep(Duration)` | A pause; a cancelled task stops waiting at once | `Clock` | built |
+| `await task.WithTimeout(Duration)` | `Result<T, TimedOut>`: the value, or `TimedOut(After)` with the task cancelled | `Clock` | built |
+
+### Std.Random's names
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Random.Int(int min, int max)` | From `min` up to but not including `max`, as C#'s `Random.Next`; `max <= min` gives `min` | `Random` | built |
+| `Random.Double()`, `Random.Bool()` | In [0, 1); true or false | `Random` | built |
+| `Random.Pick<T>(List<T>)` | `T?`: `None` for an empty list | question, `Random` | built |
+| `Random.Shuffle<T>(List<T>)` | A copy in a random order | `Random` | built |
+| `Random.Bytes(int)`, `Random.Id()` | Bytes; a version 4 UUID | `Random` | built |
 
 ### Std.Crypto's names
 
@@ -240,7 +267,6 @@ From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every ca
 | `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ | nothing | Phase 4, milestone 6 |
 | `PublicKey.Verify(Bytes message, Bytes signature)` | An Ed25519 signature checked: a `bool` | nothing | Phase 4, milestone 6 |
 | `P256PublicKey.ImportJwk(Bytes)`, `ImportCose(Bytes)`, `key.Verify(Bytes message, Bytes signature)` | An ECDSA P-256 signature checked, raw or DER: the algorithm is the key's type, never the message's ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | nothing | Phase 4, milestone 6 |
-| `Crypto.RandomBytes(int)`, `Crypto.RandomId()` | From the host's generator | `Random` | Phase 4, milestone 6 |
 | `AeadKey.Generate()`, `key.Seal(Bytes, context:)`, `key.Open(Bytes, context:)` | AES-256-GCM; `Open` is a question | `Random` to make or seal | Phase 5 |
 | `AeadKey.Import(Secret<string>)`, `key.Export()` | A key in and out, as a `Secret` | | Phase 5 |
 | `Hmac.Sign`, `Hmac.Verify`, `Hkdf.Derive` | With a key | | Phase 5 |

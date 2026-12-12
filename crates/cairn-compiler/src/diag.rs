@@ -19,6 +19,10 @@ pub const FILE_RANGE: u32 = 1 << 22;
 /// The most files one project can have: as many ranges as fit in a span's 32 bits.
 pub const MAX_PROJECT_FILES: usize = 1 << 10;
 
+/// The most files a project may have: the file numbers after them belong to the standard
+/// library's namespaces written in Cairn (`check::std_ns`) and to "no file".
+pub const MAX_USER_FILES: usize = MAX_PROJECT_FILES - 8;
+
 /// Where the offsets of a project's file number `file` start. A program of one file is
 /// file 0, whose offsets are those of its text.
 pub fn file_base(file: usize) -> u32 {

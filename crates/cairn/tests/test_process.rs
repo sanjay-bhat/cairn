@@ -62,7 +62,7 @@ fn a_gap_a_later_phase_brings_skips_the_file() {
     // yet, which isn't failing.
     let (code, printed) = test_file(
         "later",
-        "void Later() {\n    Console.Print(Duration.Seconds(2));\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
+        "void Later() {\n    Console.Print(Schema.Of(2));\n}\n\ntest \"waits\" {\n    Assert.Equal(1, 1);\n}\n",
         &[],
     );
     assert_eq!(code, 0, "{printed}");

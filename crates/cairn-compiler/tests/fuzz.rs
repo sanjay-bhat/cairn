@@ -119,7 +119,6 @@ const LATER: &[&str] = &[
     "Agent",
     "Chat",
     "Dataset",
-    "Duration",
     "Http",
     "Llm",
     "Schema",
@@ -510,7 +509,7 @@ fn inspect(text: &str, strict: bool, rng_seed: u64) -> Option<Broken> {
 
     // A program that names something a later phase brings may wait for that phase in any
     // way: what such a name gives back has no type yet, and nothing after it is checked.
-    // (A name in a comment, or a member of that name, `x.Duration`, isn't one of them.)
+    // (A name in a comment, or a member of that name, `x.Schema`, isn't one of them.)
     let code: String = text
         .lines()
         .map(|l| l.split("//").next().unwrap_or(""))

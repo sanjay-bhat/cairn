@@ -931,6 +931,12 @@ Record: [0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md).
 
 Record: [0076](../decisions/0076-names-from-stone.md).
 
+### 0077: time and randomness
+
+**Built** for milestone 6, the design chosen by the maintainer: `Std.Time` (`Duration` in whole nanoseconds printed as Go prints one, `Instant` in UTC written and read as RFC 3339, `Stopwatch` on the clock that never goes backwards, `Time.Now`, `Time.Sleep`, `task.WithTimeout`) and `Std.Random` (`Random.Int` with C#'s bounds, `Double`, `Bool`, `Pick` as a question, `Shuffle`, `Bytes`, `Id`), the first namespaces written in Cairn. Each is a file carried in the compiler with a file number past any project's, joined to a program that opens it with `using`, its bodies checked once by the compiler's tests; only its code reaches the loader, through `Host.X(...)`, checked as ordinary signatures so `await` and `uses` hold. A file that doesn't open a namespace doesn't see its types, and C0202's certain fix adds the line. `cairn test` gets a virtual clock that moves only when every task waits (a 30-second timeout is tested in four milliseconds) and a seeded generator. **Found on the way**: a sibling static method can't be called by its bare name in a static method, which C# allows; to be fixed. **Not in it**: time zones and dates, a seeded generator as a value, ticks.
+
+Record: [0077](../decisions/0077-time-and-randomness.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

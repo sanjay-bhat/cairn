@@ -13,6 +13,7 @@ pub mod fields;
 pub mod log;
 mod settle;
 mod state;
+pub mod std_ns;
 pub(crate) use settle::called_name;
 pub mod stdlib;
 pub mod symbols;
@@ -298,12 +299,29 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
                 );
                 (w.collected.syms.clone(), w.collected.type_names.clone())
             }
+            // With the standard library's namespaces it opens (`std_ns`), whose own
+            // mistakes, if any, are their tests' to find.
             None => {
-                let syms = symbols::collect(file, &mut diags);
+                let opened = std_ns::opened(std::iter::once(file));
+                let syms = if opened.is_empty() || std_ns::is_std(crate::diag::Span::at(base)) {
+                    symbols::collect(file, &mut diags)
+                } else {
+                    let mut all = Vec::new();
+                    let syms = symbols::collect(&std_ns::joined(file, &opened), &mut all);
+                    diags.extend(all.into_iter().filter(|d| !std_ns::is_std(d.span)));
+                    syms
+                };
                 let type_names = Arc::new(type_names(&syms));
                 (Arc::new(syms), type_names)
             }
         };
+        // The namespaces this file sees: those it opens, or, for a namespace's own check,
+        // itself.
+        let opened_std: Vec<usize> = std_ns::opened(std::iter::once(file))
+            .iter()
+            .map(|ns| ns.file)
+            .chain(std_ns::of_span(crate::diag::Span::at(base)).map(|ns| ns.file))
+            .collect();
         if let Some(names) = names {
             for (span, name) in names.unknown_usings(here) {
                 diags.push(
@@ -350,6 +368,7 @@ pub fn analyze_in(file: &File, src: &str, base: u32, within: Option<&Within>) ->
         let mut c = Checker {
             src,
             base,
+            opened_std,
             names,
             role: within.map_or(Role::Entry, |w| w.role),
             syms,
@@ -679,6 +698,9 @@ struct FnCtx {
 }
 
 struct Checker<'a> {
+    /// The file numbers of the standard library's namespaces this file opens (`std_ns`): the
+    /// types of any other are no names here.
+    opened_std: Vec<usize>,
     src: &'a str,
     /// Where this file's spans start (`diag::file_base`): a span is `base` past its place
     /// in `src`.
@@ -879,7 +901,7 @@ impl Checker<'_> {
             );
             return Ty::Unknown;
         }
-        // A type before a dot: `double.Parse(text)`, `Duration.Seconds(5)`.
+        // A type before a dot: `double.Parse(text)`, `Schema.Of(5)`.
         if matches!(&base.kind, ExprKind::Name(id) if self.type_word(&id.name)) {
             return Ty::Unknown;
         }
@@ -915,7 +937,7 @@ impl Checker<'_> {
     /// `Bytes.Print(x)`, `bool.Parse(s)`: a member asked of one of the types this phase
     /// builds, which have none of their own (`int`, `long` and `double` have `Parse`, dealt
     /// with before this). Says so and returns true. Types that arrive with later phases
-    /// (`Duration`, `Schema`) have members nothing lists yet, and pass.
+    /// (`Schema`, `Dataset`) have members nothing lists yet, and pass.
     fn built_type_member(&mut self, base: &Expr, name: &Ident) -> bool {
         let ExprKind::Name(id) = &base.kind else {
             return false;
@@ -975,7 +997,7 @@ impl Checker<'_> {
         }
         // A part that comes from a later phase's module (`Http.Get(...)`, a `let` that
         // holds one) is unknown for a reason of its own, and what holds it is open only
-        // because of that: `(1, Http.Get(url))`, `[Duration.Seconds(5)]`.
+        // because of that: `(1, Http.Get(url))`, `[Schema.Of(5)]`.
         if self.has_untyped_part(e) {
             return;
         }
@@ -1174,6 +1196,90 @@ impl Checker<'_> {
         }
         self.holds_unprintable(t, false, &mut Vec::new())
             .map(|inner| format!("it holds {inner}, which has no `==`"))
+    }
+
+    /// `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s `Time.Bound(task,
+    /// limit)`, which races the task against the clock.
+    fn with_timeout(&mut self, base: &Expr, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        let bound = self
+            .def("Time")
+            .filter(|d| std_ns::is_std(d.span))
+            .and_then(|d| d.methods.iter().find(|m| m.name == "Bound").cloned());
+        let Some(sig) = bound else {
+            self.args_unknown(args);
+            self.err(
+                Diagnostic::error("C0203", "a task has no member `WithTimeout`", name.span)
+                    .with_label("it is in `Std.Time`")
+                    .with_certain_fix(
+                        "add `using Std.Time;` at the top of the file",
+                        vec![Edit {
+                            span: Span::at(self.base),
+                            replacement: "using Std.Time;\n".into(),
+                        }],
+                    ),
+            );
+            return Ty::Unknown;
+        };
+        let mut all = vec![Arg {
+            name: None,
+            value: base.clone(),
+        }];
+        all.extend(args.iter().cloned());
+        self.call_sig(&sig, &[], None, &all, "WithTimeout", span)
+    }
+
+    /// `Host.NowNanos()` and the rest (`std_ns::host`): a loader's own function, which only
+    /// a standard namespace's file calls, checked as a function of its signature.
+    fn host_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        let Some((params, ret, uses, is_async)) = std_ns::host(&name.name) else {
+            self.args_unknown(args);
+            let mut d = Diagnostic::error(
+                "C0203",
+                format!("`Host` has no member `{}`", name.name),
+                name.span,
+            );
+            if let Some(s) = suggest(&name.name, std_ns::HOST.iter().copied()) {
+                d = d.with_fix(
+                    format!("change it to `{s}`"),
+                    vec![Edit {
+                        span: name.span,
+                        replacement: s,
+                    }],
+                );
+            }
+            self.err(d);
+            return Ty::Unknown;
+        };
+        let generic = params
+            .iter()
+            .any(|p| matches!(p, Ty::Task(t) if matches!(**t, Ty::Param(_))));
+        let sig = FnSig {
+            name: format!("Host.{}", name.name),
+            generics: if generic {
+                vec!["T".into()]
+            } else {
+                Vec::new()
+            },
+            params: params
+                .into_iter()
+                .enumerate()
+                .map(|(i, ty)| ParamSig {
+                    name: format!("#{i}"),
+                    ty,
+                    has_default: false,
+                    span: Span::new(0, 0),
+                })
+                .collect(),
+            ret,
+            is_async,
+            is_static: true,
+            has_body: true,
+            bounds: Vec::new(),
+            uses: vec![uses.to_string()],
+            span: name.span,
+        };
+        let label = sig.name.clone();
+        self.call_sig(&sig, &[], None, args, &label, span)
     }
 
     /// `Console.Print(x)` and `Console.Write(x)`: one value to show, or none.
@@ -1802,10 +1908,15 @@ impl Checker<'_> {
 
     /// A type, by its full name or by the name this file calls it.
     fn def(&self, name: &str) -> Option<&TypeDef> {
-        self.syms.types.get(name).or_else(|| {
+        let def = self.syms.types.get(name).or_else(|| {
             let names = self.names?;
             self.syms.types.get(names.full(name, Span::at(self.base)))
-        })
+        })?;
+        // A standard namespace's type is seen only where its namespace is opened.
+        if std_ns::is_std(def.span) && !self.opened_std.contains(&def.span.file()) {
+            return None;
+        }
+        Some(def)
     }
 
     /// A constant of the project, by its full name or by the name this file calls it.
@@ -5263,6 +5374,21 @@ impl Checker<'_> {
             candidates.extend(def.methods.iter().map(|f| f.name.clone()));
         }
         candidates.extend(STD_VALUES.iter().map(|s| s.to_string()));
+        // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
+        if let Some(ns) = std_ns::declaring(&id.name) {
+            self.err(
+                Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
+                    .with_label(format!("`{}` is in `{}`", id.name, ns.path))
+                    .with_certain_fix(
+                        format!("add `using {};` at the top of the file", ns.path),
+                        vec![Edit {
+                            span: Span::at(self.base),
+                            replacement: format!("using {};\n", ns.path),
+                        }],
+                    ),
+            );
+            return Ty::Unknown;
+        }
         let mut d = Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
             .with_label("not declared in this scope");
         if let Some(s) = suggest(&id.name, candidates.iter().map(String::as_str)) {
@@ -6964,7 +7090,7 @@ impl Checker<'_> {
                         return Ty::Unknown;
                     }
                     // The types this phase builds aren't functions. A type a later phase
-                    // brings (`HttpResponse`, `Duration`) may well be made by calling it.
+                    // brings (`HttpResponse`, `AgentError`) may well be made by calling it.
                     const NOT_CALLED: &[&str] = &[
                         "Option",
                         "Result",
@@ -7204,6 +7330,11 @@ impl Checker<'_> {
                 if self.is_std(base, "Console") {
                     return self.console_call(name, args, span);
                 }
+                if std_ns::is_std(Span::at(self.base))
+                    && matches!(&base.kind, ExprKind::Name(b) if b.name == "Host")
+                {
+                    return self.host_call(name, args, span);
+                }
                 if self.is_std(base, "Log") {
                     return self.log_call(name, args, span);
                 }
@@ -7271,6 +7402,9 @@ impl Checker<'_> {
                 if bt.is_vague() && self.holes.contains(&base.span) {
                     self.args_unknown(args);
                     return Ty::Never;
+                }
+                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
+                    return self.with_timeout(base, name, args, span);
                 }
                 self.method_call(bt, name, args, expected, span)
             }

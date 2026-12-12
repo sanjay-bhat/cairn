@@ -2915,3 +2915,33 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   declarations were collected, as every function's is, and again by the `extern` check.
   The second is gone; a project still reports it once.
 - Each has a corpus program. Verified with the quick check; CI runs the rest and fuzzes.
+
+## 2026-12-12: decision 0077, `Std.Time` and `Std.Random`
+
+- **Decided** by the maintainer: the proposed names (Go's `Duration` printing, RFC 3339
+  `Instant`s, a `Stopwatch` for the clock that never goes backwards, C#'s bounds for
+  `Random.Int`, `Random.Bytes` and `Id` moved here from `Std.Crypto`).
+- **What happened.** No machinery existed for standard-library code written in Cairn,
+  which decision 0048 had asked for; the estimate of three to four hours didn't count it,
+  and the maintainer was told so before it was built. A namespace is now a file of Cairn in
+  the compiler (`src/std/`) with a file number past any project's (a project may have
+  1,016 files), parsed once, collected with a program that opens it, its bodies' types
+  taken from its own check, which the compiler's tests hold clean. A project joins the
+  namespaces any file opens; each file sees those it opens (`Checker::def`).
+- **`Host.X(...)`**: a handful of the loader's own functions (the two clocks, a sleep, a
+  race of a task against a timer, the generator), callable only from a namespace's file,
+  each checked as an ordinary signature so `await`, generics and `uses` need nothing new.
+  **Dead end:** binding them as `extern`s would have brought the JavaScript-module rules
+  (grants per module, value checks) for functions the loader owns.
+- **What happened.** The sleep failed in `cairn test` at first: the loader only switches
+  stacks when the module's `cairn.needs` section says so, and the new pause wasn't counted;
+  it is now, as `HostFinishes` is. Hello world grew 1.1 KB with the new loader code, so it
+  went into two regions left out of a module that imports none of it (46,824 bytes now);
+  a region's marker is now matched exactly, since `host` is a prefix of `host-wait`.
+- **Found.** In a static method, a sibling static method can't be called by its bare name
+  (C# allows it): `Instant.Digits(...)` in the namespace's own code, until it is fixed.
+  `Duration` had been the corpus's and the tests' example of a later phase's name; they use
+  `Schema` now.
+- **The virtual clock.** A sleep in a test is a timer the loader fires, earliest first,
+  after every pending turn has run, so a 30-second timeout test takes about 4 ms and the
+  clock then reads exactly 30 seconds later. The generator is sfc32 seeded by splitmix32.

@@ -167,9 +167,9 @@ impl Database {
     /// with the others in view. Their texts are set with `set_file`, before or after.
     pub fn set_project(&mut self, layout: Layout) {
         assert!(
-            layout.members.len() <= crate::diag::MAX_PROJECT_FILES,
+            layout.members.len() <= crate::diag::MAX_USER_FILES,
             "a project can have at most {} files",
-            crate::diag::MAX_PROJECT_FILES
+            crate::diag::MAX_USER_FILES
         );
         if self.layout.as_ref() != Some(&layout) {
             self.layout = Some(layout);
@@ -229,7 +229,7 @@ impl Database {
         st.names = Arc::new(Names::new(layout, &files));
         // A source file's constants are declarations too. The `let`s of the entry file and
         // of a test file are their own globals.
-        let decls = st
+        let mut decls: Vec<TopDecl> = st
             .seen
             .iter()
             .zip(&layout.members)
@@ -245,6 +245,11 @@ impl Database {
             })
             .cloned()
             .collect();
+        // The standard library's namespaces any file opens (decision 0077), under their own
+        // names: each file sees those it opens itself (`Checker::def`).
+        for ns in crate::check::std_ns::opened(files.iter().copied()) {
+            decls.extend(crate::check::std_ns::parsed(ns).decls.iter().cloned());
+        }
         st.decls = Arc::new(File { decls });
         st.generation += 1;
         if interfaces_changed {
@@ -402,6 +407,13 @@ impl Database {
         }
         if analyses.is_empty() {
             return Err(Vec::new());
+        }
+        // The standard library's namespaces the project opens are compiled with it, their
+        // bodies' types from their own check (decision 0077).
+        let opened = crate::check::std_ns::opened(st.seen.iter().flatten().map(|s| &s.parsed.file));
+        for ns in &opened {
+            decls.extend(crate::check::std_ns::parsed(ns).decls.iter().cloned());
+            types.absorb(&crate::check::std_ns::analysis(ns).types);
         }
         // The declarations as they now stand. A file's kept check has them as they were
         // when it was made, and what another file keeps `private` may have changed since
@@ -1249,10 +1261,7 @@ mod tests {
     fn code_generation_errors_come_back_from_build() {
         let mut db = Database::new();
         // The standard library's `Duration` is checked now and compiled in a later phase.
-        db.set_file(
-            "a.crn",
-            "let xs = Duration.Seconds(4);\nConsole.Print(1);\n",
-        );
+        db.set_file("a.crn", "let xs = Schema.Of(4);\nConsole.Print(1);\n");
         assert!(db.diagnostics("a.crn").iter().all(|d| !d.is_error()));
         let errs = db.build("a.crn").unwrap_err();
         assert_eq!(errs[0].code, "C0301");

@@ -169,7 +169,6 @@ pub(super) fn std_needs(path: &[&str]) -> Option<&'static [&'static str]> {
         | ["Math", ..]
         | ["Assert", ..]
         | ["Score", ..]
-        | ["Duration", ..]
         | ["Schema", ..]
         | ["Task", ..]
         | ["Crypto", ..] => &[],

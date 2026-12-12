@@ -333,11 +333,11 @@ pub fn load(root: &Path) -> Result<Found, String> {
             folders.join("` and `src/")
         ));
     }
-    if members.len() > cairn_compiler::diag::MAX_PROJECT_FILES {
+    if members.len() > cairn_compiler::diag::MAX_USER_FILES {
         return Err(format!(
             "{shown}: this project has {} files, and the most a project can have is {}",
             members.len(),
-            cairn_compiler::diag::MAX_PROJECT_FILES
+            cairn_compiler::diag::MAX_USER_FILES
         ));
     }
     Ok(Found {

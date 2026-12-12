@@ -69,7 +69,9 @@ for (const [setup, name, needs] of tests) {
       const err = r.error ? `  ${r.error.kind}: ${r.error.message}` : "";
       printed += `${r.level.padEnd(5)} ${r.message}${err}`.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`) + "\n";
     };
-    const { exports, call } = await instantiate({ output, buffers, log, grant: __GRANT__ });
+    // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
+    // runs at once, and gets the same times and numbers on every run.
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__ });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();

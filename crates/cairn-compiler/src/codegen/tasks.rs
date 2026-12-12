@@ -1005,6 +1005,37 @@ impl FnGen<'_, '_> {
         self.emit(I::GlobalSet(owner));
     }
 
+    /// `await Host.Sleep(nanos)` in a standard namespace (decision 0077): a pause the loader
+    /// ends after that long, or when the task is cancelled, which then unwinds.
+    pub(super) fn host_sleep(&mut self, nanos: &Expr) -> R<Ty> {
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+        if self.expr_as(nanos, &Ty::Long)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        self.pause(Import::HostSleep);
+        self.cancelled_check();
+        Ok(Ty::Void)
+    }
+
+    /// `await Host.Finishes(task, nanos)` in `Std.Time` (decision 0077): a pause that ends
+    /// when the task does, giving true, or after that long, giving false with the task
+    /// cancelled.
+    pub(super) fn host_finishes(&mut self, task: &Expr, nanos: &Expr) -> R<Ty> {
+        let me = self.task_global(TASK);
+        self.emit(I::GlobalGet(me));
+        let t = self.ty(task);
+        if self.expr_as(task, &t)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        if self.expr_as(nanos, &Ty::Long)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        self.pause(Import::HostFinishes);
+        self.cancelled_check();
+        Ok(Ty::Bool)
+    }
+
     /// After a pause: if the task is being cancelled, or what it waited for was, it
     /// unwinds.
     pub(super) fn cancelled_check(&mut self) {

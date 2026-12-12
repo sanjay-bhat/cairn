@@ -648,16 +648,13 @@ fn later_phases_are_reported_not_crashed() {
             "record Tags(HttpError E);\nvoid Show(Tags t) { Console.Print(t); }",
             "type (here `HttpError`)",
         ),
-        (
-            "let xs = Duration.Seconds(4);\nConsole.Print(1);",
-            "`Duration.Seconds`",
-        ),
+        ("let xs = Schema.Of(4);\nConsole.Print(1);", "`Schema.Of`"),
         ("let f = (int x) => x + 1;\nConsole.Print(f);", "converting"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
             "generic type",
         ),
-        ("Console.Print(Duration.Seconds(2));", "`Duration.Seconds`"),
+        ("Console.Print(Schema.Of(2));", "`Schema.Of`"),
         (
             "void F() { int G() => 1; Console.Print(G()); }\nF();",
             "a function declared inside a block",

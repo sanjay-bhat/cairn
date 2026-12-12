@@ -926,6 +926,21 @@ impl FnGen<'_, '_> {
     /// Calls `import`, which may pause this stack: the task globals are saved around it,
     /// since other stacks run while this one waits.
     pub(super) fn pause(&mut self, import: Import) {
+        self.pause_on(Some(import), None);
+    }
+
+    /// The same, around a call to an `async extern`'s import.
+    pub(super) fn pause_call(&mut self, key: FuncKey) {
+        self.pause_on(None, Some(key));
+    }
+
+    /// The task this code runs in, for a host function that pauses it.
+    pub(super) fn task_id(&mut self) {
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+    }
+
+    fn pause_on(&mut self, import: Option<Import>, key: Option<FuncKey>) {
         let saved = match self.saved {
             Some(l) => l,
             None => {
@@ -942,7 +957,11 @@ impl FnGen<'_, '_> {
             self.emit(I::GlobalGet(g));
             self.emit(I::LocalSet(saved + k as u32));
         }
-        self.import(import);
+        match (import, key) {
+            (Some(i), _) => self.import(i),
+            (None, Some(k)) => self.call(k),
+            (None, None) => {}
+        }
         for k in 0..STARTED {
             let g = self.task_global(k);
             self.emit(I::LocalGet(saved + k as u32));
@@ -951,7 +970,7 @@ impl FnGen<'_, '_> {
         // Starting a task adds one to what this stack has started; any other pause was one,
         // and it starts counting again.
         let g = self.task_global(STARTED);
-        if import == Import::TaskStart {
+        if import == Some(Import::TaskStart) {
             self.emit(I::LocalGet(saved + STARTED as u32));
             self.emit(I::I32Const(1));
             self.emit(I::I32Add);

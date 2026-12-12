@@ -354,6 +354,9 @@ struct ExternImport {
     params: Vec<String>,
     ret: String,
     sig: Sig,
+    /// An `async extern`: its import takes the task that waits first, and the loader pauses
+    /// that task until the promise settles or the task is cancelled (decision 0078).
+    is_async: bool,
 }
 
 /// The `cairn.externs` section: a line of JSON for each `extern` (`name`, `module`, `js`,
@@ -1408,6 +1411,7 @@ impl<'a> Gen<'a> {
         ]
         .iter()
         .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
+            || self.externs.iter().any(|x| x.is_async)
         {
             needs.push(tasks::WAITING.to_string());
         }
@@ -1424,8 +1428,15 @@ impl<'a> Gen<'a> {
                 .externs
                 .iter()
                 .map(|x| {
+                    // `async`: the loader waits for a promise; `signal`: and hands the
+                    // function a signal that its task was cancelled.
+                    let waits = match (x.is_async, x.binds.signal) {
+                        (true, true) => ",\"async\":true,\"signal\":true",
+                        (true, false) => ",\"async\":true",
+                        _ => "",
+                    };
                     format!(
-                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}}}",
+                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}}}",
                         externs::json_str(&x.name),
                         externs::json_str(x.binds.module.as_deref().unwrap_or("")),
                         externs::json_str(&x.binds.js),
@@ -1808,9 +1819,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let Some(binds) = self.m.syms.externs.get(&decl.name.name).cloned() else {
             return Err(());
         };
-        if decl.is_async {
-            return self.unsupported("an `async extern`", 4, decl.name.span);
-        }
         if binds.member.is_some() {
             return self.unsupported(
                 "an `extern` that binds a member (`method:`, `get:`, `set:`)",
@@ -1855,16 +1863,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
             Ok(d) => d,
             Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, decl.ret.span),
         };
-        let import_params: Vec<ValType> = params
-            .iter()
-            .zip(&param_types)
-            .map(|(t, vt)| {
+        // An `async extern`'s import is told which task waits, before its arguments.
+        let import_params: Vec<ValType> = decl
+            .is_async
+            .then_some(ValType::I32)
+            .into_iter()
+            .chain(params.iter().zip(&param_types).map(|(t, vt)| {
                 if crosses_as_itself(t) {
                     *vt
                 } else {
                     ValType::EXTERNREF
                 }
-            })
+            }))
             .collect();
         let import_results: Vec<ValType> = if crosses_as_itself(ret) {
             results.clone()
@@ -1881,17 +1891,28 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     params: descs,
                     ret: ret_desc,
                     sig: (import_params, import_results),
+                    is_async: decl.is_async,
                 });
                 self.m.externs.len() - 1
             }
         };
+        if decl.is_async {
+            self.task_id();
+        }
         for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
             if !crosses_as_itself(t) {
                 self.plain_out(t);
             }
         }
-        self.call(FuncKey::Extern(k as u32));
+        if decl.is_async {
+            // A pause, which ends when the promise settles or the task is cancelled; a
+            // cancelled task unwinds here, what the import gave unread.
+            self.pause_call(FuncKey::Extern(k as u32));
+            self.cancelled_check();
+        } else {
+            self.call(FuncKey::Extern(k as u32));
+        }
         if !crosses_as_itself(ret) {
             self.plain_in(ret);
         }

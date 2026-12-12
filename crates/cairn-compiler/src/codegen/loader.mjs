@@ -134,7 +134,11 @@ function thrown(e) {
  * The imports for a module's `extern`s (decision 0069): one namespace for each module its
  * bindings name, filled only with what the host handed over, `modules` (a `Map`, or an
  * object whose own properties count). A module or an export the host didn't hand over
- * stops the program before any of it runs. `hooks.panic(message)` throws a panic;
+ * stops the program before any of it runs. An `async extern`'s import is told which task
+ * waits, and `hooks.wait(task, promise, abort, zero)` pauses that task until the promise
+ * settles, or the task is cancelled, when `abort` is called and `zero` given in place of an
+ * answer nothing reads; `hooks.suspending(f)` makes an import that may wait (decision
+ * 0078). `hooks.panic(message)` throws a panic;
  * `hooks.enter` and `hooks.leave` mark a call into JavaScript; `hooks.bytesOut(bytes)` and
  * `hooks.bytesIn(array, length)` copy a `Bytes` out of the module's memory and into a new
  * one (decision 0071).
@@ -187,18 +191,8 @@ export function bindExterns(module, modules, hooks) {
     const jsResult = ret !== null && typeof ret === "object" && hasOwn(ret, "jsres");
     const want = jsResult ? ret.jsres : ret;
     out[`js:${from}`] ??= { __proto__: null };
-    out[`js:${from}`][name] = (...args) => {
-      for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], cx, true);
-      let v;
-      hooks.enter();
-      try {
-        v = apply(fn, self, args);
-      } catch (e) {
-        if (jsResult) return [1, errorOf(e)];
-        hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
-      } finally {
-        hooks.leave();
-      }
+    // What JavaScript gave, in the plain form, or why it isn't what the type says.
+    const taken = (v) => {
       let plain;
       try {
         plain = fromShape(want, v, cx, "", 0);
@@ -211,6 +205,45 @@ export function bindExterns(module, modules, hooks) {
       if (jsResult) return [0, plain];
       if (want === "bool") return plain ? 1 : 0;
       return plain;
+    };
+    if (x.async === true) {
+      // An `async extern`: the function's promise is waited for by the task that called
+      // it. With `signal`, the function is handed a signal that the task was cancelled.
+      const zero = want === "long" ? 0n : 0;
+      out[`js:${from}`][name] = hooks.suspending((me, ...args) => {
+        for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], cx, true);
+        const controller = x.signal === true ? new AbortController() : null;
+        if (controller) args[params.length] = controller.signal;
+        let promise;
+        hooks.enter();
+        try {
+          promise = Promise.resolve(apply(fn, self, args));
+        } catch (e) {
+          promise = Promise.reject(e);
+        } finally {
+          hooks.leave();
+        }
+        const settled = promise.then(taken, (e) => {
+          if (jsResult) return [1, errorOf(e)];
+          hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+        });
+        return hooks.wait(me, settled, () => controller?.abort(), zero);
+      });
+      continue;
+    }
+    out[`js:${from}`][name] = (...args) => {
+      for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], cx, true);
+      let v;
+      hooks.enter();
+      try {
+        v = apply(fn, self, args);
+      } catch (e) {
+        if (jsResult) return [1, errorOf(e)];
+        hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+      } finally {
+        hooks.leave();
+      }
+      return taken(v);
     };
   }
   if (missing.length > 0) {
@@ -1094,7 +1127,11 @@ export async function instantiate(given = {}) {
   // What the program's `extern`s bind, from the modules the host handed over (decision
   // 0069). While one of them is running, the program can't be entered again.
   let inJs = 0;
+  // Set once the tasks exist, below: how an `async extern`'s task waits.
+  let waitForExtern = null;
   const bound = bindExterns(module, options.modules, {
+    suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
+    wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
     panic: (message) => {
       throw new CairnPanic(message, { module });
     },
@@ -1291,6 +1328,34 @@ export async function instantiate(given = {}) {
     return new Promise((resolve) => promise.then((value) => over || resolve(value), () => {}));
   };
   cairn.task_state = (me) => (tasks.get(me)?.cancelled ? 1 : 0);
+  // An `async extern`'s task waits for its promise (decision 0078). A cancelled task stops
+  // waiting at once and the function is told through its signal, if it takes one: the
+  // Cairn side has stopped, whatever JavaScript goes on to do. What the promise is rejected
+  // with here is a panic, which ends the program.
+  waitForExtern = (me, settled, abort, zero) => {
+    const self = tasks.get(me);
+    let woken;
+    const cancelled = new Promise((resolve) => (woken = resolve));
+    if (self) {
+      self.wake = () => {
+        abort();
+        woken(zero);
+      };
+    }
+    return pause(
+      Promise.race([settled, cancelled]).then(
+        (value) => {
+          if (self) self.wake = null;
+          return value;
+        },
+        (error) => {
+          if (self) self.wake = null;
+          end(error);
+          return zero;
+        },
+      ),
+    );
+  };
   // @region host-wait: left out with the host region (`loader_js_for`).
   // `await Time.Sleep(d)` (decision 0077): a pause that ends after `nanos`, or at once when
   // its task is cancelled.

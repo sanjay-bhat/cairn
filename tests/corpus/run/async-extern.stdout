@@ -1,0 +1,6 @@
+7
+Quote(Symbol: "CRN", Cents: 1250, Tags: ["new", "wasm"])
+Err(JsError(Name: "TypeError", Message: "`AsNumber` gave a string from JavaScript, where its type says `int`"))
+5000000000
+(40, 2)
+[10, 20, 30]

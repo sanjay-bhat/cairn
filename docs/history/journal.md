@@ -2974,3 +2974,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **The order**, mine: `async extern` first, so `Std.Http` is Cairn over the loader's own
   functions, as decision 0048 said, and not a longer list of `Host.X` intrinsics; then the
   plain-function rule, JSON, the client, serving, the benchmark; streamed bodies second.
+
+## 2026-12-12: `async extern`, the first step of decision 0078
+
+- **Built.** An `async extern`'s import takes the task that waits before its arguments. The
+  wrapper pauses as `await` does (`pause_call`), then asks whether the task was cancelled
+  before it reads what came back. The loader wraps the JavaScript function so it may wait
+  (`WebAssembly.Suspending`), makes whatever it returns a promise, checks what it settles
+  to as a binding's result is checked, and races it against the task being cancelled.
+- **Cancelling.** A cancelled task stops waiting at once (decision 0048: "the Cairn side
+  has stopped"). With `signal: true` the function gets an `AbortSignal`. The import still
+  has to give something back to a task that is unwinding, and `undefined` can't be an
+  `i64`, so the loader gives `0n` for a `long` and `0` otherwise; nothing reads it.
+- **A rejected promise with no `Result` to hold it is a panic.** `pause` never resumes a
+  stack on a rejection, so the wait calls the loader's `end` with the panic, which rejects
+  every call into the program, as a panic in any task does.
+- **Worked first time**, but for the expected text of one message in the new test
+  (`.Cents`, as the loader writes a path). A module with an `async extern` says it waits
+  (`cairn.needs`), so a host that can't is refused at start, as for `await`.

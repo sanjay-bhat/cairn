@@ -46,7 +46,6 @@ const KNOWN: &[(&str, &str)] = &[
         "an `extern` whose types aren't yet ones that cross",
         "maps, enums with data, `Bytes` and functions crossing to JavaScript",
     ),
-    ("an `async extern`", "a binding that returns a promise"),
     (
         "an `extern` that binds a member",
         "`method:`, `get:` and `set:` on an `extern class`",

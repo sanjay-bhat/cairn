@@ -3289,3 +3289,23 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Left.** Not measured with `wasm-opt` (not installed here), on a host other than
   Node, or with a handler that waits against Rust. CI runs the benchmark's quick form
   and judges no time. Dependabot doesn't watch `bench/serve/rust` yet.
+
+## 2026-12-12: the fuzzer's seed 220, a `ToString` given arguments
+
+- **What happened.** The push of the server benchmark started the fuzzer, and one of its
+  two seeds broke the first promise: `words.ToString(w => w.Length >= minLength)` on a
+  `List<string>` had no errors and didn't build. The benchmark only set it off (the
+  workflow runs when a `.crn` file changes); the gap is older.
+- **The cause.** `ToString`, `Equals` and `GetHashCode` are members every value has. For a
+  type the program declares, the checker reads the call against the member's signature.
+  For a type the language has (a number, a string, a list, a map, an option, a tuple) the
+  member has no type of its own, since calling one "goes another way", and that way only
+  handled `ToString()` with nothing in the brackets. Anything else fell through as a call
+  of something unknown: any arguments, any result.
+- **Decided.** A call of one of the three on such a type is held to its signature: C0205
+  for the count, C0204 for what `Equals` is given, and the result is a `string`, a `bool`
+  or an `int`, not unknown. `tests/corpus/errors/C0205-universal-member-arguments.crn`.
+- **Left.** `xs.Equals(ys)`, `n.GetHashCode()` and `map.ToString()` check and are refused
+  by `cairn build` (C0301), and none is on the fuzzer's list of what a later phase
+  compiles. The fuzzer hasn't met them because it only swaps in names a program already
+  has. Seen while fixing this; not changed here.

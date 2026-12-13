@@ -8266,6 +8266,29 @@ impl Checker<'_> {
         if let Some(sig) = self.ext_method(&bt, &name.name) {
             return self.call_sig(&sig, &[], None, args, &name.name, span);
         }
+        // `words.ToString(w => w.Length > 3)`: a member every value has, called on a type
+        // the language has. `member` gives no type for one there, so its arguments went
+        // unchecked, and only the code generator refused the call (the fuzzer's seed 220,
+        // 12 December 2026). Here it is held to what it takes.
+        let has_own = bt.is_numeric()
+            || matches!(
+                bt,
+                Ty::Bool
+                    | Ty::Str
+                    | Ty::List(_)
+                    | Ty::Map(..)
+                    | Ty::Set(_)
+                    | Ty::Deque(_)
+                    | Ty::Buffer(_)
+                    | Ty::Tuple(_)
+                    | Ty::Option(_)
+                    | Ty::Result(..)
+            );
+        if has_own && !bt.has_unknown() {
+            if let Some(sig) = universal_member(&bt, &name.name) {
+                return self.call_value(sig, args, &name.name, span);
+            }
+        }
         match &bt {
             Ty::TypeName(tn) => {
                 let tn = tn.clone();

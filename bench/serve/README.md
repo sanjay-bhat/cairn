@@ -36,28 +36,29 @@ Decision 0064 left its shape to be settled when it was built. It is:
 
 ## What was measured
 
-12 December 2026, on a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS), Node 24.20.0, rustc 1.100.0, without `wasm-opt`. The file is [results/2026-12-12.json](results/2026-12-12.json).
+12 December 2026, on a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS), Node 24.20.0, rustc 1.100.0, without `wasm-opt`. This is the second measurement of that day, [results/2026-12-12b.json](results/2026-12-12b.json), after the first one's causes were worked on; the first is [results/2026-12-12.json](results/2026-12-12.json) and is the "before" in what follows.
 
 | | Half under | 99% under | Slowest | Peak memory | At rest | Processor | Can do |
 |---|---|---|---|---|---|---|---|
-| Cairn | 0.57 ms | **0.81 ms** | 3.82 ms | **204 MB** | 53 MB | 27% of a core | 3,120 a second |
-| TypeScript | 0.40 ms | 0.48 ms | 0.76 ms | 93 MB | 74 MB | 15% | 6,716 a second |
-| Rust | 0.29 ms | 0.34 ms | 0.86 ms | 3.9 MB | 1.6 MB | 8% | 19,109 a second |
+| Cairn | 0.55 ms | **0.70 ms** | 4.42 ms | **197 MB** | 53 MB | 25% of a core | 3,562 a second |
+| TypeScript | 0.40 ms | 0.49 ms | 0.68 ms | 92 MB | 74 MB | 16% | 6,712 a second |
+| Rust | 0.29 ms | 0.36 ms | 0.83 ms | 3.9 MB | 1.6 MB | 8% | 19,024 a second |
+| *Cairn, before* | *0.57 ms* | *0.81 ms* | *3.82 ms* | *204 MB* | *53 MB* | *27%* | *3,120 a second* |
 
-The five rounds agree: Cairn's 99% mark was 0.78 to 0.81 ms, TypeScript's 0.47 to 0.48, Rust's 0.34 to 0.36.
+The five rounds agree: Cairn's 99% mark was 0.70 ms in every one, TypeScript's 0.48 to 0.49, Rust's 0.35 to 0.36.
 
-What ships: Cairn 120 KB (a module of 23.9 KB and a loader of 96.2 KB) and TypeScript 4.4 KB of source, each beside Node; Rust 1.25 MB, the whole program. Built from nothing: Cairn in 35 ms; Rust in 45 seconds (cargo held to four jobs, its dependencies already downloaded).
+What ships: Cairn 123 KB (a module of 23.9 KB and a loader of 99.1 KB) and TypeScript 4.4 KB of source, each beside Node; Rust 1.25 MB, the whole program. Built from nothing: Cairn in 35 ms; Rust in 45 seconds (cargo held to four jobs, its dependencies already downloaded).
 
 ## Against the bar
 
-**Both halves miss.**
+**The time is inside the bar, by a little. The memory is not.**
 
-- **The slowest 1%: 2.3× Rust's**, against a bar of 2×. TypeScript, on the same engine, is at 1.4×.
-- **Peak memory: 53× Rust's.** TypeScript is at 24×.
+- **The slowest 1%: 1.96× Rust's**, against a bar of 2×. It was 2.3× in the first measurement. TypeScript, on the same engine, is at 1.4×.
+- **Peak memory: 51× Rust's.** It was 53×. TypeScript is at 24×.
 
-Decision 0064 says a miss names its cause before anything is built. These are the causes, each measured:
+Decision 0064 says a miss names its cause before anything is built. These are the causes, each measured; the time's are from the first measurement, and what was done about them follows.
 
-**The time is the standard library's JavaScript side, not the collector.** Cairn is 0.28 ms slower than Rust at the middle and 0.46 ms at the 99% mark: every request costs more, and a large one most (the handler's own work is 38 µs for the smallest request and 256 µs for the largest). None of that is a pause. The collector paused for 77 ms in all over 25 seconds, never more than 4.3 ms at once; that shows in the slowest request (3.8 ms) and nowhere else. Timing the handler's work on the largest request puts it here:
+**The time was the standard library's JavaScript side, not the collector.** Cairn is 0.28 ms slower than Rust at the middle and 0.46 ms at the 99% mark: every request costs more, and a large one most (the handler's own work is 38 µs for the smallest request and 256 µs for the largest). None of that is a pause. The collector paused for 77 ms in all over 25 seconds, never more than 4.3 ms at once; that shows in the slowest request (3.8 ms) and nowhere else. Timing the handler's work on the largest request puts it here:
 
 | Share | Where |
 |---|---|
@@ -70,14 +71,43 @@ On top of the handler, the record written for each request costs about 0.04 ms: 
 
 Running a handler under `await`, on a stack of its own, is *not* the cost: a host call made there took 45 ns against 24 ns on the main stack, and the same work was 241 µs against 229.
 
+**What was done about the time**, between the two measurements:
+
+- The JSON reader cuts a string whole from the text where it has no escapes, matches a number with one pattern, and builds the path to each value (`$.turns[3].text`) only for a document of the wrong shape, which it reads a second time to say where.
+- A record or list that was read is an array made with its items already there, then assigned. That is as safe against a setter on `Array.prototype` as defining each item, since writing an index the array owns never looks at the prototype.
+- `ToBytes` encodes once: the bytes made to learn the length are kept for the write.
+- `prompt.ToBytes().Count`, the service's count of a prompt's bytes, made a buffer nothing could reach, which waited for the collector: 65 µs where a `let` cost 10, and the module's memory grew meanwhile. It now makes no buffer, and any buffer made in the middle of an expression is freed where it has been read.
+
+Timed in the handler alone, the largest request went from 338 µs to 233 and the mix from 183 to about 145. A request now allocates 42 KB (sampled on the running server, collected or not), from 73. What is left is spread thin, no source over 12%: what a suspended call costs the engine (5 KB), the JSON reader's tree and the arrays handed to the module (9 KB between them), `Split` making a string a word (2.4 KB), promises and their callbacks (4 KB), the request's log record (2.4 KB), and Node's own HTTP code. The next large cut is reading JSON straight into records.
+
 **The memory is the engine's, then how much is allocated.**
 
 - Node holds 53 MB before the first request, 13 times Rust's peak. No change to Cairn brings a program on Node within twice a native one's 3.9 MB.
 - Under load the TypeScript version holds 93 MB.
-- Cairn allocates 73 KB for each request, against TypeScript's 18 KB. All of it is freed: 8 MB is live after a full collection. But the engine grows the heap it keeps to 148 MB while it is being allocated into that fast, where TypeScript's stays at 21 MB.
+- Cairn allocated 73 KB for each request, against TypeScript's 18 KB, and 42 KB since the second measurement. All of it is freed: 8 MB is live after a full collection. But the engine grows the heap it keeps to 148 MB while it is being allocated into that fast, where TypeScript's stays at 21 MB.
 - The instances are a small part: 32 of them, about 110 KB each.
 
-Neither cause is what decision 0064 named as opening a change to the memory model (memory freed per request, or value records): the garbage is strings and arrays made by the loader's JavaScript, which neither would touch. What it opens is the maintainer's to decide.
+**That heap is the engine's young generation, sized by the machine.** V8 lets the young generation grow to 128 MB on a machine with this much memory, and a program that allocates steadily fills what it is given before anything is collected. Measured from inside the server, at its peak:
+
+| Under the benchmark's load | Whole process | Young generation | Old generation | Outside the heap |
+|---|---|---|---|---|
+| 500 a second | 169 MB | 78 MB of 128 | 12 MB | 5 MB |
+| As fast as it can go | 221 MB | 107 MB of 128 | 22 MB | 6 MB |
+| 500 a second, young generation capped at 8 MB | 104 MB | 13 MB of 16 | 14 MB | 4 MB |
+| As fast as it can go, capped at 8 MB | 133 MB | 16 MB of 16 | 31 MB | 5 MB |
+
+The cap is `node --max-semi-space-size=8` (the young generation is two such spaces). It cost no time here, and took away the one long pause of each uncapped run, when the young generation is first collected at full size:
+
+| Young generation's cap | Process, at 500 a second | 99% under | Slowest |
+|---|---|---|---|
+| none | 141 MB | 1.07 and 1.11 ms | 78 and 95 ms |
+| 16 MB | 113 MB | 0.71 ms | 2.2 ms |
+| 8 MB | 101 MB | 0.74 and 0.77 ms | 1.1 and 1.9 ms |
+| 4 MB | 94 MB | 0.69 ms | 2.0 ms |
+
+(Single runs of 15 seconds on the second measurement's loader, so they show the direction and not a figure to quote; TypeScript under the 8 MB cap held 88 MB.) The cap can't be set from inside a running program: `v8.setFlagsFromString` before the server started changed nothing, as Node's documentation warns. It has to be on the command line or in `NODE_OPTIONS`.
+
+Neither cause is what decision 0064 named as opening a change to the memory model (memory freed per request, or value records): the garbage is strings and arrays made by the loader's JavaScript, which neither would touch. Whether Cairn's launcher passes a cap, and what the memory bar is for a program on a JavaScript engine, are the maintainer's to decide; [research M](../../docs/research/2026-12-12-server-memory.md) lays out the routes, a native host among them.
 
 ### What the log's destination does
 

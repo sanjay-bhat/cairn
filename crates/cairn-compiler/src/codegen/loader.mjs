@@ -296,6 +296,8 @@ const MAX_ITEMS = 1_000_000;
 const MAX_BYTES = 256 * 1024 * 1024;
 const isArray = Array.isArray;
 const defineProperty = Object.defineProperty;
+const JsArray = Array;
+const arrayFrom = Array.from;
 
 // `Map`, `Set` and `Uint8Array` as the loader found them (decision 0071). Whether a value
 // is one is asked of the engine (a getter that throws on anything else), never of the
@@ -365,10 +367,41 @@ function own(entries) {
   return o;
 }
 
-// An array made fresh, each item defined, not set.
+// An array of `n` items of its own, each `undefined`, made by definition: a literal, or
+// `Array.from` over a length. Writing an item of it afterwards writes the array's own
+// property, which asks nothing of `Array.prototype`, so a setter someone put there sees
+// no value and swallows none; and it costs a small part of defining each item in turn
+// (decision 0064's benchmark: a quarter of a request's time went on that).
+function blank(n) {
+  switch (n) {
+    case 0:
+      return [];
+    case 1:
+      return [undefined];
+    case 2:
+      return [undefined, undefined];
+    case 3:
+      return [undefined, undefined, undefined];
+    case 4:
+      return [undefined, undefined, undefined, undefined];
+    case 5:
+      return [undefined, undefined, undefined, undefined, undefined];
+    case 6:
+      return [undefined, undefined, undefined, undefined, undefined, undefined];
+    case 7:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 8:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    default:
+      return apply(arrayFrom, JsArray, [{ __proto__: null, length: n }]);
+  }
+}
+
+// An array made fresh, each item its own before it is written.
 function fresh(items) {
-  const out = [];
-  for (let i = 0; i < items.length; i++) defineProperty(out, i, { value: items[i], writable: true, enumerable: true, configurable: true });
+  const n = items.length;
+  const out = blank(n);
+  for (let i = 0; i < n; i++) out[i] = items[i];
   return out;
 }
 
@@ -1681,10 +1714,22 @@ const JSON_DEPTH = 32;
 
 // An object as it was written: its keys in order, one given twice kept twice.
 class JsonObject {
-  constructor() {
-    this.keys = [];
-    this.values = [];
+  constructor(keys, values) {
+    this.keys = keys;
+    this.values = values;
   }
+}
+
+// A number as JSON writes one, from where the reader stands.
+const JSON_NUMBER = /-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/y;
+// What may follow a backslash in a string, but for `u`.
+const JSON_ESCAPES = { __proto__: null, '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+// A list with room for twice as many, its items its own (`blank`).
+function grown(list) {
+  const out = blank(list.length * 2);
+  for (let i = 0; i < list.length; i++) out[i] = list[i];
+  return out;
 }
 
 /** What a text is as JSON, or throws `WrongShape` saying where it stops being JSON. */
@@ -1705,21 +1750,27 @@ function jsonParse(text) {
   const bad = (what) => {
     throw new WrongShape("$", `${what} at ${where()}`, "JSON");
   };
+  // Past the end a character's code is `NaN`, which is no space, quote or bracket.
   const space = () => {
-    while (at < n && (text[at] === " " || text[at] === "\n" || text[at] === "\t" || text[at] === "\r")) at++;
+    for (;;) {
+      const c = text.charCodeAt(at);
+      if (c !== 32 && c !== 10 && c !== 9 && c !== 13) return;
+      at++;
+    }
   };
+  // A string is cut out of the text whole, and in pieces only around its escapes: built a
+  // character at a time, it was a third of a request's time (decision 0064's benchmark).
   const string = () => {
     at++;
+    let from = at;
     let out = "";
     for (;;) {
       if (at >= n) bad("a string that doesn't end");
-      const c = text[at++];
-      if (c === '"') return out;
-      if (c < " ") bad("a control character in a string");
-      if (c !== "\\") {
-        out += c;
-        continue;
-      }
+      const c = text.charCodeAt(at++);
+      if (c === 34) return out === "" ? text.slice(from, at - 1) : out + text.slice(from, at - 1);
+      if (c < 32) bad("a control character in a string");
+      if (c !== 92) continue;
+      out += text.slice(from, at - 1);
       const e = text[at++];
       if (e === "u") {
         const hex = text.slice(at, at + 4);
@@ -1727,14 +1778,18 @@ function jsonParse(text) {
         out += String.fromCharCode(parseInt(hex, 16));
         at += 4;
       } else {
-        const plain = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" }[e];
+        const plain = e === undefined ? undefined : JSON_ESCAPES[e];
         if (plain === undefined) bad("an escape JSON doesn't have");
         out += plain;
       }
+      from = at;
     }
   };
   const number = () => {
-    const m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(at, at + 400));
+    JSON_NUMBER.lastIndex = at;
+    let m = JSON_NUMBER.exec(text);
+    // No number is read past 400 characters: what is left of one stops the reading.
+    if (m !== null && m[0].length > 400) m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(at, at + 400));
     if (!m) bad("something that isn't a value");
     at += m[0].length;
     // A whole number too large for a `double` to hold exactly is kept exactly.
@@ -1747,47 +1802,65 @@ function jsonParse(text) {
   const value = (depth) => {
     if (depth > JSON_DEPTH) bad(`a value nested more than ${JSON_DEPTH} deep`);
     space();
-    const c = text[at];
-    if (c === "{") {
+    const c = text.charCodeAt(at);
+    if (c === 123) {
       at++;
-      const out = new JsonObject();
       space();
-      if (text[at] === "}") {
+      if (text.charCodeAt(at) === 125) {
         at++;
-        return out;
+        return new JsonObject([], []);
       }
+      let keys = blank(8);
+      let values = blank(8);
+      let count = 0;
       for (;;) {
         space();
-        if (text[at] !== '"') bad("something that isn't a property's name");
+        if (text.charCodeAt(at) !== 34) bad("something that isn't a property's name");
         const key = string();
         space();
         if (text[at++] !== ":") bad("a property with no `:`");
-        out.keys[out.keys.length] = key;
-        out.values[out.values.length] = value(depth + 1);
+        const held = value(depth + 1);
+        if (count === keys.length) {
+          keys = grown(keys);
+          values = grown(values);
+        }
+        keys[count] = key;
+        values[count] = held;
+        count++;
         space();
         const next = text[at++];
-        if (next === "}") return out;
+        if (next === "}") {
+          keys.length = count;
+          values.length = count;
+          return new JsonObject(keys, values);
+        }
         if (next !== ",") bad("an object that doesn't end");
       }
     }
-    if (c === "[") {
+    if (c === 91) {
       at++;
-      const out = [];
       space();
-      if (text[at] === "]") {
+      if (text.charCodeAt(at) === 93) {
         at++;
-        return out;
+        return [];
       }
+      let out = blank(8);
+      let count = 0;
       for (;;) {
-        out[out.length] = value(depth + 1);
+        const held = value(depth + 1);
+        if (count === out.length) out = grown(out);
+        out[count++] = held;
         space();
         const next = text[at++];
-        if (next === "]") return out;
+        if (next === "]") {
+          out.length = count;
+          return out;
+        }
         if (next !== ",") bad("an array that doesn't end");
-        if (out.length > MAX_ITEMS) bad("an array too long to read");
+        if (count > MAX_ITEMS) bad("an array too long to read");
       }
     }
-    if (c === '"') return string();
+    if (c === 34) return string();
     if (text.startsWith("true", at)) return (at += 4), true;
     if (text.startsWith("false", at)) return (at += 5), false;
     if (text.startsWith("null", at)) return (at += 4), null;
@@ -1836,26 +1909,47 @@ function nearestName(key, names) {
   return best;
 }
 
+// Where a value is, for a message. A first reading keeps no place (`null`): one that
+// fails is read again with them (`json_read`), so that a reading that succeeds, which
+// nearly every one does, builds no text it then throws away.
+const under = (path, key) => (path === null ? null : `${path}.${key}`);
+const nth = (path, i) => (path === null ? null : `${path}[${i}]`);
+
+function jsonWrong(d, v, cx, path) {
+  throw new WrongShape(path, v === undefined ? "nothing" : jsonKind(v), said(d, cx.types));
+}
+
 // An object's properties for `fields` (each `[name, descriptor, name in JSON]`), into the
 // plain form: a property for each field, none given twice, none unknown when `strict`.
 function jsonFields(fields, v, cx, path, depth, strict, shown, skip) {
+  const n = fields.length;
+  const keys = v.keys;
+  const out = blank(n);
+  // Most often each property is its field's, in the fields' order. Then none is given
+  // twice and none is unknown (no two fields have one name), and there is nothing to find.
+  let inOrder = keys.length === n;
+  for (let i = 0; inOrder && i < n; i++) inOrder = keys[i] === fields[i][2];
+  if (inOrder) {
+    for (let i = 0; i < n; i++) out[i] = jsonIn(fields[i][1], v.values[i], cx, under(path, keys[i]), depth + 1, strict);
+    return out;
+  }
   // Which property is each field's, first: an unknown one is said before a missing one,
   // since a slip in a name is both.
-  const at = [];
-  const used = [];
-  for (let i = 0; i < fields.length; i++) {
+  const at = blank(n);
+  const used = blank(keys.length);
+  for (let i = 0; i < n; i++) {
     const wire = fields[i][2];
     let found = -1;
-    for (let k = 0; k < v.keys.length; k++) {
-      if (v.keys[k] !== wire) continue;
-      if (found >= 0) throw new WrongShape(`${path}.${wire}`, "it twice", `one \`${wire}\``);
+    for (let k = 0; k < keys.length; k++) {
+      if (keys[k] !== wire) continue;
+      if (found >= 0) throw new WrongShape(under(path, wire), "it twice", `one \`${wire}\``);
       found = k;
     }
     if (found < 0 && !strict) {
       const loose = looseName(wire);
-      for (let k = 0; k < v.keys.length; k++) {
-        if (looseName(v.keys[k]) !== loose) continue;
-        if (found >= 0) throw new WrongShape(`${path}.${wire}`, `both \`${v.keys[found]}\` and \`${v.keys[k]}\``, `one \`${wire}\``);
+      for (let k = 0; k < keys.length; k++) {
+        if (looseName(keys[k]) !== loose) continue;
+        if (found >= 0) throw new WrongShape(under(path, wire), `both \`${keys[found]}\` and \`${keys[k]}\``, `one \`${wire}\``);
         found = k;
       }
     }
@@ -1863,84 +1957,83 @@ function jsonFields(fields, v, cx, path, depth, strict, shown, skip) {
     at[i] = found;
   }
   if (strict) {
-    for (let k = 0; k < v.keys.length; k++) {
-      if (used[k] || v.keys[k] === skip) continue;
-      const nearest = nearestName(v.keys[k], fields.map((f) => f[2]));
+    for (let k = 0; k < keys.length; k++) {
+      if (used[k] || keys[k] === skip) continue;
+      const nearest = nearestName(keys[k], fields.map((f) => f[2]));
       const near = nearest === null ? "" : `; the nearest is \`${nearest}\``;
-      throw new WrongShape(`${path}.${v.keys[k]}`, "a property it doesn't have", `a property of ${shown}${near}`);
+      throw new WrongShape(under(path, keys[k]), "a property it doesn't have", `a property of ${shown}${near}`);
     }
   }
-  const out = [];
-  for (let i = 0; i < fields.length; i++) {
+  for (let i = 0; i < n; i++) {
     // A property left out: `None`, or `Keep`; anything else is missing.
-    out[i] = at[i] < 0 ? jsonIn(fields[i][1], undefined, cx, `${path}.${fields[i][2]}`, depth + 1, strict) : jsonIn(fields[i][1], v.values[at[i]], cx, `${path}.${v.keys[at[i]]}`, depth + 1, strict);
+    out[i] = at[i] < 0 ? jsonIn(fields[i][1], undefined, cx, under(path, fields[i][2]), depth + 1, strict) : jsonIn(fields[i][1], v.values[at[i]], cx, under(path, keys[at[i]]), depth + 1, strict);
   }
   return out;
 }
 
-/** A JSON value into the plain form of descriptor `d`, or throws `WrongShape`. */
+/**
+ * A JSON value into the plain form of descriptor `d`, or throws `WrongShape`. Every array
+ * it makes has its items as its own before they are written (`blank`, or a literal).
+ */
 function jsonIn(d, v, cx, path, depth, strict) {
   const types = cx.types;
-  const wrong = () => {
-    throw new WrongShape(path, v === undefined ? "nothing" : jsonKind(v), said(d, types));
-  };
   if (typeof d === "string") {
     if (d === "long") {
-      const big = typeof v === "bigint" ? v : typeof v === "number" && isInteger(v) ? BigInt(v) : wrong();
-      return asIntN(64, big) === big ? big : wrong();
+      const big = typeof v === "bigint" ? v : typeof v === "number" && isInteger(v) ? BigInt(v) : jsonWrong(d, v, cx, path);
+      return asIntN(64, big) === big ? big : jsonWrong(d, v, cx, path);
     }
-    if (d === "double" || d === "float") return typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : wrong();
+    if (d === "double" || d === "float") return typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : jsonWrong(d, v, cx, path);
     if (d === "void") return undefined;
-    if (d === "bytes" || typeof v === "bigint" || !FITS[d](v)) wrong();
+    if (d === "bytes" || typeof v === "bigint" || !FITS[d](v)) jsonWrong(d, v, cx, path);
     return v;
   }
   if (hasOwn(d, "opt")) return v === undefined || v === null ? undefined : jsonIn(d.opt, v, cx, path, depth, strict);
   if (hasOwn(d, "patch")) {
-    if (v === undefined) return fresh([0]);
-    if (v === null) return fresh([1]);
-    return fresh([2, jsonIn(d.patch, v, cx, path, depth, strict)]);
+    if (v === undefined) return [0];
+    if (v === null) return [1];
+    return [2, jsonIn(d.patch, v, cx, path, depth, strict)];
   }
   if (hasOwn(d, "list") || hasOwn(d, "tuple") || hasOwn(d, "set")) {
-    if (!isArray(v)) wrong();
+    if (!isArray(v)) jsonWrong(d, v, cx, path);
     if (hasOwn(d, "tuple") && v.length !== d.tuple.length) throw new WrongShape(path, `an array of ${v.length}`, said(d, types));
-    const out = [];
+    const out = blank(v.length);
     const seen = hasOwn(d, "set") ? new JsSet() : null;
+    const one = hasOwn(d, "list") ? d.list : hasOwn(d, "set") ? d.set : null;
     for (let i = 0; i < v.length; i++) {
-      const each = hasOwn(d, "list") ? d.list : hasOwn(d, "set") ? d.set : d.tuple[i];
-      const item = jsonIn(each, v[i], cx, `${path}[${i}]`, depth + 1, strict);
+      const item = jsonIn(one ?? d.tuple[i], v[i], cx, nth(path, i), depth + 1, strict);
       if (seen) {
         const text = keyText(item);
-        if (apply(setHas, seen, [text])) throw new WrongShape(`${path}[${i}]`, "an item it already gave", said(d, types));
+        if (apply(setHas, seen, [text])) throw new WrongShape(nth(path, i), "an item it already gave", said(d, types));
         apply(setAdd, seen, [text]);
       }
       out[i] = item;
     }
-    return fresh(out);
+    return out;
   }
   if (hasOwn(d, "res")) {
-    if (!(v instanceof JsonObject)) wrong();
+    if (!(v instanceof JsonObject)) jsonWrong(d, v, cx, path);
     const get = (name) => {
       let found;
       for (let k = 0; k < v.keys.length; k++) {
         if (v.keys[k] !== name) continue;
-        if (found !== undefined) throw new WrongShape(`${path}.${name}`, "it twice", `one \`${name}\``);
+        if (found !== undefined) throw new WrongShape(under(path, name), "it twice", `one \`${name}\``);
         found = v.values[k];
       }
       return found;
     };
     const ok = get("ok");
-    if (ok === true) return [0, jsonIn(d.res[0], get("value"), cx, `${path}.value`, depth + 1, strict)];
-    if (ok === false) return [1, jsonIn(d.res[1], get("error"), cx, `${path}.error`, depth + 1, strict)];
-    throw new WrongShape(`${path}.ok`, ok === undefined ? "nothing" : jsonKind(ok), "bool");
+    if (ok === true) return [0, jsonIn(d.res[0], get("value"), cx, under(path, "value"), depth + 1, strict)];
+    if (ok === false) return [1, jsonIn(d.res[1], get("error"), cx, under(path, "error"), depth + 1, strict)];
+    throw new WrongShape(under(path, "ok"), ok === undefined ? "nothing" : jsonKind(ok), "bool");
   }
   if (hasOwn(d, "map")) {
-    const keys = [];
-    const values = [];
-    const seen = new JsSet();
     // Keyed by strings, an object; by anything else, an array of pairs.
     const object = d.map[0] === "string";
-    if (object ? !(v instanceof JsonObject) : !isArray(v)) wrong();
+    if (object ? !(v instanceof JsonObject) : !isArray(v)) jsonWrong(d, v, cx, path);
     const n = object ? v.keys.length : v.length;
+    const keys = blank(n);
+    const values = blank(n);
+    const seen = new JsSet();
     for (let i = 0; i < n; i++) {
       let key;
       let item;
@@ -1948,37 +2041,37 @@ function jsonIn(d, v, cx, path, depth, strict) {
       if (object) {
         key = v.keys[i];
         item = v.values[i];
-        at = `${path}.${key}`;
+        at = under(path, key);
       } else {
         const pair = v[i];
-        if (!isArray(pair) || pair.length !== 2) throw new WrongShape(`${path}[${i}]`, jsonKind(pair), `(${said(d.map[0], types)}, ${said(d.map[1], types)})`);
-        key = jsonIn(d.map[0], pair[0], cx, `${path}[${i}][0]`, depth + 2, strict);
+        if (!isArray(pair) || pair.length !== 2) throw new WrongShape(nth(path, i), jsonKind(pair), `(${said(d.map[0], types)}, ${said(d.map[1], types)})`);
+        key = jsonIn(d.map[0], pair[0], cx, nth(nth(path, i), 0), depth + 2, strict);
         item = pair[1];
-        at = `${path}[${i}][1]`;
+        at = nth(nth(path, i), 1);
       }
       const text = keyText(key);
-      if (apply(setHas, seen, [text])) throw new WrongShape(object ? at : `${path}[${i}][0]`, "a key it already gave", said(d, types));
+      if (apply(setHas, seen, [text])) throw new WrongShape(object ? at : nth(nth(path, i), 0), "a key it already gave", said(d, types));
       apply(setAdd, seen, [text]);
       keys[i] = key;
       values[i] = jsonIn(d.map[1], item, cx, at, depth + 1, strict);
     }
-    return fresh([fresh(keys), fresh(values)]);
+    return [keys, values];
   }
   if (hasOwn(d, "rec")) {
-    if (!(v instanceof JsonObject)) wrong();
+    if (!(v instanceof JsonObject)) jsonWrong(d, v, cx, path);
     const t = types[d.rec];
-    return fresh(jsonFields(t.fields, v, cx, path, depth, strict, t.name, null));
+    return jsonFields(t.fields, v, cx, path, depth, strict, t.name, null);
   }
   if (hasOwn(d, "enum")) {
     const t = types[d.enum];
     const data = hasOwn(t, "data");
-    if (data && !(v instanceof JsonObject)) wrong();
+    if (data && !(v instanceof JsonObject)) jsonWrong(d, v, cx, path);
     let name = v;
     if (data) {
       name = undefined;
       for (let k = 0; k < v.keys.length; k++) {
         if (v.keys[k] !== "kind") continue;
-        if (name !== undefined) throw new WrongShape(`${path}.kind`, "it twice", "one `kind`");
+        if (name !== undefined) throw new WrongShape(under(path, "kind"), "it twice", "one `kind`");
         name = v.values[k];
       }
     }
@@ -1986,15 +2079,16 @@ function jsonIn(d, v, cx, path, depth, strict) {
     for (let i = 0; i < t.cases.length && typeof name === "string"; i++) if (t.cases[i] === name) k = i;
     if (k < 0) {
       const what = typeof name === "string" ? `"${name.length > 40 ? name.slice(0, 40) + "…" : name}"` : name === undefined ? "nothing" : jsonKind(name);
-      throw new WrongShape(data ? `${path}.kind` : path, what, `one of ${t.name}'s cases`);
+      throw new WrongShape(data ? under(path, "kind") : path, what, `one of ${t.name}'s cases`);
     }
     if (!data) return k;
     const fields = jsonFields(t.data[k] ?? [], v, cx, path, depth, strict, `${t.name}.${t.cases[k]}`, "kind");
-    const out = [k];
+    const out = blank(fields.length + 1);
+    out[0] = k;
     for (let i = 0; i < fields.length; i++) out[i + 1] = fields[i];
-    return fresh(out);
+    return out;
   }
-  return wrong();
+  return jsonWrong(d, v, cx, path);
 }
 
 /** The plain form of descriptor `d`, written as JSON text. `undefined` for a `None`. */
@@ -2070,7 +2164,14 @@ function makeJson(module) {
     json_read: (text, k, strict) => {
       const t = load();
       try {
-        return [0, jsonIn(t.descs[k], jsonParse(text), t.cx, "$", 0, strict !== 0)];
+        const read = jsonParse(text);
+        try {
+          return [0, jsonIn(t.descs[k], read, t.cx, null, 0, strict !== 0)];
+        } catch (e) {
+          if (!(e instanceof WrongShape)) throw e;
+          // It isn't one. Read again, keeping where each value is, to say where.
+          return [0, jsonIn(t.descs[k], read, t.cx, "$", 0, strict !== 0)];
+        }
       } catch (e) {
         if (!(e instanceof WrongShape)) throw e;
         return [1, [e.path, e.wanted, e.what]];
@@ -2343,6 +2444,9 @@ export async function instantiate(given = {}) {
   // The instance's exports, once there is one: the functions below need its memory.
   let wasm = {};
   const utf8 = new TextEncoder();
+  // The bytes of the text last counted, and that text (`utf8_length`).
+  let encoded = null;
+  let encodedOf = "";
   // Strict, and a byte-order mark is a character like any other, so text survives the trip.
   const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const registry =
@@ -2438,10 +2542,20 @@ export async function instantiate(given = {}) {
       options.buffers?.delete(buffer);
       registry?.unregister(buffer);
     },
-    utf8_length: (s) => utf8.encode(s).length,
+    // `ToBytes` asks a text's length and then writes it. The bytes made to count are kept
+    // for the writing, which always follows, so the text is encoded once.
+    utf8_length: (s) => {
+      encoded = utf8.encode(s);
+      encodedOf = s;
+      return encoded.length;
+    },
+    // `text.ToBytes().Count`: the length alone, and nothing kept.
+    utf8_count: (s) => utf8.encode(s).length,
     utf8_write: (s, ptr) => {
       // (A plain buffer here: `encodeInto` doesn't take a resizable one in every engine.)
-      const bytes = utf8.encode(s);
+      const bytes = encoded !== null && encodedOf === s ? encoded : utf8.encode(s);
+      encoded = null;
+      encodedOf = "";
       new Uint8Array(wasm.memory.buffer, ptr >>> 0, bytes.length).set(bytes);
     },
     utf8_read: (ptr, length) => {

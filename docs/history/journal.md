@@ -3309,3 +3309,112 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   by `cairn build` (C0301), and none is on the fuzzer's list of what a later phase
   compiles. The fuzzer hasn't met them because it only swaps in names a program already
   has. Seen while fixing this; not changed here.
+
+## 2026-12-12: the server's time and memory, after the miss
+
+- **Asked.** The maintainer, of the benchmark's miss: speed up the three costs it named,
+  and 204 MB against Rust's 3.9 MB is unacceptable, so have an independent agent research
+  how to bring it down. Then, on hearing what `ToBytes().Count` cost: find more like it.
+- **The loader, three changes.**
+  - *Arrays.* A list or record read from outside was built item by item with
+    `defineProperty`, so a setter put on `Array.prototype` couldn't see the items. An array
+    made with its items already there (a literal, or `Array.from` of a length) is as safe,
+    since writing an index the array owns never looks at the prototype, and costs a
+    fraction: `blank(n)`, then plain assignment.
+  - *The JSON reader.* Strings are cut whole from the text where they have no escapes,
+    numbers are matched by one pattern, and the path to each value (`$.turns[3].text`) is
+    no longer built as the reader goes: a document of the wrong shape is read a second
+    time, keeping paths, to say where. Fields that arrive in the order the record declares
+    them, which is how every serializer writes them, are matched without a lookup.
+  - *UTF-8.* `ToBytes` asked the length and then wrote, encoding twice. The bytes made to
+    count are kept for the write.
+  - Timed in the handler alone: the largest request from 338 µs to 246, the mix from 183
+    to 150, with the same answers.
+- **Dead end.** The profiler, on the real server. It showed Node's own HTTP code, the
+  loader and "(program)", and almost nothing of the handler, because code running on a
+  suspended stack isn't sampled where it runs. Timing copies of the service with one piece
+  of work taken out each found what it couldn't.
+- **What that found.** `prompt.ToBytes().Count`, the benchmark's count of a prompt's
+  bytes, cost 65 µs where `let raw = prompt.ToBytes()` cost 10. The `let`'s buffer is freed
+  when its block ends. The other is a buffer nothing can reach and no block owns, so it
+  waited for the collector, and the collector doesn't run in the middle of a loop or a
+  request: the module's memory grew to hold every one of them, and memory that has grown
+  never shrinks. A loop of ten such expressions took the memory from 64 KB to 4.8 MB in
+  5,000 turns and hadn't finished 200,000 turns after five minutes.
+- **Decided.** A buffer made in the middle of an expression and only read there is freed
+  as soon as it has been read: a property, an index, `Get`, `ToList`, `ToText`, the buffer
+  a slice is cut from (a slice is a copy), what `CopyFrom` is given, and what a `foreach`
+  loops over (freed after the loop, and by a `return` or an outer `break` on the way
+  past). `text.ToBytes().Count` makes no buffer: the host says how long the text is in
+  UTF-8. The same loop now holds 64 KB and runs 200,000 turns in 2.4 seconds. A user's own
+  `ToBytes` or `Slice` is not touched, since it may hand back a buffer it keeps.
+  `tests/corpus/run/buffers-temporary.crn`, and `tests/host/shared-bytes` holds the memory
+  to no growth. The first version missed the buffer a slice is cut from; that test caught
+  it.
+- **Measured and left.** A buffer freed at its block's end costs 430 ns, nearly all of it
+  registering with the collector and taking that back (550 ns for the pair in JavaScript
+  alone). Not registering a buffer whose block will free it would make it ten times
+  cheaper and would leak the block when a panic passes it. Not changed.
+- **What a request allocates now.** 42 KB, from 73 KB, sampled on the real server with
+  every allocation counted, collected or not. No one source is over 12%: what a suspended
+  call costs the engine (5 KB), the JSON reader's tree and the arrays handed to the module
+  (9 KB between them), `Split` making a string a word (2.4 KB), promises and their
+  callbacks (4 KB), the request's log record (2.4 KB), Node's own HTTP code. The next
+  large cut is reading JSON straight into records, with no tree between.
+- **The research** (`docs/research/2026-12-12-server-memory.md`, report M) ran nothing and
+  said so. Its main claim was an inference from V8's source: that most of the 150 MB of
+  growth is the young generation, which V8 lets reach 128 MB on a machine with this much
+  memory, and not anything the program needs. Measured the same day, it holds:
+
+  | Under the benchmark's load | Whole process | Young generation | Old generation | Outside the heap |
+  |---|---|---|---|---|
+  | 500 a second, as sent | 169 MB | 78 MB of 128 | 12 MB | 5 MB |
+  | as fast as it can go | 221 MB | 107 MB of 128 | 22 MB | 6 MB |
+  | 500 a second, young generation capped at 8 MB | 104 MB | 13 MB of 16 | 14 MB | 4 MB |
+  | as fast as it can go, capped at 8 MB | 133 MB | 16 MB of 16 | 31 MB | 5 MB |
+
+- **The cap costs no time.** Without the probe: 141 MB and a 99% mark of 1.07 and 1.11 ms
+  uncapped (with one request of 78 and 95 ms in each run, when the young generation is
+  first collected at full size); 113 MB and 0.71 ms at 16 MB; 101 MB and 0.74 and 0.77 ms
+  at 8 MB; 94 MB and 0.69 ms at 4 MB, and no request over 2.3 ms in any capped run. The
+  TypeScript service under the same cap holds 88 MB.
+- **Dead end.** Setting the cap from inside the program (`v8.setFlagsFromString` before
+  the server starts) changed nothing: 143 MB. Node says as much. It has to be on the
+  command line or in `NODE_OPTIONS`, so it is the launcher's to pass (`cairn run`, a
+  container's command), or a worker's `resourceLimits`.
+- **Not decided.** Whether Cairn's launcher passes a cap, and what the memory bar is: no
+  program on Node comes within twice a native one's 3.9 MB when Node holds 53 MB before
+  the first request. The report's question for the maintainer is whether the promise is
+  twice Rust (a second, native host on Wasmtime, 10 to 20 MB estimated and unproven) or no
+  heavier than TypeScript on the same host.
+- **The benchmark again**, on the same machine with nothing else running
+  (`bench/serve/results/2026-12-12b.json`): Cairn's slowest 1% 0.70 ms in every one of
+  five rounds, against Rust's 0.36 and TypeScript's 0.49. That is 1.96× Rust's, inside
+  the bar of 2×, where the first measurement was 2.3×. It is inside by a little: against
+  the 0.34 ms Rust did in the first measurement it would be 2.06×. Capacity 3,562 a
+  second, from 3,120. Peak memory 197 MB, from 204: unchanged, as the measurements above
+  say it would be without a cap.
+- **A test that objected.** `the_loader_has_no_string_that_spans_lines` counts backticks
+  on each line of the loader, and a new comment had one inside a pair. Reworded.
+
+## 2026-12-12: the site's secrets, after a video about Terraform
+
+- **Asked.** The maintainer shared an account of the attack on HashiCorp's repositories
+  and asked what Cairn can take from it. One account, a video's, not checked against
+  another: a bot's stolen token pushed a branch carrying a new workflow file, and GitHub
+  hands a repository's own secrets to any workflow on any pushed branch.
+- **What happened.** Cairn's repository had the same hole. The two secrets that publish
+  the site were repository secrets, so a branch with a new workflow could have read them,
+  and the rule that protects `main` doesn't cover branches. Every workflow GitHub had run
+  in the repository was read: all ours, and nothing that named a secret from a branch.
+- **Decided.** The secrets belong to an environment, `site`, that only `main` may deploy
+  to and no administrator can bypass; `site.yml`'s deploy job names it. The maintainer
+  made the environment, rolled the token (the old one is dead) and deleted the
+  repository's copies. `SECURITY.md`'s command to verify a release now names the workflow
+  and the branch that must have signed it: `--repo` alone accepts any workflow on any
+  branch. Sent as its own pull request, 58, from `main`, so it deploys by itself.
+- **Left.** Until that pull request merges, `main` can't publish the site: the job still
+  asks the repository for secrets it no longer has. Ideas for the language from the same
+  conversation (a `Secret<T>` whose characters can't be reached, a secret granted with
+  where it may go, a lock file that records what each package may reach) are not written
+  up or decided.

@@ -2253,7 +2253,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// `Buffer<T>(n)`, a string's `ToBytes()`, a list's `ToBuffer()`, or a slice of a
     /// buffer. A user's method of the same name isn't one of these: it may hand back a
     /// buffer it keeps.
-    fn makes_buffer(&self, e: &Expr) -> bool {
+    pub(super) fn makes_buffer(&self, e: &Expr) -> bool {
         let builtin = |name: &str| {
             self.lookup(name).is_none() && self.fn_index(name).is_none() && !self.has_type(name)
         };

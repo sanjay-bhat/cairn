@@ -54,3 +54,8 @@ const doomedHandle = live(exports, doomed);
 exports.Drop(doomed);
 const next = exports.Make(16);
 console.log("live after Free:", doomedHandle.array.length, view(exports, next)[1]);
+// 20,000 turns of temporary buffers, 5 KB a turn if none were freed: the memory stays the
+// size it was.
+const sizeBefore = exports.memory.buffer.byteLength;
+exports.Temporaries("x".repeat(1000), 20000);
+console.log("temporaries grew the memory by:", exports.memory.buffer.byteLength - sizeBefore);

@@ -61,6 +61,9 @@ pub(super) enum Import {
     /// `(buffer)`: it was freed by hand; forget it.
     Untrack,
     Utf8Length,
+    /// `(string) -> bytes`: how long it is in UTF-8, when nothing is written after
+    /// (`text.ToBytes().Count`). `Utf8Length` keeps what it encoded for the write.
+    Utf8Count,
     /// `(string, address)`: writes its UTF-8 there.
     Utf8Write,
     /// `(address, length) -> string`, or null if the bytes aren't UTF-8.
@@ -222,6 +225,7 @@ impl Import {
             Import::Track => ("cairn", "track"),
             Import::Untrack => ("cairn", "untrack"),
             Import::Utf8Length => ("cairn", "utf8_length"),
+            Import::Utf8Count => ("cairn", "utf8_count"),
             Import::Utf8Write => ("cairn", "utf8_write"),
             Import::Utf8Read => ("cairn", "utf8_read"),
             Import::AssertFail => ("cairn", "assert_fail"),
@@ -387,7 +391,7 @@ impl Import {
                 vec![],
             ),
             Import::Untrack => (vec![ValType::Ref(RefType::EQREF)], vec![]),
-            Import::Utf8Length => (vec![s], vec![ValType::I32]),
+            Import::Utf8Length | Import::Utf8Count => (vec![s], vec![ValType::I32]),
             Import::Utf8Write => (vec![s, ValType::I32], vec![]),
             Import::Utf8Read => (vec![ValType::I32, ValType::I32], vec![s]),
             Import::AssertFail => (vec![ValType::I32, s, s, ValType::I32], vec![]),

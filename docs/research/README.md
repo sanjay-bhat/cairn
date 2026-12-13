@@ -16,6 +16,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research J: Lean](2026-12-08-lean.md) | What is useful to Cairn from Lean, and how much of it? (asked 8 December 2026; [decision 0074](../decisions/0074-what-lean-teaches.md) adopted all ten proposals) |
 | [Research K: breadcrumbs](2026-12-11-breadcrumbs.md) | A breadcrumbs feature like Angular's, or one from a framework or language that does it better, or Cairn's own equivalent of it? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted three of five proposals and deferred two) |
 | [Research L: zero-knowledge proofs](2026-12-11-zero-knowledge.md) | Zero-knowledge proofs seem novel: can Cairn use them in any capacity? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted six of seven proposals and deferred one) |
+| [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, the rest wait for the maintainer's verdict) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -303,3 +304,17 @@ What it declined is not listed: it stays declined.
 | L-5 | Five rules for any proof verifier (the statement passed in, the key pinned when compiling, the system a type, a `Result` with limits, the security level stated), and no prover or trusted setup in the toolchain | Phase 4 | Adopted, now ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
 | L-6 | A model's reply carries the provider's evidence (attestation, later a proof), checked by the host; a grant can require it | Phase 4 | Adopted: fields in Phases 5 and 6, checking after v0.1 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
 | L-7 | "Not StarkWare's Cairo" said once in the FAQ and `llms.txt`, the benchmark watching for Cairo's words, and no zero-knowledge in the headline | Phase 4 | Adopted, now ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+
+## Report M: the server's memory
+
+The report ran nothing, so every figure in it for Cairn is an estimate. M-1 was measured the day it came back (`bench/serve/README.md`, and the journal for 12 December 2026); what it found changes what M-2 is expected to give.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| M-1 | Find which part of the heap grew: the young generation at its largest, the old generation before its first full collection, or memory outside the heap | Phase 4 | Done, 12 December 2026: the young generation. V8 sizes it at 128 MB on this machine and had 78 to 107 MB of it in use; the old generation held 12 to 22 MB and memory outside the heap under 6 MB |
+| M-2 | Give V8 a budget: cap the young generation (`--max-semi-space-size`) where the program is launched, and state the limit beside the result | Phase 4 | To validate. Measured 12 December 2026: a cap of 8 MB took the server from 141 MB to 101 MB under the benchmark's load and made its slowest 1% faster, not slower; it can't be set from inside a running program (`v8.setFlagsFromString` changed nothing), so it is the launcher's to pass |
+| M-3 | Allocate less in the loader: UTF-8 encoded once, JSON read straight into records, `Split` and `Trim` in the module | Phase 4 | To validate. UTF-8 is encoded once and the JSON reader makes far fewer objects since 12 December 2026 (73 KB a request to 42 KB); JSON straight into records and `Split` in the module are not built |
+| M-4 | Run the same benchmark on Bun, Deno and `workerd` | Phase 4 | To validate |
+| M-5 | Trim the instance: linear memory only for a module that uses buffers, the loader's closures shared between instances | Phase 4 | To validate |
+| M-6 | A native host on Wasmtime, as a time-boxed spike: 10 to 20 MB estimated, strings and every host function to be written again | Phase 4 | To validate |
+| M-7 | Restate the memory bar by kind of host: on a JavaScript engine, no heavier than the same service in TypeScript | Phase 4 | To validate: the maintainer's verdict, and a decision record that supersedes part of 0064 |

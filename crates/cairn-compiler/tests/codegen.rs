@@ -1046,6 +1046,13 @@ fn javascript_shares_bytes_without_a_copy() {
         "{stderr}"
     );
     assert_eq!(lines.next(), Some("live after Free: 0 3"), "{stderr}");
+    // Found by the server benchmark (12 December 2026): a buffer made in the middle of an
+    // expression waited for the collector, and the memory grew until it ran.
+    assert_eq!(
+        lines.next(),
+        Some("temporaries grew the memory by: 0"),
+        "{stderr}"
+    );
 }
 
 /// Decision 0073: a log record's fields and attributes, a level that is off evaluating

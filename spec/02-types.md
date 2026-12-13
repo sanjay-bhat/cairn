@@ -176,7 +176,7 @@ let text = utf8.ToText() ?? "(not text)";   // string?: None if the bytes aren't
 samples.Free();                             // optional: give the memory back now
 ```
 
-A buffer's memory is given back when its block ends, if the compiler can see the buffer never leaves the block; otherwise when the collector drops it, or at once by `Free()`. `using` says a buffer ends with its block even though it's passed around ([decision 0023](../docs/decisions/0023-scoped-buffers.md)):
+A buffer's memory is given back when its block ends, if the compiler can see the buffer never leaves the block; otherwise when the collector drops it, or at once by `Free()`. One made in the middle of an expression and only read there is given back as soon as it has been read (`bytes[2..6].ToText()`, `text.ToBytes()[0]`, `foreach (b in text.ToBytes())`), and `text.ToBytes().Count`, the length of a text in UTF-8, makes no buffer at all. `using` says a buffer ends with its block even though it's passed around ([decision 0023](../docs/decisions/0023-scoped-buffers.md)):
 
 ```csharp
 using let frame = Bytes(width * height * 4);   // freed at the end of this block, or by

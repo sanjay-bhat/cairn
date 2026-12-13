@@ -3230,3 +3230,62 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **While waiting.** The command-line side of serving (signals, and the watch on
   `cairn run`) moved into the loader's `serve` region: hello world is 33,739 bytes, 658
   fewer.
+
+## 2026-12-12: the server benchmark against Rust
+
+- **Attempt.** Step 6 of decision 0078, the measurement decision 0064 asked for: one small
+  service in Cairn (`Http.Serve` on Node), in TypeScript (`node:http`) and in Rust (axum
+  on tokio, native; the maintainer allowed cargo to download them), the same requests at
+  the same rate, the slowest 1% and peak memory held to twice Rust's. It is in
+  `bench/serve/`, run by `scripts/bench-serve.mjs`.
+- **The load's shape, settled here** as decision 0064 left it to be: 500 requests a second
+  on a timetable over 32 connections, 20 seconds after 5 of warm-up, five rounds taking
+  turns with a fresh process each, the middle round's times and the most memory of any.
+  A request's time counts from when it was due, so a stall is charged for all it delayed.
+- **Dead end: a load that sleeps.** The first generator gave each connection a thread
+  that slept until its next request was due. On macOS it woke about 2 ms late, and Rust
+  "took" 1.8 ms at the middle. One thread that never sleeps and waits on no socket took
+  its place: Rust's middle became 0.23 ms. It costs a core while it runs.
+- **Dead end: lost requests.** Two of ten thousand got no answer from Cairn. The
+  generator took the connection last freed, so the others sat idle until Node closed them
+  after five seconds, and a request sent as one closed was lost. It uses the one longest
+  unused now. An earlier 14 lost with a pool of one were most likely the same thing: seven
+  more runs with that pool lost none.
+- **Dead end: the collector.** Cairn's 99% mark was 25 to 54 ms with stalls of 60 to 80.
+  `--trace-gc` showed no pause over 2.3 ms. A profile showed single log writes taking
+  18 ms: Node writes to a file on `stderr` and waits, and Spotlight had a core and the
+  disk to itself at the time.
+  With the log going nowhere the mark was 0.8 ms. Logs go to `/dev/null` for all three,
+  and `--diagnose` measures the log to a file (the mark holds on a quiet disk; the
+  slowest request was 20 to 62 ms in three rounds of five).
+- **Dead end: the machine.** Some rounds still showed 30 to 130 ms, Rust's too. The
+  generator now reports the longest its own thread went without a turn; a round where
+  that is over 5 ms is run again. After that the five rounds agreed to 0.03 ms.
+- **What happened.** The slowest 1%: Cairn 0.81 ms, TypeScript 0.48, Rust 0.34. Peak
+  memory: 204 MB, 93 MB, 3.9 MB. The middle: 0.57, 0.40, 0.29 ms. Sent as fast as each
+  answers: 3,120, 6,716 and 19,109 a second. Processor at the fixed rate: 27%, 15% and 8%
+  of a core. Built from nothing: 35 ms against 45 seconds. Both halves of the bar miss:
+  2.3× and 53×.
+- **Where the time goes.** I guessed the stack a handler runs on under `await`, since
+  the profiler called a quarter of the time "(program)". Wrong: a host call there is
+  45 ns against 24, and the same work 241 µs against 229. Timing the handler's work on
+  the largest request (256 µs) on the main stack named it: the loader's own JSON reader
+  about 30%, each record and list read made as a fresh array with every item defined
+  about 23%, text encoded to UTF-8 twice about 12%, and 829 host calls, 680 of them
+  `Split` making one word each. The request log is another 0.04 ms a request.
+- **Where the memory goes.** Node holds 53 MB before a request. Cairn allocates 73 KB a
+  request against TypeScript's 18; 8 MB is live after a full collection, but the engine
+  keeps a heap of 148 MB against TypeScript's 21. The collector paused 77 ms in 25
+  seconds, 4.3 ms at most. So neither miss is its pauses, and the garbage is the
+  loader's JavaScript, which memory freed per request and value records wouldn't touch.
+- **Decided.** Nothing is built on the misses: decision 0064 says a miss names its cause
+  first, and what these open is the maintainer's to say. The causes are in
+  `bench/serve/README.md`.
+- **The pool and the queue.** An instance costs about 110 KB at rest and 0.6 ms to make.
+  With a model that takes a second, 256 in flight held 162 MB and 1,024 held 347 MB.
+  Behind a pool of 16, a queue of 256 refused nothing and had half its requests wait
+  4.4 seconds; a queue of 16 kept every answer within 2.0 seconds. The defaults are now
+  256 instances and a queue as long, from 16 and 256.
+- **Left.** Not measured with `wasm-opt` (not installed here), on a host other than
+  Node, or with a handler that waits against Rust. CI runs the benchmark's quick form
+  and judges no time. Dependabot doesn't watch `bench/serve/rust` yet.

@@ -156,6 +156,11 @@ jobs:
           else
             node scripts/bench.mjs --require-all --json bench-results.json
           fi
+      # Decision 0064: the same service in Cairn, TypeScript and Rust. A short run: the three
+      # have to agree and the pieces have to work. Its times aren't judged here, where the
+      # slowest 1% says more about the machine's neighbours; bench/serve/results/ has them.
+      - name: The server benchmark's three versions agree, and it runs
+        run: node scripts/bench-serve.mjs --quick
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

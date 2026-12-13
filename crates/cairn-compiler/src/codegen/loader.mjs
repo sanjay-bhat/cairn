@@ -1104,7 +1104,13 @@ const OWN_HTTP = { __proto__: null, needs: "Net", exports: { __proto__: null, se
 // before a handler sees it is checked here, and so is what goes out with a response.
 // Cloudflare's worker runtime, which says it is Node where it stands in for Node.
 const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
-const SERVE_DEFAULTS = { __proto__: null, instances: 16, queue: 256, maxBody: 1048576, maxHeaders: 100 };
+// The pool's and the queue's sizes, from decision 0064's benchmark (bench/serve/README.md).
+// An instance is a place for one request in flight, made when it is first needed and kept:
+// about 110 KB at rest and 0.6 ms to make, measured, so a full pool of 256 adds some
+// 30 MB, and a process with all 256 in flight held about 160 MB. A queue as long as the
+// pool makes a request that waits for a place wait about as long again as one takes;
+// behind a pool of 16, a queue of 256 had them waiting sixteen times that.
+const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100 };
 // What a browser sends from another site without asking first (a "simple" request).
 const SIMPLE_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]);
 // Headers a browser or a proxy writes itself. None says a request was written on purpose.

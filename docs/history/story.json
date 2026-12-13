@@ -3781,6 +3781,47 @@
             "doc:spec/07-runtime.md",
             "doc:docs/phase-4.md"
           ]
+        },
+        {
+          "id": "d0064-measured",
+          "title": "The race against Rust",
+          "scene": "ledger",
+          "caption": "The same small service, written three times and sent 500 requests a second. Cairn missed its own bar on both counts, and the collector it had worried about wasn't why.",
+          "rows": [
+            [
+              "slowest 1% of requests",
+              "Cairn 0.81 ms, TypeScript 0.48, Rust 0.34"
+            ],
+            [
+              "memory held",
+              "Cairn 204 MB, TypeScript 93, Rust 3.9"
+            ],
+            [
+              "the collector's pauses",
+              "77 ms in 25 seconds, none over 4.3"
+            ],
+            [
+              "Node, before any request",
+              "53 MB"
+            ],
+            [
+              "the pool and the queue",
+              "were 16 and 256, now 256 and 256"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A miss names its cause before anything is built."
+            }
+          ],
+          "file": "bench/serve",
+          "sources": [
+            "decision:0064",
+            "decision:0078",
+            "doc:bench/serve/README.md",
+            "doc:docs/phase-4.md"
+          ]
         }
       ]
     },

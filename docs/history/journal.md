@@ -3418,3 +3418,32 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   conversation (a `Secret<T>` whose characters can't be reached, a secret granted with
   where it may go, a lock file that records what each package may reach) are not written
   up or decided.
+
+## 2026-12-12: the bar, split by where a program runs (decision 0079)
+
+- **Asked.** With the research's question in front of them (twice Rust by way of a native
+  host, or no heavier than TypeScript on the same host), the maintainer asked first:
+  is a bar of 1.5× Rust on speed and twice on memory unreasonable, or not possible?
+- **Answered, from the measurements.** Neither is unreasonable. On Node the memory one is
+  not possible: the engine holds 53 MB before the first request and the Rust service
+  peaks at 3.9. The speed one is at the edge there: TypeScript itself is 1.4× Rust, so
+  1.5× means Cairn within a tenth of hand-written TypeScript while doing more than it
+  does; a guess of 0.60 to 0.65 ms from the cuts that are known, which is about 1.7×,
+  and it was said to be a guess. On a native host both are plausible and neither is
+  measured: the research's estimate for memory there, 10 to 20 MB, is already over twice.
+  Also said: the ratio is harsh partly because the baseline is tiny, and what Cairn
+  controls is the growth under load (144 MB uncapped, 48 capped, against TypeScript's 18
+  and Rust's 2.3).
+- **Decided**, by the maintainer: "TypeScript bar now, Rust bar for native." On a
+  JavaScript engine, the slowest 1% within 1.25× the TypeScript version's and no more
+  memory, with `cairn run` capping the young generation; 1.5× and twice Rust's as the
+  target of a native host, measured by a spike before it is promised. Decision 0079
+  replaces 0064's bar and nothing else in it.
+- **Both halves of the new bar miss the day it is set**: 1.43× and 2.1× (1.1× capped).
+  The record says so, and so do the results file and the site's card, which now judge
+  against TypeScript and give the ratios to Rust beside.
+- **Mine, and flagged.** 1.25× and "no more than" were my example when I proposed the
+  option; they were accepted with it and are listed as open in the record. So is the
+  spike's "few days".
+- **Not built here.** The cap in `cairn run`, the spike, JSON straight into records, the
+  benchmark on other hosts. The benchmark's committed measurement ran uncapped.

@@ -3822,6 +3822,39 @@
             "doc:bench/serve/README.md",
             "doc:docs/phase-4.md"
           ]
+        },
+        {
+          "id": "d0079-bars-by-host",
+          "title": "Two bars, by where it runs",
+          "scene": "fork",
+          "caption": "The memory half of the bar could never be met on Node, which holds 53 MB before the first request against Rust's peak of 3.9. So the bar was split: TypeScript on the same engine now, and Rust for a native host that a spike has to prove first. Cairn misses both halves of the new one on the day it was set.",
+          "options": [
+            {
+              "label": "Twice Rust on every host"
+            },
+            {
+              "label": "TypeScript only, no Rust"
+            },
+            {
+              "label": "A native host, built now"
+            },
+            {
+              "label": "TypeScript now, Rust for native",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A bar has to be one the thing measured can meet or miss by its own doing."
+            }
+          ],
+          "sources": [
+            "decision:0079",
+            "decision:0064",
+            "doc:bench/serve/README.md",
+            "doc:docs/research/2026-12-12-server-memory.md"
+          ]
         }
       ]
     },

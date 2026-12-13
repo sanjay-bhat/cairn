@@ -1,6 +1,8 @@
 # The server benchmark
 
-[Decision 0064](../../docs/decisions/0064-memory-at-scale.md) kept the garbage collector and said what would reopen the question: a server, measured against the same service in Rust. Cairn's slowest 1% of requests and its peak memory are each held to twice Rust's. This folder is that measurement; `scripts/bench-serve.mjs` runs it.
+[Decision 0064](../../docs/decisions/0064-memory-at-scale.md) kept the garbage collector and said what would reopen the question: a server, measured under load against the same service in Rust. This folder is that measurement; `scripts/bench-serve.mjs` runs it.
+
+The bar it is held to depends on the host ([decision 0079](../../docs/decisions/0079-the-servers-bars-by-host.md), which replaced 0064's bar of twice Rust's everywhere). **On a JavaScript engine**, which is every host Cairn has: the slowest 1% of requests within 1.25× the TypeScript version's on the same engine, and peak memory no more than its. **On a native host**, which is not built: the slowest 1% within 1.5× Rust's and peak memory within twice Rust's, a target that a spike has to measure before it is promised.
 
 ```
 cargo build --release -p cairn
@@ -51,10 +53,11 @@ What ships: Cairn 123 KB (a module of 23.9 KB and a loader of 99.1 KB) and TypeS
 
 ## Against the bar
 
-**The time is inside the bar, by a little. The memory is not.**
+**Both halves miss the bar set on 12 December 2026** (decision 0079), which is TypeScript's on the same engine.
 
-- **The slowest 1%: 1.96× Rust's**, against a bar of 2×. It was 2.3× in the first measurement. TypeScript, on the same engine, is at 1.4×.
-- **Peak memory: 51× Rust's.** It was 53×. TypeScript is at 24×.
+- **The slowest 1%: 1.43× TypeScript's**, against a bar of 1.25×. That is 0.70 ms against 0.49, where the first measurement was 0.81 against 0.48.
+- **Peak memory: 2.1× TypeScript's**, against a bar of no more than its. With the engine's young generation capped, as `cairn run` is to start it, 1.1× (101 MB against 92; measured in single runs, below).
+- **Against Rust, built natively**: 1.96× on the slowest 1% and 51× on memory, from 2.3× and 53×. The bar these were first held to was twice Rust's on each (decision 0064); the first is inside it by a little and the second can't be on this host, which is why the bar changed.
 
 Decision 0064 says a miss names its cause before anything is built. These are the causes, each measured; the time's are from the first measurement, and what was done about them follows.
 

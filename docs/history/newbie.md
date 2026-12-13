@@ -751,6 +751,19 @@ The measuring had its own comedy. The first load generator slept until each requ
 
 One thing did get settled. The host used to keep up to 16 copies of your program and let 256 requests queue. Measured, a copy costs about 110 KB and 0.6 thousandths of a second to make, which is cheap, and a queue sixteen times longer than the pool just means people wait sixteen times longer before giving up anyway. So now it is 256 copies and a queue of 256: if you have to wait for a copy, you wait about as long again as one request takes, and past that you're told to come back.
 
+### Moving the goalposts, honestly (decision 79)
+
+So the stopwatch half of the bar was met and the memory half was a crater: 197 MB against Rust's 3.9. The maintainer's verdict on that was one word, and the word was "unacceptable". Fair. An independent researcher was sent off to find out where 197 MB comes from, and came back with a theory, which was then measured, which is the order those two things should always happen in.
+
+The theory held. The JavaScript engine (the thing inside Node that actually runs the program) keeps a nursery for brand-new objects, called the young generation, and it sizes the nursery by how much memory the *machine* has, not by what the program needs. On a big laptop it helps itself to 128 MB. Tell it to make do with 16 and the whole service fits in 101 MB and runs no slower. You can't tell it from inside the program, mind: it has to be said on the command line, so `cairn run` will say it for you.
+
+That still leaves a problem no cleverness fixes. Node takes 53 MB just to say hello, before a single request, and Rust's whole service peaks at 3.9. "Within twice Rust" on that host is a race where the other runner starts at the finish line. The maintainer asked the right question before deciding: is wanting 1.5 times Rust on speed and twice on memory unreasonable, or just impossible? Answer: not unreasonable at all, and impossible *on Node*. So decision 79 splits the bar in two, by where the program runs:
+
+- **On a JavaScript engine**, Cairn is measured against the same service written in TypeScript on the same engine: the slowest 1% within 1.25 times, and no more memory. This is not a participation trophy. Cairn misses both today (1.43 times, and 2.1 times the memory, or 1.1 with the nursery capped).
+- **On a native host** (running the compiled program without a JavaScript engine around it, which does not exist yet), the target is the maintainer's: 1.5 times Rust on speed, twice on memory. Target, not promise. First comes a spike, which is engineer for "a few days of hacking to find out if this is even possible before anyone prints it on a brochure".
+
+Decision 64's bar is retired; everything else in it stays, collector included. Moving goalposts is normally cheating. Here the old ones were bolted to a pitch the game isn't played on, and the new ones are closer to the ball and still not scored on.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:
@@ -792,6 +805,7 @@ The cheat sheet. No jokes in here: you came for answers.
 | MCP | A standard way for an AI agent to call tools |
 | Milestone | A checkpoint inside a phase, with a clear "done when" |
 | Namespace | A named group of code. In Cairn, each folder of a project is one |
+| Native host | A program that runs Cairn's compiled code directly on the machine, with no JavaScript engine around it. Cairn doesn't have one yet |
 | npm | The place JavaScript and TypeScript programmers get their tools and libraries from |
 | Opaque type | A type only its own file can make or look inside |
 | Option | An answer that might be empty: `Some(value)` or `None` |
@@ -807,5 +821,7 @@ The cheat sheet. No jokes in here: you came for answers.
 | Sandbox | A sealed box a program runs in, with only the doors its host opens |
 | Seed | The starting number for randomness; the same seed gives the same result |
 | Spec | The written description of exactly what the language is |
+| Spike | A short, throwaway experiment to find out whether something is possible before building it properly |
 | Test | Code that checks other code |
 | WebAssembly | A compact program format that browsers and servers can run |
+| Young generation | The part of the engine's memory where brand-new objects live until the garbage collector has looked at them once |

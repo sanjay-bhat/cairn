@@ -1,6 +1,6 @@
 # 0064: Memory at scale: keep the collector, measure, then allocate less
 
-- Status: accepted (v0)
+- Status: accepted (v0); its bar of twice Rust's, for every host, is superseded by [0079](0079-the-servers-bars-by-host.md)
 - Date: 2026-12-07
 
 ## Context

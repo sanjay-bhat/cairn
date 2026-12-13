@@ -13,8 +13,9 @@
 // Reported: the time under which half, 99% and all of the requests were answered, the
 // most memory the server's process held, the processor time it used, how many requests a
 // second each can do when sent as fast as it answers, and what each ships (decision
-// 0065). Decision 0064's bar is on the slowest 1% and on peak memory: each at most twice
-// Rust's.
+// 0065). The bar is on the slowest 1% and on peak memory (decision 0079, which replaced
+// 0064's): on a JavaScript engine, at most 1.25 times the TypeScript version's slowest 1%
+// and no more than its memory. How many times Rust's each is, is reported beside it.
 //
 // --quick is a short run that checks the three agree and the pieces work; its numbers
 // mean little. --diagnose adds Cairn with its request log off, and with its log written
@@ -312,15 +313,21 @@ for (const server of all) {
 
 const by = Object.fromEntries(results.map((r) => [r.id, r]));
 const ratio = (a, b) => a / Math.max(b, 1e-9);
-const bar = { limit: 2, p99: ratio(by.cairn.p99, by.rust.p99), memory: ratio(by.cairn.peakMb, by.rust.peakMb) };
+const bar = {
+  against: "typescript",
+  p99: { limit: 1.25, ratio: ratio(by.cairn.p99, by.typescript.p99) },
+  memory: { limit: 1, ratio: ratio(by.cairn.peakMb, by.typescript.peakMb) },
+  rust: { p99: ratio(by.cairn.p99, by.rust.p99), memory: ratio(by.cairn.peakMb, by.rust.peakMb) },
+};
 const pad = (s, n) => String(s).padEnd(n);
 console.log(`\n${pad("", 26)}${pad("half under", 12)}${pad("99% under", 12)}${pad("slowest", 12)}${pad("peak memory", 13)}${pad("at rest", 10)}${pad("processor", 11)}can do`);
 for (const r of results) {
   const cpu = r.cpuPercent === null ? "—" : `${r.cpuPercent.toFixed(0)}%`;
   console.log(`${pad(r.name, 26)}${pad(`${r.p50.toFixed(2)} ms`, 12)}${pad(`${r.p99.toFixed(2)} ms`, 12)}${pad(`${r.max.toFixed(2)} ms`, 12)}${pad(`${r.peakMb.toFixed(1)} MB`, 13)}${pad(`${r.atRestMb.toFixed(1)} MB`, 10)}${pad(cpu, 11)}${r.capacity} a second`);
 }
-const verdict = (x) => `${x.toFixed(1)}× Rust's (${x <= bar.limit ? "within" : "over"} the bar of ${bar.limit}×)`;
+const verdict = (x) => `${x.ratio.toFixed(2)}× TypeScript's (${x.ratio <= x.limit ? "within" : "over"} the bar of ${x.limit}×)`;
 console.log(`\nCairn's slowest 1%: ${verdict(bar.p99)}. Cairn's peak memory: ${verdict(bar.memory)}.`);
+console.log(`Against Rust, built natively: ${bar.rust.p99.toFixed(1)}× on the slowest 1% and ${bar.rust.memory.toFixed(0)}× on memory.`);
 const cpu = cpus()[0]?.model ?? null;
 console.log(`${LOAD.rate} requests a second over ${LOAD.connections} connections for ${LOAD.seconds} s after ${LOAD.warmup} s of warm-up, ${LOAD.rounds} round${LOAD.rounds === 1 ? "" : "s"} taking turns, on ${cpu ?? "an unknown CPU"}, Node ${process.versions.node}, ${wasmOpt ? "with" : "without"} wasm-opt.`);
 if (args.quick) console.log("A quick run: it shows the pieces work, and its numbers mean little.");

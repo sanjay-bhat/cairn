@@ -949,6 +949,12 @@ Record: [0077](../decisions/0077-time-and-randomness.md).
 
 Record: [0078](../decisions/0078-http-requests-and-serving.md).
 
+### 0079: the server's bars, by kind of host
+
+**Asked** by the maintainer, of the benchmark's memory: 204 MB against Rust's 3.9 is unacceptable; research how to bring it down; and then, before choosing, whether a bar of 1.5× Rust on speed and twice on memory is unreasonable or not possible. **What the numbers said** ([0064](#0064-memory-at-scale), measured): after the loader's costs were cut the slowest 1% was 1.96× Rust's, inside 0064's bar, and the memory 51×, which nothing Cairn does can bring inside it on Node, where the engine holds 53 MB before the first request. An independent research ([report M](../research/2026-12-12-server-memory.md)) inferred from V8's source that most of the growth was the young generation at the size the machine allows; measured the same day, 128 MB of the 197 was, and a cap of 8 MB (`--max-semi-space-size=8`) gave 101 MB with no time lost. **Chosen**, of four: on a JavaScript engine Cairn is held to the same service in TypeScript on the same host, the slowest 1% within 1.25× and peak memory no more; `cairn run` starts Node with the young generation capped; Rust stays on the page as a fact; and the maintainer's numbers, 1.5× Rust on the slowest 1% and twice its memory, become the target of a native host, which a spike on Wasmtime has to measure before anything is promised or built. **Rejected**: twice Rust for every host (a bar every program on that host misses says nothing about Cairn); TypeScript alone, with no bar against Rust (it gives up why 0064 measured against Rust at all); a native host built now, on an estimate of 10 to 20 MB that nobody has measured and that is already over twice 3.9. **Both halves of the new bar miss on the day it was set**: 1.43× TypeScript on the slowest 1%, and 2.1× on memory, or 1.1× capped. **Kept from 0064**: the collector, no lifetimes, a miss naming its cause first, and a change to the memory model opened only by a miss that is the collector's. **Open**: the two numbers, proposed as an example and accepted with the option; how an owner overrides the cap; the spike's length; bars on Bun, Deno and `workerd`. **Not built** when the record was accepted: the cap in `cairn run`, and the spike.
+
+Record: [0079](../decisions/0079-the-servers-bars-by-host.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

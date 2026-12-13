@@ -56,7 +56,7 @@ What ships: Cairn 123 KB (a module of 23.9 KB and a loader of 99.1 KB) and TypeS
 **Both halves miss the bar set on 12 December 2026** (decision 0079), which is TypeScript's on the same engine.
 
 - **The slowest 1%: 1.43× TypeScript's**, against a bar of 1.25×. That is 0.70 ms against 0.49, where the first measurement was 0.81 against 0.48.
-- **Peak memory: 2.1× TypeScript's**, against a bar of no more than its. With the engine's young generation capped, as `cairn run` is to start it, 1.1× (101 MB against 92; measured in single runs, below).
+- **Peak memory: 1.09× TypeScript's**, against a bar of no more than its: 100.7 MB against 92.6, with the engine's young generation capped as `cairn run` starts every program (since 13 December 2026). The same program started by `node` alone held 199.3 MB, 2.1×. These are from a full run of five rounds on 13 December whose times are not kept: something else on the machine had a core to itself throughout, and all three servers, Rust among them, took about three times as long as the day before. Memory doesn't depend on that; the times in the table above are still the measurement of 12 December, which ran without the cap, and a timed run with it is owed.
 - **Against Rust, built natively**: 1.96× on the slowest 1% and 51× on memory, from 2.3× and 53×. The bar these were first held to was twice Rust's on each (decision 0064); the first is inside it by a little and the second can't be on this host, which is why the bar changed.
 
 Decision 0064 says a miss names its cause before anything is built. These are the causes, each measured; the time's are from the first measurement, and what was done about them follows.
@@ -110,7 +110,9 @@ The cap is `node --max-semi-space-size=8` (the young generation is two such spac
 
 (Single runs of 15 seconds on the second measurement's loader, so they show the direction and not a figure to quote; TypeScript under the 8 MB cap held 88 MB.) The cap can't be set from inside a running program: `v8.setFlagsFromString` before the server started changed nothing, as Node's documentation warns. It has to be on the command line or in `NODE_OPTIONS`.
 
-Neither cause is what decision 0064 named as opening a change to the memory model (memory freed per request, or value records): the garbage is strings and arrays made by the loader's JavaScript, which neither would touch. Whether Cairn's launcher passes a cap, and what the memory bar is for a program on a JavaScript engine, are the maintainer's to decide; [research M](../../docs/research/2026-12-12-server-memory.md) lays out the routes, a native host among them.
+So `cairn run` passes it (decision 0079), unless `NODE_OPTIONS` already names a size, and this benchmark starts Cairn the same way: the script reads the size from the launcher's own source, and `--diagnose` adds the program as `node` alone starts it. Two computation benchmarks that allocate heavily (`bench/prompts`, `bench/json`) took the same time with and without the cap, within the noise of four runs.
+
+Neither cause is what decision 0064 named as opening a change to the memory model (memory freed per request, or value records): the garbage is strings and arrays made by the loader's JavaScript, which neither would touch. What the memory bar is for a program on a JavaScript engine was the maintainer's to decide, and is decision 0079, above; [research M](../../docs/research/2026-12-12-server-memory.md) lays out the routes, a native host among them.
 
 ### What the log's destination does
 

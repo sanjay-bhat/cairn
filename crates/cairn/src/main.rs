@@ -1260,6 +1260,9 @@ fn run_command(args: &[String]) -> Outcome {
             eprint!("{notes}");
             notes.clear();
             let mut command = Command::new(&node);
+            if let Some(cap) = young_generation_cap(std::env::var("NODE_OPTIONS").ok().as_deref()) {
+                command.arg(cap);
+            }
             command.arg(&loader);
             if !granted.is_empty() {
                 command.arg("--grant").arg(granted.join(","));
@@ -1289,6 +1292,29 @@ fn run_command(args: &[String]) -> Outcome {
         },
         Err(e) => Outcome::fail(notes + &e),
     }
+}
+
+/// The megabytes each half of V8's young generation may grow to under `cairn run`
+/// (decision 0079). The young generation is two such halves.
+const YOUNG_HALF_MB: u32 = 8;
+
+/// The flag that caps V8's young generation, unless the program's owner has set that size
+/// themselves in `NODE_OPTIONS`, in which case theirs stands and nothing is passed (a flag
+/// on the command line would win over it).
+///
+/// V8 sizes the young generation by the machine and not by what the program needs: on a
+/// machine with plenty of memory it lets it reach 128 MB, and a program that allocates
+/// steadily fills what it is given before anything is collected. The server benchmark
+/// held 197 MB with no cap and 101 MB with this one, and was no slower
+/// (`bench/serve/README.md`). A program can't set it for itself once it is running, which
+/// is why the launcher does.
+fn young_generation_cap(node_options: Option<&str>) -> Option<String> {
+    let theirs = node_options.is_some_and(|options| {
+        options
+            .split_whitespace()
+            .any(|o| o.replace('_', "-").starts_with("--max-semi-space-size"))
+    });
+    (!theirs).then(|| format!("--max-semi-space-size={YOUNG_HALF_MB}"))
 }
 
 /// Why `node` can't run Cairn programs, if it can't: Wasm GC needs Node 22 or later.
@@ -1398,6 +1424,25 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn the_young_generation_is_capped_unless_its_owner_sized_it() {
+        let cap = Some("--max-semi-space-size=8".to_string());
+        assert_eq!(young_generation_cap(None), cap);
+        assert_eq!(young_generation_cap(Some("")), cap);
+        assert_eq!(
+            young_generation_cap(Some("--no-warnings --max-old-space-size=512")),
+            cap
+        );
+        // Theirs, in either spelling V8 reads, with `=` or with a space.
+        assert_eq!(young_generation_cap(Some("--max-semi-space-size=64")), None);
+        assert_eq!(
+            young_generation_cap(Some("--no-warnings --max_semi_space_size 64")),
+            None
+        );
+        // The smallest it may be isn't the largest.
+        assert_eq!(young_generation_cap(Some("--min-semi-space-size=1")), cap);
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()

@@ -24,7 +24,7 @@
 // rest.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -107,7 +107,13 @@ const rustTarget = join(ROOT, "target", "bench-serve");
 built("bench/serve/rust", "cargo", ["build", "--release", "--locked", "--quiet", "--manifest-path", join(DIR, "rust", "Cargo.toml"), "--target-dir", rustTarget]);
 const rustc = execFileSync("rustc", ["--version"], { encoding: "utf8" }).trim();
 
-const cairnCommand = [process.execPath, join(OUT, "service.mjs"), "--grant", "Serve", "--listen"];
+// Cairn is started as `cairn run` starts it (decision 0079): with V8's young generation
+// capped, at the size the launcher itself names.
+const youngHalf = /const YOUNG_HALF_MB: u32 = (\d+);/.exec(readFileSync(join(ROOT, "crates/cairn/src/main.rs"), "utf8"))?.[1];
+if (!youngHalf) fail("couldn't find YOUNG_HALF_MB in crates/cairn/src/main.rs");
+const cairnStartedWith = `--max-semi-space-size=${youngHalf}`;
+const cairnProgram = [join(OUT, "service.mjs"), "--grant", "Serve", "--listen"];
+const cairnCommand = [process.execPath, cairnStartedWith, ...cairnProgram];
 /** The versions: how each is started on a port, and what it ships. */
 const SERVERS = [
   { id: "cairn", name: "Cairn", start: (port) => ({ argv: [...cairnCommand, `127.0.0.1:${port}`] }) },
@@ -119,6 +125,8 @@ const SERVERS = [
 const DIAGNOSTICS = [
   { id: "cairn-quiet", name: "Cairn, request log off", start: (port) => ({ argv: [...cairnCommand, `127.0.0.1:${port}`], env: { CAIRN_LOG: "warn" } }) },
   { id: "cairn-file", name: "Cairn, log to a file", start: (port) => ({ argv: [...cairnCommand, `127.0.0.1:${port}`], log: join(OUT, `log-${port}.txt`) }) },
+  // What the launcher's cap is worth: the same program as `node` alone starts it.
+  { id: "cairn-uncapped", name: "Cairn, young generation uncapped", start: (port) => ({ argv: [process.execPath, ...cairnProgram, `127.0.0.1:${port}`] }) },
 ];
 
 // ------------------------------------------------------------------------------- running
@@ -375,6 +383,7 @@ if (args.json) {
     load: { ...LOAD, requests: BODIES.length, smallest: Math.min(...BODIES.map((b) => b.length)), largest: Math.max(...BODIES.map((b) => b.length)) },
     bytes: sizes,
     build,
+    cairnStartedWith,
     bar,
     results,
   };

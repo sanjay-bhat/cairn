@@ -3447,3 +3447,32 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   spike's "few days".
 - **Not built here.** The cap in `cairn run`, the spike, JSON straight into records, the
   benchmark on other hosts. The benchmark's committed measurement ran uncapped.
+
+## 2026-12-13: `cairn run` caps the young generation
+
+- **Asked.** "Yes, build the cap", the first piece of decision 0079.
+- **Checked first: does it cost a program that isn't a server?** The two computation
+  benchmarks that allocate most, `bench/prompts` and `bench/json`, took the same time
+  with and without it in four runs each (144 to 147 ms, 12 to 13 ms). So every
+  `cairn run` gets it, not only one that serves.
+- **Built.** `cairn run` puts `--max-semi-space-size=8` before the program, unless
+  `NODE_OPTIONS` already names a size, in either spelling V8 reads; then it passes
+  nothing, because a flag on the command line would win over the owner's. That settles
+  one of the record's open points: `NODE_OPTIONS` is how an owner says otherwise, and
+  there is no flag of Cairn's own. `cairn test` and the snippet runner are unchanged.
+- **Tested** by a program that asks its host what Node was started with and how far a
+  half of the young generation grew after 64 MB of short-lived objects: 8 MB under
+  `cairn run`, 2 MB with the owner's own 2, where plain `node` let it reach 16
+  (`crates/cairn/tests/run_memory.rs`).
+- **The benchmark starts Cairn the same way**, reading the size from the launcher's
+  source so the two can't drift, and `--diagnose` adds the uncapped program.
+- **Measured, and half of it thrown away.** A full run, five rounds, six servers: 100.7 MB
+  capped, 199.3 MB uncapped, TypeScript 92.6. That is 1.09× TypeScript's, still over a bar
+  of no more. The times are not kept. Every server took about three times as long as the
+  day before, Rust included (1.01 ms at the 99% mark against 0.36): a browser tab had a
+  core to itself for the whole run. The ratios in it (1.31× TypeScript's on the slowest
+  1%) are not evidence of anything either. The results file of 12 December stays the
+  newest, with its findings saying what was measured since; a timed run with the cap is
+  owed, on a quiet machine.
+- **Left.** Whether the loader says a word when it serves on Node with no cap (a program
+  started by `node` directly gets none): not built, still open in the record.

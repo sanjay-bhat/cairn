@@ -25,10 +25,11 @@ Each release has a `SHA256SUMS` file and a signed statement of where its files w
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing
-gh attestation verify cairn-vX.Y.Z-macos-arm64.tar.gz --repo sanjay-bhat/cairn
+gh attestation verify cairn-vX.Y.Z-macos-arm64.tar.gz --repo sanjay-bhat/cairn \
+  --signer-workflow sanjay-bhat/cairn/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
-The second command needs the GitHub CLI. It fails unless the file was built by this repository's release workflow.
+The second command needs the GitHub CLI. It fails unless the file was built by this repository's release workflow, from `main`. Keep the last two options: with `--repo` alone it would also accept a file signed by any other workflow in this repository, on any branch.
 
 ## Supported versions
 

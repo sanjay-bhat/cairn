@@ -69,6 +69,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # The secrets that publish are this environment's, and only `main` may deploy to it.
+    # A repository's own secrets are handed to any workflow on any pushed branch, so a
+    # branch with a new workflow file could have read them; an environment's are not.
+    environment: site
     env:
       # Only whether the token is there, for the two `if`s below. The token itself is
       # given to the one step that publishes.

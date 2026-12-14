@@ -3641,3 +3641,21 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Seen and left.** A function declared with the name `Some` is answered with "`Some`
   takes 1 argument, found 0" at the first character of the file. A poor message for a
   name that is taken; not looked into.
+
+## 2026-12-13: the record, with the path to a handler cut
+
+- **Asked.** "It's on, run it": Low Power Mode back on, for the record.
+- **Waited first.** Spotlight was indexing, five workers at 23% of a core each. Five
+  minutes later it had stopped, and fifteen seconds of load gave half of requests under
+  0.49 ms and 99% under 0.59, steadier than the morning's probe.
+- **Measured.** Five rounds. Cairn 0.48 ms and 0.59, the 99% mark 0.59 in every round;
+  98.3 MB; 4,396 a second. TypeScript 0.40 and 0.49, 93.0 MB, 6,753. Rust 0.29 and 0.35,
+  3.5 MB, 19,253.
+- **Against the bar.** 1.22× TypeScript's slowest 1%, inside 1.25× for the first time
+  (1.38× that morning). 1.06× its memory, over a bar of no more (1.09× that morning).
+  1.68× Rust's slowest 1%.
+- **Recorded** as `bench/serve/results/2026-12-13b.json`, the morning's kept beside it.
+- **Seen and left.** Cairn's slowest request of all is 1.7 to 2.3 ms in each round, one
+  pause, against TypeScript's 0.6 to 0.7. The 99% mark doesn't see it. Not looked into.
+- **The power setting** made little difference to this build: 1.22× on, 1.20× off, every
+  round of both within 0.02 ms. That morning's build wandered with it off.

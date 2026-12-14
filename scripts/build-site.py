@@ -247,7 +247,7 @@ def serve_card():
         + bars("Peak memory", "peakMb", lambda v: f"{v:.0f} MB")
         + f'<p>On a JavaScript engine, the bar Cairn set itself is the TypeScript version on the same engine: the slowest 1% within {bar["p99"]["limit"]}× its, '
         f'and no more memory. The slowest 1% is {bar["p99"]["ratio"]:.2f}× TypeScript\'s, {held(bar["p99"])} the bar; '
-        f'peak memory is {bar["memory"]["ratio"]:.1f}× TypeScript\'s, {held(bar["memory"])} it. '
+        f'peak memory is {bar["memory"]["ratio"]:.2f}× TypeScript\'s, {held(bar["memory"])} it. '
         f'Against Rust, built natively, that is {bar["rust"]["p99"]:.1f}× and {bar["rust"]["memory"]:.0f}×: a native host for Cairn is not built, '
         f'and its target is 1.5× and 2×. {esc(r.get("findings", ""))} '
         '<a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/serve">bench/serve</a> has the method and where the time goes.</p>'

@@ -447,6 +447,18 @@ def build_index(story, home_of_history="./"):
     counts = {}
     for e in entries:
         counts[e["kind"]] = counts.get(e["kind"], 0) + 1
+    # An address the search page won't link to (`safeUrl` in site/history/search.mjs) is a
+    # dead entry there, and scripts/test-history.mjs fails the build for it: said here, by
+    # name, where the heading that made it can be changed. A heading's letters go into its
+    # address as they are, so one with a letter outside ASCII (a `µ`) makes one.
+    for e in entries:
+        url = e.get("url") or ""
+        own = url.startswith(("https://github.com/sanjay-bhat/cairn/", "https://cairnlang.ing/"))
+        fits = (re.fullmatch(r"[\x21-\x7e]+", url) if own
+                else re.fullmatch(r"(\.\.?/)*[A-Za-z0-9_\-./]*(#[A-Za-z0-9_\-.]*)?", url) and "//" not in url)
+        if not fits or len(url) > 500:
+            sys.exit(f"The search page won't link to `{e['title']}`: its address `{url}` has a character "
+                     f"the page refuses. Reword the heading it comes from.")
     return entries, counts
 
 

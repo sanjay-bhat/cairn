@@ -3572,7 +3572,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   runs, which nothing on decision 0079's list names. The loader for a module that reads
   JSON is 7 KB larger.
 
-## 2026-12-13: the 35 µs before a handler runs
+## 2026-12-13: the time a request costs before its handler runs
 
 - **Asked.** "Yes, that next", of the time a request costs before its handler does
   anything, the largest piece the measuring had found.
@@ -3616,3 +3616,8 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   over 2%.
 - **Left.** The record's run with Low Power Mode on. Memory. The log record itself still
   takes 17 µs of the thread where it takes 5 alone.
+- **CI went red on the push, for the heading.** This entry was headed with a `µ`. A
+  heading's letters go into its address as they are, the search page refuses an address
+  with a letter outside ASCII, and `test-history.mjs`, which only CI runs, fails for an
+  entry with no address. Reworded. `history_site.py --check`, which the pre-push hook
+  does run, now names such an entry, so the next one stops before it is pushed.

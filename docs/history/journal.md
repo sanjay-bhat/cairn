@@ -3571,3 +3571,48 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Left.** The record's run, with Low Power Mode back on. The 35 µs before a handler
   runs, which nothing on decision 0079's list names. The loader for a module that reads
   JSON is 7 KB larger.
+
+## 2026-12-13: the 35 µs before a handler runs
+
+- **Asked.** "Yes, that next", of the time a request costs before its handler does
+  anything, the largest piece the measuring had found.
+- **Timed piece by piece.** Timers along the path in a copy of the built server that
+  answers `ok`, one connection: 94 µs from headers to the answer handed to the socket.
+  Node's own: 13 waiting for the body, 32 in `writeHead` and `end`. The log record 17.
+  `fromShape` over the request's list 8. The body decoded and awaited 7, the program
+  woken 6, its request built and its answer made 4, the answer taken 4.
+- **The log record after the answer.** It was written before the answer went out, so
+  every caller waited for it. Where the loader listens itself it is queued and written by
+  `setImmediate`, in the same turn of the loop; `stop` writes what is owed. A host that
+  calls `serve.handle` gets it as before, since nothing says the instance lives on after
+  the answer. The spec says so now.
+- **The list.** `fromShape` defined each item of a list with `defineProperty` and built
+  each item's path as text, for an error almost no value has. Now `blank(n)`, plain
+  writes, and the path worked out in a `catch` for the one item that doesn't fit: 7.6 µs
+  to 1.3 for a request's dozen strings.
+- **Found by the test for it.** I wrote a test with setters on `Array.prototype`'s first
+  items, to show the list still wrote past them. It failed on records: `fieldsIn` wrote
+  each field to an empty array, the setter took it, and `fresh`, which was there to
+  protect it, copied what the getter gave. The program printed `Row(Name: "stolen", Tags:
+  ["s", "t", "o", "l", "e", "n"])`: a string read as a list. On the committed loader
+  the same test ends the program with a `TypeError` from the host. Older than today, and
+  in decision 0071's ground. Fixed for records, and for a map's and a set's keys and
+  values, which had it too; the two copies `fresh` made are gone with it.
+- **Not looked for.** The same pattern elsewhere in the loader (JSON's long way, the
+  serving code's own arrays). For the independent review.
+- **A wrong reading on the way.** The test said 100 setter calls after the fix. Node
+  loading its crypto code for the map's first hash seed, inside the window; the older
+  test beside it already says to make a map first.
+- **The body.** `isUtf8` and `toString` where there was a fatal `TextDecoder` over a
+  joined copy: two thirds of the time, a microsecond or two.
+- **Tried and left.** Young-generation caps of 1, 2, 4 and 16 MB against 8: within 3% of
+  each other, 8 no worse than any. Running the handler from the body's `end` event
+  without a promise between: it reorders Node's work and saves none.
+- **Measured** (Low Power Mode off, so not the record). Capacity: the `ok` server 108 µs
+  a request to 86, the service 158 to 130, TypeScript's 88. Benchmark, five rounds:
+  Cairn 0.31 ms and 0.60 (rounds 0.60 to 0.62), 97.6 MB, 7,501 a second; TypeScript 0.26
+  and 0.50, 91.9 MB, 11,011; Rust 0.18 and 0.39, 3.7 MB. 1.20× on the slowest 1%, inside
+  the bar; 1.06× on memory, over. A profile under load has no function of the loader's
+  over 2%.
+- **Left.** The record's run with Low Power Mode on. Memory. The log record itself still
+  takes 17 µs of the thread where it takes 5 alone.

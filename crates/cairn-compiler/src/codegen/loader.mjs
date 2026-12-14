@@ -539,11 +539,17 @@ function fromShape(d, v, cx, path, depth) {
       throw new WrongShape(path, `an array of ${n}`, said(d, types));
     }
     if (n > MAX_ITEMS) throw new WrongShape(path, `an array of ${n} items`, said(d, types));
-    const out = [];
-    for (let i = 0; i < n; i++) {
-      const item = hasOwn(v, i) ? v[i] : undefined;
-      const each = hasOwn(d, "list") ? d.list : d.tuple[i];
-      defineProperty(out, i, { value: fromShape(each, item, cx, `${path}[${i}]`, depth + 1), writable: true, enumerable: true, configurable: true });
+    // Its items are its own before they are written (`blank`), and where an item is, is
+    // worked out only for one that doesn't fit: defining each item and naming each place
+    // was 7 µs of every request served, for the dozen strings a request arrives as.
+    const out = blank(n);
+    const each = hasOwn(d, "list") ? d.list : null;
+    let i = 0;
+    try {
+      for (; i < n; i++) out[i] = fromShape(each ?? d.tuple[i], hasOwn(v, i) ? v[i] : undefined, cx, "", depth + 1);
+    } catch (e) {
+      if (e instanceof WrongShape) e.path = `${path}[${i}]${e.path}`;
+      throw e;
     }
     return out;
   }
@@ -557,23 +563,28 @@ function fromShape(d, v, cx, path, depth) {
   if (hasOwn(d, "map") || hasOwn(d, "set")) {
     const isMap = hasOwn(d, "map");
     const kd = isMap ? d.map[0] : d.set;
-    const keys = [];
-    const values = [];
-    // Each entry as `[key, value]` with the path to it, read once.
-    const entries = [];
+    // Every array here has its items before they are written (`blank`), so that none
+    // goes to a setter on `Array.prototype` and comes back as what its getter gives.
+    let keys;
+    let values;
     if (d.keyed) {
       const n = sizeOf(isMap ? mapSize : setSize, v);
       if (n < 0) throw new WrongShape(path, isArray(v) ? "an array" : shapeOf(v), said(d, types));
       if (n > MAX_ITEMS) throw new WrongShape(path, `a ${isMap ? "Map" : "Set"} of ${n} entries`, said(d, types));
       const it = apply(isMap ? mapEntries : setValues, v, []);
       const next = isMap ? mapIterNext : setIterNext;
+      // Each entry as `[key, value]`, read once.
+      const entries = blank(n);
+      let count = 0;
       for (let i = 0; i < n; i++) {
         const step = apply(next, it, []);
         if (step.done) break;
         const e = step.value;
-        entries[entries.length] = isMap ? [e[0], e[1]] : [e, undefined];
+        entries[count++] = isMap ? [e[0], e[1]] : [e, undefined];
       }
-      for (let i = 0; i < entries.length; i++) {
+      keys = blank(count);
+      values = blank(isMap ? count : 0);
+      for (let i = 0; i < count; i++) {
         const k = entries[i][0];
         const x = entries[i][1];
         const shown = typeof k === "string" ? apply(stringify, JSON, [k.length > 40 ? k.slice(0, 40) + "…" : k]) : typeof k === "bigint" ? `${k}n` : `${k}`;
@@ -586,6 +597,8 @@ function fromShape(d, v, cx, path, depth) {
       const n = v.length;
       if (n > MAX_ITEMS) throw new WrongShape(path, `an array of ${n} items`, said(d, types));
       const seen = new JsSet();
+      keys = blank(n);
+      values = blank(isMap ? n : 0);
       for (let i = 0; i < n; i++) {
         const item = hasOwn(v, i) ? v[i] : undefined;
         let k = item;
@@ -604,11 +617,11 @@ function fromShape(d, v, cx, path, depth) {
         if (isMap) values[i] = fromShape(d.map[1], x, cx, `${path}[${i}][1]`, depth + 2);
       }
     }
-    return isMap ? fresh([fresh(keys), fresh(values)]) : fresh(keys);
+    return isMap ? [keys, values] : keys;
   }
   if (hasOwn(d, "rec")) {
     if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
-    return fresh(fieldsIn(types[d.rec].fields, v, cx, path, depth));
+    return fieldsIn(types[d.rec].fields, v, cx, path, depth);
   }
   if (hasOwn(d, "enum")) {
     const t = types[d.enum];
@@ -634,12 +647,20 @@ function fromShape(d, v, cx, path, depth) {
 
 // A record's or a case's fields from an object's own properties, each read once.
 function fieldsIn(fields, v, cx, path, depth) {
-  const out = [];
-  for (let i = 0; i < fields.length; i++) {
-    const name = fields[i][0];
-    const fd = fields[i][1];
-    const x = hasOwn(v, name) ? v[name] : undefined;
-    out[i] = fromShape(fd, x, cx, `${path}.${name}`, depth + 1);
+  // Its items its own before they are written, as a list's are: written to an empty
+  // array, a field went to a setter on `Array.prototype` if a binding had put one there,
+  // and the program read back whatever its getter gave, of whatever type.
+  const out = blank(fields.length);
+  let i = 0;
+  try {
+    for (; i < fields.length; i++) {
+      const name = fields[i][0];
+      out[i] = fromShape(fields[i][1], hasOwn(v, name) ? v[name] : undefined, cx, "", depth + 1);
+    }
+  } catch (e) {
+    // Where the field is, for the one that doesn't fit.
+    if (e instanceof WrongShape) e.path = `${path}.${fields[i][0]}${e.path}`;
+    throw e;
   }
   return out;
 }
@@ -1221,6 +1242,16 @@ async function serveListen(hostname, port, answer, web) {
   if (!isNode) throw new CairnHostError("this host can't listen for requests: it serves by calling `serve.handle(request)`");
   const http = await import("node:http");
   const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  // The body's bytes as text, or a throw for bytes that aren't UTF-8. Node's own check and
+  // its own decoding take two thirds of what the decoder does, and a body nearly always
+  // comes as one piece, which needs no joining.
+  const { isUtf8 } = await import("node:buffer");
+  const text = (chunks) => {
+    const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+    if (typeof isUtf8 !== "function") return strict.decode(bytes);
+    if (!isUtf8(bytes)) throw new TypeError("not UTF-8");
+    return bytes.toString("utf8");
+  };
   const server = http.createServer((req, res) => {
     const headers = [];
     for (const name in req.headers) {
@@ -1245,14 +1276,14 @@ async function serveListen(hostname, port, answer, web) {
         });
         req.on("end", () => {
           try {
-            resolve(strict.decode(Buffer.concat(chunks)));
+            resolve(text(chunks));
           } catch {
             resolve(undefined);
           }
         });
         req.on("error", () => resolve(undefined));
       });
-    answer(req.method, req.url, headers, req.rawHeaders.length >> 1, read).then((a) => {
+    answer(req.method, req.url, headers, req.rawHeaders.length >> 1, read, true).then((a) => {
       const flat = [];
       for (const [name, value] of a.headers) flat.push(name, value);
       res.writeHead(a.status, flat);
@@ -1396,14 +1427,29 @@ function makeServer(options, spawn, emit) {
     }
   };
 
-  const answer = async (method, url, headers, lines, read) => {
+  // A request's record is written when its answer has gone, where the loader is the one
+  // listening and so knows it has: writing it first kept every caller waiting 17 µs for
+  // a line it never sees (decision 0079's benchmark). A host that calls `serve.handle`
+  // has the record by the time it has the answer, as before, and so does a server that
+  // is stopping, which may not be there afterwards.
+  const unwritten = [];
+  const written = () => {
+    for (const record of unwritten.splice(0)) emit(...record);
+  };
+  const record = (after, ...given) => {
+    if (!after || stopped || typeof setImmediate !== "function") return emit(...given);
+    unwritten.push(given);
+    if (unwritten.length === 1) setImmediate(written);
+  };
+
+  const answer = async (method, url, headers, lines, read, listened = false) => {
     const began = performance.now();
     const id = `${stamp}-${++count}`;
     method = String(method).toUpperCase();
     const path = url.split("?")[0].split("#")[0];
     const done = (a) => {
       const ms = Math.round((performance.now() - began) * 1000) / 1000;
-      emit(a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, [
+      record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, [
         ["http.request.method", method],
         ["url.path", path],
         ["http.response.status_code", a.status],
@@ -1557,6 +1603,7 @@ function makeServer(options, spawn, emit) {
       job.resolve({ gone: true });
       seat.cancel?.();
     }
+    written();
     heard(null);
     finish();
   };

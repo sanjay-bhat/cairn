@@ -206,3 +206,110 @@ fn a_map_set_or_bytes_is_read_by_the_engine_and_copied_each_way() {
     assert!(said.contains("calls: 0"), "{said}{err}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Lists, records, maps and sets from JavaScript, with a list in a record in a list.
+const ROWS: &str = "\
+uses Dom;
+
+record Row(string Name, List<string> Tags);
+record Shop(List<Row> Rows, Map<string, int> Counts, Set<int> Ids, Map<(int, int), string> Grid);
+
+[Js(\"rows\", module: \"shop\")]
+extern Result<Shop, JsError> Rows() uses Dom;
+
+[Js(\"wrong\", module: \"shop\")]
+extern Result<List<Row>, JsError> Wrong() uses Dom;
+
+[Js(\"done\", module: \"shop\")]
+extern void Done() uses Dom;
+
+// A map's first hash draws a seed from the host, which loads Node's own crypto code:
+// done here, before the binding puts its setters in.
+let first: Map<string, int> = [\"a\": 1];
+let shop = Rows().Unwrap();
+Done();
+Console.Print(shop.Rows);
+Console.Print(shop.Counts);
+Console.Print(shop.Ids);
+Console.Print(shop.Grid);
+Console.Print(Wrong());
+";
+
+/// The host: setters on `Array.prototype`'s first items from when the binding returns until
+/// the program has its value, which would see, and swallow, any item written to an array
+/// that didn't have it yet.
+const SETTERS: &str = r#"
+let calls = 0;
+const shop = {
+  done: () => {
+    for (const i of [0, 1, 2]) delete Array.prototype[i];
+  },
+  rows: () => {
+    const rows = [{ Name: "a", Tags: ["x", "y", "z"] }, { Name: "b", Tags: [] }, { Name: "c", Tags: ["w"] }];
+    for (const i of [0, 1, 2]) {
+      Object.defineProperty(Array.prototype, i, { configurable: true, get: () => "stolen", set: () => { calls += 1; } });
+    }
+    return { Rows: rows, Counts: new Map([["pens", 3], ["ink", 1]]), Ids: new Set([4, 5]), Grid: [[[0, 1], "a"], [[2, 3], "b"]] };
+  },
+  wrong: () => [{ Name: "a", Tags: ["x"] }, { Name: "b", Tags: ["y", 7] }],
+};
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ grant: ["Dom"], modules: { shop }, output });
+await call("main");
+console.log(lines.join("\n"));
+console.log(`calls: ${calls}`);
+"#;
+
+#[test]
+fn what_javascript_gives_is_written_past_any_setter_and_says_where_it_is_wrong() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("cairn-rows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("app.crn"), ROWS).unwrap();
+    std::fs::write(dir.join("host.mjs"), SETTERS).unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["build", "app.crn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let out = Command::new(&node)
+        .arg("host.mjs")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr);
+    // Every item arrived, and no setter saw one.
+    assert!(
+        said.contains(
+            "[Row(Name: \"a\", Tags: [\"x\", \"y\", \"z\"]), Row(Name: \"b\", Tags: []), Row(Name: \"c\", Tags: [\"w\"])]"
+        ),
+        "{said}{err}"
+    );
+    assert!(said.contains("[\"pens\": 3, \"ink\": 1]"), "{said}{err}");
+    assert!(said.contains("Set[4, 5]"), "{said}{err}");
+    assert!(
+        said.contains("[(0, 1): \"a\", (2, 3): \"b\"]"),
+        "{said}{err}"
+    );
+    assert!(said.contains("calls: 0"), "{said}{err}");
+    // Where the wrong item is: the list's item, its field, that list's item.
+    assert!(
+        said.contains(
+            "`Wrong` gave `7` at `[1].Tags[1]` from JavaScript, where its type says `string`"
+        ),
+        "{said}{err}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}

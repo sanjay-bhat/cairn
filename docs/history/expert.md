@@ -967,6 +967,12 @@ Record: [0080](../decisions/0080-the-typescript-the-bar-is-against.md).
 
 Record: [0081](../decisions/0081-a-namespace-in-full-still-needs-its-using.md).
 
+### 0082: bodies of bytes
+
+**Owed** since [0078](#0078-requests-and-serving), which named `Body.Bytes`, `Response.Bytes`, `request.Bytes()` and `response.Bytes()` and put them off to streamed bodies; none was built, and a client read a response of bytes "one character a byte". **In the way**: chapter 7 refused any request body that isn't UTF-8 with a `400` before the handler, so `request.Bytes()` could never have held an image. **Chosen** by the maintainer, of three (the content type decides; every body bytes, decoded on demand, with the `400` gone; the `400` kept for all): the first. A body sent as text (a `text/` type, JSON, a URL-encoded form, or no type) is refused when it isn't UTF-8, as before; any other type reaches the handler as its bytes, `multipart/form-data` among them. `Text()` of bytes reads what isn't UTF-8 as U+FFFD, as a browser's `text()` does, on the server and now on the client too, where the one-character-a-byte stand-in went; `Json<T>()` of bytes that aren't UTF-8 is an `Err`. A buffer handed to `Body.Bytes` or `Response.Bytes` is copied, and `Bytes()` gives a buffer of the caller's own, because a Cairn buffer can be freed by its owner between a handler's return and its bytes going out. A request of text carries no buffer: the loader marks one of bytes and hands its bytes over apart, so the path the benchmark measured is unchanged. **Why**: uploads (a picture, a recording, a PDF) are what an AI service takes in, and the content type is what the caller said the body is. **Open**: streamed bodies, 0078's second cut, which needs its own decision; reading back the bytes of a `Response` a handler made, which can't be an instance `Bytes()` beside the static `Response.Bytes`.
+
+Record: [0082](../decisions/0082-bodies-of-bytes.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

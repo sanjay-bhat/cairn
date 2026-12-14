@@ -3913,6 +3913,35 @@
             "decision:0077",
             "doc:spec/06-modules-and-packages.md"
           ]
+        },
+        {
+          "id": "d0082-bodies-of-bytes",
+          "title": "A picture at the door",
+          "scene": "fork",
+          "caption": "The server refused any body that wasn't UTF-8 text, so no handler could ever be handed an image, a recording or a PDF. Now the request's content type decides: text must still be text, and anything else arrives as the bytes that were sent.",
+          "options": [
+            {
+              "label": "The content type decides",
+              "chosen": true
+            },
+            {
+              "label": "Every body bytes"
+            },
+            {
+              "label": "Keep the 400 for all"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The content type is what the caller said the body is."
+            }
+          ],
+          "sources": [
+            "decision:0082",
+            "decision:0078",
+            "doc:spec/07-runtime.md"
+          ]
         }
       ]
     },

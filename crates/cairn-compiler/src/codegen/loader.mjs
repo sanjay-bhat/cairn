@@ -1094,7 +1094,9 @@ function makeLogs(module, options) {
 const HTTP_TEXT = /^(text\/|application\/([a-z0-9.-]+\+)?(json|xml)\b|application\/(javascript|x-www-form-urlencoded)\b)/i;
 const HTTP_METHOD = /^[A-Za-z]+$/;
 
-async function httpSend(method, url, names, values, body, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+async function httpSend(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+  // A body sent as bytes goes as they are (decision 0082).
+  if (raw !== undefined) body = raw;
   const fail = (name, message) => {
     const e = new Error(message);
     e.name = name;
@@ -1201,9 +1203,7 @@ async function httpSend(method, url, names, values, body, contentType, timeoutMs
         outValues.push(value);
       });
       // Text when it says it is, or says nothing, and is UTF-8; anything else stays bytes,
-      // one character a byte.
-      let content = "";
-      let binary = "";
+      // which `Text()` reads forgivingly and `Bytes()` gives as they are (decision 0082).
       const type = response.headers.get("content-type");
       let text = null;
       if (type === null || HTTP_TEXT.test(type.trim())) {
@@ -1211,9 +1211,7 @@ async function httpSend(method, url, names, values, body, contentType, timeoutMs
           text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
         } catch {}
       }
-      if (text !== null) content = text;
-      else for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-      return { Code: response.status, HeaderNames: outNames, HeaderValues: outValues, Content: content, Binary: binary, IsBinary: text === null };
+      return { Code: response.status, HeaderNames: outNames, HeaderValues: outValues, Content: text ?? "", Raw: text === null ? bytes : undefined };
     }
   } finally {
     clearTimeout(timer);
@@ -1238,6 +1236,14 @@ const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === 
 // pool makes a request that waits for a place wait about as long again as one takes;
 // behind a pool of 16, a queue of 256 had them waiting sixteen times that.
 const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100 };
+// A request body sent as text, which must be UTF-8 or it is refused before the handler:
+// any `text/` type, JSON, and a URL-encoded form, or no type at all. Anything else comes to
+// the handler as bytes (decision 0082), a `multipart/form-data` body among them.
+const SERVE_TEXT = /^(text\/[^;]*|application\/(json|x-www-form-urlencoded)|application\/[a-z0-9.!#$&^_-]+\+json)$/;
+const sentAsText = (type) => {
+  const media = type.split(";")[0].trim().toLowerCase();
+  return media === "" || SERVE_TEXT.test(media);
+};
 // What a browser sends from another site without asking first (a "simple" request).
 const SIMPLE_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]);
 // Headers a browser or a proxy writes itself. None says a request was written on purpose.
@@ -1311,7 +1317,7 @@ async function serveListen(hostname, port, answer, web) {
     // A body past the limit is refused as soon as that is known, and what is still
     // arriving is dropped as it comes, so the caller can read the refusal; one that keeps
     // coming loses its connection.
-    const read = (max) =>
+    const read = (max, asBytes) =>
       new Promise((resolve) => {
         const chunks = [];
         let size = 0;
@@ -1325,6 +1331,7 @@ async function serveListen(hostname, port, answer, web) {
           } else chunks.push(chunk);
         });
         req.on("end", () => {
+          if (asBytes) return resolve(chunks.length === 1 ? chunks[0] : Buffer.concat(chunks));
           try {
             resolve(text(chunks));
           } catch {
@@ -1524,24 +1531,30 @@ function makeServer(options, spawn, emit) {
       return done(plain(403, "refused", "a `POST` a page on another site could send unasked: send it as `application/json`"));
     }
     let content = "";
+    let raw;
     if (method !== "GET" && method !== "HEAD") {
-      const got = await read(maxBody);
+      let sent = "";
+      for (const [name, value] of headers) if (name === "content-type") sent = value;
+      // Bytes, unless it was sent as text (decision 0082).
+      const asBytes = !sentAsText(sent);
+      const got = await read(maxBody, asBytes);
       if (got === null) return done(plain(413, "refused", `a body of more than ${maxBody} bytes`));
-      if (got === undefined) return done(plain(400, "refused", "a body that isn't text in UTF-8"));
-      content = got;
+      if (got === undefined) return done(plain(400, "refused", asBytes ? "a body that didn't arrive whole" : "a body sent as text that isn't UTF-8"));
+      if (asBytes) raw = got;
+      else content = got;
       // Stopped while the body was arriving: no instance is coming for it, and left in
       // the queue it was never answered and never logged.
       if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
     }
     let type = "";
-    const flat = ["1", id, method, url, content, ""];
+    const flat = [raw === undefined ? "1" : "2", id, method, url, content, ""];
     for (const [name, value] of headers) {
       if (name === "content-type") type = value;
       flat.push(name, value);
     }
     flat[5] = type;
     const a = await new Promise((resolve) => {
-      const job = { id, flat, resolve };
+      const job = { id, flat, raw, resolve };
       const waiting = idle.shift();
       if (waiting) return waiting.give(job);
       // The queue's bound is on requests no instance is coming for: one being started,
@@ -1576,8 +1589,8 @@ function makeServer(options, spawn, emit) {
     for (const [name, value] of request.headers) headers.push([name.toLowerCase(), value]);
     const full = request.url;
     const from = full.indexOf("/", full.indexOf("://") + 3);
-    const read = async (max) => {
-      if (!request.body) return Number(request.headers.get("content-length")) > max ? null : "";
+    const read = async (max, asBytes) => {
+      if (!request.body) return Number(request.headers.get("content-length")) > max ? null : asBytes ? new Uint8Array(0) : "";
       const reader = request.body.getReader();
       // Too large: the rest is read and dropped, within reason, so that a client still
       // sending it can read the answer. Past that the host ends it.
@@ -1610,6 +1623,7 @@ function makeServer(options, spawn, emit) {
         all.set(chunk, at);
         at += chunk.length;
       }
+      if (asBytes) return all;
       try {
         return strict.decode(all);
       } catch {
@@ -1744,11 +1758,17 @@ function makeServer(options, spawn, emit) {
             reject(new Error("cancelled"));
           });
         }),
-      respond: (id, status, names, values, content, contentType, maxAge, seen) => {
+      // The bytes of the request being answered, when it said `2` (decision 0082).
+      bytes: (id) => {
+        const job = mine.current;
+        return job && job.id === id && job.raw !== undefined ? job.raw : new Uint8Array(0);
+      },
+      respond: (id, status, names, values, content, raw, contentType, maxAge, seen) => {
         const job = mine.current;
         if (!job || job.id !== id) return;
         mine.current = null;
-        const answer = { status, names, values, content, contentType, maxAge: Number(maxAge), seen };
+        // An answer of bytes goes out as they are.
+        const answer = { status, names, values, content: raw ?? content, contentType, maxAge: Number(maxAge), seen };
         // An instance made for this request: its answer goes out when it has finished.
         if (fresh) mine.held = { job, answer };
         else job.resolve(answer);
@@ -2554,7 +2574,7 @@ function makeJson(module) {
 // `cairn test` passes, the clock starts at 2026-01-01T00:00:00Z and moves only when every task waits:
 // a sleep is a timer the loader fires, earliest first, once nothing else can run. With
 // `seed`, numbers come from a seeded generator, the same on every run.
-function makeHost(options) {
+function makeHost(options, memory) {
   const virtual = options.clock === "virtual";
   let wall = 1767225600000n * 1000000n;
   let mono = 0n;
@@ -2642,6 +2662,14 @@ function makeHost(options) {
     return min + (x % range);
   };
   const randomDouble = () => ((bits() >>> 5) * 67108864 + (bits() >>> 6)) / 9007199254740992;
+  // Bytes as text, each sequence that isn't UTF-8 read as U+FFFD, as a browser's `text()`
+  // reads a body (decision 0082): a body sent as bytes, read with `Text()`.
+  const forgiving = new TextDecoder("utf-8", { ignoreBOM: true });
+  const textLossy = (ptr, length) => {
+    const bytes = new Uint8Array(memory().buffer, ptr >>> 0, length);
+    // Not every engine decodes straight from a buffer that can grow.
+    return forgiving.decode(bytes.buffer.resizable ? bytes.slice() : bytes);
+  };
   return {
     timer,
     imports: {
@@ -2649,6 +2677,7 @@ function makeHost(options) {
       host_monotonic_nanos: monotonicNanos,
       host_random_int: randomInt,
       host_random_double: randomDouble,
+      host_text_lossy: textLossy,
     },
   };
 }
@@ -2820,7 +2849,7 @@ export async function instantiate(given = {}) {
       ? new FinalizationRegistry(({ ptr, bytes }) => wasm["cairn.release"]?.(ptr, bytes))
       : null;
   // The clock and the generator the standard library's namespaces read (decision 0077).
-  const hostClock = makeHost(options);
+  const hostClock = makeHost(options, () => wasm.memory);
   // No prototype on what the module imports from: an import the loader doesn't define
   // must not be found on a polluted `Object.prototype`.
   const cairn = {

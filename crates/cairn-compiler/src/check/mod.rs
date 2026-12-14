@@ -8795,6 +8795,16 @@ impl Checker<'_> {
             return Ty::Unknown;
         };
         self.reach(tn, symbols::PRIVATE_CTOR, name_span);
+        // An opaque type's constructor doesn't exist outside its file, which `reach` has
+        // said: its arguments are checked as values and nothing more, so no message names
+        // a field the type keeps to itself (`Body` takes 3 arguments, missing `Raw`).
+        if self.walled(tn).is_some() && matches!(def.kind, DefKind::Record | DefKind::Class) {
+            self.args_unknown(args);
+            return match def.generics.is_empty() {
+                true => Ty::Named(tn.into(), Vec::new()),
+                false => Ty::Unknown,
+            };
+        }
         match def.kind {
             DefKind::Enum => {
                 let first = def

@@ -239,12 +239,12 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 | Name | What | Needs | Status |
 |---|---|---|---|
 | `Http.Get(url)`, `Post(url, body)`, `Put`, `Patch`, `Delete`, `Send(request)`, with `headers:` and `timeout:` | `Result<HttpResponse, HttpError>`: any status is `Ok`; 30 seconds, 10 MB and 5 redirects unless said otherwise | `Net` | built |
-| `response.Status`, `Ok`, `Header(name)`, `Text()`, `Json<T>(strict:)` | What came back; `Header` is a question, `Json<T>()` a `Result<T, HttpError>`, read as a client reads unless `strict: true` | question | built; `Bytes()` with streamed bodies |
-| `Body.Json(value)`, `Body.Text(text, contentType:)`, `Body.Empty()` | What a request or a response carries | — | built; `Body.Bytes` with streamed bodies |
+| `response.Status`, `Ok`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>(strict:)` | What came back; `Header` is a question, `Json<T>()` a `Result<T, HttpError>`, read as a client reads unless `strict: true`; `Text()` of bytes reads what isn't UTF-8 as U+FFFD | question | built |
+| `Body.Json(value)`, `Body.Text(text, contentType:)`, `Body.Bytes(bytes, contentType:)`, `Body.Empty()` | What a request carries; bytes are copied | — | built |
 | `HttpError` | `Unreachable`, `TimedOut`, `TooLarge`, `TooManyRedirects`, `Refused`, `Decode(Path, Wanted, Found)` | — | built |
 | `Http.Serve(handler)` | Serves until the host stops; the handler takes a `Request` and gives a `Response`, waiting or not, and keeps no state (C0295). Each request in flight has an instance of the program to itself, from a pool of 256 with a queue as long behind it unless the host says otherwise | `Serve` | built, on Node, Deno, Bun and `workerd` |
-| `request.Method`, `Url`, `Path`, `Query(name)`, `Header(name)`, `Text()`, `Json<T>()` | The request; `Json<T>()` is strict, and wants `application/json` | — | built; `Bytes()` with streamed bodies |
-| `Response.Text`, `Json`, `Status`, `Invalid`; `WithStatus`, `WithHeader`, `Public(maxAge)`; `response.StatusCode`, `Header(name)`, `Content` | A response, and what a test reads of one; `no-store` unless `Public` | — | built; `Response.Bytes` with streamed bodies |
+| `request.Method`, `Url`, `Path`, `Query(name)`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>()` | The request; its body is text or bytes by its `Content-Type` (decision 0082); `Json<T>()` is strict, and wants `application/json` | — | built |
+| `Response.Text`, `Json`, `Bytes(bytes, contentType:)`, `Status`, `Invalid`; `WithStatus`, `WithHeader`, `Public(maxAge)`; `response.StatusCode`, `Header(name)`, `Content` | A response, and what a test reads of one; `no-store` unless `Public`; reading a bytes response's bytes back in a test isn't built | — | built |
 | `Request.Get(url)`, `Request.Post(url, body)`, and the rest, with `headers:` | A request made by hand: `Http.Send` sends one, and a test calls a handler with one | — | built |
 
 ### Std.Time's names

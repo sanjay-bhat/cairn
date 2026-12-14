@@ -68,6 +68,9 @@ pub(super) enum Import {
     Utf8Write,
     /// `(address, length) -> string`, or null if the bytes aren't UTF-8.
     Utf8Read,
+    /// `(address, length) -> string`: the bytes as text, U+FFFD for what isn't UTF-8
+    /// (`Host.TextLossy`, decision 0082).
+    HostTextLossy,
     /// `(kind, left, right, offset)`: an `Assert` that didn't hold. Doesn't return.
     AssertFail,
     /// `(index, length)`: "index 5 is out of range for a string of length 3". Doesn't
@@ -228,6 +231,7 @@ impl Import {
             Import::Utf8Count => ("cairn", "utf8_count"),
             Import::Utf8Write => ("cairn", "utf8_write"),
             Import::Utf8Read => ("cairn", "utf8_read"),
+            Import::HostTextLossy => ("cairn", "host_text_lossy"),
             Import::AssertFail => ("cairn", "assert_fail"),
             Import::TaskStart => ("cairn", "task_start"),
             Import::TaskAwait => ("cairn", "task_await"),
@@ -393,7 +397,7 @@ impl Import {
             Import::Untrack => (vec![ValType::Ref(RefType::EQREF)], vec![]),
             Import::Utf8Length | Import::Utf8Count => (vec![s], vec![ValType::I32]),
             Import::Utf8Write => (vec![s, ValType::I32], vec![]),
-            Import::Utf8Read => (vec![ValType::I32, ValType::I32], vec![s]),
+            Import::Utf8Read | Import::HostTextLossy => (vec![ValType::I32, ValType::I32], vec![s]),
             Import::AssertFail => (vec![ValType::I32, s, s, ValType::I32], vec![]),
             Import::StrIndexPanic => (vec![ValType::I32, ValType::I32], vec![]),
             Import::StrRuneNext | Import::CharCodeAt => (vec![s, ValType::I32], vec![ValType::I32]),

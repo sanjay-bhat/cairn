@@ -12,9 +12,13 @@ headers: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store; 
 missing: 404 [cache-control: no-store] 
 head: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store] 
 too large: 413 [content-type: application/json; cache-control: no-store] {"error":"refused","why":"a body of more than 1048576 bytes"}
+bytes in, bytes out: 200 [content-type: image/png; x-count: 7] 76afb1b8ff00ef
+bytes, read as text: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store] 4 bytes; as text: hi�!
+text that isn't UTF-8: 400 [content-type: application/json; cache-control: no-store] {"error":"refused","why":"a body sent as text that isn't UTF-8"}
+JSON that isn't UTF-8: 400 [content-type: application/json; cache-control: no-store] {"error":"refused","why":"a body sent as text that isn't UTF-8"}
 panic: 500 [content-type: application/json; cache-control: no-store] {"error":"internal","requestId":"ID"}
 the panic's id is on the response: true
 after the panic: 200 [content-type: text/plain; charset=utf-8; cache-control: no-store] hello, world
 ended: 0
 printed: starting | starting | stopped
-a line for each request: 16
+a line for each request: 20

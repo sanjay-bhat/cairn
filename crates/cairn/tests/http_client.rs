@@ -46,6 +46,21 @@ async void Run(string base) uses Net {
     Console.Print((await Http.Delete($"{base}/missing")).Unwrap().Status);
     Console.Print((await Http.Get($"{base}/text")).Unwrap().Text());
     Console.Print((await Http.Get($"{base}/binary")).Unwrap().Text().Length);
+    // Bytes, as they came, and as text forgivingly; and not JSON (decision 0082).
+    let image = (await Http.Get($"{base}/binary")).Unwrap();
+    let got = image.Bytes();
+    Console.Print($"{got.Count} {got[0]} {got[4]} {got[5]} {image.Text().Contains("PNG")}");
+    Console.Print(image.Json<NewOrder>());
+    // Bytes sent: copied when the body is made, so changing the buffer after sends nothing new.
+    let blob = Bytes(4);
+    blob[0] = byte(0);
+    blob[1] = byte(255);
+    blob[2] = byte(16);
+    blob[3] = byte(128);
+    let body = Body.Bytes(blob, "image/png");
+    blob[0] = byte(9);
+    Console.Print((await Http.Post($"{base}/bytes", body)).Unwrap().Text());
+    Console.Print((await Http.Put($"{base}/bytes", Body.Bytes(blob))).Unwrap().Text());
     Console.Print((await Http.Get($"{base}/hop/2")).Unwrap().Text());
     Console.Print(await Http.Get($"{base}/hop/9"));
     Console.Print(await Http.Get($"{base}/slow", timeout: Duration.Milliseconds(50L)));
@@ -75,6 +90,10 @@ const server = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ method: req.method, body, contentType: req.headers["content-type"] ?? "", accept: req.headers.accept ?? "" }));
     });
+  } else if (req.url === "/bytes") {
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
+    req.on("end", () => res.end(`${req.method} ${req.headers["content-type"]} ${Buffer.concat(chunks).toString("hex")}`));
   } else if (req.url === "/text") {
     res.setHeader("content-type", "text/plain; charset=utf-8");
     res.end("héllo");
@@ -166,6 +185,10 @@ fn requests_go_out_and_come_back_as_decision_0078_says() {
          404\n\
          héllo\n\
          6\n\
+         6 137 255 0 true\n\
+         Err(Decode(Path: \"$\", Wanted: \"JSON\", Found: \"bytes that aren't UTF-8\"))\n\
+         POST image/png 00ff1080\n\
+         PUT application/octet-stream 09ff1080\n\
          arrived\n\
          Err(TooManyRedirects(Limit: 5))\n\
          Err(TimedOut(After: 50ms))\n\

@@ -114,6 +114,8 @@ pub fn host(name: &str) -> Option<(Vec<Ty>, Ty, &'static str, bool)> {
             "",
             false,
         ),
+        // Bytes as text, what isn't UTF-8 read as U+FFFD (decision 0082). It uses nothing.
+        "TextLossy" => (vec![Ty::Buffer(Box::new(Ty::Byte))], Ty::Str, "", false),
         _ => return None,
     })
 }
@@ -128,6 +130,7 @@ pub const HOST: &[&str] = &[
     "RandomDouble",
     "JsonWrite",
     "JsonRead",
+    "TextLossy",
 ];
 
 /// Whether `span` is in one of the namespaces' files.

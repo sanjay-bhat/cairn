@@ -1,0 +1,46 @@
+// Bodies of bytes (decision 0082), with handlers called directly, as a test calls one: no
+// network and no grant. What the wire does with them is `tests/host/serve-requests.mjs`.
+using Std.Http;
+
+record NewOrder(string Sku, int Qty);
+
+Response Describe(Request request) {
+    let sent = request.Bytes();
+    return Response.Text($"{sent.Count} bytes; as text: {request.Text()}");
+}
+
+Response Flip(Request request) {
+    let sent = request.Bytes();
+    let back = Bytes(sent.Count);
+    for (var i = 0; i < sent.Count; i++) {
+        back[i] = byte(255 - int(sent[i]));
+    }
+    return Response.Bytes(back, "image/png");
+}
+
+// "hi", a byte that isn't UTF-8, and "!".
+let raw = Bytes(4);
+raw[0] = byte(104);
+raw[1] = byte(105);
+raw[2] = byte(255);
+raw[3] = byte(33);
+let upload = Request.Post("/upload", Body.Bytes(raw, "application/octet-stream"));
+// The body was copied when it was made: this changes nothing in it.
+raw[0] = byte(72);
+Console.Print(Describe(upload).Content);
+
+let flipped = Flip(upload);
+Console.Print($"{flipped.StatusCode} {flipped.Header("Content-Type")}");
+Console.Print(Response.Bytes(raw).Header("Content-Type"));
+
+// Text, as bytes: its UTF-8.
+Console.Print(Request.Post("/t", Body.Text("héllo")).Bytes().Count);
+
+// JSON sent as bytes reads as JSON when it is UTF-8, and is an `Err` when it isn't.
+let json = "{\"sku\": \"pen\", \"qty\": 2}".ToBytes();
+Console.Print(Request.Post("/orders", Body.Bytes(json, "application/json")).Json<NewOrder>());
+let bad = Bytes(3);
+bad[0] = byte(123);
+bad[1] = byte(255);
+bad[2] = byte(125);
+Console.Print(Request.Post("/orders", Body.Bytes(bad, "application/json")).Json<NewOrder>());

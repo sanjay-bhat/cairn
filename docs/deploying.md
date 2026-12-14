@@ -105,7 +105,7 @@ of it is not something this release can do.
 ## 8. What a request is held to
 
 Before your handler runs, and before the caller is known: a body over 1 MiB is a `413`, more
-than 100 headers a `431`, a body that isn't UTF-8 a `400`, JSON nested past 32 levels an
+than 100 headers a `431`, a body sent as text that isn't UTF-8 a `400`, JSON nested past 32 levels an
 `Err`, and a `POST` a page on another site could have sent unasked a `403`. A panic ends
 only its own request and the instance it happened in, which the pool replaces.
 
@@ -118,7 +118,7 @@ once rather than waiting.
 
 - Serving on an address off this machine (section 7).
 - Forms, and anti-forgery tokens for them: a request body is JSON.
-- Streamed and binary request or response bodies.
+- Streamed request or response bodies. (Bodies of bytes are built: a request's body is text or bytes by its `Content-Type`, [decision 0082](decisions/0082-bodies-of-bytes.md).)
 - Reusing a connection after a call of yours was cancelled.
 
 ## 10. What to expect of it

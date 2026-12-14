@@ -37,6 +37,19 @@ async Response Handle(Request request) uses Clock {
         let xs: List<int> = [];
         return Response.Text($"{xs[3]}");
     }
+    // A body sent as bytes (decision 0082): each byte turned over, so what comes back can't
+    // be what was sent by accident; and the same bytes read as text, forgivingly.
+    if (request.Method == "POST" && request.Path == "/flip") {
+        let sent = request.Bytes();
+        let back = Bytes(sent.Count);
+        for (var i = 0; i < sent.Count; i++) {
+            back[i] = byte(255 - int(sent[i]));
+        }
+        return Response.Bytes(back, "image/png").WithHeader("X-Count", $"{sent.Count}");
+    }
+    if (request.Method == "POST" && request.Path == "/describe") {
+        return Response.Text($"{request.Bytes().Count} bytes; as text: {request.Text()}");
+    }
     if (request.Path == "/split") {
         return Response.Text("x").WithHeader("X-A", "ok").WithHeader("X-Bad", "a\r\nSet-Cookie: evil=1").WithHeader("Cache-Control", "public");
     }

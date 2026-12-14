@@ -1,0 +1,6 @@
+4 bytes; as text: hi�!
+200 Some("image/png")
+Some("application/octet-stream")
+6
+Ok(NewOrder(Sku: "pen", Qty: 2))
+Err(Decode(Path: "$", Wanted: "JSON", Found: "bytes that aren't UTF-8"))

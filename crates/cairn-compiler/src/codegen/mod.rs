@@ -3935,6 +3935,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if name == "JsonWrite" || name == "JsonRead" {
             return self.host_json(name == "JsonRead", args, &ret, span);
         }
+        // Bytes as text, forgiving (decision 0082): the buffer's place and length go over.
+        if name == "TextLossy" {
+            let bytes = Ty::Buffer(Box::new(Ty::Byte));
+            if self.expr_as(&args[0].value, &bytes)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            self.buf_fn(buffers::BufFn::ToTextLossy, &bytes);
+            return Ok(Ty::Str);
+        }
         for (a, t) in args.iter().zip(&params) {
             if self.expr_as(&a.value, t)? == Ty::Never {
                 return Ok(Ty::Never);

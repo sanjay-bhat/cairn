@@ -4,7 +4,7 @@ error[C0252]: `Body` is opaque: only the standard library's `Std.Http` can make 
  8 | let made = Body("{}", "application/json");
    |            ^^^^ its constructor doesn't exist here
    = note: outside its file an opaque type can be passed, stored, compared and printed, and its methods and properties called; a `Body` comes from a function or a static method that returns one
-   = note: here, these return one: `Body.Empty`, `Body.Json`, `Body.Text`
+   = note: here, these return one: `Body.Empty`, `Body.Json`, `Body.Text`, `Body.Bytes`
 
 error[C0252]: `Request` is opaque: `Address` can be used only in the standard library's `Std.Http`
   --> errors/C0252-standard-library-opaque.crn:10:23

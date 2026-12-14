@@ -51,6 +51,8 @@ pub(super) enum BufFn {
     FromText,
     /// `(Bytes) -> string?`: `None` if the bytes aren't UTF-8.
     ToText,
+    /// `(Bytes) -> string`: what isn't UTF-8 read as U+FFFD (`Host.TextLossy`).
+    ToTextLossy,
     // For the host: where a buffer is, how long, and of what.
     Ptr,
     Len,
@@ -689,6 +691,14 @@ impl Gen<'_> {
                 g.some(&opt, SPAN).ok()?;
                 g.emit(I::End);
                 (vec![bv], vec![ovt])
+            }
+            BufFn::ToTextLossy => {
+                g.nparams = 1;
+                g.field(b, 0, PTR);
+                g.field(b, 0, LEN);
+                g.import(Import::HostTextLossy);
+                let s = g.m.valtype_of(&Ty::Str).ok()??;
+                (vec![bv], vec![s])
             }
             BufFn::Ptr | BufFn::Len | BufFn::Kind => {
                 g.nparams = 1;

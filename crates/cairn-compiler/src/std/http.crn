@@ -25,19 +25,42 @@ public enum HttpError {
     Decode(string Path, string Wanted, string Found),
 }
 
-/// What a request carries: `Body.Json(order)`, `Body.Text("hi")`, or nothing.
-public opaque record Body(string Content, string ContentType) {
+/// What a request carries: `Body.Json(order)`, `Body.Text("hi")`, `Body.Bytes(png,
+/// "image/png")`, or nothing. A body is text or bytes, never both: `Raw` holds the bytes
+/// of one sent as bytes (decision 0082).
+public opaque record Body(string Content, string ContentType, Bytes? Raw) {
     /// No body at all.
-    public static Body Empty() => Body("", "");
+    public static Body Empty() => Body("", "", None);
 
     /// Whether there is one to send.
-    public bool IsEmpty => Content == "" && ContentType == "";
+    public bool IsEmpty => Content == "" && ContentType == "" && !(Raw is Some(_));
 
     /// `value` as JSON, sent as `application/json`.
-    public static Body Json<T>(T value) => Body(Host.JsonWrite(value), "application/json");
+    public static Body Json<T>(T value) => Body(Host.JsonWrite(value), "application/json", None);
 
     /// Text, sent as `text/plain` unless `contentType` says otherwise.
-    public static Body Text(string text, string contentType = "text/plain; charset=utf-8") => Body(text, contentType);
+    public static Body Text(string text, string contentType = "text/plain; charset=utf-8") => Body(text, contentType, None);
+
+    /// Bytes, sent as `application/octet-stream` unless `contentType` says otherwise. They
+    /// are copied: the buffer given stays the caller's, to change or free.
+    public static Body Bytes(Bytes bytes, string contentType = "application/octet-stream") => Body("", contentType, Some(Body.Copy(bytes)));
+
+    /// The body as text: text as it was sent, and bytes with U+FFFD for each sequence that
+    /// isn't UTF-8, as a browser's `text()` reads them.
+    private string AsText() => if (Raw is Some(raw)) Host.TextLossy(raw) else Content;
+
+    /// The body as text if it is: `None` for bytes that aren't UTF-8.
+    private string? AsStrictText() => if (Raw is Some(raw)) raw.ToText() else Some(Content);
+
+    /// The body's bytes, a buffer of the caller's own each time.
+    private Bytes AsBytes() => if (Raw is Some(raw)) Body.Copy(raw) else Content.ToBytes();
+
+    /// A copy of `bytes`: what is kept or sent is never a buffer someone else may free.
+    private static Bytes Copy(Bytes bytes) {
+        let out = Buffer<byte>(bytes.Count);
+        out.CopyFrom(bytes);
+        return out;
+    }
 }
 
 /// A request: one to send (`Request.Get(url)`, `Request.Post(url, Body.Json(order))`), and
@@ -90,8 +113,14 @@ public opaque record Request(string Verb, string Address, Map<string, string> Fi
         return None;
     }
 
-    /// The body as text.
-    public string Text() => Sent.Content;
+    /// The body as text. One the client sent as bytes (`image/png`, say) is read with
+    /// U+FFFD for each sequence that isn't UTF-8 (decision 0082).
+    public string Text() => Sent.AsText();
+
+    /// The body as bytes, in a buffer of the caller's own: what was sent as bytes, or the
+    /// UTF-8 of what was sent as text. A server takes a body as bytes when its
+    /// `Content-Type` isn't text, JSON or a URL-encoded form (decision 0082).
+    public Bytes Bytes() => Sent.AsBytes();
 
     /// The body read as a `T`, exactly: it has to have been sent as `application/json` (or
     /// `+json`), a property `T` doesn't have is an `Err` that names it, and so is one given
@@ -101,7 +130,11 @@ public opaque record Request(string Verb, string Address, Map<string, string> Fi
         if (sent != "application/json" && !sent.EndsWith("+json")) {
             return Err(HttpError.Decode("$", "a body sent as `application/json`", if (sent == "") "no `Content-Type`" else $"`{sent}`"));
         }
-        let read = Host.JsonRead<T>(Sent.Content, true);
+        let text = Sent.AsStrictText();
+        if (text is None) {
+            return Err(HttpError.Decode("$", "JSON", "bytes that aren't UTF-8"));
+        }
+        let read = Host.JsonRead<T>(text.Unwrap(), true);
         if (read is Err(e)) {
             return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
         }
@@ -139,7 +172,7 @@ public opaque record Request(string Verb, string Address, Map<string, string> Fi
             return part;
         }
         let raw = part.Replace("+", " ").ToBytes();
-        let out = Bytes(raw.Count);
+        let out = Buffer<byte>(raw.Count);
         var n = 0;
         var i = 0;
         while (i < raw.Count) {
@@ -179,21 +212,26 @@ public opaque record Request(string Verb, string Address, Map<string, string> Fi
 /// `Response.Status(404)`, then `.WithStatus(201)`, `.WithHeader("Location", url)` and
 /// `.Public(maxAge: Duration.Minutes(5L))`. The host sends it `Cache-Control: no-store`
 /// unless it is `Public`.
-public opaque record Response(int Code, List<string> HeaderNames, List<string> HeaderValues, string Written, string ContentType, long MaxAge) {
+public opaque record Response(int Code, List<string> HeaderNames, List<string> HeaderValues, string Written, string ContentType, long MaxAge, Bytes? Raw) {
     /// The status: what a test asks of its handler's answer, with `Header` and `Content`.
     public int StatusCode => Code;
 
-    /// The body, as text. `Json.Read<T>(response.Content)` reads it.
-    public string Content => Written;
+    /// The body, as text. `Json.Read<T>(response.Content)` reads it. One answered with
+    /// bytes is read with U+FFFD for each sequence that isn't UTF-8.
+    public string Content => if (Raw is Some(raw)) Host.TextLossy(raw) else Written;
 
     /// `text` as `text/plain`, with status 200.
-    public static Response Text(string text, string contentType = "text/plain; charset=utf-8") => Response(200, [], [], text, contentType, -1L);
+    public static Response Text(string text, string contentType = "text/plain; charset=utf-8") => Response(200, [], [], text, contentType, -1L, None);
 
     /// `value` as JSON, with status 200.
-    public static Response Json<T>(T value) => Response(200, [], [], Host.JsonWrite(value), "application/json", -1L);
+    public static Response Json<T>(T value) => Response(200, [], [], Host.JsonWrite(value), "application/json", -1L, None);
+
+    /// Bytes, as `application/octet-stream` unless `contentType` says otherwise, with
+    /// status 200 (decision 0082). They are copied: the buffer given stays the handler's.
+    public static Response Bytes(Bytes bytes, string contentType = "application/octet-stream") => Response(200, [], [], "", contentType, -1L, Some(Body.Copy(bytes)));
 
     /// A status and no body: `Response.Status(404)`.
-    public static Response Status(int code) => Response(code, [], [], "", "", -1L);
+    public static Response Status(int code) => Response(code, [], [], "", "", -1L, None);
 
     /// A `400` that says what was wrong with the request's JSON, in one shape: where
     /// (`$.items[2].qty`), what was wanted and what was found. Nothing of the program is
@@ -209,11 +247,11 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
             }
             said = ["error": "invalid", "path": path, "wanted": kind, "found": found];
         }
-        return Response(400, [], [], Host.JsonWrite(said), "application/json", -1L);
+        return Response(400, [], [], Host.JsonWrite(said), "application/json", -1L, None);
     }
 
     /// The same response with another status.
-    public Response WithStatus(int code) => Response(code, HeaderNames, HeaderValues, Written, ContentType, MaxAge);
+    public Response WithStatus(int code) => Response(code, HeaderNames, HeaderValues, Written, ContentType, MaxAge, Raw);
 
     /// The same response with a header more. One of the same name, whatever its case, is
     /// replaced.
@@ -229,13 +267,13 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
         }
         names.Add(name);
         values.Add(value);
-        return Response(Code, names, values, Written, ContentType, MaxAge);
+        return Response(Code, names, values, Written, ContentType, MaxAge, Raw);
     }
 
     /// The same response, which any cache may keep for `maxAge` and hand to anyone. The
     /// host sends it `no-store` all the same if the handler asked for `Authorization` or
     /// `Cookie`: what was answered to one caller isn't for the next.
-    public Response Public(Duration maxAge) => Response(Code, HeaderNames, HeaderValues, Written, ContentType, maxAge.TotalMilliseconds / 1000L);
+    public Response Public(Duration maxAge) => Response(Code, HeaderNames, HeaderValues, Written, ContentType, maxAge.TotalMilliseconds / 1000L, Raw);
 
     /// The header called `name`, whatever its case.
     public string? Header(string name) {
@@ -253,7 +291,7 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
 }
 
 /// What came back. Any status is a response: `Ok` says whether it is a 2xx.
-public opaque record HttpResponse(int Code, List<string> HeaderNames, List<string> HeaderValues, string Content, string Binary, bool IsBinary) {
+public opaque record HttpResponse(int Code, List<string> HeaderNames, List<string> HeaderValues, string Content, Bytes? Raw) {
     /// The status, whatever it is.
     public int Status => Code;
 
@@ -271,15 +309,27 @@ public opaque record HttpResponse(int Code, List<string> HeaderNames, List<strin
         return None;
     }
 
-    /// The body as text. One that isn't text (an image, say) gives its bytes one character
-    /// each, as they are.
-    public string Text() => if (IsBinary) Binary else Content;
+    /// The body as text. One that isn't text (an image, say) is read with U+FFFD for each
+    /// sequence that isn't UTF-8, as a browser's `text()` reads it: `Bytes()` has its bytes
+    /// as they are (decision 0082).
+    public string Text() => if (Raw is Some(raw)) Host.TextLossy(raw) else Content;
+
+    /// The body as bytes, in a buffer of the caller's own.
+    public Bytes Bytes() => if (Raw is Some(raw)) Body.Copy(raw) else Content.ToBytes();
 
     /// The body read as a `T`, as a client reads an API it doesn't own: a property fills the
     /// field of its name whatever its case, `_` or `-`, and one `T` doesn't have is passed
     /// over. `strict: true` reads exactly.
     public Result<T, HttpError> Json<T>(bool strict = false) {
-        let read = Host.JsonRead<T>(Content, strict);
+        var text = Content;
+        if (Raw is Some(raw)) {
+            if (raw.ToText() is Some(t)) {
+                text = t;
+            } else {
+                return Err(HttpError.Decode("$", "JSON", "bytes that aren't UTF-8"));
+            }
+        }
+        let read = Host.JsonRead<T>(text, strict);
         if (read is Err(e)) {
             return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
         }
@@ -288,7 +338,7 @@ public opaque record HttpResponse(int Code, List<string> HeaderNames, List<strin
 }
 
 [Js("send", module: "cairn:http", signal: true)]
-async extern Result<HttpResponse, JsError> HostHttpSend(string method, string url, List<string> names, List<string> values, string? body, string contentType, long timeoutMs, long maxBytes, int maxRedirects) uses Net;
+async extern Result<HttpResponse, JsError> HostHttpSend(string method, string url, List<string> names, List<string> values, string? body, Bytes? raw, string contentType, long timeoutMs, long maxBytes, int maxRedirects) uses Net;
 
 /// Requests: `await Http.Get(url)`, `await Http.Post(url, Body.Json(order))`.
 public opaque record Http() {
@@ -316,12 +366,17 @@ public opaque record Http() {
             values.Add(value);
         }
         var text: string? = None;
+        var raw: Bytes? = None;
         var contentType = "";
         if (!request.Sent.IsEmpty) {
-            text = Some(request.Sent.Content);
+            if (request.Sent.Raw is Some(bytes)) {
+                raw = Some(bytes);
+            } else {
+                text = Some(request.Sent.Content);
+            }
             contentType = request.Sent.ContentType;
         }
-        let sent = await HostHttpSend(request.Method, request.Url, names, values, text, contentType, timeout.TotalMilliseconds, 10485760L, 5);
+        let sent = await HostHttpSend(request.Method, request.Url, names, values, text, raw, contentType, timeout.TotalMilliseconds, 10485760L, 5);
         if (sent is Err(e)) {
             if (e.Name == "TimedOut") {
                 return Err(HttpError.TimedOut(timeout));
@@ -351,24 +406,34 @@ public opaque record Http() {
                 return;
             }
             let given = next.Unwrap();
-            if (given[0] != "1") {
+            // `1`, a request; `2`, one whose body came as bytes (decision 0082).
+            if (given[0] != "1" && given[0] != "2") {
                 return;
             }
             var fields: Map<string, string> = [:];
             for (var i = 6; i + 1 < given.Count; i += 2) {
                 fields[given[i]] = given[i + 1];
             }
-            let request = Request(given[2], given[3], fields, Body(given[4], given[5]), []);
+            var body = Body(given[4], given[5], None);
+            if (given[0] == "2") {
+                body = Body("", given[5], Some(HostServeBytes(given[1])));
+            }
+            let request = Request(given[2], given[3], fields, body, []);
             let response = await handler(request);
-            HostServeRespond(given[1], response.Code, response.HeaderNames, response.HeaderValues, response.Written, response.ContentType, response.MaxAge, request.Seen);
+            HostServeRespond(given[1], response.Code, response.HeaderNames, response.HeaderValues, response.Written, response.Raw, response.ContentType, response.MaxAge, request.Seen);
         }
     }
 }
 
 // The loader's side of serving (`cairn:serve`). A request comes as a list: whether there is
-// one, its id, method, URL, body and content type, then each header's name and value.
+// one (and whether its body came as bytes), its id, method, URL, body and content type,
+// then each header's name and value. A body that came as bytes is asked for apart, so that
+// a request of text carries no buffer.
 [Js("next", module: "cairn:serve", signal: true)]
 async extern Result<List<string>, JsError> HostServeNext() uses Serve;
 
+[Js("bytes", module: "cairn:serve")]
+extern Bytes HostServeBytes(string id) uses Serve;
+
 [Js("respond", module: "cairn:serve")]
-extern void HostServeRespond(string id, int status, List<string> names, List<string> values, string content, string contentType, long maxAge, List<string> seen) uses Serve;
+extern void HostServeRespond(string id, int status, List<string> names, List<string> values, string content, Bytes? raw, string contentType, long maxAge, List<string> seen) uses Serve;

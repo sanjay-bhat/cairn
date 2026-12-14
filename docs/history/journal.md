@@ -3907,3 +3907,37 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   one version of each, which is what the page now says, with Deno's reported minimum
   marked as reported.
 
+## 2026-12-14: bodies of bytes
+
+- **Attempt.** Milestone 6's streamed and binary bodies, which I told the maintainer were
+  designed in decision 0078. **Wrong**: 0078 gives four names for bytes and one sentence
+  for streaming. Said so, and split it: bytes now, streaming after a decision of its own.
+- **In the way.** Chapter 7 refused any request body that isn't UTF-8, before the
+  handler, so `request.Bytes()` could never have held an image. Put to the maintainer
+  three ways (the content type decides; every body bytes, decoded on demand; keep the
+  refusal); **chosen**: the content type. Decision 0082.
+- **Built.** `Body.Bytes`, `Response.Bytes`, `request.Bytes()`, `response.Bytes()`;
+  `Host.TextLossy`, the loader's forgiving decoder, in its `host` region; the loader's
+  server reads a body as bytes or text by its type before reading it, and marks a request
+  of bytes `2` so its bytes are asked for apart and a request of text carries no buffer.
+  The client's `Text()` of bytes is forgiving now too, where it gave one character a
+  byte: one rule on both sides.
+- **Two things the language said on the way.** A type can't have a static and an
+  instance member of one name (C0211), so the server's `Response`, whose `Response.Bytes`
+  is the constructor 0078 named, has no `Bytes()` for a test to read back; that is in
+  0082's open questions. And inside a type with a method called `Bytes`, the bare
+  `Bytes(n)` is that method (the fix of this morning for a program's own `Bytes`), so
+  `Std.Http` makes its buffers with `Buffer<byte>(n)`. A field's default of `None`
+  checks and doesn't build (C0301), so every construction passes `None`.
+- **Checked.** On Node, directly and through `cairn run`: bytes in and flipped back,
+  bytes read as text, and text and JSON that aren't UTF-8 still refused. The client sends
+  bytes (copied when the body is made, so changing the buffer afterwards sends nothing
+  new) and reads them. CI holds Deno, Bun and `workerd` to the same output.
+- **A leak the corpus showed.** Re-recording the corpus changed one old program's output:
+  `Body("{}", "application/json")`, written outside `Std.Http`, got its right error (an
+  opaque type's constructor doesn't exist here) and then a second one, "`Body` takes 3
+  arguments, found 2: missing `Raw`", naming a field the type keeps to itself. Older than
+  this work (any wrong count did it); it showed now because `Body` gained a field.
+  **Fixed** in the checker: past that first error, the arguments of a hidden constructor
+  are checked as values and nothing more.
+

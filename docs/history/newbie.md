@@ -774,6 +774,8 @@ While clearing up after all that, one more crack turned up between two rules tha
 
 Decision 81 picks the cheap, honest rule: write it in full if you like, but you still need the `using` line, and without it you get a proper error that tells you which line to add. (The alternative was teaching the compiler to drag in library code on sight of a full name anywhere in the file, for the privilege of writing `Json` twice in a row. No thank you.)
 
+Then a promise from decision 78 finally got paid. Cairn's web server could only take text: anything else got a polite "400, that isn't text" before your code ever saw it. Lovely for JSON, useless for a photo, a voice note or a PDF, which is exactly what an AI service is asked to look at. Decision 82 lets the request's `Content-Type` decide. Say it's text (or JSON, or a form) and it had better really be text, or the old 400 still applies. Say it's `image/png` and your handler gets the bytes as sent. Ask for bytes as text anyway and the broken bits come out as the little replacement-character diamond, the way every browser shows them, instead of an error. And when you hand Cairn your buffer to send, it takes a copy, so freeing yours afterwards can't pull the rug out from under the response mid-flight.
+
 The same three reviewers found about twenty-five other bugs while they were in there, including one where a log message could quietly rewrite every object in the host program (fixed) and one where the writer of this very server work had broken a corner of the compiler the night before (also fixed, and yes, that was embarrassing). Each got a fix and a test, so it stays fixed.
 
 ## What to take from this

@@ -29,6 +29,16 @@ export async function requests(base) {
   await show("missing", "/nowhere");
   await show("head", "/hello", { method: "HEAD" });
   await show("too large", "/orders", { method: "POST", headers: json, body: "x".repeat(1048577) });
+  // Bytes in and out (decision 0082): a body whose type isn't text reaches the handler as
+  // it was sent; one sent as text still has to be UTF-8.
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x10]);
+  const flipped = await fetch(base + "/flip", { method: "POST", headers: { "content-type": "image/png" }, body: png });
+  const back = Buffer.from(await flipped.arrayBuffer()).toString("hex");
+  lines.push(`bytes in, bytes out: ${flipped.status} [content-type: ${flipped.headers.get("content-type")}; x-count: ${flipped.headers.get("x-count")}] ${back}`);
+  const octets = { "content-type": "application/octet-stream" };
+  await show("bytes, read as text", "/describe", { method: "POST", headers: octets, body: new Uint8Array([0x68, 0x69, 0xff, 0x21]) });
+  await show("text that isn't UTF-8", "/describe", { method: "POST", headers: { "content-type": "text/plain", "x-csrf": "1" }, body: new Uint8Array([0x68, 0xff]) });
+  await show("JSON that isn't UTF-8", "/orders", { method: "POST", headers: json, body: new Uint8Array([0x7b, 0xff, 0x7d]) });
   const boom = await show("panic", "/boom");
   lines.push(`the panic's id is on the response: ${/^[0-9a-f]{8}-\d+$/.test(boom.headers.get("x-request-id") ?? "")}`);
   await show("after the panic", "/hello");

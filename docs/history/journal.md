@@ -4018,4 +4018,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   more than a core of it. `--quick` ran: the four versions agree, and Cairn's slowest 1%
   was 1.11 times TypeScript's under the same noise, which rules out nothing small. Owed,
   on a quiet machine.
+- **CI red, once.** On CI, Bun writes the cut-off reason as a GitHub annotation, its
+  colon escaped as `%3A`, so the serving script's filter for the whole reason missed it.
+  The filter is now the words before the colon.
 

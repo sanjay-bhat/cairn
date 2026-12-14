@@ -1,0 +1,20 @@
+// A task is work, not a value: it has no members, and what it gives is reached with
+// `await`. (A member of a task used to pass the check, and the build then failed with
+// nothing to say: the fuzzer's seed 290.)
+async Stream<int> Count(int n) {
+    foreach (i in 0..n) {
+        yield i;
+    }
+}
+
+async int One() => 1;
+
+async T Id<T>(T x) => x;
+
+let t = Id(Count(3));
+await foreach (x in await t.Count) {
+    Console.Print(x);
+}
+let one = One();
+Console.Print(one.ToString());
+let read = one.WithTimeout;

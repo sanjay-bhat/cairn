@@ -1398,6 +1398,7 @@ impl Checker<'_> {
             Ty::Func(..) => "a function has no members: call it",
             Ty::Tuple(_) => "a tuple has no members: take it apart with `let (a, b) = ...`",
             Ty::Void => "there is no value here",
+            Ty::Task(_) => "a task has no members: `await` it for what it gives",
             _ => "a number has no members",
         };
         self.err(
@@ -1412,8 +1413,14 @@ impl Checker<'_> {
 
     /// Whether `base` is a type with no members of its own: a number, a `bool`, a
     /// function, a tuple or `void`. Every value can be printed, compared and hashed. (What
-    /// an `extend` block added is looked for before this is asked.)
+    /// an `extend` block added is looked for before this is asked.) A task is work and not
+    /// a value, so it has none of those either: its one method, `WithTimeout`, is known
+    /// where it is called. A member of a task used to pass unchecked, and the build then
+    /// had nothing to say of it (the fuzzer's seed 290).
     fn memberless(&self, base: &Ty, name: &str) -> bool {
+        if matches!(base, Ty::Task(_)) {
+            return true;
+        }
         let bare =
             base.is_numeric() || matches!(base, Ty::Bool | Ty::Func(..) | Ty::Tuple(_) | Ty::Void);
         bare && !["ToString", "Equals", "GetHashCode"].contains(&name)
@@ -5882,6 +5889,18 @@ impl Checker<'_> {
                     );
                 }
                 self.err(d);
+                Ty::Unknown
+            }
+            // A task's one method is called, never read.
+            Ty::Task(_) if name.name == "WithTimeout" => {
+                self.err(
+                    Diagnostic::error(
+                        "C0203",
+                        format!("`{base}`'s `WithTimeout` is a method: call it"),
+                        name.span,
+                    )
+                    .with_label("a task has no properties"),
+                );
                 Ty::Unknown
             }
             // A stream has methods and nothing else: each is called, never read.

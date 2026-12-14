@@ -3621,3 +3621,23 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   with a letter outside ASCII, and `test-history.mjs`, which only CI runs, fails for an
   entry with no address. Reworded. `history_site.py --check`, which the pre-push hook
   does run, now names such an entry, so the next one stops before it is pushed.
+
+## 2026-12-13: the fuzzer's seed 290, a member of a task
+
+- **What happened.** The fuzzer's run on the push before went red on one of its two
+  seeds: an internal compiler error, "a statement couldn't be compiled, and nothing said
+  why", for `await foreach (x in await t.Count)` where `t` is a started task. Nothing to
+  do with that push, which changed the loader: the seed found something older.
+- **The cause.** The checker had no rule for a member of a task. `t.Count`,
+  `t.Anything()` and `t.ToString()` all passed as a value of unknown type, and the build
+  either said "async code can't be compiled yet", which was untrue, or, in the head of an
+  `await foreach`, had nothing to say at all.
+- **Fixed in the checker.** A task has no members (C0203, "`await` it for what it
+  gives"); its one method, `WithTimeout`, is still found where it is called, and reading
+  it without calling it says so. The async chapter and the error's row say it.
+- **Checked.** `tests/corpus/errors/C0203-task-member`. Seed 290 again, 60,000 programs:
+  no break. The whole suite passes, and no other program of the corpus changed what it
+  says.
+- **Seen and left.** A function declared with the name `Some` is answered with "`Some`
+  takes 1 argument, found 0" at the first character of the file. A poor message for a
+  name that is taken; not looked into.

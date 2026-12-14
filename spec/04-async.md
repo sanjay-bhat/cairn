@@ -80,6 +80,8 @@ let task = Summarize(longText);
 let result = await task.WithTimeout(Duration.Seconds(30));   // uses Clock
 ```
 
+A task has that one method and no other member. It is work, not a value: a member of what it will give is asked of what `await` gives, `(await task).Count`, and `task.Count` is an error (C0203), as `task.ToString()` is.
+
 ## Streams
 
 `Stream<T>` is an async sequence. Model output, server-sent events and file lines are streams.

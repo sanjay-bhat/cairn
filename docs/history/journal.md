@@ -3502,3 +3502,25 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   collection of a full-sized young generation.
 - **Kept as practice.** Probe for fifteen seconds before a measurement; the README says so.
 - **Left.** The same run with Low Power Mode off, which needs the maintainer to switch it.
+
+## 2026-12-13: the server benchmark with Low Power Mode on and off
+
+- **Asked.** "We can compare with both on and off fresh", after I had said to leave the
+  mode alone because the earlier measurements had it on.
+- **Measured**, the full benchmark twice, an hour apart, a quiet machine both times. On is
+  the record of the entry above. Off: Cairn 0.33 ms at the middle and 0.64 at the 99%
+  mark, TypeScript 0.25 and 0.51, Rust 0.18 and 0.41; 6,014, 10,763 and 28,641 requests a
+  second where on gave 3,582, 6,757 and 19,047.
+- **What it shows.** The mode costs every server about 38% at the middle and 35 to 40% of
+  what it can do, evenly, so no ratio of middles moves (Cairn 1.35× TypeScript's on, 1.33×
+  off). The 99% mark is another matter: off, it is no better for anyone and less steady.
+  Cairn's went 0.63, 0.63, 0.64, 0.74, 0.75 over the five rounds; on, it was 0.67 or 0.68
+  every time.
+- **What that does to the bar.** 1.26× TypeScript's slowest 1% off, 1.38× on, against
+  1.25×. A miss either way, and the size of it is the power setting's more than Cairn's.
+  A bar on one machine's 99% mark is soft by that much.
+- **Decided.** The record stays the run with the mode on: its rounds agree, the earlier
+  measurements were taken that way, and it is how the machine is kept. The comparison is
+  in the benchmark's README, not in `results/`, so the site draws the record.
+- **Wrong earlier.** I told the maintainer the mode couldn't be why the morning's run was
+  slow, which was right, and implied it made no difference worth measuring, which was not.

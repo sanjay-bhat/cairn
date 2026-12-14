@@ -52,6 +52,16 @@ The five rounds agree: Cairn's 99% mark was 0.67 or 0.68 ms in every one, TypeSc
 
 A measurement needs the machine to itself. One taken that morning, while a browser's graphics process held a core, had every server about three times as slow, Rust's 99% mark at 1.01 ms, and is not kept; fifteen seconds of load on one server shows it before eight minutes are spent (half of Cairn's requests under 0.9 ms instead of 0.55).
 
+**Low Power Mode, on and off.** The record above has macOS's Low Power Mode on, which is how this machine is kept. The same benchmark an hour later with it off, five rounds each:
+
+| | Half under, on | off | 99% under, on | off | Can do, on | off |
+|---|---|---|---|---|---|---|
+| Cairn | 0.54 ms | 0.33 ms | 0.67 ms | 0.64 ms | 3,582 a second | 6,014 |
+| TypeScript | 0.40 ms | 0.25 ms | 0.49 ms | 0.51 ms | 6,757 | 10,763 |
+| Rust | 0.29 ms | 0.18 ms | 0.35 ms | 0.41 ms | 19,047 | 28,641 |
+
+With it off the processor is faster, and the middle request and what each server can do show it: about 38% less time and 50 to 70% more requests a second, for all three alike. The 99% mark doesn't follow: Rust's and TypeScript's are a little worse, and Cairn's wandered from 0.63 ms in the first three rounds to 0.74 and 0.75 in the last two, where every round with it on gave 0.67 or 0.68. Memory is the same either way (101 MB and 92). So Cairn's slowest 1% is 1.26× TypeScript's with it off and 1.38× with it on, against a bar of 1.25×: a miss both ways, and by how much depends on the power setting more than on anything in Cairn. The record stays the run with it on, because its rounds agree and the earlier measurements were taken that way; a figure from this machine says which setting it had.
+
 What ships: Cairn 123 KB (a module of 23.9 KB and a loader of 99.1 KB) and TypeScript 4.4 KB of source, each beside Node; Rust 1.25 MB, the whole program. Built from nothing: Cairn in 35 ms; Rust in 45 seconds (cargo held to four jobs, its dependencies already downloaded).
 
 ## Against the bar

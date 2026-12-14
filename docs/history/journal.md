@@ -4022,3 +4022,41 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   colon escaped as `%3A`, so the serving script's filter for the whole reason missed it.
   The filter is now the words before the colon.
 
+## 2026-12-14: three small items, one of them not small
+
+- **Attempt.** Milestone 6's small items: a second `From` on one type, `cairn run`
+  handing on a signal sent to it alone, and a test for the descriptor-flags fix.
+- **A second `From`: not small.** A type with two `From`s is C0211, declared twice, and
+  allowing it means a method name overloaded by its parameter's type: the checker keeps
+  and finds methods by name, the code generator names them by name, a direct
+  `AppError.From(x)` would choose by its argument, the database's per-file interfaces
+  hold them, and rename finds them. A rule of the language, for a decision record. Put to
+  the maintainer instead of built.
+- **`cairn run` hands signals on.** Sent `SIGTERM` alone, as `docker stop` and Kubernetes
+  send it to the process they started, the command died with it and the program stopped
+  half a second later, when it noticed its parent gone; as a container's first process
+  the command would have ignored it, and been killed ten seconds later with everything
+  under it. Now `SIGINT` and `SIGTERM` are handed on (`signals` in `main.rs`: the CLI's
+  first `unsafe`, two calls into the C library the standard library links already,
+  `kill` being safe to call from a handler), and the command waits and ends as the
+  program did: 0, or 130 and 143 for one the signal ended, as a shell has it. **A
+  terminal's Ctrl-C reaches both**, so the program would get it twice, and a second
+  interrupt has always ended it at once. Telling a terminal's from the rest by the
+  foreground process group fails for a script that interrupts the whole group with no
+  terminal. **Decided**: the loader takes the same signal twice within a second for one,
+  and one after that ends it at once, as before. Driven by hand: a stop to the command
+  alone, an interrupt to the group, a program that doesn't serve (143, quietly).
+- **The descriptor flags' test.** `Object.prototype.async`, `signal` and `keyed` set,
+  and every binding still crosses as declared. Set first, they broke Node's own file
+  reading (`fs` reads `options.signal` through the prototype), so the test compiles the
+  module first and hands it over. With the fix taken out, the plain binding was given a
+  signal it didn't ask for, and the test failed.
+- **Found on the way, both mine to say.** The deploying guide I wrote this morning said
+  a stop lets each request in flight finish; the server answers them `503` and cancels
+  their handlers, as chapter 7 says. Corrected. And chapter 7 says the statements after
+  `Http.Serve` run after a stop; in the instance that had a request in flight they
+  don't, because a stop cancels every task of that instance, the call of `main` among
+  them (`seat.cancel`). Older than today, by the code; the spec says so now, and the
+  choice (wait for handlers, or keep cancelling and live without the statements after)
+  is the maintainer's.
+

@@ -82,13 +82,19 @@ stderr and you have the access log; there is nothing to configure.
 
 ## 6. Stopping
 
-Send `SIGINT` or `SIGTERM`. The server stops taking connections, answers every request it
-has already accepted, writes the records it still owes, and the program's `Http.Serve`
-returns so the rest of your program can run. A request whose body is still arriving when
-the stop comes is answered `503` with `Retry-After: 1` and logged like any other.
+Send `SIGINT` or `SIGTERM`. The server stops taking connections, answers each request in
+flight with `503` and `Retry-After: 1` and cancels its handler where it waits, writes the
+records it still owes, and stops. A request whose body is still arriving when the stop
+comes is answered the same way, and every one is logged. A streamed answer in flight is
+cut off. With no request in flight, the program's `Http.Serve` returns and the rest of
+your program runs; with one, not yet (a known gap: the handler's cancelling takes the
+program's `main` with it).
 
-Give it a few seconds in your orchestrator's stop timeout: how long depends on your longest
-handler, since each one in flight is allowed to finish.
+Under `cairn run`, the signal can go to `cairn` alone, which is what `docker stop` and
+Kubernetes do to the process they started: it hands the signal on to the program and
+exits as the program did. Started as `node service.mjs`, the program gets the signal
+itself. Either way the stop is quick, since nothing in flight is waited for: an
+orchestrator's default timeout is plenty.
 
 ## 7. Behind something that terminates TLS
 

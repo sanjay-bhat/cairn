@@ -112,8 +112,9 @@ fn a_program_serves_requests_and_stops_when_it_is_told_to() {
         std::fs::remove_dir_all(&dir).ok();
         return;
     }
-    // The same through `cairn run`, with the command itself ended and nothing sent to
-    // the program: it stops as it does for an interrupt of its own.
+    // The same through `cairn run`, with the command itself sent `SIGTERM` and nothing
+    // sent to the program: the command hands it on, the program stops as it does for an
+    // interrupt of its own, and the command ends as the program did.
     let run = said(
         &node,
         &dir,
@@ -131,7 +132,7 @@ fn a_program_serves_requests_and_stops_when_it_is_told_to() {
         ],
     );
     std::fs::remove_dir_all(&dir).ok();
-    assert_eq!(run, own.replace("ended: 0\n", "ended: SIGTERM\n"));
+    assert_eq!(run, own);
 }
 
 #[test]

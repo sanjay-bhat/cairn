@@ -1275,9 +1275,16 @@ fn run_command(args: &[String]) -> Outcome {
             }
             // A program that serves stops when this command is gone (the loader's `run`).
             command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
-            command
-                .status()
-                .map_err(|e| format!("error: couldn't start {node}: {e}"))
+            let mut child = command
+                .spawn()
+                .map_err(|e| format!("error: couldn't start {node}: {e}"))?;
+            // An interrupt or a request to stop sent to this command is the program's:
+            // it is handed on, and this command waits for the program to finish.
+            #[cfg(unix)]
+            signals::hand_on_to(child.id());
+            child
+                .wait()
+                .map_err(|e| format!("error: couldn't wait for {node}: {e}"))
         },
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1288,9 +1295,82 @@ fn run_command(args: &[String]) -> Outcome {
                 code: Some(code.clamp(0, 255) as u8),
                 ..Outcome::default()
             },
-            None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
+            // Ended by the interrupt or the stop it was handed: 128 and the signal's number,
+            // as a shell has it, and nothing to say, as nothing went wrong.
+            None => match signals::stopped_code(&status) {
+                Some(code) => Outcome {
+                    success: false,
+                    code: Some(code),
+                    ..Outcome::default()
+                },
+                None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
+            },
         },
         Err(e) => Outcome::fail(notes + &e),
+    }
+}
+
+/// Signals sent to `cairn run` alone, as `kill`, `docker stop` and Kubernetes send them, to
+/// the process they started, which is this one: an interrupt (`SIGINT`) or a request to
+/// stop (`SIGTERM`) is handed on to the program, which stops as it would for its own, and
+/// this command waits for it. A terminal's Ctrl-C reaches the program as well, so it gets
+/// the interrupt twice; the loader takes two within a second for one.
+mod signals {
+    #[cfg(unix)]
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    #[cfg(unix)]
+    static PROGRAM: AtomicI32 = AtomicI32::new(0);
+
+    #[cfg(unix)]
+    extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+
+    #[cfg(unix)]
+    const HANDED_ON: [i32; 2] = [2, 15];
+
+    #[cfg(unix)]
+    extern "C" fn hand_on(sig: i32) {
+        let pid = PROGRAM.load(Ordering::SeqCst);
+        if pid > 0 {
+            // SAFETY: `kill` is async-signal-safe, and this reads nothing but an atomic.
+            unsafe {
+                kill(pid, sig);
+            }
+        }
+    }
+
+    /// From here on, `SIGINT` and `SIGTERM` sent to this process go to `pid` instead.
+    #[cfg(unix)]
+    pub fn hand_on_to(pid: u32) {
+        PROGRAM.store(pid as i32, Ordering::SeqCst);
+        for sig in HANDED_ON {
+            // SAFETY: the handler is async-signal-safe (above), and replacing the
+            // disposition of these two signals affects nothing else this process does.
+            unsafe {
+                signal(sig, hand_on as extern "C" fn(i32) as usize);
+            }
+        }
+    }
+
+    /// The exit code a shell gives a program ended by an interrupt (130) or a request to
+    /// stop (143); `None` for anything else.
+    pub fn stopped_code(status: &std::process::ExitStatus) -> Option<u8> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            match status.signal() {
+                Some(sig @ (2 | 15)) => Some(128 + sig as u8),
+                _ => None,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = status;
+            None
+        }
     }
 }
 

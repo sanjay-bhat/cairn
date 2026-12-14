@@ -2234,8 +2234,23 @@ function commandServes(serving, watch, finish) {
       }
     }
   } else if (watch) {
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
+    // The first stops the server. The same twice within a second is one, delivered twice:
+    // a terminal's Ctrl-C reaches the program, and `cairn run` hands it on as well. One
+    // after that ends the program at once, as an interrupt does by default.
+    let first = 0;
+    const signalled = (signal) => {
+      const now = Date.now();
+      if (first === 0) {
+        first = now;
+        stop();
+      } else if (now - first >= 1000) {
+        process.off("SIGINT", signalled);
+        process.off("SIGTERM", signalled);
+        process.kill(process.pid, signal);
+      }
+    };
+    process.on("SIGINT", signalled);
+    process.on("SIGTERM", signalled);
   }
   const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
   if (parent > 0 && watch) {

@@ -508,3 +508,64 @@ fn a_log_attribute_called_proto_stays_in_its_record() {
         "{said}"
     );
 }
+
+const FLAGS: &str = "uses Dom;
+
+[Js(\"count\", module: \"m\")]
+extern int Count() uses Dom;
+
+[Js(\"later\", module: \"m\")]
+async extern int Later(int n) uses Dom;
+
+[Js(\"pairs\", module: \"m\")]
+extern Map<(int, int), string> Pairs() uses Dom;
+
+Console.Print(Count());
+Console.Print(await Later(4));
+Console.Print(Pairs());
+";
+
+/// A binding's descriptor says whether it is `async`, takes a `signal`, or crosses a map as
+/// a `Map`: each read as the descriptor's own (the review of 14 December 2026). Read through
+/// the prototype, a host that had set `Object.prototype.async` made every binding `async`.
+const FLAGS_HOST: &str = r#"
+// Compiled first: Node's own file reading takes `signal` through the prototype too.
+import { readFileSync } from "node:fs";
+const compiled = await WebAssembly.compile(readFileSync(new URL("./app.wasm", import.meta.url)));
+const { instantiate } = await import("./app.mjs");
+Object.prototype.async = true;
+Object.prototype.signal = true;
+Object.prototype.keyed = true;
+const seen = [];
+const m = {
+  count: (...given) => {
+    seen.push(`count got ${given.length}`);
+    return 3;
+  },
+  later: async (...given) => {
+    seen.push(`later got ${given.length}`);
+    return given[0] * 10;
+  },
+  // Keys JavaScript can't compare as Cairn does: pairs, in an array.
+  pairs: () => [[[0, 1], "a"], [[2, 3], "b"]],
+};
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ module: compiled, grant: ["Dom"], modules: { m }, output });
+await call("main");
+for (const k of ["async", "signal", "keyed"]) delete Object.prototype[k];
+console.log(lines.join("\n"));
+console.log(seen.join(", "));
+"#;
+
+#[test]
+fn a_binding_s_flags_are_its_own_not_the_prototype_s() {
+    let Some(said) = hosted("flags", FLAGS, FLAGS_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said, "3\n40\n[(0, 1): \"a\", (2, 3): \"b\"]\ncount got 0, later got 1\n",
+        "{said}"
+    );
+}

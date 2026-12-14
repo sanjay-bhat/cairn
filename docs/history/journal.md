@@ -3476,3 +3476,29 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   owed, on a quiet machine.
 - **Left.** Whether the loader says a word when it serves on Node with no cap (a program
   started by `node` directly gets none): not built, still open in the record.
+
+## 2026-12-13: the timed measurement with the cap, and what spoiled the first one
+
+- **Asked.** To run the timed measurement the morning's run owed, and, when Low Power Mode
+  turned out to be on, to compare the benchmark with it on and off.
+- **Looked before running.** Fifteen seconds of load on the Cairn server alone: half the
+  requests under 0.91 ms where 12 December had 0.55. So the machine was still not right,
+  and eight minutes would have been thrown away again. Not run.
+- **Suspects.** Spotlight indexing (three cores; gone after nine minutes, and the probe
+  was no better). Low Power Mode, on for mains and battery: the maintainer says it always
+  has been, so the earlier measurements had it too. A browser's graphics process holding a
+  whole core, with the window server at half of one beside it. Single-thread speed was
+  untouched (`bench/prompts` in 145 ms, as that morning), and a 1 ms timer fired 0.36 ms
+  late at the middle: the machine was slow to wake, not slow to compute.
+- **What it was.** The browser. Its graphics process went quiet, and the full run that
+  started then gave 12 December's times again with Low Power Mode still on: Rust 0.29 and
+  0.35 ms where the morning had 0.43 and 1.01.
+- **Measured** (`bench/serve/results/2026-12-13.json`, five rounds that agree): Cairn
+  0.54 ms at the middle, 0.67 at the 99% mark, 1.62 slowest, 101.0 MB; TypeScript 0.40,
+  0.49, 1.61, 92.5 MB; Rust 0.29, 0.35, 0.51, 3.8 MB. Against the bar: 1.38× TypeScript's
+  slowest 1% (1.25× allowed) and 1.09× its memory (no more allowed). Both still miss.
+- **What the cap did to time.** Nothing bad: 0.67 ms for 0.70 at the 99% mark, and the
+  slowest request 1.6 ms for 4.4, the long pause of an uncapped run being the first
+  collection of a full-sized young generation.
+- **Kept as practice.** Probe for fifteen seconds before a measurement; the README says so.
+- **Left.** The same run with Low Power Mode off, which needs the maintainer to switch it.

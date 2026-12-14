@@ -38,26 +38,29 @@ Decision 0064 left its shape to be settled when it was built. It is:
 
 ## What was measured
 
-12 December 2026, on a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS), Node 24.20.0, rustc 1.100.0, without `wasm-opt`. This is the second measurement of that day, [results/2026-12-12b.json](results/2026-12-12b.json), after the first one's causes were worked on; the first is [results/2026-12-12.json](results/2026-12-12.json) and is the "before" in what follows.
+13 December 2026, on a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS with Low Power Mode on, as it was for the earlier measurements), Node 24.20.0, rustc 1.100.0, without `wasm-opt`: [results/2026-12-13.json](results/2026-12-13.json). It is the first with Cairn started as `cairn run` starts it, the engine's young generation capped (decision 0079). The two of 12 December ran uncapped: [results/2026-12-12b.json](results/2026-12-12b.json), after the first one's causes were worked on, and [results/2026-12-12.json](results/2026-12-12.json), the first.
 
 | | Half under | 99% under | Slowest | Peak memory | At rest | Processor | Can do |
 |---|---|---|---|---|---|---|---|
-| Cairn | 0.55 ms | **0.70 ms** | 4.42 ms | **197 MB** | 53 MB | 25% of a core | 3,562 a second |
-| TypeScript | 0.40 ms | 0.49 ms | 0.68 ms | 92 MB | 74 MB | 16% | 6,712 a second |
-| Rust | 0.29 ms | 0.36 ms | 0.83 ms | 3.9 MB | 1.6 MB | 8% | 19,024 a second |
-| *Cairn, before* | *0.57 ms* | *0.81 ms* | *3.82 ms* | *204 MB* | *53 MB* | *27%* | *3,120 a second* |
+| Cairn | 0.54 ms | **0.67 ms** | 1.62 ms | **101 MB** | 53 MB | 25% of a core | 3,582 a second |
+| TypeScript | 0.40 ms | 0.49 ms | 1.61 ms | 92 MB | 74 MB | 16% | 6,757 a second |
+| Rust | 0.29 ms | 0.35 ms | 0.51 ms | 3.8 MB | 1.6 MB | 8% | 19,047 a second |
+| *Cairn, uncapped (12 December, second)* | *0.55 ms* | *0.70 ms* | *4.42 ms* | *197 MB* | *53 MB* | *25%* | *3,562 a second* |
+| *Cairn, 12 December, first* | *0.57 ms* | *0.81 ms* | *3.82 ms* | *204 MB* | *53 MB* | *27%* | *3,120 a second* |
 
-The five rounds agree: Cairn's 99% mark was 0.70 ms in every one, TypeScript's 0.48 to 0.49, Rust's 0.35 to 0.36.
+The five rounds agree: Cairn's 99% mark was 0.67 or 0.68 ms in every one, TypeScript's 0.49 to 0.55, Rust's 0.35.
+
+A measurement needs the machine to itself. One taken that morning, while a browser's graphics process held a core, had every server about three times as slow, Rust's 99% mark at 1.01 ms, and is not kept; fifteen seconds of load on one server shows it before eight minutes are spent (half of Cairn's requests under 0.9 ms instead of 0.55).
 
 What ships: Cairn 123 KB (a module of 23.9 KB and a loader of 99.1 KB) and TypeScript 4.4 KB of source, each beside Node; Rust 1.25 MB, the whole program. Built from nothing: Cairn in 35 ms; Rust in 45 seconds (cargo held to four jobs, its dependencies already downloaded).
 
 ## Against the bar
 
-**Both halves miss the bar set on 12 December 2026** (decision 0079), which is TypeScript's on the same engine.
+**Both halves miss the bar set on 12 December 2026** (decision 0079), which is TypeScript's on the same engine, the memory by a little.
 
-- **The slowest 1%: 1.43× TypeScript's**, against a bar of 1.25×. That is 0.70 ms against 0.49, where the first measurement was 0.81 against 0.48.
-- **Peak memory: 1.09× TypeScript's**, against a bar of no more than its: 100.7 MB against 92.6, with the engine's young generation capped as `cairn run` starts every program (since 13 December 2026). The same program started by `node` alone held 199.3 MB, 2.1×. These are from a full run of five rounds on 13 December whose times are not kept: something else on the machine had a core to itself throughout, and all three servers, Rust among them, took about three times as long as the day before. Memory doesn't depend on that; the times in the table above are still the measurement of 12 December, which ran without the cap, and a timed run with it is owed.
-- **Against Rust, built natively**: 1.96× on the slowest 1% and 51× on memory, from 2.3× and 53×. The bar these were first held to was twice Rust's on each (decision 0064); the first is inside it by a little and the second can't be on this host, which is why the bar changed.
+- **The slowest 1%: 1.38× TypeScript's**, against a bar of 1.25×. That is 0.67 ms against 0.49; uncapped it was 0.70 (1.43×), and in the first measurement 0.81 against 0.48.
+- **Peak memory: 1.09× TypeScript's**, against a bar of no more than its: 101.0 MB against 92.5, with the engine's young generation capped as `cairn run` starts every program. Uncapped, the same program held 197 MB the day before (2.1×), and 199 MB in a run of 13 December that started it both ways.
+- **Against Rust, built natively**: 1.93× on the slowest 1% and 27× on memory, from 2.3× and 53× in the first measurement. The bar these were first held to was twice Rust's on each (decision 0064); the first is inside it by a little and the second can't be on this host, which is why the bar changed.
 
 Decision 0064 says a miss names its cause before anything is built. These are the causes, each measured; the time's are from the first measurement, and what was done about them follows.
 
@@ -110,7 +113,7 @@ The cap is `node --max-semi-space-size=8` (the young generation is two such spac
 
 (Single runs of 15 seconds on the second measurement's loader, so they show the direction and not a figure to quote; TypeScript under the 8 MB cap held 88 MB.) The cap can't be set from inside a running program: `v8.setFlagsFromString` before the server started changed nothing, as Node's documentation warns. It has to be on the command line or in `NODE_OPTIONS`.
 
-So `cairn run` passes it (decision 0079), unless `NODE_OPTIONS` already names a size, and this benchmark starts Cairn the same way: the script reads the size from the launcher's own source, and `--diagnose` adds the program as `node` alone starts it. Two computation benchmarks that allocate heavily (`bench/prompts`, `bench/json`) took the same time with and without the cap, within the noise of four runs.
+So `cairn run` passes it (decision 0079), unless `NODE_OPTIONS` already names a size, and this benchmark starts Cairn the same way: the script reads the size from the launcher's own source, and `--diagnose` adds the program as `node` alone starts it. The full measurement bore the single runs out: 101 MB for 197, the 99% mark at 0.67 ms for 0.70, and the slowest request at 1.6 ms for 4.4. Two computation benchmarks that allocate heavily (`bench/prompts`, `bench/json`) took the same time with and without the cap, within the noise of four runs.
 
 Neither cause is what decision 0064 named as opening a change to the memory model (memory freed per request, or value records): the garbage is strings and arrays made by the loader's JavaScript, which neither would touch. What the memory bar is for a program on a JavaScript engine was the maintainer's to decide, and is decision 0079, above; [research M](../../docs/research/2026-12-12-server-memory.md) lays out the routes, a native host among them.
 

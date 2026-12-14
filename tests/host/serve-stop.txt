@@ -1,0 +1,7 @@
+a body that arrives after the stop: HTTP/1.1 503 Service Unavailable
+the server: finished returned
+its records: http.request GET /hello 200 | http.request POST /orders 503
+a record owed at the stop: 200 | stop called, record GET /hello 200, stop returned
+the server: finished returned
+a log that throws at the stop: 200 | stop threw: the log failed
+the server: finished returned

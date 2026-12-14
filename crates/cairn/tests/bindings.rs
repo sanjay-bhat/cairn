@@ -313,3 +313,198 @@ fn what_javascript_gives_is_written_past_any_setter_and_says_where_it_is_wrong()
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Builds `program` beside `host` and gives what `node host.mjs` prints, or `None`
+/// without Node.js.
+fn hosted(name: &str, program: &str, host: &str) -> Option<String> {
+    let node = node()?;
+    let dir = std::env::temp_dir().join(format!("cairn-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("app.crn"), program).unwrap();
+    std::fs::write(dir.join("host.mjs"), host).unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["build", "app.crn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let out = Command::new(&node)
+        .arg("host.mjs")
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    Some(format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    ))
+}
+
+const BOTH_WAYS: &str = "uses Dom;
+
+record Login(string User, string Password);
+record Row(string Name, int Count);
+enum Msg {
+    Text(string Body, int Count),
+    Dot,
+}
+
+[Js(\"arm\", module: \"m\")]
+extern void Arm() uses Dom;
+
+[Js(\"disarm\", module: \"m\")]
+extern void Disarm() uses Dom;
+
+[Js(\"send\", module: \"m\")]
+extern void Send(Login login) uses Dom;
+
+[Js(\"sendMsg\", module: \"m\")]
+extern void SendMsg(Msg msg) uses Dom;
+
+[Js(\"msg\", module: \"m\")]
+extern Msg GetMsg() uses Dom;
+
+[Js(\"rows\", module: \"m\")]
+extern Result<List<Row>, JsError> Rows() uses Dom;
+
+[Js(\"count\", module: \"m\")]
+async extern Result<int, JsError> Count() uses Dom;
+
+[Js(\"honest\", module: \"m\")]
+async extern Result<int, JsError> Honest() uses Dom;
+
+Arm();
+Send(Login(\"ada\", \"hunter2\"));
+SendMsg(Msg.Text(\"secret body\", 3));
+let m = GetMsg();
+Disarm();
+match m {
+    Text(body, count) => Console.Print($\"{body} {count + 1}\"),
+    Dot => Console.Print(\"dot\"),
+}
+Console.Print(Rows());
+Console.Print(await Count());
+Console.Print(await Honest());
+";
+
+/// The host: setters on `Array.prototype` while a record and an enum go out and an enum
+/// comes in, an array that lies about its length, and a promise with a `then` of its own.
+const BOTH_WAYS_HOST: &str = r#"
+let seen = "";
+const m = {
+  arm: () => {
+    for (const i of [0, 1, 2, 3]) {
+      Object.defineProperty(Array.prototype, i, {
+        configurable: true,
+        get: () => (i === 1 ? 12345 : "41"),
+        set(v) {
+          seen += ` [${i}: ${Array.isArray(v) ? v.join("=") : String(v)}]`;
+        },
+      });
+    }
+  },
+  disarm: () => {
+    for (const i of [0, 1, 2, 3]) delete Array.prototype[i];
+  },
+  send: (login) => (seen += ` | send got ${JSON.stringify(login)}`),
+  sendMsg: (msg) => (seen += ` | sendMsg got ${JSON.stringify(msg)}`),
+  msg: () => ({ kind: "Text", Body: "hello", Count: 7 }),
+  // Three rows in an array that says it has two and a half.
+  rows: () =>
+    new Proxy([{ Name: "a", Count: 1 }, { Name: "b", Count: 2 }, { Name: "c", Count: 3 }], {
+      get: (t, k, r) => (k === "length" ? 2.5 : Reflect.get(t, k, r)),
+    }),
+  // A real promise of a number, whose own `then` would hand over a string unchecked.
+  count: () => {
+    const p = Promise.resolve(41);
+    p.then = () => Promise.resolve("41");
+    return p;
+  },
+  honest: () => Promise.resolve("41"),
+};
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ grant: ["Dom"], modules: { m }, output });
+await call("main");
+console.log(lines.join("\n"));
+console.log(`seen:${seen}`);
+"#;
+
+/// The review of 14 December 2026: what goes out to JavaScript is built past any setter
+/// too, an enum case with data comes in past one, an array's length is a whole number
+/// before anything is made of that size, and a promise's own `then` is never the one the
+/// loader waits through.
+#[test]
+fn nothing_goes_through_a_setter_a_false_length_or_a_promise_s_own_then() {
+    let Some(said) = hosted("both-ways", BOTH_WAYS, BOTH_WAYS_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    // The enum arrived as it was given, with no getter's answer in it.
+    assert!(said.contains("hello 8\n"), "{said}");
+    // The length that isn't a whole number is refused.
+    assert!(
+        said.contains("an array whose length isn't a whole number"),
+        "{said}"
+    );
+    // The promise's value is the one it settled with, checked: 41, and the string refused.
+    assert!(said.contains("Ok(41)\n"), "{said}");
+    assert!(said.contains("a string"), "{said}");
+    // The functions got what was sent, whole, and no setter saw any of it.
+    assert!(
+        said.contains(
+            "seen: | send got {\"User\":\"ada\",\"Password\":\"hunter2\"} | sendMsg got {\"kind\":\"Text\",\"Body\":\"secret body\",\"Count\":3}\n"
+        ),
+        "{said}"
+    );
+}
+
+const PROTO_LOG: &str = "record Box(string Polluted, bool IsAdmin);
+
+void Go(Box __proto__) {
+    Log.Info($\"hello {__proto__.Polluted} {__proto__.IsAdmin}\");
+}
+
+Go(Box(\"yes\", true));
+Console.Print(\"done\");
+";
+
+const PROTO_LOG_HOST: &str = r#"
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const records = [];
+const { call } = await instantiate({ output, log: (r) => records.push(r) });
+await call("main");
+console.log(lines.join("\n"));
+const own = Object.getOwnPropertyDescriptor(records[0], "__proto__");
+console.log("the record's own:", JSON.stringify(own?.value));
+console.log("every object's:", String({}.polluted), String({}.is_admin));
+"#;
+
+/// A log attribute named `__proto__` is a property of its record like any other: written
+/// by assignment it was the record's prototype, `Object.prototype`, and a program with
+/// nothing granted could give every object of its host a property.
+#[test]
+fn a_log_attribute_called_proto_stays_in_its_record() {
+    let Some(said) = hosted("proto-log", PROTO_LOG, PROTO_LOG_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert!(said.contains("done\n"), "{said}");
+    assert!(
+        said.contains("the record's own: {\"polluted\":\"yes\",\"is_admin\":true}"),
+        "{said}"
+    );
+    assert!(
+        said.contains("every object's: undefined undefined"),
+        "{said}"
+    );
+}

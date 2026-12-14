@@ -1,0 +1,12 @@
+error[C0204]: this pattern can't match a value of type `Kind`
+  --> errors/C0204-case-of-another-type.crn:6:5
+   |
+ 6 |     int.One(x) => x,
+   |     ^^^^^^^^^^ a case of `int`, which isn't the type matched
+
+error[C0204]: this pattern can't match a value of type `Kind`
+  --> errors/C0204-case-of-another-type.crn:11:27
+   |
+11 | Console.Print(Kind.Two is double.Two);
+   |                           ^^^^^^^^^^ a case of `double`, which isn't the type matched
+

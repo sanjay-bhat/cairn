@@ -1310,9 +1310,9 @@ const YOUNG_HALF_MB: u32 = 8;
 /// is why the launcher does.
 fn young_generation_cap(node_options: Option<&str>) -> Option<String> {
     let theirs = node_options.is_some_and(|options| {
-        options
-            .split_whitespace()
-            .any(|o| o.replace('_', "-").starts_with("--max-semi-space-size"))
+        // Anywhere in it: Node takes a quoted entry (`"--max-semi-space-size=2"`), which
+        // doesn't start with the flag, and the launcher's own was then put over it.
+        options.replace('_', "-").contains("--max-semi-space-size")
     });
     (!theirs).then(|| format!("--max-semi-space-size={YOUNG_HALF_MB}"))
 }
@@ -1438,6 +1438,11 @@ mod tests {
         assert_eq!(young_generation_cap(Some("--max-semi-space-size=64")), None);
         assert_eq!(
             young_generation_cap(Some("--no-warnings --max_semi_space_size 64")),
+            None
+        );
+        // Quoted, as Node takes an entry of `NODE_OPTIONS`.
+        assert_eq!(
+            young_generation_cap(Some("\"--max-semi-space-size=2\"")),
             None
         );
         // The smallest it may be isn't the largest.

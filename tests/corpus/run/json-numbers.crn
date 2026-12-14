@@ -1,0 +1,30 @@
+// Numbers `Json.Read` refuses because reading them would change them, and a name it
+// doesn't know that is far too long to be a slip for one it does.
+using Std.Json;
+
+record Sum(long Total, double Rate);
+
+// A `long` in digits alone is read exactly, however large.
+Console.Print(Json.Read<long>("9007199254740993"));
+Console.Print(Json.Read<long>("-9223372036854775808"));
+// With a fraction or an exponent it has been through a `double`: fine while a `double`
+// holds every whole number, an `Err` past 2^53, where it would have lost digits.
+Console.Print(Json.Read<long>("3.0"));
+Console.Print(Json.Read<long>("1e3"));
+Console.Print(Json.Read<long>("9007199254740993.0"));
+Console.Print(Json.Read<long>("1e18"));
+// A number no `double` holds is no `double`: read as infinity it was written as `null`.
+Console.Print(Json.Read<double>("1e308"));
+Console.Print(Json.Read<double>("1e400"));
+Console.Print(Json.Read<double>("-1e400"));
+// The same inside a record, read the quick way and, out of its fields' order, the long way.
+Console.Print(Json.Read<Sum>("{\"total\": 9007199254740993.0, \"rate\": 1}"));
+Console.Print(Json.Read<Sum>("{\"rate\": 1e400, \"total\": 1}"));
+
+// An unknown name of a thousand characters: no nearest name is looked for, and the
+// message keeps the first forty.
+var name = "";
+for (var i = 0; i < 1000; i++) {
+    name = name + "k";
+}
+Console.Print(Json.Read<Sum>("{\"total\": 1, \"rate\": 1, \"" + name + "\": 1}"));

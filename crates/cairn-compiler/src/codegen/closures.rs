@@ -457,19 +457,32 @@ impl FnGen<'_, '_> {
         if !f.decl.generics.is_empty() {
             return self.unsupported("a generic function used as a value", 2, span);
         }
-        let fty = fn_value_type(
-            f.params.clone(),
-            &f.ret,
-            super::objects::waits(f.decl, &f.ret),
-        );
+        let waits = super::objects::waits(f.decl, &f.ret);
+        let ret = f.ret.clone();
+        let fty = fn_value_type(f.params.clone(), &ret, waits);
         self.valtype(&fty, span)?;
         let base = self.m.closure_type(&fty).map_err(|_| ())?;
         let key = self.m.member_key(Member::FnValue(i));
         let func = self.m.func(key);
+        // The plain way in, for a function that gives a task: an `async` function is
+        // called; one that isn't `async` and gives a task it made (`Task<int> Make(int n)
+        // => Slow(n)`) is called and its task waited for, as a lambda of that kind is.
+        let plain = match &ret {
+            _ if !self.m.has_plain(base) => None,
+            _ if waits => {
+                let key = self.m.member_key(Member::FnValuePlain(i));
+                Some(self.m.func(key))
+            }
+            Ty::Task(inner) => {
+                let Some((params, _)) = self.m.gc[base as usize + 1].func.clone() else {
+                    return Err(());
+                };
+                Some(self.waits_for(base, key, &params, inner, span)?)
+            }
+            _ => return Err(()),
+        };
         self.emit(I::RefFunc(func));
-        if self.m.has_plain(base) {
-            let key = self.m.member_key(Member::FnValuePlain(i));
-            let plain = self.m.func(key);
+        if let Some(plain) = plain {
             self.emit(I::RefFunc(plain));
         }
         self.emit(I::StructNew(base));

@@ -1399,6 +1399,9 @@ impl Checker<'_> {
             Ty::Tuple(_) => "a tuple has no members: take it apart with `let (a, b) = ...`",
             Ty::Void => "there is no value here",
             Ty::Task(_) => "a task has no members: `await` it for what it gives",
+            Ty::Stream(_) => {
+                "a stream has `Where`, `Select` and `Take`, and is read with `await foreach`"
+            }
             _ => "a number has no members",
         };
         self.err(
@@ -5925,9 +5928,15 @@ impl Checker<'_> {
                 if let Some(t) = stdlib::member(base, &name.name) {
                     return t;
                 }
-                // Members every value has.
+                // Members every value has. A stream is work and no value (chapter 4): it
+                // has its three methods and none of these, which used to pass unchecked
+                // and leave the build with nothing to say.
                 let every = ["ToString", "Equals", "GetHashCode"].contains(&name.name.as_str())
                     || (name.name == "CompareTo" && *base == Ty::Str);
+                if every && matches!(base, Ty::Stream(_)) {
+                    self.no_members(base, name);
+                    return Ty::Unknown;
+                }
                 if every || base.has_unknown() {
                     return Ty::Unknown;
                 }
@@ -9864,6 +9873,7 @@ impl Checker<'_> {
                     }
                     None => {
                         // A standard-library enum such as `ModelError.Refused(...)`: check what we can.
+                        let said = self.diags.len();
                         if !STD_TYPES.contains(&enum_name) {
                             let r = Resolver {
                                 type_names: &self.type_names,
@@ -9887,6 +9897,33 @@ impl Checker<'_> {
                                 span,
                             };
                             r.resolve(&fake, &[], &mut self.diags);
+                        }
+                        // A type that is no enum of the program's (`int`, `Func`, one of
+                        // the standard library's) can only be the type of what is matched
+                        // when that is this very type, or isn't known. `int.One(x)`
+                        // against a `Kind` passed, matched by the case's name alone, and
+                        // counted as covering every case.
+                        let same = match ty {
+                            Ty::Named(n, _) => {
+                                n == enum_name || crate::project::short(n) == enum_name
+                            }
+                            t => t.is_vague(),
+                        };
+                        if !same && self.diags.len() == said {
+                            self.err(
+                                Diagnostic::error(
+                                    "C0204",
+                                    format!("this pattern can't match a value of type `{ty}`"),
+                                    p.span,
+                                )
+                                .with_label(format!(
+                                    "a case of `{enum_name}`, which isn't the type matched"
+                                )),
+                            );
+                            for a in args.unwrap_or_default() {
+                                self.pattern(a, &Ty::Unknown);
+                            }
+                            return Pat::Partial;
                         }
                         for a in args.unwrap_or_default() {
                             self.pattern(a, &Ty::Unknown);

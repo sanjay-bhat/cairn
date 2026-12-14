@@ -222,27 +222,46 @@ export function bindExterns(module, modules, hooks) {
       if (want === "bool") return plain ? 1 : 0;
       return plain;
     };
-    if (x.async === true) {
+    if (hasOwn(x, "async") && x.async === true) {
       // An `async extern`: the function's promise is waited for by the task that called
       // it. With `signal`, the function is handed a signal that the task was cancelled.
       const zero = want === "long" ? 0n : 0;
       out[`js:${from}`][name] = hooks.suspending((me, ...args) => {
         for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], cx, true);
-        const controller = x.signal === true ? new AbortController() : null;
+        const controller = hasOwn(x, "signal") && x.signal === true ? new AbortController() : null;
         if (controller) args[params.length] = controller.signal;
-        let promise;
+        let given;
+        let threw = false;
         hooks.enter();
         try {
-          promise = Promise.resolve(apply(fn, self, args));
+          given = apply(fn, self, args);
         } catch (e) {
-          promise = Promise.reject(e);
+          given = e;
+          threw = true;
         } finally {
           hooks.leave();
         }
-        const settled = promise.then(taken, (e) => {
-          if (jsResult) return [1, errorOf(e)];
-          hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+        // A promise of the loader's own making, waited for through the `then` every
+        // promise is born with. `Promise.resolve` hands a promise back as it is, and
+        // `promise.then(...)` then called whatever `then` the binding had put on it: what
+        // that returned reached the program with none of `taken`'s checks, a string where
+        // its type said `int`. A real promise is listened to through that same first
+        // `then`, whatever it carries now; anything else is settled as `await` would.
+        const promise = new JsPromise((resolve, reject) => {
+          if (threw) return reject(given);
+          try {
+            apply(promiseThen, given, [resolve, reject]);
+          } catch {
+            resolve(given);
+          }
         });
+        const settled = apply(promiseThen, promise, [
+          taken,
+          (e) => {
+            if (jsResult) return [1, errorOf(e)];
+            hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+          },
+        ]);
         return hooks.wait(me, settled, () => controller?.abort(), zero);
       });
       continue;
@@ -296,6 +315,10 @@ const MAX_ITEMS = 1_000_000;
 const MAX_BYTES = 256 * 1024 * 1024;
 const isArray = Array.isArray;
 const defineProperty = Object.defineProperty;
+// A promise's own `then`, taken before anything can replace it: a promise a binding gives
+// is waited for through this, never through a `then` the binding put on it.
+const JsPromise = Promise;
+const promiseThen = Promise.prototype.then;
 const JsArray = Array;
 const arrayFrom = Array.from;
 
@@ -428,6 +451,15 @@ function fresh(items) {
   return out;
 }
 
+// An array's length, read once and held to a whole number. A `Proxy` of an array is an
+// array to `isArray` and may say any length it likes: with 2.5, `blank` made two items
+// and the third was written past its end, to whatever setter `Array.prototype` had.
+function lengthOf(v, path, d, types) {
+  const n = v.length;
+  if (typeof n !== "number" || n >>> 0 !== n) throw new WrongShape(path, "an array whose length isn't a whole number", said(d, types));
+  return n;
+}
+
 /**
  * A value of descriptor `d`, in the plain form the module made, as the shape chapter 7
  * promises JavaScript: numbers, booleans and strings as themselves, a list or a tuple as
@@ -461,20 +493,22 @@ function toShape(d, v, cx, top) {
   if (hasOwn(d, "map")) {
     const keys = v[0];
     const values = v[1];
-    const out = d.keyed ? new JsMap() : [];
+    const keyed = hasOwn(d, "keyed") && d.keyed === true;
+    const out = keyed ? new JsMap() : [];
     for (let i = 0; i < keys.length; i++) {
       const k = toShape(d.map[0], keys[i], cx, false);
       const x = toShape(d.map[1], values[i], cx, false);
-      if (d.keyed) apply(mapSet, out, [k, x]);
+      if (keyed) apply(mapSet, out, [k, x]);
       else defineProperty(out, i, { value: fresh([k, x]), writable: true, enumerable: true, configurable: true });
     }
     return out;
   }
   if (hasOwn(d, "set")) {
-    const out = d.keyed ? new JsSet() : [];
+    const keyed = hasOwn(d, "keyed") && d.keyed === true;
+    const out = keyed ? new JsSet() : [];
     for (let i = 0; i < v.length; i++) {
       const k = toShape(d.set, v[i], cx, false);
-      if (d.keyed) apply(setAdd, out, [k]);
+      if (keyed) apply(setAdd, out, [k]);
       else defineProperty(out, i, { value: k, writable: true, enumerable: true, configurable: true });
     }
     return out;
@@ -485,7 +519,8 @@ function toShape(d, v, cx, top) {
     if (!hasOwn(t, "data")) return t.cases[v];
     const k = v[0];
     const entries = fieldsOut(t.data[k] ?? [], v, 1, cx);
-    const all = [["kind", t.cases[k]]];
+    const all = blank(entries.length + 1);
+    all[0] = ["kind", t.cases[k]];
     for (let i = 0; i < entries.length; i++) all[i + 1] = entries[i];
     return own(all);
   }
@@ -494,13 +529,18 @@ function toShape(d, v, cx, top) {
 
 // A record's or a case's fields from the plain form, starting at `from`, a `None` left out.
 function fieldsOut(fields, v, from, cx) {
-  const entries = [];
+  // Its items its own before they are written (`blank`), then cut to those kept: written
+  // to an empty array, a field's value went to any setter on `Array.prototype`, which
+  // could keep it from the function it was meant for.
+  const entries = blank(fields.length);
+  let kept = 0;
   for (let i = 0; i < fields.length; i++) {
     const name = fields[i][0];
     const fd = fields[i][1];
     const x = toShape(fd, v[from + i], cx, false);
-    if (!(x === undefined && typeof fd === "object" && (hasOwn(fd, "opt") || hasOwn(fd, "patch")))) entries[entries.length] = [name, x];
+    if (!(x === undefined && typeof fd === "object" && (hasOwn(fd, "opt") || hasOwn(fd, "patch")))) entries[kept++] = [name, x];
   }
+  entries.length = kept;
   return entries;
 }
 
@@ -534,7 +574,7 @@ function fromShape(d, v, cx, path, depth) {
   }
   if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
     if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
-    const n = v.length;
+    const n = lengthOf(v, path, d, types);
     if (hasOwn(d, "tuple") && n !== d.tuple.length) {
       throw new WrongShape(path, `an array of ${n}`, said(d, types));
     }
@@ -567,7 +607,7 @@ function fromShape(d, v, cx, path, depth) {
     // goes to a setter on `Array.prototype` and comes back as what its getter gives.
     let keys;
     let values;
-    if (d.keyed) {
+    if (hasOwn(d, "keyed") && d.keyed === true) {
       const n = sizeOf(isMap ? mapSize : setSize, v);
       if (n < 0) throw new WrongShape(path, isArray(v) ? "an array" : shapeOf(v), said(d, types));
       if (n > MAX_ITEMS) throw new WrongShape(path, `a ${isMap ? "Map" : "Set"} of ${n} entries`, said(d, types));
@@ -594,7 +634,7 @@ function fromShape(d, v, cx, path, depth) {
     } else {
       // Keys JavaScript can't compare as Cairn does: pairs, or items, in an array.
       if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
-      const n = v.length;
+      const n = lengthOf(v, path, d, types);
       if (n > MAX_ITEMS) throw new WrongShape(path, `an array of ${n} items`, said(d, types));
       const seen = new JsSet();
       keys = blank(n);
@@ -638,9 +678,10 @@ function fromShape(d, v, cx, path, depth) {
     }
     if (!data) return k;
     const fields = fieldsIn(t.data[k] ?? [], v, cx, path, depth);
-    const out = [k];
+    const out = blank(fields.length + 1);
+    out[0] = k;
     for (let i = 0; i < fields.length; i++) out[i + 1] = fields[i];
-    return fresh(out);
+    return out;
   }
   throw new WrongShape(path, shapeOf(v), said(d, types));
 }
@@ -890,8 +931,15 @@ function limited(v, depth, cut) {
   }
   if (v instanceof Uint8Array) return `Bytes(${v.length})`;
   const out = {};
-  for (const k of Object.keys(v)) out[k === "kind" ? k : snake(k)] = limited(v[k], depth + 1, cut);
+  for (const k of Object.keys(v)) define(out, k === "kind" ? k : snake(k), limited(v[k], depth + 1, cut));
   return out;
+}
+
+// `o[k] = v` by definition, so that a name such as `__proto__` is a property like any
+// other: by assignment it is the object's prototype, and a record's attribute called
+// `__proto__.x` was written onto `Object.prototype`, for every object of the host's.
+function define(o, k, v) {
+  defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
 }
 
 // `order.id` into `{ order: { id } }`, beside what is already there.
@@ -899,10 +947,12 @@ function put(record, dotted, value) {
   const parts = dotted.split(".");
   let at = record;
   for (let i = 0; i < parts.length - 1; i++) {
-    if (at[parts[i]] === null || typeof at[parts[i]] !== "object" || Array.isArray(at[parts[i]])) at[parts[i]] = {};
-    at = at[parts[i]];
+    // Only what the record holds as its own is gone into: never what it inherits.
+    let inner = hasOwn(at, parts[i]) ? at[parts[i]] : null;
+    if (inner === null || typeof inner !== "object" || Array.isArray(inner)) define(at, parts[i], (inner = {}));
+    at = inner;
   }
-  at[parts.at(-1)] = value;
+  define(at, parts[parts.length - 1], value);
 }
 
 function drawn(r, color) {
@@ -1434,7 +1484,17 @@ function makeServer(options, spawn, emit) {
   // is stopping, which may not be there afterwards.
   const unwritten = [];
   const written = () => {
-    for (const record of unwritten.splice(0)) emit(...record);
+    // Each is tried: a sink that throws on one loses that one, not the rest. The first
+    // thing thrown is thrown on, as it was when a record was written in its request.
+    let failed = null;
+    for (const record of unwritten.splice(0)) {
+      try {
+        emit(...record);
+      } catch (e) {
+        failed ??= { thrown: e };
+      }
+    }
+    if (failed) throw failed.thrown;
   };
   const record = (after, ...given) => {
     if (!after || stopped || typeof setImmediate !== "function") return emit(...given);
@@ -1469,6 +1529,9 @@ function makeServer(options, spawn, emit) {
       if (got === null) return done(plain(413, "refused", `a body of more than ${maxBody} bytes`));
       if (got === undefined) return done(plain(400, "refused", "a body that isn't text in UTF-8"));
       content = got;
+      // Stopped while the body was arriving: no instance is coming for it, and left in
+      // the queue it was never answered and never logged.
+      if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
     }
     let type = "";
     const flat = ["1", id, method, url, content, ""];
@@ -1603,9 +1666,14 @@ function makeServer(options, spawn, emit) {
       job.resolve({ gone: true });
       seat.cancel?.();
     }
-    written();
-    heard(null);
-    finish();
+    // A sink that throws must not keep the server from finishing: `stopped` is set, so
+    // a second `stop` would do nothing, and whoever waits for `finished` would wait on.
+    try {
+      written();
+    } finally {
+      heard(null);
+      finish();
+    }
   };
 
   // An instance's place: what `cairn:serve` is to it.
@@ -2156,15 +2224,23 @@ function jsonKind(v) {
   if (isArray(v)) return "an array";
   if (typeof v === "string") return "a string";
   if (typeof v === "bigint") return `\`${v}\``;
+  // A number that reading changed is said to be that: the digits it has now aren't the
+  // ones that were written.
+  if (typeof v === "number" && v - v !== 0) return "a number too large for a `double`";
+  if (typeof v === "number" && isInteger(v) && !isSafeInteger(v)) return "a whole number past 2^53 written with a fraction or an exponent";
   return `\`${v}\``;
 }
 
+const isSafeInteger = Number.isSafeInteger;
 // A name with its case, `_` and `-` set aside.
 const looseName = (s) => s.replace(/[_-]/g, "").toLowerCase();
 
 // The name in `names` that `key` is most likely a slip for, if one is close: the number
 // of changes between them is small beside their length.
 function nearestName(key, names) {
+  // A name far longer than any field's is near none of them, and the search costs its
+  // length times theirs: one unknown name of a megabyte held a server for 1.3 seconds.
+  if (key.length > 64) return null;
   const k = looseName(key);
   let best = null;
   let fewest = Math.max(1, Math.floor(k.length / 3)) + 1;
@@ -2237,7 +2313,8 @@ function jsonFields(fields, v, cx, path, depth, strict, shown, skip) {
       if (used[k] || keys[k] === skip) continue;
       const nearest = nearestName(keys[k], fields.map((f) => f[2]));
       const near = nearest === null ? "" : `; the nearest is \`${nearest}\``;
-      throw new WrongShape(under(path, keys[k]), "a property it doesn't have", `a property of ${shown}${near}`);
+      const named = keys[k].length > 40 ? keys[k].slice(0, 40) + "…" : keys[k];
+      throw new WrongShape(under(path, named), "a property it doesn't have", `a property of ${shown}${near}`);
     }
   }
   for (let i = 0; i < n; i++) {
@@ -2255,10 +2332,17 @@ function jsonIn(d, v, cx, path, depth, strict) {
   const types = cx.types;
   if (typeof d === "string") {
     if (d === "long") {
-      const big = typeof v === "bigint" ? v : typeof v === "number" && isInteger(v) ? BigInt(v) : jsonWrong(d, v, cx, path);
+      // A whole number written plainly is read exactly, however large (`BigInt`). One
+      // written with a fraction or an exponent has been through a `double`: past 2^53
+      // that has lost digits already, so it is refused, where it used to be taken wrong.
+      const big = typeof v === "bigint" ? v : typeof v === "number" && isSafeInteger(v) ? BigInt(v) : jsonWrong(d, v, cx, path);
       return asIntN(64, big) === big ? big : jsonWrong(d, v, cx, path);
     }
-    if (d === "double" || d === "float") return typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : jsonWrong(d, v, cx, path);
+    if (d === "double" || d === "float") {
+      // `1e400` is no `double`: read as infinity, it would be written back as `null`.
+      const x = typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : jsonWrong(d, v, cx, path);
+      return x - x === 0 ? x : jsonWrong(d, v, cx, path);
+    }
     if (d === "void") return undefined;
     if (d === "bytes" || typeof v === "bigint" || !FITS[d](v)) jsonWrong(d, v, cx, path);
     return v;
@@ -2905,7 +2989,8 @@ export async function instantiate(given = {}) {
   // keeps what it closes over beside it: a program that awaited in a loop grew by 150
   // bytes an await, and a server by 18 MB, with the young generation grown to its limit
   // by what looked like survivors. Handed through this it is allocated young, like any
-  // other function. (`tests/host/brief-waits` holds every kind of wait to it.)
+  // other function. (`tests/host/brief-waits` counts what five kinds of wait leave there:
+  // a binding's promise, a stream's items, and three kinds of function value.)
   const brief = (f) => f;
   const pause = (promise) => {
     left = "waiting";

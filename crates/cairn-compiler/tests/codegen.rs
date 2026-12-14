@@ -1051,7 +1051,7 @@ fn the_quick_json_reader_agrees_with_the_long_way() {
          quick for a text in order: true\n\
          long for the same text inside another: true\n\
          long for a property out of order: true\n\
-         changed texts: 54069, still the value: 7865\n\
+         changed texts: 54069, still the value: 7850\n\
          careless texts read: 9\n\
          the two ways agree on every text\n",
         "{stderr}"

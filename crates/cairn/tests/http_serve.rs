@@ -38,6 +38,7 @@ fn built(name: &str) -> PathBuf {
         "serve-requests.mjs",
         "serve-outside.mjs",
         "serve-inside.mjs",
+        "serve-stop.mjs",
     ] {
         std::fs::copy(source().join(file), dir.join(file)).unwrap();
     }
@@ -142,4 +143,20 @@ fn a_server_has_a_pool_a_queue_and_a_record_for_each_request() {
     let got = said(&node, &dir, &["serve-inside.mjs"]);
     std::fs::remove_dir_all(&dir).ok();
     expect("serve-inside.txt", &got);
+}
+
+/// A stop at the awkward moments (the review of 14 December 2026): a request whose body
+/// was still arriving is answered `503` and has its record, where it used to wait in the
+/// queue for good; a record still owed is written before the stop returns; and a log
+/// that throws leaves the server finished, where it used to leave it stopped and waiting.
+#[test]
+fn a_stop_answers_what_is_arriving_writes_what_is_owed_and_always_finishes() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = built("stop");
+    let got = said(&node, &dir, &["serve-stop.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    expect("serve-stop.txt", &got);
 }

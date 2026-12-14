@@ -1,0 +1,20 @@
+// A function that isn't `async` and gives a task it made is a function value like any
+// other that gives a task: started, awaited where it is called, passed on, mapped over.
+async void Nothing() { }
+
+async int Slow(int x) {
+    let t = Nothing();
+    await t;
+    return x * 2;
+}
+
+Task<int> Make(int n) => Slow(n);
+
+async int Apply(Func<int, Task<int>> f, int n) => await f(n);
+
+let f = Make;
+let t = f(2);
+Console.Print(await t);
+Console.Print(await f(3));
+Console.Print(await Apply(Make, 4));
+Console.Print(await Task.All([1, 2, 3], Make));

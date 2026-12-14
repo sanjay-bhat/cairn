@@ -1,0 +1,11 @@
+// A case written under a type that isn't the one matched: `int` is a type, so the name
+// resolves, and the pattern used to pass and match by the case's name alone.
+enum Kind { One(int n), Two, Three(string s) }
+
+int F(Kind k) => match k {
+    int.One(x) => x,
+    _ => 0,
+};
+
+Console.Print(F(Kind.Two));
+Console.Print(Kind.Two is double.Two);

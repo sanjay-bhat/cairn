@@ -3744,3 +3744,105 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Fixed.** It resolves every name before the case's: `unknown type
   `LoadError.NotFound``, C0201. `tests/corpus/errors/C0201-case-of-a-case.crn`. Seed 310
   again, 60,000 programs: none broken.
+
+## 2026-12-14: three reviewers, and what they found
+
+- **Attempt.** With the server inside both bars, three fresh agents reviewed the work
+  since `aceb6cc`, each read-only and with no account of it from me: one the loader, one
+  the compiler, one the benchmark's honesty. They were told to run what they claimed.
+- **The benchmark.** Its arithmetic was right and its memory claim was not. The baseline
+  is `node service.ts`, and Node's type stripper is about 25 MB of that process and stays
+  there. Measured (20 s runs, memory sampled ten times a second): TypeScript from its
+  source 92.1 MB, the same file with its types taken out first 67.1 MB, Cairn 81.8 MB.
+  Against TypeScript as it is deployed Cairn is 1.22x on memory, over the bar. To the
+  letter of decision 0079 ("started as `node` starts it") the bar is met; that is not
+  the comparison a reader takes it for. Capping the young generation changed neither
+  TypeScript figure (91.2 and 68.3 MB), and no longer changes Cairn's at this load (81.2
+  uncapped). Under load Cairn grows by 29 MB and TypeScript by 18: ten megabytes outside
+  the JavaScript heap, not looked into.
+- **Decided.** `scripts/bench-serve.mjs` measures a fourth version, the TypeScript file
+  with its types stripped (`stripTypeScriptTypes`), and says the bar against both. Which
+  of the two the bar is held against is the maintainer's to say; the record says both.
+  The service's `promptBytes` is `Buffer.byteLength`, as a Node service would write it.
+- **The loader, fixed.** Ten things, each with a test.
+  A log attribute named `__proto__` was written by assignment, so `{__proto__.Polluted}`
+  in a message put a property on `Object.prototype`, from a program with nothing granted:
+  attributes are defined, never assigned (`define`), and `put` goes only into what a
+  record holds as its own.
+  An `async extern`'s promise was waited for through `promise.then`, which is the
+  binding's `then` if it put one there, and what that gave skipped every check: the
+  loader makes a promise of its own and listens through the `then` taken at load.
+  An array from JavaScript said its own length, and a `Proxy` saying 2.5 had its third
+  item written past `blank(2)` to a setter: a length is a whole number or refused. That
+  one was mine, from the change that brought `blank` in.
+  An enum case with data coming in, and every record and enum case going out, were built
+  by assignment to an empty array, so a setter on `Array.prototype` saw the fields and
+  could keep them from the function they were meant for: both start as `blank(n)`.
+  A request whose body was still arriving at `stop` was queued for an instance that
+  never came, unanswered and unlogged: `stopped` is asked again once the body is read.
+  `stop` wrote the owed records before finishing, so a log that threw left the server
+  stopped and never finished: it finishes in a `finally`, and each owed record is tried.
+  An unknown JSON name of a million characters cost 1.3 seconds of edit distance against
+  every field: no nearest name is looked for past 64 characters, and the path keeps 40.
+  A `long` written `9007199254740993.0` was read as ...992 and `1e400` as an infinite
+  `double`: both are an `Err` now, in both readers, and the spec says so (chapter 7).
+  A descriptor's `async`, `signal` and `keyed` were read through its prototype.
+- **The compiler, fixed.** Five things.
+  My two ways in broke a function that isn't `async` and gives a task
+  (`Task<int> Make(int n) => Slow(n)`): used as a value it made invalid WebAssembly,
+  because the plain way in was typed as if the function waited. It gets the thunk a
+  lambda of that kind gets, which calls it and waits for its task.
+  A case written under a built-in type (`int.One(x)` against a `Kind`) passed, matched by
+  the case's name alone and counted as covering every case: C0204, and the fix of the
+  day before had stopped one name short of it.
+  A stream's `Equals`, `GetHashCode` and `ToString` passed unchecked into an internal
+  error: C0203, since a stream is work and not a value.
+  A program's own function or method called `Bytes` was passed over for the language's,
+  silently: the call and `makes_buffer` now ask one question (`language_s_own`), so a
+  buffer the program's own `Bytes` gave is never freed as the language's temporary.
+  `cairn run` put its young-generation cap over the owner's when `NODE_OPTIONS` quoted
+  the flag: the flag is looked for anywhere in it.
+- **Not taken, and why.** The `serve` and `http` regions build some lists with `push`
+  and `for...of`: Node's own HTTP code does the same, what they hold is checked again
+  where it enters the program, and no value crosses unchecked. Members the checker lets
+  pass and the build refuses politely (`d.Nope` on a `Duration`, `Std.Nope`, a task
+  inside a tuple's `ToString`): wrong message at the wrong stage, no wrong program;
+  left for the checker-gaps item. `ot?.WithTimeout(d)` on a `Task<int>?` says a task
+  has no members. `cairn run` says it couldn't find `node` when `NODE_OPTIONS` holds
+  something Node refuses. Duplicate headers and the count behind `431` may differ
+  between Node and a fetch-style host: suspected, not run. A module whose every `await`
+  is now a plain call still declares that it waits, because the entry that starts a
+  task is generated: a host without JSPI would refuse it; not tested on one.
+- **Tests that were missing.** Taking `written()` out of `stop` changed no test's
+  output. `tests/host/serve-stop.mjs` now holds the stop to three things, and
+  `bindings.rs` puts setters under what goes out as well as what comes in.
+
+## 2026-12-14: the bar moves to compiled TypeScript, and the memory waits
+
+- **Decided**, by the maintainer, on the recommendation put with the review: the
+  yardstick is TypeScript compiled to JavaScript first. Decision 0080, which amends
+  0079's yardstick and nothing else in it; 0079's status line says so.
+- **Built.** `scripts/bench-serve.mjs` judges against the compiled version and reports
+  the from-source ratios beside it (`bar.against`, `bar.fromSource`); the site's card
+  draws both TypeScripts and says which is the bar, and what share of capacity the load
+  is.
+- **Measured**, five rounds, Low Power Mode on (`bench/serve/results/2026-12-14.json`):
+  Cairn 0.47 ms and 0.59, 84.2 MB, 4,632 a second; TypeScript compiled 0.40 and 0.49,
+  67.1 MB, 6,790; TypeScript from its source 0.40 and 0.49, 93.0 MB, 6,850; Rust 0.29
+  and 0.35, 4.0 MB, 19,147. Against the bar: 1.22x on the slowest 1%, inside, and 1.25x
+  on memory, over.
+- **What the run was like.** Noisier than the day before's: three rounds run again, and
+  the first two slow for every version (0.67 ms at the 99% mark for Cairn and for
+  compiled TypeScript in the first). The last three agree. Cairn's 0.59 was 0.57 on 13
+  December.
+- **Dead end.** A probe to say whether that 0.02 ms is the review's fixes (a log
+  record's attributes are now defined, not assigned, once a request) or the machine: it
+  ran an old build by my mistake, a glob that matched nothing, on a machine that was
+  busy by then, and says nothing. Not established; the README says so.
+- **Decided**, by the maintainer, shown 1.25x: not bad, and closing it waits for Phase
+  8, when the working parts are in. The bar is not lowered. `Split` and `Trim` in the
+  module and a cheaper log record move there with it, on the roadmap's Phase 8 card.
+- **A test's number changed.** `json-quick` counts how many changed texts still read as
+  a value: 7,865 before, 7,850 now. The fifteen are numbers the readers now refuse. The
+  two readers still agree on every text.
+

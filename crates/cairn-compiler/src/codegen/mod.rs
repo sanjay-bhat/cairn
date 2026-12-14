@@ -2254,9 +2254,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// buffer. A user's method of the same name isn't one of these: it may hand back a
     /// buffer it keeps.
     pub(super) fn makes_buffer(&self, e: &Expr) -> bool {
-        let builtin = |name: &str| {
-            self.lookup(name).is_none() && self.fn_index(name).is_none() && !self.has_type(name)
+        self.makes_buffer_inner(e)
+    }
+
+    /// Whether a bare `name` called here is the language's own (`Bytes`, `Buffer`): the
+    /// program has no local, function, type, or method of the type it is written in, by
+    /// that name. The call and `makes_buffer` both ask this, so that a buffer a program's
+    /// own `Bytes` gave is never freed as a temporary of the language's.
+    pub(super) fn language_s_own(&self, name: &str) -> bool {
+        let method = match (&self.owner, self.not_the_interfaces(name)) {
+            (Some(owner), false) => self.m.method_sig(owner, name).is_some(),
+            _ => false,
         };
+        self.lookup(name).is_none()
+            && self.fn_index(name).is_none()
+            && !self.has_type(name)
+            && !method
+    }
+
+    fn makes_buffer_inner(&self, e: &Expr) -> bool {
+        let builtin = |name: &str| self.language_s_own(name);
         match &e.kind {
             ExprKind::Call { callee, args } => match &callee.kind {
                 ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1 && builtin("Bytes"),
@@ -3989,7 +4006,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let here = self.ty_at(span);
         // `Bytes(1024)`, `Buffer<double>(n)`: that many zeros.
         if let (ExprKind::Name(id), [length], Ty::Buffer(_)) = (&callee.kind, args, &here) {
-            if ["Bytes", "Buffer"].contains(&id.name.as_str()) && self.lookup(&id.name).is_none() {
+            // The language's own, unless the program has declared the name: a function
+            // called `Bytes` that gave a buffer was passed over for this, without a word.
+            // (`makes_buffer` asks the same, and the two change together.)
+            if ["Bytes", "Buffer"].contains(&id.name.as_str()) && self.language_s_own(&id.name) {
                 return self.new_buffer(&here, &length.value, span);
             }
         }

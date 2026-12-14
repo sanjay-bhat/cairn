@@ -1,0 +1,12 @@
+error[C0203]: `Stream<int>` has no member `GetHashCode`
+  --> errors/C0203-stream-is-no-value.crn:10:17
+   |
+10 | Console.Print(s.GetHashCode());
+   |                 ^^^^^^^^^^^ a stream has `Where`, `Select` and `Take`, and is read with `await foreach`
+
+error[C0203]: `Stream<int>` has no member `Equals`
+  --> errors/C0203-stream-is-no-value.crn:11:17
+   |
+11 | Console.Print(s.Equals(s));
+   |                 ^^^^^^ a stream has `Where`, `Select` and `Take`, and is read with `await foreach`
+

@@ -259,7 +259,7 @@ using       = "using" path ";" ;
 fileUses    = "uses" capList ";" ;
 item        = { attribute } [ "public" ] [ "static" ] ( function | record | class | enum | interface | extend | extern | test | eval ) ;
 extern      = [ "async" ] "extern" type ident "(" [ params ] ")" [ usesClause ] ";"   (* the clause is required outside the standard library *)
-            | "extern" "class" ident ";" ;                (* chapter 7; `async extern` and `extern class` from Phase 4 *)
+            | "extern" "class" ident "{" { { attribute } [ "static" ] extern } "}" ;   (* chapter 7; a host object and its members, decision 0085; not built yet *)
 attribute   = "[" path [ "(" args ")" ] "]" ;
 
 function    = [ "async" ] type ident [ typeParams ] "(" [ params ] ")" [ usesClause ] [ whereClause ]

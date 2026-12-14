@@ -30,7 +30,7 @@ The clauses have been read since Phase 1, and `cairn check` holds every program 
 | `Random` | Non-deterministic random numbers (seeded generators are pure) |
 | `Dom` | The browser page |
 | `Spawn` | Starting workers |
-| `Ffi` | Calling untyped JavaScript through `JsValue` |
+| `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
 | `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.

@@ -221,7 +221,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 ([below](#stdhttps-names)) |
 | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
 | `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
-| `Std.Dom` | The page, canvas and events, in a browser (`Dom`) | Phase 4, milestone 6 |
+| `Std.Dom` | A page kit, in a browser (`Dom`): finding and making elements, text, values, attributes, classes, and events as streams; text and never markup ([decision 0085](decisions/0085-bindings-fourth-cut.md), [below](#stddoms-names)). The canvas later | Phase 4, milestone 6 |
 | `Std.Crypto` | Below | Phase 4, milestone 6 (no key); Phase 5 (keys) |
 | `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
 | `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
@@ -275,6 +275,20 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 | `Random.Pick<T>(List<T>)` | `T?`: `None` for an empty list | question, `Random` | built |
 | `Random.Shuffle<T>(List<T>)` | A copy in a random order | `Random` | built |
 | `Random.Bytes(int)`, `Random.Id()` | Bytes; a version 4 UUID | `Random` | built |
+
+### Std.Dom's names
+
+From [decision 0085](decisions/0085-bindings-fourth-cut.md), designed and not yet built. `Element` is an `extern class`, so a program's own binding can take one.
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Dom.Find(selector)`, `Dom.FindAll(selector)`, `Dom.Create(tag)`, `Dom.Body` | An `Element?`, a `List<Element>`, a new `Element` (never a `script`), the page's body | `Dom` | Phase 4, milestone 6 |
+| `element.Find(selector)`, `element.FindAll(selector)` | The same, inside it | `Dom` | Phase 4, milestone 6 |
+| `element.Text`, `SetText(text)`, `Value`, `SetValue(text)` | Its text, and a field's value | `Dom` | Phase 4, milestone 6 |
+| `element.Attribute(name)`, `SetAttribute(name, value)`, `RemoveAttribute(name)` | An attribute, as a question; none that would run text as code is set | `Dom` | Phase 4, milestone 6 |
+| `element.Classes`, `AddClass(name)`, `RemoveClass(name)` | Its classes | `Dom` | Phase 4, milestone 6 |
+| `element.Append(child)`, `Remove()`, `Clear()`, `Focus()`, `ScrollIntoView()` | The tree, and where the page looks | `Dom` | Phase 4, milestone 6 |
+| `element.Clicks()`, `Inputs()`, `Submits()`, `Keys(keys:, preventDefault:)` | Events as streams: a `Click`, the field's value, a `Submit`, a `KeyPress`. Up to 256 wait for a busy loop | `Dom` | Phase 4, milestone 6 |
 
 ### Std.Crypto's names
 

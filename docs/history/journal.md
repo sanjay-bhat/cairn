@@ -4083,3 +4083,29 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   request whose handler takes 3 seconds gets a `503` at it, and the stop takes its limit
   and no more.
 
+## 2026-12-14: the bindings' fourth cut, designed
+
+- **Attempt.** The design for what is left of `extern`: functions handed over, host
+  objects, `JsValue`, and the two namespaces that need them.
+- **Read first.** Decision 0048 had decided most of it two weeks ago: borrowed functions
+  the loader holds JavaScript to, a handle with no fields, `Ffi` for a member outside the
+  standard library, events as streams. What was open was narrower than the list looked.
+- **Tried on the compiler as it stands.** `extern class` doesn't parse. A function type
+  and a `JsValue` in an `extern` check and are refused by the build. And JavaScript that
+  calls back into the program during a binding's call is refused by the loader (`this
+  program can't be entered while it is calling JavaScript`), through `call`; a raw
+  export called directly got in, which is the host reaching past the loader and is the
+  host's own to answer for.
+- **Put to the maintainer**, four questions; the first of each chosen. Methods in the
+  class's body (amending 0048's free functions). A `JsValue` held, passed and converted,
+  nothing else. Borrowed functions only, with streams for what happens later. A small
+  page kit.
+- **Decided beyond the four, in the record**: a member binds the camelCase of its own
+  name; `instanceof` where the class names a constructor; a function handed to a plain
+  `extern` can't wait; a host stream fails as its type says; the page kit takes text and
+  never markup, and what it refuses; 0048's open question on an event sometimes let
+  through, settled by the event's key.
+- **Left out on purpose**: kept functions, functions from JavaScript, the canvas, a page
+  in a test. Each is in the record's open questions.
+- **Not built.** Decision 0085's status says so.
+

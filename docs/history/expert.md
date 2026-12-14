@@ -985,6 +985,12 @@ Record: [0083](../decisions/0083-streamed-answers.md).
 
 Record: [0084](../decisions/0084-a-stop-lets-requests-finish.md).
 
+### 0085: the bindings' fourth cut
+
+**Designed, not built**, on 14 December 2026: what [0048](#0048-uses-checked-and-the-first-bindings) named for `extern`'s last cut and three cuts hadn't reached. **As the compiler stood**: `extern class` didn't parse, a function type or a `JsValue` in an `extern` checked and wouldn't build, and the loader refused every entry into a program while it was calling JavaScript, so a borrowed function is the one way in that [0068](#0068-what-javascripts-and-pythons-security-history-teaches) had named. **Chosen** by the maintainer, the first of each of four questions. *A host object's members* are `extern` methods in its class's body, `picture.Rotate(90.0)`, over 0048's free functions that take the object first: this amends 0048's wording and none of its rules (a handle with no fields; `Ffi` for a member outside the standard library). *A `JsValue`* is held, passed back, and converted with `value.As<T>()`, which checks it and gives a `Result`; no reading by property and no calling by name, which would be checks made at run time on names nobody checked. *Functions*: borrowed only, for the length of the binding's call, with what happens later arriving as a stream from an async iterable; a function JavaScript keeps stays allowed by 0048 and unbuilt. *The page*: a small kit, enough for a form or a chat page, over the canvas as well or nothing in this milestone. **Decided with them**: what JavaScript passes a borrowed function is checked as any value coming in; one handed to a plain `extern` can't wait; a member binds the method of its own name in camelCase; a value coming in must be an instance of the constructor the class names, where it names one; a host stream fails as its type says ([0083](#0083-streamed-answers)); and the page kit takes text and never markup, refusing a `script`, an `on...` attribute and a `javascript:` address, so a model's output put on the page is text. 0048's open question about an event sometimes let through is settled by the event's key for now. `Std.Crypto`'s keyless part ([0036](#0036-cryptography-from-the-platform)) is built with the cut as already listed. **Open**: kept functions and functions from JavaScript, a page in a test, the canvas, and markup through a type that says it was made safe.
+
+Record: [0085](../decisions/0085-bindings-fourth-cut.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

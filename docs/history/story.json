@@ -3994,6 +3994,32 @@
             "decision:0078",
             "doc:docs/deploying.md"
           ]
+        },
+        {
+          "id": "d0085-bindings-fourth-cut",
+          "title": "The last span of the bridge",
+          "scene": "fork",
+          "caption": "The design for what is left of the bridge to JavaScript. A JavaScript object's methods are written as methods. A function may be lent for the length of a call and never kept, with clicks and the like arriving as streams. An untyped value can be carried and converted, not rummaged in. And a small kit for web pages takes text, never markup. Not built yet.",
+          "options": [
+            {
+              "label": "Lend functions, stream the rest",
+              "chosen": true
+            },
+            {
+              "label": "Let JavaScript keep functions"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A function JavaScript keeps is where the hard bugs are."
+            }
+          ],
+          "sources": [
+            "decision:0085",
+            "decision:0048",
+            "decision:0068"
+          ]
         }
       ]
     },

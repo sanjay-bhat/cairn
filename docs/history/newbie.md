@@ -789,6 +789,15 @@ Building it turned up one sneaky case. When the program reading a stream from an
 
 One more rule got fixed the same evening, decision 84, about switching a server off. The old rule was: the moment you say stop, everyone still being served gets a polite "come back later" (a 503) and their request is dropped mid-sentence. Fine for a toy, rotten for an AI service, where the request in progress might be a model halfway through an expensive answer. Worse, the rule was quietly breaking its own promise that the code after the server's loop still runs. Now a stop works like closing time at a decent shop: the door is locked to newcomers, the people already inside get served, and after 10 seconds anyone still dawdling is shown out. Then the lights go off and the code after the loop runs, as promised.
 
+Last design of the day, decision 85: finishing the bridge to JavaScript. Three slices of it were built already (numbers, text, records, lists and raw bytes all cross safely). The fourth slice is the awkward stuff, and four choices settled it:
+
+- **JavaScript objects look like objects.** A browser image or a canvas is a thing with methods, so in Cairn you write `picture.Rotate(90.0)`, exactly what you (and any AI writing Cairn) would guess. The earlier plan had you write `Rotate(picture, 90.0)`, which nobody guesses.
+- **The "I don't know what this is" type stays on a short lead.** A `JsValue` is a mystery box from JavaScript. You may carry the box around and hand it back, and you may open it by saying what you expect inside (`As<T>()`), which checks. You may not rummage in it by guessing property names, because a typo there is a bug you meet at midnight.
+- **JavaScript may borrow your function, not keep it.** Lend one for the length of a call (sorting, looping) and it works; the moment the call ends, the loan is void. Anything that happens later, such as a click, arrives as a stream you pull from. A function someone else can call whenever they like is the sort of thing ghost stories are written about.
+- **A small kit for web pages.** Find things on the page, change their text, react to clicks and typing. Enough for a chat page, which is the page AI products actually have. And it takes text only, never raw HTML, so whatever a user or a model says ends up as words on the screen and not as code running in it.
+
+Designed, not built: tomorrow's job.
+
 The same three reviewers found about twenty-five other bugs while they were in there, including one where a log message could quietly rewrite every object in the host program (fixed) and one where the writer of this very server work had broken a corner of the compiler the night before (also fixed, and yes, that was embarrassing). Each got a fix and a test, so it stays fixed.
 
 ## What to take from this

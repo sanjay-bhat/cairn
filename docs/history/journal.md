@@ -3941,3 +3941,33 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   **Fixed** in the checker: past that first error, the arguments of a hidden constructor
   are checked as values and nothing more.
 
+## 2026-12-14: streamed answers, designed
+
+- **Attempt.** The design decision 0078's one line on streaming needed, before any code.
+- **Tried first, on the compiler as it stands.** Whether a handler can return a stream at
+  all: a record carried one out of the `async` function that made it, the caller pulled
+  it after that function had returned, and a `break` after two items cancelled the
+  producer where it stood, without its last line running. And whether a failing stream
+  reads well: a `Stream<Result<string, Fail>>` fed by an `async extern`, read with
+  `let line = item?;`, gave three lines and `Ok(3)`, then one line and the `Err`. Both
+  worked, so the design asks nothing new of the language.
+- **Put to the maintainer**, four questions, each with a recommendation; the first of
+  each was chosen. A handler returns a stream and the host pulls it (not a writer). A
+  stream that can fail is a stream of `Result`s (not ask-afterwards, not a panic).
+  Answers on both sides now, request bodies later. A limit on stalling, none on length.
+- **Decided beyond the four, and written in the record**: the head goes out when the
+  handler returns; a panic halfway cuts the connection so an answer never ends cleanly;
+  events can't have a field forged by their data, are never `Public`, carry
+  `X-Accel-Buffering: no` and get a comment line after 15 quiet seconds;
+  `Http.Stream`'s three readings and `Collect()`; and `response.Received()`, the
+  client's view of a handler's answer for a test, which also reads the bytes 0082 left
+  unread.
+- **Learnt from this morning.** A type can't have a static and an instance member of one
+  name, which cost `Response` its `Bytes()` reader in 0082. So the names here were
+  chosen with that in mind: constructors on `Response` and `ServerEvent.Of`, readers on
+  `HttpStream`, which has no constructors, and one door between them, `Received()`.
+- **Changed with it.** Chapter 5's `Llm.Stream` is `Stream<Result<string, ModelError>>`,
+  and chapter 4's example reads `item?`.
+- **Not built.** Decision 0083's status says so, and so do the roadmap, the phase note
+  and the library's list.
+

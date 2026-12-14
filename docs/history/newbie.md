@@ -776,6 +776,15 @@ Decision 81 picks the cheap, honest rule: write it in full if you like, but you 
 
 Then a promise from decision 78 finally got paid. Cairn's web server could only take text: anything else got a polite "400, that isn't text" before your code ever saw it. Lovely for JSON, useless for a photo, a voice note or a PDF, which is exactly what an AI service is asked to look at. Decision 82 lets the request's `Content-Type` decide. Say it's text (or JSON, or a form) and it had better really be text, or the old 400 still applies. Say it's `image/png` and your handler gets the bytes as sent. Ask for bytes as text anyway and the broken bits come out as the little replacement-character diamond, the way every browser shows them, instead of an error. And when you hand Cairn your buffer to send, it takes a copy, so freeing yours afterwards can't pull the rug out from under the response mid-flight.
 
+Next on the bench: streaming, which is the thing that makes a chat page type its answer at you instead of going quiet for ten seconds and then dumping a wall of text. Decision 83 is a design and not yet a single line of working code, and it says so on the tin. Before proposing anything, two experiments were run on the compiler as it stood, to find out whether the plan needed new language features. It didn't. (Measure first, promise second. It keeps coming up.)
+
+The plan, in four choices the maintainer made:
+
+- **Your handler hands back a stream and the server does the pouring.** You write a function that yields words; the server asks for the next one only when the reader is ready for it. Reader on a slow train? Your code slows down with them. Reader closed the tab? The server cancels your code on the spot, and the model call behind it stops costing money. The alternative was giving you a hose and trusting you to turn it off.
+- **A stream that can fail says so in every item.** Each thing you pull out is either a value or an error, so a reply that got cut off by a dropped connection can't be quietly saved as "the answer". One extra `?` per item is the price of never shipping half a sentence as the whole truth.
+- **Answers only, for now.** Streaming a reply out of your server and reading one in from somebody else's are both covered. Streaming a giant upload waits until something actually needs it.
+- **No stopwatch on length, only on silence.** A stream that keeps moving can run all afternoon. One where nothing has moved for 30 seconds is cut loose.
+
 The same three reviewers found about twenty-five other bugs while they were in there, including one where a log message could quietly rewrite every object in the host program (fixed) and one where the writer of this very server work had broken a corner of the compiler the night before (also fixed, and yes, that was embarrassing). Each got a fix and a test, so it stays fixed.
 
 ## What to take from this

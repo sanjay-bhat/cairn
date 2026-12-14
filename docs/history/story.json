@@ -3942,6 +3942,32 @@
             "decision:0078",
             "doc:spec/07-runtime.md"
           ]
+        },
+        {
+          "id": "d0083-streamed-answers",
+          "title": "Word by word",
+          "scene": "fork",
+          "caption": "A design for answers that arrive as they are written, tried on the compiler before it was proposed. A handler returns a stream and the server pulls it: a slow reader slows the producer, and a reader who leaves cancels it and the model call behind it. A stream that can fail carries a Result in every item, so a reply cut off halfway is never taken for a whole one. Not built yet.",
+          "options": [
+            {
+              "label": "Return a stream, the host pulls",
+              "chosen": true
+            },
+            {
+              "label": "Hand the handler a writer"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A `Result` an item can't be forgotten."
+            }
+          ],
+          "sources": [
+            "decision:0083",
+            "decision:0060",
+            "decision:0078"
+          ]
         }
       ]
     },

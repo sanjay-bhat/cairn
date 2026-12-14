@@ -246,6 +246,10 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 | `request.Method`, `Url`, `Path`, `Query(name)`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>()` | The request; its body is text or bytes by its `Content-Type` (decision 0082); `Json<T>()` is strict, and wants `application/json` | — | built |
 | `Response.Text`, `Json`, `Bytes(bytes, contentType:)`, `Status`, `Invalid`; `WithStatus`, `WithHeader`, `Public(maxAge)`; `response.StatusCode`, `Header(name)`, `Content` | A response, and what a test reads of one; `no-store` unless `Public`; reading a bytes response's bytes back in a test isn't built | — | built |
 | `Request.Get(url)`, `Request.Post(url, body)`, and the rest, with `headers:` | A request made by hand: `Http.Send` sends one, and a test calls a handler with one | — | built |
+| `Response.Stream(bytes, contentType:)`, `Response.Lines(lines, contentType:)`, `Response.Events(events)` | A streamed answer, from a `Stream<Bytes>`, a `Stream<string>` or a `Stream<ServerEvent>`: the host pulls it, waits for a slow reader, and cancels the producer when the reader leaves (decision 0083) | — | Phase 4, milestone 6 |
+| `ServerEvent(data, event, id)`, `ServerEvent.Of(value, event:)`, `event.Json<T>()` | A server-sent event | — | Phase 4, milestone 6 |
+| `Http.Stream(request, timeout:, idle:)`; `stream.Status`, `Ok`, `Header(name)`, `Bytes()`, `Lines()`, `Events()`, `Collect()` | A streamed answer read as it arrives: each reading is a stream of `Result`s whose failure is its last item | `Net` | Phase 4, milestone 6 |
+| `response.Received()` | What a client would receive of a handler's `Response`, as an `HttpStream`, with no network: for tests | — | Phase 4, milestone 6 |
 
 ### Std.Time's names
 

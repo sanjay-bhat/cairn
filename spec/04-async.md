@@ -87,12 +87,15 @@ A task has that one method and no other member. It is work, not a value: a membe
 `Stream<T>` is an async sequence. Model output, server-sent events and file lines are streams.
 
 ```cairn
-async void PrintAnswer(string question) uses Llm {
-    await foreach (chunk in Llm.Stream(question)) {
-        Console.Write(chunk);
+async Result<void, ModelError> PrintAnswer(string question) uses Llm {
+    await foreach (item in Llm.Stream(question)) {
+        Console.Write(item?);
     }
+    return Ok(());
 }
 ```
+
+- **A stream that can fail is a stream of `Result`s, and its failure is its last item** ([decision 0083](../docs/decisions/0083-streamed-answers.md)): a model's reply, a body arriving over the network. `item?` reads one in a function that gives a `Result`, so a reply cut off halfway can't be taken for a whole one. It is the standard library's convention, not a rule of the language: a stream of plain items is one that can't fail short of a panic.
 
 - **A stream is pulled.** `await foreach` asks for the next item and waits. A producer written in Cairn runs only when asked, so a slow consumer slows it, with no buffer between them. A stream from the host arrives whether or not anyone asks, and its binding says what it holds meanwhile.
 - An `async Stream<T>` function produces one with `yield item;`. Calling it makes the stream and runs nothing: nothing of it runs until the first item is asked for; it then runs on a stack of its own and pauses at each `yield` until the next is asked for. `return;` ends it, and it returns nothing else (C0213).

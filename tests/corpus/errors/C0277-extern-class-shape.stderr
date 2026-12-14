@@ -1,0 +1,49 @@
+warning[C0266]: this file declares Ffi, and none of its statements, tests or evals uses it
+  --> errors/C0277-extern-class-shape.crn:3:6
+   |
+ 3 | uses Ffi;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Ffi
+
+error[C0229]: `Canvas` implements `Shape` but has no `Area` method
+  --> errors/C0277-extern-class-shape.crn:9:14
+   |
+ 9 | extern class Canvas<T> : Shape {
+   |              ^^^^^^ needs `Area`
+
+error[C0277]: `extern class Canvas` has no type parameters
+  --> errors/C0277-extern-class-shape.crn:9:21
+   |
+ 9 | extern class Canvas<T> : Shape {
+   |                     ^ a type parameter
+   = note: an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)
+
+error[C0277]: `extern class Canvas` implements no interface
+  --> errors/C0277-extern-class-shape.crn:9:26
+   |
+ 9 | extern class Canvas<T> : Shape {
+   |                          ^^^^^ an interface
+   = note: an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)
+
+error[C0277]: `extern class Canvas` has only `extern` members, and `width` is a field
+  --> errors/C0277-extern-class-shape.crn:11:9
+   |
+11 |     int width = 0;
+   |         ^^^^^ a field
+   = note: an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)
+
+error[C0277]: `extern class Canvas` has only `extern` members, and `Twice` is a method with a body
+  --> errors/C0277-extern-class-shape.crn:12:9
+   |
+12 |     int Twice() => 2;
+   |         ^^^^^ a method with a body
+   = note: an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)
+
+error[C0277]: `Nope` is an `extern` member of a class that isn't `extern`
+  --> errors/C0277-extern-class-shape.crn:16:17
+   |
+16 |     extern void Nope() uses Ffi;
+   |                 ^^^^ an `extern` member
+   = note: an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)
+

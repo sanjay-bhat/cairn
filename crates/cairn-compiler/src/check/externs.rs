@@ -17,11 +17,22 @@ pub struct Extern {
     /// `signal: true`: an `async extern` handed the host's signal that its task was
     /// cancelled, as its last argument.
     pub signal: bool,
-    /// `method: true`, `get: true` or `set: true`: a member of an `extern class`.
+    /// A member of an `extern class` (decision 0085): `"method"` (the default), `"get"`,
+    /// `"set"`, `"new"`, or `"static"` for a static member that calls the constructor's own
+    /// function of that name.
     pub member: Option<&'static str>,
 }
 
-const FLAGS: &[&str] = &["signal", "method", "get", "set"];
+/// What an `extern class`'s own `[Js(...)]` says it is (decision 0085): the constructor,
+/// an export of `module` or a global, that a value coming in has to be an instance of, and
+/// that `new:` and static members call. Neither, without the attribute.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Host {
+    pub js: Option<String>,
+    pub module: Option<String>,
+}
+
+const FLAGS: &[&str] = &["signal", "method", "get", "set", "new"];
 
 /// A string literal with no interpolation, as written.
 pub(super) fn text(e: &crate::syntax::ast::Expr) -> Option<String> {
@@ -41,6 +52,97 @@ pub(super) fn text(e: &crate::syntax::ast::Expr) -> Option<String> {
 /// Reads the `[Js(...)]` on an `extern` named `name`. What is wrong with it goes into
 /// `diags` (C0270, C0271); `None` when there is no attribute to read.
 pub fn read(attrs: &[Attribute], f: &FnDecl, diags: &mut Vec<Diagnostic>) -> Option<Extern> {
+    read_as(attrs, f, diags, false)
+}
+
+/// Reads an `extern class`'s member (decision 0085): its attribute may be left out, and
+/// then it binds the JavaScript method of its own name in camelCase, `Rotate` being
+/// `rotate`; a static one calls the constructor's own function of that name.
+pub fn read_member(
+    attrs: &[Attribute],
+    f: &FnDecl,
+    is_static: bool,
+    diags: &mut Vec<Diagnostic>,
+) -> Extern {
+    let given = attrs.iter().find(|a| a.path.to_string() == "Js");
+    let mut out = match given {
+        Some(_) => read_as(attrs, f, diags, true).unwrap_or_else(|| Extern {
+            js: super::symbols::camel(&f.name.name),
+            module: None,
+            signal: false,
+            member: None,
+        }),
+        None => Extern {
+            js: super::symbols::camel(&f.name.name),
+            module: None,
+            signal: false,
+            member: None,
+        },
+    };
+    let named = given.is_some_and(|a| a.args.iter().any(|x| x.name.is_none()));
+    if !named {
+        out.js = super::symbols::camel(&f.name.name);
+    }
+    let at = given.map_or(f.name.span, |a| a.span);
+    if let Some(m) = &out.module {
+        diags.push(
+            Diagnostic::error("C0271", format!("a member doesn't name a module (`{m}`)"), at)
+                .with_label("`module:` on a member")
+                .with_note("a member is reached on its object, or on the constructor its `extern class` names: write `module:` on the class's own `[Js(...)]`"),
+        );
+        out.module = None;
+    }
+    out.member = Some(match (out.member, is_static) {
+        (None | Some("method"), false) => "method",
+        (None, true) => "static",
+        (Some("new"), true) => "new",
+        (Some(m @ ("get" | "set")), false) => m,
+        (Some(m), _) => {
+            let why = if m == "new" {
+                "`new: true` makes an object, so its member is `static`"
+            } else {
+                "a method or a property is the object's, so its member isn't `static`"
+            };
+            diags.push(Diagnostic::error("C0271", why, at).with_label(format!("`{m}:` here")));
+            if is_static {
+                "static"
+            } else {
+                "method"
+            }
+        }
+    });
+    out
+}
+
+/// Reads an `extern class`'s own `[Js(...)]`, if it has one: the constructor's name and its
+/// module. What is wrong with it goes into `diags` (C0271).
+pub fn read_host(attrs: &[Attribute], diags: &mut Vec<Diagnostic>) -> Host {
+    let Some(a) = attrs.iter().find(|a| a.path.to_string() == "Js") else {
+        return Host::default();
+    };
+    let mut out = Host::default();
+    for arg in &a.args {
+        match (&arg.name, text(&arg.value)) {
+            (None, Some(js)) if out.js.is_none() && !js.is_empty() && !js.contains(char::is_whitespace) => {
+                out.js = Some(js)
+            }
+            (Some(label), Some(m)) if label.name == "module" && !m.is_empty() => out.module = Some(m),
+            _ => diags.push(
+                Diagnostic::error("C0271", "an `extern class`'s `[Js(...)]` names its constructor and its module", arg.value.span)
+                    .with_label("not what it takes")
+                    .with_note("`[Js(\"Image\", module: \"pictures\")]`: the constructor's name, then `module:`"),
+            ),
+        }
+    }
+    out
+}
+
+fn read_as(
+    attrs: &[Attribute],
+    f: &FnDecl,
+    diags: &mut Vec<Diagnostic>,
+    member: bool,
+) -> Option<Extern> {
     let name = &f.name;
     let mut found = attrs.iter().filter(|a| a.path.to_string() == "Js");
     let Some(a) = found.next() else {
@@ -134,6 +236,10 @@ pub fn read(attrs: &[Attribute], f: &FnDecl, diags: &mut Vec<Diagnostic>) -> Opt
                 };
                 match label.name.as_str() {
                     "signal" => out.signal = on,
+                    m if on && !member => diags.push(bad(
+                        label.span,
+                        format!("`{m}:` binds a member, which is written inside its `extern class` (decision 0085)"),
+                    )),
                     m if on => {
                         if let Some(other) = out.member {
                             diags.push(bad(

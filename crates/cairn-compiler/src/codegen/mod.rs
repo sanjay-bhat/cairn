@@ -369,6 +369,8 @@ struct ExternImport {
     /// The function's full name: the import's own name, and what a panic says.
     name: String,
     binds: crate::check::externs::Extern,
+    /// For a member of an `extern class`, the constructor its class names (decision 0085).
+    host: Option<crate::check::externs::Host>,
     /// How each parameter crosses, and the result, as JSON descriptors (`externs.rs`).
     params: Vec<String>,
     ret: String,
@@ -1262,8 +1264,9 @@ impl<'a> Gen<'a> {
                         heap_type: h @ HeapType::Concrete(_),
                         ..
                     }) => ConstExpr::ref_null(h),
-                    // A task has no value until the top-level code starts it.
-                    _ if matches!(g.ty, Ty::Task(_) | Ty::Stream(_)) => {
+                    // A task has no value until the top-level code starts it, nor a host
+                    // object until a binding gives one (decision 0085).
+                    _ if matches!(g.ty, Ty::Task(_) | Ty::Stream(_)) || self.is_host(&g.ty) => {
                         ConstExpr::ref_null(HeapType::EXTERN)
                     }
                     // A string read before the top-level code sets it is "", not null.
@@ -1461,8 +1464,19 @@ impl<'a> Gen<'a> {
                         (true, false) => ",\"async\":true",
                         _ => "",
                     };
+                    // A member of an `extern class`: what kind, and the constructor its class
+                    // names, which `new` and a static member call (decision 0085).
+                    let member = match (x.binds.member, &x.host) {
+                        (Some(m), Some(h)) => format!(
+                            ",\"member\":{},\"class\":{},\"classModule\":{}",
+                            externs::json_str(m),
+                            externs::json_str(h.js.as_deref().unwrap_or("")),
+                            externs::json_str(h.module.as_deref().unwrap_or(""))
+                        ),
+                        _ => String::new(),
+                    };
                     format!(
-                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}}}",
+                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}}}",
                         externs::json_str(&x.name),
                         externs::json_str(x.binds.module.as_deref().unwrap_or("")),
                         externs::json_str(&x.binds.js),
@@ -1846,26 +1860,49 @@ impl<'g, 'a> FnGen<'g, 'a> {
         param_types: Vec<ValType>,
         results: Vec<ValType>,
     ) -> R<Sig> {
-        let Some(binds) = self.m.syms.externs.get(&decl.name.name).cloned() else {
+        // A member of an `extern class` is found by `Class.Member`, and an instance's takes
+        // the object first (decision 0085).
+        let owner = self.owner.clone().filter(|o| self.m.is_host(o));
+        let key = match &owner {
+            Some(Ty::Named(n, _)) => format!("{n}.{}", decl.name.name),
+            _ => decl.name.name.clone(),
+        };
+        let Some(binds) = self.m.syms.externs.get(&key).cloned() else {
             return Err(());
         };
-        if binds.member.is_some() {
-            return self.unsupported(
-                "an `extern` that binds a member (`method:`, `get:`, `set:`)",
-                4,
-                decl.name.span,
-            );
-        }
+        let host = match &owner {
+            Some(Ty::Named(n, _)) => self.m.syms.hosts.get(n).cloned(),
+            _ => None,
+        };
+        let receiver = owner.clone().filter(|_| self.this.is_some());
+        let declared = params;
+        let with_receiver: Vec<Ty> = receiver
+            .iter()
+            .cloned()
+            .chain(declared.iter().cloned())
+            .collect();
+        let params: &[Ty] = &with_receiver;
         // How each value crosses (`externs.rs`): a number, a `bool` or a string as itself,
         // anything else in the plain form the loader checks and turns into its shape.
         let mut types = std::mem::take(&mut self.m.js_types);
+        // A member's class is described whatever its member takes, so that the loader has
+        // the constructor it names (decision 0085).
+        if let Some(o) = &owner {
+            let _ = self.m.js_desc(o, &mut types);
+        }
         let mut descs = Vec::new();
         let mut failed = None;
-        for (p, t) in decl.params.iter().zip(params) {
+        for (i, t) in params.iter().enumerate() {
             match self.m.js_desc(t, &mut types) {
                 Ok(d) => descs.push(d),
                 Err(part) => {
-                    failed = Some((part, p.ty.as_ref().map_or(p.span, |t| t.span)));
+                    let at = i
+                        .checked_sub(receiver.is_some() as usize)
+                        .and_then(|k| decl.params.get(k));
+                    failed = Some((
+                        part,
+                        at.map_or(decl.name.span, |p| p.ty.as_ref().map_or(p.span, |t| t.span)),
+                    ));
                     break;
                 }
             }
@@ -1899,25 +1936,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
             .then_some(ValType::I32)
             .into_iter()
             .chain(params.iter().zip(&param_types).map(|(t, vt)| {
-                if crosses_as_itself(t) {
+                if crosses_as_itself(t) || self.m.is_host(t) {
                     *vt
                 } else {
                     ValType::EXTERNREF
                 }
             }))
             .collect();
-        let import_results: Vec<ValType> = if crosses_as_itself(ret) {
+        let import_results: Vec<ValType> = if crosses_as_itself(ret) || self.m.is_host(ret) {
             results.clone()
         } else {
             vec![ValType::EXTERNREF]
         };
         let sig: Sig = (param_types.clone(), results);
-        let k = match self.m.externs.iter().position(|x| x.name == decl.name.name) {
+        let k = match self.m.externs.iter().position(|x| x.name == key) {
             Some(k) => k,
             None => {
                 self.m.externs.push(ExternImport {
-                    name: decl.name.name.clone(),
+                    name: key.clone(),
                     binds,
+                    host,
                     params: descs,
                     ret: ret_desc,
                     sig: (import_params, import_results),
@@ -1931,7 +1969,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
-            if !crosses_as_itself(t) {
+            if !crosses_as_itself(t) && !self.m.is_host(t) {
                 self.plain_out(t);
             }
         }
@@ -1943,7 +1981,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         } else {
             self.call(FuncKey::Extern(k as u32));
         }
-        if !crosses_as_itself(ret) {
+        if !crosses_as_itself(ret) && !self.m.is_host(ret) {
             self.plain_in(ret);
         }
         self.code.push(Instruction::End);

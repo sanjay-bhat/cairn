@@ -136,6 +136,8 @@ pub(super) enum Import {
     JsArray,
     /// `(array, value)`
     JsPush,
+    /// `(a, b) -> bool`: whether two host objects are the same one (decision 0085).
+    JsSame,
     /// `(array, index) -> value`
     JsAt,
     /// `(array) -> int`
@@ -252,6 +254,7 @@ impl Import {
             Import::TaskBreathe => ("cairn", "task_breathe"),
             Import::JsArray => ("cairn", "js_array"),
             Import::JsPush => ("cairn", "js_push"),
+            Import::JsSame => ("cairn", "js_same"),
             Import::JsAt => ("cairn", "js_at"),
             Import::JsLen => ("cairn", "js_len"),
             Import::JsIsUndefined => ("cairn", "js_is_undefined"),
@@ -351,6 +354,10 @@ impl Import {
                 vec![],
             ),
             Import::JsPush => (vec![ValType::EXTERNREF, ValType::EXTERNREF], vec![]),
+            Import::JsSame => (
+                vec![ValType::EXTERNREF, ValType::EXTERNREF],
+                vec![ValType::I32],
+            ),
             Import::JsAt => (
                 vec![ValType::EXTERNREF, ValType::I32],
                 vec![ValType::EXTERNREF],

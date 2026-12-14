@@ -218,6 +218,10 @@ pub struct Symbols {
     /// What each `extern` binds, by the function's name (decision 0069). The function
     /// itself is in `funcs`, like any other.
     pub externs: HashMap<String, super::externs::Extern>,
+    /// Each `extern class`, by name, and the constructor its own `[Js(...)]` names (decision
+    /// 0085). Its members are its methods, and what each binds is in `externs`, by
+    /// `Class.Member`.
+    pub hosts: HashMap<String, super::externs::Host>,
     /// The fields given another name on the wire with `[Name("...")]` (decision 0078), by
     /// `Type.Field`, or `Type.Case.Field` for a field of an enum's case.
     pub wire: HashMap<String, String>,
@@ -880,7 +884,24 @@ pub fn collect_in(
                     opaque: item.opaque,
                 };
                 members(&resolver, &c.members, &generics, &mut def, diags);
-                if def.ctor.is_none() {
+                // A host object is made in JavaScript: it has no constructor here.
+                if c.is_extern {
+                    let host = super::externs::read_host(&item.attrs, &mut Vec::new());
+                    symbols.hosts.insert(def.name.clone(), host);
+                    for m in &c.members {
+                        if let ItemKind::Extern(f) = &m.kind {
+                            let x = super::externs::read_member(
+                                &m.attrs,
+                                f,
+                                m.is_static,
+                                &mut Vec::new(),
+                            );
+                            symbols
+                                .externs
+                                .insert(format!("{}.{}", def.name, f.name.name), x);
+                        }
+                    }
+                } else if def.ctor.is_none() {
                     def.ctor = Some(Vec::new());
                 }
                 symbols.types.insert(def.name.clone(), def);
@@ -1284,7 +1305,8 @@ fn members(
             }
         }
         match &m.kind {
-            ItemKind::Function(f) => {
+            // An `extern class`'s members are its methods (decision 0085).
+            ItemKind::Function(f) | ItemKind::Extern(f) => {
                 let sig = fn_sig(r, f, m.is_static, generics, diags);
                 diags
                     .extend(kept(&f.name).filter(|_| PRIMITIVE_NAMES.contains(&sig.name.as_str())));

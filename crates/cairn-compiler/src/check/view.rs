@@ -167,6 +167,11 @@ impl Local<'_> {
                 .iter()
                 .map(|(n, x)| (self.name(n), x.clone()))
                 .collect(),
+            hosts: syms
+                .hosts
+                .iter()
+                .map(|(n, h)| (self.name(n), h.clone()))
+                .collect(),
             consts: syms
                 .consts
                 .values()

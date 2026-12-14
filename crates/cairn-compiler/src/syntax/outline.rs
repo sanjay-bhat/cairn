@@ -400,7 +400,12 @@ fn item_outline(out: &mut String, depth: usize, item: &Item) {
             line(
                 out,
                 depth,
-                &format!("{p}class {}{}", c.name.name, implements(&c.implements)),
+                &format!(
+                    "{p}{}class {}{}",
+                    if c.is_extern { "extern " } else { "" },
+                    c.name.name,
+                    implements(&c.implements)
+                ),
             );
             for m in &c.members {
                 item_outline(out, depth + 1, m);
@@ -698,7 +703,8 @@ fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, h
         ItemKind::Class(c) => {
             doc_lines(out, depth, &item.doc);
             let head = format!(
-                "{p}class {}{}{}",
+                "{p}{}class {}{}{}",
+                if c.is_extern { "extern " } else { "" },
                 c.name.name,
                 generics_str(&c.generics),
                 implements(&c.implements)

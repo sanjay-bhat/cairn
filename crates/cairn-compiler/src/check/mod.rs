@@ -2878,6 +2878,7 @@ impl Checker<'_> {
             }
             ItemKind::Class(c) => {
                 self.missing_interface_methods(&c.name.name, c.name.span);
+                self.host_class_shape(c);
                 for m in &c.members {
                     self.item(m, Some(&c.name.name));
                 }
@@ -3072,7 +3073,10 @@ impl Checker<'_> {
                 self.tests_needed.extend(needed.0);
                 self.tests_unsure |= needed.1 || self.hole_within(item.span);
             }
-            ItemKind::Extern(f) => self.extern_decl(item, f),
+            ItemKind::Extern(f) => match owner {
+                Some(o) => self.extern_member(item, f, o),
+                None => self.extern_decl(item, f),
+            },
         }
     }
 
@@ -3863,6 +3867,150 @@ impl Checker<'_> {
             }
         }
         // An `async extern`'s result is what its promise settles to.
+        if let Some(why) = self.crosses(&sig.ret, true, &caps, &mut seen) {
+            self.extern_type_error(&why, f.ret.span);
+        }
+    }
+
+    /// An `extern class` holds `extern` members and nothing else, and has no type
+    /// parameters and no interfaces; an `extern` member belongs in one (decision 0085).
+    fn host_class_shape(&mut self, c: &ClassDecl) {
+        let wrong = |what: String, label: &str, span: Span| {
+            Diagnostic::error("C0277", what, span)
+                .with_label(label.to_string())
+                .with_note("an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)")
+        };
+        if !c.is_extern {
+            for m in &c.members {
+                if let ItemKind::Extern(f) = &m.kind {
+                    let d = wrong(
+                        format!(
+                            "`{}` is an `extern` member of a class that isn't `extern`",
+                            f.name.name
+                        ),
+                        "an `extern` member",
+                        f.name.span,
+                    );
+                    self.err(d);
+                }
+            }
+            return;
+        }
+        if let Some(g) = c.generics.first() {
+            let d = wrong(
+                format!("`extern class {}` has no type parameters", c.name.name),
+                "a type parameter",
+                g.name.span,
+            );
+            self.err(d);
+        }
+        if let Some(i) = c.implements.first() {
+            let d = wrong(
+                format!("`extern class {}` implements no interface", c.name.name),
+                "an interface",
+                i.span,
+            );
+            self.err(d);
+        }
+        for m in &c.members {
+            let named = match &m.kind {
+                ItemKind::Extern(_) => continue,
+                ItemKind::Function(f) => Some((&f.name.name, f.name.span, "a method with a body")),
+                ItemKind::Field(f) => Some((&f.name.name, f.name.span, "a field")),
+                ItemKind::Property(p) => Some((&p.name.name, p.name.span, "a property")),
+                ItemKind::Constructor(k) => Some((&k.name.name, k.name.span, "a constructor")),
+                _ => None,
+            };
+            if let Some((name, span, what)) = named {
+                let d = wrong(
+                    format!(
+                        "`extern class {}` has only `extern` members, and `{name}` is {what}",
+                        c.name.name
+                    ),
+                    what,
+                    span,
+                );
+                self.err(d);
+            }
+        }
+    }
+
+    /// A member of an `extern class` (decision 0085): what any binding is held to, and
+    /// what its kind asks of it.
+    fn extern_member(&mut self, item: &Item, f: &FnDecl, owner: &str) {
+        let x = externs::read_member(&item.attrs, f, item.is_static, &mut self.diags);
+        let Some(sig) = self
+            .def(owner)
+            .and_then(|d| d.methods.iter().find(|m| m.name == f.name.name))
+            .cloned()
+        else {
+            return;
+        };
+        let name = &f.name;
+        let host = self.syms.hosts.get(owner).cloned().unwrap_or_default();
+        let shown = crate::project::short(owner).to_string();
+        if f.uses.is_empty() {
+            self.err(
+                Diagnostic::error("C0272", format!("`{shown}.{}` doesn't say what it uses", name.name), name.span)
+                    .with_label("no `uses` clause")
+                    .with_note("the compiler can't see into JavaScript, so a binding can't claim to use nothing: declare what the JavaScript reaches, or `Ffi`")
+                    .with_fix("declare `Ffi`", vec![externs::add_ffi(f)]),
+            );
+        } else if !sig.uses.iter().any(|u| u == "Ffi") && !std_ns::is_std(name.span) {
+            self.err(
+                Diagnostic::error("C0273", format!("`{shown}.{}` binds a member of a JavaScript object, so it uses `Ffi`", name.name), name.span)
+                    .with_label("a member binding without `Ffi`")
+                    .with_note("from one JavaScript object every other can be reached, so nothing narrower can be believed of it")
+                    .with_fix("declare `Ffi`", vec![externs::add_ffi(f)]),
+            );
+        }
+        let kind = x.member.unwrap_or("method");
+        let bad = |what: String, label: &str| {
+            Diagnostic::error("C0277", what, name.span).with_label(label.to_string())
+        };
+        if matches!(kind, "new" | "static") && host.js.is_none() {
+            let d = bad(format!("`{shown}.{}` calls `{shown}`'s constructor, which its `extern class` doesn't name", name.name), "no constructor to call")
+                .with_note(format!("name it on the class: `[Js(\"{shown}\", module: \"...\")] extern class {shown} {{ ... }}`"));
+            self.err(d);
+        }
+        let own = Ty::Named(owner.to_string(), Vec::new());
+        if kind == "new" && sig.ret != own {
+            let d = bad(
+                format!(
+                    "`{shown}.{}` makes a new `{shown}`, so it gives one",
+                    name.name
+                ),
+                "`new: true` gives its class",
+            );
+            self.err(d);
+        }
+        if kind == "get" && !sig.params.is_empty() {
+            let d = bad(
+                format!(
+                    "`{shown}.{}` reads a property, and takes nothing",
+                    name.name
+                ),
+                "`get: true` takes no argument",
+            );
+            self.err(d);
+        }
+        if kind == "set" && (sig.params.len() != 1 || sig.ret != Ty::Void) {
+            let d = bad(
+                format!(
+                    "`{shown}.{}` sets a property: it takes its value and gives nothing",
+                    name.name
+                ),
+                "`set: true` takes one argument",
+            );
+            self.err(d);
+        }
+        let caps = ty::Caps::of(sig.uses.iter().cloned());
+        let mut seen = std::collections::HashSet::new();
+        for (p, ast) in sig.params.iter().zip(&f.params) {
+            if let Some(why) = self.crosses(&p.ty, false, &caps, &mut seen) {
+                self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
+            }
+        }
         if let Some(why) = self.crosses(&sig.ret, true, &caps, &mut seen) {
             self.extern_type_error(&why, f.ret.span);
         }
@@ -8794,6 +8942,17 @@ impl Checker<'_> {
         let Some(def) = self.def(tn).cloned() else {
             return Ty::Unknown;
         };
+        // A host object is made in JavaScript (decision 0085).
+        if self.syms.hosts.contains_key(tn) {
+            let shown = crate::project::short(tn).to_string();
+            self.err(
+                Diagnostic::error("C0207", format!("`{shown}` is made in JavaScript, not here"), name_span)
+                    .with_label("an `extern class` has no constructor")
+                    .with_note(format!("a `{shown}` comes from a binding that gives one, or from a `static` member with `[Js(new: true)]`, which calls the constructor its class names")),
+            );
+            self.args_unknown(args);
+            return Ty::Named(tn.into(), Vec::new());
+        }
         self.reach(tn, symbols::PRIVATE_CTOR, name_span);
         // An opaque type's constructor doesn't exist outside its file, which `reach` has
         // said: its arguments are checked as values and nothing more, so no message names

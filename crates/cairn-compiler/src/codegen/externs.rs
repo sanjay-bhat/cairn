@@ -110,6 +110,26 @@ impl Gen<'_> {
             {
                 format!("{{\"patch\":{}}}", self.js_desc(&args[0], types)?)
             }
+            // A host object crosses as itself, checked to be an object, and an instance of the
+            // constructor its class names where it names one (decision 0085).
+            Ty::Named(n, _) if self.is_host(t) => {
+                if !types.contains_key(n) {
+                    let host = self.syms.hosts.get(n).cloned().unwrap_or_default();
+                    let ctor = match (&host.js, &host.module) {
+                        (Some(js), m) => format!(
+                            ",\"js\":{},\"module\":{}",
+                            json_str(js),
+                            json_str(m.as_deref().unwrap_or(""))
+                        ),
+                        _ => String::new(),
+                    };
+                    types.insert(
+                        n.clone(),
+                        format!("{{\"name\":{}{ctor}}}", json_str(&short(t))),
+                    );
+                }
+                format!("{{\"host\":{}}}", json_str(n))
+            }
             Ty::Named(..) => {
                 let Some(def) = self.def_of(t) else {
                     return Err(t.clone());
@@ -651,6 +671,7 @@ impl FnGen<'_, '_> {
             Ty::Double => self.import(Import::JsFromF64),
             Ty::Bool => self.import(Import::JsFromBool),
             Ty::Str => {}
+            _ if self.m.is_host(t) => {}
             // The `Bytes` itself, for the loader to copy out of the module's memory.
             Ty::Buffer(x) if **x == Ty::Byte => self.emit(I::ExternConvertAny),
             _ => {
@@ -672,6 +693,7 @@ impl FnGen<'_, '_> {
             Ty::Double => self.import(Import::JsToF64),
             Ty::Bool => self.import(Import::JsToBool),
             Ty::Str => {}
+            _ if self.m.is_host(t) => {}
             // A fresh `Bytes` the loader made and copied into.
             Ty::Buffer(x) if **x == Ty::Byte => {
                 self.emit(I::AnyConvertExtern);

@@ -911,6 +911,15 @@ impl<'a> Parser<'a> {
                     body: self.block()?,
                 })
             }
+            // `extern class Picture { ... }`: a host object (decision 0085).
+            TokenKind::Kw(Kw::Extern) if *self.peek_n(1) == TokenKind::Kw(Kw::Class) => {
+                self.bump();
+                let mut kind = self.class()?;
+                if let ItemKind::Class(c) = &mut kind {
+                    c.is_extern = true;
+                }
+                kind
+            }
             TokenKind::Kw(Kw::Extern) => {
                 self.bump();
                 let ret = self.ty()?;
@@ -1162,6 +1171,7 @@ impl<'a> Parser<'a> {
             generics,
             implements,
             members,
+            is_extern: false,
         }))
     }
 

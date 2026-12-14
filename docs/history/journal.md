@@ -4109,3 +4109,26 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   in a test. Each is in the record's open questions.
 - **Not built.** Decision 0085's status says so.
 
+## 2026-12-14: the fourth cut, first piece: host objects
+
+- **Built.** `extern class` and its members, as decision 0085 has them: the parser takes
+  `extern class Name { ... }`; the checker keeps it as a class with no constructor whose
+  methods are its `extern` members (so `picture.Rotate(90.0)` and `Picture.Load(data)`
+  go through the method calls that exist), and holds the shape and each member's kind to
+  C0277; the code generator makes a host object the JavaScript object itself, an
+  `externref`, and compiles each member as a binding that takes the object first; the
+  loader calls it on the object, or on the constructor the class names, and checks a
+  value coming in is an object and an instance of that constructor, with the language's
+  own `instanceof`, which a class's `Symbol.hasInstance` can't answer for it.
+- **What was in the way, in order.** A method with no body was refused before it reached
+  the binding. A top-level `let` holding one wanted a starting value, and the code took
+  every reference of that kind for a string. And every class gets a constructor function
+  compiled up front, which for a host object built a struct where a JavaScript object
+  goes: invalid WebAssembly, which the engine named (`function "Picture"`) once the
+  module was written out to it.
+- **Two comparisons.** Strings compare through the engine's string builtins, which fail
+  on anything else, so host objects have a comparison of their own (`js_same`).
+- **Checked on the way.** The formatter leaves an `extern class` as written, the
+  tree-sitter grammar parses one (`extern` was already a modifier), and the existing rules
+  refuse one as a map's key or as JSON.
+

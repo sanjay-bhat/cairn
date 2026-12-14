@@ -347,6 +347,11 @@ impl<'a> Gen<'a> {
                 continue;
             }
             let ty = Ty::Named(name.clone(), Vec::new());
+            // A host object is made in JavaScript, and its members are compiled when they
+            // are called (decision 0085).
+            if self.is_host(&ty) {
+                continue;
+            }
             if matches!(def.kind, DefKind::Record | DefKind::Class) {
                 let key = self.member_key(Member::Ctor(ty.clone()));
                 self.func(key);
@@ -479,6 +484,10 @@ impl<'a> Gen<'a> {
     pub(super) fn valtype_of(&mut self, t: &Ty) -> Result<Option<ValType>, Ty> {
         if let Ok(v) = scalar_valtype(t) {
             return Ok(v);
+        }
+        // A host object is the JavaScript object itself (decision 0085).
+        if self.is_host(t) {
+            return Ok(Some(ValType::EXTERNREF));
         }
         Ok(Some(ref_to(self.gc_type(t)?)))
     }
@@ -748,6 +757,11 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// Whether `t` is an `extern class`: a handle on a JavaScript object (decision 0085).
+    pub(super) fn is_host(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Named(n, args) if args.is_empty() && self.syms.hosts.contains_key(n))
+    }
+
     pub(super) fn is_interface(&self, t: &Ty) -> bool {
         self.def_of(t).is_some_and(|d| d.kind == DefKind::Interface)
     }
@@ -887,7 +901,7 @@ impl<'a> Gen<'a> {
         self.type_asts.get(n)?.members.iter().find_map(|it| {
             let it: &'a Item = it;
             match &it.kind {
-                ItemKind::Function(f) if f.name.name == name => Some((it, f)),
+                ItemKind::Function(f) | ItemKind::Extern(f) if f.name.name == name => Some((it, f)),
                 _ => None,
             }
         })
@@ -1458,6 +1472,11 @@ impl<'a> Gen<'a> {
                 }
                 g.emit(I::I32Const(1));
             }
+            Ty::Named(..) if g.m.is_host(t) => {
+                g.emit(I::LocalGet(0));
+                g.emit(I::LocalGet(1));
+                g.import(Import::JsSame);
+            }
             Ty::Named(..) | Ty::Option(_) | Ty::Result(..) => {
                 let def = g.m.def_of(t)?;
                 match def.kind {
@@ -1863,7 +1882,8 @@ impl FnGen<'_, '_> {
         }
         // Awaited where it is called, a plain call; otherwise it starts a task.
         let task = waits && !self.awaited_here(call);
-        if decl.body.is_none() {
+        // A member of an `extern class` has no body: its call is its binding (decision 0085).
+        if decl.body.is_none() && !self.m.is_host(owner) {
             return self.unsupported("methods without a body", 2, span);
         }
         let targs = self.type_args(&sig.generics, call, span)?;
@@ -2532,6 +2552,7 @@ impl FnGen<'_, '_> {
             Ty::Float => self.emit(I::F32Eq),
             Ty::Double => self.emit(I::F64Eq),
             Ty::Str => self.import(Import::Equals),
+            Ty::Named(..) if self.m.is_host(t) => self.import(Import::JsSame),
             Ty::Named(..) if self.m.def_of(t).is_some_and(|d| d.kind == DefKind::Class) => {
                 self.emit(I::RefEq)
             }

@@ -569,3 +569,102 @@ fn a_binding_s_flags_are_its_own_not_the_prototype_s() {
         "{said}"
     );
 }
+
+const HOSTS: &str = "uses Ffi;
+
+[Js(\"Image\", module: \"pictures\")]
+extern class Picture {
+    [Js(new: true)]
+    static extern Picture Load(Bytes data) uses Ffi;
+
+    [Js(\"fromSize\")]
+    static extern Picture Blank(int size) uses Ffi;
+
+    extern void Rotate(double degrees) uses Ffi;
+
+    [Js(\"angle\", get: true)]
+    extern double Angle() uses Ffi;
+
+    [Js(\"title\", set: true)]
+    extern void SetTitle(string title) uses Ffi;
+
+    [Js(\"describe\")]
+    extern string Said() uses Ffi;
+}
+
+record Album(string Name, List<Picture> Pictures);
+
+[Js(\"other\", module: \"pictures\")]
+extern Result<Picture, JsError> Other() uses Ffi;
+
+[Js(\"nothing\", module: \"pictures\")]
+extern Picture? Nothing() uses Ffi;
+
+[Js(\"number\", module: \"pictures\")]
+extern Result<Picture, JsError> Number() uses Ffi;
+
+let loaded = Picture.Load(Bytes(3));
+let blank = Picture.Blank(2);
+blank.Rotate(45.0);
+blank.Rotate(45.0);
+blank.SetTitle(\"sky\");
+Console.Print(blank.Angle());
+Console.Print(blank.Said());
+let album = Album(\"trip\", [loaded, blank]);
+Console.Print($\"{album.Pictures.Count} {album.Pictures[1] == blank} {loaded == blank}\");
+Console.Print($\"{blank} {album}\");
+Console.Print(Other());
+Console.Print(Number());
+Console.Print(Nothing() is None);
+";
+
+/// The constructor the class names, a member that reads and one that writes, and objects
+/// of the wrong class coming in.
+const HOSTS_HOST: &str = r#"
+class Image {
+  constructor(data) {
+    this.angle = 0;
+    this.title = "";
+    this.size = data instanceof Uint8Array ? data.length : data;
+  }
+  static fromSize(n) {
+    return new Image(n);
+  }
+  rotate(d) {
+    this.angle += d;
+  }
+  describe() {
+    return `${this.title}, ${this.size} big, turned ${this.angle}`;
+  }
+}
+const pictures = { Image, other: () => ({ angle: 1 }), nothing: () => null, number: () => 7 };
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ grant: ["Ffi"], modules: { pictures }, output });
+await call("main");
+console.log(lines.join("\n"));
+"#;
+
+/// Decision 0085: an `extern class` is the JavaScript object itself. `new: true` calls the
+/// constructor its class names, a static member that constructor's own function, an
+/// instance member the object's method or property; `==` says whether two are one object;
+/// and what comes in is checked to be an object of the class named.
+#[test]
+fn a_host_object_is_its_javascript_object() {
+    let Some(said) = hosted("hosts", HOSTS, HOSTS_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "90\n\
+         sky, 2 big, turned 90\n\
+         2 true false\n\
+         Picture Album(Name: \"trip\", Pictures: [Picture, Picture])\n\
+         Err(JsError(Name: \"TypeError\", Message: \"`Other` gave an object of another class from JavaScript, where its type says `Picture`\"))\n\
+         Err(JsError(Name: \"TypeError\", Message: \"`Number` gave `7` from JavaScript, where its type says `Picture`\"))\n\
+         true\n",
+        "{said}"
+    );
+}

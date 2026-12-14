@@ -156,6 +156,9 @@ pub struct ClassDecl {
     pub generics: Vec<GenericParam>,
     pub implements: Vec<Type>,
     pub members: Vec<Item>,
+    /// Written `extern class`: a handle on a JavaScript object, whose members are
+    /// `extern` methods (decision 0085).
+    pub is_extern: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

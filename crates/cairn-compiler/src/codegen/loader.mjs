@@ -151,27 +151,74 @@ export function bindExterns(module, modules, hooks) {
   const parsed = lines.map((l) => JSON.parse(l));
   const types = parsed.at(-1).types ?? {};
   // What the shapes need: the types, and the instance's hooks for copying `Bytes`.
-  const cx = { __proto__: null, types, bytesOut: hooks.bytesOut, bytesIn: hooks.bytesIn };
+  const cx = { __proto__: null, types, bytesOut: hooks.bytesOut, bytesIn: hooks.bytesIn, hosts: { __proto__: null } };
   const handed = (name) => {
     if (modules instanceof Map) return modules.has(name) ? modules.get(name) : undefined;
     if (modules !== null && typeof modules === "object" && hasOwn(modules, name)) return modules[name];
     return undefined;
   };
   const missing = [];
+  // A global of the host, reached through its own properties: `Math.hypot` from `Math`.
+  const global = (js) => {
+    let at = globalThis;
+    let self;
+    for (const part of js.split(".")) {
+      const holds = at !== null && (typeof at === "object" || typeof at === "function") && hasOwn(at, part);
+      self = at;
+      at = holds ? at[part] : undefined;
+    }
+    return [at, self];
+  };
+  // The constructor each `extern class` names, an export of a module handed over or a
+  // global: what a value coming in is checked to be an instance of, and what `new` and a
+  // static member call (decision 0085).
+  for (const [key, t] of Object.entries(types)) {
+    if (!hasOwn(t, "js")) continue;
+    const ctor = t.module === "" ? global(t.js)[0] : (() => {
+      const m = handed(t.module);
+      return m !== null && (typeof m === "object" || typeof m === "function") && hasOwn(m, t.js) ? m[t.js] : undefined;
+    })();
+    if (typeof ctor !== "function") {
+      missing.push(t.module === "" ? `\`${t.js}\`, a global this host doesn't have` : `\`${t.js}\` from the module \`${t.module}\``);
+      continue;
+    }
+    cx.hosts[key] = ctor;
+  }
   for (const x of parsed.slice(0, -1)) {
     const { name, module: from, js, params, ret } = x;
     const shown = name.split(".").pop();
     // Where the function is: an export of a module handed over, or a global of the host
     // reached through its own properties, `Math.hypot` from `Math`.
     let fn, self;
-    if (from === "") {
-      let at = globalThis;
-      for (const part of js.split(".")) {
-        const holds = at !== null && (typeof at === "object" || typeof at === "function") && hasOwn(at, part);
-        self = at;
-        at = holds ? at[part] : undefined;
-      }
-      fn = at;
+    if (hasOwn(x, "member")) {
+      // A member of an `extern class` (decision 0085): on the object it is given first, or
+      // on the constructor its class names.
+      const ctor = x.class === "" ? undefined : cx.hosts[name.slice(0, name.lastIndexOf("."))];
+      const kind = x.member;
+      if ((kind === "new" || kind === "static") && typeof ctor !== "function") continue;
+      fn =
+        kind === "get"
+          ? (object) => object[js]
+          : kind === "set"
+            ? (object, value) => {
+                object[js] = value;
+              }
+            : kind === "new"
+              ? (...args) => new ctor(...args)
+              : kind === "static"
+                ? (...args) => {
+                    const f = ctor[js];
+                    if (typeof f !== "function") throw new TypeError(`\`${x.class}.${js}\` isn't a function`);
+                    return apply(f, ctor, args);
+                  }
+                : (object, ...args) => {
+                    const f = object[js];
+                    if (typeof f !== "function") throw new TypeError(`the object has no method \`${js}\``);
+                    return apply(f, object, args);
+                  };
+      self = undefined;
+    } else if (from === "") {
+      [fn, self] = global(js);
       if (typeof fn !== "function") {
         missing.push(`\`${js}\`, a global this host doesn't have`);
         continue;
@@ -340,6 +387,9 @@ const mapIterNext = Object.getPrototypeOf(new Map().entries()).next;
 const setIterNext = Object.getPrototypeOf(new Set().values()).next;
 const TypedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
 const typedTag = getter(TypedArrayProto, Symbol.toStringTag);
+// `instanceof` as the language has it, taken before anything can replace it: a class's own
+// `Symbol.hasInstance` can't say yes for it (decision 0085).
+const ordinaryHasInstance = Function.prototype[Symbol.hasInstance];
 const typedLength = getter(TypedArrayProto, "length");
 const typedSet = TypedArrayProto.set;
 const JsUint8Array = Uint8Array;
@@ -379,6 +429,7 @@ function said(d, types) {
   if (hasOwn(d, "patch")) return `Patch<${said(d.patch, types)}>`;
   if (hasOwn(d, "rec")) return types[d.rec].name;
   if (hasOwn(d, "enum")) return types[d.enum].name;
+  if (hasOwn(d, "host")) return types[d.host]?.name ?? d.host;
   return "?";
 }
 
@@ -470,6 +521,8 @@ function lengthOf(v, path, d, types) {
  * `Uint8Array`. Always a fresh copy. `cx` holds the types and the instance's hooks.
  */
 function toShape(d, v, cx, top) {
+  // A host object is the JavaScript object itself (decision 0085).
+  if (typeof d === "object" && hasOwn(d, "host")) return v;
   if (typeof d === "string") {
     if (d === "bytes") return cx.bytesOut(v);
     return d === "bool" && top ? v !== 0 : v;
@@ -554,6 +607,16 @@ function fieldsOut(fields, v, from, cx) {
 function fromShape(d, v, cx, path, depth) {
   const types = cx.types;
   if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
+  // A host object (decision 0085): an object, never `null` or `undefined`, and an instance
+  // of the constructor its class names, where it names one.
+  if (typeof d === "object" && hasOwn(d, "host")) {
+    if (v === null || (typeof v !== "object" && typeof v !== "function")) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const ctor = cx.hosts?.[d.host];
+    if (typeof ctor === "function" && !apply(ordinaryHasInstance, ctor, [v])) {
+      throw new WrongShape(path, "an object of another class", said(d, types));
+    }
+    return v;
+  }
   if (typeof d === "string") {
     if (d === "bytes") {
       const tag = v !== null && typeof v === "object" ? apply(typedTag, v, []) : undefined;
@@ -3317,6 +3380,7 @@ export async function instantiate(given = {}) {
     ...logs.imports,
     ...hostClock.imports,
     ...makeJson(module),
+    js_same: (a, b) => (a === b ? 1 : 0),
     js_push: (a, v) => {
       defineProperty(a, a.length, { value: v, writable: true, enumerable: true, configurable: true });
     },

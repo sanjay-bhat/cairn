@@ -1,0 +1,6 @@
+error[C0201]: unknown type `LoadError.NotFound`
+  --> errors/C0201-case-of-a-case.crn:19:9
+   |
+19 |     Err(LoadError.NotFound.Count(name)) => $"{name} doesn't exist",
+   |         ^^^^^^^^^^^^^^^^^^ not declared anywhere
+

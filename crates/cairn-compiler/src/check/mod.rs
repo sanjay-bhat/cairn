@@ -9869,16 +9869,22 @@ impl Checker<'_> {
                                 type_names: &self.type_names,
                                 names: self.names,
                             };
+                            // Every name before the case's is the type's: with only the
+                            // first resolved, `Kind.One.Two(x)` passed when `Kind` was a
+                            // type, and nothing could compile it.
+                            let named = &path.segments[..segs.len() - 1];
+                            let span =
+                                Span::new(named[0].span.start as usize, type_at.end as usize);
                             let fake = Type {
                                 kind: TypeKind::Named {
                                     path: Path {
-                                        segments: vec![path.segments[0].clone()],
-                                        span: path.segments[0].span,
+                                        segments: named.to_vec(),
+                                        span,
                                     },
                                     args: vec![],
                                     uses: vec![],
                                 },
-                                span: path.segments[0].span,
+                                span,
                             };
                             r.resolve(&fake, &[], &mut self.diags);
                         }

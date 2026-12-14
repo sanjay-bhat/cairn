@@ -3731,3 +3731,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   where a `Func` that uses nothing is wanted was accepted in a call's argument while a
   lambda in a `let` of that type was refused (C0263): seen while writing the corpus
   program, not looked into.
+
+## 2026-12-13: the fuzzer's seed 310, a case of a case
+
+- **What happened.** The push with the plain call went red on the fuzzer, seed 310: an
+  internal error from a changed copy of `examples/07-async-fetch.crn`, whose pattern had
+  become `Err(LoadError.NotFound.Count(name))`. Nothing to do with function values.
+- **Cause.** A case pattern of several names is a type and then a case. When the names
+  before the last weren't a type, the checker resolved only the first, to say "unknown
+  type" of a misspelt enum; here the first, `LoadError`, is a type, so it said nothing,
+  and the pattern went on unchecked to a code generator that couldn't compile it.
+- **Fixed.** It resolves every name before the case's: `unknown type
+  `LoadError.NotFound``, C0201. `tests/corpus/errors/C0201-case-of-a-case.crn`. Seed 310
+  again, 60,000 programs: none broken.

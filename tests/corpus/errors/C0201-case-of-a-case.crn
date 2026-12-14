@@ -1,0 +1,21 @@
+// A case pattern names a type and then one case. With a name too many, what comes before
+// the last is not a type, and the checker says so; it used to look only at the first name,
+// find `LoadError`, and pass the pattern to a code generator that couldn't compile it
+// (the fuzzer's seed 310).
+enum LoadError {
+    Http(string Error),
+    NotFound(string Name),
+}
+
+Result<int, LoadError> Load(int n) {
+    if (n > 0) {
+        return Ok(n);
+    }
+    return Err(LoadError.NotFound("x"));
+}
+
+Console.Print(match Load(1) {
+    Ok(n) => $"{n}",
+    Err(LoadError.NotFound.Count(name)) => $"{name} doesn't exist",
+    Err(_) => "other",
+});

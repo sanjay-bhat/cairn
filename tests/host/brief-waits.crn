@@ -1,0 +1,63 @@
+// A wait leaves nothing behind in the engine's old generation (decision 0079's memory
+// bar). Two things did. The loader hands a waiting task a function to wake it by, made
+// for that one wait; written straight onto the task (`task.wake = () => ...`) the engine
+// allocated each in the old generation, where it stayed until a full collection and kept
+// what it closed over beside it. And a function value that gives a task started one for
+// every call, awaited or not: a task runs on a stack of its own, and the engine leaves
+// 100 to 250 bytes of each stack in the old generation. Awaited where it is called, a
+// function value is now a plain call. `brief-waits.mjs` counts what the old generation
+// grew by over many waits of each kind.
+uses Ffi;
+
+[Js("Promise.resolve")]
+async extern int Soon(int n) uses Ffi;
+
+[Js("mark", module: "host")]
+extern void Mark(string phase) uses Ffi;
+
+async Stream<int> Count(int n) {
+    foreach (i in 0..n) {
+        yield i;
+    }
+}
+
+async int One(int n) => n;
+
+async int Through(Func<int, Task<int>> f, int times) {
+    var total = 0;
+    var i = 0;
+    while (i < times) {
+        total = total + await f(1);
+        i = i + 1;
+    }
+    return total;
+}
+
+int Plain(int n) => n;
+
+let waits = 60000;
+var total = 0;
+
+Mark("start");
+var i = 0;
+while (i < waits) {
+    total = total + await Soon(1);
+    i = i + 1;
+}
+Mark("a binding's promise");
+
+await foreach (x in Count(waits)) {
+    total = total + 1;
+}
+Mark("a stream's items");
+
+total = total + await Through(One, waits);
+Mark("an async function as a value");
+
+let doubled = 2;
+total = total + await Through(n => await One(n * doubled) / doubled, waits);
+Mark("a lambda that awaits");
+
+total = total + await Through(Plain, waits);
+Mark("a function that waits for nothing, where one that gives a task is wanted");
+Console.Print(total);

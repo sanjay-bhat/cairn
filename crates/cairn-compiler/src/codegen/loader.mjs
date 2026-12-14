@@ -2899,6 +2899,14 @@ export async function instantiate(given = {}) {
   // paused. One that did neither panicked, and that is known here, before the code that
   // started it runs another line.
   let left;
+  // A function written straight onto a property (`task.wake = () => ...`) is one V8
+  // allocates in the old generation, taking it for a method that will live as long as its
+  // object. One made for a single wait is garbage there until a full collection, and
+  // keeps what it closes over beside it: a program that awaited in a loop grew by 150
+  // bytes an await, and a server by 18 MB, with the young generation grown to its limit
+  // by what looked like survivors. Handed through this it is allocated young, like any
+  // other function. (`tests/host/brief-waits` holds every kind of wait to it.)
+  const brief = (f) => f;
   const pause = (promise) => {
     left = "waiting";
     // Never settled once the program is over: the stack that waits is dropped where it
@@ -2915,10 +2923,10 @@ export async function instantiate(given = {}) {
     let woken;
     const cancelled = new Promise((resolve) => (woken = resolve));
     if (self) {
-      self.wake = () => {
+      self.wake = brief(() => {
         abort();
         woken(zero);
-      };
+      });
     }
     return pause(
       Promise.race([settled, cancelled]).then(
@@ -2940,7 +2948,7 @@ export async function instantiate(given = {}) {
   const hostSleep = (me, nanos) => {
     const self = tasks.get(me);
     const t = hostClock.timer(nanos);
-    if (self) self.wake = () => t.stop();
+    if (self) self.wake = brief(() => t.stop());
     return pause(t.done.finally(() => {
       if (self) self.wake = null;
     }));
@@ -2950,7 +2958,7 @@ export async function instantiate(given = {}) {
   const hostFinishes = (me, task, nanos) => {
     const self = tasks.get(me);
     const t = hostClock.timer(nanos);
-    if (self) self.wake = () => t.stop();
+    if (self) self.wake = brief(() => t.stop());
     return pause(
       Promise.race([task.done.then(() => 1, () => 1), t.done.then(() => 0)]).then((finished) => {
         if (finished) t.stop();
@@ -3036,7 +3044,7 @@ export async function instantiate(given = {}) {
       const self = tasks.get(me);
       return pause(
         new Promise((resolve) => {
-          if (self) self.wake = () => resolve(null);
+          if (self) self.wake = brief(() => resolve(null));
           task.done.then(() => {
             // Awaiting a task that was cancelled cancels the one that awaits.
             if (task.cancelled && self) self.cancelled = true;
@@ -3077,7 +3085,7 @@ export async function instantiate(given = {}) {
           if (group.told === group.tasks.length) return resolve(-1);
           group.notify = take;
         };
-        if (self) self.wake = () => resolve(-1);
+        if (self) self.wake = brief(() => resolve(-1));
         take();
       }).finally(() => {
         group.notify = null;
@@ -3141,10 +3149,10 @@ export async function instantiate(given = {}) {
       }
       if (stream.pending.length > 0) return finish(stream.pending.shift());
       if (stream.finished) return finish(null);
-      stream.give = (item) => {
+      stream.give = brief((item) => {
         stream.give = null;
         finish(item);
-      };
+      });
       if (stream.producer) return stream.resume?.();
       // Its first item: the producer starts, as a task of the stream's owner. One that
       // neither yields, finishes nor pauses has panicked, and the code that asked doesn't
@@ -3168,22 +3176,22 @@ export async function instantiate(given = {}) {
     };
     if (self) {
       // Cancelled while it waits: it stops waiting; an item meant for it goes to the next.
-      self.wake = () => {
+      self.wake = brief(() => {
         if (done) return;
         const queued = stream.queue.indexOf(ask);
         if (queued >= 0) stream.queue.splice(queued, 1);
         else if (stream.give) {
-          stream.give = (item) => {
+          stream.give = brief((item) => {
             stream.give = null;
             if (item !== null) stream.pending.push(item);
             const next = stream.queue.shift();
             if (next) next();
             else stream.asking = false;
-          };
+          });
         }
         done = true;
         settle(null);
-      };
+      });
     }
     if (over) throw ENDED;
     if (stream.asking) stream.queue.push(ask);
@@ -3203,11 +3211,11 @@ export async function instantiate(given = {}) {
     return pause(
       new Promise((resolve) => {
         if (!stream) return resolve();
-        stream.resume = () => {
+        stream.resume = brief(() => {
           stream.resume = null;
           resolve();
-        };
-        producer.wake = () => resolve();
+        });
+        producer.wake = brief(() => resolve());
         stream.give?.(item);
       }).finally(() => {
         if (producer) producer.wake = null;

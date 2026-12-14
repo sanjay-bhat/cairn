@@ -29,6 +29,13 @@ fn field(vt: ValType, mutable: bool) -> FieldType {
 impl Gen<'_> {
     /// The struct every value of the function type `fty` starts with, and the Wasm type of
     /// the function it points at (always the next index).
+    ///
+    /// A function that gives a `Task<T>` has a second way in, in the struct's second field
+    /// and of the type at the index after that: the same parameters, giving the `T`. It runs
+    /// the function on the caller's stack, and is what `await f(x)` calls (decision 0047: a
+    /// call awaited where it is made is a plain call). The first starts a task, which costs
+    /// a stack of its own, and the engine leaves some of each stack in its old generation
+    /// until a full collection: a server called its handler that way for every request.
     pub(super) fn closure_type(&mut self, fty: &Ty) -> Result<u32, Ty> {
         let Ty::Func(ps, r, _) = fty else {
             return Err(fty.clone());
@@ -38,7 +45,16 @@ impl Gen<'_> {
             return found.clone();
         }
         let base = self.gc.len() as u32;
-        for func in [None, Some((Vec::new(), Vec::new()))] {
+        let produces = match &**r {
+            Ty::Task(inner) => Some((**inner).clone()),
+            _ => None,
+        };
+        let code = Some((Vec::new(), Vec::new()));
+        let defs = match produces {
+            Some(_) => vec![None, code.clone(), code],
+            None => vec![None, code],
+        };
+        for func in defs {
             self.gc.push(GcDef {
                 fields: Vec::new(),
                 is_final: func.is_some(),
@@ -62,6 +78,13 @@ impl Gen<'_> {
             Ok(vt) => results.extend(vt),
             Err(inner) => problem = Some(inner),
         }
+        let mut plain = Vec::new();
+        if let Some(p) = &produces {
+            match self.valtype_of(p) {
+                Ok(vt) => plain.extend(vt),
+                Err(inner) => problem = Some(inner),
+            }
+        }
         if let Some(inner) = problem {
             self.gc_ids.insert(key, Err(inner.clone()));
             return Err(inner);
@@ -71,8 +94,22 @@ impl Gen<'_> {
             heap_type: HeapType::Concrete(base + 1),
         });
         self.gc[base as usize].fields = vec![field(sig, false)];
+        if produces.is_some() {
+            let sig = ValType::Ref(RefType {
+                nullable: true,
+                heap_type: HeapType::Concrete(base + 2),
+            });
+            self.gc[base as usize].fields.push(field(sig, false));
+            self.gc[base as usize + 2].func = Some((params.clone(), plain));
+        }
         self.gc[base as usize + 1].func = Some((params, results));
         Ok(base)
+    }
+
+    /// Whether the function values of the type whose struct is `base` have the second way
+    /// in: those that give a task do.
+    pub(super) fn has_plain(&self, base: u32) -> bool {
+        self.gc[base as usize].fields.len() == 2
     }
 
     /// The box a captured `var` of type `t` lives in.
@@ -123,6 +160,27 @@ impl Gen<'_> {
         g.emit(I::End);
         let mut body = g.finish((params, results), name);
         body.type_index = Some(base + 1);
+        Some(body)
+    }
+
+    /// The plain way into the `async` top-level function `i` as a function value: it drops
+    /// the struct argument and calls the function, on the caller's stack.
+    pub(super) fn fn_value_plain_body(&mut self, i: usize) -> Option<super::Body> {
+        let f = &self.fns[i];
+        let ret = f.ret.clone();
+        let fty = fn_value_type(f.params.clone(), &ret, true);
+        let name = format!("cairn.value.plain.{}", f.decl.name.name);
+        let base = self.closure_type(&fty).ok()?;
+        let (params, results) = self.gc[base as usize + 2].func.clone()?;
+        let mut g = FnGen::new(self, ret, false);
+        g.nparams = params.len() as u32;
+        for p in 1..params.len() {
+            g.emit(I::LocalGet(p as u32));
+        }
+        g.call(FuncKey::User(i));
+        g.emit(I::End);
+        let mut body = g.finish((params, results), name);
+        body.type_index = Some(base + 2);
         Some(body)
     }
 }
@@ -227,7 +285,9 @@ impl FnGen<'_, '_> {
                 _ => {}
             }
         }
-        let mut fields = vec![self.m.gc[base as usize].fields[0]];
+        let mut fields = self.m.gc[base as usize].fields.clone();
+        let fixed = fields.len() as u32;
+        let has_plain = self.m.has_plain(base);
         for c in &captures {
             fields.push(field(
                 match c {
@@ -298,7 +358,7 @@ impl FnGen<'_, '_> {
                 g.emit(I::LocalGet(me));
                 g.emit(I::StructGet {
                     struct_type_index: env,
-                    field_index: 1 + k as u32,
+                    field_index: fixed + k as u32,
                 });
                 g.emit(I::LocalSet(l));
                 match c {
@@ -340,9 +400,11 @@ impl FnGen<'_, '_> {
             let hidden = g.hidden;
             r.map(|()| {
                 let mut b = g.finish((sig_params.clone(), body_results), "lambda".into());
-                if produced.is_none() {
-                    b.type_index = Some(base + 1);
-                }
+                // An async lambda's body is its plain way in.
+                b.type_index = Some(match produced {
+                    Some(_) => base + 2,
+                    None => base + 1,
+                });
                 (b, hidden)
             })
         };
@@ -359,13 +421,25 @@ impl FnGen<'_, '_> {
             }
             g.start_task(body_key, &sig_params, p, span)?;
             g.emit(I::End);
-            let mut b = g.finish((sig_params, sig_results), "lambda.start".into());
+            let mut b = g.finish((sig_params.clone(), sig_results), "lambda.start".into());
             b.type_index = Some(base + 1);
             self.m.bodies.insert(key, b);
         }
+        // The plain way in: an async lambda's body; for a lambda that gives a task it
+        // didn't wait for (`x => Fetch(x)`), its code and then a wait for the task.
+        let plain = match (&produced, &**ret) {
+            (Some(_), _) => Some(self.m.func(body_key)),
+            (None, Ty::Task(inner)) if has_plain => {
+                Some(self.waits_for(base, key, &sig_params, inner, span)?)
+            }
+            _ => None,
+        };
 
         // The value: the function and what it captured.
         self.emit(I::RefFunc(func));
+        if let Some(plain) = plain {
+            self.emit(I::RefFunc(plain));
+        }
         for c in &captures {
             match c {
                 Capture::Value(_, l, ..) | Capture::Boxed(_, l, ..) | Capture::This(l, _) => {
@@ -393,8 +467,42 @@ impl FnGen<'_, '_> {
         let key = self.m.member_key(Member::FnValue(i));
         let func = self.m.func(key);
         self.emit(I::RefFunc(func));
+        if self.m.has_plain(base) {
+            let key = self.m.member_key(Member::FnValuePlain(i));
+            let plain = self.m.func(key);
+            self.emit(I::RefFunc(plain));
+        }
         self.emit(I::StructNew(base));
         Ok(fty)
+    }
+
+    /// The plain way into a function value whose code, `code`, gives a task it didn't wait
+    /// for: a function that calls the code and waits for the task. Gives its index.
+    fn waits_for(
+        &mut self,
+        base: u32,
+        code: FuncKey,
+        params: &[ValType],
+        inner: &Ty,
+        span: Span,
+    ) -> R<u32> {
+        let id = self.m.lambdas;
+        self.m.lambdas += 1;
+        let key = self.m.member_key(Member::Lambda(id));
+        let func = self.m.func(key);
+        let results: Vec<ValType> = self.valtype(inner, span)?.into_iter().collect();
+        let mut g = FnGen::new(&mut *self.m, inner.clone(), false);
+        g.nparams = params.len() as u32;
+        for k in 0..params.len() {
+            g.emit(I::LocalGet(k as u32));
+        }
+        g.call(code);
+        g.await_value(&Ty::Task(Box::new(inner.clone())), span)?;
+        g.emit(I::End);
+        let mut b = g.finish((params.to_vec(), results), "lambda.plain".into());
+        b.type_index = Some(base + 2);
+        self.m.bodies.insert(key, b);
+        Ok(func)
     }
 
     /// Calls the function value on the stack, of type `fty`, with `args`.
@@ -407,12 +515,30 @@ impl FnGen<'_, '_> {
         if args.len() != ptys.len() {
             return Err(());
         }
+        // Awaited where it is called, a function that gives a task is called the plain way,
+        // on this stack, as a named `async` function is (decision 0047).
+        let plain = match &**ret {
+            Ty::Task(inner) if self.m.has_plain(base) && self.awaited_here(span) => {
+                Some((**inner).clone())
+            }
+            _ => None,
+        };
         let f = self.new_local(ref_to(base));
         self.emit(I::LocalTee(f));
         for (a, p) in args.iter().zip(ptys) {
             if self.expr_as(&a.value, p)? == Ty::Never {
                 return Ok(Ty::Never);
             }
+        }
+        if let Some(inner) = plain {
+            self.emit(I::LocalGet(f));
+            self.emit(I::StructGet {
+                struct_type_index: base,
+                field_index: 1,
+            });
+            self.emit(I::CallRef(base + 2));
+            self.unwind_check();
+            return Ok(inner);
         }
         self.call_local(base, f);
         Ok((**ret).clone())
@@ -434,10 +560,9 @@ impl FnGen<'_, '_> {
         };
         let body_results: Vec<ValType> = self.valtype(r, span)?.into_iter().collect();
         let env = self.m.gc.len() as u32;
-        let fields = vec![
-            self.m.gc[base as usize].fields[0],
-            field(ref_to(inner_base), false),
-        ];
+        let mut fields = self.m.gc[base as usize].fields.clone();
+        let held_at = fields.len() as u32;
+        fields.push(field(ref_to(inner_base), false));
         self.m.gc.push(GcDef {
             fields,
             is_final: true,
@@ -452,7 +577,7 @@ impl FnGen<'_, '_> {
             (k, m.func(k))
         };
         let (key, func) = key_of(self.m);
-        let (body_key, _) = key_of(self.m);
+        let (body_key, body_func) = key_of(self.m);
         // The task's code: the function held, called with the arguments given.
         {
             let mut g = FnGen::new(&mut *self.m, (**r).clone(), false);
@@ -464,7 +589,7 @@ impl FnGen<'_, '_> {
             g.emit(I::RefCastNullable(HeapType::Concrete(env)));
             g.emit(I::StructGet {
                 struct_type_index: env,
-                field_index: 1,
+                field_index: held_at,
             });
             g.emit(I::LocalTee(f));
             for k in 1..sig_params.len() {
@@ -473,7 +598,9 @@ impl FnGen<'_, '_> {
             g.call_local(inner_base, f);
             g.close_owner();
             g.emit(I::End);
-            let b = g.finish((sig_params.clone(), body_results), "lambda".into());
+            // The plain way in: no task, the function held called on the caller's stack.
+            let mut b = g.finish((sig_params.clone(), body_results), "lambda".into());
+            b.type_index = Some(base + 2);
             self.m.bodies.insert(body_key, b);
         }
         // The value's own code: itself and the arguments, started as a task.
@@ -492,6 +619,7 @@ impl FnGen<'_, '_> {
         let held = self.new_local(ref_to(inner_base));
         self.emit(I::LocalSet(held));
         self.emit(I::RefFunc(func));
+        self.emit(I::RefFunc(body_func));
         self.emit(I::LocalGet(held));
         self.emit(I::StructNew(env));
         Ok(())

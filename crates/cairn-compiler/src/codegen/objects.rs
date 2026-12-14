@@ -170,6 +170,8 @@ pub(super) enum Member {
     Lambda(u32),
     /// The wrapper that makes a top-level function a function value.
     FnValue(usize),
+    /// An `async` top-level function as a value, called the plain way (`closure_type`).
+    FnValuePlain(usize),
     /// `cairn.task.run`, the export the host starts every task through.
     TaskRun,
     /// The code that starts a call to one `async` function as a task.
@@ -973,6 +975,7 @@ impl<'a> Gen<'a> {
             Member::TaskStart(_) => None,
             Member::TaskRun => self.task_run_body(),
             Member::FnValue(i) => self.fn_value_body(i),
+            Member::FnValuePlain(i) => self.fn_value_plain_body(i),
             Member::ListHof(t, name, x) => self.list_hof_body(&t, &name, &x),
             Member::Hash(t) => self.hash_body(&t),
             Member::Sip(kind) => self.sip_body(kind),

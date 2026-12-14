@@ -977,6 +977,47 @@ fn map_keys_are_hashed_with_siphash_under_a_seed_from_the_host() {
     );
 }
 
+/// A wait leaves nothing in the engine's old generation: the function a waiting task is
+/// woken by is allocated young (the loader's `brief`), where one written straight onto the
+/// task was allocated old and stayed until a full collection; and a function value awaited
+/// where it is called is a plain call, where it started a task, whose stack the engine
+/// leaves part of there. `tests/host/brief-waits` counts what 60,000 waits of each kind
+/// leave.
+#[test]
+fn a_wait_leaves_nothing_in_the_old_generation() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}brief-waits.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}brief-waits.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "a binding's promise: nothing kept\n\
+         a stream's items: nothing kept\n\
+         an async function as a value: nothing kept\n\
+         a lambda that awaits: nothing kept\n\
+         a function that waits for nothing, where one that gives a task is wanted: nothing kept\n\
+         300000\n",
+        "stderr: {stderr}"
+    );
+}
+
 /// Decision 0079: `Json.Read` reads a text in one pass when it is what nearly every caller
 /// sends, and the long way otherwise. The two must give one answer, on the texts a caller
 /// sends and on every small change to them; and the quick way has to be the way a text in

@@ -1,0 +1,61 @@
+//@ grant: Ffi
+// A function value that gives a task, awaited where it is called, is a plain call on the
+// caller's stack (decision 0047), whatever the value holds: an `async` function, a lambda
+// that awaits, a lambda that gives a task it didn't wait for, or a function that waits for
+// nothing where one that gives a task is wanted. Called and not awaited, each still starts
+// a task.
+uses Ffi;
+
+[Js("Promise.resolve")]
+async extern int Soon(int n) uses Ffi;
+
+async int Twice(int n) uses Ffi => await Soon(n) * 2;
+
+async void Say(string s) {
+    Console.Print("said " + s);
+}
+
+int Plus(int n) => n + 1;
+
+async Result<int, string> Half(int n) {
+    if (n % 2 != 0) {
+        return Err("odd");
+    }
+    return Ok(n / 2);
+}
+
+async int Apply(Func<int, Task<int>> f, int n) => await f(n);
+
+async int Both(Func<int, Task<int>> f, int n) {
+    let started = f(n);
+    let here = await f(n + 1);
+    return here + await started;
+}
+
+record Holder(Func<int, Task<int>> uses Ffi F);
+
+let k = 10;
+Console.Print(await Apply(Twice, 4));
+Console.Print(await Apply(n => await Twice(n) + k, 4));
+Console.Print(await Apply(n => Twice(n + k), 4));
+Console.Print(await Apply(Plus, 4));
+Console.Print(await Both(Twice, 1));
+Console.Print(await Both(n => await Twice(n) + k, 1));
+
+let say: Func<string, Task<void>> = Say;
+await say("so");
+
+let half: Func<int, Task<Result<int, string>>> = Half;
+Console.Print(await half(8));
+Console.Print(await half(7));
+
+let holder = Holder(n => await Twice(n) - 1);
+Console.Print(await holder.F(3));
+
+var count = 0;
+let counted: Func<int, Task<int>> uses Ffi = n => {
+    count = count + 1;
+    return await Soon(n + count);
+};
+Console.Print(await counted(1) + await counted(1));
+Console.Print(count);

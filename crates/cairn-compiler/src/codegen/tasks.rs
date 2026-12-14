@@ -856,7 +856,7 @@ impl FnGen<'_, '_> {
 
     /// With a task on the stack, or a tuple of them (`t`): waits, and leaves what they
     /// produced. A tuple's tasks are all running already; they are waited for in order.
-    fn await_value(&mut self, t: &Ty, span: Span) -> R<Ty> {
+    pub(super) fn await_value(&mut self, t: &Ty, span: Span) -> R<Ty> {
         match t {
             Ty::Task(inner) => {
                 let task = self.task_global(TASK);

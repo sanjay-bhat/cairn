@@ -3659,3 +3659,75 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   pause, against TypeScript's 0.6 to 0.7. The 99% mark doesn't see it. Not looked into.
 - **The power setting** made little difference to this build: 1.22× on, 1.20× off, every
   round of both within 0.02 ms. That morning's build wandered with it off.
+
+## 2026-12-13: the memory, and a stack for every request
+
+- **Asked.** The memory half of decision 0079's bar: 98.3 MB against TypeScript's 93.0.
+- **Measured first**, from inside both servers under the benchmark's load. The difference
+  was all heap: Cairn's 33 MB against 22, with about 60 MB outside it for each. Cairn's
+  young generation was at its 16 MB limit; a full collection forced at the end freed 5 MB
+  of its old generation and nothing of TypeScript's. TypeScript starts 19 MB higher (it
+  strips types at start), which is why a 12 MB difference in heap showed as 5 at the peak.
+- **Dead ends**, each measured and each no difference. The pool: one instance serves the
+  whole load, and taking the idle one first or last, or a pool of four, changed nothing.
+  The request's `AbortController`. Its log record. V8's pretenuring by allocation site,
+  switched off. Buffers registered with the `FinalizationRegistry`: none are, on this
+  path. The copy of the request's list on its way into the program. Promises that settle
+  on a later turn of the loop and not at once: one byte each.
+- **What narrowed it.** The do-nothing server showed the same garbage as the whole
+  service, and with the loader answering by itself, the program never woken, it peaked at
+  76 MB against 94. So: waking the program.
+- **First cause.** 200,000 awaits of a binding's promise from a program of ten lines:
+  41 MB to 70, 43 bytes of old generation an await, the young generation at its limit. The
+  same waits made by hand on a module with no loader kept nothing, so not the engine's
+  JSPI. Taking the loader's wait apart: without the race, 25 bytes still; without
+  `self.wake = () => { ... }`, none. V8 allocates a function literal written straight
+  onto a property in the old generation. Through a variable, none, and 48 MB.
+- **Fixed** with `brief`, a function that gives back what it is given, around each of the
+  ten such functions the loader makes for one wait (a binding's promise, a sleep, a task,
+  a group, a stream's item, a stream's producer).
+- **And the server didn't notice.** 96 MB before and after. The collector's log said each
+  young collection still promoted 40 KB, 1.15% of what was allocated, against
+  TypeScript's 0.02%.
+- **Second cause.** The engine alone, no Cairn: 60,000 calls through
+  `WebAssembly.promising` grew the old generation by 6 MB, 110 bytes a call, and by 15 MB,
+  257 a call, when each paused once. A stack of its own costs that, until a full
+  collection. In Cairn an `async` function awaited where it is called kept nothing, and
+  the same function called through a function value and awaited kept 78 bytes a call:
+  a function value that gives a task started one for every call, awaited or not. The
+  spec said so ("a function value always starts a task"). `Http.Serve` calls its handler
+  that way, once a request.
+- **Decided.** Decision 0047's rule, a call awaited where it is made is a plain call,
+  holds for a function value too. No new record: 0047 never said otherwise, the spec's
+  chapter 4 did, as a note of what milestone 5 had built, and it is changed.
+- **Built.** A function type that gives a `Task<T>` has a third type beside its struct
+  and its code's: the same parameters, giving the `T`. The struct's second field holds a
+  function of that type, and what a lambda captured starts after it. An async lambda's
+  body is that function; a named `async` function's is a wrapper that drops the struct;
+  a plain function given where one that gives a task is wanted (decision 0078) has its
+  call; and a lambda that gives a task it didn't wait for has one that calls it and
+  waits. `await f(x)` calls the second field. Every other call still starts a task.
+- **Weighed and not taken.** One way in that always runs plainly, with whoever doesn't
+  await starting the task around it: fewer functions in the module, but `Task.All` with a
+  function, `Select` on a stream and every list method given an `async` function would
+  each have had to change, and get it right. Two ways in leaves them as they were.
+- **Also weighed.** A 4 MB cap on the young generation, in place of 8: 87 MB before any
+  of this. Not taken: it hides the garbage and leaves the stack being made.
+- **Tested.** `tests/host/brief-waits` counts what 60,000 waits of each kind leave in the
+  old generation: a binding's promise, a stream's items, an `async` function as a value,
+  a lambda that awaits, a plain function as one that gives a task. It failed first for a
+  reason of its own: I had it await a task kept in a `let`, which is a task and costs what
+  the engine charges. `tests/corpus/run/await-function-value` awaits every kind in place
+  and beside a started one. The whole suite passes.
+- **Measured.** The server that answers `ok`: 94 MB to 79. The whole service: 96 to 85,
+  its heap 33 MB to 18, a full collection at the end freeing 1 MB for 5.
+- **The record**, five rounds, Low Power Mode on, after waiting out Spotlight: Cairn
+  0.47 ms and 0.57, 82.8 MB, 4,706 a second; TypeScript 0.40 and 0.49, 91.9 MB, 6,795;
+  Rust 0.29 and 0.35, 3.4 MB, 19,191. 1.17× TypeScript's slowest 1% and 0.90× its memory:
+  inside both bars for the first time. `bench/serve/results/2026-12-13c.json`.
+- **Left.** A lambda that gives a task it didn't wait for (`x => Fetch(x)`) still starts
+  that task when called and awaited: 89 bytes a call. Cairn's slowest request of all is
+  still one pause a round, 1.6 to 2.1 ms. And passing a named function that uses `Ffi`
+  where a `Func` that uses nothing is wanted was accepted in a call's argument while a
+  lambda in a `let` of that type was refused (C0263): seen while writing the corpus
+  program, not looked into.

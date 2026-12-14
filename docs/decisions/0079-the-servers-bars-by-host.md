@@ -1,6 +1,6 @@
 # 0079: The server's bars, by kind of host
 
-- Status: accepted (v0); it replaces the bar of [0064](0064-memory-at-scale.md) and nothing else in that record
+- Status: accepted (v0); it replaces the bar of [0064](0064-memory-at-scale.md) and nothing else in that record; which TypeScript its yardstick is, is amended by [0080](0080-the-typescript-the-bar-is-against.md)
 - Date: 2026-12-12
 
 ## Context

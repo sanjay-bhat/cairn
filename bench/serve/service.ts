@@ -71,7 +71,7 @@ async function handle(method: string, path: string, type: string, body: string):
     const text = prompt(ask);
     const reply = readReply(await model(text));
     if (reply === null) return [502, "", ""];
-    const answer = { user: ask.user, answer: reply.answer, cites: reply.cites, tokens: reply.tokens, promptBytes: utf8.encode(text).length };
+    const answer = { user: ask.user, answer: reply.answer, cites: reply.cites, tokens: reply.tokens, promptBytes: Buffer.byteLength(text) };
     return [200, "application/json", JSON.stringify(answer)];
   }
   if (path === "/health") return [200, "text/plain; charset=utf-8", "ok"];

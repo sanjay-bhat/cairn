@@ -955,6 +955,12 @@ Record: [0078](../decisions/0078-http-requests-and-serving.md).
 
 Record: [0079](../decisions/0079-the-servers-bars-by-host.md).
 
+### 0080: the TypeScript the server's bar is against
+
+**Found** by an independent review on 14 December 2026, the day after the record put Cairn inside both halves of [0079](#0079-the-servers-bars-by-kind-of-host)'s bar (1.17× on the slowest 1%, 0.90× on memory): the benchmark started TypeScript as `node service.ts`, as 0079's words have it, and Node's type stripper is about 25 MB of that process for as long as it runs. **Measured** the same day: TypeScript from its source 92.1 MB at peak, the same file with its types taken out first 67.1 MB, Cairn 81.8 MB. Against TypeScript as it is deployed Cairn was 1.22× on memory, over the bar, and about 1.18× on the slowest 1%, inside it; the record taken after the decision (`bench/serve/results/2026-12-14.json`, a noisier run) has 1.25× (84 MB against 67) and 1.22× (0.59 ms against 0.49). **Chosen** by the maintainer, of three (keep `node service.ts`; the compiled version; both as two bars): the yardstick is the same service **compiled to JavaScript before it runs**. The two numbers stay, 1.25× and no more memory. The memory half is a miss again and the record says so; TypeScript run from its source is still measured in every run and shown, as a fact and no bar. **Why**: a bar is for the comparison a reader takes it to be, and one met by a margin that is the other side's tooling says nothing about Cairn. The same review, and two beside it on the loader and the compiler, found some twenty-five defects, each fixed with a test ([journal](journal.md), 14 December). **Put off**, by the maintainer the same day: closing the memory gap waits for Phase 8, with `Split` and `Trim` in the module and a cheaper log record. **Open**: where the 13 MB more that Cairn grows by under load is.
+
+Record: [0080](../decisions/0080-the-typescript-the-bar-is-against.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

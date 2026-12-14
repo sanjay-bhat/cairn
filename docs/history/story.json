@@ -3855,6 +3855,35 @@
             "doc:bench/serve/README.md",
             "doc:docs/research/2026-12-12-server-memory.md"
           ]
+        },
+        {
+          "id": "d0080-compiled-typescript",
+          "title": "The referee checks the tape",
+          "scene": "fork",
+          "caption": "A day after Cairn was recorded inside both halves of the bar, an independent review found the TypeScript side had been run from its source, with 25 MB of Node's type stripper in its process. Compiled first, as one is deployed, TypeScript peaks at 67 MB against Cairn's 82. The bar moved to the compiled version, and the memory half is a miss again.",
+          "options": [
+            {
+              "label": "Keep node service.ts"
+            },
+            {
+              "label": "TypeScript compiled first",
+              "chosen": true
+            },
+            {
+              "label": "Both, as two bars"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A bar is for the comparison a reader takes it to be."
+            }
+          ],
+          "sources": [
+            "decision:0080",
+            "decision:0079",
+            "doc:bench/serve/README.md"
+          ]
         }
       ]
     },

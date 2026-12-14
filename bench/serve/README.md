@@ -2,12 +2,12 @@
 
 [Decision 0064](../../docs/decisions/0064-memory-at-scale.md) kept the garbage collector and said what would reopen the question: a server, measured under load against the same service in Rust. This folder is that measurement; `scripts/bench-serve.mjs` runs it.
 
-The bar it is held to depends on the host ([decision 0079](../../docs/decisions/0079-the-servers-bars-by-host.md), which replaced 0064's bar of twice Rust's everywhere). **On a JavaScript engine**, which is every host Cairn has: the slowest 1% of requests within 1.25× the TypeScript version's on the same engine, and peak memory no more than its. **On a native host**, which is not built: the slowest 1% within 1.5× Rust's and peak memory within twice Rust's, a target that a spike has to measure before it is promised.
+The bar it is held to depends on the host ([decision 0079](../../docs/decisions/0079-the-servers-bars-by-host.md), which replaced 0064's bar of twice Rust's everywhere). **On a JavaScript engine**, which is every host Cairn has: the slowest 1% of requests within 1.25× the TypeScript version's on the same engine, and peak memory no more than its. The TypeScript version is the one compiled to JavaScript first, as a service is deployed ([decision 0080](../../docs/decisions/0080-the-typescript-the-bar-is-against.md)); run from its source it is measured too, and is no bar. **On a native host**, which is not built: the slowest 1% within 1.5× Rust's and peak memory within twice Rust's, a target that a spike has to measure before it is promised.
 
 ```
 cargo build --release -p cairn
-node scripts/bench-serve.mjs                 # about eight minutes
-node scripts/bench-serve.mjs --quick         # a few seconds: do the three agree, does it run
+node scripts/bench-serve.mjs                 # about ten minutes
+node scripts/bench-serve.mjs --quick         # a few seconds: do the four agree, does it run
 node scripts/bench-serve.mjs --diagnose --cold --json bench/serve/results/<date>.json
 ```
 
@@ -18,18 +18,18 @@ One endpoint of the kind an AI app has. `POST /ask` takes a user, a question and
 | File | What |
 |---|---|
 | [service.crn](service.crn) | Cairn, served by `Http.Serve` on Node |
-| [service.ts](service.ts) | TypeScript on Node's own `node:http`, no framework: what the engine and its HTTP server cost by themselves |
+| [service.ts](service.ts) | TypeScript on Node's own `node:http`, no framework: what the engine and its HTTP server cost by themselves. Measured twice: with its types taken out first (`stripTypeScriptTypes`, the least a build does), which is the bar, and run from its source as `node service.ts`, where Node's type stripper stays in the process |
 | [rust/](rust/) | Rust as a Rust service is deployed: axum on tokio's multi-thread runtime, serde, built natively. A crate of its own, outside the workspace |
 | [load.rs](load.rs) | The load, standard library only, built with `rustc` |
 
-Before anything is timed, each version is sent the same 16 requests (64 to 2,489 bytes: no conversation, up to 24 turns of one), a request with an unknown property, one that isn't JSON, a path that doesn't exist and `GET /health`. The answers have to be the same, byte for byte where there is a body, or the run stops.
+Before anything is timed, each version is sent the same 16 requests (64 to 2,497 bytes: no conversation, up to 24 turns of one), a request with an unknown property, one that isn't JSON, a path that doesn't exist and `GET /health`. The answers have to be the same, byte for byte where there is a body, or the run stops.
 
 ## The load
 
 Decision 0064 left its shape to be settled when it was built. It is:
 
 - **500 requests a second, on a timetable**, over 32 connections kept open, for 20 seconds after 5 of warm-up. Request *n* is due at *n*/500 seconds whatever became of the ones before it, and its time is counted from when it was due. A server that stalls is charged for every request that should have gone out meanwhile; a loop that waits for each answer before sending the next would hide the stall.
-- **A rate every version sustains with room to spare**: about a sixth of what the slowest of the three can do. What is measured is how long an answer takes, not how long a queue is.
+- **A rate every version sustains with room to spare**: about a tenth of what the slowest of them can do now (a sixth when the load was settled), so one request is in flight at a time, nearly always. What is measured is how long an answer takes at a light load, not how long a queue is, and not how any of them behaves near its limit.
 - **Five rounds, taking turns**, each version started afresh for each round, and who goes first moving on by one. The time reported is the middle round's; the memory is the most any round held; the slowest request is the slowest of all five.
 - **Memory** is the resident set of the server's process, read ten times a second.
 - **Capacity** is measured apart: every connection sends as soon as it has its answer, for 4 seconds.
@@ -38,19 +38,23 @@ Decision 0064 left its shape to be settled when it was built. It is:
 
 ## What was measured
 
-13 December 2026, late in the evening, on a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS with Low Power Mode on, as it was for the earlier measurements), Node 24.20.0, rustc 1.100.0, without `wasm-opt`: [results/2026-12-13c.json](results/2026-12-13c.json). It is the first inside both bars, after a function value awaited where it is called became a plain call ("Then the memory", below). The one earlier that evening, [results/2026-12-13b.json](results/2026-12-13b.json), was the first inside the bar on time, after the work below on reading JSON and on the path to a handler. The one of that morning, [results/2026-12-13.json](results/2026-12-13.json), was the first with Cairn started as `cairn run` starts it, the engine's young generation capped (decision 0079). The two of 12 December ran uncapped: [results/2026-12-12b.json](results/2026-12-12b.json), after the first one's causes were worked on, and [results/2026-12-12.json](results/2026-12-12.json), the first.
+14 December 2026, on a MacBook Pro (Intel Core i9-9980HK, 16 threads, macOS with Low Power Mode on, as it was for the earlier measurements), Node 24.20.0, rustc 1.100.0, without `wasm-opt`: [results/2026-12-14.json](results/2026-12-14.json). It is the first against TypeScript compiled to JavaScript first, and the first after an independent review's fixes ("Then the review", below). The one of 13 December, late in the evening, [results/2026-12-13c.json](results/2026-12-13c.json), was recorded as the first inside both bars, after a function value awaited where it is called became a plain call ("Then the memory", below): it was, against TypeScript run from its source, which is what every record before 14 December measured against. The one earlier that evening, [results/2026-12-13b.json](results/2026-12-13b.json), was the first inside the bar on time, after the work below on reading JSON and on the path to a handler. The one of that morning, [results/2026-12-13.json](results/2026-12-13.json), was the first with Cairn started as `cairn run` starts it, the engine's young generation capped (decision 0079). The two of 12 December ran uncapped: [results/2026-12-12b.json](results/2026-12-12b.json), after the first one's causes were worked on, and [results/2026-12-12.json](results/2026-12-12.json), the first.
 
 | | Half under | 99% under | Slowest | Peak memory | At rest | Processor | Can do |
 |---|---|---|---|---|---|---|---|
-| Cairn | 0.47 ms | **0.57 ms** | 2.07 ms | **83 MB** | 53 MB | 22% of a core | 4,706 a second |
-| TypeScript | 0.40 ms | 0.49 ms | 1.68 ms | 92 MB | 74 MB | 16% | 6,795 a second |
-| Rust | 0.29 ms | 0.35 ms | 0.55 ms | 3.4 MB | 1.6 MB | 8% | 19,191 a second |
+| Cairn | 0.47 ms | **0.59 ms** | 3.74 ms | **84 MB** | 53 MB | 22% of a core | 4,632 a second |
+| TypeScript, compiled first (the bar) | 0.40 ms | 0.49 ms | 2.15 ms | 67 MB | 49 MB | 15% | 6,790 a second |
+| TypeScript, run from its source | 0.40 ms | 0.49 ms | 4.87 ms | 93 MB | 74 MB | 16% | 6,850 a second |
+| Rust | 0.29 ms | 0.35 ms | 2.60 ms | 4.0 MB | 1.6 MB | 8% | 19,147 a second |
+| *Cairn, 13 December, late* | *0.47 ms* | *0.57 ms* | *2.07 ms* | *83 MB* | *53 MB* | *22%* | *4,706 a second* |
 | *Cairn, earlier that evening* | *0.48 ms* | *0.59 ms* | *2.27 ms* | *98 MB* | *53 MB* | *24%* | *4,396 a second* |
 | *Cairn, that morning* | *0.54 ms* | *0.67 ms* | *1.62 ms* | *101 MB* | *53 MB* | *25%* | *3,582 a second* |
 | *Cairn, uncapped (12 December, second)* | *0.55 ms* | *0.70 ms* | *4.42 ms* | *197 MB* | *53 MB* | *25%* | *3,562 a second* |
 | *Cairn, 12 December, first* | *0.57 ms* | *0.81 ms* | *3.82 ms* | *204 MB* | *53 MB* | *27%* | *3,120 a second* |
 
-The five rounds agree to the hundredth: Cairn's 99% mark was 0.57 ms in four and 0.58 in one, TypeScript's 0.49 in four and 0.48 in one, Rust's 0.35 in every one (earlier that evening Cairn's was 0.59 in every round, and that morning 0.67 or 0.68). Cairn's peak was 81 to 83 MB in each round and TypeScript's 90 to 92. Cairn's slowest request of all is one pause a round, 1.6 to 2.1 ms against TypeScript's 0.6 to 0.7 (1.7 in one round), and was not looked into.
+This run was noisier than the one before it, and says so. Three rounds were run again because the machine held up the load's own thread (Cairn's twice, compiled TypeScript's once), and the first two rounds were slow for every version: in the first, the 99% mark was 0.67 ms for Cairn, 0.67 for compiled TypeScript and 0.56 for TypeScript from its source. The last three rounds agree: Cairn 0.58 to 0.59 ms, both TypeScripts 0.48 to 0.49, Rust 0.35 to 0.36, and the figure reported is the middle of all five. Cairn's 0.59 was 0.57 the day before (0.57 in four rounds and 0.58 in one); whether the difference is the review's fixes, some of which sit on the path of a request's log record, or the machine, was not established. Memory doesn't wander: Cairn peaked at 82 to 84 MB in every round, compiled TypeScript at 66 to 67, TypeScript from its source at 91 to 93. Cairn's slowest request in a round is still one pause, 0.7 to 3.7 ms, and was not looked into.
+
+The slowest 1% at this load falls among the requests that carry the largest body (one in sixteen), and past it the versions are closer than the bar suggests: the slowest 0.1% was 0.82 ms for Cairn, 0.77 for compiled TypeScript, 0.57 from source and 0.40 for Rust.
 
 A measurement needs the machine to itself. One taken that morning, while a browser's graphics process held a core, had every server about three times as slow, Rust's 99% mark at 1.01 ms, and is not kept; fifteen seconds of load on one server shows it before eight minutes are spent (half of Cairn's requests under 0.9 ms instead of 0.55).
 
@@ -64,15 +68,16 @@ A measurement needs the machine to itself. One taken that morning, while a brows
 
 With it off the processor is faster, and the middle request and what each server can do show it: about 38% less time and 50 to 70% more requests a second, for all three alike. The 99% mark doesn't follow: Rust's and TypeScript's are a little worse, and Cairn's wandered from 0.63 ms in the first three rounds to 0.74 and 0.75 in the last two, where every round with it on gave 0.67 or 0.68. Memory is the same either way (101 MB and 92). So Cairn's slowest 1% is 1.26× TypeScript's with it off and 1.38× with it on, against a bar of 1.25×: a miss both ways, and by how much depends on the power setting more than on anything in Cairn. The record stays the run with it on, because its rounds agree and the earlier measurements were taken that way; a figure from this machine says which setting it had. The evening's build was measured both ways too, and there the setting changed little: 0.59 ms against 0.49 with it on (1.22×) and 0.60 against 0.50 with it off (1.20×), every round of both within 0.02 ms.
 
-What ships: Cairn 131 KB (a module of 23.9 KB and a loader of 107 KB, 8 KB more than that morning, nearly all of it the second JSON reader) and TypeScript 4.4 KB of source, each beside Node; Rust 1.25 MB, the whole program. Built from nothing: Cairn in 35 ms; Rust in 45 seconds (cargo held to four jobs, its dependencies already downloaded).
+What ships: Cairn 133 KB (a module of 23.9 KB and a loader of 109 KB, 2 KB more than the day before, the review's fixes) and TypeScript 4.4 KB of source, each beside Node; Rust 1,250 KiB (1.28 MB), the whole program. Built from nothing, as measured on 12 December and not since: Cairn in 35 ms; Rust in 45 seconds (cargo held to four jobs, its dependencies already downloaded).
 
 ## Against the bar
 
-**Both halves are inside the bar set on 12 December 2026** (decision 0079), which is TypeScript's on the same engine: the time since the evening of 13 December, the memory since later that night.
+**The time is inside the bar and the memory is not.** The bar was set on 12 December 2026 (decision 0079) as TypeScript's on the same engine, and since 14 December that TypeScript is the one compiled to JavaScript first (decision 0080).
 
-- **The slowest 1%: 1.17× TypeScript's**, against a bar of 1.25×. That is 0.57 ms against 0.49; earlier that evening it was 0.59 (1.22×), that morning 0.67 (1.38×), uncapped 0.70 (1.43×), and in the first measurement 0.81 against 0.48.
-- **Peak memory: 0.90× TypeScript's**, against a bar of no more than its: 82.8 MB against 91.9 (98.3 against 93.0 earlier that evening, 1.06×, and 101.0 against 92.5 that morning), with the engine's young generation capped as `cairn run` starts every program. Uncapped, the same program held 197 MB the day before (2.1×), and 199 MB in a run of 13 December that started it both ways.
-- **Against Rust, built natively**: 1.64× on the slowest 1% and 24× on memory, from 2.3× and 53× in the first measurement. The bar these were first held to was twice Rust's on each (decision 0064); the first is inside it by a little and the second can't be on this host, which is why the bar changed.
+- **The slowest 1%: 1.22× TypeScript's**, against a bar of 1.25×. That is 0.59 ms against 0.49. Against TypeScript run from its source, which was the comparison until 14 December, it is the same 1.22×; on 13 December it was 0.57 (1.17×), earlier that evening 0.59 (1.22×), that morning 0.67 (1.38×), uncapped 0.70 (1.43×), and in the first measurement 0.81 against 0.48.
+- **Peak memory: 1.25× TypeScript's**, against a bar of no more than its: 84.2 MB against 67.1. Against TypeScript run from its source it is 0.91× (84.2 against 93.0), and that is the comparison under which the record of 13 December called it met, at 0.90×. About 25 MB of the from-source figure is Node's type stripper, loaded to run a `.ts` file and kept for as long as the process runs; no deployed service carries it. Under load Cairn grows by 31 MB from rest and compiled TypeScript by 18. The cap on the young generation no longer decides anything at this load: Cairn held 81.2 MB without it and 81.8 with it, and TypeScript 67 either way (20-second runs on 14 December). **The maintainer put closing this gap off to Phase 8** (14 December 2026), when the rest of the working parts are in.
+- **At its limit**, which the bar doesn't measure: Cairn answers 4,632 requests a second and compiled TypeScript 6,790, 1.47× as many, and at this load Cairn uses 1.48× the processor for the same requests. Sent as fast as each answers, Cairn held 98 MB and compiled TypeScript 74.
+- **Against Rust, built natively**: 1.7× on the slowest 1% and 21× on memory, from 2.3× and 53× in the first measurement. The bar these were first held to was twice Rust's on each (decision 0064); the first is inside it by a little and the second can't be on this host, which is why the bar changed.
 
 Decision 0064 says a miss names its cause before anything is built. These were the causes of the misses, each measured; the time's are from the first measurement, and what was done about them follows.
 
@@ -133,6 +138,8 @@ It was not the pool (one instance serves this whole load; taking the idle instan
 - **A stack a request.** `Http.Serve` calls its handler through a function value, and a function value that gives a task started one for every call, awaited or not, where a named function awaited where it is called has always been a plain call. A task runs on a stack of its own, and the engine, with no Cairn in it at all, leaves 110 to 257 bytes of each such stack in its old generation until a full collection: 60,000 calls through `WebAssembly.promising` grew it by 6 MB, and by 15 when each call paused once. A function value that gives a task now has a second way in, which runs it on the caller's stack, and `await f(x)` calls that ([spec, chapter 4](../../spec/04-async.md)).
 
 The server that answers `ok` went from 94 MB at its peak to 79 and the whole service from 96 to 85, its heap from 33 MB to 18, and a full collection at the end of the load frees 1 MB where it freed 5. The slowest 1% came down with it, 0.59 ms to 0.57, and what one process can do went up by 7%, a stack no longer being made for every request. `tests/host/brief-waits` counts what 60,000 waits of each kind leave in the old generation. Left as it was: a lambda that gives a task it didn't wait for (`x => Fetch(x)`) still starts that task when it is called and awaited.
+
+**Then the review.** On 14 December three independent reviewers were given the work since the first measurement, one each for the loader, the compiler and this benchmark's honesty. The benchmark's arithmetic was right. Its comparison was not what a reader would take it for, which is what decision 0080 settles; and this page claimed more than it had measured in several places, which are corrected above and listed under "Not measured". The loader and the compiler had about twenty-five defects between them, each fixed with a test (the journal for 14 December has them): the ones on a request's path are an own-property write for each attribute of a log record, a check that a body didn't finish arriving after the server was told to stop, and records built for JavaScript in arrays whose items are their own.
 
 **The memory is the engine's, then how much is allocated.**
 
@@ -201,4 +208,11 @@ A host says otherwise with `serve: { instances, queue }`.
 - **With `wasm-opt`.** It isn't installed on the machine that measured; CI's quick run has it.
 - **Hosts other than Node**, as decision 0064 says: Node first.
 - **A handler that waits**, against Rust. The pool's numbers above are Cairn's alone.
+- **Bodies over 2.5 KB.** The largest of the 16 is 2,497 bytes, and the slowest 1% falls among the requests that carry it (one in sixteen).
+- **More than one request in flight.** At 500 a second each version answers before the next is due. Nothing here says what the slowest 1% is at half of capacity, or with a handler that waits.
+- **Longer than 25 seconds.** What either JavaScript version holds after an hour is not known.
+- **Errors under load**, a cold start, TLS, a streamed answer, and a container's memory limit on Linux.
+- **The current build with Low Power Mode off, or uncapped, or with a log that goes somewhere.** Those figures above are from the builds they name.
+- **The launcher.** The benchmark starts `node` on the built program with the flag `cairn run` passes; the `cairn` process that would stand in front of it is not counted, and was not measured.
+- **Rounds that were run again.** A round the machine interfered with is repeated and its numbers are not kept, so the record can't show how often that happened.
 - **A shared machine.** CI runs `--quick` to see that the three agree and the pieces work, and judges no time: the slowest 1% there says more about the neighbours.

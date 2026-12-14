@@ -217,6 +217,11 @@ def serve_card():
         r = json.load(f)
     rows = {x["id"]: x for x in r["results"]}
     names = [("cairn", "Cairn"), ("typescript", "TypeScript"), ("rust", "Rust (native)")]
+    # The TypeScript version compiled to JavaScript first is the one the bar is against
+    # (decision 0080), measured since 14 December 2026.
+    compiled = r["bar"].get("against") == "typescript-compiled"
+    if compiled:
+        names = [("cairn", "Cairn"), ("typescript-compiled", "TypeScript"), ("typescript", "TypeScript, run from source"), ("rust", "Rust (native)")]
     for key, _ in names:
         if key not in rows:
             sys.exit(f"bench/serve/results/{runs[-1]} has no result for {key}")
@@ -245,10 +250,15 @@ def serve_card():
         + bars("Time the slowest 1% of requests took", "p99", lambda v: f"{v:.2f} ms")
         + "<p><b>Peak memory</b> of the server's process:</p>"
         + bars("Peak memory", "peakMb", lambda v: f"{v:.0f} MB")
-        + f'<p>On a JavaScript engine, the bar Cairn set itself is the TypeScript version on the same engine: the slowest 1% within {bar["p99"]["limit"]}× its, '
+        + f'<p>On a JavaScript engine, the bar Cairn set itself is the TypeScript version on the same engine'
+        + (', compiled to JavaScript first as one is deployed' if compiled else '')
+        + f': the slowest 1% within {bar["p99"]["limit"]}× its, '
         f'and no more memory. The slowest 1% is {bar["p99"]["ratio"]:.2f}× TypeScript\'s, {held(bar["p99"])} the bar; '
         f'peak memory is {bar["memory"]["ratio"]:.2f}× TypeScript\'s, {held(bar["memory"])} it. '
-        f'Against Rust, built natively, that is {bar["rust"]["p99"]:.1f}× and {bar["rust"]["memory"]:.0f}×: a native host for Cairn is not built, '
+        + (f'(Run from its source, TypeScript carries Node\'s type stripper in its process: against that, Cairn is '
+           f'{bar["fromSource"]["p99"]:.2f}× and {bar["fromSource"]["memory"]:.2f}×.) ' if compiled else "")
+        + f'This is a light load: {100 * load["rate"] / max(min(rows[k]["capacity"] for k, _ in names), 1):.0f}% of what the slowest of them can do. '
+        + f'Against Rust, built natively, that is {bar["rust"]["p99"]:.1f}× and {bar["rust"]["memory"]:.0f}×: a native host for Cairn is not built, '
         f'and its target is 1.5× and 2×. {esc(r.get("findings", ""))} '
         '<a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/serve">bench/serve</a> has the method and where the time goes.</p>'
         f'<p class="meta">Measured {esc(r["date"])} on {esc(r["cpu"] or "an unnamed CPU")} ({esc(r["platform"])}), Node {esc(r["node"])}, '

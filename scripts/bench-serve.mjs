@@ -15,7 +15,9 @@
 // second each can do when sent as fast as it answers, and what each ships (decision
 // 0065). The bar is on the slowest 1% and on peak memory (decision 0079, which replaced
 // 0064's): on a JavaScript engine, at most 1.25 times the TypeScript version's slowest 1%
-// and no more than its memory. How many times Rust's each is, is reported beside it.
+// and no more than its memory, the TypeScript version being the one compiled to
+// JavaScript first (decision 0080). How many times Rust's each is, and how many times
+// the TypeScript version's started from its source, is reported beside it.
 //
 // --quick is a short run that checks the three agree and the pieces work; its numbers
 // mean little. --diagnose adds Cairn with its request log off, and with its log written
@@ -25,6 +27,7 @@
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { createServer } from "node:net";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -101,6 +104,11 @@ function built(what, command, argv, options = {}) {
 const wasmOpt = spawnSync("wasm-opt", ["--version"], { encoding: "utf8" }).status === 0;
 const compiler = execFileSync(args.cairn, ["--version"], { encoding: "utf8" }).trim();
 built("bench/serve/service.crn", args.cairn, ["build", "--release", join(DIR, "service.crn"), "-o", join(OUT, "service.wasm")]);
+// The TypeScript version as one is deployed: compiled to JavaScript first. Started from
+// its source, Node loads its type stripper, which is 25 MB of the process for as long as
+// it runs and no part of the service (found by the review of 14 December 2026). Both are
+// measured, and the bar is against this one (decision 0080).
+writeFileSync(join(OUT, "service.compiled.mjs"), stripTypeScriptTypes(readFileSync(join(DIR, "service.ts"), "utf8"), { mode: "strip" }));
 built("bench/serve/load.rs", "rustc", ["--edition", "2021", "-C", "opt-level=3", "-o", join(OUT, "load"), join(DIR, "load.rs")]);
 // Into the repository's own `target`, so a second run builds nothing.
 const rustTarget = join(ROOT, "target", "bench-serve");
@@ -117,7 +125,8 @@ const cairnCommand = [process.execPath, cairnStartedWith, ...cairnProgram];
 /** The versions: how each is started on a port, and what it ships. */
 const SERVERS = [
   { id: "cairn", name: "Cairn", start: (port) => ({ argv: [...cairnCommand, `127.0.0.1:${port}`] }) },
-  { id: "typescript", name: "TypeScript", start: (port) => ({ argv: [process.execPath, join(DIR, "service.ts")], env: { PORT: String(port) } }) },
+  { id: "typescript", name: "TypeScript, from source", start: (port) => ({ argv: [process.execPath, join(DIR, "service.ts")], env: { PORT: String(port) } }) },
+  { id: "typescript-compiled", name: "TypeScript, compiled", start: (port) => ({ argv: [process.execPath, join(OUT, "service.compiled.mjs")], env: { PORT: String(port) } }) },
   { id: "rust", name: "Rust", start: (port) => ({ argv: [join(rustTarget, "release", "cairn-bench-serve")], env: { PORT: String(port) } }) },
 ];
 // What Cairn's request log costs: the same program with the log off, and with the log
@@ -236,7 +245,7 @@ for (const server of SERVERS.slice(1)) {
     if (said[i] !== expected[i]) fail(`the versions disagree on request ${i + 1}:\n  Cairn:   ${expected[i]}\n  ${server.name}: ${said[i]}`, 1);
   }
 }
-console.log(`The three versions give the same ${expected.length} answers.`);
+console.log(`The ${SERVERS.length} versions give the same ${expected.length} answers.`);
 
 // ------------------------------------------------------------------------------ measuring
 
@@ -273,7 +282,7 @@ async function round(server) {
     if (answered < wanted * 0.999 || timed.lost > 0 || timed.unsent > 0) {
       fail(`${server.name} answered ${answered} of ${wanted} requests at ${LOAD.rate} a second (${JSON.stringify(timed)}): the rate is more than it sustains`, 1);
     }
-    return { p50: timed.p50, p90: timed.p90, p99: timed.p99, max: timed.max, mean: timed.mean, peakMb: peak, atRestMb: atRest, cpuPercent: cpu, heldUpMs: timed.heldUp, runAgain: again };
+    return { p50: timed.p50, p90: timed.p90, p99: timed.p99, p999: timed.p999, max: timed.max, mean: timed.mean, peakMb: peak, atRestMb: atRest, cpuPercent: cpu, heldUpMs: timed.heldUp, runAgain: again };
   }
 }
 
@@ -308,6 +317,10 @@ for (const server of all) {
     p50: median(mine.map((r) => r.p50)),
     p99: median(mine.map((r) => r.p99)),
     max: Math.max(...mine.map((r) => r.max)),
+    // The 99.9% mark and the slowest request, each the middle round's: the slowest of
+    // all is one request of fifty thousand, and one round's accident.
+    p999: median(mine.map((r) => r.p999)),
+    maxMiddle: median(mine.map((r) => r.max)),
     peakMb: Math.max(...mine.map((r) => r.peakMb)),
     atRestMb: median(mine.map((r) => r.atRestMb)),
     cpuPercent: mine.some((r) => r.cpuPercent === null) ? null : median(mine.map((r) => r.cpuPercent)),
@@ -321,10 +334,17 @@ for (const server of all) {
 
 const by = Object.fromEntries(results.map((r) => [r.id, r]));
 const ratio = (a, b) => a / Math.max(b, 1e-9);
+// The bar is against the TypeScript version compiled to JavaScript first (decision 0080).
 const bar = {
-  against: "typescript",
-  p99: { limit: 1.25, ratio: ratio(by.cairn.p99, by.typescript.p99) },
-  memory: { limit: 1, ratio: ratio(by.cairn.peakMb, by.typescript.peakMb) },
+  against: "typescript-compiled",
+  p99: { limit: 1.25, ratio: ratio(by.cairn.p99, by["typescript-compiled"].p99) },
+  memory: { limit: 1, ratio: ratio(by.cairn.peakMb, by["typescript-compiled"].peakMb) },
+  // Beside it, and no bar: the same two against TypeScript started from its source, which
+  // is what decision 0079 measured against until 14 December 2026.
+  fromSource: {
+    p99: ratio(by.cairn.p99, by.typescript.p99),
+    memory: ratio(by.cairn.peakMb, by.typescript.peakMb),
+  },
   rust: { p99: ratio(by.cairn.p99, by.rust.p99), memory: ratio(by.cairn.peakMb, by.rust.peakMb) },
 };
 const pad = (s, n) => String(s).padEnd(n);
@@ -334,7 +354,8 @@ for (const r of results) {
   console.log(`${pad(r.name, 26)}${pad(`${r.p50.toFixed(2)} ms`, 12)}${pad(`${r.p99.toFixed(2)} ms`, 12)}${pad(`${r.max.toFixed(2)} ms`, 12)}${pad(`${r.peakMb.toFixed(1)} MB`, 13)}${pad(`${r.atRestMb.toFixed(1)} MB`, 10)}${pad(cpu, 11)}${r.capacity} a second`);
 }
 const verdict = (x) => `${x.ratio.toFixed(2)}× TypeScript's (${x.ratio <= x.limit ? "within" : "over"} the bar of ${x.limit}×)`;
-console.log(`\nCairn's slowest 1%: ${verdict(bar.p99)}. Cairn's peak memory: ${verdict(bar.memory)}.`);
+console.log(`\nAgainst TypeScript compiled to JavaScript first (the bar, decision 0080): Cairn's slowest 1% is ${verdict(bar.p99)}, and its peak memory ${verdict(bar.memory)}.`);
+console.log(`Against TypeScript started from its source, with Node's type stripper in its process: ${bar.fromSource.p99.toFixed(2)}× on the slowest 1% and ${bar.fromSource.memory.toFixed(2)}× on memory.`);
 console.log(`Against Rust, built natively: ${bar.rust.p99.toFixed(1)}× on the slowest 1% and ${bar.rust.memory.toFixed(0)}× on memory.`);
 const cpu = cpus()[0]?.model ?? null;
 console.log(`${LOAD.rate} requests a second over ${LOAD.connections} connections for ${LOAD.seconds} s after ${LOAD.warmup} s of warm-up, ${LOAD.rounds} round${LOAD.rounds === 1 ? "" : "s"} taking turns, on ${cpu ?? "an unknown CPU"}, Node ${process.versions.node}, ${wasmOpt ? "with" : "without"} wasm-opt.`);

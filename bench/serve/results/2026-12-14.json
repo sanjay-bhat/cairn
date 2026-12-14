@@ -1,0 +1,378 @@
+{
+ "date": "2026-12-14",
+ "quick": false,
+ "compiler": "cairn 0.0.0",
+ "node": "24.20.0",
+ "v8": "13.6.233.17-node.53",
+ "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+ "cpu": "Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz",
+ "cores": 16,
+ "memoryGb": 64,
+ "platform": "darwin x64",
+ "wasmOpt": false,
+ "load": {
+  "rate": 500,
+  "connections": 32,
+  "seconds": 20,
+  "warmup": 5,
+  "rounds": 5,
+  "capacitySeconds": 4,
+  "requests": 16,
+  "smallest": 64,
+  "largest": 2489
+ },
+ "bytes": {
+  "cairnWasm": 24455,
+  "cairnLoader": 111575,
+  "typescript": 4491,
+  "rust": 1280392
+ },
+ "build": null,
+ "cairnStartedWith": "--max-semi-space-size=8",
+ "bar": {
+  "against": "typescript-compiled",
+  "p99": {
+   "limit": 1.25,
+   "ratio": 1.2172131147540983
+  },
+  "memory": {
+   "limit": 1,
+   "ratio": 1.2547010537346452
+  },
+  "fromSource": {
+   "p99": 1.219712525667351,
+   "memory": 0.9054701285606251
+  },
+  "rust": {
+   "p99": 1.6732394366197183,
+   "memory": 20.94460641399417
+  }
+ },
+ "findings": "Speed is inside the bar and memory is not. Cairn's slowest 1% is 0.59 ms against 0.49 for TypeScript compiled to JavaScript first, 1.22 times against a bar of 1.25; its peak memory is 84 MB against 67, 1.25 times against a bar of no more. The record of the day before called the memory met: it compared with TypeScript run from its source, whose process carries about 25 MB of Node's type stripper, and an independent review found it (decision 0080 moved the bar to the compiled version). Under this load Cairn grows by 31 MB and compiled TypeScript by 18; where the difference is was not looked into, and closing it is put off to Phase 8 by the maintainer. The load is light, about a ninth of what Cairn can do: at its limit Cairn answers 4,632 requests a second to TypeScript's 6,790, and uses half as much processor again for the same requests. This run was noisier than the day before's: three rounds were run again and the first two were slow for every version. Cairn's 0.59 ms was 0.57 the day before; whether that is the review's fixes or the machine was not established.",
+ "results": [
+  {
+   "id": "cairn",
+   "name": "Cairn",
+   "p50": 0.468,
+   "p99": 0.594,
+   "max": 3.74,
+   "p999": 0.822,
+   "maxMiddle": 2.552,
+   "peakMb": 84.1875,
+   "atRestMb": 53.20703125,
+   "cpuPercent": 22.44,
+   "capacity": 4632,
+   "capacityPeakMb": 97.671875,
+   "rounds": [
+    {
+     "p50": 0.468,
+     "p90": 0.535,
+     "p99": 0.672,
+     "p999": 0.822,
+     "max": 2.826,
+     "mean": 0.479,
+     "peakMb": 82.79296875,
+     "atRestMb": 52.80078125,
+     "cpuPercent": 22.48,
+     "heldUpMs": 1.179,
+     "runAgain": 1
+    },
+    {
+     "p50": 0.469,
+     "p90": 0.523,
+     "p99": 0.6,
+     "p999": 2.055,
+     "max": 3.74,
+     "mean": 0.481,
+     "peakMb": 82.73046875,
+     "atRestMb": 53.23046875,
+     "cpuPercent": 22.52,
+     "heldUpMs": 1.069,
+     "runAgain": 1
+    },
+    {
+     "p50": 0.468,
+     "p90": 0.52,
+     "p99": 0.587,
+     "p999": 1.64,
+     "max": 2.552,
+     "mean": 0.476,
+     "peakMb": 84.1875,
+     "atRestMb": 53.58203125,
+     "cpuPercent": 22.44,
+     "heldUpMs": 0.275,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.47,
+     "p90": 0.522,
+     "p99": 0.594,
+     "p999": 0.74,
+     "max": 0.912,
+     "mean": 0.476,
+     "peakMb": 83.21484375,
+     "atRestMb": 53.20703125,
+     "cpuPercent": 22.44,
+     "heldUpMs": 0.172,
+     "runAgain": 1
+    },
+    {
+     "p50": 0.468,
+     "p90": 0.524,
+     "p99": 0.581,
+     "p999": 0.651,
+     "max": 0.741,
+     "mean": 0.475,
+     "peakMb": 82.33203125,
+     "atRestMb": 53.11328125,
+     "cpuPercent": 22.28,
+     "heldUpMs": 0.264,
+     "runAgain": 0
+    }
+   ]
+  },
+  {
+   "id": "typescript",
+   "name": "TypeScript, from source",
+   "p50": 0.398,
+   "p99": 0.487,
+   "max": 4.871,
+   "p999": 0.57,
+   "maxMiddle": 0.798,
+   "peakMb": 92.9765625,
+   "atRestMb": 74.34765625,
+   "cpuPercent": 15.72,
+   "capacity": 6850,
+   "capacityPeakMb": 96.08984375,
+   "rounds": [
+    {
+     "p50": 0.396,
+     "p90": 0.444,
+     "p99": 0.56,
+     "p999": 0.753,
+     "max": 4.871,
+     "mean": 0.405,
+     "peakMb": 92.9765625,
+     "atRestMb": 73.70703125,
+     "cpuPercent": 16.12,
+     "heldUpMs": 4.575,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.4,
+     "p90": 0.454,
+     "p99": 0.702,
+     "p999": 1.845,
+     "max": 2.754,
+     "mean": 0.414,
+     "peakMb": 92.4453125,
+     "atRestMb": 73.67578125,
+     "cpuPercent": 16.4,
+     "heldUpMs": 0.886,
+     "runAgain": 3
+    },
+    {
+     "p50": 0.398,
+     "p90": 0.439,
+     "p99": 0.48,
+     "p999": 0.552,
+     "max": 0.711,
+     "mean": 0.401,
+     "peakMb": 90.87890625,
+     "atRestMb": 74.76953125,
+     "cpuPercent": 15.72,
+     "heldUpMs": 0.266,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.398,
+     "p90": 0.441,
+     "p99": 0.487,
+     "p999": 0.57,
+     "max": 0.798,
+     "mean": 0.401,
+     "peakMb": 91.51953125,
+     "atRestMb": 74.34765625,
+     "cpuPercent": 15.68,
+     "heldUpMs": 0.189,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.397,
+     "p90": 0.438,
+     "p99": 0.482,
+     "p999": 0.55,
+     "max": 0.616,
+     "mean": 0.4,
+     "peakMb": 91.609375,
+     "atRestMb": 74.42578125,
+     "cpuPercent": 15.56,
+     "heldUpMs": 0.155,
+     "runAgain": 0
+    }
+   ]
+  },
+  {
+   "id": "typescript-compiled",
+   "name": "TypeScript, compiled",
+   "p50": 0.396,
+   "p99": 0.488,
+   "max": 2.149,
+   "p999": 0.768,
+   "maxMiddle": 1.644,
+   "peakMb": 67.09765625,
+   "atRestMb": 49.4453125,
+   "cpuPercent": 15.12,
+   "capacity": 6790,
+   "capacityPeakMb": 74.48046875,
+   "rounds": [
+    {
+     "p50": 0.399,
+     "p90": 0.462,
+     "p99": 0.668,
+     "p999": 0.768,
+     "max": 0.946,
+     "mean": 0.414,
+     "peakMb": 65.79296875,
+     "atRestMb": 49.0546875,
+     "cpuPercent": 15.4,
+     "heldUpMs": 0.227,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.396,
+     "p90": 0.438,
+     "p99": 0.491,
+     "p999": 1.525,
+     "max": 2.149,
+     "mean": 0.403,
+     "peakMb": 66.34765625,
+     "atRestMb": 49.10546875,
+     "cpuPercent": 15.16,
+     "heldUpMs": 0.304,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.395,
+     "p90": 0.439,
+     "p99": 0.486,
+     "p999": 1.094,
+     "max": 1.826,
+     "mean": 0.4,
+     "peakMb": 66.390625,
+     "atRestMb": 49.59375,
+     "cpuPercent": 15.12,
+     "heldUpMs": 0.253,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.395,
+     "p90": 0.438,
+     "p99": 0.481,
+     "p999": 0.578,
+     "max": 0.74,
+     "mean": 0.399,
+     "peakMb": 66.421875,
+     "atRestMb": 49.5546875,
+     "cpuPercent": 15.12,
+     "heldUpMs": 0.167,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.397,
+     "p90": 0.439,
+     "p99": 0.488,
+     "p999": 0.574,
+     "max": 1.644,
+     "mean": 0.401,
+     "peakMb": 67.09765625,
+     "atRestMb": 49.4453125,
+     "cpuPercent": 15.12,
+     "heldUpMs": 0.308,
+     "runAgain": 1
+    }
+   ]
+  },
+  {
+   "id": "rust",
+   "name": "Rust",
+   "p50": 0.288,
+   "p99": 0.355,
+   "max": 2.6,
+   "p999": 0.401,
+   "maxMiddle": 0.676,
+   "peakMb": 4.01953125,
+   "atRestMb": 1.6015625,
+   "cpuPercent": 7.88,
+   "capacity": 19147,
+   "capacityPeakMb": 4.3515625,
+   "rounds": [
+    {
+     "p50": 0.285,
+     "p90": 0.319,
+     "p99": 0.347,
+     "p999": 0.401,
+     "max": 0.676,
+     "mean": 0.286,
+     "peakMb": 4.01953125,
+     "atRestMb": 1.625,
+     "cpuPercent": 7.8,
+     "heldUpMs": 0.287,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.288,
+     "p90": 0.327,
+     "p99": 0.385,
+     "p999": 0.525,
+     "max": 2.6,
+     "mean": 0.291,
+     "peakMb": 3.7109375,
+     "atRestMb": 1.6015625,
+     "cpuPercent": 7.96,
+     "heldUpMs": 2.411,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.286,
+     "p90": 0.324,
+     "p99": 0.355,
+     "p999": 0.408,
+     "max": 1.424,
+     "mean": 0.289,
+     "peakMb": 3.66015625,
+     "atRestMb": 1.6015625,
+     "cpuPercent": 7.88,
+     "heldUpMs": 0.243,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.29,
+     "p90": 0.325,
+     "p99": 0.354,
+     "p999": 0.382,
+     "max": 0.546,
+     "mean": 0.291,
+     "peakMb": 3.17578125,
+     "atRestMb": 1.58984375,
+     "cpuPercent": 7.92,
+     "heldUpMs": 0.257,
+     "runAgain": 0
+    },
+    {
+     "p50": 0.289,
+     "p90": 0.326,
+     "p99": 0.356,
+     "p999": 0.391,
+     "max": 0.462,
+     "mean": 0.29,
+     "peakMb": 3.4296875,
+     "atRestMb": 1.66015625,
+     "cpuPercent": 7.88,
+     "heldUpMs": 0.173,
+     "runAgain": 0
+    }
+   ]
+  }
+ ]
+}

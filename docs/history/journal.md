@@ -3890,3 +3890,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   library's own declarations). Arithmetic charged for a clock it never reads; older than
   this work, and in 0081's open questions.
 
+## 2026-12-14: the deploying guide decision 0079 promised
+
+- **Found** by the benchmark's review: decision 0079 says a program started with `node`
+  directly gets no cap on the young generation, "and the guide to deploying one says to
+  pass it". There was no such guide. `docs/guide.md` is for people building the
+  compiler, not for people running what it builds.
+- **Written.** `docs/deploying.md`: what a build ships (the `.wasm` and its loader, and
+  nothing else), what each host needs, how to start it with its grants and its address,
+  the flag and why, logs, stopping, why it listens only on this machine and what that
+  means in a container, what a request is held to before the handler, what isn't built,
+  and where the measured numbers are.
+- **Checked against the code, and two of my sentences were wrong.** I had written that a
+  request finding no place in the pool is refused at once; it waits in the queue, and
+  only a full queue is refused. And I had given Deno and Bun minimum versions; CI runs
+  one version of each, which is what the page now says, with Deno's reported minimum
+  marked as reported.
+

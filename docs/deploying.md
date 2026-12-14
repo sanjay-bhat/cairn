@@ -1,0 +1,131 @@
+# Deploying a Cairn service
+
+What `cairn run` does for you on your laptop, a deployment has to do for itself. This page
+is the list: what you ship, how you start it, and the one flag that is easy to leave out
+and costs memory when you do ([decision 0079](decisions/0079-the-servers-bars-by-host.md)).
+
+Everything here is about a program that serves with `Http.Serve`
+([decision 0078](decisions/0078-http-requests-and-serving.md), [spec chapter 7](../spec/07-runtime.md)).
+A program that only computes needs the same build and the same flag, and none of the rest.
+
+## 1. What you ship
+
+```
+cairn build --release service.crn
+```
+
+That writes two files beside each other, and both go in the image:
+
+| File | What it is |
+|---|---|
+| `service.wasm` | the program |
+| `service.mjs` | the loader: the JavaScript that gives the program its capabilities, listens, and writes its log records |
+
+Nothing else. There is no runtime package to install and no `node_modules`; the loader is
+written fresh by each build and imports only what the host itself has. The benchmark's
+service is 133 KB of the two together, next to whichever JavaScript engine you run it on.
+
+## 2. What the machine needs
+
+| Host | Version |
+|---|---|
+| Node | 24 for a program that waits (`async`, `await`, `Http.Serve`): one with JavaScript Promise Integration on, which CI runs as 24.22. Node 22 runs a program that doesn't wait and refuses one that does at start, with exit code 2 |
+| Deno | CI runs 2.9.6; reported to have what a program that waits needs from 2.4 |
+| Bun | CI runs 1.4.5 |
+| Cloudflare Workers and other edge workers | the worker imports the `.wasm` itself and hands it to `instantiate` as `module`; it calls `serve.handle(request)` and the loader listens for nothing |
+
+The hosts CI actually runs each release on are in [spec chapter 7](../spec/07-runtime.md#hosts);
+a host is promised only when CI runs a program on it.
+
+## 3. How you start it
+
+```
+node --max-semi-space-size=8 service.mjs --grant Serve,Net,Clock --listen 127.0.0.1:8080
+```
+
+- **`--grant`** is the whole permission system at run time. The program declares what it
+  uses and the loader refuses to start unless the command grants it
+  ([decision 0063](decisions/0063-what-a-run-is-granted.md)). Grant what it asks for and
+  nothing more; `cairn why <Capability>` says what code can reach a capability, before you
+  grant it. More than one `--grant` is fine, as is `--grant Net,Clock`.
+- **`--listen`** is where it listens. `CAIRN_LISTEN` says the same thing, and `PORT` alone
+  sets the port; with none of them it is `127.0.0.1:8080`.
+- **`--max-semi-space-size=8`** is the one below.
+
+## 4. The flag that is easy to leave out
+
+`cairn run` starts Node with `--max-semi-space-size=8`, and `node service.mjs` does not.
+Pass it yourself.
+
+V8 sizes its young generation by how much memory the machine has, not by what the program
+needs, and a server that allocates steadily fills whatever it is given before anything is
+collected. The benchmark's service held 197 MB uncapped and 101 MB with the cap, at no cost
+in time ([bench/serve](../bench/serve/README.md)). At the benchmark's load the cap no longer
+decides the peak (81 MB either way, measured 14 December 2026) because the service now
+allocates far less, but under a heavier one it does, and it has never cost anything.
+
+The number is the launcher's own, `YOUNG_HALF_MB` in `crates/cairn/src/main.rs`, so a build
+of Cairn and this page can't drift apart by more than a release. If you set a size yourself
+in `NODE_OPTIONS`, `cairn run` leaves it alone and so should you.
+
+## 5. Logs
+
+Every request gets one record, as a line of JSON on stderr, with its method, path, status,
+duration and request id ([decision 0073](decisions/0073-logging.md)). Collect
+stderr and you have the access log; there is nothing to configure.
+
+- `CAIRN_LOG=debug`, `warn` or `off` changes the level, and `CAIRN_LOG=info,Acme.Billing=debug`
+  changes it per namespace.
+- `CAIRN_LOG_STREAM=stdout` sends the records to stdout instead.
+- A panic's message, its stack and any Cairn name stay in the log, under the request's id.
+  The `500` carries the id and nothing else, in `X-Request-Id` and in its body.
+
+## 6. Stopping
+
+Send `SIGINT` or `SIGTERM`. The server stops taking connections, answers every request it
+has already accepted, writes the records it still owes, and the program's `Http.Serve`
+returns so the rest of your program can run. A request whose body is still arriving when
+the stop comes is answered `503` with `Retry-After: 1` and logged like any other.
+
+Give it a few seconds in your orchestrator's stop timeout: how long depends on your longest
+handler, since each one in flight is allowed to finish.
+
+## 7. Behind something that terminates TLS
+
+The loader refuses to listen on anything but this machine's own address
+([decision 0072](decisions/0072-serving-state-and-caches.md)): there is no way yet to tell
+it that TLS or a layer that authenticates stands in front, so `--listen 0.0.0.0:8080` is an
+error at start, by design. Deploy it behind a proxy, an ingress or a sidecar on the same
+machine and point that at `127.0.0.1`.
+
+In a container that means the proxy and the service share a network namespace — the same
+pod, or the same `docker run` network. A service alone in a container with nothing in front
+of it is not something this release can do.
+
+## 8. What a request is held to
+
+Before your handler runs, and before the caller is known: a body over 1 MiB is a `413`, more
+than 100 headers a `431`, a body that isn't UTF-8 a `400`, JSON nested past 32 levels an
+`Err`, and a `POST` a page on another site could have sent unasked a `403`. A panic ends
+only its own request and the instance it happened in, which the pool replaces.
+
+The pool and the queue behind it are 256 and 256 by default, measured
+([bench/serve](../bench/serve/README.md)): a request that finds every instance busy waits in
+the queue, and one that finds the queue full too is answered `503` with `Retry-After: 1` at
+once rather than waiting.
+
+## 9. Not built in this release
+
+- Serving on an address off this machine (section 7).
+- Forms, and anti-forgery tokens for them: a request body is JSON.
+- Streamed and binary request or response bodies.
+- Reusing a connection after a call of yours was cancelled.
+
+## 10. What to expect of it
+
+Measured on one laptop, under a known load, against the same service written in TypeScript
+and in Rust: [bench/serve/README.md](../bench/serve/README.md). The short version as of
+14 December 2026 is that the slowest 1% of requests is 1.22× the TypeScript service's, and
+peak memory 1.25× its, against bars of 1.25× and no more
+([decision 0080](decisions/0080-the-typescript-the-bar-is-against.md)). Where each number
+comes from, and what has not been measured at all, is on that page.

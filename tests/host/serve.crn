@@ -33,6 +33,11 @@ async Response Handle(Request request) uses Clock {
         await Time.Sleep(Duration.Milliseconds(300L));
         return Response.Text("slow");
     }
+    // Longer than a test's stop lets a request run on (decision 0084).
+    if (request.Path == "/slower") {
+        await Time.Sleep(Duration.Milliseconds(3000L));
+        return Response.Text("slower");
+    }
     if (request.Path == "/boom") {
         let xs: List<int> = [];
         return Response.Text($"{xs[3]}");

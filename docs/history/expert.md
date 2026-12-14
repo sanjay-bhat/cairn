@@ -979,6 +979,12 @@ Record: [0082](../decisions/0082-bodies-of-bytes.md).
 
 Record: [0083](../decisions/0083-streamed-answers.md).
 
+### 0084: a stop lets the requests in flight finish
+
+**Found** on 14 December 2026, writing the guide to deploying: chapter 7 said that on a stop "a request in flight gets a `503`, `Http.Serve` returns in each instance, and the statements after it run", and the second half didn't hold where the first did, because cancelling an instance's tasks cancels the call of its `main` waiting in `Http.Serve`. **Chosen** by the maintainer, of two (let the requests in flight finish, with a limit; keep cancelling at once and correct the spec): the first. A stop takes no new request, answers what hasn't begun with a `503`, lets each request in flight finish and a streamed answer run on, for up to 10 seconds the host sets (`serve.drain`), and then cuts off what is left as before; every instance's `Http.Serve` returns and the statements after it run. **Why**: it is what `Shutdown` in Go, `close()` in Node and every orchestrator's grace period mean by a stop; a model's answer is the slow request, and cancelling it at a deploy throws away tokens already paid for; the limit keeps a stop a stop. **Built the same day.** Closing the listener had to be split from dropping its last connections: Node's server was told to close every connection 250 ms after the stop, and Bun's was stopped with `stop(true)`, each of which would have cut what the stop now lets finish. With it, `cairn run` hands `SIGINT` and `SIGTERM` sent to it alone on to the program, and the loader takes the same signal twice within a second for one, since a terminal's Ctrl-C reaches both.
+
+Record: [0084](../decisions/0084-a-stop-lets-requests-finish.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

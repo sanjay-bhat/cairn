@@ -82,19 +82,20 @@ stderr and you have the access log; there is nothing to configure.
 
 ## 6. Stopping
 
-Send `SIGINT` or `SIGTERM`. The server stops taking connections, answers each request in
-flight with `503` and `Retry-After: 1` and cancels its handler where it waits, writes the
-records it still owes, and stops. A request whose body is still arriving when the stop
-comes is answered the same way, and every one is logged. A streamed answer in flight is
-cut off. With no request in flight, the program's `Http.Serve` returns and the rest of
-your program runs; with one, not yet (a known gap: the handler's cancelling takes the
-program's `main` with it).
+Send `SIGINT` or `SIGTERM`. The server stops taking connections and answers anything not
+yet begun (a request waiting for an instance, one whose body was still arriving, one on a
+connection kept open) with `503` and `Retry-After: 1`. Each request in flight is let
+finish, and a streamed answer runs on, for up to 10 seconds ([decision
+0084](decisions/0084-a-stop-lets-requests-finish.md)); whatever is still running then is
+cut off, an answer not yet given becoming a `503`. Then the program's `Http.Serve`
+returns and the rest of your program runs, every request logged. `serve.drain` in the
+host's configuration changes the 10 seconds, in milliseconds.
 
 Under `cairn run`, the signal can go to `cairn` alone, which is what `docker stop` and
 Kubernetes do to the process they started: it hands the signal on to the program and
 exits as the program did. Started as `node service.mjs`, the program gets the signal
-itself. Either way the stop is quick, since nothing in flight is waited for: an
-orchestrator's default timeout is plenty.
+itself. Set your orchestrator's grace period above the drain: Docker's 10 seconds is the
+same as it, so give `docker stop` a `--time` of 15 or more; Kubernetes' 30 is plenty.
 
 ## 7. Behind something that terminates TLS
 

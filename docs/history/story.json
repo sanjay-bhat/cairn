@@ -3968,6 +3968,32 @@
             "decision:0060",
             "decision:0078"
           ]
+        },
+        {
+          "id": "d0084-stop-lets-requests-finish",
+          "title": "Closing time",
+          "scene": "fork",
+          "caption": "A stop used to answer every request in flight with a 503 and cancel it, which also stopped the code after the server's loop from running. Now no one new gets in, those being served finish, a streamed answer runs on, and after 10 seconds whatever is left is cut off.",
+          "options": [
+            {
+              "label": "Let them finish, with a limit",
+              "chosen": true
+            },
+            {
+              "label": "Keep cancelling at once"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The limit keeps a stop a stop."
+            }
+          ],
+          "sources": [
+            "decision:0084",
+            "decision:0078",
+            "doc:docs/deploying.md"
+          ]
         }
       ]
     },

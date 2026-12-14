@@ -22,9 +22,14 @@ console.log("a panic:", await status("/boom"), "then:", await status("/hello"));
 const flying = status("/slow");
 await new Promise((r) => setTimeout(r, 100));
 made.serve.stop();
+// It is let finish (decision 0084), and every instance's `Http.Serve` returns: each that
+// printed "starting" prints "stopped", but the one that panicked.
 console.log("in flight at the stop:", await flying);
 await made.serve.finished;
 console.log("the first instance:", await main);
+await new Promise((r) => setTimeout(r, 100));
+const count = (s) => lines.filter((l) => l === s).length;
+console.log("the statements after Http.Serve ran in each instance but the one that panicked:", count("starting") - count("stopped") === 1);
 console.log("after the stop:", await status("/hello"));
 
 const kinds = {};

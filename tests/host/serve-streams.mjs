@@ -12,7 +12,7 @@ const made = await instantiate({
   grant: ["Serve", "Clock"],
   output,
   log: (r) => records.push(r),
-  serve: { listen: "127.0.0.1:0", stall: 300, quiet: 100 },
+  serve: { listen: "127.0.0.1:0", stall: 300, quiet: 100, drain: 300 },
 });
 const main = made.call("main").then(() => "returned", (e) => e.name);
 const { port } = await made.serve.listening;
@@ -63,11 +63,16 @@ const ended = (path) => records.filter((r) => r.event === "http.request" && r.ur
   console.log("a panic halfway: the reader saw", seen, "| ended:", ended("/breaks"), "| the panic:", panic?.message);
 }
 
-// A stop with a stream in flight: cut, and recorded so.
+// A stop with a stream in flight: it runs on until the stop's `drain`, then is cut, and
+// recorded so (decision 0084).
 {
   const r = await fetch(base + "/forever");
   const reader = r.body.getReader();
   await reader.read();
+  // And a request whose handler would take longer than the stop allows.
+  const slower = fetch(base + "/slower").then((x) => x.status, () => "dropped");
+  await wait(50);
+  const stopped = performance.now();
   made.serve.stop();
   const seen = await (async () => {
     try {
@@ -77,9 +82,11 @@ const ended = (path) => records.filter((r) => r.event === "http.request" && r.ur
     }
   })();
   await made.serve.finished;
+  const took = performance.now() - stopped;
   await wait(50);
   await main;
   console.log("a stop with a stream in flight: the reader saw", seen, "| ended:", ended("/forever"));
+  console.log("and a request longer than the stop allows:", await slower, "| the stop took its limit and no more:", took >= 280 && took < 1500);
 }
 
 const sizes = records.filter((r) => r.event === "http.request" && r.url?.path === "/thinking").map((r) => r.http?.response?.body?.size);

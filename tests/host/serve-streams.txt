@@ -3,4 +3,5 @@ a reader that stops taking: ended: stalled | within the limit and some: true
 a quiet stream of events: comment lines first: true | then: "data: answer\n\n"
 a panic halfway: the reader saw a failure | ended: panic | the panic: index 3 is out of range for a list of 0
 a stop with a stream in flight: the reader saw a failure | ended: left,stopped
+and a request longer than the stop allows: 503 | the stop took its limit and no more: true
 bytes sent, as the record has them: 14

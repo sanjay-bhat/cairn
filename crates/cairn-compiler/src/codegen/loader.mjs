@@ -1359,7 +1359,8 @@ const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === 
 // behind a pool of 16, a queue of 256 had them waiting sixteen times that.
 // A streamed answer (decision 0083): a reader that takes nothing for `stall` milliseconds is
 // given up on, and events get a comment line after `quiet` milliseconds of nothing sent.
-const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100, stall: 30000, quiet: 15000 };
+// A stop lets the requests in flight finish for `drain` milliseconds (decision 0084).
+const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100, stall: 30000, quiet: 15000, drain: 10000 };
 
 // Where a streamed answer's items go, on Node's own server: an item is taken when Node has
 // it below its buffer's mark, or when the buffer has drained; `false` once the reader has
@@ -1500,11 +1501,13 @@ function loopback(hostname) {
 async function serveListen(hostname, port, answer, web) {
   if (HOST === "deno") {
     const server = Deno.serve({ hostname, port, onListen() {} }, web);
-    return { port: server.addr.port, close: () => server.shutdown() };
+    // Deno's shutdown takes no new connection and lets those answering finish.
+    return { port: server.addr.port, close: () => server.shutdown(), closeAll() {} };
   }
   if (HOST === "bun") {
     const server = Bun.serve({ hostname, port, fetch: web });
-    return { port: server.port, close: () => server.stop(true) };
+    // Bun's `stop()` lets those answering finish; `stop(true)` ends them.
+    return { port: server.port, close: () => server.stop(), closeAll: () => server.stop(true) };
   }
   if (!isNode) throw new CairnHostError("this host can't listen for requests: it serves by calling `serve.handle(request)`");
   const http = await import("node:http");
@@ -1579,11 +1582,16 @@ async function serveListen(hostname, port, answer, web) {
   });
   return {
     port: server.address().port,
-    // No new connection is taken, and one with nothing in flight is closed; the rest have
-    // a moment to carry their answers away.
+    // No new connection is taken, and one with nothing in flight is closed; those
+    // answering are let finish (decision 0084). When the stop is over, what is left has a
+    // moment to carry its answer away.
     close: () => {
       server.close();
       server.closeIdleConnections?.();
+    },
+    closeAll: () => {
+      // The last answer may still be on its way out: its connection is idle a turn later.
+      setImmediate(() => server.closeIdleConnections?.());
       setTimeout(() => server.closeAllConnections?.(), 250).unref?.();
     },
   };
@@ -1600,6 +1608,7 @@ function makeServer(options, spawn, emit) {
   const maxHeaders = sized("maxHeaders");
   const stallMs = sized("stall");
   const quietMs = sized("quiet");
+  const drainMs = sized("drain");
   const encoder = new TextEncoder();
   // A worker (Cloudflare's, a browser's) ends what one request started when that request
   // is over, and won't let another request wake it: an instance left waiting there for
@@ -2029,14 +2038,24 @@ function makeServer(options, spawn, emit) {
     }
   };
 
+  // A stop takes no new request, answers those waiting for an instance with a `503`, and
+  // lets the requests in flight finish, each instance's `Http.Serve` returning once its
+  // own has (decision 0084). What is still in flight after `drain` is cut off: a `503`
+  // for an answer not yet given, a streamed answer cut, and the instance's tasks
+  // cancelled where they wait. The server is finished when the last is over.
+  let draining = null;
+  let over = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
     listener?.close();
     for (const waiting of idle.splice(0)) waiting.end();
     for (const job of queue.splice(0)) job.resolve({ gone: true });
-    // Requests in flight are cancelled (chapter 7): their callers are told now, and the
-    // tasks answering them are cancelled where they wait.
+    heard(null);
+    draining = setTimeout(cutOff, drainMs);
+    drained();
+  };
+  const cutOff = () => {
     for (const seat of seats) {
       const job = seat.current;
       if (!job) continue;
@@ -2045,12 +2064,24 @@ function makeServer(options, spawn, emit) {
       else job.resolve({ gone: true });
       seat.cancel?.();
     }
+    end();
+  };
+  // Whether a stop's last request in flight is over: then the server is.
+  const drained = () => {
+    if (!stopped || over) return;
+    for (const seat of seats) if (seat.current) return;
+    end();
+  };
+  const end = () => {
+    if (over) return;
+    over = true;
+    clearTimeout(draining);
+    listener?.closeAll?.();
     // A sink that throws must not keep the server from finishing: `stopped` is set, so
     // a second `stop` would do nothing, and whoever waits for `finished` would wait on.
     try {
       written();
     } finally {
-      heard(null);
       finish();
     }
   };
@@ -2152,6 +2183,7 @@ function makeServer(options, spawn, emit) {
         if (!job || job.id !== id || !job.stream) return;
         mine.current = null;
         job.stream.end(Number(how));
+        drained();
       },
       // The bytes of the request being answered, when it said `2` (decision 0082).
       bytes: (id) => {
@@ -2167,6 +2199,7 @@ function makeServer(options, spawn, emit) {
         // An instance made for this request: its answer goes out when it has finished.
         if (fresh) mine.held = { job, answer };
         else job.resolve(answer);
+        drained();
       },
     };
     // The instance panicked: its request is answered with a `500`, and it is replaced when
@@ -2185,6 +2218,7 @@ function makeServer(options, spawn, emit) {
         const panic = asPanic(error);
         emit("ERROR", "Std.Http", "http.instance.panic", panic ? panic.message : String(error?.message ?? error), [["error.kind", "Panic"]]);
       }
+      drained();
       grow();
     };
     // The instance's program finished.
@@ -2195,6 +2229,7 @@ function makeServer(options, spawn, emit) {
       sent();
       if (job?.stream) job.stream.abort("left");
       else if (job) job.resolve({ gone: true });
+      drained();
       grow();
     };
     return mine;

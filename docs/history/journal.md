@@ -4060,3 +4060,26 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   choice (wait for handlers, or keep cancelling and live without the statements after)
   is the maintainer's.
 
+## 2026-12-14: a stop lets the requests in flight finish
+
+- **Decided by the maintainer**, two questions put after the small items. Several
+  `From`s on one type move after milestone 6 (`.MapErr(...)?` does a second error type
+  meanwhile). And a stop lets the requests in flight finish, for up to 10 seconds the
+  host sets, over cancelling them at once: decision 0084.
+- **Built.** The loader's `stop` closes the listener, answers what hasn't begun with a
+  `503`, and waits for each instance's request in flight, through every way one can end
+  (an answer, a stream's end, a panic, the instance finishing), until `drain`; then cuts
+  off what is left as before. `finished` waits for the last.
+- **What was in the way.** Closing the listener had been built for the stop that waited
+  for nothing: Node's server was told to close every connection 250 ms later, and Bun's
+  was stopped with `stop(true)`, which ends what is answering. Either would have cut a
+  request the stop now lets finish, the first by 250 ms. Closing is now two steps, the
+  listener at the stop and the last connections when it is over; and on Node the idle
+  ones once more a turn later, since the last answer is still on its way out when the
+  stop learns it was given.
+- **Tested.** A request in flight at the stop gets its answer (200, where it had a 503),
+  and every instance but the one that had panicked prints the line after its
+  `Http.Serve`. With a drain of 300 ms, a streamed answer runs on and is cut at it, a
+  request whose handler takes 3 seconds gets a `503` at it, and the stop takes its limit
+  and no more.
+

@@ -3524,3 +3524,50 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   in the benchmark's README, not in `results/`, so the site draws the record.
 - **Wrong earlier.** I told the maintainer the mode couldn't be why the morning's run was
   slow, which was right, and implied it made no difference worth measuring, which was not.
+
+## 2026-12-13: reading JSON in one pass, and what measuring first showed
+
+- **Asked.** "Yes, start it", of JSON read straight into records, which I had called the
+  largest cut left.
+- **Measured first, and it wasn't.** Reading a request's body took 7.5 µs over the
+  benchmark's mix (28 for the largest; `JSON.parse` 5.5). On the real server, by what each
+  variant can do with 32 connections kept busy, Low Power Mode off: Node's HTTP server
+  alone 60 µs a request, TypeScript's service 90, Cairn answering `ok` without looking
+  108, the whole Cairn service 168. Built up a step at a time: route 1, body read as JSON
+  13, prompt 10, stand-in model 14, reply read 9, answer written 12.
+- **So the miss is spread.** Of 78 µs over TypeScript: about 35 before the handler runs,
+  13 to 21 the request's log record, 30 the handler's work over TypeScript's. What I said
+  of JSON came from the first measurement's shares, before the reader was rewritten.
+- **A mistake in the measuring.** My script sent the server's log to a file for a while,
+  to see why a variant would not start. Every figure from those runs carried about 8 µs
+  of writing to disk. Run again to `/dev/null`, as the benchmark does.
+- **Built anyway, smaller.** The record's list still has it and it allocates a fifth of a
+  request. Not in the module: the profile put 3% of the reading there. In the loader,
+  `jsonQuick`: one pass led by the type, for a text whose properties come in the fields'
+  order; anything else throws to the reader there was. A `None` left out is read on the
+  quick way when the reading is strict, and not otherwise, since a forgiving reader looks
+  for a field left out under other spellings.
+- **What the profile said next.** A third of the time was a string read a character at a
+  time: one sticky pattern finds the plain stretch instead. Then `blank`: 12% of reading
+  a list of 24. `Array.from` over a length takes 0.8 µs for twelve items and 1.5 for
+  thirty-two; a literal takes 0.02. Literals to sixteen now, and past that
+  `Array(...kept)` from one kept array a length, 0.16 µs, to 256.
+- **Dead ends.** Comparing a property's name a character at a time instead of with
+  `startsWith` changed nothing. Kept, since it asks nothing of `String.prototype`.
+  A record whose two fields a forgiving reader could fill from one property, to test that
+  case: the checker refuses the type (C0299), so the case can't arise.
+- **Tested.** `tests/host/json-quick`: each text read alone (quick if it can be) and as
+  the second property of a record whose first comes after it (always the long way); 24
+  good texts, 54,069 with one small change of which 7,865 are still the value, 18
+  careless ones; every answer the same. That the quick way is the way taken is checked by
+  counting calls only the long way makes. Breaking the list's comma check in a copy made
+  the test fail. The whole suite passes.
+- **Measured after** (Low Power Mode off, so not the record): reading 4.3 µs for 7.5, the
+  largest 15 for 28; the service 158 µs for 168, 6,290 a second for 6,014; peak 95.7 MB
+  for 101.3, 1.04× TypeScript's. The 99% mark at 500 a second: 0.78 ms against
+  TypeScript's 0.60, where the run before the change had 0.64 against 0.51. Nothing to
+  read into either: the rounds range over 0.70 to 0.82. One run between was thrown away,
+  started as a build finished.
+- **Left.** The record's run, with Low Power Mode back on. The 35 µs before a handler
+  runs, which nothing on decision 0079's list names. The loader for a module that reads
+  JSON is 7 KB larger.

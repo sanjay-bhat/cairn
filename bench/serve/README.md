@@ -94,7 +94,26 @@ Running a handler under `await`, on a stack of its own, is *not* the cost: a hos
 - `ToBytes` encodes once: the bytes made to learn the length are kept for the write.
 - `prompt.ToBytes().Count`, the service's count of a prompt's bytes, made a buffer nothing could reach, which waited for the collector: 65 µs where a `let` cost 10, and the module's memory grew meanwhile. It now makes no buffer, and any buffer made in the middle of an expression is freed where it has been read.
 
-Timed in the handler alone, the largest request went from 338 µs to 233 and the mix from 183 to about 145. A request now allocates 42 KB (sampled on the running server, collected or not), from 73. What is left is spread thin, no source over 12%: what a suspended call costs the engine (5 KB), the JSON reader's tree and the arrays handed to the module (9 KB between them), `Split` making a string a word (2.4 KB), promises and their callbacks (4 KB), the request's log record (2.4 KB), and Node's own HTTP code. The next large cut is reading JSON straight into records.
+Timed in the handler alone, the largest request went from 338 µs to 233 and the mix from 183 to about 145. A request now allocates 42 KB (sampled on the running server, collected or not), from 73. What is left is spread thin, no source over 12%: what a suspended call costs the engine (5 KB), the JSON reader's tree and the arrays handed to the module (9 KB between them), `Split` making a string a word (2.4 KB), promises and their callbacks (4 KB), the request's log record (2.4 KB), and Node's own HTTP code. Reading JSON straight into records was taken for the next large cut. Measured, it was not: see below.
+
+**Where a request's time goes, measured before the next cut** (13 December 2026, Low Power Mode off). What a server can do with 32 connections kept busy says how long a request holds its one thread, and building the service up a step at a time says what each step adds:
+
+| | A request holds the thread for |
+|---|---|
+| Node's HTTP server alone, reading the body and answering `ok` | 60 µs |
+| The TypeScript service | 90 µs |
+| Cairn, answering `ok` without looking at the request | 108 µs |
+| Cairn, the whole service | 168 µs |
+
+Of the 78 µs Cairn spends over TypeScript, about 35 go before the handler does anything (the request handed to an instance of the program, its headers made a map, the answer checked on its way out), 13 to 21 on the request's log record, and the handler takes 60 where TypeScript's whole service takes 30: the body read as JSON 13, the prompt built 10, the stand-in model 14, its reply read 9, the answer written 12. So no one thing is the miss, and reading JSON was under a tenth of a request. The log record takes 4.6 µs built and written in a loop of nothing else, and three or four times that among everything else a request touches.
+
+**What was done then:**
+
+- `Json.Read` reads a text in one pass when it is what nearly every caller sends, each record's properties in its fields' order: no tree of what the text holds, and no second walk. Anything else it leaves to the reader there was, which reads the rest and says where a wrong text is wrong. `tests/host/json-quick` reads 54,000 texts both ways and the two agree.
+- A string's plain stretch is found by one pattern, where it was read a character at a time.
+- The loader's array of blank items, which every list crossing into the module is built on, cost 0.8 µs at twelve items and 1.5 at thirty-two: `Array.from` over a length defines each item through the engine's slowest path. Up to sixteen it is a literal now (0.02 µs), and past that it is made from a kept array of that length (0.16 µs).
+
+Reading a request's body went from 7.5 µs to 4.3 over the mix and from 28 to 15 for the largest (`JSON.parse` takes 5.5 there, and checks nothing). The whole service went from 168 µs to 158, 5,950 requests a second to 6,300, and from 101 MB to 96 at its peak, 1.04× TypeScript's. At 500 a second the 99% mark did not move by anything the rounds can show: ten microseconds is under the difference between two rounds with Low Power Mode off (0.70 to 0.82 ms). The loader a module that reads JSON ships with grew from 99 KB to 106.
 
 **The memory is the engine's, then how much is allocated.**
 

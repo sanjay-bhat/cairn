@@ -372,6 +372,7 @@ function own(entries) {
 // property, which asks nothing of `Array.prototype`, so a setter someone put there sees
 // no value and swallows none; and it costs a small part of defining each item in turn
 // (decision 0064's benchmark: a quarter of a request's time went on that).
+const BLANKS = { __proto__: null };
 function blank(n) {
   switch (n) {
     case 0:
@@ -392,8 +393,30 @@ function blank(n) {
       return [undefined, undefined, undefined, undefined, undefined, undefined, undefined];
     case 8:
       return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 9:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 10:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 11:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 12:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 13:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 14:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 15:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 16:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
     default:
-      return apply(arrayFrom, JsArray, [{ __proto__: null, length: n }]);
+      // `Array.from` over a length defines each item through the engine's slowest path:
+      // 0.8 µs for twelve items, where a literal takes 0.02 (measured for decision 0079,
+      // when a served request made several). Up to a size, one such array is kept for
+      // each length and never handed out: `Array(...its items)` makes the next of that
+      // length, by definition as before, in a fifth of the time.
+      if (n > 256) return apply(arrayFrom, JsArray, [{ __proto__: null, length: n }]);
+      return apply(JsArray, undefined, (BLANKS[n] ??= apply(arrayFrom, JsArray, [{ __proto__: null, length: n }])));
   }
 }
 
@@ -1722,6 +1745,9 @@ class JsonObject {
 
 // A number as JSON writes one, from where the reader stands.
 const JSON_NUMBER = /-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/y;
+// The stretch of a string with nothing to work out: no quote, backslash or control character.
+// Asked from where a reader stands, its `lastIndex` is where the stretch ends.
+const JSON_PLAIN = /[^"\\\x00-\x1f]*/y;
 // What may follow a backslash in a string, but for `u`.
 const JSON_ESCAPES = { __proto__: null, '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
 
@@ -1765,11 +1791,13 @@ function jsonParse(text) {
     let from = at;
     let out = "";
     for (;;) {
+      JSON_PLAIN.lastIndex = at;
+      JSON_PLAIN.test(text);
+      at = JSON_PLAIN.lastIndex;
       if (at >= n) bad("a string that doesn't end");
       const c = text.charCodeAt(at++);
       if (c === 34) return out === "" ? text.slice(from, at - 1) : out + text.slice(from, at - 1);
       if (c < 32) bad("a control character in a string");
-      if (c !== 92) continue;
       out += text.slice(from, at - 1);
       const e = text[at++];
       if (e === "u") {
@@ -1870,6 +1898,207 @@ function jsonParse(text) {
   const out = value(0);
   space();
   if (at < n) bad("more text after the value");
+  return out;
+}
+
+// What the quick reader throws at anything it leaves to the long way. Nothing else sees it.
+const JSON_SLOW = { __proto__: null };
+
+// What the quick reader does with a descriptor, worked out the first time it meets one and
+// kept on it under a symbol, which nothing that reads a descriptor's own names sees.
+const JSON_PLAN = Symbol("plan");
+const PLAN_OPT = 1;
+const PLAN_PATCH = 2;
+const PLAN_LIST = 3;
+const PLAN_REC = 4;
+const PLAN_OTHER = 5;
+
+function jsonPlan(d, types) {
+  let plan = { __proto__: null, kind: PLAN_OTHER, inner: null, fields: null, names: null };
+  if (hasOwn(d, "opt")) plan = { __proto__: null, kind: PLAN_OPT, inner: d.opt, fields: null, names: null };
+  else if (hasOwn(d, "patch")) plan = { __proto__: null, kind: PLAN_PATCH, inner: d.patch, fields: null, names: null };
+  else if (hasOwn(d, "list")) plan = { __proto__: null, kind: PLAN_LIST, inner: d.list, fields: null, names: null };
+  else if (hasOwn(d, "rec")) {
+    // Each field's name as JSON text writes one that needs no escape, the quotes included.
+    // A record with a name that would need one is left to the long way.
+    const fields = types[d.rec].fields;
+    const names = blank(fields.length);
+    let plainNames = true;
+    for (let i = 0; i < fields.length; i++) {
+      const wire = fields[i][2];
+      if (!/^[\x20\x21\x23-\x5b\x5d-\x7e]*$/.test(wire)) plainNames = false;
+      names[i] = `"${wire}"`;
+    }
+    if (plainNames) plan = { __proto__: null, kind: PLAN_REC, inner: null, fields, names };
+  }
+  d[JSON_PLAN] = plan;
+  return plan;
+}
+
+/**
+ * `text` read as descriptor `top` in one pass, into the plain form, for the text nearly
+ * every caller sends: a record's properties in its fields' order, each of the kind its
+ * field wants. It builds no tree of what the text holds and walks nothing twice, which
+ * was a fifth of what a request to the benchmark's server allocated (decision 0079).
+ *
+ * It reads nothing the long way wouldn't read the same. Anything else, it gives up on
+ * (`JSON_SLOW`, or the `WrongShape` of a value that doesn't fit): a property out of order,
+ * unknown or given twice, a name written with an escape, a tuple, a set, a map, a
+ * `Result`, an enum with data, and a text that isn't JSON. `json_read` then reads the text
+ * again the long way, which reads those and says where a wrong one is wrong. A change to
+ * what `jsonParse` or `jsonIn` accept is a change here, and `tests/host/json-quick` holds
+ * the two to one answer.
+ */
+function jsonQuick(text, top, cx, strict) {
+  let at = 0;
+  const n = text.length;
+  const types = cx.types;
+  // Whether `word` is what the text holds from where the reader stands: a short word, so
+  // a character at a time, which the engine compiles to less than a call.
+  const here = (word) => {
+    for (let i = 0; i < word.length; i++) if (text.charCodeAt(at + i) !== word.charCodeAt(i)) return false;
+    return true;
+  };
+  const slow = () => {
+    throw JSON_SLOW;
+  };
+  const space = () => {
+    for (;;) {
+      const c = text.charCodeAt(at);
+      if (c !== 32 && c !== 10 && c !== 9 && c !== 13) return;
+      at++;
+    }
+  };
+  // A string and a number, as `jsonParse` reads each.
+  const string = () => {
+    at++;
+    let from = at;
+    let out = "";
+    for (;;) {
+      JSON_PLAIN.lastIndex = at;
+      JSON_PLAIN.test(text);
+      at = JSON_PLAIN.lastIndex;
+      if (at >= n) slow();
+      const c = text.charCodeAt(at++);
+      if (c === 34) return out === "" ? text.slice(from, at - 1) : out + text.slice(from, at - 1);
+      if (c < 32) slow();
+      out += text.slice(from, at - 1);
+      const e = text[at++];
+      if (e === "u") {
+        const hex = text.slice(at, at + 4);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) slow();
+        out += String.fromCharCode(parseInt(hex, 16));
+        at += 4;
+      } else {
+        const plain = e === undefined ? undefined : JSON_ESCAPES[e];
+        if (plain === undefined) slow();
+        out += plain;
+      }
+      from = at;
+    }
+  };
+  const number = () => {
+    JSON_NUMBER.lastIndex = at;
+    const m = JSON_NUMBER.exec(text);
+    if (m === null || m[0].length > 400) slow();
+    at += m[0].length;
+    if (m[2] === undefined && m[3] === undefined && m[0].length > 15) {
+      const big = BigInt(m[0]);
+      if (big > 9007199254740991n || big < -9007199254740991n) return big;
+    }
+    return Number(m[0]);
+  };
+  // A value that is no object and no array.
+  const scalar = () => {
+    const c = text.charCodeAt(at);
+    if (c === 34) return string();
+    if (c === 116 && here("true")) return (at += 4), true;
+    if (c === 102 && here("false")) return (at += 5), false;
+    if (c === 110 && here("null")) return (at += 4), null;
+    if (c === 123 || c === 91 || at >= n) slow();
+    return number();
+  };
+  // `depth` is how deep in the text, as `jsonParse` counts it.
+  const value = (d, depth) => {
+    if (depth > JSON_DEPTH) slow();
+    space();
+    if (typeof d === "string") return jsonIn(d, scalar(), cx, null, depth, strict);
+    const plan = d[JSON_PLAN] ?? jsonPlan(d, types);
+    const c = text.charCodeAt(at);
+    switch (plan.kind) {
+      case PLAN_REC: {
+        if (c !== 123) slow();
+        at++;
+        const fields = plan.fields;
+        const names = plan.names;
+        const count = fields.length;
+        const out = blank(count);
+        space();
+        let i = 0;
+        let more = text.charCodeAt(at) !== 125;
+        if (!more) at++;
+        while (more) {
+          // The property here is the next field's, or that field was left out (a `None`,
+          // a `Keep`) and it is a later one's. A reader that isn't strict looks for a
+          // field left out under its other spellings, which this doesn't, so for it no
+          // field may be left out.
+          for (;;) {
+            if (i === count) slow();
+            if (here(names[i])) break;
+            if (!strict) slow();
+            out[i] = jsonIn(fields[i][1], undefined, cx, null, depth + 1, strict);
+            i++;
+          }
+          at += names[i].length;
+          space();
+          if (text.charCodeAt(at++) !== 58) slow();
+          out[i] = value(fields[i][1], depth + 1);
+          i++;
+          space();
+          const next = text.charCodeAt(at++);
+          if (next === 125) more = false;
+          else if (next !== 44) slow();
+          else space();
+        }
+        for (; i < count; i++) {
+          if (!strict) slow();
+          out[i] = jsonIn(fields[i][1], undefined, cx, null, depth + 1, strict);
+        }
+        return out;
+      }
+      case PLAN_LIST: {
+        if (c !== 91) slow();
+        at++;
+        space();
+        if (text.charCodeAt(at) === 93) return at++, [];
+        let out = blank(8);
+        let count = 0;
+        for (;;) {
+          const held = value(plan.inner, depth + 1);
+          if (count === out.length) out = grown(out);
+          out[count++] = held;
+          space();
+          const next = text.charCodeAt(at++);
+          if (next === 93) {
+            out.length = count;
+            return out;
+          }
+          if (next !== 44 || count >= MAX_ITEMS) slow();
+        }
+      }
+      case PLAN_OPT:
+        if (c === 110 && here("null")) return (at += 4), undefined;
+        return value(plan.inner, depth);
+      case PLAN_PATCH:
+        if (c === 110 && here("null")) return (at += 4), [1];
+        return [2, value(plan.inner, depth)];
+    }
+    // An enum with no data is its case's name. The rest are read the long way.
+    return jsonIn(d, scalar(), cx, null, depth, strict);
+  };
+  const out = value(top, 0);
+  space();
+  if (at < n) slow();
   return out;
 }
 
@@ -2163,6 +2392,12 @@ function makeJson(module) {
     // `Result<T, JsonError>` in the plain form: the value, or where and why it isn't one.
     json_read: (text, k, strict) => {
       const t = load();
+      try {
+        return [0, jsonQuick(text, t.descs[k], t.cx, strict !== 0)];
+      } catch (e) {
+        // Not what the quick reader reads: the long way reads it, or says why it isn't one.
+        if (e !== JSON_SLOW && !(e instanceof WrongShape)) throw e;
+      }
       try {
         const read = jsonParse(text);
         try {

@@ -977,6 +977,46 @@ fn map_keys_are_hashed_with_siphash_under_a_seed_from_the_host() {
     );
 }
 
+/// Decision 0079: `Json.Read` reads a text in one pass when it is what nearly every caller
+/// sends, and the long way otherwise. The two must give one answer, on the texts a caller
+/// sends and on every small change to them; and the quick way has to be the way a text in
+/// order goes, or the test would pass with it never run.
+#[test]
+fn the_quick_json_reader_agrees_with_the_long_way() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}json-quick.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}json-quick.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "good texts read both ways: 24\n\
+         quick for a text in order: true\n\
+         long for the same text inside another: true\n\
+         long for a property out of order: true\n\
+         changed texts: 54069, still the value: 7865\n\
+         careless texts read: 9\n\
+         the two ways agree on every text\n",
+        "{stderr}"
+    );
+}
+
 /// The goal of Phase 2's last milestone: JavaScript reads and writes a Cairn `Bytes` in
 /// place, and buffers the program drops are released by the collector.
 #[test]

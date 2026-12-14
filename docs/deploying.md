@@ -114,14 +114,27 @@ The pool and the queue behind it are 256 and 256 by default, measured
 the queue, and one that finds the queue full too is answered `503` with `Retry-After: 1` at
 once rather than waiting.
 
-## 9. Not built in this release
+## 9. Streamed answers
+
+A handler that returns `Response.Events(...)`, `Response.Lines(...)` or `Response.Stream(...)`
+([decision 0083](decisions/0083-streamed-answers.md)) holds its instance until the stream is
+over, so the pool's size (256 by default) is also how many streams can be in flight at
+once. A reader that takes nothing for 30 seconds is given up on (`serve.stall` in the
+host's configuration, in milliseconds). For server-sent events the host already sends
+`X-Accel-Buffering: no`, which nginx needs before it passes a stream on as it comes, and a
+comment line after 15 quiet seconds (`serve.quiet`), so a proxy with an idle timeout of a
+minute or so keeps the connection. A proxy that compresses has to flush each piece; one
+that buffers whole responses has to be told not to for `text/event-stream`. The request's
+log record is written when the stream ends, and says how it ended.
+
+## 10. Not built in this release
 
 - Serving on an address off this machine (section 7).
 - Forms, and anti-forgery tokens for them: a request body is JSON.
-- Streamed request or response bodies. (Bodies of bytes are built: a request's body is text or bytes by its `Content-Type`, [decision 0082](decisions/0082-bodies-of-bytes.md).)
+- Streamed request bodies. (Bodies of bytes are built, a request's body text or bytes by its `Content-Type`, [decision 0082](decisions/0082-bodies-of-bytes.md); and so are streamed answers, below.)
 - Reusing a connection after a call of yours was cancelled.
 
-## 10. What to expect of it
+## 11. What to expect of it
 
 Measured on one laptop, under a known load, against the same service written in TypeScript
 and in Rust: [bench/serve/README.md](../bench/serve/README.md). The short version as of

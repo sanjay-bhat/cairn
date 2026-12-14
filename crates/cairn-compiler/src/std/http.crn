@@ -212,7 +212,7 @@ public opaque record Request(string Verb, string Address, Map<string, string> Fi
 /// `Response.Status(404)`, then `.WithStatus(201)`, `.WithHeader("Location", url)` and
 /// `.Public(maxAge: Duration.Minutes(5L))`. The host sends it `Cache-Control: no-store`
 /// unless it is `Public`.
-public opaque record Response(int Code, List<string> HeaderNames, List<string> HeaderValues, string Written, string ContentType, long MaxAge, Bytes? Raw) {
+public opaque record Response(int Code, List<string> HeaderNames, List<string> HeaderValues, string Written, string ContentType, long MaxAge, Bytes? Raw, Stream<Bytes>? Chunks, Stream<string>? Pieces, string Kind) {
     /// The status: what a test asks of its handler's answer, with `Header` and `Content`.
     public int StatusCode => Code;
 
@@ -221,17 +221,93 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
     public string Content => if (Raw is Some(raw)) Host.TextLossy(raw) else Written;
 
     /// `text` as `text/plain`, with status 200.
-    public static Response Text(string text, string contentType = "text/plain; charset=utf-8") => Response(200, [], [], text, contentType, -1L, None);
+    public static Response Text(string text, string contentType = "text/plain; charset=utf-8") => Response(200, [], [], text, contentType, -1L, None, None, None, "");
 
     /// `value` as JSON, with status 200.
-    public static Response Json<T>(T value) => Response(200, [], [], Host.JsonWrite(value), "application/json", -1L, None);
+    public static Response Json<T>(T value) => Response(200, [], [], Host.JsonWrite(value), "application/json", -1L, None, None, None, "");
 
     /// Bytes, as `application/octet-stream` unless `contentType` says otherwise, with
     /// status 200 (decision 0082). They are copied: the buffer given stays the handler's.
-    public static Response Bytes(Bytes bytes, string contentType = "application/octet-stream") => Response(200, [], [], "", contentType, -1L, Some(Body.Copy(bytes)));
+    public static Response Bytes(Bytes bytes, string contentType = "application/octet-stream") => Response(200, [], [], "", contentType, -1L, Some(Body.Copy(bytes)), None, None, "");
+
+    /// An answer sent as it is made (decision 0083): each item of `bytes` as it comes, the
+    /// host asking for the next when the reader has taken the last. A reader who leaves
+    /// ends the stream, cancelling what makes it where it waits.
+    public static Response Stream(Stream<Bytes> bytes, string contentType = "application/octet-stream") => Response(200, [], [], "", contentType, -1L, None, Some(bytes), None, "bytes");
+
+    /// The same from lines: each item, then a line break. `application/x-ndjson` for JSON a
+    /// line.
+    public static Response Lines(Stream<string> lines, string contentType = "text/plain; charset=utf-8") => Response(200, [], [], "", contentType, -1L, None, None, Some(lines.Select(line => line + "\n")), "text");
+
+    /// Server-sent events, as `text/event-stream`. Never `Public`; and when nothing has
+    /// been sent for a while the host sends a comment line, so that a proxy doesn't take a
+    /// model that is thinking for a connection that is dead.
+    public static Response Events(Stream<ServerEvent> events) => Response(200, [], [], "", "text/event-stream", -1L, None, None, Some(events.Select(e => e.Frame())), "events");
+
+    /// What a client would receive of this answer, read as a client reads one: its status,
+    /// its headers and `Content-Type`, and its body as bytes, lines or events, streamed or
+    /// not, with no network and no grant. For tests (decision 0083): `await
+    /// response.Received().Collect()` has the bytes of `Response.Bytes`. The headers the
+    /// host adds itself (`Cache-Control`, `Vary`) aren't among them.
+    public HttpStream Received() {
+        var names: List<string> = [];
+        var values: List<string> = [];
+        for (var i = 0; i < HeaderNames.Count; i++) {
+            if (HeaderNames[i].ToLower() != "content-type") {
+                names.Add(HeaderNames[i].ToLower());
+                values.Add(HeaderValues[i]);
+            }
+        }
+        if (Header("Content-Type") is Some(type)) {
+            names.Add("content-type");
+            values.Add(type);
+        }
+        return HttpStream(Code, names, values, Response.RawOf(this), Response.TextOf(this));
+    }
+
+    private static async Stream<Result<Bytes, HttpError>> RawOf(Response r) {
+        if (r.Chunks is Some(chunks)) {
+            await foreach (chunk in chunks) {
+                yield Ok(chunk);
+            }
+        } else if (r.Pieces is Some(pieces)) {
+            await foreach (piece in pieces) {
+                yield Ok(piece.ToBytes());
+            }
+        } else if (r.Raw is Some(raw)) {
+            yield Ok(Body.Copy(raw));
+        } else if (r.Written != "") {
+            yield Ok(r.Written.ToBytes());
+        }
+    }
+
+    private static async Stream<Result<string, HttpError>> TextOf(Response r) {
+        if (r.Pieces is Some(pieces)) {
+            await foreach (piece in pieces) {
+                yield Ok(piece);
+            }
+        } else if (r.Chunks is Some(chunks)) {
+            await foreach (chunk in chunks) {
+                if (chunk.ToText() is Some(text)) {
+                    yield Ok(text);
+                } else {
+                    yield Err(HttpError.Decode("$", "text in UTF-8", "bytes that aren't"));
+                    return;
+                }
+            }
+        } else if (r.Raw is Some(raw)) {
+            if (raw.ToText() is Some(text)) {
+                yield Ok(text);
+            } else {
+                yield Err(HttpError.Decode("$", "text in UTF-8", "bytes that aren't"));
+            }
+        } else if (r.Written != "") {
+            yield Ok(r.Written);
+        }
+    }
 
     /// A status and no body: `Response.Status(404)`.
-    public static Response Status(int code) => Response(code, [], [], "", "", -1L, None);
+    public static Response Status(int code) => Response(code, [], [], "", "", -1L, None, None, None, "");
 
     /// A `400` that says what was wrong with the request's JSON, in one shape: where
     /// (`$.items[2].qty`), what was wanted and what was found. Nothing of the program is
@@ -247,11 +323,11 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
             }
             said = ["error": "invalid", "path": path, "wanted": kind, "found": found];
         }
-        return Response(400, [], [], Host.JsonWrite(said), "application/json", -1L, None);
+        return Response(400, [], [], Host.JsonWrite(said), "application/json", -1L, None, None, None, "");
     }
 
     /// The same response with another status.
-    public Response WithStatus(int code) => Response(code, HeaderNames, HeaderValues, Written, ContentType, MaxAge, Raw);
+    public Response WithStatus(int code) => Response(code, HeaderNames, HeaderValues, Written, ContentType, MaxAge, Raw, Chunks, Pieces, Kind);
 
     /// The same response with a header more. One of the same name, whatever its case, is
     /// replaced.
@@ -267,13 +343,13 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
         }
         names.Add(name);
         values.Add(value);
-        return Response(Code, names, values, Written, ContentType, MaxAge, Raw);
+        return Response(Code, names, values, Written, ContentType, MaxAge, Raw, Chunks, Pieces, Kind);
     }
 
     /// The same response, which any cache may keep for `maxAge` and hand to anyone. The
     /// host sends it `no-store` all the same if the handler asked for `Authorization` or
     /// `Cookie`: what was answered to one caller isn't for the next.
-    public Response Public(Duration maxAge) => Response(Code, HeaderNames, HeaderValues, Written, ContentType, maxAge.TotalMilliseconds / 1000L, Raw);
+    public Response Public(Duration maxAge) => Response(Code, HeaderNames, HeaderValues, Written, ContentType, maxAge.TotalMilliseconds / 1000L, Raw, Chunks, Pieces, Kind);
 
     /// The header called `name`, whatever its case.
     public string? Header(string name) {
@@ -287,6 +363,43 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
             }
         }
         return None;
+    }
+}
+
+/// A server-sent event (decision 0083): its data, and a name and an id if it has them.
+public record ServerEvent(string Data, string Event = "", string Id = "") {
+    /// `value` written as JSON, as the event's data.
+    public static ServerEvent Of<T>(T value, string event = "") => ServerEvent(Host.JsonWrite(value), event, "");
+
+    /// The data read as a `T`, as a client reads someone else's JSON.
+    public Result<T, HttpError> Json<T>() {
+        let read = Host.JsonRead<T>(Data, false);
+        if (read is Err(e)) {
+            return Err(HttpError.Decode(e.Path, e.Wanted, e.Found));
+        }
+        return Ok(read.Unwrap());
+    }
+
+    /// The event as the format writes it. A line break in the data starts another `data:`
+    /// line, which is the format's own way of carrying one, so the data can't start a
+    /// field of its own; a name or an id ends at its first line break.
+    private string Frame() {
+        var out = "";
+        if (Event != "") {
+            out = out + "event: " + ServerEvent.FirstLine(Event) + "\n";
+        }
+        if (Id != "") {
+            out = out + "id: " + ServerEvent.FirstLine(Id) + "\n";
+        }
+        foreach (line in Data.Replace("\r\n", "\n").Replace("\r", "\n").Split("\n")) {
+            out = out + "data: " + line + "\n";
+        }
+        return out + "\n";
+    }
+
+    private static string FirstLine(string text) {
+        let flat = text.Replace("\r", "\n");
+        return if (flat.IndexOf("\n") is Some(at)) flat[..at] else flat;
     }
 }
 
@@ -337,8 +450,154 @@ public opaque record HttpResponse(int Code, List<string> HeaderNames, List<strin
     }
 }
 
+/// A streamed answer (decision 0083), from `Http.Stream` as soon as its status and headers
+/// have come, or from `response.Received()`. Its body is read once, as bytes, lines or
+/// server-sent events, whichever is asked first; each is a stream whose failure is its last
+/// item. Reading it needs nothing: the request was made by whoever could.
+public opaque record HttpStream(int Code, List<string> HeaderNames, List<string> HeaderValues, Stream<Result<Bytes, HttpError>> Raw, Stream<Result<string, HttpError>> Text) {
+    /// The status, whatever it is.
+    public int Status => Code;
+
+    /// Whether the status is from 200 to 299.
+    public bool Ok => Code >= 200 && Code < 300;
+
+    /// The header called `name`, whatever its case.
+    public string? Header(string name) {
+        let wanted = name.ToLower();
+        for (var i = 0; i < HeaderNames.Count; i++) {
+            if (HeaderNames[i].ToLower() == wanted) {
+                return Some(HeaderValues[i]);
+            }
+        }
+        return None;
+    }
+
+    /// The body as it arrives, a piece at a time.
+    public Stream<Result<Bytes, HttpError>> Bytes() => Raw;
+
+    /// The body a line at a time, each without its line break (`\n`, or `\r\n`). A line
+    /// of more than 1 MiB is `TooLarge`, and one that isn't UTF-8 is `Decode`.
+    public async Stream<Result<string, HttpError>> Lines() {
+        var held = "";
+        await foreach (item in Text) {
+            if (item is Err(e)) {
+                yield Err(e);
+                return;
+            }
+            held = held + item.Unwrap();
+            while (held.IndexOf("\n") is Some(at)) {
+                yield Ok(HttpStream.Unbroken(held[..at]));
+                held = held[(at + 1)..];
+            }
+            if (held.Length > 349525 && held.ToBytes().Count > 1048576) {
+                yield Err(HttpError.TooLarge(1048576L));
+                return;
+            }
+        }
+        if (held != "") {
+            yield Ok(HttpStream.Unbroken(held));
+        }
+    }
+
+    /// The body as server-sent events, read as the format says: `data:` lines joined by
+    /// line breaks, `event:` and `id:` taken, comments and `retry:` passed over, and an
+    /// event the body ends in the middle of dropped. One of more than 1 MiB is `TooLarge`.
+    public async Stream<Result<ServerEvent, HttpError>> Events() {
+        var data: List<string> = [];
+        var size = 0;
+        var name = "";
+        var id = "";
+        await foreach (item in Lines()) {
+            if (item is Err(e)) {
+                yield Err(e);
+                return;
+            }
+            let line = item.Unwrap();
+            if (line == "") {
+                if (data.Count > 0) {
+                    yield Ok(ServerEvent(data.Join("\n"), name, id));
+                }
+                data = [];
+                size = 0;
+                name = "";
+                continue;
+            }
+            if (line.StartsWith(":")) {
+                continue;
+            }
+            var field = line;
+            var value = "";
+            if (line.IndexOf(":") is Some(at)) {
+                field = line[..at];
+                value = line[(at + 1)..];
+                if (value.StartsWith(" ")) {
+                    value = value[1..];
+                }
+            }
+            if (field == "data") {
+                data.Add(value);
+                size += value.Length + 1;
+                if (size > 349525 && data.Join("\n").ToBytes().Count > 1048576) {
+                    yield Err(HttpError.TooLarge(1048576L));
+                    return;
+                }
+            } else if (field == "event") {
+                name = value;
+            } else if (field == "id") {
+                id = value;
+            }
+        }
+    }
+
+    /// The rest of the body, read whole up to 10 MB, as `Http.Send` reads one: for a status
+    /// that isn't a 2xx, whose body is an error to read, or for a test.
+    public async Result<HttpResponse, HttpError> Collect() {
+        var parts: List<Bytes> = [];
+        var total = 0;
+        await foreach (item in Raw) {
+            let part = item?;
+            total += part.Count;
+            if (total > 10485760) {
+                return Err(HttpError.TooLarge(10485760L));
+            }
+            parts.Add(part);
+        }
+        let all = Buffer<byte>(total);
+        var at = 0;
+        foreach (part in parts) {
+            for (var i = 0; i < part.Count; i++) {
+                all[at + i] = part[i];
+            }
+            at += part.Count;
+        }
+        if (all.ToText() is Some(text)) {
+            return Ok(HttpResponse(Code, HeaderNames, HeaderValues, text, None));
+        }
+        return Ok(HttpResponse(Code, HeaderNames, HeaderValues, "", Some(all)));
+    }
+
+    /// A line without the `\r` a `\r\n` leaves.
+    private static string Unbroken(string line) => if (line.EndsWith("\r")) line[..(line.Length - 1)] else line;
+}
+
 [Js("send", module: "cairn:http", signal: true)]
 async extern Result<HttpResponse, JsError> HostHttpSend(string method, string url, List<string> names, List<string> values, string? body, Bytes? raw, string contentType, long timeoutMs, long maxBytes, int maxRedirects) uses Net;
+
+// A streamed answer's head (its status, its number here, then each header's name and
+// value), and its body a piece at a time, as bytes or as text (decision 0083).
+[Js("stream", module: "cairn:http", signal: true)]
+async extern Result<List<string>, JsError> HostHttpStream(string method, string url, List<string> names, List<string> values, string? body, Bytes? raw, string contentType, long timeoutMs, long idleMs, int maxRedirects) uses Net;
+
+[Js("chunk", module: "cairn:http", signal: true)]
+async extern Result<Bytes?, JsError> HostHttpChunk(string id) uses Net;
+
+[Js("text", module: "cairn:http", signal: true)]
+async extern Result<string?, JsError> HostHttpText(string id) uses Net;
+
+// Held by what reads a streamed answer, and never settled: it is cancelled when that ends,
+// however it ends, which ends the request.
+[Js("hold", module: "cairn:http", signal: true)]
+async extern int HostHttpHold(string id) uses Net;
 
 /// Requests: `await Http.Get(url)`, `await Http.Post(url, Body.Json(order))`.
 public opaque record Http() {
@@ -367,38 +626,135 @@ public opaque record Http() {
         }
         var text: string? = None;
         var raw: Bytes? = None;
-        var contentType = "";
         if (!request.Sent.IsEmpty) {
             if (request.Sent.Raw is Some(bytes)) {
                 raw = Some(bytes);
             } else {
                 text = Some(request.Sent.Content);
             }
-            contentType = request.Sent.ContentType;
         }
-        let sent = await HostHttpSend(request.Method, request.Url, names, values, text, raw, contentType, timeout.TotalMilliseconds, 10485760L, 5);
+        let sent = await HostHttpSend(request.Method, request.Url, names, values, text, raw, request.Sent.ContentType, timeout.TotalMilliseconds, 10485760L, 5);
         if (sent is Err(e)) {
-            if (e.Name == "TimedOut") {
-                return Err(HttpError.TimedOut(timeout));
-            }
-            if (e.Name == "TooLarge") {
-                return Err(HttpError.TooLarge(10485760L));
-            }
-            if (e.Name == "TooManyRedirects") {
-                return Err(HttpError.TooManyRedirects(5));
-            }
-            if (e.Name == "Refused") {
-                return Err(HttpError.Refused(e.Message));
-            }
-            return Err(HttpError.Unreachable(e.Message));
+            return Err(Http.Failure(e, timeout, 10485760L));
         }
         return Ok(sent.Unwrap());
+    }
+
+    /// Sends `request` and gives its answer as soon as its status and headers have come,
+    /// to be read as it arrives (decision 0083). `timeout` is for the head; `idle` is the
+    /// longest wait for more of the body, past which reading it is `TimedOut(idle)`. Any
+    /// status is `Ok`, as with `Send`; leaving the loop that reads it, or cancelling the
+    /// task, ends the request.
+    public static async Result<HttpStream, HttpError> Stream(Request request, Duration timeout = Duration.Seconds(30L), Duration idle = Duration.Seconds(30L)) uses Net {
+        var names: List<string> = [];
+        var values: List<string> = [];
+        foreach ((name, value) in request.Fields) {
+            names.Add(name);
+            values.Add(value);
+        }
+        var text: string? = None;
+        var raw: Bytes? = None;
+        if (!request.Sent.IsEmpty) {
+            if (request.Sent.Raw is Some(bytes)) {
+                raw = Some(bytes);
+            } else {
+                text = Some(request.Sent.Content);
+            }
+        }
+        let head = await HostHttpStream(request.Method, request.Url, names, values, text, raw, request.Sent.ContentType, timeout.TotalMilliseconds, idle.TotalMilliseconds, 5);
+        if (head is Err(e)) {
+            return Err(Http.Failure(e, timeout, 10485760L));
+        }
+        let given = head.Unwrap();
+        var headerNames: List<string> = [];
+        var headerValues: List<string> = [];
+        for (var i = 2; i + 1 < given.Count; i += 2) {
+            headerNames.Add(given[i]);
+            headerValues.Add(given[i + 1]);
+        }
+        let id = given[1];
+        return Ok(HttpStream(int.Parse(given[0]) ?? 0, headerNames, headerValues, Http.Chunks(id, idle), Http.Texts(id, idle)));
+    }
+
+    private static async Stream<Result<Bytes, HttpError>> Chunks(string id, Duration idle) uses Net {
+        Http.Keep(HostHttpHold(id));
+        while (true) {
+            let next = await HostHttpChunk(id);
+            if (next is Err(e)) {
+                yield Err(Http.Failure(e, idle, 1048576L));
+                return;
+            }
+            if (next.Unwrap() is Some(chunk)) {
+                yield Ok(chunk);
+            } else {
+                return;
+            }
+        }
+    }
+
+    private static async Stream<Result<string, HttpError>> Texts(string id, Duration idle) uses Net {
+        Http.Keep(HostHttpHold(id));
+        while (true) {
+            let next = await HostHttpText(id);
+            if (next is Err(e)) {
+                yield Err(Http.Failure(e, idle, 1048576L));
+                return;
+            }
+            if (next.Unwrap() is Some(piece)) {
+                yield Ok(piece);
+            } else {
+                return;
+            }
+        }
+    }
+
+    /// Keeps a task to the end of the code that started it, which then cancels it.
+    private static void Keep(Task<int> task) { }
+
+    /// Why a request failed, from the loader's word for it.
+    private static HttpError Failure(JsError e, Duration waited, long limit) {
+        if (e.Name == "TimedOut") {
+            return HttpError.TimedOut(waited);
+        }
+        if (e.Name == "TooLarge") {
+            return HttpError.TooLarge(limit);
+        }
+        if (e.Name == "TooManyRedirects") {
+            return HttpError.TooManyRedirects(5);
+        }
+        if (e.Name == "Refused") {
+            return HttpError.Refused(e.Message);
+        }
+        if (e.Name == "Decode") {
+            return HttpError.Decode("$", "text in UTF-8", "bytes that aren't");
+        }
+        return HttpError.Unreachable(e.Message);
     }
 
     /// Serves until the host stops: each request is handed to `handler`, which answers it,
     /// waiting or not. The host decides where it listens, and what a request must be
     /// before `handler` sees it; a program names no port. Each request in flight has an
     /// instance of the program to itself, so the handler keeps nothing between requests.
+    /// Hands a streamed answer's items to the host as the reader takes them: 0 when the
+    /// stream ended, 1 when the reader stopped taking them.
+    private static async int Pump(string id, Response response) uses Serve {
+        if (response.Chunks is Some(chunks)) {
+            await foreach (chunk in chunks) {
+                if (!await HostServeChunk(id, chunk)) {
+                    return 1;
+                }
+            }
+        }
+        if (response.Pieces is Some(pieces)) {
+            await foreach (piece in pieces) {
+                if (!await HostServeText(id, piece)) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+
     public static async void Serve(Func<Request, Task<Response>> handler) uses Serve {
         while (true) {
             let next = await HostServeNext();
@@ -420,7 +776,20 @@ public opaque record Http() {
             }
             let request = Request(given[2], given[3], fields, body, []);
             let response = await handler(request);
-            HostServeRespond(given[1], response.Code, response.HeaderNames, response.HeaderValues, response.Written, response.Raw, response.ContentType, response.MaxAge, request.Seen);
+            if (response.Kind == "") {
+                HostServeRespond(given[1], response.Code, response.HeaderNames, response.HeaderValues, response.Written, response.Raw, response.ContentType, response.MaxAge, request.Seen);
+            } else {
+                // A streamed answer (decision 0083): its head goes out now, and its items
+                // as the reader takes them, until the stream ends or the reader goes, which
+                // cancels what makes the stream where it waits. A `HEAD`, or a status with
+                // no body, never starts it.
+                let id = given[1];
+                if (HostServeHead(id, response.Code, response.HeaderNames, response.HeaderValues, response.ContentType, response.MaxAge, request.Seen, response.Kind)) {
+                    HostServeEnd(id, await Task.Race([Http.Pump(id, response), HostServeGone(id)]));
+                } else {
+                    HostServeEnd(id, 3);
+                }
+            }
         }
     }
 }
@@ -434,6 +803,23 @@ async extern Result<List<string>, JsError> HostServeNext() uses Serve;
 
 [Js("bytes", module: "cairn:serve")]
 extern Bytes HostServeBytes(string id) uses Serve;
+
+// A streamed answer's head (whether it is to have a body), its items, a wait that ends when
+// the reader goes (1, it left; 2, it stopped taking items), and its end (decision 0083).
+[Js("head", module: "cairn:serve")]
+extern bool HostServeHead(string id, int status, List<string> names, List<string> values, string contentType, long maxAge, List<string> seen, string kind) uses Serve;
+
+[Js("chunk", module: "cairn:serve", signal: true)]
+async extern bool HostServeChunk(string id, Bytes chunk) uses Serve;
+
+[Js("text", module: "cairn:serve", signal: true)]
+async extern bool HostServeText(string id, string piece) uses Serve;
+
+[Js("gone", module: "cairn:serve", signal: true)]
+async extern int HostServeGone(string id) uses Serve;
+
+[Js("end", module: "cairn:serve")]
+extern void HostServeEnd(string id, int how) uses Serve;
 
 [Js("respond", module: "cairn:serve")]
 extern void HostServeRespond(string id, int status, List<string> names, List<string> values, string content, Bytes? raw, string contentType, long maxAge, List<string> seen) uses Serve;

@@ -1,6 +1,6 @@
 # 0083: Streamed answers
 
-- Status: accepted (v0), designed and not yet built; it is the second cut [0078](0078-http-requests-and-serving.md) names, for answers on both sides, and settles how a stream says it failed
+- Status: accepted (v0); built 14 December 2026, the day it was designed; it is the second cut [0078](0078-http-requests-and-serving.md) names, for answers on both sides, and settles how a stream says it failed
 - Date: 2026-12-14
 
 ## Context

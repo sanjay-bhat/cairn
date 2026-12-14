@@ -1,0 +1,11 @@
+200 true Some("text/plain; charset=utf-8") Some("words")
+one
+two
+three
+Ok(3)
+Ok(ServerEvent(Data: "hello", Event: "", Id: ""))
+Ok(ServerEvent(Data: "a line\nand another", Event: "token", Id: "1"))
+Ok(ServerEvent(Data: "{\"done\":3}", Event: "done", Id: "1"))
+6 bytes: 0 255 1 255
+3 7 255 8
+201 made

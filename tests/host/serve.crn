@@ -50,10 +50,87 @@ async Response Handle(Request request) uses Clock {
     if (request.Method == "POST" && request.Path == "/describe") {
         return Response.Text($"{request.Bytes().Count} bytes; as text: {request.Text()}");
     }
+    // Streamed answers (decision 0083).
+    if (request.Path == "/lines") {
+        return Response.Lines(Spaced(["one", "two", "three"], 150));
+    }
+    if (request.Path == "/events") {
+        return Response.Events(Events());
+    }
+    if (request.Path == "/chunks") {
+        return Response.Stream(Chunks());
+    }
+    if (request.Path == "/breaks") {
+        return Response.Lines(Breaks());
+    }
+    if (request.Path == "/forever") {
+        return Response.Lines(Forever());
+    }
+    if (request.Path == "/big") {
+        return Response.Stream(Big());
+    }
+    if (request.Path == "/thinking") {
+        return Response.Events(Thinking());
+    }
     if (request.Path == "/split") {
         return Response.Text("x").WithHeader("X-A", "ok").WithHeader("X-Bad", "a\r\nSet-Cookie: evil=1").WithHeader("Cache-Control", "public");
     }
     return Response.Status(404);
+}
+
+async Stream<string> Spaced(List<string> items, int gap) uses Clock {
+    foreach (item in items) {
+        yield item;
+        await Time.Sleep(Duration.Milliseconds(long(gap)));
+    }
+}
+
+// A line break in the data is another `data:` line, and one in a name or an id ends it.
+async Stream<ServerEvent> Events() {
+    yield ServerEvent("hello");
+    yield ServerEvent("two\nlines\r\nand a third", "token\nevent: forged", "7");
+    yield ServerEvent.Of(["pen": 2], "done");
+}
+
+async Stream<Bytes> Chunks() {
+    for (var i = 0; i < 3; i++) {
+        let b = Bytes(2);
+        b[0] = byte(i);
+        b[1] = byte(255);
+        yield b;
+    }
+}
+
+// A panic halfway: the reader sees a failure, never an answer that looks whole.
+async Stream<string> Breaks() uses Clock {
+    yield "fine";
+    await Time.Sleep(Duration.Milliseconds(50L));
+    let xs: List<int> = [];
+    yield $"{xs[3]}";
+}
+
+// Made until its reader goes: what it made says where it was stopped.
+async Stream<string> Forever() uses Clock {
+    var i = 0;
+    while (true) {
+        Console.Print($"made {i}");
+        yield $"{i}";
+        i += 1;
+        await Time.Sleep(Duration.Milliseconds(100L));
+    }
+}
+
+// Large pieces without end, for a reader that stops taking them.
+async Stream<Bytes> Big() {
+    while (true) {
+        yield Bytes(65536);
+    }
+}
+
+// A model that thinks before it answers: the host fills the quiet with comment lines.
+async Stream<ServerEvent> Thinking() uses Clock {
+    await Time.Sleep(Duration.Milliseconds(450L));
+    yield ServerEvent("answer");
 }
 
 Console.Print("starting");

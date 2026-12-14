@@ -3947,7 +3947,7 @@
           "id": "d0083-streamed-answers",
           "title": "Word by word",
           "scene": "fork",
-          "caption": "A design for answers that arrive as they are written, tried on the compiler before it was proposed. A handler returns a stream and the server pulls it: a slow reader slows the producer, and a reader who leaves cancels it and the model call behind it. A stream that can fail carries a Result in every item, so a reply cut off halfway is never taken for a whole one. Not built yet.",
+          "caption": "A design for answers that arrive as they are written, tried on the compiler before it was proposed. A handler returns a stream and the server pulls it: a slow reader slows the producer, and a reader who leaves cancels it and the model call behind it. A stream that can fail carries a Result in every item, so a reply cut off halfway is never taken for a whole one. Built the same day, on every host that serves.",
           "options": [
             {
               "label": "Return a stream, the host pulls",

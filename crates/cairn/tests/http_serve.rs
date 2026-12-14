@@ -39,6 +39,7 @@ fn built(name: &str) -> PathBuf {
         "serve-outside.mjs",
         "serve-inside.mjs",
         "serve-stop.mjs",
+        "serve-streams.mjs",
     ] {
         std::fs::copy(source().join(file), dir.join(file)).unwrap();
     }
@@ -159,4 +160,20 @@ fn a_stop_answers_what_is_arriving_writes_what_is_owed_and_always_finishes() {
     let got = said(&node, &dir, &["serve-stop.mjs"]);
     std::fs::remove_dir_all(&dir).ok();
     expect("serve-stop.txt", &got);
+}
+
+/// Streamed answers (decision 0083), for what takes a clock to see: a reader that leaves
+/// halfway stops the producer where it waits; one that stops taking items is given up on;
+/// a quiet stream of events is filled with comment lines; a panic halfway and a stop each
+/// cut the connection; and each request's record says how its stream ended.
+#[test]
+fn a_streamed_answer_waits_for_its_reader_and_stops_when_it_goes() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = built("streams");
+    let got = said(&node, &dir, &["serve-streams.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    expect("serve-streams.txt", &got);
 }

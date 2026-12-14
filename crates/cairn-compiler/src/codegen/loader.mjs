@@ -1094,14 +1094,18 @@ function makeLogs(module, options) {
 const HTTP_TEXT = /^(text\/|application\/([a-z0-9.-]+\+)?(json|xml)\b|application\/(javascript|x-www-form-urlencoded)\b)/i;
 const HTTP_METHOD = /^[A-Za-z]+$/;
 
-async function httpSend(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+const httpFail = (name, message) => {
+  const e = new Error(message);
+  e.name = name;
+  return e;
+};
+
+// Sends a request and follows its redirects to the response that isn't one, with the rules
+// above, and gives it with what aborts it. `timeoutMs` runs from the start until `settle`.
+async function httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal) {
   // A body sent as bytes goes as they are (decision 0082).
   if (raw !== undefined) body = raw;
-  const fail = (name, message) => {
-    const e = new Error(message);
-    e.name = name;
-    return e;
-  };
+  const fail = httpFail;
   if (!HTTP_METHOD.test(method)) throw fail("Refused", `\`${method}\` isn't an HTTP method`);
   let at;
   try {
@@ -1169,55 +1173,173 @@ async function httpSend(method, url, names, values, body, raw, contentType, time
         at = next;
         continue;
       }
-      // The body, up to the limit and no further.
-      const limit = Number(maxBytes);
-      const chunks = [];
-      let total = 0;
-      try {
-        const reader = response.body?.getReader();
-        for (; reader; ) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.length;
-          if (total > limit) {
-            controller.abort();
-            throw fail("TooLarge", "");
-          }
-          chunks.push(value);
-        }
-      } catch (e) {
-        if (e instanceof Error && e.name === "TooLarge") throw e;
-        if (timedOut) throw fail("TimedOut", "");
-        throw fail("Unreachable", "the response ended early");
-      }
-      const bytes = new Uint8Array(total);
-      let offset = 0;
-      for (const c of chunks) {
-        bytes.set(c, offset);
-        offset += c.length;
-      }
-      const outNames = [];
-      const outValues = [];
-      response.headers.forEach((value, name) => {
-        outNames.push(name);
-        outValues.push(value);
-      });
-      // Text when it says it is, or says nothing, and is UTF-8; anything else stays bytes,
-      // which `Text()` reads forgivingly and `Bytes()` gives as they are (decision 0082).
-      const type = response.headers.get("content-type");
-      let text = null;
-      if (type === null || HTTP_TEXT.test(type.trim())) {
-        try {
-          text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-        } catch {}
-      }
-      return { Code: response.status, HeaderNames: outNames, HeaderValues: outValues, Content: text ?? "", Raw: text === null ? bytes : undefined };
+      return { response, controller, timedOut: () => timedOut, settle: () => clearTimeout(timer) };
     }
-  } finally {
+  } catch (e) {
     clearTimeout(timer);
+    throw e;
   }
 }
-const OWN_HTTP = { __proto__: null, needs: "Net", exports: { __proto__: null, send: httpSend } };
+
+// A response's status and headers, as two lists.
+function httpHeaders(response) {
+  const names = [];
+  const values = [];
+  response.headers.forEach((value, name) => {
+    names.push(name);
+    values.push(value);
+  });
+  return { names, values };
+}
+
+async function httpSend(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+  const fail = httpFail;
+  const { response, controller, timedOut, settle } = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal);
+  try {
+    // The body, up to the limit and no further.
+    const limit = Number(maxBytes);
+    const chunks = [];
+    let total = 0;
+    try {
+      const reader = response.body?.getReader();
+      for (; reader; ) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > limit) {
+          controller.abort();
+          throw fail("TooLarge", "");
+        }
+        chunks.push(value);
+      }
+    } catch (e) {
+      if (e instanceof Error && e.name === "TooLarge") throw e;
+      if (timedOut()) throw fail("TimedOut", "");
+      throw fail("Unreachable", "the response ended early");
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      bytes.set(c, offset);
+      offset += c.length;
+    }
+    const head = httpHeaders(response);
+    // Text when it says it is, or says nothing, and is UTF-8; anything else stays bytes,
+    // which `Text()` reads forgivingly and `Bytes()` gives as they are (decision 0082).
+    const type = response.headers.get("content-type");
+    let text = null;
+    if (type === null || HTTP_TEXT.test(type.trim())) {
+      try {
+        text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      } catch {}
+    }
+    return { Code: response.status, HeaderNames: head.names, HeaderValues: head.values, Content: text ?? "", Raw: text === null ? bytes : undefined };
+  } finally {
+    settle();
+  }
+}
+
+// Streamed answers read as they arrive (decision 0083). `Http.Stream` is given its answer's
+// head and a number; its body is read here a piece at a time, as bytes or as text, by
+// whichever is asked first, the other finding it ended. Each read waits at most `idle`.
+// What reads it holds it (`hold`), from its start until it ends however it ends, a loop
+// left at a `yield` among them: then the request is ended. An answer nobody has started
+// to read within `idle` is ended too.
+const HTTP_STREAMS = new Map();
+let httpStreamCount = 0;
+const httpClose = (id) => {
+  const s = HTTP_STREAMS.get(id);
+  if (!s) return;
+  HTTP_STREAMS.delete(id);
+  s.ended = true;
+  clearTimeout(s.unread);
+  s.reached.controller.abort();
+};
+
+async function httpStream(method, url, names, values, body, raw, contentType, timeoutMs, idleMs, maxRedirects, signal) {
+  const reached = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal);
+  // The head has come: from here the limit is on each wait for more.
+  reached.settle();
+  const id = `${++httpStreamCount}`;
+  const unread = setTimeout(() => httpClose(id), Number(idleMs));
+  HTTP_STREAMS.set(id, { reached, reader: reached.response.body?.getReader() ?? null, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread });
+  const head = httpHeaders(reached.response);
+  return [`${reached.response.status}`, id, ...head.names.flatMap((name, i) => [name, head.values[i]])];
+}
+
+async function httpRead(id, text, signal) {
+  const s = HTTP_STREAMS.get(id);
+  const mode = text ? "text" : "bytes";
+  if (!s) return undefined;
+  clearTimeout(s.unread);
+  s.mode ??= mode;
+  if (s.mode !== mode || s.reader === null || s.ended) return undefined;
+  const stop = () => httpClose(id);
+  if (signal.aborted) return stop();
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    for (;;) {
+      let timer;
+      let idled = false;
+      const idle = new Promise((resolve) => (timer = setTimeout(() => resolve((idled = true)), s.idle)));
+      let got;
+      try {
+        got = await Promise.race([s.reader.read(), idle]);
+      } catch {
+        stop();
+        throw httpFail("Unreachable", "the response ended early");
+      } finally {
+        clearTimeout(timer);
+      }
+      if (idled) {
+        stop();
+        throw httpFail("TimedOut", "");
+      }
+      if (got.done) {
+        s.ended = true;
+        HTTP_STREAMS.delete(id);
+        clearTimeout(s.unread);
+        if (!text || s.decoder === null) return undefined;
+        let rest;
+        try {
+          rest = s.decoder.decode();
+        } catch {
+          throw httpFail("Decode", "");
+        }
+        return rest === "" ? undefined : rest;
+      }
+      if (got.value.length === 0) continue;
+      if (!text) return got.value;
+      s.decoder ??= new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      let piece;
+      try {
+        piece = s.decoder.decode(got.value, { stream: true });
+      } catch {
+        stop();
+        throw httpFail("Decode", "");
+      }
+      if (piece !== "") return piece;
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+const OWN_HTTP = {
+  __proto__: null,
+  needs: "Net",
+  exports: {
+    __proto__: null,
+    send: httpSend,
+    stream: httpStream,
+    chunk: (id, signal) => httpRead(id, false, signal),
+    hold: (id, signal) =>
+      new Promise(() => {
+        clearTimeout(HTTP_STREAMS.get(id)?.unread);
+        signal.addEventListener("abort", () => httpClose(id), { once: true });
+      }),
+    text: (id, signal) => httpRead(id, true, signal),
+  },
+};
 // @end http
 
 // @region serve: left out of a module that binds none of `cairn:serve` (`loader_js_for`).
@@ -1235,7 +1357,96 @@ const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === 
 // 30 MB, and a process with all 256 in flight held about 160 MB. A queue as long as the
 // pool makes a request that waits for a place wait about as long again as one takes;
 // behind a pool of 16, a queue of 256 had them waiting sixteen times that.
-const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100 };
+// A streamed answer (decision 0083): a reader that takes nothing for `stall` milliseconds is
+// given up on, and events get a comment line after `quiet` milliseconds of nothing sent.
+const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100, stall: 30000, quiet: 15000 };
+
+// Where a streamed answer's items go, on Node's own server: an item is taken when Node has
+// it below its buffer's mark, or when the buffer has drained; `false` once the reader has
+// gone. `ping` sends what isn't an item (an events comment line), and asks nothing back.
+function nodeSink(res) {
+  return {
+    write: (bytes) =>
+      new Promise((resolve) => {
+        if (res.destroyed || res.writableEnded) return resolve(false);
+        if (res.write(bytes)) return resolve(true);
+        const drained = () => {
+          res.off("close", closed);
+          resolve(true);
+        };
+        const closed = () => {
+          res.off("drain", drained);
+          resolve(false);
+        };
+        res.once("drain", drained);
+        res.once("close", closed);
+      }),
+    ping: (bytes) => {
+      if (!res.destroyed && !res.writableEnded) res.write(bytes);
+    },
+    end: () => res.end(),
+    // Cut, never ended: a reader of an answer that failed halfway sees a failure, not a
+    // short answer that looks whole.
+    abort: () => res.destroy(),
+  };
+}
+
+// The same for a host that wants a `Response` (Deno, Bun, a worker): a body that is
+// pulled, so an item is taken when the reader asks for the next.
+function webSink() {
+  let controller;
+  let taken = null;
+  let cancelled = false;
+  const sink = {
+    left: null,
+    body: new ReadableStream(
+      {
+        start(c) {
+          controller = c;
+        },
+        pull() {
+          const t = taken;
+          taken = null;
+          t?.(true);
+        },
+        cancel() {
+          cancelled = true;
+          const t = taken;
+          taken = null;
+          t?.(false);
+          sink.left?.();
+        },
+      },
+      { highWaterMark: 0 },
+    ),
+    write: (bytes) => {
+      if (cancelled) return Promise.resolve(false);
+      controller.enqueue(bytes);
+      return new Promise((resolve) => (taken = resolve));
+    },
+    ping: (bytes) => {
+      if (!cancelled) controller.enqueue(bytes);
+    },
+    end: () => {
+      if (cancelled) return;
+      try {
+        controller.close();
+      } catch {}
+    },
+    abort: () => {
+      if (cancelled) return;
+      cancelled = true;
+      try {
+        // A short reason and no stack: the host prints it, and the log record has the rest.
+        controller.error("a streamed answer was cut off: its log record says why");
+      } catch {}
+    },
+  };
+  return sink;
+}
+
+// A sink for a streamed answer that has no body (`HEAD`, `204`): nothing is sent.
+const NO_BODY = { __proto__: null, write: () => Promise.resolve(false), ping() {}, end() {}, abort() {}, left: null };
 // A request body sent as text, which must be UTF-8 or it is refused before the handler:
 // any `text/` type, JSON, and a URL-encoded form, or no type at all. Anything else comes to
 // the handler as bytes (decision 0082), a `multipart/form-data` body among them.
@@ -1344,6 +1555,21 @@ async function serveListen(hostname, port, answer, web) {
       const flat = [];
       for (const [name, value] of a.headers) flat.push(name, value);
       res.writeHead(a.status, flat);
+      if (a.stream) {
+        if (a.bodiless) {
+          res.end();
+          a.stream.attach({ ...NO_BODY });
+          return;
+        }
+        // Sent at once, so the reader has the head before the first item.
+        res.flushHeaders();
+        const sink = nodeSink(res);
+        res.on("close", () => {
+          if (!res.writableFinished) sink.left?.();
+        });
+        a.stream.attach(sink);
+        return;
+      }
       res.end(req.method === "HEAD" ? undefined : a.body);
     });
   });
@@ -1372,6 +1598,9 @@ function makeServer(options, spawn, emit) {
   const maxQueue = sized("queue");
   const maxBody = sized("maxBody");
   const maxHeaders = sized("maxHeaders");
+  const stallMs = sized("stall");
+  const quietMs = sized("quiet");
+  const encoder = new TextEncoder();
   // A worker (Cloudflare's, a browser's) ends what one request started when that request
   // is over, and won't let another request wake it: an instance left waiting there for
   // its next request would never answer it. So in a worker each request has an instance
@@ -1423,8 +1652,9 @@ function makeServer(options, spawn, emit) {
     let status = a.status;
     if (!Number.isInteger(status) || status < 200 || status > 599) {
       emit("ERROR", "Std.Http", "http.response.refused", `a handler answered with the status ${status}, which isn't one`, [["http.request.id", id]]);
-      return internal(id);
+      return { ...internal(id), refused: true };
     }
+    const events = a.stream?.kind === "events";
     const headers = [];
     let type = a.contentType;
     for (let i = 0; i < a.names.length; i++) {
@@ -1440,7 +1670,9 @@ function makeServer(options, spawn, emit) {
     if (a.maxAge >= 0 && personal) {
       emit("WARN", "Std.Http", "http.response.not_public", "a response declared `Public` was sent `no-store`: its handler asked for `Authorization` or `Cookie`", [["http.request.id", id]]);
     }
-    headers.push(["cache-control", a.maxAge >= 0 && !personal ? `public, max-age=${Math.floor(a.maxAge)}` : "no-store"]);
+    headers.push(["cache-control", a.maxAge >= 0 && !personal && !events ? `public, max-age=${Math.floor(a.maxAge)}` : "no-store"]);
+    // The commonest proxy holds a response back until it has all of it, unless told.
+    if (events) headers.push(["x-accel-buffering", "no"]);
     const vary = a.seen.filter((name) => HEADER_NAME.test(name) && name !== "host").sort();
     if (vary.length > 0) headers.push(["vary", vary.join(", ")]);
     return { status, headers, body: bodiless ? "" : a.content };
@@ -1514,7 +1746,7 @@ function makeServer(options, spawn, emit) {
     const id = `${stamp}-${++count}`;
     method = String(method).toUpperCase();
     const path = url.split("?")[0].split("#")[0];
-    const done = (a) => {
+    const done = (a, more = []) => {
       const ms = Math.round((performance.now() - began) * 1000) / 1000;
       record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, [
         ["http.request.method", method],
@@ -1522,6 +1754,7 @@ function makeServer(options, spawn, emit) {
         ["http.response.status_code", a.status],
         ["duration_ms", ms],
         ["http.request.id", id],
+        ...more,
       ]);
       return a;
     };
@@ -1554,7 +1787,7 @@ function makeServer(options, spawn, emit) {
     }
     flat[5] = type;
     const a = await new Promise((resolve) => {
-      const job = { id, flat, raw, resolve };
+      const job = { id, flat, raw, method, resolve, stream: null };
       const waiting = idle.shift();
       if (waiting) return waiting.give(job);
       // The queue's bound is on requests no instance is coming for: one being started,
@@ -1567,18 +1800,140 @@ function makeServer(options, spawn, emit) {
     if (a.full) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
     if (a.gone) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
     if (a.panic !== undefined) {
-      // A response never carries what a panic said or where it was: the log does, under
-      // the id the response carries.
-      const panic = asPanic(a.panic);
-      const frames = panic ? cairnFrames(panic) : [];
-      emit("ERROR", "Std.Http", "http.request.panic", panic ? panic.message : String(a.panic?.message ?? a.panic), [
-        ["http.request.id", id],
-        ["error.kind", "Panic"],
-        ["code.stacktrace", frames.join("\n")],
-      ]);
+      panicked(id, a.panic);
       return done(internal(id));
     }
+    // A streamed answer: its head now, and its record when its stream is over, saying how
+    // it ended and how much was sent (decision 0083).
+    if (a.stream) {
+      const head = made(a, id);
+      if (head.refused) {
+        a.stream.abort("refused");
+        return done(head);
+      }
+      a.stream.finish = (how, sent) => done(head, [["http.response.body.size", sent], ["cairn.stream.end", how]]);
+      return { ...head, stream: a.stream, bodiless: a.bodiless };
+    }
     return done(made(a, id));
+  };
+
+  // A response never carries what a panic said or where it was: the log does, under the
+  // id the response carries.
+  const panicked = (id, error) => {
+    const panic = asPanic(error);
+    const frames = panic ? cairnFrames(panic) : [];
+    emit("ERROR", "Std.Http", "http.request.panic", panic ? panic.message : String(error?.message ?? error), [
+      ["http.request.id", id],
+      ["error.kind", "Panic"],
+      ["code.stacktrace", frames.join("\n")],
+    ]);
+  };
+
+  // A streamed answer (decision 0083), between the instance that hands its items over and
+  // the listener that sends them. An item is taken when the reader has taken the last; a
+  // reader that takes nothing for `stall` is given up on, which cuts the connection; and
+  // events get a comment line when nothing has been sent for `quiet`, so that a proxy
+  // doesn't take a model that is thinking for a connection that is dead.
+  const makePipe = (kind) => {
+    let sink = null;
+    let attached;
+    const ready = new Promise((resolve) => (attached = resolve));
+    // Why the reader went ("left" or "stalled"), and how the stream ended, once it has.
+    let gone = null;
+    let over = null;
+    let sent = 0;
+    let quiet = null;
+    const watchers = [];
+    const hush = () => {
+      if (quiet !== null) clearTimeout(quiet);
+      quiet = null;
+    };
+    const listen = () => {
+      hush();
+      if (kind !== "events" || gone !== null || over !== null) return;
+      quiet = setTimeout(() => {
+        quiet = null;
+        if (gone !== null || over !== null) return;
+        sink.ping(encoder.encode(": \n\n"));
+        listen();
+      }, quietMs);
+    };
+    const leave = (why) => {
+      if (gone !== null || over !== null) return;
+      gone = why;
+      hush();
+      for (const w of watchers.splice(0)) w(why === "stalled" ? 2 : 1);
+    };
+    const pipe = {
+      __proto__: null,
+      kind,
+      finish: null,
+      attach: (s) => {
+        sink = s;
+        s.left = () => leave("left");
+        attached();
+        listen();
+      },
+      left: () => leave("left"),
+      write: async (piece) => {
+        await ready;
+        if (gone !== null || over !== null) return false;
+        const bytes = typeof piece === "string" ? encoder.encode(piece) : piece;
+        if (bytes.length === 0) return true;
+        sent += bytes.length;
+        hush();
+        let timer;
+        const stalled = new Promise((resolve) => (timer = setTimeout(() => resolve("stalled"), stallMs)));
+        const took = await Promise.race([sink.write(bytes), stalled]);
+        clearTimeout(timer);
+        if (took === "stalled") {
+          leave("stalled");
+          sink.abort();
+          return false;
+        }
+        if (!took) {
+          leave("left");
+          return false;
+        }
+        listen();
+        return gone === null;
+      },
+      gone: (signal) =>
+        new Promise((resolve) => {
+          if (gone !== null) return resolve(gone === "stalled" ? 2 : 1);
+          watchers.push(resolve);
+          signal?.addEventListener(
+            "abort",
+            () => {
+              const at = watchers.indexOf(resolve);
+              if (at >= 0) watchers.splice(at, 1);
+            },
+            { once: true },
+          );
+        }),
+      // The instance says it has finished: 0, the stream ended; 1 or 2, the reader went;
+      // 3, it was never started (a `HEAD`, or a status with no body).
+      end: async (how) => {
+        if (over !== null) return;
+        over = gone ?? (how === 3 ? "empty" : "finished");
+        hush();
+        await ready;
+        if (gone !== null) sink.abort();
+        else sink.end();
+        pipe.finish?.(over, sent);
+      },
+      // A panic, or the server stopping: the connection is cut.
+      abort: async (why) => {
+        if (over !== null) return;
+        over = why;
+        hush();
+        for (const w of watchers.splice(0)) w(1);
+        await ready;
+        sink.abort();
+        pipe.finish?.(over, sent);
+      },
+    };
+    return pipe;
   };
 
   // The same, for a host that hands over a `Request` and wants a `Response`: Deno, Bun,
@@ -1631,6 +1986,15 @@ function makeServer(options, spawn, emit) {
       }
     };
     const a = await answer(request.method, from < 0 ? "/" : full.slice(from), headers, headers.length, read);
+    if (a.stream) {
+      if (a.bodiless) {
+        a.stream.attach({ ...NO_BODY });
+        return new Response(null, { status: a.status, headers: a.headers });
+      }
+      const sink = webSink();
+      a.stream.attach(sink);
+      return new Response(sink.body, { status: a.status, headers: a.headers });
+    }
     const bodiless = request.method === "HEAD" || a.status === 204 || a.status === 205 || a.status === 304;
     // No body at all for an empty one, or the host says what type the nothing is.
     return new Response(bodiless || a.body === "" ? null : a.body, { status: a.status, headers: a.headers });
@@ -1677,7 +2041,8 @@ function makeServer(options, spawn, emit) {
       const job = seat.current;
       if (!job) continue;
       seat.current = null;
-      job.resolve({ gone: true });
+      if (job.stream) job.stream.abort("stopped");
+      else job.resolve({ gone: true });
       seat.cancel?.();
     }
     // A sink that throws must not keep the server from finishing: `stopped` is set, so
@@ -1739,7 +2104,8 @@ function makeServer(options, spawn, emit) {
           // A request left unanswered (its handler was never reached) is answered now.
           const left = mine.current;
           mine.current = null;
-          if (left) left.resolve({ gone: true });
+          if (left?.stream) left.stream.abort("left");
+          else if (left) left.resolve({ gone: true });
           if (stopped) return resolve(["0"]);
           // It has answered the request it was made for: serving is over for it.
           if (fresh && mine.given) return resolve(["0"]);
@@ -1758,6 +2124,35 @@ function makeServer(options, spawn, emit) {
             reject(new Error("cancelled"));
           });
         }),
+      // A streamed answer (decision 0083): its head, which goes out at once; its items, each
+      // taken when the reader has taken the last; a wait that ends when the reader goes;
+      // and its end. The request stays this instance's until then.
+      head: (id, status, names, values, contentType, maxAge, seen, kind) => {
+        const job = mine.current;
+        if (!job || job.id !== id || job.stream) return false;
+        const bodiless = job.method === "HEAD" || status === 204 || status === 205 || status === 304;
+        job.stream = makePipe(String(kind));
+        job.resolve({ status, names, values, content: "", contentType, maxAge: Number(maxAge), seen, stream: job.stream, bodiless });
+        return !bodiless;
+      },
+      chunk: (id, bytes) => {
+        const job = mine.current;
+        return job && job.id === id && job.stream ? job.stream.write(bytes) : Promise.resolve(false);
+      },
+      text: (id, piece) => {
+        const job = mine.current;
+        return job && job.id === id && job.stream ? job.stream.write(String(piece)) : Promise.resolve(false);
+      },
+      gone: (id, signal) => {
+        const job = mine.current;
+        return job && job.id === id && job.stream ? job.stream.gone(signal) : Promise.resolve(1);
+      },
+      end: (id, how) => {
+        const job = mine.current;
+        if (!job || job.id !== id || !job.stream) return;
+        mine.current = null;
+        job.stream.end(Number(how));
+      },
       // The bytes of the request being answered, when it said `2` (decision 0082).
       bytes: (id) => {
         const job = mine.current;
@@ -1782,7 +2177,10 @@ function makeServer(options, spawn, emit) {
       const served = mine.asked;
       leave();
       sent();
-      if (job) job.resolve({ panic: error });
+      if (job?.stream) {
+        panicked(job.id, error);
+        job.stream.abort("panic");
+      } else if (job) job.resolve({ panic: error });
       else if (served && !stopped) {
         const panic = asPanic(error);
         emit("ERROR", "Std.Http", "http.instance.panic", panic ? panic.message : String(error?.message ?? error), [["error.kind", "Panic"]]);
@@ -1795,7 +2193,8 @@ function makeServer(options, spawn, emit) {
       mine.current = null;
       leave();
       sent();
-      if (job) job.resolve({ gone: true });
+      if (job?.stream) job.stream.abort("left");
+      else if (job) job.resolve({ gone: true });
       grow();
     };
     return mine;

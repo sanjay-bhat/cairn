@@ -23,7 +23,7 @@ fn node() -> Option<String> {
 
 const PROGRAM: &str = r##"using Std.Http;
 using Std.Time;
-uses Net, Dom;
+uses Net, Dom, Clock;
 
 [Js("base", module: "test")]
 extern string Base() uses Dom;
@@ -32,7 +32,7 @@ record Repo(string FullName, [Name("stargazers_count")] int Stars, string? Descr
 record NewOrder(string Sku, int Qty);
 record Echo(string Method, string Body, string ContentType, string Accept);
 
-async void Run(string base) uses Net {
+async void Run(string base) uses Net, Clock {
     let got = await Http.Get($"{base}/repo");
     if (got is Ok(r)) {
         Console.Print($"{r.Status} {r.Ok} {r.Header("Content-Type")} {r.Header("x-missing")}");
@@ -70,6 +70,73 @@ async void Run(string base) uses Net {
     Console.Print((await Http.Get($"{base}/repo")).Unwrap().Json<NewOrder>());
     Console.Print((await Http.Send(Request.Get($"{base}/text"))).Unwrap().Status);
     Console.Print((await Http.Get($"{base}/auth-hop", headers: ["Authorization": "secret"])).Unwrap().Text());
+    await Streams(base);
+}
+
+// Streamed answers (decision 0083): each reading a stream of `Result`s whose failure is
+// its last item.
+async void Streams(string base) uses Net, Clock {
+    let lines = (await Http.Stream(Request.Get($"{base}/lines"))).Unwrap();
+    Console.Print($"{lines.Status} {lines.Ok} {lines.Header("Content-Type")}");
+    await foreach (item in lines.Lines()) {
+        Console.Print(item);
+    }
+    let events = (await Http.Stream(Request.Get($"{base}/events"))).Unwrap();
+    await foreach (item in events.Events()) {
+        Console.Print(item);
+    }
+    let read = (await Http.Stream(Request.Get($"{base}/events"))).Unwrap();
+    await foreach (item in read.Events()) {
+        if (item is Ok(e)) {
+            if (e.Event == "token") {
+                Console.Print(e.Json<NewOrder>());
+            }
+        }
+    }
+    foreach (path in ["/cut", "/bad"]) {
+        let s = (await Http.Stream(Request.Get($"{base}{path}"))).Unwrap();
+        await foreach (item in s.Lines()) {
+            Console.Print(item);
+        }
+    }
+    let quiet = (await Http.Stream(Request.Get($"{base}/quiet"), idle: Duration.Milliseconds(150L))).Unwrap();
+    await foreach (item in quiet.Lines()) {
+        Console.Print(item);
+    }
+    let long = (await Http.Stream(Request.Get($"{base}/long"))).Unwrap();
+    await foreach (item in long.Lines()) {
+        Console.Print(if (item is Ok(line)) $"a line of {line.Length}" else $"{item}");
+    }
+    let image = (await Http.Stream(Request.Get($"{base}/binary"))).Unwrap();
+    var bytes = 0;
+    await foreach (item in image.Bytes()) {
+        bytes += item.Unwrap().Count;
+    }
+    Console.Print($"bytes: {bytes}");
+    // Read once: lines after bytes find it ended.
+    var after = 0;
+    await foreach (item in image.Lines()) {
+        after += 1;
+    }
+    Console.Print($"lines after: {after}");
+    let missing = (await Http.Stream(Request.Get($"{base}/missing"))).Unwrap();
+    Console.Print($"{missing.Status} {(await missing.Collect()).Unwrap().Text()}");
+    // Leaving the loop ends the request: the server sees the connection close.
+    let forever = (await Http.Stream(Request.Get($"{base}/forever"))).Unwrap();
+    var n = 0;
+    await foreach (item in forever.Lines()) {
+        n += 1;
+        if (n == 2) {
+            break;
+        }
+    }
+    await Time.Sleep(Duration.Milliseconds(300L));
+    Console.Print((await Http.Get($"{base}/forever-ended")).Unwrap().Text());
+    // An answer nobody starts to read is ended after `idle`.
+    let unread = (await Http.Stream(Request.Get($"{base}/unread"), idle: Duration.Milliseconds(100L))).Unwrap();
+    Console.Print($"unread: {unread.Status}");
+    await Time.Sleep(Duration.Milliseconds(400L));
+    Console.Print((await Http.Get($"{base}/unread-ended")).Unwrap().Text());
 }
 
 await Run(Base());
@@ -78,6 +145,8 @@ await Run(Base());
 const HOST: &str = r##"import { createServer } from "node:http";
 const other = createServer((req, res) => res.end(`other saw authorization: ${req.headers.authorization ?? "none"}`));
 await new Promise((r) => other.listen(0, "127.0.0.1", r));
+let foreverEnded = "still sending";
+let unreadEnded = "still sending";
 const server = createServer((req, res) => {
   const hop = /^\/hop\/(\d+)$/.exec(req.url);
   if (req.url === "/repo") {
@@ -90,6 +159,41 @@ const server = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ method: req.method, body, contentType: req.headers["content-type"] ?? "", accept: req.headers.accept ?? "" }));
     });
+  } else if (req.url === "/lines") {
+    res.setHeader("content-type", "text/plain; charset=utf-8");
+    // A line split across pieces, one ended `\r\n`, and `é` cut between two pieces.
+    const pieces = [Buffer.from("one\ntw"), Buffer.from("o\r\ncaf"), Buffer.from([0xc3]), Buffer.from([0xa9]), Buffer.from("\nlast")];
+    const next = () => (pieces.length ? res.write(pieces.shift(), () => setTimeout(next, 10)) : res.end());
+    next();
+  } else if (req.url === "/events") {
+    res.setHeader("content-type", "text/event-stream");
+    res.end('data: hello\n\n: a comment\nevent: token\nid: 7\ndata: {"sku": "pen",\ndata: "qty": 2}\n\nretry: 10\ndata: unfinished');
+  } else if (req.url === "/cut") {
+    res.write("first\n", () => setTimeout(() => res.destroy(), 20));
+  } else if (req.url === "/bad") {
+    res.end(Buffer.from([0x68, 0x69, 0x0a, 0xff, 0x0a]));
+  } else if (req.url === "/quiet") {
+    res.write("a\n");
+    setTimeout(() => res.end("b\n"), 1500);
+  } else if (req.url === "/long") {
+    res.end("x".repeat(1048577 + 10));
+  } else if (req.url === "/forever") {
+    let sent = 0;
+    const timer = setInterval(() => res.write(`${sent++}\n`), 20);
+    res.on("close", () => {
+      clearInterval(timer);
+      foreverEnded = `the server saw its reader leave after ${sent < 10 ? "a few lines" : "many lines"}`;
+    });
+  } else if (req.url === "/forever-ended") {
+    res.end(foreverEnded);
+  } else if (req.url === "/unread") {
+    const timer = setInterval(() => res.write("more\n"), 20);
+    res.on("close", () => {
+      clearInterval(timer);
+      unreadEnded = "the server saw the unread answer ended";
+    });
+  } else if (req.url === "/unread-ended") {
+    res.end(unreadEnded);
   } else if (req.url === "/bytes") {
     const chunks = [];
     req.on("data", (d) => chunks.push(d));
@@ -133,7 +237,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 const { instantiate } = await import("./app.mjs");
 const lines = [];
 const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
-const { call } = await instantiate({ grant: ["Net", "Dom"], output, modules: { test: { base: () => base } } });
+const { call } = await instantiate({ grant: ["Net", "Dom", "Clock"], output, modules: { test: { base: () => base } } });
 try {
   await call("main");
 } catch (e) {
@@ -197,7 +301,27 @@ fn requests_go_out_and_come_back_as_decision_0078_says() {
          Err(Refused(Why: \"that isn't a URL\"))\n\
          Err(Decode(Path: \"$.sku\", Wanted: \"string\", Found: \"nothing\"))\n\
          200\n\
-         other saw authorization: none\n",
+         other saw authorization: none\n\
+         200 true Some(\"text/plain; charset=utf-8\")\n\
+         Ok(\"one\")\n\
+         Ok(\"two\")\n\
+         Ok(\"café\")\n\
+         Ok(\"last\")\n\
+         Ok(ServerEvent(Data: \"hello\", Event: \"\", Id: \"\"))\n\
+         Ok(ServerEvent(Data: \"{\\\"sku\\\": \\\"pen\\\",\\n\\\"qty\\\": 2}\", Event: \"token\", Id: \"7\"))\n\
+         Ok(NewOrder(Sku: \"pen\", Qty: 2))\n\
+         Ok(\"first\")\n\
+         Err(Unreachable(Why: \"the response ended early\"))\n\
+         Err(Decode(Path: \"$\", Wanted: \"text in UTF-8\", Found: \"bytes that aren't\"))\n\
+         Ok(\"a\")\n\
+         Err(TimedOut(After: 150ms))\n\
+         Err(TooLarge(Limit: 1048576))\n\
+         bytes: 6\n\
+         lines after: 0\n\
+         404 no\n\
+         the server saw its reader leave after a few lines\n\
+         unread: 200\n\
+         the server saw the unread answer ended\n",
         "{err}"
     );
 }

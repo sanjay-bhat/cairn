@@ -3971,3 +3971,51 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Not built.** Decision 0083's status says so, and so do the roadmap, the phase note
   and the library's list.
 
+## 2026-12-14: streamed answers, built
+
+- **Attempt.** Decision 0083, in the record's order, on the record's design.
+- **Proved first.** The server's one hard part, cancelling a producer the moment its
+  reader leaves even while it waits on something slow, on the compiler as it stood:
+  `Task.Race([Pump(stream), Gone()])`, an `async extern` that settles when the reader
+  goes. Left at 250 ms, the slow call the producer was waiting on was cancelled at 272,
+  not when its next item would have come.
+- **Built, the server.** `Response.Stream`, `Lines` and `Events`, `ServerEvent`; `Serve`
+  races its pump against the reader going; in the loader a pipe between the instance and
+  the listener, and a sink each for Node's server and for a `Response` with a pulled body
+  (Deno, Bun, a worker). Checked on all four before a test was written: items 100 ms apart
+  arrived 100 ms apart; a reader that left after two stopped the producer before a third;
+  `HEAD` and `204` never started it; a panic halfway cut the connection on every host.
+- **Each host says so in its own words** when a pulled body is errored, Node saying
+  nothing: Deno prints the reason, Bun a source excerpt and the reason. No way to cut a
+  body there without it. The reason is a plain string with no stack, and the serving
+  script sets that line aside.
+- **Dead end, mine.** The host tests hung locally for ten minutes: on Safari, whose
+  driver waits on a setting of the machine's. Safari is CI's, as the notes say. Each other
+  host run alone passed.
+- **Built, the client.** `Http.Stream` and `HttpStream` with `Bytes()`, `Lines()`,
+  `Events()` and `Collect()`; the loader's request split in two, reaching the answer
+  (redirects and their rules, once) and reading its body (whole, or a piece at a time).
+  Two things the record didn't foresee. Reading a body needs no capability: the readings
+  are made inside `Http.Stream`, which has `Net`, and pulling one is taking the next item
+  of work already asked for (decision 0048), so `response.Received()` in a test needs no
+  grant. And leaving a loop didn't end the request: a reader that breaks out leaves the
+  producer paused at a `yield`, not in the loader, so nothing told it. Each reading now
+  starts by holding the request with a task it never awaits (`HostHttpHold`), which the
+  language cancels when the reading ends, however it ends; tried on its own first, early
+  and whole. An answer nobody starts to read is ended after `idle`.
+- **Seen and left.** A piece that holds both valid text and bytes that aren't UTF-8 is
+  reported as `Decode` before the valid part is given. And an event's `Id` is the last id
+  the stream gave, as the format has it, which surprises at first.
+- **Tested.** Every serving host is sent lines (the first before the rest), events with
+  line breaks they can't be forged by, bytes, a `HEAD`, and a panic halfway; Node, in
+  `serve-streams.mjs`, a reader that leaves, one that stalls, the quiet line, a panic's
+  record and a stop. The client against a server that splits a line and an `é` across
+  pieces, drops the connection, stalls, sends a line too long, bad UTF-8, an unfinished
+  event, and one whose reader leaves or never reads. `http-streamed.crn` reads streamed and
+  plain answers through `Received()`.
+- **Not measured.** Whether a plain request is any slower: the record says to measure the
+  path a request of text takes against `bench/serve`, and the machine had a browser on
+  more than a core of it. `--quick` ran: the four versions agree, and Cairn's slowest 1%
+  was 1.11 times TypeScript's under the same noise, which rules out nothing small. Owed,
+  on a quiet machine.
+

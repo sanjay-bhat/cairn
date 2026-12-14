@@ -60,6 +60,8 @@ pub static NAMESPACES: [Namespace; 4] = [
             "Request",
             "Response",
             "Body",
+            "ServerEvent",
+            "HttpStream",
         ],
     },
 ];

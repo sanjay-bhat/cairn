@@ -39,6 +39,30 @@ export async function requests(base) {
   await show("bytes, read as text", "/describe", { method: "POST", headers: octets, body: new Uint8Array([0x68, 0x69, 0xff, 0x21]) });
   await show("text that isn't UTF-8", "/describe", { method: "POST", headers: { "content-type": "text/plain", "x-csrf": "1" }, body: new Uint8Array([0x68, 0xff]) });
   await show("JSON that isn't UTF-8", "/orders", { method: "POST", headers: json, body: new Uint8Array([0x7b, 0xff, 0x7d]) });
+  // Streamed answers (decision 0083): each item as it is made, not all at the end; the
+  // events format with line breaks it can't be forged by; bytes; a `HEAD` that never
+  // starts the stream; and a panic halfway, which the reader sees as a failure.
+  const streamed = await fetch(base + "/lines");
+  const reader = streamed.body.getReader();
+  const began = performance.now();
+  let text = "";
+  let first = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    first ??= performance.now() - began;
+    text += new TextDecoder().decode(value);
+  }
+  const all = performance.now() - began;
+  lines.push(`lines: ${streamed.status} [content-type: ${streamed.headers.get("content-type")}] ${JSON.stringify(text)}, the first before the rest: ${first < all - 200}`);
+  const events = await fetch(base + "/events");
+  lines.push(`events: ${events.status} [content-type: ${events.headers.get("content-type")}; cache-control: ${events.headers.get("cache-control")}; x-accel-buffering: ${events.headers.get("x-accel-buffering")}] ${JSON.stringify(await events.text())}`);
+  const chunks = await fetch(base + "/chunks");
+  lines.push(`chunks: ${chunks.status} [content-type: ${chunks.headers.get("content-type")}] ${Array.from(new Uint8Array(await chunks.arrayBuffer()), (b) => b.toString(16).padStart(2, "0")).join("")}`);
+  await show("a stream's head", "/lines", { method: "HEAD" });
+  const breaks = await fetch(base + "/breaks");
+  const failed = await breaks.text().then((t) => `ended as if whole, with ${JSON.stringify(t)}`, () => "a failure");
+  lines.push(`a panic halfway: ${breaks.status}, and the reader saw ${failed}`);
   const boom = await show("panic", "/boom");
   lines.push(`the panic's id is on the response: ${/^[0-9a-f]{8}-\d+$/.test(boom.headers.get("x-request-id") ?? "")}`);
   await show("after the panic", "/hello");

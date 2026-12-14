@@ -30,6 +30,9 @@ await closed;
 console.log(`ended: ${how}`);
 console.log(`printed: ${out.trim().split("\n").join(" | ")}`);
 const records = err.trim().split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
-const other = err.trim().split("\n").filter((l) => l !== "" && !l.startsWith("{"));
+// A streamed answer cut off halfway (decision 0083) has Deno and Bun each say so, in its own
+// words around the loader's reason; Node says nothing. The record says it on every host.
+const CUT = "a streamed answer was cut off: its log record says why";
+const other = err.trim().split("\n").filter((l) => l !== "" && !l.startsWith("{") && !l.includes(CUT));
 console.log(`a line for each request: ${records.filter((r) => r.event === "http.request").length}`);
 if (other.length > 0) console.log(`stderr: ${other.join(" | ")}`);

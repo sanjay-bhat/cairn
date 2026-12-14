@@ -1,0 +1,56 @@
+// Streamed answers read in a test (decision 0083): `response.Received()` is what a client
+// would receive of a handler's answer, with no network and no grant, so what a handler
+// streams is checked as it would arrive, events written by one side and read by the other.
+using Std.Http;
+
+async Stream<string> Words() {
+    yield "one";
+    yield "two";
+    yield "three";
+}
+
+async Stream<ServerEvent> Tokens() {
+    yield ServerEvent("hello");
+    yield ServerEvent("a line\nand another", "token", "1");
+    yield ServerEvent.Of(["done": 3], "done");
+}
+
+async Stream<Bytes> Pieces() {
+    for (var i = 0; i < 3; i++) {
+        let b = Bytes(2);
+        b[0] = byte(i);
+        b[1] = byte(255);
+        yield b;
+    }
+}
+
+async Result<int, HttpError> Count(HttpStream answer) {
+    var n = 0;
+    await foreach (item in answer.Lines()) {
+        Console.Print(item?);
+        n += 1;
+    }
+    return Ok(n);
+}
+
+let lines = Response.Lines(Words()).WithHeader("X-Kind", "words").Received();
+Console.Print($"{lines.Status} {lines.Ok} {lines.Header("Content-Type")} {lines.Header("x-kind")}");
+Console.Print(await Count(lines));
+
+await foreach (item in Response.Events(Tokens()).Received().Events()) {
+    Console.Print(item);
+}
+
+let bytes = (await Response.Stream(Pieces(), "image/png").Received().Collect()).Unwrap();
+let got = bytes.Bytes();
+Console.Print($"{got.Count} bytes: {got[0]} {got[1]} {got[2]} {got[5]}");
+
+// Any answer, streamed or not: the bytes of `Response.Bytes`, and a status a test checks.
+let raw = Bytes(3);
+raw[0] = byte(7);
+raw[1] = byte(255);
+raw[2] = byte(8);
+let back = (await Response.Bytes(raw).Received().Collect()).Unwrap().Bytes();
+Console.Print($"{back.Count} {back[0]} {back[1]} {back[2]}");
+let created = (await Response.Text("made").WithStatus(201).Received().Collect()).Unwrap();
+Console.Print($"{created.Status} {created.Text()}");

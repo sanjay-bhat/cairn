@@ -1,0 +1,7 @@
+error[C0201]: unknown type `Std.Json.JsonError`
+  --> errors/C0201-namespace-in-full-unopened-type.crn:2:16
+   |
+ 2 | record Wrapped(Std.Json.JsonError Why);
+   |                ^^^^^^^^^^^^^^^^^^ `JsonError` is in `Std.Json`
+   = note: add `using Std.Json;` at the top of the file, and write `JsonError`
+

@@ -1,0 +1,7 @@
+error[C0202]: unknown name `Json`
+  --> errors/C0202-namespace-in-full-unopened.crn:5:12
+   |
+ 5 | let text = Std.Json.Json.Write(Order("pen"));
+   |            ^^^^^^^^^^^^^ `Json` is in `Std.Json`
+help: add `using Std.Json;` at the top of the file
+

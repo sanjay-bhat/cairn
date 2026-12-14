@@ -1,0 +1,26 @@
+//@ grant: Clock
+// A standard namespace's declaration written in full (decision 0081): the same thing the
+// short name means, in a file that has opened the namespace.
+uses Clock;
+
+using Std.Json;
+using Std.Time;
+
+record Order(string Sku, int Qty);
+
+let text = Std.Json.Json.Write(Order("pen", 2));
+Console.Print(text);
+
+let back = Std.Json.Json.Read<Order>(text);
+Console.Print(back == Ok(Order("pen", 2)));
+
+// In a type, and in a pattern.
+let bad: Result<Order, Std.Json.JsonError> = Json.Read<Order>("{\"sku\": 1}");
+Console.Print(match bad {
+    Ok(o) => o.Sku,
+    Err(Std.Json.JsonError(path, wanted, found)) => $"{path} wanted {wanted}",
+});
+
+let d: Std.Time.Duration = Std.Time.Duration.Milliseconds(1500L);
+Console.Print(d);
+Console.Print(d > Duration.Seconds(1L));

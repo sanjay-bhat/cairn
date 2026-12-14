@@ -2199,6 +2199,56 @@ impl Checker<'_> {
         })
     }
 
+    /// A standard namespace's type named by a file that hasn't opened it: the line to
+    /// add is the certain fix (decisions 0077 and 0081).
+    fn needs_using(&mut self, ns: &std_ns::Namespace, name: &str, span: Span) {
+        self.err(
+            Diagnostic::error("C0202", format!("unknown name `{name}`"), span)
+                .with_label(format!("`{name}` is in `{}`", ns.path))
+                .with_certain_fix(
+                    format!("add `using {};` at the top of the file", ns.path),
+                    vec![Edit {
+                        span: Span::at(self.base),
+                        replacement: format!("using {};\n", ns.path),
+                    }],
+                ),
+        );
+    }
+
+    /// `Std.Json.Json`, a standard namespace's type written in full: the name it means,
+    /// and the namespace, if `e` is such a chain. A namespace's declarations are its own
+    /// whether a file opens it or not, so this answers either way and the caller says
+    /// what to do about a file that hasn't opened it (decision 0081).
+    fn std_in_full(&self, e: &Expr) -> Option<(&'static std_ns::Namespace, String)> {
+        let (base, name) = match &e.kind {
+            ExprKind::Field { base, name } => (base, &name.name),
+            _ => return None,
+        };
+        // Its namespace, `Std.Json`, written as two names and nothing shadowing `Std`.
+        let path = match &base.kind {
+            ExprKind::Field { base, name } => match &base.kind {
+                ExprKind::Name(id) if id.name == "Std" && !self.shadowed("Std") => {
+                    format!("Std.{}", name.name)
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let ns = std_ns::NAMESPACES.iter().find(|ns| ns.path == path)?;
+        ns.names
+            .contains(&name.as_str())
+            .then(|| (ns, name.clone()))
+    }
+
+    /// Whether this file has a name of its own that hides a standard one.
+    fn shadowed(&self, name: &str) -> bool {
+        self.lookup_local(name).is_some()
+            || self.self_member(name).is_some()
+            || self.def(name).is_some()
+            || self.func(name).is_some()
+            || self.constant(name).is_some()
+    }
+
     /// A member written `private` belongs to the file it is declared in (decision 0039):
     /// reports a use of type `tn`'s member `name` from another file.
     fn reach(&mut self, tn: &str, name: &str, span: Span) {
@@ -4460,6 +4510,19 @@ impl Checker<'_> {
                 }
             },
             ExprKind::Field { base, name } => {
+                // `Std.Json.Json.Write(x)`: a namespace's type written in full, which the
+                // file has to have opened all the same (decision 0081). It used to check
+                // as an unknown name and then fail to build.
+                if let Some((ns, type_name)) = self.std_in_full(e) {
+                    self.locals
+                        .names
+                        .push((name.span, Named::Type(type_name.clone())));
+                    if !self.opened_std.contains(&ns.file) {
+                        self.needs_using(ns, &type_name, e.span);
+                        return Ty::Unknown;
+                    }
+                    return Ty::TypeName(type_name);
+                }
                 if let Some(full) = self.written_in_full(e) {
                     if let Some(c) = self.syms.consts.get(&full) {
                         return c.ty.clone();
@@ -5544,17 +5607,7 @@ impl Checker<'_> {
         candidates.extend(STD_VALUES.iter().map(|s| s.to_string()));
         // `Time.Now()` with no `using Std.Time;`: the one thing missing (decision 0077).
         if let Some(ns) = std_ns::declaring(&id.name) {
-            self.err(
-                Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
-                    .with_label(format!("`{}` is in `{}`", id.name, ns.path))
-                    .with_certain_fix(
-                        format!("add `using {};` at the top of the file", ns.path),
-                        vec![Edit {
-                            span: Span::at(self.base),
-                            replacement: format!("using {};\n", ns.path),
-                        }],
-                    ),
-            );
+            self.needs_using(ns, &id.name, id.span);
             return Ty::Unknown;
         }
         let mut d = Diagnostic::error("C0202", format!("unknown name `{}`", id.name), id.span)
@@ -9779,7 +9832,20 @@ impl Checker<'_> {
                 return Pat::Lenient;
             }
         }
-        let segs: Vec<&str> = path.segments.iter().map(|s| s.name.as_str()).collect();
+        let mut segs: Vec<&str> = path.segments.iter().map(|s| s.name.as_str()).collect();
+        // `Std.Json.JsonError`, or `Std.Http.HttpError.TimedOut`: a standard namespace's
+        // type written in full, which means that type in a file that has opened the
+        // namespace (decision 0081). `parts` keeps each remaining name's place.
+        let mut parts = &path.segments[..];
+        if segs.len() > 2 && segs[0] == "Std" {
+            let ns = format!("Std.{}", segs[1]);
+            let known = std_ns::NAMESPACES.iter().any(|n| n.path == ns);
+            if known && self.def(segs[2]).is_some() {
+                segs.drain(..2);
+                parts = &parts[2..];
+            }
+        }
+        let segs = segs;
         // Which constructor, and the types of its fields.
         let (ctor, field_tys): (Ctor, Vec<Ty>) = match (segs.as_slice(), ty) {
             (["Some"], Ty::Option(t)) => (option_ctors().0, vec![(**t).clone()]),
@@ -9794,10 +9860,9 @@ impl Checker<'_> {
             ([case], Ty::Named(n, targs)) => {
                 match self.def(n).map(|d| (d.kind, d.case(case).cloned())) {
                     Some((DefKind::Enum, Some(c))) => {
-                        self.locals.names.push((
-                            path.segments[0].span,
-                            Named::Case(n.clone(), c.name.clone()),
-                        ));
+                        self.locals
+                            .names
+                            .push((parts[0].span, Named::Case(n.clone(), c.name.clone())));
                         let subst = self.type_subst(n, targs);
                         let fields = c.fields.clone().unwrap_or_default();
                         (
@@ -9813,7 +9878,7 @@ impl Checker<'_> {
                         Some(def) if def.kind == DefKind::Record && def.name == *case => {
                             self.locals
                                 .names
-                                .push((path.segments[0].span, Named::Type(def.name.clone())));
+                                .push((parts[0].span, Named::Type(def.name.clone())));
                             let subst = self.type_subst(n, targs);
                             let fields = def.ctor.clone().unwrap_or_default();
                             (
@@ -9829,10 +9894,7 @@ impl Checker<'_> {
             ([.., case], _) if segs.len() >= 2 => {
                 let enum_name = segs[..segs.len() - 1].join(".");
                 let enum_name = enum_name.as_str();
-                let (type_at, case_at) = (
-                    path.segments[segs.len() - 2].span,
-                    path.segments[segs.len() - 1].span,
-                );
+                let (type_at, case_at) = (parts[segs.len() - 2].span, parts[segs.len() - 1].span);
                 match self.def(enum_name).cloned() {
                     Some(def) if def.kind == DefKind::Enum => {
                         if let Ty::Named(n, _) = ty {
@@ -9899,7 +9961,7 @@ impl Checker<'_> {
                             // Every name before the case's is the type's: with only the
                             // first resolved, `Kind.One.Two(x)` passed when `Kind` was a
                             // type, and nothing could compile it.
-                            let named = &path.segments[..segs.len() - 1];
+                            let named = &parts[..segs.len() - 1];
                             let span =
                                 Span::new(named[0].span.start as usize, type_at.end as usize);
                             let fake = Type {

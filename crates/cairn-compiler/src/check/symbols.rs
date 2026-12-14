@@ -247,6 +247,16 @@ impl Symbols {
     }
 }
 
+/// `Std.Json.JsonError` written in full: the name the namespace declares it under
+/// (`JsonError`). `None` for anything else (decision 0081).
+pub(super) fn std_in_full(written: &str) -> Option<&str> {
+    let (path, name) = written.rsplit_once('.')?;
+    let ns = super::std_ns::NAMESPACES
+        .iter()
+        .find(|ns| ns.path == path)?;
+    ns.names.contains(&name).then_some(name)
+}
+
 /// Turns type syntax into `Ty`.
 pub struct Resolver<'a> {
     pub type_names: &'a HashMap<String, (DefKind, usize)>,
@@ -347,6 +357,12 @@ impl Resolver<'_> {
                 let name = match self.names {
                     Some(names) => names.full(&written, path.span).to_string(),
                     None => written.clone(),
+                };
+                // `Std.Time.Duration`: a standard namespace's type written in full means
+                // that type, in a file that has opened the namespace (decision 0081).
+                let name = match std_in_full(&written) {
+                    Some(short) if self.type_names.contains_key(short) => short.to_string(),
+                    _ => name,
                 };
                 let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
                 // `List`, `Map<int>`: the language's own types need all their arguments.
@@ -495,6 +511,17 @@ impl Resolver<'_> {
                                     replacement: s,
                                 }],
                             );
+                        }
+                        // One of the standard library's, in a file that hasn't opened it.
+                        if let Some(short) = std_in_full(&written) {
+                            if let Some(ns) = super::std_ns::declaring(short) {
+                                d = d
+                                    .with_label(format!("`{short}` is in `{}`", ns.path))
+                                    .with_note(format!(
+                                    "add `using {};` at the top of the file, and write `{short}`",
+                                    ns.path
+                                ));
+                            }
                         }
                         if let Some(names) = self.names {
                             d = names.open_hint(d, &written, path.span);

@@ -961,6 +961,12 @@ Record: [0079](../decisions/0079-the-servers-bars-by-host.md).
 
 Record: [0080](../decisions/0080-the-typescript-the-bar-is-against.md).
 
+### 0081: a namespace written in full still needs its `using`
+
+**Found** while going through milestone 6's gaps on 14 December 2026: `Std.Json.Json.Write(order)` passed `cairn check` and then failed to build with C0301, a message about something else; `Std.Time.Duration` as a type and `Std.Http.HttpError.TimedOut` as a pattern were "unknown type". **Why it fell between two rules**: chapter 6 says any declaration can be named in full with no `using`, which is how a project's own namespaces work; [0077](#0077-time-and-randomness) says a file sees a standard namespace's types only if it opens it, because a `using` line is what joins that namespace's code to the program. **Chosen** by the maintainer, of three (keep chapter 6's rule for the library too, by joining a namespace on any use of its full name; require the `using`, with the full spelling then meaning the short one; refuse the full spelling for the library): the second. Written in full, a standard name means what the short name means in a file that opens the namespace, in an expression, a type and a pattern alike; without the `using` it is C0202 or C0201 naming the namespace, with the line to add as a certain fix. **Why**: a check that passes and a build that fails is the one thing the compiler promises not to do; and making the full spelling join the code would move the list of namespaces a program carries out of the `using` lines and into every expression, to buy a spelling that says `Json` twice. **Open**: what a call into the library is charged is still read off the names it is written with, so `Std.Time.Duration.Milliseconds(1500)`, which is arithmetic, is charged `Clock`.
+
+Record: [0081](../decisions/0081-a-namespace-in-full-still-needs-its-using.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

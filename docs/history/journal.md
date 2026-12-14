@@ -3863,3 +3863,30 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Also that push.** CI's Safari job was cancelled after fifteen minutes queued, with
   no step run: GitHub gave it no macOS machine. Every job that ran passed.
 
+## 2026-12-14: a name written in full, in two languages
+
+- **Attempt.** Next of milestone 6's gaps: "a namespace written in full
+  (`Std.Http.Http.Get`), which checks and then isn't compiled".
+- **What happened.** Worse than the note said. `Std.Json.Json.Write(order)` passed
+  `cairn check` and the build refused it with C0301, whose words are about methods on
+  code the phase can't compile. In a type (`Std.Time.Duration`) and in a pattern
+  (`Std.Http.HttpError.TimedOut`) it was C0201, unknown type: a no, in the wrong words.
+- **Why.** Chapter 6 says any declaration can be named in full with no `using`, which is
+  how a project's namespaces work. Decision 0077 joins a standard namespace's code to
+  the program from the `using` lines and nowhere else, so nothing had ever resolved the
+  full spelling of one: the chain was an unknown name, and a member of an unknown name
+  is unknown, which is how the checker keeps quiet about code a later phase compiles.
+- **Put to the maintainer**, three ways: join the namespace on any use of its full name;
+  require the `using` and let the full spelling mean the short one; refuse the full
+  spelling for the library. **Chosen**: the second. Decision 0081.
+- **Built.** `Checker::std_in_full` for an expression, `symbols::std_in_full` for a type,
+  and `case_pattern` dropping the two names when the namespace is open, so a pattern
+  written in full reaches the same code a short one does. The code generator needed no
+  change: it sees the name the checker resolved. Without the `using`, C0202 or C0201
+  names the namespace and offers the line, the same certain fix the short name has had
+  since 0077. `tests/corpus/run/namespace-in-full.crn` and two error programs.
+- **Seen on the way.** `Std.Time.Duration.Milliseconds(1500)` is charged `Clock`, as
+  everything written under `Time` is (`uses::std_needs` reads the names, not the
+  library's own declarations). Arithmetic charged for a clock it never reads; older than
+  this work, and in 0081's open questions.
+

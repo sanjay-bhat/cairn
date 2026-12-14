@@ -3884,6 +3884,35 @@
             "decision:0079",
             "doc:bench/serve/README.md"
           ]
+        },
+        {
+          "id": "d0081-namespace-in-full",
+          "title": "A name in two languages",
+          "scene": "fork",
+          "caption": "`Std.Json.Json.Write(x)` passed the checker and then failed to build: chapter 6 says any declaration can be written in full with no `using`, while a standard namespace's code is joined to the program by exactly those `using` lines. The rule chosen: write it in full if you like, but open the namespace all the same.",
+          "options": [
+            {
+              "label": "Join the code on any full name"
+            },
+            {
+              "label": "Open it, then write it in full",
+              "chosen": true
+            },
+            {
+              "label": "Refuse the full spelling"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Whatever rule holds, a program must not pass `cairn check` and then fail to build."
+            }
+          ],
+          "sources": [
+            "decision:0081",
+            "decision:0077",
+            "doc:spec/06-modules-and-packages.md"
+          ]
         }
       ]
     },

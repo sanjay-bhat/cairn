@@ -374,6 +374,30 @@ impl Resolver<'_> {
                         );
                     }
                 }
+                // `int<string>`, `void<int>`: a type that takes none was given some, and
+                // they used to be dropped without a word.
+                let plain = matches!(
+                    name.as_str(),
+                    "bool"
+                        | "byte"
+                        | "int"
+                        | "long"
+                        | "float"
+                        | "double"
+                        | "string"
+                        | "void"
+                        | "Bytes"
+                );
+                if plain && own && !args.is_empty() {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0205",
+                            format!("`{name}` takes no type arguments, found {}", args.len()),
+                            t.span,
+                        )
+                        .with_label(format!("write `{name}`")),
+                    );
+                }
                 match name.as_str() {
                     "bool" => Ty::Bool,
                     "byte" => Ty::Byte,

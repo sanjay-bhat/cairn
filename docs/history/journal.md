@@ -3846,3 +3846,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   a value: 7,865 before, 7,850 now. The fifteen are numbers the readers now refuse. The
   two readers still agree on every text.
 
+## 2026-12-14: the fuzzer's seed 330, a field of nothing
+
+- **What happened.** The push with the review's fixes went red on the fuzzer, seed 330:
+  a changed copy of `tests/corpus/run/generics-and-void.crn` had a record with the
+  field `void<int> Cites`. The checker said nothing and the build refused it (C0301, "a
+  `void` value stored in a tuple or a field"). Nothing to do with the review's changes.
+- **Cause.** Two gaps, both old. A parameter of type `void` was refused and a local
+  that would hold one was, but a record's or an enum case's field never was. And type
+  arguments written on a type that takes none (`int<string>`, `void<int>`) were dropped
+  without a word, though `docs/errors.md` has said C0205 covers them.
+- **Fixed.** A field of `void`, or of a list or an option of it, is C0204 where the
+  field is written; type arguments on a plain type are C0205.
+  `tests/corpus/errors/C0204-void-field.crn` and
+  `C0205-type-arguments-on-a-plain-type.crn`.
+- **Also that push.** CI's Safari job was cancelled after fifteen minutes queued, with
+  no step run: GitHub gave it no macOS machine. Every job that ran passed.
+

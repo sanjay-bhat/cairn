@@ -2765,6 +2765,23 @@ impl Checker<'_> {
     /// The default values of a record's or an enum case's fields: each is of its field's
     /// type. (It is worked out where the value is made, with nothing else in scope.)
     fn field_defaults(&mut self, owner: &str, written: &[Param], sigs: &[ParamSig]) {
+        // A field is a value kept: `void` is none, nor is a list or an option of it. A
+        // record with a `void` field used to pass, and the build refused it (the
+        // fuzzer's seed 330).
+        for (p, sig) in written.iter().zip(sigs) {
+            let at = p.ty.as_ref().map_or(p.span, |t| t.span);
+            if sig.ty == Ty::Void {
+                self.err(
+                    Diagnostic::error("C0204", "a field can't be `void`", at)
+                        .with_label("there is no value to keep"),
+                );
+            } else if holds_void(&sig.ty) {
+                self.err(
+                    Diagnostic::error("C0204", format!("`{}` would hold `void`", sig.ty), at)
+                        .with_label("there is no value to keep"),
+                );
+            }
+        }
         if !written.iter().any(|p| p.default.is_some()) {
             return;
         }

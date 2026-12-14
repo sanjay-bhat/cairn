@@ -1,0 +1,12 @@
+error[C0205]: `int` takes no type arguments, found 1
+  --> errors/C0205-type-arguments-on-a-plain-type.crn:2:29
+   |
+ 2 | record Reply(string Answer, int<string> Count);
+   |                             ^^^^^^^^^^^ write `int`
+
+error[C0205]: `void` takes no type arguments, found 1
+  --> errors/C0205-type-arguments-on-a-plain-type.crn:4:1
+   |
+ 4 | void<int> Nothing() { }
+   | ^^^^^^^^^ write `void`
+

@@ -1,0 +1,12 @@
+// A field is a value kept, and `void` is none: not as a record's field, not as an enum
+// case's, and not inside a list or an option that a field holds.
+record Reply(string Answer, void Cites, int Tokens);
+
+record Batch(List<void> Items, void? Last);
+
+enum Step {
+    Done(void Nothing),
+    Next(int n),
+}
+
+Console.Print("unreached");

@@ -1,0 +1,6 @@
+// `int`, `string`, `void` and the other plain types take no type arguments.
+record Reply(string Answer, int<string> Count);
+
+void<int> Nothing() { }
+
+Console.Print("unreached");

@@ -120,6 +120,15 @@ const parts = (got, want) => {
   const i = at < 0 ? w.length : at;
   return `line ${i + 1}: wanted \`${w[i] ?? "(nothing more)"}\`, got \`${g[i] ?? "(nothing)"}\``;
 };
+// A port nothing holds now, asked of the system. One drawn at random once landed on a port
+// an outgoing connection held, and `workerd` couldn't bind it (CI, 14 December 2026).
+async function freePort() {
+  const s = createServer();
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  const { port } = s.address();
+  await new Promise((ok) => s.close(ok));
+  return port;
+}
 const listens = (cmd, argv = []) => async () => {
   serveBuild();
   const r = await run(process.execPath, ["serve-outside.mjs", "--", cmd, ...argv, "serve.mjs", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0"]);
@@ -138,7 +147,7 @@ const handed = async () => {
         return (await made).serve.handle(request);
       },
     };`);
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   writeFileSync(join(dir, "serve.capnp"), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .w)],
@@ -200,8 +209,15 @@ const HOSTS = {
   workerd: {
     have: () => existsSync(bin("workerd")),
     serve: handed,
-    // A worker imports the module already compiled, and hands it to the loader.
+    // A worker imports the module already compiled, and hands it to the loader. A port
+    // taken between asking and binding is asked for again.
     run: async (p, grant = []) => {
+      for (let attempt = 1; ; attempt++) {
+        const said = await HOSTS.workerd.once(p, grant);
+        if (attempt === 3 || !said.err.includes("Address already in use")) return said;
+      }
+    },
+    once: async (p, grant) => {
       writeFileSync(join(dir, `${p}.worker.mjs`), `
         import compiled from "./${p}.wasm";
         import { instantiate } from "./${p}.mjs";
@@ -218,7 +234,7 @@ const HOSTS = {
             }
           },
         };`);
-      const port = 20000 + Math.floor(Math.random() * 20000);
+      const port = await freePort();
       writeFileSync(join(dir, `${p}.capnp`), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .w)],

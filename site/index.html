@@ -518,7 +518,7 @@ footer .wordmark { color: var(--fg); }
 <svg id="trail" aria-hidden="true"></svg>
 <div class="wrap artpanel" id="artpanel" hidden>
   <div class="card">
-    <p class="say">These mountains, stars and stones aren't a picture. Nobody here can draw. This Cairn program computes them: it was compiled to WebAssembly when the page was built, and your browser runs it to work out each ridge and each stone. The page's script only draws what it returns.</p>
+    <p class="say">These mountains, stars and stones aren't a picture. Nobody here can draw. This Cairn program computes them: it was compiled to WebAssembly when the page was built, and your browser runs it to work out each ridge and each stone. The page's script only draws what it returns. The sky and its weather follow your rough location, from your connection; nothing is kept.</p>
     <pre class="code" tabindex="0" role="region" aria-label="The Cairn program that computes the landscape">{{artcode}}</pre>
   </div>
 </div>
@@ -1189,6 +1189,17 @@ showMistake();
 }
 
 // --------------------------------------------------------------------------- the landscape
+// The real sky over the visitor (sky.js), if /sky answers within 800 ms: the landscape
+// starts without it and takes it when it comes. Without it, the visitor's clock as before.
+const realSky = import("./sky.js").then(async ({ localSky, skyAt, weatherFor }) => {
+  const s = await localSky(800);
+  if (!s) return null;
+  let hour;
+  try {
+    hour = +new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: s.timezone }).format(new Date());
+  } catch {}
+  return { ...skyAt(s.lat, s.lon), weather: weatherFor(s.weather), hour: Number.isInteger(hour) ? hour : undefined };
+}).catch(() => null);
 // Not awaited: the rest of the page doesn't wait for the art.
 import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATHERS }) => {
   const asked = +new URLSearchParams(location.search).get("scene");
@@ -1211,6 +1222,14 @@ import("./art.js").then(async ({ startArt, stonePath, timeForTheme, TIMES, WEATH
     foot: () => bar.offsetHeight + 30,
   });
   show(art.info());
+  realSky.then((place) => {
+    if (!place) return;
+    let saved = null;
+    try {
+      saved = localStorage.getItem("cairn-theme");
+    } catch {}
+    art.setPlace(place, saved === "light" || saved === "dark" ? saved : null);
+  });
   const next = (list, now) => list[(list.indexOf(now) + 1) % list.length];
   $("#skytime").onclick = () => art.setTime(next(TIMES, art.info().time));
   $("#skyweather").onclick = () => art.setWeather(next(WEATHERS, art.info().weather));

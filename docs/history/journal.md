@@ -2321,3 +2321,34 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Found.** vscode-languageclient 12 needs VS Code 1.91 or later, so the extension's
   `engines` is `^1.91.0` (from `^1.82.0`). The grammar's tests pass on the new parser, all
   204 programs parse, and the extension packages; the run inside VS Code is CI's.
+
+## 2026-12-14: the landscape's sky follows the visitor's own
+
+- **Attempt.** The home page's sky followed the browser's clock and its weather came from
+  the landscape's seed. Now it follows roughly where the visitor is: a Cloudflare Pages
+  Function, `functions/sky.js` at `/sky`, reads `request.cf` (Cloudflare already sees the
+  connection, so no third party is asked where anyone is), rounds the point to half a
+  degree, and asks Open-Meteo for the weather there with a 600 ms limit, cached at the edge
+  for ten minutes. It logs nothing, stores nothing, sets no cookie, and answers with
+  `Cache-Control: private, max-age=600`.
+- **Built.** `site/sky.js` fetches `/sky` once, giving up after 800 ms, and places the sun
+  and the moon in the browser from that point and the clock (the low-precision formulas
+  SunCalc follows, good to a degree or so): day when the sun is above 12°, dawn or dusk
+  within 8° below that (before or after noon), night below. The orb stands at its real
+  altitude and bearing, facing the equator (in the south the sun rises on the right), the
+  moon shows its real phase, and below the horizon nothing is drawn. The page never waits:
+  the landscape starts with the clock and its own weather and takes the real sky when it
+  comes; a missing, slow or odd answer (a local preview, the GitHub Pages copy, Open-Meteo
+  down) leaves it as it was. The Time and Weather buttons still win, and a theme the visitor
+  chose keeps the sky to that theme's times.
+- **Decided.** The maths is in JavaScript, not in `landscape.crn`: Cairn has no `Math.Sin`
+  yet, and the Cairn program stays the part that draws the land. The disclosure is one
+  sentence behind the "Drawn by landscape.crn" button, so the word budget is untouched:
+  IP-derived location is personal data in the EU, and saying so is the honest minimum.
+- **Found.** `wrangler pages deploy _site` takes Functions from `functions/` in the folder
+  it runs in, not from `_site` (read in wrangler's `api/pages/deploy.ts`), and writes a
+  `_routes.json` from their routes, so only `/sky` runs code. The deploy job's sparse
+  checkout now includes `functions/`. `_headers` doesn't reach a Function's responses, so
+  the function sets its own. `scripts/test-sky.mjs` holds the function to its promises with
+  a fake request and the sun and moon to known times (midsummer noon in London, a winter
+  morning in Sydney, new, quarter and full moons).

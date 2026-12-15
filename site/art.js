@@ -132,6 +132,9 @@ export async function startArt({ canvas, loader, seed, time, onChange, foot = ()
     stacked: +(localStorage.getItem("cairn-stacked") || 0),
     tallest: +(localStorage.getItem("cairn-tallest") || 0),
     note: "",
+    // The real sky, once /sky answers (sky.js): its time, sun, moon and weather. What the
+    // visitor picks with the buttons wins over it.
+    place: null, picked: { time: false, weather: false },
   };
 
   // ------------------------------------------------------------------- what Cairn computes
@@ -147,7 +150,7 @@ export async function startArt({ canvas, loader, seed, time, onChange, foot = ()
       state.stars.push([fns.Star(state.seed, i, 0), fns.Star(state.seed, i, 1), fns.Star(state.seed, i, 2)]);
     }
     state.orb = [fns.Rand(state.seed, 900) * 0.5, fns.Rand(state.seed, 901)];
-    state.weather = WEATHERS[fns.Weather(state.seed)];
+    state.weather = (!state.picked.weather && state.place?.weather) || WEATHERS[fns.Weather(state.seed)];
     state.flakes = [];
     for (let i = 0; i < 170; i++) {
       state.flakes.push([fns.Flake(state.seed, i, 0), fns.Flake(state.seed, i, 1), fns.Flake(state.seed, i, 2)]);
@@ -301,21 +304,52 @@ export async function startArt({ canvas, loader, seed, time, onChange, foot = ()
     }
     ctx.globalAlpha = 1;
 
-    // The sun at dawn, or the moon.
-    // Above the far peaks: the low sun at dawn, a higher moon at night.
+    // The sun, or the moon at night. Where the real sky is known and the visitor hasn't
+    // picked another time, it stands where it really is: lower is nearer the horizon, and
+    // below it (behind the mountains) it isn't drawn. Otherwise the landscape's own place:
+    // above the far peaks, the low sun at dawn, a higher moon at night.
     // On a wide page it stays right of the text column, so nothing is read through it.
-    const ox = (w < 900 ? 0.15 + state.orb[0] * 1.2 : 0.44 + state.orb[0] * 0.36) * w + state.pointer * 6;
-    const oy = L.top - L.band * (P.orbHigh + state.orb[1] * 0.12);
+    const real = state.place?.time === state.time ? (state.time === "night" ? state.place.moon : state.place.sun) : null;
+    const ox = (real
+      ? (w < 900 ? 0.12 + real.x * 0.76 : 0.44 + real.x * 0.4)
+      : (w < 900 ? 0.15 + state.orb[0] * 1.2 : 0.44 + state.orb[0] * 0.36)) * w + state.pointer * 6;
+    const oy = real
+      ? L.top + L.band * 0.3 - (Math.min(60, real.alt) / 60) * L.band * 1.05
+      : L.top - L.band * (P.orbHigh + state.orb[1] * 0.12);
     const or = Math.max(18, L.band * (state.time === "night" ? 0.06 : state.time === "day" ? 0.07 : 0.09));
-    const glow = ctx.createRadialGradient(ox, oy, or * 0.4, ox, oy, or * 6);
-    glow.addColorStop(0, P.orbGlow);
-    glow.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(ox - or * 6, oy - or * 6, or * 12, or * 12);
-    ctx.fillStyle = P.orb;
-    ctx.beginPath();
-    ctx.arc(ox, oy, or, 0, TAU);
-    ctx.fill();
+    if (!real || real.alt > -6) {
+      const lit = real?.lit ?? 1;
+      const glow = ctx.createRadialGradient(ox, oy, or * 0.4, ox, oy, or * 6);
+      glow.addColorStop(0, P.orbGlow);
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = 0.25 + 0.75 * lit;
+      ctx.fillStyle = glow;
+      ctx.fillRect(ox - or * 6, oy - or * 6, or * 12, or * 12);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = P.orb;
+      if (real?.lit === undefined) {
+        ctx.beginPath();
+        ctx.arc(ox, oy, or, 0, TAU);
+        ctx.fill();
+      } else {
+        // The real moon's phase: the dark part faint, the lit part bounded by a half
+        // circle on its lit side and a half ellipse, the terminator, between.
+        ctx.save();
+        ctx.translate(ox, oy);
+        if (!real.litRight) ctx.scale(-1, 1);
+        ctx.globalAlpha = 0.14;
+        ctx.beginPath();
+        ctx.arc(0, 0, or, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, or, -Math.PI / 2, Math.PI / 2);
+        const gibbous = lit > 0.5;
+        ctx.ellipse(0, 0, Math.abs(2 * lit - 1) * or, or, 0, Math.PI / 2, gibbous ? 1.5 * Math.PI : -Math.PI / 2, !gibbous);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     if (state.shooting) {
       const sh = state.shooting, k = sh.t / 0.8;
@@ -494,7 +528,8 @@ export async function startArt({ canvas, loader, seed, time, onChange, foot = ()
   new MutationObserver(() => {
     const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
     if (SKIES[state.time].theme !== theme) {
-      state.time = timeForTheme(theme, new Date().getHours());
+      // The real sky's time if it fits the theme, else the nearest that does.
+      state.time = state.place && SKIES[state.place.time].theme === theme ? state.place.time : timeForTheme(theme, state.place?.hour ?? new Date().getHours());
       onChange?.(info());
     }
     kick();
@@ -512,6 +547,7 @@ export async function startArt({ canvas, loader, seed, time, onChange, foot = ()
     addStone,
     /** Moves to another sky; the page's theme follows it. */
     setTime(next) {
+      state.picked.time = true;
       state.time = next;
       document.documentElement.dataset.theme = SKIES[next].theme;
       try {
@@ -521,7 +557,25 @@ export async function startArt({ canvas, loader, seed, time, onChange, foot = ()
       onChange?.(info());
     },
     setWeather(next) {
+      state.picked.weather = true;
       state.weather = next;
+      kick();
+      onChange?.(info());
+    },
+    /**
+     * The real sky over the visitor (from sky.js): `time`, `sun`, `moon`, `weather` (any
+     * may be missing), and `hour` there. What the visitor has picked stays. The page's
+     * theme follows the real time unless the visitor chose a theme before: then the time
+     * is the nearest one of that theme.
+     */
+    setPlace(place, savedTheme) {
+      state.place = place;
+      if (place.weather && !state.picked.weather) state.weather = place.weather;
+      if (place.time && !state.picked.time) {
+        const theme = savedTheme || SKIES[place.time].theme;
+        state.time = SKIES[place.time].theme === theme ? place.time : timeForTheme(theme, place.hour ?? new Date().getHours());
+        document.documentElement.dataset.theme = theme;
+      }
       kick();
       onChange?.(info());
     },

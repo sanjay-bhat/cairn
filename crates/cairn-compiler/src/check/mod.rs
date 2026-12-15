@@ -3886,7 +3886,9 @@ impl Checker<'_> {
         // (`symbols::declared`), as every function's is: checking them here too said each
         // mistake twice (found by research L, 11 December 2026).
         let name = &f.name;
-        if f.uses.is_empty() {
+        // The standard library's own bindings are its code, read in review: one that uses
+        // nothing (`Std.Crypto`'s, decision 0085) says so by saying none.
+        if f.uses.is_empty() && !std_ns::is_std(name.span) {
             self.err(
                 Diagnostic::error(
                     "C0272",

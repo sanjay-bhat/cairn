@@ -222,7 +222,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
 | `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
 | `Std.Dom` | A page kit, in a browser (`Dom`): finding and making elements, text, values, attributes, classes, and events as streams; text and never markup ([decision 0085](decisions/0085-bindings-fourth-cut.md), [below](#stddoms-names)). The canvas later | Phase 4, milestone 6 |
-| `Std.Crypto` | Below | Phase 4, milestone 6 (no key); Phase 5 (keys) |
+| `Std.Crypto` | Below | built (no key); Phase 5 (keys) |
 | `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
 | `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
 | `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | Phase 5 |
@@ -296,15 +296,17 @@ From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every ca
 
 | Name | What | Needs | Status |
 |---|---|---|---|
-| `Crypto.Sha256(Bytes)`, `Crypto.Sha512(Bytes)` | A hash | nothing | Phase 4, milestone 6 |
-| `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ | nothing | Phase 4, milestone 6 |
-| `PublicKey.Verify(Bytes message, Bytes signature)` | An Ed25519 signature checked: a `bool` | nothing | Phase 4, milestone 6 |
-| `P256PublicKey.ImportJwk(Bytes)`, `ImportCose(Bytes)`, `key.Verify(Bytes message, Bytes signature)` | An ECDSA P-256 signature checked, raw or DER: the algorithm is the key's type, never the message's ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | nothing | Phase 4, milestone 6 |
+| `Crypto.Sha256(Bytes)`, `Crypto.Sha512(Bytes)` | A hash | nothing | built |
+| `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ: each side's HMAC under a key made for the call | nothing | built |
+| `PublicKey(Bytes raw)`, `key.Verify(Bytes message, Bytes signature)` | An Ed25519 key, its 32 bytes, and a signature checked: a `bool`, `false` for a key or signature of the wrong length | nothing | built |
+| `P256PublicKey.ImportJwk(Bytes)`, `ImportCose(Bytes)`, `key.Verify(Bytes message, Bytes signature)` | An ECDSA P-256 signature checked, raw or DER: the algorithm is the key's type, never the message's ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)). An import is a `Result<P256PublicKey, CryptoError>`, `BadKey(Why)` for anything but a public key on P-256, and `key.Raw` is its uncompressed point | nothing | built |
 | `AeadKey.Generate()`, `key.Seal(Bytes, context:)`, `key.Open(Bytes, context:)` | AES-256-GCM; `Open` is a question | `Random` to make or seal | Phase 5 |
 | `AeadKey.Import(Secret<string>)`, `key.Export()` | A key in and out, as a `Secret` | | Phase 5 |
 | `Hmac.Sign`, `Hmac.Verify`, `Hkdf.Derive` | With a key | | Phase 5 |
 | `SigningKey.Generate()`, `key.Sign(Bytes)`, `key.Public` | Ed25519 | `Random` to make | Phase 5 |
 | `KeyPair.Generate()`, `publicKey.SealTo(Bytes)`, `pair.Open(Bytes)` | HPKE, to someone's public key | `Random` to make or seal | Phase 5 |
 | `Password.Hash(string)`, `Password.Verify(string, string)` | PBKDF2 until Argon2id | `Random` to hash | Phase 5 |
+
+A host whose Web Cryptography lacks an algorithm panics, saying which, rather than answer `false` (decision 0085); every host the project promises has them all (`tests/corpus/run/std-crypto.crn`).
 
 The question decision 0036 left, whether hashing may be called from a function that isn't `async`, is answered by decision 0047: it can't, since hashing is a host call and every host call that may wait is `async`.

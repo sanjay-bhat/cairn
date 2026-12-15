@@ -4191,3 +4191,24 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Said plainly.** What the loader finds wrong itself, a value that isn't iterable, was at
   first reported as something the JavaScript threw, wrapped twice.
 
+## 2026-12-15: the fourth cut, fifth piece: `Std.Crypto` with no key
+
+- **Built.** `Crypto.Sha256`, `Crypto.Sha512`, `Crypto.Equal`, Ed25519's `PublicKey` and
+  `P256PublicKey` with `ImportJwk`, `ImportCose` and `Verify`, as `docs/stdlib.md` listed
+  them. A file of the standard library written in Cairn over the loader's own
+  `cairn:crypto`, which uses the host's Web Cryptography and sits in a region of its own,
+  so a program that doesn't open `Std.Crypto` carries none of it.
+- **`Equal`** is decision 0036's: each side's HMAC under a key made for that call, then the
+  two compared, so its time says nothing about where the inputs differ.
+- **Decided on the way.** Imports fail as `CryptoError.BadKey(Why)`, the first case of the
+  type decision 0036 named; its `Rejected` and `NotText` come with the keys that need them.
+  A private key handed to an import is refused. A key or signature of the wrong length is
+  `false`, but a host whose Web Cryptography lacks Ed25519 panics, naming it: answering
+  `false` there would call a good signature forged.
+- **What was in the way.** A binding outside the standard library must say what it uses
+  (C0272), and these use nothing: the standard library's own are now let say none. The
+  namespaces' caches were arrays of four, one per namespace, and a fifth overran them.
+- **Checked.** A run program with RFC 8032's first Ed25519 test, SHA-256 of `abc`, a P-256
+  key and signature made once with Node's Web Crypto (raw and DER, the key as JWK and COSE),
+  and bad keys: as expected on Node, Deno, Bun, `workerd`, Chromium and Firefox; Safari in CI.
+

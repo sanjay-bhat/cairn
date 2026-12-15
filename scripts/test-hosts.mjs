@@ -47,7 +47,7 @@ const denoBin = () => {
 // host, one without JSPI included.
 const PROGRAMS = ["hello", "json-parser", "bfs-grid", "maps", "closures", "buffers", "let-else-and-list-patterns", "emoji-shortcodes", "await-only-on-calls", "stream-made-never-pulled", "log-records", "std-json"];
 // Programs that wait (decision 0047): tasks started, running beside each other, awaited.
-const WAITING = ["await-and-tasks", "tasks-take-turns", "async-lambdas-values-interfaces", "tasks-cancelled-with-their-owner", "task-all-and-race", "streams"];
+const WAITING = ["await-and-tasks", "tasks-take-turns", "async-lambdas-values-interfaces", "tasks-cancelled-with-their-owner", "task-all-and-race", "streams", "std-crypto"];
 // The hosts that run a program that waits. Any other must refuse one before it starts,
 // saying what it lacks; a host moves onto this list when it has run them here.
 const WAITS = {

@@ -657,7 +657,7 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     // One loader for each set of regions kept, made once.
-    type Made = Mutex<HashMap<[bool; 6], &'static str>>;
+    type Made = Mutex<HashMap<[bool; 7], &'static str>>;
     static MADE: OnceLock<Made> = OnceLock::new();
     // The loader's own modules a standard namespace joined to the program binds.
     let own = super::extern_modules_all(wasm);
@@ -668,16 +668,18 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     let json = imports_with_prefix(wasm, "json_");
     // The loader's own request function, for a module `Std.Http` is joined to.
     let http = own.iter().any(|m| m == "cairn:http");
+    // `Std.Crypto`'s hashes and checks (decision 0085).
+    let crypto = own.iter().any(|m| m == "cairn:crypto");
     // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
     let bindings = logs || json || !super::externs_lines(wasm).is_empty();
-    if logs && host && json && http && serve {
+    if logs && host && json && http && serve && crypto {
         return loader_js(wasm_file_name);
     }
     let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
     let shipped = *made
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry([logs, host, json, http, serve, bindings])
+        .entry([logs, host, json, http, serve, bindings, crypto])
         .or_insert_with(|| {
             let mut src = LOADER.to_string();
             if !logs {
@@ -696,6 +698,9 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
             }
             if !http {
                 src = without_region(&src, "http", "const OWN_HTTP = null;");
+            }
+            if !crypto {
+                src = without_region(&src, "crypto", "const OWN_CRYPTO = null;");
             }
             if !serve {
                 src = without_region(
@@ -881,7 +886,11 @@ mod loader_tests {
         let serving = with(&bare, &[next]);
         assert!(has(&serving, "function makeServer") && has(&serving, "log_record"));
         assert!(!has(&serving, "async function httpSend"));
-        assert_eq!(with(&all, &[send, next]), full);
+        // `Std.Crypto`'s module goes with a binding of `cairn:crypto` and nothing else.
+        let digest = "{\"name\":\"Digest\",\"module\":\"cairn:crypto\",\"js\":\"digest\",\"params\":[],\"ret\":\"void\"}";
+        assert!(!has(&requesting, "cryptoDigest"));
+        assert!(has(&with(&bare, &[digest]), "cryptoDigest"));
+        assert_eq!(with(&all, &[send, next, digest]), full);
         // The markers are where `without_region` looks for them, each once.
         for name in [
             "logs",
@@ -891,6 +900,7 @@ mod loader_tests {
             "json",
             "http",
             "serve",
+            "crypto",
         ] {
             let begin = format!("// @region {name}:");
             let end = format!("// @end {name}\n");

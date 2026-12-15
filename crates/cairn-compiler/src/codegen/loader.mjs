@@ -392,7 +392,7 @@ export function bindExterns(module, modules, hooks) {
       // Not granted: the code that reaches it declares the capability, and a program that
       // declares one it isn't granted never starts. Code that only sits beside it (a test
       // of the same file) runs, and the function itself stops whatever does call it.
-      if (mine && !hooks.granted(mine.needs)) {
+      if (mine && mine.needs !== null && !hooks.granted(mine.needs)) {
         out[`js:${from}`] ??= { __proto__: null };
         out[`js:${from}`][name] = () =>
           hooks.panic(`\`${shown}\` needs \`${mine.needs}\`, which this program's host doesn't grant`);
@@ -2572,9 +2572,169 @@ function commandServes(serving, watch, finish) {
 const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.serve() };
 // @end serve
 
+// @region crypto: left out of a module that binds none of `cairn:crypto` (`loader_js_for`).
+// `Std.Crypto`'s part that holds no key (decisions 0036, 0075 and 0085), over the host's Web
+// Cryptography. Bytes come in as copies and go back as new arrays. A host without an
+// algorithm says so, never answering `false` for it.
+const subtleOf = () => {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error("this host has no Web Cryptography (`crypto.subtle`): in a browser, a page served over HTTPS has it");
+  return subtle;
+};
+const unsupported = (e, what) => {
+  if (e?.name === "NotSupportedError") throw new Error(`this host's Web Cryptography has no ${what}`);
+};
+const cryptoDigest = async (bits, data) => new Uint8Array(await subtleOf().digest(bits === 512 ? "SHA-512" : "SHA-256", data));
+// Each side's HMAC under a key made for this one call, compared: how long it takes says
+// nothing about where `a` and `b` differ (decision 0036).
+const cryptoEqual = async (a, b) => {
+  const subtle = subtleOf();
+  const key = await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const [x, y] = (await Promise.all([subtle.sign("HMAC", key, a), subtle.sign("HMAC", key, b)])).map((m) => new Uint8Array(m));
+  let differ = 0;
+  for (let i = 0; i < x.length; i++) differ |= x[i] ^ y[i];
+  return differ === 0;
+};
+// An ECDSA signature in DER, `SEQUENCE { INTEGER r, INTEGER s }`, as the 64 bytes of `r`
+// then `s` that Web Crypto checks; anything else is `null`.
+const rawSignature = (der) => {
+  if (der.length === 64) return der;
+  let at = 0;
+  const byte = () => (at < der.length ? der[at++] : -1);
+  const length = () => {
+    const n = byte();
+    if (n < 0x80) return n;
+    if (n !== 0x81) return -1;
+    return byte();
+  };
+  if (byte() !== 0x30 || length() !== der.length - at) return null;
+  const out = new Uint8Array(64);
+  for (let k = 0; k < 2; k++) {
+    if (byte() !== 0x02) return null;
+    let n = length();
+    if (n < 1 || at + n > der.length) return null;
+    while (n > 32 && der[at] === 0) (at++, n--);
+    if (n > 32) return null;
+    out.set(der.subarray(at, at + n), k * 32 + 32 - n);
+    at += n;
+  }
+  return at === der.length ? out : null;
+};
+const cryptoVerify = async (algorithm, key, message, signature) => {
+  const subtle = subtleOf();
+  const ed = algorithm === 1;
+  const params = ed ? { name: "Ed25519" } : { name: "ECDSA", namedCurve: "P-256" };
+  if (ed && (key.length !== 32 || signature.length !== 64)) return false;
+  const raw = ed ? signature : rawSignature(signature);
+  if (raw === null) return false;
+  let imported;
+  try {
+    imported = await subtle.importKey("raw", key, params, false, ["verify"]);
+  } catch (e) {
+    unsupported(e, ed ? "Ed25519" : "ECDSA on P-256");
+    return false;
+  }
+  try {
+    return await subtle.verify(ed ? "Ed25519" : { name: "ECDSA", hash: "SHA-256" }, imported, raw, message);
+  } catch (e) {
+    unsupported(e, ed ? "Ed25519" : "ECDSA on P-256");
+    return false;
+  }
+};
+const b64url = (s, what) => {
+  if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s)) throw new Error(`its \`${what}\` isn't base64url`);
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+// A COSE key's CBOR (RFC 8949): the items a key is written with, and no deeper than a key is.
+const cbor = (bytes) => {
+  let at = 0;
+  const need = (n) => {
+    if (at + n > bytes.length) throw new Error("it ends in the middle of a CBOR item");
+  };
+  const item = (depth) => {
+    if (depth > 4) throw new Error("its CBOR is nested deeper than a key is");
+    need(1);
+    const first = bytes[at++];
+    const major = first >> 5;
+    let n = first & 31;
+    if (n === 24) (need(1), (n = bytes[at++]));
+    else if (n === 25) (need(2), (n = (bytes[at] << 8) | bytes[at + 1]), (at += 2));
+    else if (n === 26) (need(4), (n = ((bytes[at] << 24) >>> 0) + ((bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3])), (at += 4));
+    else if (n > 23) throw new Error("its CBOR has an item a key doesn't use");
+    if (major === 0) return n;
+    if (major === 1) return -1 - n;
+    if (major === 2 || major === 3) {
+      need(n);
+      const piece = bytes.slice(at, (at += n));
+      return major === 2 ? piece : new TextDecoder("utf-8", { fatal: true }).decode(piece);
+    }
+    if (major === 4) return Array.from({ length: Math.min(n, 64) }, () => item(depth + 1));
+    if (major === 5) {
+      if (n > 64) throw new Error("its CBOR map is larger than a key is");
+      const map = new Map();
+      for (let i = 0; i < n; i++) map.set(item(depth + 1), item(depth + 1));
+      return map;
+    }
+    if (major === 7 && n >= 20 && n <= 22) return n === 21 ? true : n === 20 ? false : null;
+    throw new Error("its CBOR has an item a key doesn't use");
+  };
+  const v = item(0);
+  if (at !== bytes.length) throw new Error("it has more after its CBOR item");
+  return v;
+};
+// A P-256 public key from a JWK (1) or a COSE key (2), as its uncompressed point, checked to
+// be on the curve. A private key is refused: this is for checking, and its secret has no
+// business here.
+const cryptoImport = async (format, key) => {
+  let x, y;
+  if (format === 1) {
+    let jwk;
+    try {
+      jwk = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(key));
+    } catch {
+      throw new Error("it isn't JSON");
+    }
+    if (jwk === null || typeof jwk !== "object" || Array.isArray(jwk)) throw new Error("it isn't a JSON object");
+    if (jwk.kty !== "EC") throw new Error("its `kty` isn't `EC`");
+    if (jwk.crv !== "P-256") throw new Error("its `crv` isn't `P-256`");
+    if (Object.hasOwn(jwk, "d")) throw new Error("it is a private key, which this doesn't take");
+    x = b64url(jwk.x, "x");
+    y = b64url(jwk.y, "y");
+  } else {
+    const map = cbor(key);
+    if (!(map instanceof Map)) throw new Error("it isn't a CBOR map");
+    if (map.get(1) !== 2) throw new Error("its `kty` (1) isn't 2, an elliptic curve");
+    if (map.get(-1) !== 1) throw new Error("its `crv` (-1) isn't 1, P-256");
+    if (map.has(3) && map.get(3) !== -7) throw new Error("its `alg` (3) isn't -7, ES256");
+    if (map.has(-4)) throw new Error("it is a private key, which this doesn't take");
+    x = map.get(-2);
+    y = map.get(-3);
+    if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array)) throw new Error("its `x` (-2) and `y` (-3) aren't bytes");
+  }
+  if (x.length !== 32 || y.length !== 32) throw new Error("its `x` and `y` aren't 32 bytes each");
+  const point = new Uint8Array(65);
+  point[0] = 4;
+  point.set(x, 1);
+  point.set(y, 33);
+  try {
+    await subtleOf().importKey("raw", point, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  } catch (e) {
+    unsupported(e, "ECDSA on P-256");
+    throw new Error("its point isn't on P-256");
+  }
+  return point;
+};
+const OWN_CRYPTO = {
+  __proto__: null,
+  needs: null,
+  exports: { __proto__: null, digest: cryptoDigest, equal: cryptoEqual, verify: cryptoVerify, import: cryptoImport },
+};
+// @end crypto
+
 // The loader's own modules, which the standard library's namespaces bind (decision 0078):
-// each is handed over only to a program granted the capability it needs.
-const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE };
+// each is handed over only to a program granted the capability it needs, if it needs one.
+const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO };
 
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript

@@ -30,7 +30,7 @@ pub struct Namespace {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 4] = [
+pub static NAMESPACES: [Namespace; 5] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -63,6 +63,12 @@ pub static NAMESPACES: [Namespace; 4] = [
             "ServerEvent",
             "HttpStream",
         ],
+    },
+    Namespace {
+        path: "Std.Crypto",
+        file: FIRST_FILE + 4,
+        src: include_str!("../std/crypto.crn"),
+        names: &["Crypto", "CryptoError", "PublicKey", "P256PublicKey"],
     },
 ];
 
@@ -152,12 +158,8 @@ pub fn declaring(name: &str) -> Option<&'static Namespace> {
 
 /// A namespace's declarations, parsed once.
 pub fn parsed(ns: &Namespace) -> &'static File {
-    static FILES: [OnceLock<File>; 4] = [
-        OnceLock::new(),
-        OnceLock::new(),
-        OnceLock::new(),
-        OnceLock::new(),
-    ];
+    static FILES: [OnceLock<File>; NAMESPACES.len()] =
+        [const { OnceLock::new() }; NAMESPACES.len()];
     FILES[ns.file - FIRST_FILE].get_or_init(|| {
         let (file, diags) = crate::syntax::parse_file_at(ns.src, file_base(ns.file));
         debug_assert!(diags.is_empty(), "{}: {diags:?}", ns.path);
@@ -168,12 +170,8 @@ pub fn parsed(ns: &Namespace) -> &'static File {
 /// A namespace's own check, made once: what its declarations are, and the types of its
 /// bodies, which the code generator takes when it compiles them with a program.
 pub fn analysis(ns: &Namespace) -> &'static crate::check::Analysis {
-    static MADE: [OnceLock<crate::check::Analysis>; 4] = [
-        OnceLock::new(),
-        OnceLock::new(),
-        OnceLock::new(),
-        OnceLock::new(),
-    ];
+    static MADE: [OnceLock<crate::check::Analysis>; NAMESPACES.len()] =
+        [const { OnceLock::new() }; NAMESPACES.len()];
     MADE[ns.file - FIRST_FILE]
         .get_or_init(|| crate::check::analyze_in(parsed(ns), ns.src, file_base(ns.file), None))
 }

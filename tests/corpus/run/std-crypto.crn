@@ -1,5 +1,5 @@
 // Std.Crypto's part that holds no key (decisions 0036, 0075 and 0085): hashes, a comparison
-// of secrets, an Ed25519 signature (RFC 8032's first test) and a P-256 one, raw and DER, with
+// of secrets, an Ed25519 signature (RFC 8032's second test) and a P-256 one, raw and DER, with
 // the key imported from a JWK and from a COSE key. Nothing is granted, and nothing is needed.
 using Std.Crypto;
 
@@ -30,11 +30,14 @@ async void Main() {
     Console.Print(await Crypto.Equal("token".ToBytes(), "tokem".ToBytes()));
     Console.Print(await Crypto.Equal("token".ToBytes(), "tok".ToBytes()));
 
-    let ed = PublicKey(FromHex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"));
-    let edSig = FromHex("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
-    Console.Print(await ed.Verify(Bytes(0), edSig));
-    Console.Print(await ed.Verify("x".ToBytes(), edSig));
-    Console.Print(await ed.Verify(Bytes(0), Bytes(3)));
+    // RFC 8032's second test: a message of one byte. (Its first, of no bytes, is the
+    // loader's own check that a host's Ed25519 answers right; a host that gets it wrong
+    // panics, naming what it can't do, rather than call a good signature forged.)
+    let ed = PublicKey(FromHex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"));
+    let edSig = FromHex("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
+    Console.Print(await ed.Verify(FromHex("72"), edSig));
+    Console.Print(await ed.Verify(FromHex("73"), edSig));
+    Console.Print(await ed.Verify(FromHex("72"), Bytes(3)));
 
     let message = "a passkey said yes".ToBytes();
     let raw = FromHex("e31d42d299b110c6fb2d281806d0d7235b1894ec01248bd8d60f96c1c52956686299c6bc485bd46d9cb9a11b81b5a0266854c1822cd3d87f8b1dbc31b885f021");

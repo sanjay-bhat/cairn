@@ -2726,9 +2726,41 @@ const rawSignature = (der) => {
   }
   return at === der.length ? out : null;
 };
+// Whether the host's Ed25519 gives right answers, asked once with two of RFC 8032's own
+// tests (a message of no bytes and one of one byte): an implementation that answers `false`
+// for a good signature would have a program call it forged. One that fails the first only
+// can't be trusted with an empty message; one that fails the second, with none.
+const hex = (s) => Uint8Array.from(s.match(/../g), (b) => parseInt(b, 16));
+const ED_TESTS = [
+  ["d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "", "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"],
+  ["3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72", "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"],
+];
+let edChecked = null;
+const edTrusted = () =>
+  (edChecked ??= (async () => {
+    const subtle = subtleOf();
+    const answers = [];
+    for (const [k, m, s] of ED_TESTS) {
+      try {
+        const key = await subtle.importKey("raw", hex(k), { name: "Ed25519" }, false, ["verify"]);
+        answers.push(await subtle.verify("Ed25519", key, hex(s), m === "" ? new Uint8Array(0) : hex(m)));
+      } catch (e) {
+        unsupported(e, "Ed25519");
+        answers.push(false);
+      }
+    }
+    return { any: answers[1], empty: answers[0] && answers[1] };
+  })());
 const cryptoVerify = async (algorithm, key, message, signature) => {
   const subtle = subtleOf();
   const ed = algorithm === 1;
+  if (ed) {
+    const trusted = await edTrusted();
+    if (!trusted.any) throw new Error("this host's Ed25519 answers `false` for RFC 8032's own good signatures, so it can't be asked");
+    if (!trusted.empty && message.length === 0) {
+      throw new Error("this host's Ed25519 answers `false` for RFC 8032's good signature on an empty message, so it can't be asked about one");
+    }
+  }
   const params = ed ? { name: "Ed25519" } : { name: "ECDSA", namedCurve: "P-256" };
   if (ed && (key.length !== 32 || signature.length !== 64)) return false;
   const raw = ed ? signature : rawSignature(signature);

@@ -4350,3 +4350,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   function compares or prints a `JsValue` (by identity and by its type's name, so nothing
   of it leaks). `Std.Time.Json.Write` gets a `Clock` error beside the real one.
 
+## 2026-12-15: Safari's Ed25519 says a good signature is forged
+
+- **What happened.** CI's Safari, given a machine at last, printed `false` where every
+  other host printed `true`: RFC 8032's first Ed25519 test, a good signature on a message
+  of no bytes. A program on Safari would have called it forged, which is the one thing
+  decision 0085 says a host lacking an algorithm must not do; and nothing in the loader
+  could tell a host that lacks an answer from one that gives a wrong one.
+- **Decided.** The loader asks a host's Ed25519 two of RFC 8032's own tests, the empty
+  message and one of one byte, the first time it is needed. A host that gets the second
+  wrong is never asked; one that gets only the first wrong isn't asked about an empty
+  message. Either way the program ends, saying so, rather than print `false`. The run
+  program now checks the one-byte test; a test in `bindings.rs` gives Node an Ed25519 that
+  lies and holds the loader to ending the program.
+- **Not known yet.** Which of the two Safari gets wrong: whether it is the empty message
+  or Ed25519 itself. CI's next Safari run says, by which way the program ends there.
+

@@ -307,6 +307,6 @@ From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every ca
 | `KeyPair.Generate()`, `publicKey.SealTo(Bytes)`, `pair.Open(Bytes)` | HPKE, to someone's public key | `Random` to make or seal | Phase 5 |
 | `Password.Hash(string)`, `Password.Verify(string, string)` | PBKDF2 until Argon2id | `Random` to hash | Phase 5 |
 
-A host whose Web Cryptography lacks an algorithm panics, saying which, rather than answer `false` (decision 0085); every host the project promises has them all (`tests/corpus/run/std-crypto.crn`).
+A host whose Web Cryptography lacks an algorithm panics, saying which, rather than answer `false`, and so does one whose Ed25519 fails RFC 8032's own tests, which the loader asks it first (decision 0085); every host the project promises has them all (`tests/corpus/run/std-crypto.crn`).
 
 The question decision 0036 left, whether hashing may be called from a function that isn't `async`, is answered by decision 0047: it can't, since hashing is a host call and every host call that may wait is `async`.

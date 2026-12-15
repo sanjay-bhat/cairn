@@ -981,3 +981,48 @@ fn a_stream_from_the_host_is_pulled_checked_and_told_when_it_is_left() {
         "{said}"
     );
 }
+
+const LYING_ED: &str = r#"
+using Std.Crypto;
+
+async void Main() {
+    let key = PublicKey(Bytes(32));
+    Console.Print("asking");
+    Console.Print(await key.Verify("m".ToBytes(), Bytes(64)));
+}
+
+await Main();
+"#;
+
+const LYING_ED_HOST: &str = r#"
+// A host whose Ed25519 says `false` to everything, put in place before the loader loads,
+// as a browser with a broken implementation would be.
+const real = SubtleCrypto.prototype.verify;
+SubtleCrypto.prototype.verify = function (algorithm, ...rest) {
+  const name = typeof algorithm === "string" ? algorithm : algorithm?.name;
+  return name === "Ed25519" ? Promise.resolve(false) : Reflect.apply(real, this, [algorithm, ...rest]);
+};
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ output });
+try { await call("main"); } catch (e) { lines.push(`ended: ${e.message.split("\n")[0]}`); }
+console.log(lines.join("\n"));
+"#;
+
+/// Decision 0085: a host's Ed25519 is asked RFC 8032's own tests before it is trusted, and
+/// one that answers `false` for a good signature ends the program, naming what it can't do,
+/// rather than have it call every signature forged (Safari did, in CI on 15 December 2026).
+#[test]
+fn a_host_whose_ed25519_lies_is_never_asked() {
+    let Some(said) = hosted("lying-ed", LYING_ED, LYING_ED_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "asking\n\
+         ended: `HostCryptoVerify`'s JavaScript threw: this host's Ed25519 answers `false` for RFC 8032's own good signatures, so it can't be asked\n",
+        "{said}"
+    );
+}

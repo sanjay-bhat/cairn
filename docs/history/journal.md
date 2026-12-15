@@ -4398,3 +4398,24 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   imported module stays finished after a panic; a `long` is always a `bigint`. The first
   part's eight steps are in the record, checked exports first.
 
+## 2026-12-15: milestone 7, step 1: checked exports, and handles
+
+- **Built.** `instantiate()` gives the host `functions`: each `public` function wrapped so
+  that what goes out is copied to plain objects (decision 0049's table) and what comes in is
+  checked as it is copied, a wrong value a `TypeError` naming its path, `order.Items[1].Price`.
+  The compiler writes an adapter for each, which takes and gives the plain form, and a
+  `cairn.exports` section describing it; the loader's binding rules do the rest, the other
+  way round. A function in a namespace is under it, `Orders.Total`. An `async` one gives a
+  promise. A panic ends the instance, and a later call throws.
+- **Kept beside, not replaced.** The raw exports stay: the host tests pass Wasm values and
+  share `Bytes` through them. Only the checked functions are what TypeScript will import.
+- **Asked.** `Bytes` going out: shared, as decision 0049 had it, or a copy, as bindings have
+  had since decision 0068. The maintainer chose a copy.
+- **Found.** An opaque record crossed by copying its fields, so a binding, and now a checked
+  function, handed its private fields to JavaScript (`{"Secret":"s3cret"}`). JSON refused it
+  and nothing else did. An opaque type, a class and an interface's value now cross as
+  handles, as decision 0049's table says: the object itself, remembered by the loader and
+  taken back only as the type it went out as. In a log record a handle is its type's name.
+- **Not offered.** A function whose types can't cross (a function among them) is left out
+  of `functions`, not refused: in a project every `public` function is exported.
+

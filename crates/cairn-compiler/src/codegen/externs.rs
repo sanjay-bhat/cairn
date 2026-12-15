@@ -148,6 +148,12 @@ impl Gen<'_> {
                 }
                 format!("{{\"host\":{}}}", json_str(n))
             }
+            // An opaque type, a class or an interface's value crosses as a handle: the
+            // object itself, which JavaScript can hold and hand back and never read or make
+            // (decisions 0040 and 0049). The loader remembers each it hands out.
+            Ty::Named(..) if self.is_handle(t) => {
+                format!("{{\"handle\":{}}}", json_str(&full_key(t)))
+            }
             Ty::Named(..) => {
                 let Some(def) = self.def_of(t) else {
                     return Err(t.clone());
@@ -693,6 +699,8 @@ impl FnGen<'_, '_> {
             Ty::Bool => self.import(Import::JsFromBool),
             Ty::Str => {}
             _ if self.m.is_host(t) => {}
+            // A handle: the object itself.
+            _ if self.m.is_handle(t) => self.emit(I::ExternConvertAny),
             // The `Bytes` itself, for the loader to copy out of the module's memory.
             Ty::Buffer(x) if **x == Ty::Byte => self.emit(I::ExternConvertAny),
             _ => {
@@ -715,6 +723,17 @@ impl FnGen<'_, '_> {
             Ty::Bool => self.import(Import::JsToBool),
             Ty::Str => {}
             _ if self.m.is_host(t) => {}
+            // A handle the loader checked it handed out as this type.
+            _ if self.m.is_handle(t) => {
+                self.emit(I::AnyConvertExtern);
+                if let Ok(Some(ValType::Ref(r))) = self.m.valtype_of(t) {
+                    self.emit(if r.nullable {
+                        I::RefCastNullable(r.heap_type)
+                    } else {
+                        I::RefCastNonNull(r.heap_type)
+                    });
+                }
+            }
             // A fresh `Bytes` the loader made and copied into.
             Ty::Buffer(x) if **x == Ty::Byte => {
                 self.emit(I::AnyConvertExtern);

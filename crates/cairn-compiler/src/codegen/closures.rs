@@ -713,3 +713,42 @@ impl Gen<'_> {
         Some(g.finish((params, results), "lent".into()))
     }
 }
+
+impl Gen<'_> {
+    /// The adapter for the program's `public` function `i` (decisions 0049 and 0086): each
+    /// argument as it crosses (a number, a `bool`, a string or a host object as itself,
+    /// anything else in the plain form the loader has checked) made a Cairn value, the
+    /// function called, and its result given back in the same form.
+    pub(super) fn exported_body(&mut self, i: usize) -> Option<Body> {
+        let params = self.fns[i].params.clone();
+        let ret = self.fns[i].ret.clone();
+        let mut g = FnGen::new(self, ret.clone(), false);
+        let raw = |g: &mut FnGen, t: &Ty| super::crosses_as_itself(t) || g.m.is_host(t);
+        let mut types = Vec::new();
+        for p in &params {
+            types.push(if raw(&mut g, p) {
+                g.valtype(p, Span::new(0, 0)).ok()??
+            } else {
+                ValType::EXTERNREF
+            });
+        }
+        let results: Vec<ValType> = match &ret {
+            Ty::Void => Vec::new(),
+            r if raw(&mut g, r) => g.valtype(r, Span::new(0, 0)).ok()?.into_iter().collect(),
+            _ => vec![ValType::EXTERNREF],
+        };
+        g.nparams = types.len() as u32;
+        for (k, p) in params.iter().enumerate() {
+            g.emit(I::LocalGet(k as u32));
+            if !raw(&mut g, p) {
+                g.plain_in(p);
+            }
+        }
+        g.call(FuncKey::User(i));
+        if ret != Ty::Void && !raw(&mut g, &ret) {
+            g.plain_out(&ret);
+        }
+        g.emit(I::End);
+        Some(g.finish((types, results), "exported".into()))
+    }
+}

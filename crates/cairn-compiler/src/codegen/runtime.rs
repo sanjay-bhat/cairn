@@ -677,7 +677,10 @@ pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
     // `Std.Dom`'s page kit (decision 0085).
     let dom = own.iter().any(|m| m == "cairn:dom");
     // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
-    let bindings = logs || json || !super::externs_lines(wasm).is_empty();
+    let bindings = logs
+        || json
+        || !super::externs_lines(wasm).is_empty()
+        || !super::exports_lines(wasm).is_empty();
     if logs && host && json && http && serve && crypto && dom {
         return loader_js(wasm_file_name);
     }

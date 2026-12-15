@@ -59,3 +59,21 @@ Each step is built and tested before the next, as milestone 6's cuts were:
 ## Open
 
 - Whether a function that waits, lent to an `async extern` (allowed by 0085, refused by name since), is built in this milestone or the next.
+
+## As built
+
+- **Step 1, checked exports**, built 15 December 2026. The loader hands the host the
+  program's `public` functions as `instantiate().functions`, beside the raw `exports`, which
+  stay the host's own (tests share `Bytes` and pass Wasm values through them). Each is an
+  adapter the compiler writes, `cairn.export.<name>`, described in a `cairn.exports` section.
+- **`Bytes` are copied each way**, chosen by the maintainer while it was built: the rule
+  bindings have had since decision 0068, where 0049 had them shared. Sharing stays with the
+  raw exports, `view` and `live`.
+- **A function whose types can't cross isn't offered**, rather than being an error as 0049
+  wrote: in a project every `public` function is exported, and a higher-order one is
+  ordinary there. Cairn code still calls it.
+- **Handles were built with it**: an `opaque` type, a class and an interface's value cross
+  as the object itself, which the loader remembers and takes back only as the type it went
+  out as. Building them found that an opaque record's fields had been copied out to
+  JavaScript by any binding since milestone 6.
+

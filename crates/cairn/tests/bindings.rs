@@ -1026,3 +1026,211 @@ fn a_host_whose_ed25519_lies_is_never_asked() {
         "{said}"
     );
 }
+
+const OFFERED: &str = r#"
+record Item(string Name, int Price, int Qty);
+record Order(List<Item> Items, string? Coupon);
+enum Size { Small, Large }
+enum Shape { Circle(double R), Square(double Side) }
+
+public int Total(Order order) {
+    var sum = 0;
+    foreach (i in order.Items) {
+        sum += i.Price * i.Qty;
+    }
+    return if (order.Coupon == Some("HALF")) sum / 2 else sum;
+}
+
+public Order Sample() => Order([Item("pen", 120, 2)], None);
+public Size Bigger(Size a, Size b) => if (a == Size.Large || b == Size.Large) Size.Large else Size.Small;
+public double Area(Shape s) => match s { Circle(r) => 3.0 * r * r, Square(x) => x * x };
+public Result<int, string> Half(int n) => if (n % 2 == 0) Ok(n / 2) else Err("odd");
+public long Big(long n) => n * 2L;
+public Bytes Doubled(Bytes b) {
+    let out = Bytes(b.Count);
+    for (var i = 0; i < b.Count; i++) { out[i] = byte(int(b[i]) * 2); }
+    return out;
+}
+public bool Flip(bool b) => !b;
+public void Nothing() { }
+public async int Later(int n) => n + 1;
+public int Apply(Func<int, int> f) => f(1);
+public int Boom() { let xs: List<int> = []; return xs[3]; }
+
+Console.Print("entry ran");
+"#;
+
+const OFFERED_HOST: &str = r#"
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const r = await instantiate({ output });
+await r.call("main");
+const f = r.functions;
+const say = (what, g) => { try { lines.push(`${what}: ${JSON.stringify(g(), (k, v) => typeof v === "bigint" ? `${v}n` : v instanceof Uint8Array ? [...v] : v)}`); } catch (e) { lines.push(`${what}: ${e.constructor.name}: ${e.message}`); } };
+say("names", () => Object.keys(f));
+say("total", () => f.Total({ Items: [{ Name: "pen", Price: 120, Qty: 2 }, { Name: "ink", Price: 50, Qty: 1 }] }));
+say("total half", () => f.Total({ Items: [{ Name: "pen", Price: 120, Qty: 2 }], Coupon: "HALF" }));
+say("sample", () => f.Sample());
+say("bigger", () => f.Bigger("Small", "Large"));
+say("area", () => f.Area({ kind: "Square", Side: 3 }));
+say("half", () => [f.Half(4), f.Half(3)]);
+say("big", () => f.Big(21n));
+say("doubled", () => f.Doubled(new Uint8Array([1, 2, 3])));
+say("flip", () => f.Flip(true));
+say("nothing", () => f.Nothing());
+say("wrong price", () => f.Total({ Items: [{ Name: "pen", Price: "120", Qty: 2 }] }));
+say("wrong at index", () => f.Total({ Items: [{ Name: "a", Price: 1, Qty: 1 }, { Name: "b", Price: 1.5, Qty: 1 }] }));
+say("missing field", () => f.Total({ Items: [{ Name: "a", Price: 1 }] }));
+say("wrong case", () => f.Bigger("Huge", "Small"));
+say("number for long", () => f.Big(21));
+say("too many", () => f.Flip(true, false));
+say("apply offered?", () => typeof f.Apply);
+const later = await f.Later(41);
+lines.push(`later: ${later}`);
+say("boom", () => f.Boom());
+say("after boom", () => f.Flip(true));
+console.log(lines.join("\n"));
+"#;
+
+/// Decisions 0049 and 0086: a program's `public` functions are offered to the host checked,
+/// as `instantiate().functions`. What goes out is copied to plain objects by decision 0049's
+/// table (a `long` a `bigint`, `Bytes` a copy, a `Result` with `ok`); what comes in is checked
+/// as it is copied, and a wrong value throws a `TypeError` naming its path; an `async` one
+/// gives a promise; one taking a function isn't offered; a panic ends the instance.
+#[test]
+fn public_functions_are_offered_checked() {
+    let Some(said) = hosted("offered", OFFERED, OFFERED_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "entry ran\n\
+         names: [\"Total\",\"Sample\",\"Bigger\",\"Area\",\"Half\",\"Big\",\"Doubled\",\"Flip\",\"Nothing\",\"Later\",\"Boom\"]\n\
+         total: 290\n\
+         total half: 120\n\
+         sample: {\"Items\":[{\"Name\":\"pen\",\"Price\":120,\"Qty\":2}]}\n\
+         bigger: \"Large\"\n\
+         area: 9\n\
+         half: [{\"ok\":true,\"value\":2},{\"ok\":false,\"error\":\"odd\"}]\n\
+         big: \"42n\"\n\
+         doubled: [2,4,6]\n\
+         flip: false\n\
+         nothing: undefined\n\
+         wrong price: TypeError: `Total` was given a string at `order.Items[0].Price`, where its type says `int`\n\
+         wrong at index: TypeError: `Total` was given `1.5` at `order.Items[1].Price`, where its type says `int`\n\
+         missing field: TypeError: `Total` was given nothing at `order.Items[0].Qty`, where its type says `int`\n\
+         wrong case: TypeError: `Bigger` was given \"Huge\" at `a`, where its type says `Size`\n\
+         number for long: TypeError: `Big` was given `21` at `n`, where its type says `long`\n\
+         too many: TypeError: `Flip` takes 1 argument, and was given 2\n\
+         apply offered?: \"undefined\"\n\
+         later: 42\n\
+         boom: CairnPanic: index 3 is out of range for a list of 0\n\
+         after boom: CairnHostError: this instance of the program has panicked; make a new one\n",
+        "{said}"
+    );
+}
+
+const HANDLES: &str = r#"
+public opaque record Token(string Secret) {
+    public static Token Make() => Token("s3cret");
+    public bool Is(string s) => Secret == s;
+}
+class Counter { public int N = 0; }
+interface Named { string Name(); }
+record Dog(string Who) : Named { public string Name() => Who; }
+public Token Get() => Token.Make();
+public bool Check(Token t, string s) => t.Is(s);
+public Counter NewCounter() => Counter();
+public int Bump(Counter c) { c.N += 1; return c.N; }
+public Named Pet() => Dog("rex");
+public string Call(Named n) => n.Name();
+Console.Print(1);
+"#;
+
+const HANDLES_HOST: &str = r#"
+const { instantiate } = await import("./app.mjs");
+const r = await instantiate({ output: { print() {}, write() {}, flush() {} } });
+const f = r.functions;
+const say = (w, g) => { try { console.log(w + ":", g()); } catch (e) { console.log(w + ":", e.constructor.name, e.message); } };
+const t = f.Get();
+say("fields visible", () => JSON.stringify(Object.keys(t)) + " " + t.Secret);
+say("check", () => f.Check(t, "s3cret"));
+say("forged", () => f.Check({ Secret: "s3cret" }, "s3cret"));
+const c = f.NewCounter();
+say("bump", () => [f.Bump(c), f.Bump(c)].join(","));
+say("token as counter", () => f.Bump(t));
+say("pet", () => f.Call(f.Pet()));
+say("counter as named", () => f.Call(c));
+"#;
+
+/// Decisions 0040 and 0049: an `opaque` type, a class and an interface's value cross as
+/// handles, which JavaScript holds and hands back and can't read or make; each comes back
+/// only as the type it went out as. (An opaque record's fields used to be copied out.)
+#[test]
+fn opaque_types_classes_and_interface_values_cross_as_handles() {
+    let Some(said) = hosted("handles", HANDLES, HANDLES_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "fields visible: [] undefined\n\
+         check: true\n\
+         forged: TypeError `Check` was given an object at `t`, where its type says `Token`\n\
+         bump: 1,2\n\
+         token as counter: TypeError `Bump` was given a `Token` at `c`, where its type says `Counter`\n\
+         pet: rex\n\
+         counter as named: TypeError `Call` was given a `Counter` at `n`, where its type says `Named`\n",
+        "{said}"
+    );
+}
+
+const OFFERED_HOSTS: &str = r#"
+uses Ffi;
+
+[Js("Image", module: "pictures")]
+extern class Picture {
+    extern string Describe() uses Ffi;
+}
+
+public string Describe(Picture p) uses Ffi => p.Describe();
+
+Console.Print("ready");
+"#;
+
+const OFFERED_HOSTS_HOST: &str = r#"
+class Image { describe() { return "an image"; } }
+const pictures = { Image };
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const r = await instantiate({ output, grant: ["Ffi"], modules: { pictures } });
+await r.call("main");
+const say = (what, g) => { try { lines.push(`${what}: ${g()}`); } catch (e) { lines.push(`${what}: ${e.constructor.name}: ${e.message}`); } };
+say("an image", () => r.functions.Describe(new Image()));
+say("a look-alike", () => r.functions.Describe({ describe: () => "fake" }));
+say("null", () => r.functions.Describe(null));
+say("raw export", () => typeof r.exports.Describe);
+console.log(lines.join("\n"));
+"#;
+
+/// A `public` function that takes a host object is offered checked, the object an instance
+/// of the constructor its class names; it isn't a raw export, which nothing checks.
+#[test]
+fn a_public_function_taking_a_host_object_is_offered_checked() {
+    let Some(said) = hosted("offered-hosts", OFFERED_HOSTS, OFFERED_HOSTS_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "ready\n\
+         an image: an image\n\
+         a look-alike: TypeError: `Describe` was given an object of another class at `p`, where its type says `Picture`\n\
+         null: TypeError: `Describe` was given `null` at `p`, where its type says `Picture`\n\
+         raw export: undefined\n",
+        "{said}"
+    );
+}

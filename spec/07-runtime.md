@@ -246,7 +246,7 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
 
 ## From TypeScript
 
-Built in milestone 7 ([decision 0049](../docs/decisions/0049-npm-and-typescript.md)).
+Being built in milestone 7 ([decision 0049](../docs/decisions/0049-npm-and-typescript.md), in [decision 0086](../docs/decisions/0086-milestone-7-scope-and-order.md)'s order). Built: the checked functions, `instantiate().functions`, each value going out copied by the table below and each coming in checked as it is copied; and handles. Still to come: the `.d.ts`, the package, the plugin and the import itself.
 
 ```ts
 import { Price, type Order } from "./pricing.crn";
@@ -274,7 +274,7 @@ const total = Price({ Items: items, Coupon: undefined });
 | `enum`, any of whose cases has data | A union of objects, each with `kind: "Case"` and the case's fields; a case with no data is `{ kind: "Case" }` |
 | `Result<T, E>` | `{ ok: true, value: T } \| { ok: false, error: E }` |
 | `Patch<T>` | Going out, `Keep` is a property left out, `Clear` is `null` and `Set(x)` is `x`; coming in, the same: a missing property is `Keep` and `null` is `Clear` ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md)). A `Patch` of an option can't cross (C0274) |
-| `Bytes`, `Buffer<T>` | Going out, a typed array on the module's memory, shared and not copied (decisions 0022 and 0023). Coming in, a typed array's contents are copied into the module's memory |
+| `Bytes`, `Buffer<T>` | Copied each way, as for a binding (decision 0068; chosen again for TypeScript by the maintainer, decision 0086, where 0049 had them shared). A program that wants them shared calls its raw exports, with `view` and `live` |
 | An `opaque` type, a `class`, a value of an interface's type | A handle: TypeScript can hold it and hand it back, and can't read or make one |
 | `Task<T>`, `Stream<T>` | `Promise<T>`, `AsyncIterable<T>`, in a result only |
 | `void` | `void` |
@@ -282,7 +282,7 @@ const total = Price({ Items: items, Coupon: undefined });
 | A function type | Not in an exported signature (below). In an `extern`, a JavaScript function, under the rules above |
 
 - **Going out, a value is copied** into plain objects. **Coming in, it is checked against its type as it is copied**, before any Cairn code runs; a wrong value throws a `TypeError` naming the path.
-- A function type anywhere in an exported signature's types is a compile error in v0.1, and so is a `Task` or a `Stream` in a parameter, and a case's field named `kind` on an exported enum. A `public` function that takes a host object (an `extern class`) isn't exported: nothing would check what the host passes it.
+- A `public` function whose types can't cross (a function type anywhere in them, a `Task` or a `Stream` in a parameter, a stream as its result for now) isn't offered among the checked functions; Cairn code still calls it, and the module's raw exports still have it. A case's field named `kind` on an enum that crosses is an error (C0274). A `public` function that takes a host object is offered checked and isn't a raw export, which nothing checks.
 - A `None` going out is a property left out, not one set to `undefined`.
 - A panic in an exported function is thrown as an `Error` with the Cairn stack. The instance is then finished, whether the program waits or not: a later call into it throws. An ES import can't be loaded twice, so code that has to outlive a panic calls the loader's `instantiate()` and makes a new instance.
 

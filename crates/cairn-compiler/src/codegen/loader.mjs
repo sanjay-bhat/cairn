@@ -129,6 +129,11 @@ const hasOwn = Object.hasOwn;
 const isInteger = Number.isInteger;
 const asIntN = BigInt.asIntN;
 
+// Where `bindExterns` keeps how to make the program's checked functions, once the instance
+// exists (decisions 0049 and 0086). Out of the bindings region: `instantiate` asks for it
+// whether or not the module has any.
+const OFFERED = Symbol("offered");
+
 // @region bindings: left out of a module with no `extern` and no log (`loader_js_for`).
 // What a value from JavaScript must be to cross into each Cairn type, checked as it is,
 // never converted (decision 0068): `"5"` is not an `int`, and `2 ** 32` doesn't wrap.
@@ -179,12 +184,15 @@ function thrown(e) {
  */
 export function bindExterns(module, modules, hooks) {
   const lines = sectionLines(module, "cairn.externs");
+  // The program's `public` functions the host is offered checked, and the types they name.
+  const offeredLines = sectionLines(module, "cairn.exports");
   const out = { __proto__: null };
-  if (lines.length === 0) return out;
+  if (lines.length === 0 && offeredLines.length === 0) return out;
   const parsed = lines.map((l) => JSON.parse(l));
-  const types = parsed.at(-1).types ?? {};
+  const offered = offeredLines.map((l) => JSON.parse(l));
+  const types = { __proto__: null, ...(parsed.at(-1)?.types ?? {}), ...(offered.at(-1)?.types ?? {}) };
   // What the shapes need: the types, and the instance's hooks for copying `Bytes`.
-  const cx = { __proto__: null, types, bytesOut: hooks.bytesOut, bytesIn: hooks.bytesIn, hosts: { __proto__: null } };
+  const cx = { __proto__: null, types, bytesOut: hooks.bytesOut, bytesIn: hooks.bytesIn, hosts: { __proto__: null }, handles: new WeakMap() };
   const handed = (name) => {
     if (modules instanceof Map) return modules.has(name) ? modules.get(name) : undefined;
     if (modules !== null && typeof modules === "object" && hasOwn(modules, name)) return modules[name];
@@ -619,6 +627,55 @@ export function bindExterns(module, modules, hooks) {
     const list = missing.length === 1 ? missing[0] : missing.slice(0, -1).join(", ") + " and " + missing.at(-1);
     throw new CairnHostError(`this program binds ${list}, which its host didn't hand it`);
   }
+  // How to make the program's checked functions, once the instance can be entered. Not
+  // enumerable, so it isn't spread into the import object.
+  defineProperty(out, OFFERED, { value: (run) => offeredFunctions(offered.slice(0, -1), cx, run) });
+  return out;
+}
+
+// The program's `public` functions as the host calls them (decisions 0049 and 0086). Each
+// argument is checked against its type as it is copied in, before any Cairn code runs, and
+// a wrong one throws a `TypeError` naming its path (`order.Items[2].Price`); the result is
+// copied out to plain objects, `Bytes` included. A function below the root namespace is on
+// an object named for its namespace, `Orders.Find`. An `async` one gives a promise.
+function offeredFunctions(lines, cx, run) {
+  const out = { __proto__: null };
+  for (const x of lines) {
+    const { name, export: exported, params, names, ret } = x;
+    const waits = x.async === true;
+    const shown = name.split(".").pop();
+    const f = function () {
+      if (arguments.length > params.length) {
+        throw new TypeError(`\`${shown}\` takes ${params.length} argument${params.length === 1 ? "" : "s"}, and was given ${arguments.length}`);
+      }
+      const args = blank(params.length);
+      for (let i = 0; i < params.length; i++) {
+        let plain;
+        try {
+          plain = fromShape(params[i], arguments[i], cx, names[i], 0);
+        } catch (e) {
+          if (!(e instanceof WrongShape)) throw e;
+          throw new TypeError(`\`${shown}\` was given ${e.what} at \`${e.path || names[i]}\`, where its type says \`${e.wanted}\``);
+        }
+        args[i] = params[i] === "bool" ? (plain ? 1 : 0) : plain;
+      }
+      const shape = (v) => toShape(ret, v, cx, true);
+      if (!waits) return shape(run.enter(exported, args));
+      return chain(run.call(exported, args), shape, (e) => {
+        throw e;
+      });
+    };
+    defineProperty(f, "name", { value: shown });
+    // `Orders.Find`: an object for each namespace on the way.
+    const parts = name.split(".");
+    const put = (o, k, v) => defineProperty(o, k, { value: v, enumerable: true });
+    let at = out;
+    for (const part of parts.slice(0, -1)) {
+      if (!hasOwn(at, part)) put(at, part, { __proto__: null });
+      at = at[part];
+    }
+    put(at, parts.at(-1), f);
+  }
   return out;
 }
 
@@ -717,6 +774,7 @@ function said(d, types) {
   if (hasOwn(d, "rec")) return types[d.rec].name;
   if (hasOwn(d, "enum")) return types[d.enum].name;
   if (hasOwn(d, "host")) return types[d.host]?.name ?? d.host;
+  if (hasOwn(d, "handle")) return d.handle.split("<")[0].split(".").pop();
   return "?";
 }
 
@@ -810,6 +868,15 @@ function lengthOf(v, path, d, types) {
 function toShape(d, v, cx, top) {
   // A host object is the JavaScript object itself (decision 0085).
   if (typeof d === "object" && hasOwn(d, "host")) return v;
+  // A handle: the object itself, remembered as handed out as this type, so it can come back
+  // as one and nothing else can (decisions 0040 and 0049).
+  if (typeof d === "object" && hasOwn(d, "handle")) {
+    // In a log record, which goes to text and is never handed back: its type's name, and
+    // nothing of what it holds.
+    if (cx.handles === undefined) return said(d, cx.types);
+    cx.handles.set(v, d.handle);
+    return v;
+  }
   if (typeof d === "string") {
     if (d === "bytes") return cx.bytesOut(v);
     return d === "bool" && top ? v !== 0 : v;
@@ -894,6 +961,12 @@ function fieldsOut(fields, v, from, cx) {
 function fromShape(d, v, cx, path, depth) {
   // A `JsValue` is whatever it is (decision 0085).
   if (d === "any") return v;
+  // A handle comes back only as the type it went out as: JavaScript can't make one.
+  if (typeof d === "object" && hasOwn(d, "handle")) {
+    const was = v !== null && (typeof v === "object" || typeof v === "function") ? cx.handles.get(v) : undefined;
+    if (was !== d.handle) throw new WrongShape(path, was === undefined ? shapeOf(v) : `a \`${was.split("<")[0].split(".").pop()}\``, said(d, cx.types));
+    return v;
+  }
   const types = cx.types;
   if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
   // A host object (decision 0085): an object, never `null` or `undefined`, and an instance
@@ -4701,9 +4774,38 @@ export async function instantiate(given = {}) {
       if (name === "main") seat?.closed();
     }
   };
+  // A `public` function called by the host checked (decisions 0049 and 0086): entered as
+  // `call` enters, refused where `call` refuses, and run to its end at once, since one that
+  // isn't `async` can't wait. A panic in it ends the instance.
+  const enter = (name, args) => {
+    if (inJs > 0) {
+      throw new CairnHostError("this program can't be entered while it is calling JavaScript");
+    }
+    if (over) {
+      throw new CairnHostError("this instance of the program has panicked; make a new one");
+    }
+    let id = 0;
+    if (waiting) {
+      id = nextTask++;
+      tasks.set(id, { id, cancelled: false, finished: false, wake: null });
+      for (const [global, value] of [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0], ["cairn.task.started", 0]]) {
+        if (wasm[global]) wasm[global].value = value;
+      }
+    }
+    try {
+      return apply(wasm[name], undefined, args);
+    } catch (error) {
+      end(error);
+      throw error;
+    } finally {
+      if (waiting) tasks.delete(id);
+    }
+  };
+  // The program's `public` functions, checked: what TypeScript imports.
+  const functions = bound[OFFERED]?.({ enter, call: (name, args) => apply(call, undefined, [name, ...fresh(args)]) }) ?? { __proto__: null };
   // `serve`, for a program that serves: `handle(request)` answers one, which is all an
   // edge worker's `fetch` is; `stop()` ends it; `listening` says where, once it listens.
-  return { exports: instance.exports, output, module, call, waits: waiting, serve: server?.front };
+  return { exports: instance.exports, functions, output, module, call, waits: waiting, serve: server?.front };
 }
 
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];

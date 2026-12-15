@@ -584,7 +584,9 @@ fn public_functions_are_exported() {
             }
         }
     }
-    assert_eq!(exports, ["Twice"]);
+    // The function itself, and the adapter the host calls it through checked (decisions
+    // 0049 and 0086); `Hidden` neither.
+    assert_eq!(exports, ["Twice", "cairn.export.Twice"]);
 }
 
 #[test]

@@ -4382,3 +4382,9 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   code from names without making them literals. All eleven fixed in the code, none
   dismissed.
 
+## 2026-12-15: milestone 6 merged
+
+- **Merged** by the maintainer as pull request #61, after its checks went green: the
+  fuzzer's seed 510 and CodeQL's alerts were fixed on the pull request itself. `main` was
+  merged back into `phase-4`, which brought nothing new. Next is milestone 7.
+

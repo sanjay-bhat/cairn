@@ -4437,4 +4437,9 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Not in CI yet.** No TypeScript is pinned in the project, so CI checks the declarations
   against the recorded files and skips `tsc`; pinning it is an install, asked for with the
   package's step.
+- **Then pinned.** At the maintainer's word, TypeScript 7.0.2 is pinned in `tests/hosts`,
+  installed with scripts off as the rest are: its compiler is a native binary in a package
+  for each platform, none of which runs an install script. The same files check clean with
+  it as with 5.9, and it refuses a string price where a number goes. CI's hosts job, which
+  installs those packages, runs the types test with it.
 

@@ -83,6 +83,7 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   (`Orders.Order`) as 0049 wrote: TypeScript namespaces are a second way to write modules
   that most projects turn off. A handle is a branded type, which TypeScript code can't make
   or read. `tests/types/` holds the declarations and TypeScript files that use them, checked
-  with `tsc` in strict mode where one is installed; CI has none until the package's step
-  pins TypeScript.
+  with `tsc` in strict mode where one is installed. TypeScript 7.0.2 is pinned in
+  `tests/hosts` (the maintainer's word, 15 December 2026), and CI's hosts job runs the
+  check with it.
 

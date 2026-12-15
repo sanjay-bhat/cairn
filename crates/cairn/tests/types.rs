@@ -82,7 +82,7 @@ fn typescript_is_told_what_the_functions_take_and_give() {
     cairn(&dir, &["types", "shop.crn"]);
     // TypeScript itself, where there is one.
     match tsc() {
-        None => eprintln!("skipped the TypeScript check: no tsc (set CAIRN_TSC)"),
+        None => eprintln!("skipped the TypeScript check: no tsc (`npm ci --ignore-scripts` in tests/hosts, or set CAIRN_TSC)"),
         Some(tsc) => {
             for (file, module) in [
                 (

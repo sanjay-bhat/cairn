@@ -170,4 +170,18 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   and a new descriptor, as decision 0068 has them do so that a setter planted on a
   prototype never sees a value. The cost is in how the values are written, not in copying
   them, and is the next thing to make cheaper without giving up that rule.
+- **The crossing made cheaper**, the same day, keeping decision 0068's rule. A value going
+  out is built in two layers, the module's plain arrays and then the objects JavaScript
+  sees, and both defined every item and field. The module now makes each array at its
+  length (`js_array_of`, the loader's `blank`) and fills it by index (`js_set`), which
+  never asks a prototype anything. A fresh object or array the loader hands out is written
+  through `putOwn`: by assignment, the engine's fast path, only when nothing on its chain
+  has the name, which `Object.prototype` (whose own prototype can't be changed) and a check
+  of `Array.prototype`'s make certain; by definition otherwise. A call carrying a record of
+  three fields went from 2.5 µs to 0.83 µs either way, and a thousand records out through
+  an `extern` from 2.6 ms to 0.53 ms. A test plants setters named as a record's fields on
+  `Object.prototype`, on `Array.prototype`'s items, and a trap above `Array.prototype`, and
+  every value still arrives with no setter called. Reading a value in is now the larger
+  cost (0.38 ms for a thousand records): `fromShape` works out each value's kind with a
+  chain of checks, which a reader made once per type could skip.
 

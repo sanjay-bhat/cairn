@@ -238,11 +238,13 @@ impl FnGen<'_, '_> {
         self.emit(I::LocalSet(message));
         // The values, in the plain form, or as text where they can't cross.
         let values = self.new_local(ValType::EXTERNREF);
-        self.import(Import::JsArray);
+        self.emit(I::I32Const(held.len() as i32));
+        self.import(Import::JsArrayOf);
         self.emit(I::LocalSet(values));
         let mut attrs = Vec::new();
-        for (name, t, local, _, at) in &held {
+        for (i, (name, t, local, _, at)) in held.iter().enumerate() {
             self.emit(I::LocalGet(values));
+            self.emit(I::I32Const(i as i32));
             let desc = match local {
                 Some(l) => {
                     self.emit(I::LocalGet(*l));
@@ -262,7 +264,7 @@ impl FnGen<'_, '_> {
                     "\"void\"".to_string()
                 }
             };
-            self.import(Import::JsPush);
+            self.import(Import::JsSet);
             attrs.push((name.clone(), desc));
         }
         // The error, or nothing: its printed text, and its value in the plain form, which
@@ -281,9 +283,11 @@ impl FnGen<'_, '_> {
                     self.emit(I::LocalSet(l));
                     l
                 });
-                self.import(Import::JsArray);
+                self.emit(I::I32Const(2));
+                self.import(Import::JsArrayOf);
                 self.emit(I::LocalSet(err));
                 self.emit(I::LocalGet(err));
+                self.emit(I::I32Const(0));
                 match held {
                     Some(l) => {
                         self.emit(I::LocalGet(l));
@@ -291,8 +295,9 @@ impl FnGen<'_, '_> {
                     }
                     None => self.string_const("()"),
                 }
-                self.import(Import::JsPush);
+                self.import(Import::JsSet);
                 self.emit(I::LocalGet(err));
+                self.emit(I::I32Const(1));
                 match (held, self.m.log_desc(&t)) {
                     (Some(l), Some(d)) => {
                         self.emit(I::LocalGet(l));
@@ -304,7 +309,7 @@ impl FnGen<'_, '_> {
                         error_desc = Some("\"void\"".to_string());
                     }
                 }
-                self.import(Import::JsPush);
+                self.import(Import::JsSet);
             }
             None => {
                 self.import(Import::JsUndefined);

@@ -127,6 +127,23 @@ const first = (a, b) =>
   });
 const hasOwn = Object.hasOwn;
 const isInteger = Number.isInteger;
+// Writes `v` as the own property `k` of `o`, an object or an array just made that nothing
+// else holds, so that no setter on a prototype sees the value or swallows it (decision
+// 0068). By assignment, the engine's fast path, when nothing on `o`'s chain has `k`, which
+// is then sure to make an own property; by definition otherwise (`__proto__`, or anything
+// someone put on a prototype). `Object.prototype` can't be given a prototype of its own, so
+// it ends every chain it is on: an object's chain is it alone, and an array's is checked to
+// be `Array.prototype` and then it. Defining every field cost a call carrying a record of
+// three fields 2.5 µs (milestone 7's crossing benchmark).
+const ObjectProto = Object.prototype;
+const ArrayProto = Array.prototype;
+const protoOf = Object.getPrototypeOf;
+const defineOwn = Object.defineProperty;
+function putOwn(o, k, v) {
+  const p = protoOf(o);
+  if (!hasOwn(ObjectProto, k) && (p === ObjectProto || (p === ArrayProto && protoOf(ArrayProto) === ObjectProto && !hasOwn(ArrayProto, k)))) o[k] = v;
+  else defineOwn(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+}
 const asIntN = BigInt.asIntN;
 
 // Where `bindExterns` keeps how to make the program's checked functions, once the instance
@@ -782,7 +799,7 @@ function said(d, types) {
 // can't see them.
 function own(entries) {
   const o = {};
-  for (let i = 0; i < entries.length; i++) defineProperty(o, entries[i][0], { value: entries[i][1], writable: true, enumerable: true, configurable: true });
+  for (let i = 0; i < entries.length; i++) putOwn(o, entries[i][0], entries[i][1]);
   return o;
 }
 
@@ -888,7 +905,7 @@ function toShape(d, v, cx, top) {
     const out = [];
     for (let i = 0; i < v.length; i++) {
       const each = hasOwn(d, "list") ? d.list : d.tuple[i];
-      defineProperty(out, i, { value: toShape(each, v[i], cx, false), writable: true, enumerable: true, configurable: true });
+      putOwn(out, i, toShape(each, v[i], cx, false));
     }
     return out;
   }
@@ -906,7 +923,7 @@ function toShape(d, v, cx, top) {
       const k = toShape(d.map[0], keys[i], cx, false);
       const x = toShape(d.map[1], values[i], cx, false);
       if (keyed) apply(mapSet, out, [k, x]);
-      else defineProperty(out, i, { value: fresh([k, x]), writable: true, enumerable: true, configurable: true });
+      else putOwn(out, i, fresh([k, x]));
     }
     return out;
   }
@@ -916,7 +933,7 @@ function toShape(d, v, cx, top) {
     for (let i = 0; i < v.length; i++) {
       const k = toShape(d.set, v[i], cx, false);
       if (keyed) apply(setAdd, out, [k]);
-      else defineProperty(out, i, { value: k, writable: true, enumerable: true, configurable: true });
+      else putOwn(out, i, k);
     }
     return out;
   }
@@ -4226,13 +4243,13 @@ export async function instantiate(given = {}) {
     },
     // The plain form an `extern`'s values travel in (decision 0069): arrays the loader
     // makes and reads, their items defined rather than set.
-    js_array: () => [],
+    js_array_of: (n) => blank(n),
     ...logs.imports,
     ...hostClock.imports,
     ...makeJson(module),
     js_same: (a, b) => (a === b ? 1 : 0),
-    js_push: (a, v) => {
-      defineProperty(a, a.length, { value: v, writable: true, enumerable: true, configurable: true });
+    js_set: (a, i, v) => {
+      a[i] = v;
     },
     js_at: (a, i) => a[i],
     js_len: (a) => a.length,

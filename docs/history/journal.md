@@ -4564,3 +4564,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   descriptor (decision 0068's rule against prototype setters), not in the copying itself.
   Recorded, and next to make cheaper while keeping the rule.
 
+## 2026-12-15: the crossing, three times cheaper
+
+- **Attempt.** Sanjay chose to make the crossing cheaper before publishing. The profile put
+  70% of a record's call in defining each field and item. On a fresh object, assignment
+  makes an own property whenever nothing on the chain has the name; `Object.prototype` ends
+  every chain and can't be given a prototype, so checking it (and that `Array.prototype`'s
+  prototype is still it) is enough to assign safely, and the loader defines otherwise.
+- **What happened.** That halved a record's call. The rest of the time was the module's
+  own arrays, pushed item by item through the same checks: made at their length and filled
+  by index, they need none, and the call came to 0.83 µs from 2.5. The first build named
+  the helper `put`, which the logs region already has: every module with logs failed to
+  load, and the bindings tests caught it at once. Renamed `putOwn`.
+- **Held.** A new bindings test plants setters on `Object.prototype` named as a record's
+  fields, setters on `Array.prototype`'s items, and a `Proxy` above `Array.prototype` whose
+  `set` swallows everything: every value arrives, and no setter or trap is called.
+- **Next.** Reading values in, 0.38 µs a record, is now the larger part.
+

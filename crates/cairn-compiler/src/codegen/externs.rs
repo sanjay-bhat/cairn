@@ -321,17 +321,20 @@ impl Gen<'_> {
             Ty::Result(a, b) => {
                 let base = g.m.struct_index(t);
                 let arr = g.new_local(ValType::EXTERNREF);
-                g.import(Import::JsArray);
+                g.emit(I::I32Const(2));
+                g.import(Import::JsArrayOf);
                 g.emit(I::LocalSet(arr));
                 g.emit(I::LocalGet(arr));
+                g.emit(I::I32Const(0));
                 g.emit(I::LocalGet(0));
                 g.emit(I::StructGet {
                     struct_type_index: base,
                     field_index: 0,
                 });
                 g.import(Import::JsFromI32);
-                g.import(Import::JsPush);
+                g.import(Import::JsSet);
                 g.emit(I::LocalGet(arr));
+                g.emit(I::I32Const(1));
                 g.has_value(t, 0);
                 g.emit(I::If(BlockType::Result(ValType::EXTERNREF)));
                 for (k, held) in [(0, a), (1, b)] {
@@ -346,14 +349,19 @@ impl Gen<'_> {
                     }
                 }
                 g.emit(I::End);
-                g.import(Import::JsPush);
+                g.import(Import::JsSet);
                 g.emit(I::LocalGet(arr));
             }
             Ty::List(x) => {
                 let (lt, _) = g.m.list_ty(t)?;
                 let arr = g.new_local(ValType::EXTERNREF);
                 let i = g.new_local(ValType::I32);
-                g.import(Import::JsArray);
+                g.emit(I::LocalGet(0));
+                g.emit(I::StructGet {
+                    struct_type_index: lt.list,
+                    field_index: 1,
+                });
+                g.import(Import::JsArrayOf);
                 g.emit(I::LocalSet(arr));
                 g.emit(I::Block(BlockType::Empty));
                 g.emit(I::Loop(BlockType::Empty));
@@ -366,6 +374,7 @@ impl Gen<'_> {
                 g.emit(I::I32GeS);
                 g.emit(I::BrIf(1));
                 g.emit(I::LocalGet(arr));
+                g.emit(I::LocalGet(i));
                 g.emit(I::LocalGet(0));
                 g.emit(I::StructGet {
                     struct_type_index: lt.list,
@@ -374,7 +383,7 @@ impl Gen<'_> {
                 g.emit(I::LocalGet(i));
                 g.emit(I::ArrayGet(lt.array));
                 g.plain_out(x);
-                g.import(Import::JsPush);
+                g.import(Import::JsSet);
                 g.emit(I::LocalGet(i));
                 g.emit(I::I32Const(1));
                 g.emit(I::I32Add);
@@ -390,20 +399,23 @@ impl Gen<'_> {
                 let (k, v) = map_parts_of(t);
                 let arr = g.new_local(ValType::EXTERNREF);
                 if v.is_some() {
-                    g.import(Import::JsArray);
+                    g.emit(I::I32Const(2));
+                    g.import(Import::JsArrayOf);
                     g.emit(I::LocalSet(arr));
                     g.emit(I::LocalGet(arr));
+                    g.emit(I::I32Const(0));
                 }
                 g.emit(I::LocalGet(0));
                 g.map_fn(t, MapFn::Keys);
                 g.plain_out(&Ty::List(Box::new(k)));
                 if let Some(v) = v {
-                    g.import(Import::JsPush);
+                    g.import(Import::JsSet);
                     g.emit(I::LocalGet(arr));
+                    g.emit(I::I32Const(1));
                     g.emit(I::LocalGet(0));
                     g.map_fn(t, MapFn::Values);
                     g.plain_out(&Ty::List(Box::new(v)));
-                    g.import(Import::JsPush);
+                    g.import(Import::JsSet);
                     g.emit(I::LocalGet(arr));
                 }
             }
@@ -413,18 +425,25 @@ impl Gen<'_> {
                 let base = g.m.struct_index(t);
                 let arr = g.new_local(ValType::EXTERNREF);
                 let tag = g.new_local(ValType::I32);
-                g.import(Import::JsArray);
-                g.emit(I::LocalSet(arr));
                 g.emit(I::LocalGet(0));
                 g.emit(I::StructGet {
                     struct_type_index: base,
                     field_index: 0,
                 });
                 g.emit(I::LocalSet(tag));
-                g.emit(I::LocalGet(arr));
-                g.emit(I::LocalGet(tag));
-                g.import(Import::JsFromI32);
-                g.import(Import::JsPush);
+                // `[case]` for a case with no data; a case with fields makes its own,
+                // of its own length, below.
+                let start = |g: &mut FnGen, len: usize| {
+                    g.emit(I::I32Const(len as i32));
+                    g.import(Import::JsArrayOf);
+                    g.emit(I::LocalSet(arr));
+                    g.emit(I::LocalGet(arr));
+                    g.emit(I::I32Const(0));
+                    g.emit(I::LocalGet(tag));
+                    g.import(Import::JsFromI32);
+                    g.import(Import::JsSet);
+                };
+                start(&mut g, 1);
                 for (k, case) in def.cases.iter().enumerate() {
                     let Some(fields) = case.fields.as_ref().filter(|fs| !fs.is_empty()) else {
                         continue;
@@ -434,8 +453,10 @@ impl Gen<'_> {
                     g.emit(I::I32Const(k as i32));
                     g.emit(I::I32Eq);
                     g.emit(I::If(BlockType::Empty));
+                    start(&mut g, fields.len() + 1);
                     for (j, f) in fields.iter().enumerate() {
                         g.emit(I::LocalGet(arr));
+                        g.emit(I::I32Const(j as i32 + 1));
                         g.emit(I::LocalGet(0));
                         g.emit(I::RefCastNullable(HeapType::Concrete(cs)));
                         g.emit(I::StructGet {
@@ -443,7 +464,7 @@ impl Gen<'_> {
                             field_index: j as u32 + 1,
                         });
                         g.plain_out(&f.ty);
-                        g.import(Import::JsPush);
+                        g.import(Import::JsSet);
                     }
                     g.emit(I::End);
                 }
@@ -466,17 +487,19 @@ impl Gen<'_> {
                         _ => def?.fields.iter().map(|f| f.ty.clone()).collect(),
                     };
                     let arr = g.new_local(ValType::EXTERNREF);
-                    g.import(Import::JsArray);
+                    g.emit(I::I32Const(fields.len() as i32));
+                    g.import(Import::JsArrayOf);
                     g.emit(I::LocalSet(arr));
                     for (k, ft) in fields.iter().enumerate() {
                         g.emit(I::LocalGet(arr));
+                        g.emit(I::I32Const(k as i32));
                         g.emit(I::LocalGet(0));
                         g.emit(I::StructGet {
                             struct_type_index: s,
                             field_index: k as u32,
                         });
                         g.plain_out(ft);
-                        g.import(Import::JsPush);
+                        g.import(Import::JsSet);
                     }
                     g.emit(I::LocalGet(arr));
                 }

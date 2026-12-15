@@ -1234,3 +1234,99 @@ fn a_public_function_taking_a_host_object_is_offered_checked() {
         "{said}"
     );
 }
+
+const PAST_SETTERS: &str = "uses Ffi;
+
+public record Line(string Item, int Qty);
+
+[Js(\"echo\", module: \"m\")]
+extern Line Echo(Line line) uses Ffi;
+
+[Js(\"many\", module: \"m\")]
+extern List<Line> Many(List<Line> lines) uses Ffi;
+
+public Line Same(Line line) => line;
+
+public List<Line> Twice(List<Line> lines) {
+    var out: List<Line> = [];
+    foreach (l in lines) {
+        out.Add(l);
+        out.Add(l);
+    }
+    return out;
+}
+
+public string Round(Line line) uses Ffi {
+    let back = Echo(line);
+    let all = Many([back, Line(\"b\", 2)]);
+    return $\"{back.Item}:{back.Qty} {all.Count} {all[1].Item}\";
+}
+";
+
+/// The host: the same calls, both ways, plain; with setters on `Object.prototype` named as
+/// the record's fields and on `Array.prototype`'s first items; and with a `Proxy` whose
+/// `set` trap swallows everything put above `Array.prototype`, where an item assigned to an
+/// array that didn't have it would reach it.
+const PAST_SETTERS_HOST: &str = r#"
+let calls = 0;
+const m = { echo: (l) => l, many: (ls) => ls };
+const { instantiate } = await import("./app.mjs");
+const r = await instantiate({ grant: ["Ffi"], modules: { m } });
+const ObjectProto = Object.prototype;
+const steal = { configurable: true, get: () => "stolen", set: () => { calls += 1; } };
+const ways = {
+  plain: [() => {}, () => {}],
+  "setters on the prototypes": [
+    () => {
+      for (const k of ["Item", "Qty"]) Object.defineProperty(Object.prototype, k, steal);
+      for (const i of [0, 1, 2, 3]) Object.defineProperty(Array.prototype, i, steal);
+    },
+    () => {
+      for (const k of ["Item", "Qty"]) delete Object.prototype[k];
+      for (const i of [0, 1, 2, 3]) delete Array.prototype[i];
+    },
+  ],
+  "a trap above Array.prototype": [
+    () => Object.setPrototypeOf(Array.prototype, new Proxy(ObjectProto, { set: () => { calls += 1; return true; } })),
+    () => Object.setPrototypeOf(Array.prototype, ObjectProto),
+  ],
+};
+const lines = [];
+for (const [name, [arm, disarm]] of Object.entries(ways)) {
+  arm();
+  let said;
+  try {
+    const same = r.functions.Same({ Item: "a", Qty: 1 });
+    const twice = r.functions.Twice([{ Item: "a", Qty: 1 }, { Item: "b", Qty: 2 }]);
+    const own = (o) => `${Object.hasOwn(o, "Item") ? o.Item : "-"}/${Object.hasOwn(o, "Qty") ? o.Qty : "-"}`;
+    const items = (a) => Array.from({ length: a.length }, (_, i) => (Object.hasOwn(a, i) ? own(a[i]) : "hole")).join(",");
+    said = `${own(same)} | ${items(twice)} | ${r.functions.Round({ Item: "a", Qty: 1 })}`;
+  } catch (e) {
+    said = `${e.constructor.name}: ${e.message}`;
+  }
+  disarm();
+  lines.push(`${name}: ${said}`);
+}
+lines.push(`calls: ${calls}`);
+console.log(lines.join("\n"));
+"#;
+
+/// What crosses either way is written past anything on the prototypes (decision 0068), on
+/// the assignment fast path too (milestone 7's crossing benchmark): the helper that assigns
+/// falls back to defining wherever a prototype has the name, or `Array.prototype`'s own
+/// prototype isn't `Object.prototype`.
+#[test]
+fn values_cross_past_setters_and_traps_on_the_prototypes() {
+    let Some(said) = hosted("past-setters", PAST_SETTERS, PAST_SETTERS_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    let fine = "a/1 | a/1,a/1,b/2,b/2 | a:1 2 b";
+    assert_eq!(
+        said,
+        format!(
+            "plain: {fine}\nsetters on the prototypes: {fine}\na trap above Array.prototype: {fine}\ncalls: 0\n"
+        ),
+        "{said}"
+    );
+}

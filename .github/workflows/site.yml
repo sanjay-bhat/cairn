@@ -78,12 +78,16 @@ jobs:
       # given to the one step that publishes.
       HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
-      # Only the folder that pins the publishing tool: its exact version and, in
-      # package-lock.json, the exact version and checksum of everything it depends on.
+      # Only the folder that pins the publishing tool (its exact version and, in
+      # package-lock.json, the exact version and checksum of everything it depends on),
+      # and `functions/`, the site's one Pages Function (/sky), which the tool bundles
+      # from the folder it runs in and serves on that path alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          sparse-checkout: .github/deploy
+          sparse-checkout: |
+            .github/deploy
+            functions
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24

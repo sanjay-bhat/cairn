@@ -75,6 +75,10 @@ jobs:
         run: node scripts/test-bench-models.mjs --cairn target/debug/cairn
       - name: The GitHub Action's annotations and summary
         run: node scripts/test-action.mjs
+      # The landscape's real sky: /sky rounds the place and keeps nothing; the sun and moon
+      # land where they really are.
+      - name: The home page's real sky (/sky and the sun and moon)
+        run: node scripts/test-sky.mjs
 
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The

@@ -800,6 +800,8 @@ Tomorrow arrived early: all of it was built over the next day and a bit, one sli
 
 The same three reviewers found fifteen other real bugs while they were in there, including one where a log message could quietly rewrite every object in the host program (fixed) and one where the writer of this very server work had broken a corner of the compiler the night before (also fixed, and yes, that was embarrassing). Each got a fix, and all but one got a test, so they stay fixed.
 
+Then, the same evening, decision 86: what comes next. Milestone 7 was meant to put Cairn where TypeScript developers already live: install it from npm, import a Cairn file into a TypeScript project, and have its types check. Over the weeks, seven other decisions had each quietly dropped another job into the same box (better logs, request tracing, a tool for coding agents), and none of it was built. The choice was to keep it all in one milestone but do it in order: the npm and TypeScript part first, because that's the test the milestone is judged by, then the logs, then the agent tools. One job, a self-rebuilding dev server, moved further down the road. And two small questions got settled: a Cairn module that crashes inside a TypeScript app stays crashed rather than quietly restarting (hiding a crash is how bugs breed), and a big whole number stays a `bigint` in TypeScript, because a plain JavaScript number can't hold all of it exactly.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:

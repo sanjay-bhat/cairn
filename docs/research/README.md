@@ -164,7 +164,7 @@ What it declined is not listed: it stays declined. The framework's items are mar
 | D-7 | "Who may call": deny by default, a named marker, opaque proof of identity | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-8 | Warning baselines | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-9 | Agent guidelines and skills shipped by packages | Phase 8 | Adopted: composing in M7, packages in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
-| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, M7 or Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md), [0086](../decisions/0086-milestone-7-scope-and-order.md)) |
 | D-11 | Upgrade guides as data | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-12 | Decoding goes through a type's own check | Phase 6 | Adopted, Phase 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | D-13 | Jobs as durable functions with data-only arguments | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |

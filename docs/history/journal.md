@@ -4388,3 +4388,13 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   fuzzer's seed 510 and CodeQL's alerts were fixed on the pull request itself. `main` was
   merged back into `phase-4`, which brought nothing new. Next is milestone 7.
 
+## 2026-12-15: milestone 7's scope and order (decision 0086)
+
+- **Found.** Milestone 7's plan was decision 0049's, and seven later decisions had each
+  added to it; none of it was built. Exports are still raw, there is no `.d.ts`, no
+  `cairn types` and no package.
+- **Decided** by the maintainer: all of it in one milestone, npm and TypeScript first, then
+  logs and tracing, then agent tooling with the `fill` tool; `cairn dev` to Phase 8; an
+  imported module stays finished after a panic; a `long` is always a `bigint`. The first
+  part's eight steps are in the record, checked exports first.
+

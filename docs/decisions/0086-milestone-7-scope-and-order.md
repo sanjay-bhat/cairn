@@ -1,0 +1,61 @@
+# 0086: Milestone 7's scope and order, and two of decision 0049's open questions
+
+- Status: accepted (v0); it settles two of [0049](0049-npm-and-typescript.md)'s open questions, and gathers into one milestone what decisions 0057, 0067, 0068, 0072, 0073, 0074 and 0075 had each put in milestone 7
+- Date: 2026-12-15
+
+## Context
+
+Milestone 7's plan in `docs/phase-4.md` is decision 0049's: the compiler on npm and a `.crn` file imported into TypeScript. Seven later decisions put more into it: `cairn init --agent` (0057) and composing the agent guidelines packages carry (0067, item 9); npm modules in `[modules]` pinned by version and hash (0068, item 10); `cairn check --emit wire` (0072, item 9); `traceparent` on requests going out (0073); a ledger of what code rests on, and a `fill` tool (0074, J-3 and J-6); the crash trail (0075, item 4); and chapter 7's own list for the milestone, `Log.With`, request ids and trace context, the panic's record, `[log] release` and `--emit logs`. Two items were placed in "milestone 7 or later": `cairn dev` (0067, item 10) and the `fill` tool. None of the milestone was built when milestone 6 was merged.
+
+## Options
+
+**Scope.** All of it in one milestone, npm and TypeScript first. Or two milestones, npm and TypeScript first with a pull request of its own. Or npm and TypeScript only, with logs, tracing and agent tooling moved to Phase 5.
+
+**The two left open.** `cairn dev`, the `fill` tool, both, or neither.
+
+**After a panic** (0049's open question). An imported module stays finished, as every instance does. Or it makes itself a new instance for the next call.
+
+**`long` as a `number`** (0049's open question). Never: always a `bigint`. Or when the build asks, refused at run time for a value a `number` can't hold exactly.
+
+## Decision
+
+Chosen by the maintainer, the first of each, and the `fill` tool:
+
+- **One milestone, in three parts, in this order**, and one pull request at its end:
+  1. **npm and TypeScript**, decision 0049 as written, with 0068's pinned npm modules;
+  2. **logs and tracing**: `Log.With`, request ids and trace context with `traceparent` going out, the panic's record, `[log] release`, `--emit logs`, the crash trail and `--emit wire`;
+  3. **agent tooling**: `cairn init --agent` composing the guidelines of the packages a project uses, the ledger of what code rests on, and the `fill` tool.
+- **`cairn dev` goes to Phase 8.**
+- **A module imported into TypeScript stays finished after a panic**: a later call throws, as for any instance (chapter 7). Code that must outlive a panic calls the loader's `instantiate()` and makes a new instance.
+- **A `long` is always a `bigint`** in TypeScript. There is no option.
+
+### The order of the first part
+
+Each step is built and tested before the next, as milestone 6's cuts were:
+
+1. **Checked exports.** The loader hands out a module's `public` functions wrapped: each value going out copied to a plain object by decision 0049's table, each coming in checked against its type as it is copied, with a `TypeError` naming the path. The descriptors are a binding's, the other way round. Once what comes in is checked, a `public` function may again take a host object, since its instance is checked as a binding's result is (decision 0085 had left such functions out of the exports).
+2. **Types.** `cairn build` writes a `.d.ts` beside the module and the loader; `cairn types` writes `name.crn.d.ts` beside the source, and `cairn types --check` fails when one is out of date.
+3. **The package.** `cairn-lang`: the compiler as the one WebAssembly file the playground runs, and the JavaScript that hands it the project's files, with `check`, `build`, `run`, `test`, `fmt` and `types`. The first experiment is whether the whole command-line tool, `lsp` and `mcp` with it, compiles to WebAssembly.
+4. **The plugin** for Vite and Rollup, `cairn-lang/vite`, with grants and modules in its configuration; a file that uses what it doesn't grant fails the build, naming the chain of calls.
+5. **npm modules in `[modules]`**, pinned by version and integrity hash and installed with scripts off (decision 0068, item 10).
+6. **The starter** for an edge function and the worked example, `examples/15-shared-rules/` (numbers 13 and 14 are milestone 6's chat example).
+7. **Measured**: the compiler from npm beside the native one, and what crossing into TypeScript costs, on the benchmarks page.
+8. **Published** by the release workflow through npm's trusted publishing. The maintainer creates the package on npm and sets up its trusted publisher once; the first publication waits for the maintainer's word.
+
+## Why
+
+- **One milestone, npm first,** because the milestone's own test is the TypeScript one (a project imports a Cairn file and its types check), and logs and tracing then have a second host to be right on. Splitting would have added a merge between parts that share the loader.
+- **The `fill` tool now** because it is small and is for the agents that write Cairn (decision 0016). `cairn dev` is a server that rebuilds itself, larger, and wants Phase 8's packages.
+- **Finished after a panic** because a module that restarted itself would hide the panic and drop whatever it held, and every instance already behaves the other way.
+- **Always a `bigint`** because a `long` can hold what a `number` can't, and a rule with an option is two rules.
+
+## Consequences
+
+- `docs/phase-4.md`'s row for milestone 7 lists the three parts in order.
+- Decision 0049's open questions lose two; four stay (an option of an option, a class's methods called through its handle, other bundlers' plugins, how the starter is copied).
+- Decision 0085's rule that a `public` function taking a host object isn't exported ends with step 1.
+- The research rows that named "M7 or Phase 8" for `cairn dev` say Phase 8.
+
+## Open
+
+- Whether a function that waits, lent to an `async extern` (allowed by 0085, refused by name since), is built in this milestone or the next.

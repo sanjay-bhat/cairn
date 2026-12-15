@@ -993,6 +993,12 @@ Record: [0084](../decisions/0084-a-stop-lets-requests-finish.md).
 
 Record: [0085](../decisions/0085-bindings-fourth-cut.md).
 
+### 0086: milestone 7's scope and order
+
+**Decided** on 15 December 2026, the day milestone 6 was merged. Milestone 7's plan was [0049](#0049-npm-and-typescript)'s, the compiler on npm and a `.crn` file imported into TypeScript; seven later decisions had each put more into it, and none of it was built. **Chosen** by the maintainer: one milestone in three parts, in order, with one pull request: npm and TypeScript first (0049, with [0068](#0068-what-javascripts-and-pythons-security-history-teaches)'s pinned npm modules), then logs and tracing (`Log.With`, request ids and `traceparent`, the panic's record, the crash trail of [0075](#0075-crash-trails-and-checked-proofs), `--emit logs` and `--emit wire`), then agent tooling (`cairn init --agent`, the ledger of what code rests on and the `fill` tool of [0074](#0074-what-lean-teaches)). `cairn dev` goes to Phase 8. Two of 0049's open questions are settled: a module imported into TypeScript stays finished after a panic, and a `long` is always a `bigint`. **The first part's order**: checked exports, then the `.d.ts` and `cairn types`, the package, the plugin for Vite and Rollup, pinned npm modules, the starter and a worked example, the measurements, and publishing, whose first run waits for the maintainer.
+
+Record: [0086](../decisions/0086-milestone-7-scope-and-order.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

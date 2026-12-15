@@ -130,6 +130,26 @@ pub fn request(input: &str) -> Reply {
         Err(e) => return fail(format!("error: the request isn't JSON: {e}\n")),
     };
     let command = req.get("command").as_str().unwrap_or("");
+    // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
+    // installed of each before it asks again with `pins: true` (decision 0068).
+    if command == "pins" {
+        let text = req.get("project").get("manifest").as_str().unwrap_or("");
+        let names: Vec<String> = match cairn_compiler::manifest::manifest(text) {
+            Ok(m) => m
+                .modules
+                .iter()
+                .filter_map(|(_, s)| match s {
+                    cairn_compiler::manifest::Source::Npm(p) => Some(json_str(&p.npm)),
+                    cairn_compiler::manifest::Source::File(_) => None,
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        return Reply {
+            json: format!("{{\"ok\":true,\"npm\":[{}]}}", names.join(",")),
+            wasm: Vec::new(),
+        };
+    }
     let mut db = Database::new();
     // What a project's manifest grants a run and a test run, and the modules it lists, for
     // the JavaScript to hand over as the native `cairn run` does.
@@ -166,11 +186,24 @@ pub fn request(input: &str) -> Reply {
         };
         let paths: Vec<String> = layout.members.iter().map(|m| m.path.clone()).collect();
         db.set_project(layout);
+        // What npm installed, held to the pins, where the command needs the modules.
+        if req.get("pins").as_bool() == Some(true) {
+            let lock = p.get("lock").as_str();
+            let installed = |npm: &str| p.get("installed").get(npm).as_str().map(str::to_string);
+            if let Err(why) =
+                cairn_compiler::manifest::check_pins(&manifest.modules, lock, &installed)
+            {
+                return fail(format!("error: {why}\n"));
+            }
+        }
         let list = |l: &[String]| l.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
         let modules: Vec<String> = manifest
             .modules
             .iter()
-            .map(|(n, f)| format!("[{},{}]", json_str(n), json_str(f)))
+            .map(|(n, f)| {
+                let npm = matches!(f, cairn_compiler::manifest::Source::Npm(_));
+                format!("[{},{},{npm}]", json_str(n), json_str(f.specifier()))
+            })
             .collect();
         granted = format!(
             ",\"run\":[{}],\"test\":[{}],\"modules\":[{}]",

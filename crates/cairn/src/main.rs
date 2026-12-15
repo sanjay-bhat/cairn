@@ -222,6 +222,15 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 .into(),
         );
     }
+    // A project's pinned npm modules are held to what npm installed (decision 0068).
+    if o.layout.is_some() {
+        let found = project::root_above(Path::new(&o.files[0])).map(|root| project::load(&root));
+        if let Some(Ok(found)) = found {
+            if let Err(why) = project::pins(&found) {
+                return Outcome::fail(format!("error: {why}"));
+            }
+        }
+    }
     let mut w = Watcher::default();
     if let Some(layout) = o.layout.clone() {
         w.db.set_project(layout);
@@ -1221,6 +1230,9 @@ fn run_command(args: &[String]) -> Outcome {
     let mut modules_from = None;
     let manifest = match project::of_file(Path::new(&o.file)) {
         Ok(Some((found, _))) => {
+            if let Err(why) = project::pins(&found) {
+                return Outcome::fail(format!("{notes}error: {why}\n"));
+            }
             granted.extend(found.run_grant.iter().cloned());
             modules_from = Some((found.root.clone(), found.modules.clone()));
             Some(found.run_grant)
@@ -1228,7 +1240,8 @@ fn run_command(args: &[String]) -> Outcome {
         _ => None,
     };
     let named = codegen::extern_modules(&wasm);
-    let listed: Vec<(String, String, PathBuf)> = match &modules_from {
+    use cairn_compiler::manifest::Source;
+    let listed: Vec<(String, Source, PathBuf)> = match &modules_from {
         Some((root, list)) => list
             .iter()
             .map(|(n, from)| (n.clone(), from.clone(), root.clone()))
@@ -1237,10 +1250,14 @@ fn run_command(args: &[String]) -> Outcome {
             let here = std::env::current_dir().unwrap_or_default();
             o.modules
                 .iter()
-                .map(|(n, from)| (n.clone(), from.clone(), here.clone()))
+                .map(|(n, from)| (n.clone(), Source::File(from.clone()), here.clone()))
                 .collect()
         }
     };
+    // Where the program is written to run: a folder of its own, under the project's
+    // `node_modules` when it imports an npm package, so Node finds the package from there as
+    // it finds any import, as npm installed it.
+    let mut npm_root: Option<PathBuf> = None;
     for name in &named {
         let Some((_, from, base)) = listed.iter().find(|(n, _, _)| n == name) else {
             let how = if modules_from.is_some() {
@@ -1258,11 +1275,14 @@ fn run_command(args: &[String]) -> Outcome {
                 ..Outcome::default()
             };
         };
-        if !from.starts_with("./") && !from.starts_with('/') && modules_from.is_some() {
-            return Outcome::fail(format!(
-                "{notes}error: `{name}` in `[modules]` is an npm package, which `cairn run` hands over from milestone 7\nhelp: for now, list a file in the project, as `\"{name}\" = \"./js/{name}.mjs\"`\n"
-            ));
-        }
+        let from = match from {
+            Source::Npm(pin) => {
+                npm_root = Some(base.clone());
+                handed.push((name.clone(), pin.npm.clone()));
+                continue;
+            }
+            Source::File(f) => f,
+        };
         let path = base.join(from);
         let real = match std::fs::canonicalize(&path) {
             Ok(p) => p,
@@ -1304,7 +1324,11 @@ fn run_command(args: &[String]) -> Outcome {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("cairn-run-{}-{stamp}", std::process::id()));
+    let dir = match &npm_root {
+        Some(root) => root.join("node_modules").join(".cairn"),
+        None => std::env::temp_dir(),
+    }
+    .join(format!("cairn-run-{}-{stamp}", std::process::id()));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return Outcome::fail(format!("error: can't create {}: {e}", dir.display()));
     }
@@ -1344,6 +1368,10 @@ fn run_command(args: &[String]) -> Outcome {
         },
     );
     let _ = std::fs::remove_dir_all(&dir);
+    // `node_modules/.cairn` itself, once nothing else runs from it.
+    if let Some(root) = &npm_root {
+        let _ = std::fs::remove_dir(root.join("node_modules").join(".cairn"));
+    }
     match result {
         Ok(status) => match status.code() {
             Some(code) => Outcome {

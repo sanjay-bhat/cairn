@@ -18,7 +18,24 @@ pub struct Found {
     pub run_grant: Vec<String>,
     pub test_grant: Vec<String>,
     /// The JavaScript modules its manifest lists, and where each comes from.
-    pub modules: Vec<(String, String)>,
+    pub modules: Vec<(String, cairn_compiler::manifest::Source)>,
+}
+
+/// Holds what npm installed to the npm packages the project's `[modules]` pins (decision
+/// 0068, item 10), from `package-lock.json` and `node_modules` beside its `cairn.toml`.
+pub fn pins(found: &Found) -> Result<(), String> {
+    let lock = std::fs::read_to_string(found.root.join("package-lock.json")).ok();
+    let installed = |npm: &str| {
+        std::fs::read_to_string(
+            found
+                .root
+                .join("node_modules")
+                .join(npm)
+                .join("package.json"),
+        )
+        .ok()
+    };
+    cairn_compiler::manifest::check_pins(&found.modules, lock.as_deref(), &installed)
 }
 
 /// The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a

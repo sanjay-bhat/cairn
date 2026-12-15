@@ -7,12 +7,12 @@
 // grants the native `cairn run` gives.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { project, projectAbove } from "./project.mjs";
+import { installed, project, projectAbove } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -108,9 +108,13 @@ async function runTests(reply, limit) {
   }
 }
 
-async function ask(command, target) {
+// `pins`: the command needs the project's npm modules, so what npm installed is held to
+// `cairn.toml`'s pins first, as the native `check` and `run` do.
+async function ask(command, target, pins = false) {
   const { request, root } = program(target);
-  return { reply: await (await compile()).request({ command, ...request }), root };
+  const c = await compile();
+  if (pins && root) Object.assign(request.project, await installed(root, request.project.manifest, c));
+  return { reply: await c.request({ command, pins, ...request }), root };
 }
 
 const USAGE = `cairn, from npm: the Cairn compiler as WebAssembly
@@ -127,7 +131,7 @@ cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant 
 
 const commands = {
   async check(args) {
-    const { reply } = await ask("check", args.find((a) => !a.startsWith("-")) ?? ".");
+    const { reply } = await ask("check", args.find((a) => !a.startsWith("-")) ?? ".", true);
     err(reply.stderr);
     return reply.ok ? 0 : 1;
   },
@@ -170,7 +174,7 @@ const commands = {
       } else target ??= a;
     }
     if (!target) return usage();
-    const { reply, root } = await ask("build", target);
+    const { reply, root } = await ask("build", target, true);
     if (!reply.ok) {
       err(reply.stderr);
       return 1;
@@ -217,14 +221,16 @@ const commands = {
       err(said);
       return 2;
     }
-    // A project's modules, each a file of the project (an npm package's comes with the
-    // pinned packages).
+    // A project's modules: a file of the project, or a pinned npm package, imported by its
+    // name from under the project's `node_modules`, as npm installed it.
+    let npm = false;
     if (root) {
       if (reply.run.length > 0) flags.push("--grant", reply.run.join(","));
-      for (const [name, from] of reply.modules) {
-        if (!from.startsWith("./")) {
-          err(`error: \`${name}\` in \`[modules]\` is an npm package, which \`cairn run\` doesn't hand over yet\n`);
-          return 1;
+      for (const [name, from, isNpm] of reply.modules) {
+        if (isNpm) {
+          npm = true;
+          flags.push("--module", `${name}=${from}`);
+          continue;
         }
         const path = resolve(root, from);
         if (!path.startsWith(resolve(root) + "/") || !existsSync(path)) {
@@ -234,7 +240,9 @@ const commands = {
         flags.push("--module", `${name}=${pathToFileURL(path).href}`);
       }
     }
-    const dir = mkdtempSync(join(tmpdir(), "cairn-run-"));
+    const under = npm ? join(root, "node_modules", ".cairn") : tmpdir();
+    mkdirSync(under, { recursive: true });
+    const dir = mkdtempSync(join(under, "cairn-run-"));
     try {
       writeFileSync(join(dir, `${reply.name}.wasm`), reply.wasm);
       writeFileSync(join(dir, `${reply.name}.mjs`), reply.loader);
@@ -244,6 +252,11 @@ const commands = {
       return r.status ?? (r.signal === "SIGINT" ? 130 : r.signal === "SIGTERM" ? 143 : 1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+      if (npm) {
+        try {
+          rmdirSync(under);
+        } catch {}
+      }
     }
   },
 

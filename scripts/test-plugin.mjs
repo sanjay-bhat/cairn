@@ -8,7 +8,7 @@
 //   node scripts/build-npm.mjs && node scripts/test-plugin.mjs
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -21,8 +21,8 @@ const { default: cairn } = await from(join(root, "npm/cairn-lang/vite.mjs"));
 const rollup = await from(join(hosts, "rollup/dist/es/rollup.js"));
 const vite = await from(join(hosts, "vite/dist/node/index.js"));
 
-const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35";
-const config = { grant: ["Clock", "Ffi"], modules: ["./burst.mjs", "burst"] };
+const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35 | *pin*";
+const config = { grant: ["Clock", "Ffi"], modules: ["./burst.mjs", "burst", "sparkle"] };
 const bad = [];
 let passed = 0;
 const expect = (what, got, want) => {
@@ -46,17 +46,26 @@ const work = join(top, "app");
 const node = (file) => spawnSync(process.execPath, [file], { encoding: "utf8" });
 try {
   cpSync(join(root, "tests/plugin"), work, { recursive: true });
+  // The project also binds an npm package, pinned (decision 0068) and installed here as npm
+  // would install it: node_modules isn't kept in the repository.
+  const HASH = `sha512-${"A".repeat(86)}==`;
+  writeFileSync(join(work, "shop/cairn.toml"), readFileSync(join(work, "shop/cairn.toml"), "utf8") + `"sparkle" = { npm = "fake-sparkle", version = "2.0.1", integrity = "${HASH}" }\n`);
+  writeFileSync(join(work, "shop/src/sparkle.crn"), '[Js("Sparkle", module: "sparkle")]\nextern string Sparkle(string s) uses Ffi;\n\npublic string Shine(string s) uses Ffi => Sparkle(s);\n');
+  writeFileSync(join(work, "shop/package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: { "": {}, "node_modules/fake-sparkle": { version: "2.0.1", integrity: HASH } } }));
+  mkdirSync(join(work, "shop/node_modules/fake-sparkle"), { recursive: true });
+  writeFileSync(join(work, "shop/node_modules/fake-sparkle/package.json"), '{"name":"fake-sparkle","version":"2.0.1","type":"module","exports":"./index.js"}');
+  writeFileSync(join(work, "shop/node_modules/fake-sparkle/index.js"), "export const Sparkle = (s) => `*${s}*`;\n");
   // Rollup writes paths in its messages from where it runs.
   process.chdir(work);
   // What every way runs: the fixtures' functions, one answer each.
   writeFileSync(
     join(work, "app.mjs"),
     `import { Total, Hello } from "./pricing.crn";
-import { Format, Orders, Quintuple } from "./shop/src/money.crn";
+import { Format, Orders, Quintuple, Shine } from "./shop/src/money.crn";
 import { Answer } from "./waits.crn";
 import { Party } from "./party.crn";
 export const answer = async () =>
-  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7)].join(" | ");
+  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7), Shine("pin")].join(" | ");
 `,
   );
   writeFileSync(join(work, "main.mjs"), `import { answer } from "./app.mjs";\nconsole.log(await answer());\n`);
@@ -86,6 +95,16 @@ export const answer = async () =>
     "binds the JavaScript module `./burst.mjs`, which the build's configuration doesn't list",
     'cairn({ modules: ["./burst.mjs"] })',
   );
+  await expectError("a pinned package that isn't what was installed", async () => {
+    const lock = join(work, "shop/package-lock.json");
+    const was = readFileSync(lock, "utf8");
+    writeFileSync(lock, was.replace("AAAA", "BBBB"));
+    try {
+      await rollup.rollup({ input: join(work, "shop/src/money.crn"), plugins: [cairn(config)], ...quiet });
+    } finally {
+      writeFileSync(lock, was);
+    }
+  }, "`sparkle` in `[modules]`: the integrity package-lock.json records for fake-sparkle@2.0.1 isn't the one cairn.toml pins");
   await expectError("a program that doesn't check", async () => {
     writeFileSync(join(work, "broken.crn"), "public int Two() => \"two\";\n");
     await rollup.rollup({ input: join(work, "broken.crn"), plugins: [cairn(config)], ...quiet });

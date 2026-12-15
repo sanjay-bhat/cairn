@@ -17,7 +17,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { project, projectAbove } from "./project.mjs";
+import { installed, project, projectAbove } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The loader each program runs with, as a module of its own, and the prefix the dev server
@@ -25,6 +25,23 @@ const here = dirname(fileURLToPath(import.meta.url));
 const LOADER = "\0cairn-loader:";
 const SERVED = "/@cairn/";
 const CAPABILITY = /^[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)*$/;
+
+// The file a package installed in `dir` gives an `import` of its name: its `exports` for
+// `.` (by `import`, then `module`, `default`, `node` and `require`), else `module`, else
+// `main`. Used only when the bundler resolves nothing itself (Rollup with no resolver).
+function entry(dir) {
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  let e = pkg.exports;
+  if (e && typeof e === "object" && !Array.isArray(e) && Object.keys(e).some((k) => k.startsWith("."))) e = e["."];
+  const pick = (x) =>
+    typeof x === "string" ? x
+    : Array.isArray(x) ? x.map(pick).find(Boolean)
+    : x && typeof x === "object" ? pick(x.import ?? x.module ?? x.default ?? x.node ?? x.require)
+    : undefined;
+  const path = resolve(dir, pick(e) ?? pkg.module ?? pkg.main ?? "index.js");
+  if (!path.startsWith(dir + "/")) throw new Error(`${dir}/package.json points outside the package`);
+  return path;
+}
 
 function names(list, what, test) {
   if (list === undefined) return [];
@@ -43,6 +60,9 @@ export default function cairn(options = {}) {
   // module itself, which the server hands out.
   const loaders = new Map();
   const served = new Map();
+  // For each built `.crn` file, the npm packages its program imports and the project root
+  // they are installed under.
+  const packages = new Map();
   let serving = false;
   // Paths in messages are written from the build's root: Vite's, or where Rollup runs.
   let base = process.cwd();
@@ -65,8 +85,16 @@ export default function cairn(options = {}) {
       });
     },
 
-    resolveId(source, importer) {
+    async resolveId(source, importer) {
       if (source.startsWith(LOADER)) return source;
+      // A pinned npm package: as the bundler resolves it, or else the package itself, as
+      // npm installed it under the project.
+      const pinned = importer && packages.get(importer);
+      if (pinned?.names.includes(source)) {
+        const found = await this.resolve(source, importer, { skipSelf: true });
+        if (found && !found.external) return found;
+        return entry(join(pinned.root, "node_modules", ...source.split("/")));
+      }
       if (!source.endsWith(".crn")) return null;
       const path = isAbsolute(source) ? source : resolve(importer ? dirname(importer) : process.cwd(), source);
       return existsSync(path) ? path : null;
@@ -99,7 +127,10 @@ export default function cairn(options = {}) {
           f.folder = shown(f.folder);
         }
         p.shown = shown(join(root, "cairn.toml"));
-        request = { project: p };
+        // Its pinned npm modules, held to what npm installed (decision 0068).
+        Object.assign(p, await installed(root, p.manifest, await compile()));
+        this.addWatchFile(join(root, "package-lock.json"));
+        request = { project: p, pins: true };
       } else {
         this.addWatchFile(id);
         request = { file: { path: shown(id), text: readFileSync(id, "utf8") } };
@@ -148,6 +179,7 @@ export default function cairn(options = {}) {
         return path;
       };
       const bound = reply.binds.map((m, i) => `import * as cairnModule${i} from ${JSON.stringify(where(m))};`);
+      if (inside) packages.set(id, { root, names: (reply.modules ?? []).filter(([, , npm]) => npm).map(([, from]) => from) });
       const given = reply.binds.map((m, i) => `${JSON.stringify(m)}: cairnModule${i}`);
       return [
         `// Built by cairn-lang/vite from ${shown(id)}.`,

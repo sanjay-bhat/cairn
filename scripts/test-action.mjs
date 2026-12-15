@@ -107,4 +107,18 @@ assert.ok(same.includes("**Check:** 0 errors, 0 warnings."), same);
 // A base with no report (the path is new in this pull request) counts everything as new.
 assert.ok(summary(".", {}, head, { diagnostics: [] }).includes("**Net**, new: needed by `Load`"));
 
+// A new JavaScript module, or a new version of one, is shown: it can do whatever the host can
+// (decision 0068). One whose pin is unchanged isn't.
+const pinnedBase = { ...head, modules: [{ name: "burst", npm: "fake-burst", version: "1.2.3" }] };
+const pinnedHead = { ...head, modules: [{ name: "burst", npm: "fake-burst", version: "1.2.4" }, { name: "shapes", file: "./js/shapes.mjs" }, { name: "x", npm: "@evil/x`y", version: "1.0.0" }] };
+const mods = summary(".", pinnedBase, pinnedHead, { diagnostics: [] });
+assert.ok(mods.includes("**New JavaScript modules** (each can do whatever the host can):"), mods);
+assert.ok(mods.includes("- `burst`: the npm package `fake-burst@1.2.4`"), mods);
+assert.ok(mods.includes("- `shapes`: the file `./js/shapes.mjs`"), mods);
+assert.ok(!summary(".", pinnedBase, pinnedBase, { diagnostics: [] }).includes("New JavaScript modules"));
+for (const line of mods.split("\n").filter((l) => l.includes("@evil"))) {
+  const outside = line.split("`").filter((_, i) => i % 2 === 0).join("");
+  assert.ok(!/@/.test(outside), `outside a code span: ${line}`);
+}
+
 console.log("action: annotations and summary ok");

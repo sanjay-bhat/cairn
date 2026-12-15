@@ -102,6 +102,10 @@ pub fn why_command(args: &[String]) -> Outcome {
                     ("file", n.holder.path.as_str().into()),
                     ("line", n.holder.line.into()),
                     (
+                        "module",
+                        n.module.as_deref().map_or(Value::Null, Value::from),
+                    ),
+                    (
                         "reachedFrom",
                         from.iter().map(chain_json).collect::<Vec<_>>().into(),
                     ),
@@ -137,10 +141,7 @@ pub fn why_command(args: &[String]) -> Outcome {
         }
     ));
     for (need, from) in &found {
-        out.push_str(&format!(
-            "\n{} ({}:{}) uses {capability}\n",
-            need.holder.name, need.holder.path, need.holder.line
-        ));
+        out.push_str(&format!("\n{}\n", need.line()));
         if from.is_empty() && need.holder.kind != "program" {
             out.push_str("  (nothing here calls it)\n");
         }
@@ -168,6 +169,10 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             ("name", need.holder.name.as_str().into()),
             ("file", need.holder.path.as_str().into()),
             ("line", need.holder.line.into()),
+            (
+                "module",
+                need.module.as_deref().map_or(Value::Null, Value::from),
+            ),
             (
                 "reachedFrom",
                 ends.into_iter().map(Value::from).collect::<Vec<_>>().into(),
@@ -208,23 +213,39 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             }
         }
     }
-    let interface = match crate::project::root_above(std::path::Path::new(
+    let found = crate::project::root_above(std::path::Path::new(
         paths.first().map_or(".", String::as_str),
-    )) {
-        Some(root) => crate::project::load(&root)
-            .and_then(|found| {
-                crate::project::interface_text(&found, &[], false, &|p| {
-                    std::fs::read_to_string(p).ok()
-                })
-            })
-            .unwrap_or_default(),
-        None => String::new(),
-    };
+    ))
+    .and_then(|root| crate::project::load(&root).ok());
+    let interface = found
+        .as_ref()
+        .and_then(|found| {
+            crate::project::interface_text(found, &[], false, &|p| std::fs::read_to_string(p).ok())
+                .ok()
+        })
+        .unwrap_or_default();
+    // The JavaScript modules the project lists: each can do whatever the host can (decision
+    // 0068), so the pull-request summary shows a new one, and a new version of one.
+    let modules: Vec<Value> = found
+        .iter()
+        .flat_map(|f| f.modules.iter())
+        .map(|(name, from)| match from {
+            cairn_compiler::manifest::Source::Npm(p) => obj([
+                ("name", name.as_str().into()),
+                ("npm", p.npm.as_str().into()),
+                ("version", p.version.as_str().into()),
+            ]),
+            cairn_compiler::manifest::Source::File(f) => {
+                obj([("name", name.as_str().into()), ("file", f.as_str().into())])
+            }
+        })
+        .collect();
     let v = obj([
         ("capabilities", Value::Obj(caps)),
         ("sites", sites.into()),
         ("holes", holes.into()),
         ("interface", interface.into()),
+        ("modules", modules.into()),
     ]);
     Outcome::ok(v.to_json() + "\n")
 }

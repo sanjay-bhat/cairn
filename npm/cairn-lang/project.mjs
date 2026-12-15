@@ -56,3 +56,20 @@ export function project(root, show) {
   return { manifest, shown: show(join(root, "cairn.toml")), files };
 }
 
+// What npm installed of each package the project's `[modules]` pins (decision 0068): its
+// `package-lock.json` and each pinned package's `package.json` under `node_modules`, for the
+// compiler to hold to the pins. `compiler` names the packages pinned.
+export async function installed(root, manifest, compiler) {
+  const { npm } = await compiler.request({ command: "pins", project: { manifest } });
+  if (!npm || npm.length === 0) return {};
+  const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : undefined);
+  const out = { installed: {} };
+  const lock = read(join(root, "package-lock.json"));
+  if (lock !== undefined) out.lock = lock;
+  for (const name of npm) {
+    const text = read(join(root, "node_modules", ...name.split("/"), "package.json"));
+    if (text !== undefined) out.installed[name] = text;
+  }
+  return out;
+}
+

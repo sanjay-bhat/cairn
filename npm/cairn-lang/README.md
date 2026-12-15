@@ -39,6 +39,18 @@ capability the configuration doesn't grant, or binds a module it doesn't list, f
 build, naming every chain of calls that needs it. `cairn types pricing.crn` writes the
 `pricing.crn.d.ts` TypeScript reads the import's types from.
 
+An npm package a project's bindings use is pinned in its `cairn.toml`, and npm installs it:
+
+```toml
+[modules]
+"canvas-confetti" = { npm = "canvas-confetti", version = "1.9.3", integrity = "sha512-…" }
+```
+
+The version and integrity are what `package-lock.json` records. `check`, `run` and the
+plugin refuse a project whose lock or `node_modules` disagree with the pin, or where the
+package or anything it needs runs a script when installed: install with
+`npm ci --ignore-scripts`.
+
 Not in the package: `cairn lsp`, `cairn mcp` and `--release`, which
 optimises with wasm-opt. The native `cairn`, from the
 [releases](https://github.com/sanjay-bhat/cairn/releases), has them.

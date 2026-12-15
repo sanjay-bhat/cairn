@@ -127,4 +127,20 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   watch), Vite for a server and for a page, and Vite's dev server, loaded in Node and in
   Chromium. Not done: a file added to a project while a build watches it isn't seen until
   something it already watches changes.
+- **Step 5, pinned npm modules**, built 15 December 2026. Sanjay chose the inline table,
+  `{ npm = "...", version = "...", integrity = "sha512-..." }`, and that npm installs while
+  Cairn verifies: the native command has no HTTPS of its own, so it can't fetch, and npm's
+  lock already records the hash it checks a tarball against. One pure check in the compiler
+  (`manifest::check_pins`) holds `package-lock.json`'s version and integrity and
+  `node_modules`' version to each pin, and refuses a package, or anything it needs (found as
+  Node finds it), that has an install script or is linked; the native `check` and `run`, the
+  npm ones and the plugin call it, and the editor tools don't, so a project not yet installed
+  can still be edited. `cairn run` writes the build under the project's
+  `node_modules/.cairn` and hands the package over by its name, so Node resolves it as npm
+  installed it, and removes the folder after. The plugin asks the bundler to resolve the
+  package and, where nothing does (Rollup alone), takes the package's own entry from under
+  the project. `cairn why` says a binding's module can do whatever the host can, and
+  `--emit reach` lists the modules, which the pull-request summary shows when one is new or
+  changes version. Not done: the registry checks, age and provenance with `cairn add`; and
+  `cairn test` hands a test no modules at all, which chapter 6 said it did.
 

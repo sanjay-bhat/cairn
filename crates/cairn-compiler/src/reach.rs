@@ -130,42 +130,68 @@ impl<'a> Reader<'a> {
 pub struct Need {
     pub capability: String,
     pub holder: Holder,
+    /// The JavaScript module an `extern` binds, if it binds one: code that can do whatever
+    /// the host can, whatever the `uses` says (decision 0068, item 10).
+    pub module: Option<String>,
+}
+
+impl Need {
+    /// The declaration's line in `cairn why`: what it is, where, and what it uses.
+    pub fn line(&self) -> String {
+        let binds = self.module.as_ref().map_or(String::new(), |m| {
+            format!(", and binds the JavaScript module `{m}`, which can do whatever the host can")
+        });
+        format!(
+            "{} ({}:{}) uses {}{binds}",
+            self.holder.name, self.holder.path, self.holder.line, self.capability
+        )
+    }
 }
 
 fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
     let mut out = Vec::new();
-    let item = |it: &Item, owner: Option<&str>, out: &mut Vec<Need>, r: &mut Reader| {
-        let f = match &it.kind {
-            ItemKind::Function(f) | ItemKind::Extern(f) => f,
-            _ => return,
-        };
-        for u in &f.uses {
-            let name = match owner {
-                Some(o) => format!("{o}.{}", f.name.name),
-                None => f.name.name.clone(),
+    let item =
+        |it: &Item, owner: Option<(&str, Option<&String>)>, out: &mut Vec<Need>, r: &mut Reader| {
+            let (f, module) = match &it.kind {
+                ItemKind::Function(f) => (f, None),
+                // An `extern`'s module, or its `extern class`'s.
+                ItemKind::Extern(f) => {
+                    let own = crate::check::externs::read(&it.attrs, f, &mut Vec::new())
+                        .and_then(|e| e.module);
+                    (f, own.or_else(|| owner.and_then(|(_, m)| m.cloned())))
+                }
+                _ => return,
             };
-            out.push(Need {
-                capability: u.name.clone(),
-                holder: Holder {
-                    line: r.line(path, f.name.span.start),
-                    name,
-                    kind: if owner.is_some() {
-                        "method"
-                    } else {
-                        "function"
+            let owner = owner.map(|(o, _)| o);
+            for u in &f.uses {
+                let name = match owner {
+                    Some(o) => format!("{o}.{}", f.name.name),
+                    None => f.name.name.clone(),
+                };
+                out.push(Need {
+                    capability: u.name.clone(),
+                    module: module.clone(),
+                    holder: Holder {
+                        line: r.line(path, f.name.span.start),
+                        name,
+                        kind: if owner.is_some() {
+                            "method"
+                        } else {
+                            "function"
+                        },
+                        path: path.to_string(),
+                        name_span: Some(f.name.span),
                     },
-                    path: path.to_string(),
-                    name_span: Some(f.name.span),
-                },
-            });
-        }
-    };
+                });
+            }
+        };
     for d in &file.decls {
         match d {
             TopDecl::Uses(caps, span) => {
                 for c in caps {
                     out.push(Need {
                         capability: c.name.clone(),
+                        module: None,
                         holder: Holder {
                             line: r.line(path, span.start),
                             name: "the program".into(),
@@ -188,8 +214,15 @@ fn needs_of(path: &str, file: &File, r: &mut Reader) -> Vec<Need> {
                     }
                     _ => continue,
                 };
+                // An `extern class`'s members bind the module its own `[Js(...)]` names.
+                let host = match &it.kind {
+                    ItemKind::Class(_) => {
+                        crate::check::externs::read_host(&it.attrs, &mut Vec::new()).module
+                    }
+                    _ => None,
+                };
                 for m in members {
-                    item(m, Some(&name), &mut out, r);
+                    item(m, Some((&name, host.as_ref())), &mut out, r);
                 }
             }
             _ => {}
@@ -417,10 +450,7 @@ pub fn refused(
     let mut out = format!("this program uses {listed}, which the build doesn't grant\n");
     for capability in &missing {
         for (need, from) in capabilities(db, files, Some(capability)) {
-            out.push_str(&format!(
-                "\n{} ({}:{}) uses {capability}\n",
-                need.holder.name, need.holder.path, need.holder.line
-            ));
+            out.push_str(&format!("\n{}\n", need.line()));
             if from.is_empty() && need.holder.kind != "program" {
                 out.push_str("  (nothing here calls it)\n");
             }

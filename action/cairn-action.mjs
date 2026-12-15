@@ -111,6 +111,20 @@ export function summary(path, base, head, check) {
     out.push("**What the code may do** (each capability a function declares with `uses`):", ...listed(capLines, (l) => l), "");
   }
 
+  // JavaScript modules: each can do whatever the host can, whatever its bindings' `uses`
+  // say (decision 0068), so a new one, or a new version of one, is shown.
+  const moduleLine = (m) => (m.npm ? `the npm package \`${code(`${m.npm}@${m.version ?? ""}`)}\`` : `the file \`${code(m.file ?? "")}\``);
+  const moduleKey = (m) => `${m.name}\u0000${m.npm ?? ""}\u0000${m.version ?? ""}\u0000${m.file ?? ""}`;
+  const newModules = added(head.modules ?? [], base.modules ?? [], moduleKey);
+  if (newModules.length) {
+    changed = true;
+    out.push(
+      "**New JavaScript modules** (each can do whatever the host can):",
+      ...listed(newModules, (m) => `- \`${code(m.name)}\`: ${moduleLine(m)}`),
+      "",
+    );
+  }
+
   // The interface: what other files and packages can use.
   const lines = (r) => String(r.interface ?? "").split("\n").filter((l) => l.trim() && !l.startsWith("namespace "));
   const plus = added(lines(head), lines(base), (l) => l.trim());

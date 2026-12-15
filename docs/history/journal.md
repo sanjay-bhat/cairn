@@ -4512,3 +4512,22 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Not yet.** A file added to a watched project is seen only once something already
   watched changes.
 
+## 2026-12-15: milestone 7, step 5: npm packages in `[modules]`, pinned
+
+- **Decided.** Sanjay chose the inline table for a pin and that npm installs while Cairn
+  verifies. The native command can't download (Rust's standard library has no HTTPS), and
+  `package-lock.json` already holds the hash npm checks each tarball against, so the pin is
+  held to the lock and the lock to what is on disk.
+- **Attempt.** One pure check in the compiler, called by the native and npm `check` and `run`
+  and by the plugin, not by the editor tools. It walks what the module needs as Node finds
+  it, a package's own `node_modules` first, and refuses an install script anywhere in it.
+- **What happened.** For `cairn run` to import the package as npm installed it, the build is
+  written under the project's `node_modules/.cairn` and the package handed over by its name;
+  Node skips a folder named `node_modules` when it looks upwards, so it finds the project's.
+  Rollup alone doesn't resolve a package's name, so the bundle imported it from nowhere: the
+  plugin now asks the bundler and, where nothing resolves it, takes the package's entry
+  from its `package.json` under the project. Vite resolved it itself, dev server included.
+- **Found.** `cairn test` hands a test no JavaScript modules, though chapter 6 said it did: a
+  test of a binding to a module stops when the program loads. Left for later; the spec
+  no longer says it.
+

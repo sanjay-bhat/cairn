@@ -18,12 +18,140 @@ pub struct Manifest {
     /// one.
     pub test_grant: Vec<String>,
     /// `[modules]`: each JavaScript module the bindings may name, and where it comes from:
-    /// a file in the project (`./js/shapes.mjs`) or an npm package's name (decision 0063).
-    pub modules: Vec<(String, String)>,
+    /// a file in the project (`./js/shapes.mjs`) or an npm package, pinned (decisions 0063
+    /// and 0068).
+    pub modules: Vec<(String, Source)>,
 }
 
-/// One `[modules]` line: `"shapes" = "./js/shapes.mjs"`. Keys may be bare or quoted.
-fn module_line(line: &str) -> Result<Option<(String, String)>, String> {
+/// Where a module of `[modules]` comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    /// A file of the project, written from its folder: `"./js/shapes.mjs"`.
+    File(String),
+    /// An npm package, at one version whose tarball has one hash (decision 0068, item 10):
+    /// `{ npm = "canvas-confetti", version = "1.9.3", integrity = "sha512-..." }`.
+    Npm(Pin),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pin {
+    pub npm: String,
+    pub version: String,
+    pub integrity: String,
+}
+
+impl Source {
+    /// What the program imports: the file, or the package by its name.
+    pub fn specifier(&self) -> &str {
+        match self {
+            Source::File(f) => f,
+            Source::Npm(p) => &p.npm,
+        }
+    }
+}
+
+/// An npm package's name, as the registry takes one: lower case, maybe with a scope.
+fn npm_name(name: &str) -> bool {
+    let part = |p: &str| {
+        !p.is_empty()
+            && !p.starts_with('.')
+            && !p.starts_with('_')
+            && p.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._~".contains(c))
+    };
+    name.len() <= 214
+        && match name.strip_prefix('@') {
+            Some(scoped) => scoped
+                .split_once('/')
+                .is_some_and(|(s, n)| part(s) && part(n)),
+            None => part(name),
+        }
+}
+
+/// A version as npm records one installed: `1.9.3`, `2.0.0-beta.1`. Never a range.
+fn exact_version(v: &str) -> bool {
+    let (core, _) = v.split_once(['-', '+']).unwrap_or((v, ""));
+    let parts: Vec<&str> = core.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-+.".contains(c))
+}
+
+/// `{ npm = "x", version = "1.2.3", integrity = "sha512-..." }`, the part after the `=`.
+fn pin(key: &str, value: &str) -> Result<Pin, String> {
+    let example = format!(
+        "`\"{key}\" = {{ npm = \"{key}\", version = \"1.2.3\", integrity = \"sha512-...\" }}`, with the version and integrity package-lock.json records"
+    );
+    let inner = value
+        .strip_prefix('{')
+        .and_then(|v| v.strip_suffix('}'))
+        .ok_or_else(|| format!("`{key}` in `[modules]` is a file in double quotes or a pinned npm package, {example}"))?;
+    let (mut npm, mut version, mut integrity) = (None, None, None);
+    for part in inner.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (k, v) = part
+            .split_once('=')
+            .ok_or_else(|| format!("`{key}` in `[modules]`: `{part}` isn't `name = \"text\"`"))?;
+        let v = v
+            .trim()
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .ok_or_else(|| {
+                format!(
+                    "`{key}` in `[modules]`: `{}` must be text in double quotes",
+                    k.trim()
+                )
+            })?
+            .to_string();
+        let slot = match k.trim() {
+            "npm" => &mut npm,
+            "version" => &mut version,
+            "integrity" => &mut integrity,
+            other => {
+                return Err(format!(
+                    "`{key}` in `[modules]` has `{other}`, which a pin doesn't: it has `npm`, `version` and `integrity`"
+                ))
+            }
+        };
+        if slot.replace(v).is_some() {
+            return Err(format!("`{key}` in `[modules]` says `{}` twice", k.trim()));
+        }
+    }
+    let (Some(npm), Some(version), Some(integrity)) = (npm, version, integrity) else {
+        return Err(format!("`{key}` in `[modules]` is pinned by all three of `npm`, `version` and `integrity`: {example}"));
+    };
+    if !npm_name(&npm) {
+        return Err(format!(
+            "`{key}` in `[modules]`: `{npm}` isn't an npm package's name"
+        ));
+    }
+    if !exact_version(&version) {
+        return Err(format!(
+            "`{key}` in `[modules]`: the version is one exact version, like \"1.9.3\", not `{version}`"
+        ));
+    }
+    let hash = integrity.strip_prefix("sha512-").unwrap_or("");
+    if hash.len() != 88
+        || !hash
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+    {
+        return Err(format!(
+            "`{key}` in `[modules]`: the integrity is a SHA-512 hash as package-lock.json writes it, \"sha512-\" and 88 characters of base64"
+        ));
+    }
+    Ok(Pin {
+        npm,
+        version,
+        integrity,
+    })
+}
+
+/// One `[modules]` line: `"shapes" = "./js/shapes.mjs"`, or a pinned npm package. Keys may
+/// be bare or quoted.
+fn module_line(line: &str) -> Result<Option<(String, Source)>, String> {
     let Some((key, value)) = line.split_once('=') else {
         return Ok(None);
     };
@@ -34,6 +162,9 @@ fn module_line(line: &str) -> Result<Option<(String, String)>, String> {
             .map(str::to_string)
     };
     let key = unquote(key).unwrap_or_else(|| key.trim().to_string());
+    if value.trim().starts_with('{') {
+        return pin(&key, value.trim()).map(|p| Some((key, Source::Npm(p))));
+    }
     let Some(value) = unquote(value) else {
         return Err(format!(
             "`{key}` in `[modules]` must be text in double quotes: an npm package's name, or a file in the project such as \"./js/{key}.mjs\""
@@ -47,7 +178,159 @@ fn module_line(line: &str) -> Result<Option<(String, String)>, String> {
             "`{key}` in `[modules]` leads out of the project: a file is written from the project's folder, as \"./js/{key}.mjs\""
         ));
     }
-    Ok(Some((key, value)))
+    // A file is written from the project's folder; anything else names an npm package,
+    // which is pinned.
+    if !value.starts_with("./") {
+        return Err(format!(
+            "`{key}` in `[modules]` names the npm package `{value}` without pinning it: write `\"{key}\" = {{ npm = \"{value}\", version = \"...\", integrity = \"sha512-...\" }}` with the version and integrity package-lock.json records, or a file in the project as \"./js/{key}.mjs\""
+        ));
+    }
+    Ok(Some((key, Source::File(value))))
+}
+
+/// Holds what npm installed to each npm package `[modules]` pins (decision 0068, item 10):
+/// `package-lock.json`'s version and integrity, and the version under `node_modules`; and
+/// refuses a package, the module's own or one it needs, that runs a script when installed,
+/// or that is linked rather than installed. `lock` is the lock file beside `cairn.toml`, and
+/// `installed` gives `node_modules/<name>/package.json`. Pure, as the rest of this file.
+/// Each `Err` is a message to print after `error: `.
+pub fn check_pins(
+    modules: &[(String, Source)],
+    lock: Option<&str>,
+    installed: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let pins: Vec<(&String, &Pin)> = modules
+        .iter()
+        .filter_map(|(k, s)| match s {
+            Source::Npm(p) => Some((k, p)),
+            Source::File(_) => None,
+        })
+        .collect();
+    let Some((first, first_pin)) = pins.first() else {
+        return Ok(());
+    };
+    let install = |p: &Pin| {
+        format!(
+            "npm install --ignore-scripts --save-exact {}@{}",
+            p.npm, p.version
+        )
+    };
+    let Some(lock) = lock else {
+        return Err(format!(
+            "`{first}` in `[modules]` is an npm package, and there is no package-lock.json beside cairn.toml to hold it to its pin\nhelp: install it there: `{}`",
+            install(first_pin)
+        ));
+    };
+    let lock =
+        crate::json::parse(lock).map_err(|e| format!("package-lock.json isn't JSON: {e}"))?;
+    let packages = lock.get("packages");
+    if !matches!(packages, crate::json::Value::Obj(_)) {
+        return Err("package-lock.json has no `packages`: it was written by npm 6 or older; install again with a newer npm".into());
+    }
+    for (key, p) in &pins {
+        let at = format!("node_modules/{}", p.npm);
+        let entry = packages.get(&at);
+        if matches!(entry, crate::json::Value::Null) {
+            return Err(format!(
+                "`{key}` in `[modules]` pins {}@{}, which package-lock.json doesn't have\nhelp: `{}`",
+                p.npm,
+                p.version,
+                install(p)
+            ));
+        }
+        if entry.get("link").as_bool() == Some(true) {
+            return Err(format!(
+                "`{key}` in `[modules]`: {} is linked to a folder, not installed from the registry, so nothing holds it to its pin",
+                p.npm
+            ));
+        }
+        let version = entry.get("version").as_str().unwrap_or("");
+        if version != p.version {
+            return Err(format!(
+                "`{key}` in `[modules]` pins {} at {}, and package-lock.json has {version}\nhelp: pin the version the project tested, or install it: `{}`",
+                p.npm,
+                p.version,
+                install(p)
+            ));
+        }
+        let integrity = entry.get("integrity").as_str().unwrap_or("");
+        if integrity != p.integrity {
+            return Err(format!(
+                "`{key}` in `[modules]`: the integrity package-lock.json records for {}@{} isn't the one cairn.toml pins, so what npm installs isn't what was pinned\n  cairn.toml:        {}\n  package-lock.json: {}",
+                p.npm,
+                p.version,
+                p.integrity,
+                if integrity.is_empty() { "(none)" } else { integrity }
+            ));
+        }
+        let on_disk = installed(&p.npm)
+            .and_then(|text| crate::json::parse(&text).ok())
+            .and_then(|v| v.get("version").as_str().map(str::to_string));
+        match on_disk {
+            None => {
+                return Err(format!(
+                    "`{key}` in `[modules]`: {} isn't in node_modules\nhelp: install what package-lock.json says, running nothing: `npm ci --ignore-scripts`",
+                    p.npm
+                ))
+            }
+            Some(v) if v != p.version => {
+                return Err(format!(
+                    "`{key}` in `[modules]` pins {} at {}, and node_modules has {v}\nhelp: install what package-lock.json says, running nothing: `npm ci --ignore-scripts`",
+                    p.npm, p.version
+                ))
+            }
+            Some(_) => {}
+        }
+        // The module and everything it needs, found as Node finds them: a package's own
+        // `node_modules` first, then each folder above.
+        let mut seen: Vec<String> = Vec::new();
+        let mut todo = vec![at.clone()];
+        while let Some(place) = todo.pop() {
+            if seen.contains(&place) {
+                continue;
+            }
+            let e = packages.get(&place);
+            let name = place
+                .rsplit_once("node_modules/")
+                .map_or(place.as_str(), |(_, n)| n);
+            if e.get("hasInstallScript").as_bool() == Some(true) {
+                let whose = if place == at {
+                    p.npm.clone()
+                } else {
+                    format!("{name}, which {} needs,", p.npm)
+                };
+                return Err(format!(
+                    "`{key}` in `[modules]`: {whose} runs a script when it is installed, and Cairn takes no package that does (decision 0068)"
+                ));
+            }
+            seen.push(place.clone());
+            for list in ["dependencies", "optionalDependencies", "peerDependencies"] {
+                if let crate::json::Value::Obj(deps) = e.get(list) {
+                    for (dep, _) in deps {
+                        let mut base = place.clone();
+                        loop {
+                            let candidate = format!("{base}/node_modules/{dep}");
+                            if !matches!(packages.get(&candidate), crate::json::Value::Null) {
+                                todo.push(candidate);
+                                break;
+                            }
+                            match base.rsplit_once("/node_modules/") {
+                                Some((up, _)) => base = up.to_string(),
+                                None => {
+                                    let top = format!("node_modules/{dep}");
+                                    if !matches!(packages.get(&top), crate::json::Value::Null) {
+                                        todo.push(top);
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Capabilities as a host is told them: `Net,Db.Read`. Each must be one that exists.
@@ -246,4 +529,159 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
         members,
         package: Some((m.name.clone(), m.version.clone().unwrap_or_default())),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HASH: &str = "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+
+    fn with(line: &str) -> Result<Manifest, String> {
+        manifest(&format!("[package]\nname = \"p\"\n\n[modules]\n{line}\n"))
+    }
+
+    fn pinned() -> Vec<(String, Source)> {
+        with(&format!(
+            "\"burst\" = {{ npm = \"fake-burst\", version = \"1.2.3\", integrity = \"{HASH}\" }}"
+        ))
+        .unwrap()
+        .modules
+    }
+
+    /// A lock with the pinned package, and what else is written into its entry.
+    fn lock(entry: &str, more: &str) -> String {
+        format!(
+            r#"{{"lockfileVersion":3,"packages":{{"":{{}},"node_modules/fake-burst":{{"version":"1.2.3","integrity":"{HASH}"{entry}}}{more}}}}}"#
+        )
+    }
+
+    fn on_disk(version: &'static str) -> impl Fn(&str) -> Option<String> {
+        move |name| (name == "fake-burst").then(|| format!(r#"{{"version":"{version}"}}"#))
+    }
+
+    #[test]
+    fn a_pin_is_read_whole() {
+        assert_eq!(
+            pinned(),
+            vec![(
+                "burst".to_string(),
+                Source::Npm(Pin {
+                    npm: "fake-burst".into(),
+                    version: "1.2.3".into(),
+                    integrity: HASH.into()
+                })
+            )]
+        );
+        let scoped = with(&format!(
+            "x = {{ npm = \"@acme/x\", version = \"2.0.0-beta.1\", integrity = \"{HASH}\" }}"
+        ));
+        assert!(scoped.is_ok(), "{scoped:?}");
+        assert_eq!(
+            with("\"shapes\" = \"./js/shapes.mjs\"").unwrap().modules[0].1,
+            Source::File("./js/shapes.mjs".into())
+        );
+    }
+
+    #[test]
+    fn an_npm_package_is_pinned_or_refused() {
+        let bare = with("\"confetti\" = \"canvas-confetti\"").unwrap_err();
+        assert!(
+            bare.contains("without pinning it") && bare.contains("npm = \"canvas-confetti\""),
+            "{bare}"
+        );
+        for (line, says) in [
+            (format!("x = {{ npm = \"x\", version = \"^1.2.3\", integrity = \"{HASH}\" }}"), "one exact version"),
+            (format!("x = {{ npm = \"x\", version = \"1.2\", integrity = \"{HASH}\" }}"), "one exact version"),
+            ("x = { npm = \"x\", version = \"1.2.3\", integrity = \"sha1-abc\" }".to_string(), "SHA-512"),
+            ("x = { npm = \"x\", version = \"1.2.3\" }".to_string(), "all three"),
+            (format!("x = {{ npm = \"X\", version = \"1.2.3\", integrity = \"{HASH}\" }}"), "isn't an npm package's name"),
+            (format!("x = {{ npm = \"x\", version = \"1.2.3\", integrity = \"{HASH}\", scripts = \"yes\" }}"), "which a pin doesn't"),
+            (format!("x = {{ npm = \"x\", npm = \"y\", version = \"1.2.3\", integrity = \"{HASH}\" }}"), "twice"),
+        ] {
+            let why = with(&line).unwrap_err();
+            assert!(why.contains(says), "{line}: {why}");
+        }
+    }
+
+    #[test]
+    fn what_npm_installed_is_held_to_the_pin() {
+        let m = pinned();
+        let ok = |lock_text: &str, disk: &dyn Fn(&str) -> Option<String>| {
+            check_pins(&m, Some(lock_text), disk)
+        };
+        assert_eq!(ok(&lock("", ""), &on_disk("1.2.3")), Ok(()));
+        // A file module needs nothing installed.
+        assert_eq!(
+            check_pins(&with("s = \"./s.mjs\"").unwrap().modules, None, &|_| None),
+            Ok(())
+        );
+        let refused = |r: Result<(), String>, says: &str| {
+            let why = r.unwrap_err();
+            assert!(why.contains(says), "wanted {says:?} in {why}");
+        };
+        refused(
+            check_pins(&m, None, &on_disk("1.2.3")),
+            "no package-lock.json",
+        );
+        refused(
+            ok(
+                r#"{"lockfileVersion":1,"dependencies":{}}"#,
+                &on_disk("1.2.3"),
+            ),
+            "npm 6 or older",
+        );
+        refused(
+            ok(
+                r#"{"lockfileVersion":3,"packages":{"":{}}}"#,
+                &on_disk("1.2.3"),
+            ),
+            "which package-lock.json doesn't have",
+        );
+        refused(
+            ok(
+                &lock("", "").replace("\"1.2.3\"", "\"1.2.4\""),
+                &on_disk("1.2.3"),
+            ),
+            "package-lock.json has 1.2.4",
+        );
+        refused(
+            ok(
+                &lock("", "").replace("sha512-AAAA", "sha512-BBBB"),
+                &on_disk("1.2.3"),
+            ),
+            "isn't the one cairn.toml pins",
+        );
+        refused(
+            ok(&lock(",\"link\":true", ""), &on_disk("1.2.3")),
+            "linked to a folder",
+        );
+        refused(ok(&lock("", ""), &|_| None), "isn't in node_modules");
+        refused(
+            ok(&lock("", ""), &on_disk("1.2.4")),
+            "node_modules has 1.2.4",
+        );
+        refused(
+            ok(&lock(",\"hasInstallScript\":true", ""), &on_disk("1.2.3")),
+            "fake-burst runs a script",
+        );
+    }
+
+    #[test]
+    fn a_script_anywhere_in_what_the_module_needs_is_refused() {
+        let m = pinned();
+        // fake-burst needs a, found in its own node_modules; a needs b, found at the top.
+        let deep = lock(
+            r#","dependencies":{"a":"1.0.0"}"#,
+            r#","node_modules/fake-burst/node_modules/a":{"version":"1.0.0","dependencies":{"b":"1.0.0"}},"node_modules/b":{"version":"1.0.0","hasInstallScript":true},"node_modules/unrelated":{"hasInstallScript":true}"#,
+        );
+        let why = check_pins(&m, Some(&deep), &on_disk("1.2.3")).unwrap_err();
+        assert!(
+            why.contains("b, which fake-burst needs, runs a script"),
+            "{why}"
+        );
+        // A package nothing the module needs reaches isn't asked about.
+        let apart = lock("", r#","node_modules/unrelated":{"hasInstallScript":true}"#);
+        assert_eq!(check_pins(&m, Some(&apart), &on_disk("1.2.3")), Ok(()));
+    }
 }

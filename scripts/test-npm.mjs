@@ -9,9 +9,9 @@
 //   node scripts/build-npm.mjs && node scripts/test-npm.mjs [--cairn target/release/cairn]
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
 const at = process.argv.indexOf("--cairn");
@@ -83,6 +83,43 @@ try {
   const pb = ours(["build", "src/main.crn"], shopNpm);
   if (pa.status !== 0 || pb.status !== 0) bad.push(`build examples/12-shop: ${pb.stderr.trim()}`);
   else if (!readFileSync(join(shop, "shop.wasm")).equals(readFileSync(join(shopNpm, "shop.wasm")))) bad.push("build examples/12-shop: the module differs");
+
+  // A project pinning an npm package (decision 0068), installed as npm would: checked and
+  // run the same, and refused the same when what is installed isn't what was pinned.
+  const HASH = `sha512-${"A".repeat(86)}==`;
+  const pinned = (dir) => {
+    const files = {
+      "cairn.toml": `[package]\nname = "party"\n\n[run]\ngrant = ["Ffi"]\n\n[modules]\n"burst" = { npm = "fake-burst", version = "1.2.3", integrity = "${HASH}" }\n`,
+      "src/main.crn": 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(4));\n',
+      "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": {}, "node_modules/fake-burst": { version: "1.2.3", integrity: HASH } } }),
+      "node_modules/fake-burst/package.json": '{"name":"fake-burst","version":"1.2.3","type":"module","exports":"./index.js"}',
+      "node_modules/fake-burst/index.js": "export function Burst(n) {\n  return n * 7;\n}\n",
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    return dir;
+  };
+  for (const [name, change] of [
+    ["installed", null],
+    ["another integrity", ["package-lock.json", "AAAA", "BBBB"]],
+    ["another version", ["node_modules/fake-burst/package.json", "1.2.3", "1.2.4"]],
+    ["an install script", ["package-lock.json", '"integrity"', '"hasInstallScript":true,"integrity"']],
+    ["no lock", ["package-lock.json", null, null]],
+  ]) {
+    const [a, b] = ["native", "npm"].map((side) => pinned(join(work, `pinned-${side}-${name.replaceAll(" ", "-")}`)));
+    if (change) {
+      for (const dir of [a, b]) {
+        const file = join(dir, change[0]);
+        if (change[1] === null) rmSync(file);
+        else writeFileSync(file, readFileSync(file, "utf8").replace(change[1], change[2]));
+      }
+    }
+    same(`check, a pinned npm package, ${name}`, native(["check"], a), ours(["check"], b));
+    same(`run, a pinned npm package, ${name}`, native(["run", "src/main.crn"], a), ours(["run", "src/main.crn"], b));
+    if (existsSync(join(b, "node_modules/.cairn"))) bad.push(`run, a pinned npm package, ${name}: npm left node_modules/.cairn`);
+  }
 
   // `types`, and its `--check`.
   const typed = join(work, "types");

@@ -4363,6 +4363,7 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   message. Either way the program ends, saying so, rather than print `false`. The run
   program now checks the one-byte test; a test in `bindings.rs` gives Node an Ed25519 that
   lies and holds the loader to ending the program.
-- **Not known yet.** Which of the two Safari gets wrong: whether it is the empty message
-  or Ed25519 itself. CI's next Safari run says, by which way the program ends there.
+- **Then known.** CI's next run was green on every host, Safari's included: its Ed25519
+  answers RFC 8032's one-byte test right and only the empty message wrong. On Safari a
+  signature on an empty message ends the program, saying so; every other is checked.
 

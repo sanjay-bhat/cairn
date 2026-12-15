@@ -4284,3 +4284,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   characters, with no image on the page. The run was by hand, not a test: the parts it
   joins are each tested on their own (`tests/host/dom.crn`, the serving tests).
 
+## 2026-12-15: the server measured again after streaming, on a busy machine
+
+- **Attempt.** The check owed since streamed answers were built (decision 0083): that
+  plain requests are no slower for the loader carrying streams. The full benchmark, five
+  rounds, on the same laptop, with a browser using a whole core beside it, which could
+  not be stopped; every version was three to four times slower than in the record.
+- **What happened.** The versions take turns, so the ratio stands where the times don't:
+  Cairn's slowest 1% was 1.20 times compiled TypeScript's (2.03 ms against 1.69), against
+  1.22 in the record of 14 December. Plain requests are not slower. Memory was 1.32 times
+  (92.9 MB against 70.4), against 1.25 in the record (84 against 67): both sides held
+  more, Cairn nine megabytes more and TypeScript three.
+- **Decided.** Not kept as a record: a record is taken on a quiet machine, and this one
+  wasn't. Whether the memory ratio moved or the collector only ran later under the load
+  beside it is not known from one busy run; it is to be measured again, quiet, before the
+  memory work the maintainer put off to Phase 8.
+

@@ -404,7 +404,7 @@ for (const host of names) {
       continue;
     }
     if (r.code !== 0 || r.out !== p.expected) {
-      bad.push(`${p.name}: ${r.code !== 0 ? `exit ${r.code}: ${r.err.trim().split("\n").slice(0, 4).join(" | ")}` : "printed something else"}`);
+      bad.push(`${p.name}: ${r.code !== 0 ? `exit ${r.code}: ${r.err.trim().split("\n").slice(0, 4).join(" | ")}` : `printed something else: ${parts(r.out, p.expected)}`}`);
     }
     // The same program with nothing granted: refused, and none of it has run.
     if (p.grant) {
@@ -433,9 +433,11 @@ for (const host of names) {
       if (wrong) bad.push(`the page kit: ${wrong}`);
       paged = ", and drives a page";
     } else {
+      // It waits too, so a host that can't wait refuses it for that, sooner.
+      const why = WAITS[host] ? NO_PAGE : REFUSAL;
       const r = await h.run("dom", ["Dom"]);
-      if (r.code === 0 || r.out !== "" || !r.err.includes(NO_PAGE)) {
-        bad.push(`dom: should have been refused (${NO_PAGE}), but: exit ${r.code}: ${(r.err || r.out).trim().split("\n")[0]}`);
+      if (r.code === 0 || r.out !== "" || !r.err.includes(why)) {
+        bad.push(`dom: should have been refused (${why}), but: exit ${r.code}: ${(r.err || r.out).trim().split("\n")[0]}`);
       }
     }
   }

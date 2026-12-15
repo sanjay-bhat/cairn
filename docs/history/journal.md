@@ -4212,3 +4212,29 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   key and signature made once with Node's Web Crypto (raw and DER, the key as JWK and COSE),
   and bad keys: as expected on Node, Deno, Bun, `workerd`, Chromium and Firefox; Safari in CI.
 
+## 2026-12-15: the fourth cut, sixth piece: `Std.Dom`
+
+- **Built.** The page kit as decision 0085's table has it, written in Cairn over the
+  loader's own `cairn:dom`. `Element` is an `extern class` with nothing in it, and the
+  kit's methods are an `extend` block beside it, which needed no change to the compiler:
+  the class stays a handle, as the decision says, and a program's own binding can take
+  one.
+- **Decided on the way.** What reads the page is a method: `element.Text()`, `Value()`,
+  `Classes()` and `Dom.Body()`, where the table wrote properties. A property can't say what
+  it uses, and these use `Dom`. `Click`, `Submit` (with `Field(name)`) and `KeyPress` are
+  records of what the event holds.
+- **Text, never markup**, as the loader enforces it: text is set as text; `SetAttribute`
+  refuses a name beginning `on`, `srcdoc`, and a `javascript:` address in an attribute that
+  takes one, read as a browser reads it (leading spaces and control characters dropped, tabs
+  and line breaks taken out); `Create("script")` makes one of type `text/plain`, and its
+  `type` and `src` can't be set. Each refusal logs a warning, once.
+- **Events.** Each stream listens from its first ask and stops when its loop is left; 256
+  wait, then the oldest go, with one warning. `Submits()` keeps the form from leaving the
+  page; `Keys(keys, preventDefault:)` hands over the keys named and lets the rest pass.
+- **Anywhere but a page**, the program is refused when it loads, before any of it runs.
+- **Tested in the browsers.** `tests/host/dom.crn` and a driver that clicks, types 300
+  inputs at once, sends the form and presses keys, run by `scripts/test-hosts.mjs` in
+  Chromium and Firefox here (Safari in CI): what it prints is `tests/host/dom.txt`, and the
+  driver checks that an unlisted key passed, a listed one was kept, the page never left,
+  and nothing ran. Node, Deno, Bun and `workerd` refuse it.
+

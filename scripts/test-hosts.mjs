@@ -99,6 +99,28 @@ const harness = (name, grant = []) => `
   await call("main");
   return lines.join("");`;
 
+// The page kit (decision 0085): `tests/host/dom.crn`, driven in a browser's page by
+// `dom-driver.js` beside it, while the program runs, and held to `dom.txt`. Every other
+// host refuses it before it starts.
+const PAGED = readFileSync(resolve("tests/host/dom.txt"), "utf8");
+const DRIVER = readFileSync(resolve("tests/host/dom-driver.js"), "utf8");
+const NO_PAGE = "this host has no page";
+let domBuilt = false;
+const domBuild = () => {
+  if (domBuilt) return;
+  execFileSync(cairn, ["build", resolve("tests/host/dom.crn"), "-o", join(dir, "dom.wasm")], { stdio: "pipe" });
+  domBuilt = true;
+};
+const pageHarness = (name, grant) => `
+  const lines = [];
+  const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
+  const { instantiate } = await import("./${name}.mjs");
+  const { call } = await instantiate({ output, grant: ${JSON.stringify(grant)} });
+  const main = call("main");
+  main.catch(() => {});
+  ${DRIVER}
+  return lines.join("");`;
+
 // A program that serves (decision 0078): `tests/host/serve.crn`, sent the requests of
 // `serve-requests.mjs` beside it. Node, Deno and Bun listen for themselves and are stopped
 // by an interrupt; a worker is handed each request, and has an instance made for each.
@@ -272,7 +294,8 @@ const w :Workerd.Worker = (
   firefox: { browser: "firefox" },
   safari: {
     have: () => process.platform === "darwin" && existsSync("/usr/bin/safaridriver"),
-    run: (p, grant) => safari(p, grant),
+    run: (p, grant) => safari(harness(p, grant)),
+    eval: (body) => safari(body),
   },
 };
 
@@ -290,9 +313,12 @@ for (const [name, h] of Object.entries(HOSTS)) {
       await page.goto(`${origin}/index.html`);
       return { server, browser, page };
     })();
+    return h.eval(harness(p, grant));
+  };
+  h.eval = async (body) => {
     const { page } = await h.open;
     try {
-      const out = await page.evaluate(`(async () => { ${harness(p, grant)} })()`);
+      const out = await page.evaluate(`(async () => { ${body} })()`);
       return { out, err: "", code: 0 };
     } catch (e) {
       return { out: "", err: String(e.message || e), code: 1 };
@@ -308,7 +334,7 @@ for (const [name, h] of Object.entries(HOSTS)) {
 
 // Safari itself, through its WebDriver: macOS's own `safaridriver`.
 let safariSession, safariRefused;
-async function safari(p, grant) {
+async function safari(body) {
   if (safariRefused) return safariRefused;
   if (!safariSession) {
     const { server, origin } = await serve();
@@ -340,7 +366,7 @@ async function safari(p, grant) {
   }
   const { wd, id } = safariSession;
   const script = `const done = arguments[arguments.length - 1];
-    (async () => { ${harness(p, grant)} })().then((out) => done({ out }), (e) => done({ err: String(e && e.message || e) }));`;
+    (async () => { ${body} })().then((out) => done({ out }), (e) => done({ err: String(e && e.message || e) }));`;
   const r = await fetch(`${wd}/session/${id}/execute/async`, { method: "POST", body: JSON.stringify({ script, args: [] }) });
   const v = (await r.json()).value ?? {};
   return v.err ? { out: "", err: v.err, code: 1 } : { out: v.out ?? "", err: "", code: 0 };
@@ -395,13 +421,31 @@ for (const host of names) {
     if (wrong) bad.push(`serving: ${wrong}`);
     served = ", and it serves";
   }
+  // The page kit: driven in a browser, refused anywhere else.
+  let paged = "";
+  if (!off) {
+    domBuild();
+    if (h.eval) {
+      const r = await h.eval(pageHarness("dom", ["Dom"]));
+      // `CAIRN_BLESS=1` records what the first browser printed, to be read before it's kept.
+      if (process.env.CAIRN_BLESS === "1" && r.code === 0) writeFileSync(resolve("tests/host/dom.txt"), r.out);
+      const wrong = r.code !== 0 ? `exit ${r.code}: ${r.err.trim().split("\n")[0]}` : parts(r.out, PAGED);
+      if (wrong) bad.push(`the page kit: ${wrong}`);
+      paged = ", and drives a page";
+    } else {
+      const r = await h.run("dom", ["Dom"]);
+      if (r.code === 0 || r.out !== "" || !r.err.includes(NO_PAGE)) {
+        bad.push(`dom: should have been refused (${NO_PAGE}), but: exit ${r.code}: ${(r.err || r.out).trim().split("\n")[0]}`);
+      }
+    }
+  }
   await h.close?.();
   if (off) {
     console.log(`${host}: skipped, its automation is off here (\`sudo safaridriver --enable\`)`);
     continue;
   }
   const waited = WAITS[host] ? `${WAITING.length} of them waiting` : `${WAITING.length} that wait refused`;
-  console.log(bad.length ? `${host}: FAILED\n  ${bad.join("\n  ")}` : `${host}: ${built.length} programs, all as expected (${waited})${served}`);
+  console.log(bad.length ? `${host}: FAILED\n  ${bad.join("\n  ")}` : `${host}: ${built.length} programs, all as expected (${waited})${served}${paged}`);
   failed += bad.length ? 1 : 0;
 }
 if (safariSession) {

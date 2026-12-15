@@ -30,7 +30,7 @@ pub struct Namespace {
 /// The first file number a namespace has: every project's files come before it.
 pub const FIRST_FILE: usize = MAX_USER_FILES;
 
-pub static NAMESPACES: [Namespace; 5] = [
+pub static NAMESPACES: [Namespace; 6] = [
     Namespace {
         path: "Std.Time",
         file: FIRST_FILE,
@@ -69,6 +69,12 @@ pub static NAMESPACES: [Namespace; 5] = [
         file: FIRST_FILE + 4,
         src: include_str!("../std/crypto.crn"),
         names: &["Crypto", "CryptoError", "PublicKey", "P256PublicKey"],
+    },
+    Namespace {
+        path: "Std.Dom",
+        file: FIRST_FILE + 5,
+        src: include_str!("../std/dom.crn"),
+        names: &["Dom", "Element", "Click", "Submit", "KeyPress"],
     },
 ];
 

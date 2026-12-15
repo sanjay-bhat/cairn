@@ -1,0 +1,24 @@
+<b>bold</b>
+1
+0
+None
+None
+Some("https://cairnlang.ing/")
+None
+Some("text/plain")
+["mine"]
+None
+true
+listening for clicks
+a click, shift held: true
+listening for inputs
+258 inputs read
+listening for submits
+Some("hello")
+listening for keys
+Enter
+Escape
+done
+0
+finished
+driver: "a" passed true, "Enter" kept true, still on the page true, nothing ran true

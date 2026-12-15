@@ -2732,9 +2732,164 @@ const OWN_CRYPTO = {
 };
 // @end crypto
 
+// @region dom: left out of a module that binds none of `cairn:dom` (`loader_js_for`).
+// `Std.Dom`, the page kit (decision 0085): text is never markup, nothing set runs text as
+// code, and events arrive as streams. A page only: anywhere else the program is refused
+// before it starts.
+const domWarned = new Set();
+const domWarn = (message) => {
+  if (domWarned.has(message)) return;
+  domWarned.add(message);
+  console.warn(`Std.Dom: ${message}`);
+};
+// What can't be set on an element: an attribute that runs its text (`on...`), a frame's
+// whole document, an address that runs (`javascript:`), and a script's `type` or `src`,
+// since `Create("script")` makes one that never runs.
+const DOM_ADDRESSES = new Set(["href", "src", "action", "formaction", "data", "poster", "cite", "background", "xlink:href", "ping", "manifest", "codebase", "lowsrc", "dynsrc"]);
+const domInert = new WeakSet();
+const domRefuses = (e, name, value) => {
+  const n = name.toLowerCase();
+  if (n.startsWith("on")) return `\`${name}\` would run its value as code`;
+  if (n === "srcdoc") return "`srcdoc` would put a page of markup in a frame";
+  if (domInert.has(e) && (n === "type" || n === "src")) return `a script made by \`Create("script")\` never runs, so its \`${name}\` isn't set`;
+  // Browsers drop the control characters and spaces an address starts with, and tabs and
+  // line breaks anywhere in its scheme, before they read it.
+  if (DOM_ADDRESSES.has(n) && /^javascript:/i.test(value.replace(/^[\u0000- ]+/, "").replace(/[\t\n\r]/g, ""))) {
+    return `a \`javascript:\` address in \`${name}\` would run as code`;
+  }
+  return null;
+};
+// An element's events, as an async iterable: listening starts at the first `next()` and
+// stops at `return()`; up to 256 wait, and past that the oldest goes, with one warning.
+const domEvents = (target, type, made) => ({
+  [Symbol.asyncIterator]() {
+    const queue = [];
+    let waiting = null;
+    let listening = false;
+    let done = false;
+    let dropped = false;
+    const listener = (event) => {
+      const item = made(event);
+      if (item === undefined) return;
+      if (waiting) {
+        const w = waiting;
+        waiting = null;
+        return w({ value: item, done: false });
+      }
+      if (queue.length === 256) {
+        queue.shift();
+        if (!dropped) {
+          dropped = true;
+          domWarn(`more than 256 \`${type}\` events waited for a loop, and the oldest were dropped`);
+        }
+      }
+      queue.push(item);
+    };
+    return {
+      next() {
+        if (done) return Promise.resolve({ value: undefined, done: true });
+        if (!listening) {
+          listening = true;
+          target.addEventListener(type, listener);
+        }
+        if (queue.length > 0) return Promise.resolve({ value: queue.shift(), done: false });
+        return new Promise((resolve) => (waiting = resolve));
+      },
+      return() {
+        done = true;
+        if (listening) target.removeEventListener(type, listener);
+        queue.length = 0;
+        if (waiting) {
+          const w = waiting;
+          waiting = null;
+          w({ value: undefined, done: true });
+        }
+        return Promise.resolve({ value: undefined, done: true });
+      },
+    };
+  },
+});
+const held = (event) => ({ Shift: event.shiftKey === true, Ctrl: event.ctrlKey === true, Alt: event.altKey === true, Meta: event.metaKey === true });
+const OWN_DOM = {
+  __proto__: null,
+  needs: "Dom",
+  exports: () => {
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      throw new CairnHostError("this program uses `Std.Dom`, which runs in a browser page, and this host has no page");
+    }
+    const tagOk = /^[A-Za-z][A-Za-z0-9-]*$/;
+    return {
+      __proto__: null,
+      find: (within, selector) => (within ?? document).querySelector(selector) ?? undefined,
+      findAll: (within, selector) => Array.from((within ?? document).querySelectorAll(selector)),
+      create: (tag) => {
+        if (!tagOk.test(tag)) throw new TypeError(`\`${tag}\` isn't the name of an element`);
+        const e = document.createElement(tag);
+        if (tag.toLowerCase() === "script") {
+          e.setAttribute("type", "text/plain");
+          domInert.add(e);
+          domWarn('`Create("script")` makes a script that never runs');
+        }
+        return e;
+      },
+      body: () => document.body,
+      text: (e) => e.textContent ?? "",
+      setText: (e, text) => {
+        e.textContent = text;
+      },
+      value: (e) => (typeof e.value === "string" ? e.value : ""),
+      setValue: (e, text) => {
+        if ("value" in e) e.value = text;
+      },
+      attribute: (e, name) => e.getAttribute(name) ?? undefined,
+      setAttribute: (e, name, value) => {
+        const why = domRefuses(e, name, value);
+        if (why !== null) return domWarn(`${why}: not set`);
+        e.setAttribute(name, value);
+      },
+      removeAttribute: (e, name) => {
+        if (domInert.has(e) && name.toLowerCase() === "type") return;
+        e.removeAttribute(name);
+      },
+      classes: (e) => Array.from(e.classList),
+      klass: (e, name, add) => (add ? e.classList.add(name) : e.classList.remove(name)),
+      append: (e, child) => {
+        e.append(child);
+      },
+      remove: (e) => e.remove(),
+      clear: (e) => e.replaceChildren(),
+      focus: (e) => e.focus?.(),
+      scroll: (e) => e.scrollIntoView?.({ block: "nearest" }),
+      clicks: (e) => domEvents(e, "click", (event) => ({ X: event.clientX ?? 0, Y: event.clientY ?? 0, ...held(event) })),
+      inputs: (e) => domEvents(e, "input", () => (typeof e.value === "string" ? e.value : "")),
+      submits: (e) =>
+        domEvents(e, "submit", (event) => {
+          event.preventDefault();
+          const names = [];
+          const values = [];
+          if (typeof FormData === "function" && e instanceof HTMLFormElement) {
+            for (const [n, v] of new FormData(e)) {
+              if (typeof v !== "string") continue;
+              names.push(n);
+              values.push(v);
+            }
+          }
+          return { Names: names, Values: values };
+        }),
+      keys: (e, keys, preventDefault) =>
+        domEvents(e, "keydown", (event) => {
+          if (!keys.includes(event.key)) return undefined;
+          if (preventDefault) event.preventDefault();
+          return { Key: event.key, ...held(event) };
+        }),
+    };
+  },
+};
+// @end dom
+
 // The loader's own modules, which the standard library's namespaces bind (decision 0078):
 // each is handed over only to a program granted the capability it needs, if it needs one.
-const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO };
+const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM };
 
 // @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
 // JSON (decision 0078), read and written by the same descriptors values cross to JavaScript

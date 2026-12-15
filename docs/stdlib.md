@@ -278,17 +278,17 @@ From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is writt
 
 ### Std.Dom's names
 
-From [decision 0085](decisions/0085-bindings-fourth-cut.md), designed and not yet built. `Element` is an `extern class`, so a program's own binding can take one.
+From [decision 0085](decisions/0085-bindings-fourth-cut.md), built. `Element` is an `extern class`, so a program's own binding can take one. What reads the page is a method, `element.Text()` and `Dom.Body()`, since a property can't say what it uses. A program that uses `Dom` is refused when it loads anywhere but a browser page (`tests/host/dom.crn` is driven in each browser).
 
 | Name | What | Needs | Status |
 |---|---|---|---|
-| `Dom.Find(selector)`, `Dom.FindAll(selector)`, `Dom.Create(tag)`, `Dom.Body` | An `Element?`, a `List<Element>`, a new `Element` (never a `script`), the page's body | `Dom` | Phase 4, milestone 6 |
-| `element.Find(selector)`, `element.FindAll(selector)` | The same, inside it | `Dom` | Phase 4, milestone 6 |
-| `element.Text`, `SetText(text)`, `Value`, `SetValue(text)` | Its text, and a field's value | `Dom` | Phase 4, milestone 6 |
-| `element.Attribute(name)`, `SetAttribute(name, value)`, `RemoveAttribute(name)` | An attribute, as a question; none that would run text as code is set | `Dom` | Phase 4, milestone 6 |
-| `element.Classes`, `AddClass(name)`, `RemoveClass(name)` | Its classes | `Dom` | Phase 4, milestone 6 |
-| `element.Append(child)`, `Remove()`, `Clear()`, `Focus()`, `ScrollIntoView()` | The tree, and where the page looks | `Dom` | Phase 4, milestone 6 |
-| `element.Clicks()`, `Inputs()`, `Submits()`, `Keys(keys:, preventDefault:)` | Events as streams: a `Click`, the field's value, a `Submit`, a `KeyPress`. Up to 256 wait for a busy loop | `Dom` | Phase 4, milestone 6 |
+| `Dom.Find(selector)`, `Dom.FindAll(selector)`, `Dom.Create(tag)`, `Dom.Body()` | An `Element?`, a `List<Element>`, a new `Element` (a `script` that never runs), the page's body | `Dom` | built |
+| `element.Find(selector)`, `element.FindAll(selector)` | The same, inside it | `Dom` | built |
+| `element.Text()`, `SetText(text)`, `Value()`, `SetValue(text)` | Its text, and a field's value | `Dom` | built |
+| `element.Attribute(name)`, `SetAttribute(name, value)`, `RemoveAttribute(name)` | An attribute, as a question; none that would run text as code is set, and a warning is logged | `Dom` | built |
+| `element.Classes()`, `AddClass(name)`, `RemoveClass(name)` | Its classes | `Dom` | built |
+| `element.Append(child)`, `Remove()`, `Clear()`, `Focus()`, `ScrollIntoView()` | The tree, and where the page looks | `Dom` | built |
+| `element.Clicks()`, `Inputs()`, `Submits()`, `Keys(keys:, preventDefault:)` | Events as streams: a `Click`, the field's value, a `Submit`, a `KeyPress`. Up to 256 wait for a busy loop. `Click(X, Y, Shift, Ctrl, Alt, Meta)`, `Submit(Names, Values)` with `Field(name)`, `KeyPress(Key, Shift, Ctrl, Alt, Meta)` | `Dom` | built |
 
 ### Std.Crypto's names
 

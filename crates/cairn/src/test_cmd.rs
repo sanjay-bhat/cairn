@@ -29,9 +29,15 @@ if (isMainThread) {
     console.error(`${e?.name ?? "Error"}: ${e?.message ?? e}`);
     process.exit(1);
   });
-  worker.on("exit", (code) => process.exit(code));
-  const gone = () => {
-    try { rmSync(new URL("./", import.meta.url), { recursive: true, force: true }); } catch {}
+  let leaving = false;
+  worker.on("exit", (code) => leaving || process.exit(code));
+  // The worker may still be writing in the folder, which can fail one removal (CI, 14
+  // December 2026, left a folder behind): stopped first, and the removal tried again.
+  const gone = async () => {
+    if (leaving) return;
+    leaving = true;
+    try { await worker.terminate(); } catch {}
+    try { rmSync(new URL("./", import.meta.url), { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }); } catch {}
     process.exit(3);
   };
   process.stdin.on("end", gone).on("close", gone).on("error", gone);

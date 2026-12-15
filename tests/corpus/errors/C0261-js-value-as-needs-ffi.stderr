@@ -1,0 +1,7 @@
+error[C0261]: `Read` calls `JsValue.As`, which uses Ffi
+  --> errors/C0261-js-value-as-needs-ffi.crn:8:32
+   |
+ 8 | int Read(JsValue v) => match v.As<int>() {
+   |                                ^^ uses Ffi
+help: declare it on `Read`
+

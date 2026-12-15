@@ -1,0 +1,52 @@
+error[C0278]: a `JsValue` has no member `Name`
+  --> errors/C0278-js-value.crn:10:14
+   |
+10 | let name = v.Name;
+   |              ^^^^ a `JsValue` is held, passed back and turned into a Cairn type, and that's all
+   = note: bind the property with an `extern`, where it is typed and checked, or turn the value into a Cairn type with `As<T>()`
+
+error[C0278]: a `JsValue` has no member `Call`
+  --> errors/C0278-js-value.crn:11:3
+   |
+11 | v.Call(1);
+   |   ^^^^ a `JsValue` is held, passed back and turned into a Cairn type, and that's all
+   = note: bind the property or method with an `extern`, where it is typed and checked, or turn the value into a Cairn type with `As<T>()`
+
+error[C0278]: `As` says the type it turns a `JsValue` into
+  --> errors/C0278-js-value.crn:12:11
+   |
+12 | let n = v.As();
+   |           ^^ needs one type argument
+   = note: write it after the name: `value.As<int>()`
+
+error[C0278]: `As<T>()` takes no arguments
+  --> errors/C0278-js-value.crn:13:19
+   |
+13 | let m = v.As<int>(3);
+   |                   ^ the value is the one it's called on
+
+error[C0278]: a `JsValue` is turned into a Cairn type, not into itself
+  --> errors/C0278-js-value.crn:14:12
+   |
+14 | let same = v.As<JsValue>();
+   |            ^^^^^^^^^^^^^^^ it is already a `JsValue`
+
+error[C0207]: `JsValue` is made in JavaScript, not here
+  --> errors/C0278-js-value.crn:15:12
+   |
+15 | let made = JsValue();
+   |            ^^^^^^^ an `extern class` has no constructor
+   = note: a `JsValue` comes from a binding that gives one, or from a `static` member with `[Js(new: true)]`, which calls the constructor its class names
+
+error[C0204]: `JsValue` values can't be compared
+  --> errors/C0278-js-value.crn:16:15
+   |
+16 | Console.Print(v == v);
+   |               ^^^^^^ a `JsValue` has no `==`: turn it into a Cairn value with `As<T>()` first
+
+error[C0204]: a `JsValue` can't be printed
+  --> errors/C0278-js-value.crn:17:18
+   |
+17 | Console.Print($"{v}");
+   |                  ^ turn it into a Cairn value with `As<T>()`, and print that
+

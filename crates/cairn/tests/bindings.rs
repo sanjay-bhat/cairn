@@ -808,3 +808,78 @@ fn a_function_lent_to_an_async_extern_lasts_until_its_promise_settles() {
         "{said}"
     );
 }
+
+const UNTYPED: &str = r#"
+uses Ffi;
+
+record Holder(string Label, JsValue Value);
+record Point(int X, int Y);
+
+[Js("get", module: "m")]
+extern JsValue Get(string which) uses Ffi;
+
+[Js("kind", module: "m")]
+extern string Kind(JsValue v) uses Ffi;
+
+[Js("same", module: "m")]
+extern bool Same(Holder h, JsValue v) uses Ffi;
+
+let n = Get("number");
+let held = Holder("n", n);
+Console.Print(Kind(held.Value));
+Console.Print(Same(held, n));
+Console.Print(n.As<int>());
+Console.Print(n.As<string>());
+Console.Print(Get("point").As<Point>());
+Console.Print(Get("bad point").As<Point>());
+Console.Print(Get("nothing").As<int?>());
+Console.Print(Get("list").As<List<string>>());
+Console.Print(Kind(Get("nothing")));
+let fn = Get("fn");
+Console.Print(Kind(fn));
+Console.Print(Kind(Get("null")));
+Console.Print(Get("null").As<int?>());
+"#;
+
+const UNTYPED_HOST: &str = r#"
+const f = () => 1;
+const values = { number: 42, point: { X: 1, Y: 2 }, "bad point": { X: 1, Y: "two" }, nothing: undefined, list: ["a", "b"], fn: f, null: null };
+const m = {
+  get: (w) => values[w],
+  kind: (v) => typeof v,
+  same: (h, v) => h.Value === v,
+};
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ grant: ["Ffi"], modules: { m }, output });
+try { await call("main"); } catch (e) { lines.push(`ended: ${e.message.split("\n")[0]}`); }
+console.log(lines.join("\n"));
+"#;
+
+/// Decision 0085: a `JsValue` is the JavaScript value itself, whatever it is (`undefined`,
+/// `null` and a function included): held in a record, handed back as the same value, and
+/// turned into a Cairn type by `As<T>()` with a binding's checks, which say where it's wrong.
+#[test]
+fn a_js_value_is_held_passed_back_and_converted_with_a_check() {
+    let Some(said) = hosted("untyped", UNTYPED, UNTYPED_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "number\n\
+         true\n\
+         Ok(42)\n\
+         Err(JsError(Name: \"TypeError\", Message: \"`As<string>()` found `42`, where its type says `string`\"))\n\
+         Ok(Point(X: 1, Y: 2))\n\
+         Err(JsError(Name: \"TypeError\", Message: \"`As<Point>()` found a string at `.Y`, where its type says `int`\"))\n\
+         Ok(None)\n\
+         Ok([\"a\", \"b\"])\n\
+         undefined\n\
+         function\n\
+         object\n\
+         Ok(None)\n",
+        "{said}"
+    );
+}

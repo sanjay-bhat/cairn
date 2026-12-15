@@ -106,6 +106,28 @@ pub struct TypeDef {
 /// shape (decision 0069).
 pub const JS_ERROR: &str = "JsError";
 
+/// `JsValue`: any JavaScript value, held, passed back and turned into a Cairn type with
+/// `As<T>()`, and nothing else (decision 0085). To the checker a class with nothing in it
+/// that only JavaScript makes; to the code generator the value itself, as a host object is.
+pub const JS_VALUE: &str = "JsValue";
+
+pub fn js_value_def() -> TypeDef {
+    TypeDef {
+        name: JS_VALUE.to_string(),
+        kind: DefKind::Class,
+        generics: Vec::new(),
+        fields: Vec::new(),
+        cases: Vec::new(),
+        methods: Vec::new(),
+        properties: Vec::new(),
+        ctor: None,
+        implements: Vec::new(),
+        span: Span::new(0, 0),
+        private_members: HashMap::new(),
+        opaque: false,
+    }
+}
+
 /// `Patch<T>`: `Keep`, `Clear` or `Set(T Value)`, which tells a property left out, `null`
 /// and a value apart where values cross (decision 0072). The language declares it, unless
 /// the program declares its own; this is its source, which the code generator builds from.
@@ -472,6 +494,9 @@ impl Resolver<'_> {
                         Ty::Named(JS_ERROR.into(), Vec::new())
                     }
                     _ if written == PATCH && args.len() == 1 => Ty::Named(PATCH.into(), args),
+                    _ if written == JS_VALUE && args.is_empty() => {
+                        Ty::Named(JS_VALUE.into(), Vec::new())
+                    }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ if self
                         .names
@@ -1164,6 +1189,12 @@ pub fn collect_in(
     }
     if !symbols.types.contains_key(PATCH) && !type_names.contains_key(PATCH) {
         symbols.types.insert(PATCH.to_string(), patch_def());
+    }
+    if !symbols.types.contains_key(JS_VALUE) && !type_names.contains_key(JS_VALUE) {
+        symbols.types.insert(JS_VALUE.to_string(), js_value_def());
+        symbols
+            .hosts
+            .insert(JS_VALUE.to_string(), Default::default());
     }
     symbols
 }

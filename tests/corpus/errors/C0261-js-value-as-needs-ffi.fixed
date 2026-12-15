@@ -1,0 +1,13 @@
+// Reading a JavaScript value can run JavaScript, so `value.As<T>()` uses `Ffi`
+// (decision 0085); holding the value needs nothing.
+uses Ffi;
+
+[Js("get", module: "m")]
+extern JsValue Get() uses Ffi;
+
+int Read(JsValue v) uses Ffi => match v.As<int>() {
+    Ok(n) => n,
+    Err(_) => 0,
+};
+
+Console.Print(Read(Get()));

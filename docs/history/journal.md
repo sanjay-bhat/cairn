@@ -4156,3 +4156,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   plain `extern` is C0274. A function JavaScript keeps, a list of functions, and a
   function that comes from JavaScript are refused by name, as the decision says.
 
+## 2026-12-14: the fourth cut, third piece: `JsValue`
+
+- **What it was.** A name the checker knew and said nothing about: a type of the
+  standard library with no signature, which fits anything. `let n: int = Get()` checked,
+  for a `JsValue` from JavaScript, and so did `v.Name()` and `v == v`.
+- **Built.** It is now a class the language declares, with nothing in it and no
+  constructor, so only JavaScript makes one, and to the code generator the value itself,
+  as a host object is. `value.As<T>()` gives a `Result<T, JsError>` and needs `Ffi`. It is
+  compiled as a binding of the loader's own that hands the value back, so its checks are
+  a binding result's own, deep ones included (`found a string at .Y`), and there is one
+  set of checks rather than two.
+- **Refused.** A member by name, by property or by call (C0278, new), `As` without its
+  type or with arguments, `As<JsValue>()`; comparing and printing it, in a record or a list
+  too, through the checks that already refuse a function there (C0204); a key of one
+  (C0229). `undefined`, `null` and a JavaScript function are each a `JsValue` like any other.
+

@@ -1148,6 +1148,10 @@ impl Checker<'_> {
                 "a stream".to_string(),
                 format!("loop over it with `await foreach`, and {how} each item"),
             ),
+            Ty::Named(n, _) if n == symbols::JS_VALUE => (
+                "a `JsValue`".to_string(),
+                format!("turn it into a Cairn value with `As<T>()`, and {how} that"),
+            ),
             // `[f]`, `Some(task)`, `(1, f)`: what holds one can't be printed either.
             t => match self.holds_unprintable(t, true, &mut Vec::new()) {
                 Some(inner) => (
@@ -1175,6 +1179,7 @@ impl Checker<'_> {
             Ty::Func(..) => Some("a function"),
             Ty::Task(_) => Some("a task"),
             Ty::Stream(_) => Some("a stream"),
+            Ty::Named(n, _) if n == symbols::JS_VALUE => Some("a `JsValue`"),
             _ => None,
         };
         for p in t.parts() {
@@ -1226,8 +1231,69 @@ impl Checker<'_> {
         if matches!(t, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_)) {
             return Some(no_equality(t).to_string());
         }
+        if matches!(t, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+            return Some(
+                "a `JsValue` has no `==`: turn it into a Cairn value with `As<T>()` first".into(),
+            );
+        }
         self.holds_unprintable(t, false, &mut Vec::new())
             .map(|inner| format!("it holds {inner}, which has no `==`"))
+    }
+
+    /// A call on a `JsValue` (decision 0085): `value.As<T>()` turns it into a `T` with the
+    /// checks a binding's result gets, as a `Result<T, JsError>`, and needs `Ffi`, since
+    /// reading a JavaScript value can run JavaScript. Nothing else is called on one.
+    fn js_value_call(&mut self, name: &Ident, tys: Option<&[Ty]>, args: &[Arg], span: Span) -> Ty {
+        self.args_unknown(args);
+        if name.name != "As" {
+            self.err(
+                Diagnostic::error("C0278", format!("a `JsValue` has no member `{}`", name.name), name.span)
+                    .with_label("a `JsValue` is held, passed back and turned into a Cairn type, and that's all")
+                    .with_note("bind the property or method with an `extern`, where it is typed and checked, or turn the value into a Cairn type with `As<T>()`"),
+            );
+            return Ty::Unknown;
+        }
+        let Some([t]) = tys else {
+            self.err(
+                Diagnostic::error(
+                    "C0278",
+                    "`As` says the type it turns a `JsValue` into",
+                    name.span,
+                )
+                .with_label("needs one type argument")
+                .with_note("write it after the name: `value.As<int>()`"),
+            );
+            return Ty::Unknown;
+        };
+        if let Some(first) = args.first() {
+            self.err(
+                Diagnostic::error("C0278", "`As<T>()` takes no arguments", first.value.span)
+                    .with_label("the value is the one it's called on"),
+            );
+        }
+        let caps = Caps::of(["Ffi".to_string()]);
+        if let Some(why) = self.crosses(t, true, &caps, &mut std::collections::HashSet::new()) {
+            self.extern_type_error(&why, span);
+        }
+        if matches!(t, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+            self.err(
+                Diagnostic::error(
+                    "C0278",
+                    "a `JsValue` is turned into a Cairn type, not into itself",
+                    span,
+                )
+                .with_label("it is already a `JsValue`"),
+            );
+        }
+        self.need(
+            &["Ffi".to_string()],
+            name.span,
+            uses::Why::Calls("JsValue.As"),
+        );
+        Ty::Result(
+            Box::new(t.clone()),
+            Box::new(Ty::Named(symbols::JS_ERROR.into(), Vec::new())),
+        )
     }
 
     /// `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s `Time.Bound(task,
@@ -5974,6 +6040,15 @@ impl Checker<'_> {
 
     /// The type of `base.name` (not called).
     fn member(&mut self, base: &Ty, name: &Ident) -> Ty {
+        // A `JsValue` isn't read by property (decision 0085).
+        if matches!(base, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+            self.err(
+                Diagnostic::error("C0278", format!("a `JsValue` has no member `{}`", name.name), name.span)
+                    .with_label("a `JsValue` is held, passed back and turned into a Cairn type, and that's all")
+                    .with_note("bind the property with an `extern`, where it is typed and checked, or turn the value into a Cairn type with `As<T>()`"),
+            );
+            return Ty::Unknown;
+        }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = base {
             self.reach(tn, &name.name, name.span);
         }
@@ -7767,6 +7842,9 @@ impl Checker<'_> {
                         return Ty::Unknown;
                     }
                     let bt = self.receiver(inner);
+                    if matches!(&bt, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+                        return self.js_value_call(name, Some(&tys), args, span);
+                    }
                     if let Some(sig) = self.ext_method(&bt, &name.name) {
                         return self.call_sig(&sig, &[], Some(&tys), args, &name.name, span);
                     }
@@ -8524,6 +8602,9 @@ impl Checker<'_> {
                 self.ctx.state_key = outer;
                 return result;
             }
+        }
+        if matches!(&bt, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+            return self.js_value_call(name, None, args, span);
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
             self.reach(tn, &name.name, name.span);

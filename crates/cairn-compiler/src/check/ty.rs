@@ -404,7 +404,6 @@ pub const STD_TYPES: &[&str] = &[
     "From",
     "Hashable",
     "Iterable",
-    "JsValue",
     "ModelError",
     "Schema",
 ];

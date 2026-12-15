@@ -2031,6 +2031,55 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Ok(sig)
     }
 
+    /// `value.As<T>()` (decision 0085): a binding of the loader's own that hands the value
+    /// back, so that it is checked as any binding's `Result<T, JsError>` is.
+    fn js_as(&mut self, value: &Expr, made: &Ty, span: Span) -> R<Ty> {
+        let Ty::Result(ok, _) = made else {
+            return Err(());
+        };
+        self.valtype(made, span)?;
+        let mut types = std::mem::take(&mut self.m.js_types);
+        let desc = self.m.js_desc(ok, &mut types);
+        self.m.js_types = types;
+        let desc = match desc {
+            Ok(d) => d,
+            Err(part) => {
+                return self.unsupported(
+                    &format!("`As<{ok}>()`, where `{part}` doesn't yet cross from JavaScript"),
+                    4,
+                    span,
+                )
+            }
+        };
+        let key = format!("JsValue.As<{ok}>");
+        let k = match self.m.externs.iter().position(|x| x.name == key) {
+            Some(k) => k,
+            None => {
+                self.m.externs.push(ExternImport {
+                    name: key,
+                    binds: crate::check::externs::Extern {
+                        js: "As".into(),
+                        module: None,
+                        signal: false,
+                        member: Some("as"),
+                    },
+                    host: Some(Default::default()),
+                    params: vec!["\"any\"".into()],
+                    ret: format!("{{\"jsres\":{desc}}}"),
+                    sig: (vec![ValType::EXTERNREF], vec![ValType::EXTERNREF]),
+                    is_async: false,
+                });
+                self.m.externs.len() - 1
+            }
+        };
+        if self.expr(value)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        self.call(FuncKey::Extern(k as u32));
+        self.plain_in(made);
+        Ok(made.clone())
+    }
+
     /// A statement that couldn't be compiled has said why, always: one that gave up and
     /// said nothing would be left out of the program without a word, so that is the
     /// compiler's own fault, and reported as one. (Found when `Task.All` was given a plain
@@ -4083,6 +4132,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn call_expr(&mut self, callee: &Expr, args: &[Arg], span: Span) -> R<Ty> {
+        // `value.As<T>()` on a `JsValue` (decision 0085).
+        if let ExprKind::Generic { base, .. } = &callee.kind {
+            if let ExprKind::Field { base: value, name } = &base.kind {
+                let on = self.ty(value);
+                if name.name == "As"
+                    && matches!(&on, Ty::Named(n, _) if n == crate::check::symbols::JS_VALUE)
+                {
+                    let made = self.ty_at(span);
+                    return self.js_as(value, &made, span);
+                }
+            }
+        }
         // `Id<int>(1)` and `Box<int>(1)`: the checker recorded the types with the call.
         let callee = match &callee.kind {
             ExprKind::Generic { base, .. }

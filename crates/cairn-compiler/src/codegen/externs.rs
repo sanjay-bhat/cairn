@@ -110,6 +110,10 @@ impl Gen<'_> {
             {
                 format!("{{\"patch\":{}}}", self.js_desc(&args[0], types)?)
             }
+            // A `JsValue` is any value at all, unchecked (decision 0085).
+            Ty::Named(n, a) if n == crate::check::symbols::JS_VALUE && a.is_empty() => {
+                "\"any\"".into()
+            }
             // A host object crosses as itself, checked to be an object, and an instance of the
             // constructor its class names where it names one (decision 0085).
             Ty::Named(n, _) if self.is_host(t) => {

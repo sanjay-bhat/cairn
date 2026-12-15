@@ -233,7 +233,10 @@ export function bindExterns(module, modules, hooks) {
       const kind = x.member;
       if ((kind === "new" || kind === "static") && typeof ctor !== "function") continue;
       fn =
-        kind === "get"
+        // `value.As<T>()`: the value handed back, to be checked as a result is.
+        kind === "as"
+          ? (v) => v
+          : kind === "get"
           ? (object) => object[js]
           : kind === "set"
             ? (object, value) => {
@@ -298,7 +301,11 @@ export function bindExterns(module, modules, hooks) {
         plain = fromShape(want, v, cx, "", 0);
       } catch (e) {
         if (!(e instanceof WrongShape)) throw e;
-        const said = `\`${shown}\` gave ${e.what}${e.path ? ` at \`${e.path}\`` : ""} from JavaScript, where its type says \`${e.wanted}\``;
+        const at = e.path ? ` at \`${e.path}\`` : "";
+        const said =
+          x.member === "as"
+            ? `\`${shown}()\` found ${e.what}${at}, where its type says \`${e.wanted}\``
+            : `\`${shown}\` gave ${e.what}${at} from JavaScript, where its type says \`${e.wanted}\``;
         if (jsResult) return [1, ["TypeError", said]];
         hooks.panic(said);
       }
@@ -667,6 +674,8 @@ function fieldsOut(fields, v, from, cx) {
  * that doesn't fit throws `WrongShape` with its path.
  */
 function fromShape(d, v, cx, path, depth) {
+  // A `JsValue` is whatever it is (decision 0085).
+  if (d === "any") return v;
   const types = cx.types;
   if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
   // A host object (decision 0085): an object, never `null` or `undefined`, and an instance

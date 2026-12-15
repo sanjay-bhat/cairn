@@ -1,0 +1,81 @@
+// A chat page (decision 0085), in the browser: `Std.Dom` draws it and hands over each message
+// sent, and `Std.Http` streams the reply from `13-chat-server.crn`, which the page shows as it
+// comes. What anyone types is put on the page as text, never as markup, so a message can't
+// add a script to it. Messages sent while a reply streams wait their turn.
+//
+//     cairn build examples/14-chat-page.crn
+//
+// and a page that loads it: `instantiate({ grant: ["Dom", "Net"] })` from `14-chat-page.mjs`,
+// then `call("main")`.
+
+uses Dom, Net;
+
+using Std.Dom;
+using Std.Http;
+
+record Message(string Text);
+
+// Where `13-chat-server.crn` listens; it answers a page served from `127.0.0.1:8000`.
+let server = "http://127.0.0.1:8080/chat";
+
+// A message on the page: whose it is, as a class the page's style can pick out.
+Element Bubble(Element list, string who, string text) uses Dom {
+    let item = Dom.Create("li");
+    item.AddClass(who);
+    item.SetText(text);
+    list.Append(item);
+    item.ScrollIntoView();
+    return item;
+}
+
+async void Ask(Element list, string said) uses Dom, Net {
+    Bubble(list, "me", said);
+    let reply = Bubble(list, "them", "");
+    match await Http.Stream(Request.Post(server, Body.Json(Message(said)))) {
+        Ok(answer) => {
+            await foreach (event in answer.Events()) {
+                match event {
+                    Ok(e) => {
+                        if (e.Event == "done") {
+                            break;
+                        }
+                        reply.SetText(reply.Text() + e.Data);
+                    }
+                    Err(error) => {
+                        reply.SetText($"{reply.Text()} (the reply was cut off: {error})");
+                        break;
+                    }
+                }
+            }
+        }
+        Err(error) => reply.SetText($"(couldn't reach the server: {error})"),
+    }
+}
+
+async void Main() uses Dom, Net {
+    let list = Dom.Create("ul");
+    list.SetAttribute("id", "messages");
+    let form = Dom.Create("form");
+    let field = Dom.Create("input");
+    field.SetAttribute("name", "message");
+    field.SetAttribute("placeholder", "Say something");
+    field.SetAttribute("autocomplete", "off");
+    let send = Dom.Create("button");
+    send.SetText("Send");
+    form.Append(field);
+    form.Append(send);
+    let body = Dom.Body();
+    body.Append(list);
+    body.Append(form);
+    field.Focus();
+    await foreach (sent in form.Submits()) {
+        let said = (sent.Field("message") ?? "").Trim();
+        if (said == "") {
+            continue;
+        }
+        field.SetValue("");
+        await Ask(list, said);
+    }
+}
+
+await Main();

@@ -4238,3 +4238,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   driver checks that an unlisted key passed, a listed one was kept, the page never left,
   and nothing ran. Node, Deno, Bun and `workerd` refuse it.
 
+## 2026-12-15: the fourth cut, last piece: a chat page and its server
+
+- **Built.** Examples 13 and 14: a server that answers each message with a reply streamed
+  as server-sent events, a word at a time, and a page that sends what is typed and shows
+  the reply as it arrives, every message put on the page as text.
+- **What the server wanted.** The page first posted plain text, and the server refused it
+  (403): a `POST` that a page on another site could send unasked is refused by design
+  (decision 0078). The page now sends JSON, which a browser won't send to another site
+  without asking first, and the server answers that asking (`OPTIONS`) for the page's own
+  origin only. The example says why, since anyone serving a page from elsewhere meets it.
+- **Run together** in Chromium: the browser asked, was answered, and the reply bubble
+  filled as the words came; `<img src=x onerror=alert(1)>` typed in came back as those
+  characters, with no image on the page. The run was by hand, not a test: the parts it
+  joins are each tested on their own (`tests/host/dom.crn`, the serving tests).
+

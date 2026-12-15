@@ -1,0 +1,50 @@
+// The server of a chat page (decisions 0078, 0083 and 0085): each message is answered with a
+// reply streamed a word at a time, as a model's would be, so the page shows it as it comes.
+// A handler keeps nothing between requests (C0295), so the history lives on the page.
+//
+//     cairn run examples/13-chat-server.crn --grant Serve,Clock --listen 127.0.0.1:8080
+//
+// The page, `14-chat-page.crn`, is served from somewhere else, so this says that page may ask:
+// it sends JSON, which no page can send to another site without asking first (the server
+// refuses a `POST` that could have been sent unasked), and the asking is answered here.
+
+uses Serve, Clock;
+
+using Std.Http;
+using Std.Time;
+
+record Message(string Text);
+
+let page = "http://127.0.0.1:8000";
+
+// A stand-in for a model: the reply, a word at a time, a moment apart, and then `done`.
+async Stream<ServerEvent> Reply(string said) uses Clock {
+    foreach (word in $"You said: {said}".Split(" ")) {
+        await Time.Sleep(Duration.Milliseconds(80L));
+        yield ServerEvent($"{word} ");
+    }
+    yield ServerEvent("", "done");
+}
+
+async Response Handle(Request request) uses Clock {
+    if (request.Path != "/chat") {
+        return Response.Status(404);
+    }
+    // The browser's question before it sends JSON from another site.
+    if (request.Method == "OPTIONS") {
+        return Response.Status(204)
+            .WithHeader("Access-Control-Allow-Origin", page)
+            .WithHeader("Access-Control-Allow-Methods", "POST")
+            .WithHeader("Access-Control-Allow-Headers", "Content-Type");
+    }
+    if (request.Method != "POST") {
+        return Response.Status(405);
+    }
+    let answer = match request.Json<Message>() {
+        Ok(m) => if (m.Text.Trim() == "") Response.Text("say something").WithStatus(400) else Response.Events(Reply(m.Text.Trim())),
+        Err(e) => Response.Invalid(e),
+    };
+    return answer.WithHeader("Access-Control-Allow-Origin", page);
+}
+
+await Http.Serve(Handle);

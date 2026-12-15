@@ -34,6 +34,8 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools |
 | [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores |
 | [11-numbers.crn](../examples/11-numbers.crn) | Numbers, loops and `match` on tuples: what `cairn run` compiles in Phase 1 |
+| [13-chat-server.crn](../examples/13-chat-server.crn) | **Serving:** a reply streamed as server-sent events, a word at a time, answering the browser's preflight (decision 0085) |
+| [14-chat-page.crn](../examples/14-chat-page.crn) | **A page:** `Std.Dom` and `Std.Http` together, text that never becomes markup, a reply shown as it streams in (decision 0085) |
 | [12-shop/](../examples/12-shop/) | **A project:** several files, a namespace for each folder, `using`, `private`, constants, and tests under `tests/` (decision 0039) |
 
 ## Open questions for v0

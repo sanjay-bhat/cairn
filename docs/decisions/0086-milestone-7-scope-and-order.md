@@ -156,4 +156,18 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   with the path the function names. `scripts/test-starters.mjs` makes the starter both
   ways, runs its tests, serves it under `workerd` as its `wrangler.toml` says, and builds
   the example's form from its own Vite configuration and uses it in Chromium.
+- **Step 7, the measurements**, built 15 December 2026, on the benchmarks page and run by
+  every build of the site. Milestone 6 hadn't built the `extern` half of decision 0065's
+  crossing benchmark, so this step times both directions. On the maintainer's laptop (an
+  Intel i9-9980HK, Node 24): the npm compiler checks `examples/12-shop` in 111 ms against
+  the native 7 ms, and the 5,800 lines of `apps/films` in 232 ms against 53 ms; Node and
+  the compiler take 73 ms to start, and once loaded a check of the films takes 104 ms. A
+  call carrying nothing crosses in 35 to 49 ns. **A call carrying a record of three fields
+  costs about 2.5 µs either way, about 500 times the same call within TypeScript**, and a
+  list of a thousand records 0.37 ms into Cairn and 2.6 ms out through an `extern`. A
+  profile of the record's call puts about 70% of it in two of the loader's helpers,
+  `js_push` and `own`, which write each item and each field with `Object.defineProperty`
+  and a new descriptor, as decision 0068 has them do so that a setter planted on a
+  prototype never sees a value. The cost is in how the values are written, not in copying
+  them, and is the next thing to make cheaper without giving up that rule.
 

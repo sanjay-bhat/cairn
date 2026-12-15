@@ -1,0 +1,81 @@
+// What crossing between Cairn and JavaScript costs (decision 0065, item 3), timed by
+// `scripts/bench-crossing.mjs`. TypeScript calls the `public` functions, each value copied
+// and checked on the way (decision 0049); the `...Times` functions make the same call
+// inside Cairn, and through an `extern` into JavaScript, n times, for the other side.
+public record Line(string Item, int Qty, int Cents);
+
+public int Nothing() => 0;
+
+public Line Echo(Line line) => line;
+
+public int Total(List<Line> lines) {
+    var total = 0;
+    foreach (line in lines) {
+        total += line.Qty * line.Cents;
+    }
+    return total;
+}
+
+// The same calls, within Cairn.
+public int NothingTimes(int n) {
+    var sum = 0;
+    for (var i = 0; i < n; i++) {
+        sum += Nothing();
+    }
+    return sum;
+}
+
+public int EchoTimes(Line line, int n) {
+    var sum = 0;
+    for (var i = 0; i < n; i++) {
+        sum += Echo(line).Qty;
+    }
+    return sum;
+}
+
+public int TotalTimes(List<Line> lines, int n) {
+    var sum = 0;
+    for (var i = 0; i < n; i++) {
+        // Counted, not added: a thousand totals would pass what an `int` holds.
+        if (Total(lines) > 0) {
+            sum += 1;
+        }
+    }
+    return sum;
+}
+
+// And into JavaScript: the module `side` is the benchmark's own.
+[Js("nothing", module: "side")]
+extern int JsNothing() uses Ffi;
+
+[Js("echo", module: "side")]
+extern Line JsEcho(Line line) uses Ffi;
+
+[Js("total", module: "side")]
+extern int JsTotal(List<Line> lines) uses Ffi;
+
+public int JsNothingTimes(int n) uses Ffi {
+    var sum = 0;
+    for (var i = 0; i < n; i++) {
+        sum += JsNothing();
+    }
+    return sum;
+}
+
+public int JsEchoTimes(Line line, int n) uses Ffi {
+    var sum = 0;
+    for (var i = 0; i < n; i++) {
+        sum += JsEcho(line).Qty;
+    }
+    return sum;
+}
+
+public int JsTotalTimes(List<Line> lines, int n) uses Ffi {
+    var sum = 0;
+    for (var i = 0; i < n; i++) {
+        if (JsTotal(lines) > 0) {
+            sum += 1;
+        }
+    }
+    return sum;
+}

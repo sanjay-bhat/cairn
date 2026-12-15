@@ -4548,3 +4548,19 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   `vite.config.mjs`, showed the rules' totals and refusals in Chromium, and the server
   took the order it placed.
 
+## 2026-12-15: milestone 7, step 7: the measurements
+
+- **Found first.** Decision 0065 gave milestone 6 the `extern` half of the crossing
+  benchmark, and it wasn't built. This step times both directions.
+- **Attempt.** `scripts/bench-crossing.mjs`, run by the site's build with the compiler it
+  makes for the playground, so the page's numbers come from the same build as the page.
+  The benchmark's own loop overflowed at first: it added up 3,000 totals of a thousand
+  lines, past what an `int` holds, and Cairn stopped it. It counts them instead.
+- **What happened.** From npm, a command costs about 100 to 250 ms more than the native
+  one, of which 73 ms is Node and the compiler starting. A call carrying nothing crosses in
+  35 to 49 ns, and one carrying a record of three fields in about 2.5 µs, either way:
+  about 500 times the same call within TypeScript. A profile put about 70% of that in the
+  loader writing each field and each list item with `Object.defineProperty` and a fresh
+  descriptor (decision 0068's rule against prototype setters), not in the copying itself.
+  Recorded, and next to make cheaper while keeping the rule.
+

@@ -38,6 +38,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
     ("fmt", "Format source files (one style, no options)", 3),
     ("fix", "Apply every fix the compiler is certain of", 4),
     ("why", "Show the chains of calls that need a capability", 4),
+    (
+        "new",
+        "Make a project from a starter (`cairn new edge my-worker`)",
+        4,
+    ),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -52,7 +57,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "fmt", "fix", "why", "lsp", "mcp",
+    "check", "build", "run", "test", "fmt", "fix", "why", "new", "lsp", "mcp",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -98,6 +103,7 @@ fn usage() -> String {
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
+    out.push_str("cairn new <starter> <folder>\n");
     out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>\n");
     out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
@@ -118,6 +124,7 @@ fn run(args: &[String]) -> Outcome {
         Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
         Some("fix") => fix_command(&args[1..]),
         Some("why") => why::why_command(&args[1..]),
+        Some("new") => new_command(&args[1..]),
         Some("types") => types_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
@@ -240,6 +247,49 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     } else {
         w.round(&o, read)
     }
+}
+
+/// `cairn new <starter> <folder>`: a project from one of the starters (decisions 0049 and
+/// 0086), named for its folder, which has to be new or empty. The files are the compiler's
+/// (`starter.rs`), so `npx cairn-lang new` writes the same ones.
+fn new_command(args: &[String]) -> Outcome {
+    let usage = "error: `cairn new` takes a starter and a folder, like `cairn new edge my-worker`";
+    let (kind, folder) = match args {
+        [kind, folder] if !kind.starts_with('-') && !folder.starts_with('-') => (kind, folder),
+        _ => return Outcome::fail(usage.into()),
+    };
+    let dir = Path::new(folder);
+    let empty = match std::fs::read_dir(dir) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(_) => !dir.exists(),
+    };
+    if !empty {
+        return Outcome::fail(format!(
+            "error: {folder} isn't empty: `cairn new` makes a project in a new folder, or an empty one"
+        ));
+    }
+    let name = match dir.file_name() {
+        Some(n) => n.to_string_lossy().into_owned(),
+        None => std::env::current_dir()
+            .ok()
+            .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default(),
+    };
+    let files = match cairn_compiler::starter::starter(kind, &name, VERSION) {
+        Ok(f) => f,
+        Err(why) => return Outcome::fail(format!("error: {why}")),
+    };
+    for (path, text) in &files {
+        let file = dir.join(path);
+        let written = file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&file, text));
+        if let Err(e) = written {
+            return Outcome::fail(format!("error: can't write {}: {e}", file.display()));
+        }
+    }
+    Outcome::ok(cairn_compiler::starter::made(kind, folder))
 }
 
 /// The most rounds `cairn fix` makes: a fix can uncover another (a `null` inside a `new`),

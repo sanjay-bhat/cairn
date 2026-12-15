@@ -4531,3 +4531,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   test of a binding to a module stops when the program loads. Left for later; the spec
   no longer says it.
 
+## 2026-12-15: milestone 7, step 6: `cairn new edge` and the shared rules
+
+- **Decided.** Sanjay chose `cairn new edge <folder>` in both commands, `wrangler.toml` for
+  the starter's host, and JavaScript on both sides of the shared-rules example.
+- **Attempt.** The template is a real project in the repository, so it is checked, tested
+  and formatted as it stands, and `cairn new` only renames it. The compiler embeds it, so
+  the native and npm commands can't write different starters.
+- **What happened.** The handler first sat in `src/main.crn`, where a test can't reach it:
+  the entry file's declarations are its own. It moved to `src/handler.crn`. The example's
+  catalogue was first a top-level `let` of a map, which a project refuses (a constant is a
+  literal), so it is a function, `Price`. A shell command that wrote the example's
+  JavaScript was stopped by a safety check that couldn't read its quoting; nothing was
+  removed, and the files were written another way. Then the worker served under `workerd`
+  from what `cairn build` wrote, and the form, built from the example's own
+  `vite.config.mjs`, showed the rules' totals and refusals in Chromium, and the server
+  took the order it placed.
+

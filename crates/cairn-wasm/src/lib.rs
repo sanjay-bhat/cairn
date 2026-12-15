@@ -130,6 +130,29 @@ pub fn request(input: &str) -> Reply {
         Err(e) => return fail(format!("error: the request isn't JSON: {e}\n")),
     };
     let command = req.get("command").as_str().unwrap_or("");
+    // `cairn new`: the starter's files for the JavaScript to write, and what to say after.
+    if command == "new" {
+        let kind = req.get("kind").as_str().unwrap_or("");
+        let folder = req.get("folder").as_str().unwrap_or("");
+        let name = req.get("name").as_str().unwrap_or("");
+        return match cairn_compiler::starter::starter(kind, name, version()) {
+            Ok(files) => {
+                let list: Vec<String> = files
+                    .iter()
+                    .map(|(p, text)| format!("[{},{}]", json_str(p), json_str(text)))
+                    .collect();
+                Reply {
+                    json: format!(
+                        "{{\"ok\":true,\"files\":[{}],\"said\":{}}}",
+                        list.join(","),
+                        json_str(&cairn_compiler::starter::made(kind, folder))
+                    ),
+                    wasm: Vec::new(),
+                }
+            }
+            Err(why) => fail(format!("error: {why}\n")),
+        };
+    }
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {

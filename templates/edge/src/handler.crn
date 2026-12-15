@@ -1,0 +1,10 @@
+// What the worker answers. `src/main.crn` hands it to `Http.Serve`; the tests call it with a
+// request they make, with no network.
+using Std.Http;
+
+async Response Handle(Request request) {
+    if (request.Method == "GET" && request.Path == "/") {
+        return Response.Text($"hello, {request.Query("name") ?? "world"}");
+    }
+    return Response.Status(404);
+}

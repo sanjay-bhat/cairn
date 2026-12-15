@@ -1,0 +1,18 @@
+test "an empty order can't be placed" {
+    Assert.Equal(Problems(Order([], None)), ["add at least one item"]);
+}
+
+test "an item the catalogue doesn't have, and a quantity out of range, are named" {
+    let order = Order([Line("pen", 0), Line("kite", 1)], Some("FREE"));
+    Assert.Equal(Problems(order), ["pen: between 1 and 99, please", "we don't sell \"kite\"", "there is no coupon \"FREE\""]);
+}
+
+test "small orders pay to ship" {
+    Assert.Equal(Total(Order([Line("pen", 2)], None)), 240 + 499);
+}
+
+test "the coupon comes off before shipping is decided" {
+    // 2 bags are 4800: 4320 with the coupon, still under 5000, so shipping is added.
+    Assert.Equal(Total(Order([Line("bag", 2)], Some("SPRING10"))), 4320 + 499);
+    Assert.Equal(Total(Order([Line("bag", 3)], None)), 7200);
+}

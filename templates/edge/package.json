@@ -1,0 +1,15 @@
+{
+  "name": "edge-starter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cairn build src/main.crn",
+    "test": "cairn test",
+    "dev": "cairn build src/main.crn && wrangler dev",
+    "deploy": "cairn build src/main.crn && wrangler deploy"
+  },
+  "devDependencies": {
+    "cairn-lang": "*",
+    "wrangler": "4.173.1"
+  }
+}

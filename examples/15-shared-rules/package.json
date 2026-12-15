@@ -1,0 +1,16 @@
+{
+  "name": "shared-rules",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "rules": "cairn build src/order.crn",
+    "test": "cairn test",
+    "server": "node server.mjs",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "cairn-lang": "*",
+    "vite": "8.4.4"
+  }
+}

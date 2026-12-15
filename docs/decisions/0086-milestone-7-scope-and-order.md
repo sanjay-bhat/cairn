@@ -143,4 +143,17 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   `--emit reach` lists the modules, which the pull-request summary shows when one is new or
   changes version. Not done: the registry checks, age and provenance with `cairn add`; and
   `cairn test` hands a test no modules at all, which chapter 6 said it did.
+- **Step 6, the starter and the worked example**, built 15 December 2026. Sanjay chose
+  `cairn new edge <folder>`, in the native command and the npm one, which answers 0049's
+  open question of how the starter is copied; `wrangler.toml` as its host configuration,
+  checked in CI under the pinned `workerd`; and, in the example, JavaScript importing the
+  rules on both sides. The starter is `templates/edge/`, a working project named
+  `edge-starter` whose name `cairn new` replaces with the folder's; the compiler embeds its
+  files (`starter.rs`), so both commands write the same ones. Its handler is in a file of
+  its own, since the entry file's declarations are its alone and a test couldn't call
+  them. `examples/15-shared-rules/` prices an order from its own catalogue, so the server
+  never takes a price from the browser, and its server refuses an order of the wrong shape
+  with the path the function names. `scripts/test-starters.mjs` makes the starter both
+  ways, runs its tests, serves it under `workerd` as its `wrangler.toml` says, and builds
+  the example's form from its own Vite configuration and uses it in Chromium.
 

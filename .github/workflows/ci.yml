@@ -127,6 +127,10 @@ jobs:
       - name: The plugin builds in Rollup and Vite
         if: matrix.hosts != 'node' && matrix.hosts != 'safari'
         run: node scripts/test-plugin.mjs
+      # `cairn new edge` both ways, served under workerd, and examples/15-shared-rules.
+      - name: The starter and the shared-rules example work
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/test-starters.mjs --cairn target/debug/cairn
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable

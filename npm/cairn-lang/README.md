@@ -9,6 +9,7 @@ npx cairn-lang build pricing.crn     # pricing.wasm, pricing.mjs and pricing.d.m
 npx cairn-lang run --grant Net app.crn
 npx cairn-lang types pricing.crn     # pricing.crn.d.ts, for a bundler's import
 npx cairn-lang test                  # every test of the project, each on a fresh instance
+npx cairn-lang new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
 ```
 
 - **No dependencies, and nothing runs when it is installed.** The package is one WebAssembly

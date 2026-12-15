@@ -124,6 +124,7 @@ cairn build <file.crn>
 cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>
 cairn fmt [--check] <file.crn>...
 cairn types [--check] <file.crn>
+cairn new <starter> <folder>
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
@@ -379,6 +380,33 @@ const commands = {
     }
     out(reply.stdout);
     return reply.success ? 0 : 1;
+  },
+
+  // `cairn new <starter> <folder>`: the files are the compiler's, as the native command's.
+  async new(args) {
+    const usage = "error: `cairn new` takes a starter and a folder, like `cairn new edge my-worker`\n";
+    if (args.length !== 2 || args.some((a) => a.startsWith("-"))) {
+      err(usage);
+      return 1;
+    }
+    const [kind, folder] = args;
+    const empty = existsSync(folder) ? statSync(folder).isDirectory() && readdirSync(folder).length === 0 : true;
+    if (!empty) {
+      err(`error: ${folder} isn't empty: \`cairn new\` makes a project in a new folder, or an empty one\n`);
+      return 1;
+    }
+    const name = basename(resolve(folder));
+    const reply = await (await compile()).request({ command: "new", kind, folder, name });
+    if (!reply.ok) {
+      err(reply.stderr);
+      return 1;
+    }
+    for (const [path, text] of reply.files) {
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      writeFileSync(join(folder, path), text);
+    }
+    out(reply.said);
+    return 0;
   },
 
   async types(args) {

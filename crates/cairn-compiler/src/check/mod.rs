@@ -4995,6 +4995,35 @@ impl Checker<'_> {
                 }
                 // `[:][1]`: what is indexed has to say what it holds.
                 self.open_type(base, &bt);
+                // `Many()[0]`, where `Many` is `async`: a task, not what it gives. It used to
+                // pass, and the build then refused it, or said nothing (the fuzzer's seed 510).
+                if let Ty::Task(inner) = &bt {
+                    self.value(index, None);
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("a task of `{inner}` can't be indexed"),
+                            base.span,
+                        )
+                        .with_label("`await` it for what it gives")
+                        .with_certain_fix(
+                            "await it",
+                            vec![Edit {
+                                span: base.span,
+                                replacement: format!(
+                                    "(await {})",
+                                    self.src
+                                        .get(
+                                            (base.span.start - self.base) as usize
+                                                ..(base.span.end - self.base) as usize
+                                        )
+                                        .unwrap_or("")
+                                ),
+                            }],
+                        ),
+                    );
+                    return Ty::Unknown;
+                }
                 let is_range = matches!(index.kind, ExprKind::Range { .. });
                 match bt {
                     Ty::Buffer(t) => {

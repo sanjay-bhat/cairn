@@ -4367,3 +4367,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   answers RFC 8032's one-byte test right and only the empty message wrong. On Safari a
   signature on an empty message ends the program, saying so; every other is checked.
 
+## 2026-12-15: the pull request's checks: a fuzzer seed and CodeQL
+
+- **The fuzzer, seed 510.** On the milestone's pull request one of the two seeds broke:
+  `MakeStreams()[0]`, an index on the result of an `async` call not awaited, passed the
+  check and failed to build without saying why. A member of a task was already refused
+  (seed 290); an index wasn't. It is C0204 now, with a fix that awaits it, and a corpus
+  program.
+- **CodeQL.** Eleven alerts open on the pull request's merge, ten of them open on `main`
+  already: the home page wrote values from its own data as markup without escaping them
+  (the build writes that data, so nothing reached it from outside, but nothing stopped it
+  either); `editors/build.mjs` escaped two of the characters a pattern reads specially;
+  the history test's check for inline scripts missed `<SCRIPT>`; and the hosts script built
+  code from names without making them literals. All eleven fixed in the code, none
+  dismissed.
+

@@ -90,12 +90,17 @@ const run = (cmd, argv, opts = {}) =>
     p.on("error", (e) => done({ out, err: String(e), code: -1 }));
   });
 
+// A value written into code run in a page or a worker: as a JavaScript literal, with
+// nothing in it that could end the literal or the script it sits in (CodeQL's
+// js/bad-code-sanitization). The names are the corpus's own files, but code is never built
+// from a value that hasn't been through this.
+const literal = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 // What a page or a worker runs: the program's own loader, given somewhere to print.
 const harness = (name, grant = []) => `
   const lines = [];
   const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
-  const { instantiate } = await import("./${name}.mjs");
-  const { call } = await instantiate({ output, grant: ${JSON.stringify(grant)} });
+  const { instantiate } = await import(${literal(`./${name}.mjs`)});
+  const { call } = await instantiate({ output, grant: ${literal(grant)} });
   await call("main");
   return lines.join("");`;
 
@@ -123,8 +128,8 @@ const pageHarness = (name, grant) => `
   const drop = EventTarget.prototype.removeEventListener;
   EventTarget.prototype.addEventListener = function (...a) { listening++; return add.apply(this, a); };
   EventTarget.prototype.removeEventListener = function (...a) { listening--; return drop.apply(this, a); };
-  const { instantiate } = await import("./${name}.mjs");
-  const { call } = await instantiate({ output, grant: ${JSON.stringify(grant)} });
+  const { instantiate } = await import(${literal(`./${name}.mjs`)});
+  const { call } = await instantiate({ output, grant: ${literal(grant)} });
   const main = call("main");
   main.catch(() => {});
   ${DRIVER}

@@ -558,6 +558,7 @@ def main():
     if r.returncode != 0:
         sys.exit(f"site/art/landscape.crn didn't build:\n{r.stdout}{r.stderr}")
     shutil.copy(os.path.join(ROOT, "site/art.js"), os.path.join(out, "art.js"))
+    shutil.copy(os.path.join(ROOT, "site/sky.js"), os.path.join(out, "sky.js"))
     data["art"] = {"source": read("site/art/landscape.crn"), "bytes": os.path.getsize(art_wasm)}
 
     two_sum = read("examples/02-two-sum.crn")

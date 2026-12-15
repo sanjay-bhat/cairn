@@ -4481,3 +4481,13 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   that never ends under `--timeout`, a missing file and the bad options. They matched on
   the first full run.
 
+
+## 2026-12-15: fuzz seed 590: `Task()` reached the code generator
+
+- **What happened.** The fuzzer changed a program into `await foreach (x in (await Task())[0])`.
+  The checker treats `Task` as a standard module, for `Task.All` and `Task.Race`, and that
+  branch refused calls only to `Console`, `Log`, `Math`, `Assert` and `Std`, so a bare
+  `Task()` passed. On its own it then stopped as something the code generator can't build
+  yet; in an `await foreach` it was an internal error.
+- **Decided.** `Task()` is refused as a type, C0207, with a note saying where a task comes
+  from; `tests/corpus/errors/C0207-task-called.crn`.

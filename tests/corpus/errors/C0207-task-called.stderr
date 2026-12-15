@@ -1,0 +1,7 @@
+error[C0207]: `Task` is a type, not a function
+  --> errors/C0207-task-called.crn:2:28
+   |
+ 2 | await foreach (x in (await Task())[0]) {
+   |                            ^^^^ can't be called
+   = note: a task is what an `async` function gives when it's called without `await`
+

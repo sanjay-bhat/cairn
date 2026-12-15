@@ -7799,6 +7799,22 @@ impl Checker<'_> {
                 // modules that are here already (`Console`, `Math`, `Assert`) can't be.
                 if let Some(module) = self.std_module(callee) {
                     self.args_unknown(args);
+                    // `Task()`: a type, made only by calling an `async` function (fuzz seed
+                    // 590: it got as far as the code generator).
+                    if module == "Task" {
+                        self.err(
+                            Diagnostic::error(
+                                "C0207",
+                                "`Task` is a type, not a function".to_string(),
+                                callee.span,
+                            )
+                            .with_label("can't be called")
+                            .with_note(
+                                "a task is what an `async` function gives when it's called without `await`",
+                            ),
+                        );
+                        return Ty::Unknown;
+                    }
                     if ["Console", "Log", "Math", "Assert", "Std"].contains(&module) {
                         self.err(
                             Diagnostic::error(

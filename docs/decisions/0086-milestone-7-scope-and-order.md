@@ -86,4 +86,26 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   with `tsc` in strict mode where one is installed. TypeScript 7.0.2 is pinned in
   `tests/hosts` (the maintainer's word, 15 December 2026), and CI's hosts job runs the
   check with it.
+- **Step 3, the package, first part**, built 15 December 2026. The experiment: the whole
+  command-line tool compiles to WebAssembly, to a module of 38 KB that does nothing, since
+  every file read, process and terminal call it makes (about two hundred) fails there; so
+  `lsp` and `mcp` aren't in the package, as 0049 allowed. The package carries the compiler
+  the playground runs, given a request for a file or a project whose files its JavaScript
+  read, and a `cairn` command with `check`, `build`, `run`, `fmt` and `types`. To do that
+  with no file access of its own, the manifest's reading and the project's layout moved into
+  the compiler as pure functions, which the native command calls too. `scripts/test-npm.mjs`
+  holds it to the native command: every corpus program's report word for word (but one,
+  nested past the browser's stack, which stops at another column), every build byte for
+  byte, every run, and a project. `--release` is still the native command's.
+- **Step 3, second part: `cairn test`**, built the same day. The test command's work that
+  needs no files and no processes moved into the compiler (`testing.rs`): the runner a
+  module of tests runs under, reading back what it wrote, the steps a run takes over files
+  and projects, and the report. The native command reads the files and starts Node around
+  it, and so does the package's JavaScript, which runs each module of tests in a folder of
+  its own as the native command does. The compiler built for the browser can't start a
+  process, so it gives back the next module to run and is asked again with what the run
+  wrote; it keeps what the steps before found between the two calls, so each file or
+  project is built twice at most. `scripts/test-npm.mjs` holds the report to the native
+  one, but for the times, on every file and project of the corpus with tests, the
+  examples, a failing test, one that never ends, a missing file and every option.
 

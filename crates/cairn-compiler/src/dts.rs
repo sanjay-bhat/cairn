@@ -8,8 +8,8 @@
 //! `name.crn.d.ts` beside the source, for `import { Price } from "./name.crn"` through the
 //! plugin, which exports the functions themselves.
 
+use crate::codegen;
 use crate::json::{self, Value};
-use cairn_compiler::codegen;
 use std::collections::{HashMap, HashSet};
 
 /// Which file the declarations are for.

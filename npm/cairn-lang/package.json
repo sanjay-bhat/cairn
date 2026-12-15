@@ -1,0 +1,29 @@
+{
+  "name": "cairn-lang",
+  "version": "0.0.0",
+  "description": "The Cairn compiler as WebAssembly: check, build, run, format and type Cairn programs from npm, with no dependencies and nothing run at install.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "bin": {
+    "cairn": "./cli.mjs"
+  },
+  "exports": {
+    "./compiler": "./compiler.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "cli.mjs",
+    "compiler.mjs",
+    "compiler.wasm",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sanjay-bhat/cairn.git",
+    "directory": "npm/cairn-lang"
+  },
+  "homepage": "https://cairnlang.ing"
+}

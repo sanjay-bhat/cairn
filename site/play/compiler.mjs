@@ -30,7 +30,7 @@ async function fetchModule(url) {
 
 /**
  * Loads the compiler. `source` is the URL of compiler.wasm, or its bytes.
- * Returns { version, check, build, format }.
+ * Returns { version, check, build, request, format }.
  */
 export async function loadCompiler(source = new URL("./compiler.wasm", import.meta.url)) {
   const module =
@@ -82,6 +82,28 @@ export async function loadCompiler(source = new URL("./compiler.wasm", import.me
     check: (source, name = "main.crn") => check(source, name, false),
     /** The same, and if there are no errors, `wasm`: the compiled program. */
     build: (source, name = "main.crn") => check(source, name, true),
+    /**
+     * One request of the `cairn` command from npm (crates/cairn-wasm's `request`): what the
+     * native command would print, and for a build the loader, its types and `wasm`.
+     */
+    request: (input) =>
+      guarded(() => {
+        x.cairn_request(...put(JSON.stringify(input)));
+        const reply = JSON.parse(text.decode(slot(0)));
+        if (reply.ok && reply.loader !== undefined) reply.wasm = slot(1);
+        return reply;
+      }),
+    /**
+     * `cairn test` from npm: the next module of tests to run under Node (`pending`, with its
+     * `runner`, `loader` and `wasm`), given what the runs so far wrote; or the report.
+     */
+    test: (input) =>
+      guarded(() => {
+        x.cairn_test(...put(JSON.stringify(input)));
+        const reply = JSON.parse(text.decode(slot(0)));
+        if (reply.pending) reply.wasm = slot(1);
+        return reply;
+      }),
     /** `cairn fmt`: { ok, text }, the formatted source or why it was left alone. */
     format: (source, name = "main.crn") =>
       guarded(() => {

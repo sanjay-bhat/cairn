@@ -4443,3 +4443,41 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   it as with 5.9, and it refuses a string price where a number goes. CI's hosts job, which
   installs those packages, runs the types test with it.
 
+## 2026-12-15: milestone 7, step 3: the package, first part
+
+- **The experiment** decision 0049 set: does the whole command line compile to WebAssembly?
+  It does, to a module of 38 KB that does nothing: on that target every file read, process
+  and terminal call fails when it runs, and the command line makes about two hundred of
+  them. So `lsp` and `mcp` stay native, as 0049 allowed for.
+- **Built.** `npm/cairn-lang`: the compiler the playground runs, given one request for a file
+  or a whole project whose files the package's JavaScript read, and a `cairn` command with
+  `check`, `build`, `run`, `fmt` and `types`. The compiler still reads nothing: reading
+  `cairn.toml` and laying out a project's namespaces moved into the compiler as pure
+  functions (`manifest.rs`), which the native command now calls too, and the JSON reader and
+  the declarations writer moved with them.
+- **Held to the native command** by `scripts/test-npm.mjs`: 355 programs checked with the
+  same words, 142 built to the same bytes (module, loader and types), 141 run with the same
+  output and exit, and a project. The first run found the npm command letting the loader
+  refuse an ungranted capability in other words than the native command's: it now refuses
+  first, in the native words. One program differs and is left out: nested past the
+  browser's stack, the WebAssembly compiler stops reading it at another column of the same
+  line. One is nondeterministic and left out: its log records carry the time.
+- **Not yet.** `cairn test` (its report is written by the command line's own code, which has
+  to move as the project's layout did) and `--release`.
+
+## 2026-12-15: `cairn test` in the package
+
+- **Attempt.** Move what `cairn test` decides and says into the compiler (`testing.rs`), so
+  the package and the native command share it, and keep files and Node outside it, given
+  as two functions: one that reads a file, one that runs a module of tests.
+- **What happened.** The browser compiler can't call the JavaScript back to run Node, so it
+  answers with the module to run and is asked again with the run's results. The first
+  version did all the work again up to there on every call, which builds the first file
+  as many times as there are files. Now it keeps the earlier steps' results between calls
+  and builds each step twice at most. The npm command takes 1.8 seconds to test the
+  examples; the native one takes 1.6.
+- **Held to the native command** by `scripts/test-npm.mjs`, times left out: the corpus's
+  files and projects with tests, the examples as text and as JSON, a failing test, a test
+  that never ends under `--timeout`, a missing file and the bad options. They matched on
+  the first full run.
+

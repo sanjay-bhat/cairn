@@ -1,0 +1,3 @@
+compiler.wasm
+compiler.mjs
+*.tgz

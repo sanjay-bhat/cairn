@@ -1,0 +1,146 @@
+// Holds `cairn` from npm (npm/cairn-lang, decisions 0049 and 0086) to the native command:
+// for every program of the corpus, `check` says the same thing word for word; for the run
+// corpus, `build` writes the same module, loader and types, byte for byte, and `run` prints
+// the same and ends the same; a project (examples/12-shop) checks, builds and runs the same;
+// `test` reports the same (but for how long each test took) on every file and project with
+// tests, with each option; and `fmt --check`, `types` and the commands the package leaves to
+// the native one behave.
+//
+//   node scripts/build-npm.mjs && node scripts/test-npm.mjs [--cairn target/release/cairn]
+
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "..");
+const at = process.argv.indexOf("--cairn");
+const cairn = resolve(at > 0 ? process.argv[at + 1] : join(root, "target/release/cairn"));
+const npm = join(root, "npm/cairn-lang/cli.mjs");
+const native = (args, cwd) => spawnSync(cairn, args, { cwd, encoding: "utf8" });
+const ours = (args, cwd) => spawnSync(process.execPath, [npm, ...args], { cwd, encoding: "utf8" });
+const bad = [];
+const same = (what, a, b) => {
+  if (a.status !== b.status || a.stdout !== b.stdout || a.stderr !== b.stderr) {
+    const say = (r) => `exit ${r.status}: ${(r.stdout + r.stderr).trim().split("\n").slice(0, 3).join(" | ")}`;
+    bad.push(`${what}\n    native ${say(a)}\n    npm    ${say(b)}`);
+  }
+};
+
+// `check`, every program of the corpus, each as the native command says it.
+let checked = 0;
+for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
+  for (const f of readdirSync(join(root, dir)).filter((f) => f.endsWith(".crn"))) {
+    // Nested past what the browser's stack holds, the WebAssembly compiler stops reading at
+    // another place in the same line, and says the same thing there.
+    if (f === "C0116-too-deep.crn") continue;
+    same(`check ${dir}/${f}`, native(["check", `${dir}/${f}`], root), ours(["check", `${dir}/${f}`], root));
+    checked++;
+  }
+}
+
+// `build` and `run`, the run corpus, each in a folder of its own.
+const grants = { uses: "Db,Clock", "std-time-and-random": "Clock,Random", "async-extern": "Ffi", "plain-function-as-task": "Clock", "extern-globals": "Ffi", "extern-values": "Ffi", "extern-collections": "Ffi", "extern-patch": "Ffi" };
+let built = 0;
+let tested = 0;
+let ran = 0;
+const work = mkdtempSync(join(tmpdir(), "cairn-npm-"));
+try {
+  for (const f of readdirSync(join(root, "tests/corpus/run")).filter((f) => f.endsWith(".crn"))) {
+    const name = f.slice(0, -4);
+    const [a, b] = ["native", "npm"].map((side) => {
+      const dir = join(work, side, name);
+      cpSync(join(root, "tests/corpus/run", f), join(dir, f), { recursive: true });
+      return dir;
+    });
+    const na = native(["build", f], a);
+    const nb = ours(["build", f], b);
+    if (na.status !== 0) continue;
+    if (nb.status !== 0) {
+      bad.push(`build ${f}: npm failed: ${nb.stderr.trim().split("\n")[0]}`);
+      continue;
+    }
+    for (const ext of ["wasm", "mjs", "d.mts"]) {
+      if (!readFileSync(join(a, `${name}.${ext}`)).equals(readFileSync(join(b, `${name}.${ext}`)))) bad.push(`build ${f}: its .${ext} differs`);
+    }
+    built++;
+    const stdin = readFileSync(join(root, "tests/corpus/run", f), "utf8");
+    // Its records carry the time, which no two runs share.
+    if (/^\/\/@ (input|args)/m.test(stdin) || name === "log-records") continue;
+    const grant = grants[name] ? ["--grant", grants[name]] : [];
+    same(`run ${f}`, native(["run", ...grant, f], a), ours(["run", ...grant, f], b));
+    ran++;
+  }
+
+  // A project: checked, built and run from its own folder.
+  const shop = join(work, "shop");
+  cpSync(join(root, "examples/12-shop"), shop, { recursive: true });
+  const shopNpm = join(work, "shop-npm");
+  cpSync(join(root, "examples/12-shop"), shopNpm, { recursive: true });
+  same("check examples/12-shop", native(["check", "."], shop), ours(["check", "."], shopNpm));
+  same("run examples/12-shop", native(["run", "src/main.crn"], shop), ours(["run", "src/main.crn"], shopNpm));
+  const pa = native(["build", "src/main.crn"], shop);
+  const pb = ours(["build", "src/main.crn"], shopNpm);
+  if (pa.status !== 0 || pb.status !== 0) bad.push(`build examples/12-shop: ${pb.stderr.trim()}`);
+  else if (!readFileSync(join(shop, "shop.wasm")).equals(readFileSync(join(shopNpm, "shop.wasm")))) bad.push("build examples/12-shop: the module differs");
+
+  // `types`, and its `--check`.
+  const typed = join(work, "types");
+  cpSync(join(root, "tests/types/shop.crn"), join(typed, "shop.crn"));
+  const t = ours(["types", "shop.crn"], typed);
+  if (t.status !== 0 || readFileSync(join(typed, "shop.crn.d.ts"), "utf8") !== readFileSync(join(root, "tests/types/shop.crn.d.ts.expected"), "utf8")) bad.push(`types: ${t.stderr.trim()}`);
+  if (ours(["types", "--check", "shop.crn"], typed).status !== 0) bad.push("types --check: says out of date when it isn't");
+
+  // `fmt --check` on a formatted file and on one that isn't.
+  if (ours(["fmt", "--check", "tests/corpus/run/hello.crn"], root).status !== 0) bad.push("fmt --check: a formatted file said otherwise");
+  const messy = join(work, "messy.crn");
+  cpSync(join(root, "tests/corpus/run/hello.crn"), messy);
+  readFileSync(messy);
+  spawnSync("sh", ["-c", `printf 'Console.Print(  "x"  );\\n' > ${JSON.stringify(messy)}`]);
+  same("fmt --check, a file that changes", native(["fmt", "--check", messy], work), ours(["fmt", "--check", messy], work));
+
+  // `test`: no two runs take the same time, so the times are left out of what is compared.
+  const timeless = (r) => ({ ...r, stdout: r.stdout.replace(/\(\d+(\.\d+)? ms\)/g, "(ms)").replace(/"ms":[\d.e+-]+/g, '"ms":0') });
+  const sameTest = (what, args, cwd) => {
+    same(`test ${what}`, timeless(native(["test", ...args], cwd)), timeless(ours(["test", ...args], cwd)));
+    tested++;
+  };
+  // Every file of the corpus with tests, each named; and the examples, files and a project,
+  // named by their folder, as text and as JSON, with and without doc examples and `Net`.
+  for (const dir of ["tests/corpus/run", "tests/corpus/errors"]) {
+    for (const f of readdirSync(join(root, dir)).filter((f) => f.endsWith(".crn"))) {
+      if (readFileSync(join(root, dir, f), "utf8").includes('test "')) sameTest(`${dir}/${f}`, [`${dir}/${f}`], root);
+    }
+  }
+  sameTest("examples", ["examples"], root);
+  sameTest("--format json examples", ["--format", "json", "examples"], root);
+  sameTest("--no-doc-tests --grant Net examples", ["--no-doc-tests", "--grant", "Net", "examples"], root);
+  // Every project of the corpus, from its own folder with nothing named, and one named from
+  // here by its folder and by one of its files.
+  for (const p of readdirSync(join(root, "tests/corpus/projects"))) {
+    if (existsSync(join(root, "tests/corpus/projects", p, "cairn.toml"))) sameTest(`in ${p}`, [], join(root, "tests/corpus/projects", p));
+  }
+  sameTest("a project by its folder", ["tests/corpus/projects/tested"], root);
+  sameTest("a project by a file", ["tests/corpus/projects/tested/tests/billing"], root);
+  // A failing test, one that prints, one that never ends, and a file that isn't there.
+  const failing = join(work, "failing");
+  cpSync(join(root, "tests/corpus/run/hello.crn"), join(failing, "unused.crn"));
+  writeFileSync(join(failing, "fails.crn"), 'fn Twice(x: int) -> int {\n    return x * 2\n}\n\ntest "twice" {\n    Console.Print("said")\n    Assert.Equal(Twice(2), 5)\n}\n\ntest "ok" {\n    Assert.Equal(Twice(2), 4)\n}\n');
+  writeFileSync(join(failing, "forever.crn"), 'test "never ends" {\n    var i = 0\n    while true {\n        i += 1\n    }\n}\n');
+  sameTest("failing", ["fails.crn"], failing);
+  sameTest("--timeout 1", ["--timeout", "1", "forever.crn", "fails.crn"], failing);
+  sameTest("a file that isn't there", ["nothere.crn", "fails.crn"], failing);
+  sameTest("a folder", ["."], failing);
+  for (const args of [["--format", "xml"], ["--timeout", "0"], ["--timeout", "x"], ["--bogus"], ["--grant"], ["--grant", "nope", "fails.crn"]]) sameTest(args.join(" "), args, failing);
+
+  // What the package leaves to the native command says where to get it.
+  for (const c of ["lsp", "mcp"]) {
+    const r = ours([c], work);
+    if (r.status !== 2 || !r.stderr.includes("github.com/sanjay-bhat/cairn/releases")) bad.push(`${c}: ${r.stderr.trim()}`);
+  }
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+
+console.log(bad.length ? `npm: FAILED\n  ${bad.join("\n  ")}` : `npm: ${checked} programs checked, ${built} built and ${ran} run as the native command does, a project, and ${tested} test runs`);
+process.exit(bad.length ? 1 : 0);

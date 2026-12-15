@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-mod dts;
 mod fmt_cmd;
-mod json;
+// Shared with the compiler built for npm, which reads requests and writes declarations too.
+pub use cairn_compiler::{dts, json};
 mod lsp;
 mod mcp;
 mod project;

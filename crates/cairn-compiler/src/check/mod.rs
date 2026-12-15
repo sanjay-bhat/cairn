@@ -3947,8 +3947,13 @@ impl Checker<'_> {
                 self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
             }
         }
-        // An `async extern`'s result is what its promise settles to.
-        if let Some(why) = self.crosses(&sig.ret, true, &caps, &mut seen) {
+        // An `async extern`'s result is what its promise settles to, or for a stream each
+        // item its async iterable yields (decision 0085).
+        let given = match &sig.ret {
+            Ty::Stream(item) if f.is_async => &**item,
+            r => r,
+        };
+        if let Some(why) = self.crosses(given, true, &caps, &mut seen) {
             self.extern_type_error(&why, f.ret.span);
         }
     }

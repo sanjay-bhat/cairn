@@ -883,3 +883,101 @@ fn a_js_value_is_held_passed_back_and_converted_with_a_check() {
         "{said}"
     );
 }
+
+const STREAMS: &str = r#"
+uses Ffi;
+
+[Js("ticks", module: "clock", signal: true)]
+async extern Stream<int> Ticks(int count) uses Ffi;
+
+[Js("mixed", module: "clock")]
+async extern Stream<Result<int, JsError>> Mixed() uses Ffi;
+
+[Js("throws", module: "clock")]
+async extern Stream<Result<int, JsError>> Throws() uses Ffi;
+
+[Js("array", module: "clock")]
+async extern Stream<string> Array() uses Ffi;
+
+[Js("notIterable", module: "clock")]
+async extern Stream<int> NotIterable() uses Ffi;
+
+[Js("mixed", module: "clock")]
+async extern Stream<int> Strict() uses Ffi;
+
+async void Main() uses Ffi {
+    await foreach (n in Ticks(3)) {
+        Console.Print(n);
+    }
+    await foreach (n in Ticks(100)) {
+        if (n == 20) {
+            break;
+        }
+        Console.Print($"early {n}");
+    }
+    await foreach (r in Mixed()) {
+        Console.Print(r);
+    }
+    await foreach (r in Throws()) {
+        Console.Print(r);
+    }
+    await foreach (s in Array()) {
+        Console.Print(s);
+    }
+    await foreach (n in Strict()) {
+        Console.Print($"strict {n}");
+    }
+    Console.Print("not reached");
+}
+
+await Main();
+"#;
+
+const STREAMS_HOST: &str = r#"
+const log = [];
+const clock = {
+  ticks: async function* (count, signal) {
+    try {
+      for (let i = 1; i <= count; i++) { await null; yield i * 10; }
+    } finally { log.push(`ticks(${count}) finally, aborted ${signal.aborted}`); }
+  },
+  mixed: async function* () { yield 1; yield "two"; yield 3; },
+  throws: async function* () { yield 1; throw new RangeError("out of ticks"); },
+  array: () => ["a", "b"],
+  notIterable: () => 5,
+};
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ grant: ["Ffi"], modules: { clock }, output });
+try { await call("main"); } catch (e) { lines.push(`ended: ${e.message.split("\n")[0]}`); }
+console.log([...lines, ...log].join("\n"));
+"#;
+
+/// Decision 0085: an `async extern` that gives a `Stream<T>` pulls each item from the async
+/// iterable its JavaScript gives (or any iterable), checked as a result is. Leaving the loop
+/// tells the iterator it's done and aborts the signal; a wrong item or an exception is the
+/// last `Err` of a stream of results, and a panic of any other.
+#[test]
+fn a_stream_from_the_host_is_pulled_checked_and_told_when_it_is_left() {
+    let Some(said) = hosted("streams", STREAMS, STREAMS_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "10\n20\n30\n\
+         early 10\n\
+         Ok(1)\n\
+         Err(JsError(Name: \"TypeError\", Message: \"`Mixed` gave a string from JavaScript, where its type says `int`\"))\n\
+         Ok(1)\n\
+         Err(JsError(Name: \"RangeError\", Message: \"out of ticks\"))\n\
+         a\n\
+         b\n\
+         strict 1\n\
+         ended: `Strict` gave a string from JavaScript, where its type says `int`\n\
+         ticks(3) finally, aborted false\n\
+         ticks(100) finally, aborted true\n",
+        "{said}"
+    );
+}

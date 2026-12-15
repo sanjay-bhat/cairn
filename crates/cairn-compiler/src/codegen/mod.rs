@@ -378,7 +378,15 @@ struct ExternImport {
     /// An `async extern`: its import takes the task that waits first, and the loader pauses
     /// that task until the promise settles or the task is cancelled (decision 0078).
     is_async: bool,
+    /// One of the four imports a stream from the host is made of (decision 0085): `"open"`
+    /// calls the JavaScript function and keeps what it gives, `"next"` waits for an item,
+    /// `"take"` hands it over with a result's checks, `"close"` tells the iterator it's done.
+    stream: Option<&'static str>,
 }
+
+/// One of a host stream's imports: its name, parameters' and result's descriptors, its
+/// signature, whether it pauses, and which it is (decision 0085).
+type StreamPart = (String, Vec<String>, String, Sig, bool, &'static str);
 
 /// The `cairn.externs` section: a line of JSON for each `extern` (`name`, `module`, `js`,
 /// `params` and `ret`, each type as a descriptor), and a last line with `types`, the records
@@ -1475,8 +1483,13 @@ impl<'a> Gen<'a> {
                         ),
                         _ => String::new(),
                     };
+                    // A stream's `open` is handed the signal, when asked for, at the call.
+                    let stream = x.stream.map_or(String::new(), |s| {
+                        let signal = if s == "open" && x.binds.signal { ",\"signal\":true" } else { "" };
+                        format!(",\"stream\":{}{signal}", externs::json_str(s))
+                    });
                     format!(
-                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}}}",
+                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}{stream}}}",
                         externs::json_str(&x.name),
                         externs::json_str(x.binds.module.as_deref().unwrap_or("")),
                         externs::json_str(&x.binds.js),
@@ -1948,6 +1961,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
             }
         }
+        // A stream from the host (decision 0085): each item is what the result would be.
+        let ret = match ret {
+            Ty::Stream(item) if decl.is_async => {
+                self.m.js_types = types;
+                if let Some((part, span)) = failed {
+                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+                }
+                return self.host_stream(decl, &key, binds, params, descs, item, &param_types);
+            }
+            r => r,
+        };
         // `Result<T, JsError>`: what JavaScript throws, or a value of the wrong shape, is
         // its `Err` (chapter 7).
         let js_result = match ret {
@@ -2001,6 +2025,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     ret: ret_desc,
                     sig: (import_params, import_results),
                     is_async: decl.is_async,
+                    stream: None,
                 });
                 self.m.externs.len() - 1
             }
@@ -2029,6 +2054,132 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         self.code.push(Instruction::End);
         Ok(sig)
+    }
+
+    /// The maker of a stream from the host (decision 0085): calls the JavaScript function
+    /// through the `open` import, which keeps the iterable it gives, and makes a stream
+    /// whose producer (`Member::HostStream`) pulls each item through `next` and `take`.
+    #[allow(clippy::too_many_arguments)]
+    fn host_stream(
+        &mut self,
+        decl: &FnDecl,
+        key: &str,
+        binds: crate::check::externs::Extern,
+        params: &[Ty],
+        descs: Vec<String>,
+        item: &Ty,
+        param_types: &[ValType],
+    ) -> R<Sig> {
+        let span = decl.ret.span;
+        let item_vt = self.valtype(item, span)?;
+        let mut types = std::mem::take(&mut self.m.js_types);
+        let js_result = matches!(item, Ty::Result(_, err) if matches!(&**err, Ty::Named(n, a) if n == crate::check::symbols::JS_ERROR && a.is_empty()));
+        let desc = match item {
+            Ty::Result(ok, _) if js_result => self
+                .m
+                .js_desc(ok, &mut types)
+                .map(|d| format!("{{\"jsres\":{d}}}")),
+            t => self.m.js_desc(t, &mut types),
+        };
+        self.m.js_types = types;
+        let desc = match desc {
+            Ok(d) => d,
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span),
+        };
+        let raw = crosses_as_itself(item) || self.m.is_host(item);
+        let import_params: Vec<ValType> = params
+            .iter()
+            .zip(param_types)
+            .map(|(t, vt)| {
+                if crosses_as_itself(t) || self.m.is_host(t) {
+                    *vt
+                } else {
+                    ValType::EXTERNREF
+                }
+            })
+            .collect();
+        let any = "\"any\"".to_string();
+        let parts: [StreamPart; 4] = [
+            (
+                key.to_string(),
+                descs,
+                any.clone(),
+                (import_params, vec![ValType::EXTERNREF]),
+                false,
+                "open",
+            ),
+            (
+                format!("{key}#next"),
+                vec![any.clone()],
+                "\"bool\"".into(),
+                (vec![ValType::I32, ValType::EXTERNREF], vec![ValType::I32]),
+                true,
+                "next",
+            ),
+            (
+                format!("{key}#take"),
+                vec![any.clone()],
+                desc,
+                (
+                    vec![ValType::EXTERNREF],
+                    if raw {
+                        item_vt.into_iter().collect()
+                    } else {
+                        vec![ValType::EXTERNREF]
+                    },
+                ),
+                false,
+                "take",
+            ),
+            (
+                format!("{key}#close"),
+                vec![any],
+                "\"void\"".into(),
+                (vec![ValType::EXTERNREF], Vec::new()),
+                false,
+                "close",
+            ),
+        ];
+        let mut open = 0;
+        for (name, ps, r, sig, is_async, kind) in parts {
+            if !self.m.externs.iter().any(|x| x.name == name) {
+                self.m.externs.push(ExternImport {
+                    name: name.clone(),
+                    binds: binds.clone(),
+                    host: None,
+                    params: ps,
+                    ret: r,
+                    sig,
+                    is_async,
+                    stream: Some(kind),
+                });
+            }
+            if kind == "open" {
+                open = self
+                    .m
+                    .externs
+                    .iter()
+                    .position(|x| x.name == name)
+                    .unwrap_or(0);
+            }
+        }
+        for (i, t) in params.iter().enumerate() {
+            self.emit(Instruction::LocalGet(i as u32));
+            if matches!(t, Ty::Func(..)) {
+                return self.unsupported("a function lent to a stream from the host", 4, span);
+            }
+            if !crosses_as_itself(t) && !self.m.is_host(t) {
+                self.plain_out(t);
+            }
+        }
+        self.call(FuncKey::Extern(open as u32));
+        let body = self
+            .m
+            .member_key(objects::Member::HostStream(key.to_string(), item.clone()));
+        self.m.func(body);
+        self.make_stream(body, &[ValType::EXTERNREF], item, span)?;
+        self.code.push(Instruction::End);
+        Ok((param_types.to_vec(), vec![ValType::EXTERNREF]))
     }
 
     /// `value.As<T>()` (decision 0085): a binding of the loader's own that hands the value
@@ -2068,6 +2219,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     ret: format!("{{\"jsres\":{desc}}}"),
                     sig: (vec![ValType::EXTERNREF], vec![ValType::EXTERNREF]),
                     is_async: false,
+                    stream: None,
                 });
                 self.m.externs.len() - 1
             }

@@ -220,13 +220,133 @@ export function bindExterns(module, modules, hooks) {
     }
     cx.hosts[key] = ctor;
   }
+  // A stream from the host (decision 0085): what its iterator is asked, and how it is told
+  // it's done. `return()` is the iterator's, and what it gives is waited for by nobody.
+  // What the loader itself finds wrong with what a stream's JavaScript gave, said as it is
+  // rather than as something the JavaScript threw.
+  const ours = new WeakSet();
+  const wrong = (message) => {
+    const e = new TypeError(message);
+    ours.add(e);
+    return e;
+  };
+  const closeIt = (h) => {
+    if (h.closed) return;
+    h.closed = h.over = true;
+    h.ctl?.abort();
+    const it = h.it;
+    if (it === null || (typeof it !== "object" && typeof it !== "function")) return;
+    try {
+      const r = it.return;
+      if (typeof r !== "function") return;
+      const given = apply(r, it, []);
+      new JsPromise((resolve) => {
+        try {
+          apply(promiseThen, given, [resolve, resolve]);
+        } catch {
+          resolve();
+        }
+      });
+    } catch {
+      // What the iterator does as it's told doesn't reach the program.
+    }
+  };
   for (const x of parsed.slice(0, -1)) {
     const { name, module: from, js, params, ret } = x;
-    const shown = name.split(".").pop();
+    const shown = name.split(".").pop().split("#")[0];
+    // A stream's `next`: the task waits until the iterator gives an item (1), finishes or
+    // has failed (0), or the task is cancelled, which tells the iterator it's done. What
+    // goes wrong is a panic, or for items of `Result<T, JsError>` the stream's last item.
+    if (x.stream === "next") {
+      out[`js:${from}`] ??= { __proto__: null };
+      out[`js:${from}`][name] = hooks.suspending((me, h) => {
+        const failed = (e) => {
+          h.over = true;
+          if (h.results) {
+            h.err = e;
+            return 1;
+          }
+          hooks.panic(ours.has(e) ? e.message : `\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+        };
+        let given;
+        let threw = false;
+        if (h.over) {
+          given = 0;
+        } else {
+          hooks.enter();
+          try {
+            if (h.it === null) {
+              const v = h.iterable;
+              const holds = v !== null && (typeof v === "object" || typeof v === "function");
+              const get = holds ? (v[Symbol.asyncIterator] ?? v[Symbol.iterator]) : undefined;
+              if (typeof get !== "function") {
+                throw wrong(`\`${shown}\` gave ${shapeOf(v)} from JavaScript, where its type says an async iterable`);
+              }
+              h.it = apply(get, v, []);
+              if (h.it === null || (typeof h.it !== "object" && typeof h.it !== "function")) {
+                throw wrong(`\`${shown}\`'s iterable gave ${shapeOf(h.it)} for its iterator`);
+              }
+              h.next = h.it.next;
+            }
+            given = apply(h.next, h.it, []);
+          } catch (e) {
+            given = e;
+            threw = true;
+          } finally {
+            hooks.leave();
+          }
+        }
+        const promise = new JsPromise((resolve, reject) => {
+          if (threw) return reject(given);
+          try {
+            apply(promiseThen, given, [resolve, reject]);
+          } catch {
+            resolve(given);
+          }
+        });
+        const settled = apply(promiseThen, promise, [
+          (r) => {
+            if (r === 0 || h.over) return 0;
+            if (r === null || typeof r !== "object") {
+              return failed(wrong(`\`${shown}\`'s iterator gave ${shapeOf(r)} where it gives \`{ value, done }\``));
+            }
+            if (r.done) {
+              h.over = true;
+              return 0;
+            }
+            h.item = r.value;
+            return 1;
+          },
+          failed,
+        ]);
+        return hooks.wait(me, settled, () => closeIt(h), 0);
+      });
+      continue;
+    }
+    // A stream's `take` and `close` are the loader's own; `take`'s item is checked below
+    // as any result is.
+    if (x.stream === "take" || x.stream === "close") {
+      x.own =
+        x.stream === "close"
+          ? (h) => closeIt(h)
+          : (h) => {
+              if (h.err !== undefined) {
+                const e = h.err;
+                h.err = undefined;
+                throw e;
+              }
+              const v = h.item;
+              h.item = undefined;
+              return v;
+            };
+    }
     // Where the function is: an export of a module handed over, or a global of the host
     // reached through its own properties, `Math.hypot` from `Math`.
     let fn, self;
-    if (hasOwn(x, "member")) {
+    if (hasOwn(x, "own")) {
+      fn = x.own;
+      self = undefined;
+    } else if (hasOwn(x, "member")) {
       // A member of an `extern class` (decision 0085): on the object it is given first, or
       // on the constructor its class names.
       const ctor = x.class === "" ? undefined : cx.hosts[name.slice(0, name.lastIndexOf("."))];
@@ -376,11 +496,16 @@ export function bindExterns(module, modules, hooks) {
       });
       continue;
     }
+    // A stream's `open` keeps what the function gave, with what its `next` needs.
+    const opens = x.stream === "open";
+    const results = opens && parsed.some((l) => l.name === `${name}#take` && l.ret !== null && typeof l.ret === "object" && hasOwn(l.ret, "jsres"));
     out[`js:${from}`][name] = (...args) => {
       const lease = lends ? { live: true, inside: true } : null;
       for (let i = 0; i < params.length; i++) {
         args[i] = lease && lending(params[i]) ? lend(params[i], args[i], shown, lease) : toShape(params[i], args[i], cx, true);
       }
+      const ctl = opens && x.signal === true ? new AbortController() : null;
+      if (ctl) args[params.length] = ctl.signal;
       let v;
       hooks.enter();
       try {
@@ -394,7 +519,13 @@ export function bindExterns(module, modules, hooks) {
         if (lease) lease.live = lease.inside = false;
       }
       if (cx.broken !== undefined) throw cx.broken;
-      return taken(v);
+      if (opens) {
+        return { __proto__: null, iterable: v, it: null, next: null, item: undefined, err: undefined, over: false, closed: false, ctl, results };
+      }
+      const r = taken(v);
+      // An item of the wrong shape is a stream's last.
+      if (x.stream === "take" && jsResult && r[0] === 1) args[0].over = true;
+      return r;
     };
   }
   if (missing.length > 0) {

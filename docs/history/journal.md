@@ -4172,3 +4172,22 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   too, through the checks that already refuse a function there (C0204); a key of one
   (C0229). `undefined`, `null` and a JavaScript function are each a `JsValue` like any other.
 
+## 2026-12-14: the fourth cut, fourth piece: streams from the host
+
+- **Built.** An `async extern` may give a `Stream<T>`. It is four imports and a producer
+  the code generator writes: `open` calls the JavaScript function and keeps the iterable
+  it gives; the producer asks `next`, a pause the loader ends when the iterator gives an
+  item, finishes, or its task is cancelled; `take` hands the item over through the checks a
+  binding's result gets, so a stream of `Result<T, JsError>` ends on an `Err` for a wrong
+  item or an exception, and any other stream panics; and `close` calls `return()` when the
+  loop is left at a `yield`, as the abort of `next` does when it is left while waiting.
+  With `signal: true` the function is handed a signal, aborted then too.
+- **Why imports, not a function in the standard library.** Each item's checks depend on
+  its type, and a function written once in Cairn would need them for every `T`; the
+  checks a binding's result already has are the ones `take` goes through.
+- **What was in the way.** Every `async Stream<T>` function's body is taken apart into a
+  producer, and a binding has no body: that made a function with nothing in it, which the
+  engine refused. A binding's stream is now passed by there.
+- **Said plainly.** What the loader finds wrong itself, a value that isn't iterable, was at
+  first reported as something the JavaScript threw, wrapped twice.
+

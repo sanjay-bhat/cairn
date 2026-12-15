@@ -146,6 +146,9 @@ pub(super) enum Member {
     /// 0085): `(the value, its arguments in the plain form) -> its result in that form`,
     /// exported as `cairn.fn.N`.
     Lent(Ty),
+    /// The producer of a stream from the host, by its binding's name, with the type of its
+    /// items (decision 0085).
+    HostStream(String, Ty),
     /// A function of a list type (`codegen/lists.rs`).
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
@@ -985,6 +988,7 @@ impl<'a> Gen<'a> {
             Member::ToJs(t) => self.plain_out_body(&t),
             Member::FromJs(t) => self.plain_in_body(&t),
             Member::Lent(t) => self.lent_body(&t),
+            Member::HostStream(key, item) => self.host_stream_body(&key, &item),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
             Member::Runes => self.runes_body(),
@@ -3092,10 +3096,11 @@ pub(super) fn waits(decl: &FnDecl, ret: &Ty) -> bool {
     decl.is_async && !matches!(ret, Ty::Stream(_))
 }
 
-/// `T`, if `decl` is an `async Stream<T>` function or method with return type `ret`.
+/// `T`, if `decl` is an `async Stream<T>` function or method with return type `ret`. An
+/// `async extern`'s stream has no body to take apart: its binding makes it (decision 0085).
 pub(super) fn producer_item(decl: &FnDecl, ret: &Ty) -> Option<Ty> {
     match ret {
-        Ty::Stream(t) if decl.is_async => Some((**t).clone()),
+        Ty::Stream(t) if decl.is_async && decl.body.is_some() => Some((**t).clone()),
         _ => None,
     }
 }

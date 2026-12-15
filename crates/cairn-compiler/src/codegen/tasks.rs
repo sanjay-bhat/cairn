@@ -1150,3 +1150,63 @@ impl Gen<'_> {
         fields.iter().any(|f| self.holds_work_in(f, seen))
     }
 }
+
+impl Gen<'_> {
+    /// The producer of a stream from the host (decision 0085), given the handle `open`
+    /// made: waits for each item (`next`, a pause the loader ends when the iterator gives
+    /// one, finishes, or the task is cancelled, when it tells the iterator it's done), takes
+    /// it with a result's checks (`take`), and yields it. Left at a `yield`, it tells the
+    /// iterator itself (`close`).
+    pub(super) fn host_stream_body(&mut self, key: &str, item: &Ty) -> Option<Body> {
+        let at = |m: &Gen, name: String| {
+            m.externs
+                .iter()
+                .position(|x| x.name == name)
+                .map(|k| FuncKey::Extern(k as u32))
+        };
+        let next = at(self, format!("{key}#next"))?;
+        let take = at(self, format!("{key}#take"))?;
+        let close = at(self, format!("{key}#close"))?;
+        let mut g = FnGen::new(self, Ty::Void, false);
+        g.nparams = 1;
+        g.open_owner(false);
+        let boxed = g.m.box_type(item).ok()?;
+        let raw = super::crosses_as_itself(item) || g.m.is_host(item);
+        let task = g.task_global(TASK);
+        g.emit(I::Block(BlockType::Empty));
+        g.emit(I::Loop(BlockType::Empty));
+        g.task_id();
+        g.emit(I::LocalGet(0));
+        g.pause_call(next);
+        let ready = g.new_local(ValType::I32);
+        g.emit(I::LocalSet(ready));
+        g.cancelled_check();
+        g.emit(I::LocalGet(ready));
+        g.emit(I::I32Eqz);
+        g.emit(I::BrIf(1));
+        g.emit(I::LocalGet(0));
+        g.call(take);
+        if !raw {
+            g.plain_in(item);
+        }
+        g.emit(I::StructNew(boxed));
+        g.emit(I::GlobalGet(task));
+        g.pause(Import::StreamYield);
+        g.emit(I::GlobalGet(task));
+        g.import(Import::TaskState);
+        g.emit(I::If(BlockType::Empty));
+        g.emit(I::LocalGet(0));
+        g.call(close);
+        g.emit(I::End);
+        g.cancelled_check();
+        g.emit(I::Br(0));
+        g.emit(I::End);
+        g.emit(I::End);
+        g.close_owner();
+        g.emit(I::End);
+        Some(g.finish(
+            (vec![ValType::EXTERNREF], Vec::new()),
+            format!("{key}.stream"),
+        ))
+    }
+}

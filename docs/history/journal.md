@@ -4132,3 +4132,27 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   tree-sitter grammar parses one (`extern` was already a modifier), and the existing rules
   refuse one as a map's key or as JSON.
 
+## 2026-12-14: the fourth cut, second piece: functions lent to JavaScript
+
+- **Paused, then resumed.** The home page's sky following the visitor's location ran in
+  a session of its own (PR #60) while this one waited: the two share one checkout, and
+  can't each have a branch in it at once.
+- **Built.** An `extern`'s parameter may be a function, lent for the call as decision
+  0085 has it. The code generator passes the function value itself and exports, once per
+  function type, a way into it that takes the value and its arguments in the plain form;
+  the loader wraps that in a JavaScript function that checks each argument as any value
+  coming in, copies the result out, and throws once the binding has returned, or for an
+  `async extern` once its promise has settled or its task was cancelled.
+- **A panic JavaScript tries to keep.** The binding's JavaScript can catch what a panic
+  in the function throws and carry on. So the loader keeps the panic and throws it again
+  from every binding it passes through and from any later call of a lent function; for an
+  `async extern`, where nothing of the program is below the call, it ends the instance.
+- **Found on the way, not changed.** In a program that never waits, a panic doesn't end
+  its instance: `call("main")` runs it again. A program that waits refuses that. Ending
+  it would change how a host may re-enter an instance (tests, for one), so it is left for
+  its own change.
+- **Not yet.** A function that waits, which an `async extern` may take and JavaScript
+  would get a promise from, is refused by name (C0301) until it is built; one lent to a
+  plain `extern` is C0274. A function JavaScript keeps, a list of functions, and a
+  function that comes from JavaScript are refused by name, as the decision says.
+

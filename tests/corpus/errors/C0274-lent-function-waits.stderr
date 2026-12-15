@@ -1,0 +1,15 @@
+warning[C0266]: this file declares Ffi, and none of its statements, tests or evals uses it
+  --> errors/C0274-lent-function-waits.crn:3:6
+   |
+ 3 | uses Ffi;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Ffi
+
+error[C0274]: a function lent to `extern Each` can't wait: the binding doesn't
+  --> errors/C0274-lent-function-waits.crn:6:35
+   |
+ 6 | extern void Each(List<int> items, Func<int, Task<int>> visit) uses Ffi;
+   |                                   ^^^^^^^^^^^^^^^^^^^^ a function that gives a task
+   = note: nothing can pause the JavaScript between the program and a function it calls: lend one that doesn't wait, or make the binding an `async extern`
+

@@ -668,3 +668,143 @@ fn a_host_object_is_its_javascript_object() {
         "{said}"
     );
 }
+
+const LENT: &str = r#"
+uses Ffi;
+
+record Point(int X, int Y);
+
+[Js("forEach", module: "lists")]
+extern void Each(List<int> items, Func<int, void> visit) uses Ffi;
+
+[Js("mapAll", module: "lists")]
+extern List<string> MapAll(List<Point> points, Func<Point, string> show) uses Ffi;
+
+[Js("twice", module: "lists")]
+extern int Twice(Func<bool, bool> f) uses Ffi;
+
+[Js("keep", module: "lists")]
+extern void Keep(Func<int, int> f) uses Ffi;
+
+[Js("callKept", module: "lists")]
+extern Result<int, JsError> CallKept() uses Ffi;
+
+[Js("wrong", module: "lists")]
+extern Result<int, JsError> Wrong(Func<int, int> f) uses Ffi;
+
+[Js("swallow", module: "lists")]
+extern Result<int, JsError> Swallow(Func<int, int> f) uses Ffi;
+
+Each([1, 2, 3], n => Console.Print(n * 10));
+Console.Print(MapAll([Point(1, 2), Point(3, 4)], p => $"{p.X}+{p.Y}"));
+Each([5], n => Console.Print(MapAll([Point(n, n)], p => $"inside {p.X}")));
+Console.Print(Twice(b => !b));
+Keep(n => n + 1);
+Console.Print(CallKept());
+Console.Print(Wrong(n => n + 1));
+let zero = 0;
+Console.Print(Swallow(n => n / zero));
+Console.Print("not reached");
+"#;
+
+const LENT_HOST: &str = r#"
+let kept;
+const lists = {
+  forEach: (items, visit) => { for (const x of items) visit(x); },
+  mapAll: (points, show) => points.map((p) => show(p)),
+  twice: (f) => (f(true) ? 1 : 0) + (f(false) ? 10 : 0),
+  keep: (f) => { kept = f; },
+  callKept: () => kept(1),
+  wrong: (f) => f("seven"),
+  swallow: (f) => { try { f(1); } catch {} return 5; },
+};
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ grant: ["Ffi"], modules: { lists }, output });
+try { await call("main"); } catch (e) { lines.push(`ended: ${e.message.split("\n")[0]}`); }
+try { await call("main"); } catch (e) { lines.push(`again: ${e.message.split("\n")[0]}`); }
+console.log(lines.join("\n"));
+"#;
+
+/// Decision 0085: a function handed to a plain `extern` is JavaScript's for that call.
+/// What JavaScript passes it is checked and what it gives copied out; it can call another
+/// binding; called after the call it throws; and a panic in it is the program's, whatever
+/// the JavaScript did with it.
+#[test]
+fn a_function_is_lent_to_javascript_for_one_call() {
+    let Some(said) = hosted("lent", LENT, LENT_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "10\n20\n30\n\
+         [\"1+2\", \"3+4\"]\n\
+         [\"inside 5\"]\n\
+         10\n\
+         Err(JsError(Name: \"TypeError\", Message: \"the function handed to `Keep` was called after that call was over\"))\n\
+         Err(JsError(Name: \"TypeError\", Message: \"the function handed to `Wrong` was given a string as argument 1, where its type says `int`\"))\n\
+         ended: divide by zero\n\
+         again: divide by zero\n",
+        "{said}"
+    );
+}
+
+const LENT_LATER: &str = r#"
+uses Ffi;
+
+[Js("later", module: "lists")]
+async extern int Later(Func<int, int> f) uses Ffi;
+
+[Js("callKept", module: "lists")]
+extern Result<int, JsError> CallKept() uses Ffi;
+
+[Js("boom", module: "lists")]
+async extern int Boom(Func<int, int> f) uses Ffi;
+
+async void Main() uses Ffi {
+    Console.Print(await Later(n => n * 7));
+    Console.Print(CallKept());
+    let zero = 0;
+    Console.Print(await Boom(n => n / zero));
+    Console.Print("not reached");
+}
+
+await Main();
+"#;
+
+const LENT_LATER_HOST: &str = r#"
+let kept;
+const lists = {
+  later: async (f) => { kept = f; await null; return f(3); },
+  callKept: () => kept(1),
+  boom: async (f) => { await null; try { f(1); } catch {} return 5; },
+};
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const r = await instantiate({ grant: ["Ffi"], modules: { lists }, output });
+try { await r.call("main"); } catch (e) { lines.push(`ended: ${e.message.split("\n")[0]}`); }
+try { await r.call("main"); } catch (e) { lines.push(`again: ${e.message.split("\n")[0]}`); }
+console.log(lines.join("\n"));
+"#;
+
+/// For an `async extern` the function is lent until the promise settles: JavaScript may
+/// call it after the binding has returned its promise, and a panic in it then ends the
+/// instance though nothing of the program is below it.
+#[test]
+fn a_function_lent_to_an_async_extern_lasts_until_its_promise_settles() {
+    let Some(said) = hosted("lent-later", LENT_LATER, LENT_LATER_HOST) else {
+        eprintln!("skipped: no Node.js");
+        return;
+    };
+    assert_eq!(
+        said,
+        "21\n\
+         Err(JsError(Name: \"TypeError\", Message: \"the function handed to `Later` was called after that call was over\"))\n\
+         ended: divide by zero\n\
+         again: this instance of the program has panicked; make a new one\n",
+        "{said}"
+    );
+}

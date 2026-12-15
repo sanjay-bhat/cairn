@@ -3858,11 +3858,26 @@ impl Checker<'_> {
                 );
             }
         }
+        // A function lent to a binding that doesn't wait can't wait itself: nothing can
+        // pause the JavaScript between the program and it (decision 0085).
+        if !f.is_async {
+            for (p, ast) in sig.params.iter().zip(&f.params) {
+                if let Ty::Func(_, r, _) = &p.ty {
+                    if matches!(&**r, Ty::Task(_)) {
+                        self.err(
+                            Diagnostic::error("C0274", format!("a function lent to `extern {}` can't wait: the binding doesn't", name.name), ast.ty.as_ref().map_or(ast.name.span, |t| t.span))
+                                .with_label("a function that gives a task")
+                                .with_note("nothing can pause the JavaScript between the program and a function it calls: lend one that doesn't wait, or make the binding an `async extern`"),
+                        );
+                    }
+                }
+            }
+        }
         // What crosses: the parameters go out, the result comes in.
         let caps = ty::Caps::of(sig.uses.iter().cloned());
         let mut seen = std::collections::HashSet::new();
         for (p, ast) in sig.params.iter().zip(&f.params) {
-            if let Some(why) = self.crosses(&p.ty, false, &caps, &mut seen) {
+            if let Some(why) = self.param_crosses(&p.ty, &caps, &mut seen) {
                 self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
             }
         }
@@ -4007,7 +4022,7 @@ impl Checker<'_> {
         let caps = ty::Caps::of(sig.uses.iter().cloned());
         let mut seen = std::collections::HashSet::new();
         for (p, ast) in sig.params.iter().zip(&f.params) {
-            if let Some(why) = self.crosses(&p.ty, false, &caps, &mut seen) {
+            if let Some(why) = self.param_crosses(&p.ty, &caps, &mut seen) {
                 self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
             }
         }
@@ -4027,6 +4042,28 @@ impl Checker<'_> {
                 .with_note("chapter 7's table says how each type crosses"),
         };
         self.err(d);
+    }
+
+    /// Why a binding's parameter can't cross, if it can't. A function there is lent to
+    /// JavaScript for the call (decision 0085): what JavaScript passes it comes in, and
+    /// what it gives goes out, a waiting one's after its task (whether it may wait is
+    /// C0274 of its own, for a plain `extern`).
+    fn param_crosses(
+        &self,
+        t: &Ty,
+        caps: &ty::Caps,
+        seen: &mut std::collections::HashSet<String>,
+    ) -> Option<(String, &'static str)> {
+        let Ty::Func(ps, r, _) = t else {
+            return self.crosses(t, false, caps, seen);
+        };
+        let r = match &**r {
+            Ty::Task(x) => &**x,
+            r => r,
+        };
+        ps.iter()
+            .find_map(|p| self.crosses(p, true, caps, seen))
+            .or_else(|| self.crosses(r, false, caps, seen))
     }
 
     /// Why `t` can't cross between Cairn and JavaScript in an `extern`, if it can't, and

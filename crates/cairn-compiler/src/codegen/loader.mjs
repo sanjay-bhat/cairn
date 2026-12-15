@@ -158,6 +158,42 @@ export function bindExterns(module, modules, hooks) {
     return undefined;
   };
   const missing = [];
+  // A function handed over for the length of one call (decision 0085). What JavaScript
+  // passes it is checked as any value coming in, before any of it runs; what it gives is
+  // copied out; once the call is over it throws. A panic in it is the program's: kept in
+  // `cx.broken`, it is thrown again by every binding it passes through, whatever their
+  // JavaScript did with it, and a later call of a handed function throws it too.
+  const lend = (d, value, shown, lease) => {
+    const into = hooks.lent(d.fn);
+    return function () {
+      if (cx.broken !== undefined) throw cx.broken;
+      if (!lease.live) throw new TypeError(`the function handed to \`${shown}\` was called after that call was over`);
+      const args = [value];
+      for (let i = 0; i < d.params.length; i++) {
+        let plain;
+        try {
+          plain = fromShape(d.params[i], arguments[i], cx, "", 0);
+        } catch (e) {
+          if (!(e instanceof WrongShape)) throw e;
+          const at = e.path ? ` at \`${e.path}\`` : "";
+          throw new TypeError(`the function handed to \`${shown}\` was given ${e.what}${at} as argument ${i + 1}, where its type says \`${e.wanted}\``);
+        }
+        args.push(d.params[i] === "bool" ? (plain ? 1 : 0) : plain);
+      }
+      let out;
+      try {
+        out = apply(into, undefined, args);
+      } catch (e) {
+        if (cx.broken === undefined) cx.broken = e;
+        // Called from a binding's promise rather than inside its call, nothing of the
+        // program is below to carry the panic: the instance is ended here.
+        if (!lease.inside) hooks.broke(e);
+        throw e;
+      }
+      return toShape(d.ret, out, cx, true);
+    };
+  };
+  const lending = (d) => d !== null && typeof d === "object" && hasOwn(d, "fn");
   // A global of the host, reached through its own properties: `Math.hypot` from `Math`.
   const global = (js) => {
     let at = globalThis;
@@ -253,6 +289,7 @@ export function bindExterns(module, modules, hooks) {
     }
     const jsResult = ret !== null && typeof ret === "object" && hasOwn(ret, "jsres");
     const want = jsResult ? ret.jsres : ret;
+    const lends = params.some(lending);
     out[`js:${from}`] ??= { __proto__: null };
     // What JavaScript gave, in the plain form, or why it isn't what the type says.
     const taken = (v) => {
@@ -274,7 +311,10 @@ export function bindExterns(module, modules, hooks) {
       // it. With `signal`, the function is handed a signal that the task was cancelled.
       const zero = want === "long" ? 0n : 0;
       out[`js:${from}`][name] = hooks.suspending((me, ...args) => {
-        for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], cx, true);
+        const lease = { live: true, inside: true };
+        for (let i = 0; i < params.length; i++) {
+          args[i] = lends && lending(params[i]) ? lend(params[i], args[i], shown, lease) : toShape(params[i], args[i], cx, true);
+        }
         const controller = hasOwn(x, "signal") && x.signal === true ? new AbortController() : null;
         if (controller) args[params.length] = controller.signal;
         let given;
@@ -287,7 +327,9 @@ export function bindExterns(module, modules, hooks) {
           threw = true;
         } finally {
           hooks.leave();
+          lease.inside = false;
         }
+        if (cx.broken !== undefined) throw cx.broken;
         // A promise of the loader's own making, waited for through the `then` every
         // promise is born with. `Promise.resolve` hands a promise back as it is, and
         // `promise.then(...)` then called whatever `then` the binding had put on it: what
@@ -303,28 +345,48 @@ export function bindExterns(module, modules, hooks) {
           }
         });
         const settled = apply(promiseThen, promise, [
-          taken,
+          (v) => {
+            lease.live = false;
+            if (cx.broken !== undefined) throw cx.broken;
+            return taken(v);
+          },
           (e) => {
+            lease.live = false;
+            if (cx.broken !== undefined) throw cx.broken;
             if (jsResult) return [1, errorOf(e)];
             hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
           },
         ]);
-        return hooks.wait(me, settled, () => controller?.abort(), zero);
+        return hooks.wait(
+          me,
+          settled,
+          () => {
+            lease.live = false;
+            controller?.abort();
+          },
+          zero,
+        );
       });
       continue;
     }
     out[`js:${from}`][name] = (...args) => {
-      for (let i = 0; i < params.length; i++) args[i] = toShape(params[i], args[i], cx, true);
+      const lease = lends ? { live: true, inside: true } : null;
+      for (let i = 0; i < params.length; i++) {
+        args[i] = lease && lending(params[i]) ? lend(params[i], args[i], shown, lease) : toShape(params[i], args[i], cx, true);
+      }
       let v;
       hooks.enter();
       try {
         v = apply(fn, self, args);
       } catch (e) {
+        if (cx.broken !== undefined) throw cx.broken;
         if (jsResult) return [1, errorOf(e)];
         hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
       } finally {
         hooks.leave();
+        if (lease) lease.live = lease.inside = false;
       }
+      if (cx.broken !== undefined) throw cx.broken;
       return taken(v);
     };
   }
@@ -3324,6 +3386,10 @@ export async function instantiate(given = {}) {
     },
     enter: () => inJs++,
     leave: () => inJs--,
+    // The way into a function value lent to JavaScript, and the end of the instance when
+    // one panics outside a binding's call (decision 0085).
+    lent: (name) => wasm[name],
+    broke: (error) => end(error),
     // A copy each way, never a view of the module's memory (decision 0068). Neither
     // calls anything a binding could have replaced.
     bytesOut: (b) => {

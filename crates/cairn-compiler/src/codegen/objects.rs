@@ -142,6 +142,10 @@ pub(super) enum Member {
     /// A compound value taken apart for JavaScript, and one built back (decision 0069).
     ToJs(Ty),
     FromJs(Ty),
+    /// The way into a function value of this type that was lent to JavaScript (decision
+    /// 0085): `(the value, its arguments in the plain form) -> its result in that form`,
+    /// exported as `cairn.fn.N`.
+    Lent(Ty),
     /// A function of a list type (`codegen/lists.rs`).
     List(Ty, super::lists::ListFn),
     /// `string.Split`.
@@ -980,6 +984,7 @@ impl<'a> Gen<'a> {
             Member::Str(t) => self.str_body(&t),
             Member::ToJs(t) => self.plain_out_body(&t),
             Member::FromJs(t) => self.plain_in_body(&t),
+            Member::Lent(t) => self.lent_body(&t),
             Member::List(t, f) => self.list_fn_body(&t, f),
             Member::Split => self.split_body(),
             Member::Runes => self.runes_body(),

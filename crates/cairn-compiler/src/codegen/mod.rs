@@ -1893,6 +1893,47 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let mut descs = Vec::new();
         let mut failed = None;
         for (i, t) in params.iter().enumerate() {
+            // A function lent to JavaScript for the length of the call (decision 0085): the
+            // way into it, and how its arguments and its result cross.
+            if let Ty::Func(ps, r, caps) = t {
+                let at = i
+                    .checked_sub(receiver.is_some() as usize)
+                    .and_then(|k| decl.params.get(k))
+                    .map_or(decl.name.span, |p| p.ty.as_ref().map_or(p.span, |t| t.span));
+                if !caps.open {
+                    self.m.js_types = types;
+                    return self.unsupported(
+                        "a function JavaScript keeps (its type says what it uses)",
+                        4,
+                        at,
+                    );
+                }
+                if matches!(&**r, Ty::Task(_)) {
+                    self.m.js_types = types;
+                    return self.unsupported("a waiting function lent to JavaScript", 4, at);
+                }
+                let mut each = Vec::new();
+                for p in ps.iter().chain(std::iter::once(&**r)) {
+                    match self.m.js_desc(p, &mut types) {
+                        Ok(d) => each.push(d),
+                        Err(part) => {
+                            failed = Some((part, at));
+                            break;
+                        }
+                    }
+                }
+                if failed.is_some() {
+                    break;
+                }
+                let ret_d = each.pop().unwrap_or_default();
+                let name = self.m.lent_export(t);
+                descs.push(format!(
+                    "{{\"fn\":{},\"params\":[{}],\"ret\":{ret_d}}}",
+                    externs::json_str(&name),
+                    each.join(",")
+                ));
+                continue;
+            }
             match self.m.js_desc(t, &mut types) {
                 Ok(d) => descs.push(d),
                 Err(part) => {
@@ -1969,7 +2010,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
-            if !crosses_as_itself(t) && !self.m.is_host(t) {
+            if matches!(t, Ty::Func(..)) {
+                self.lend();
+            } else if !crosses_as_itself(t) && !self.m.is_host(t) {
                 self.plain_out(t);
             }
         }

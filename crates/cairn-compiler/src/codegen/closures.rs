@@ -11,7 +11,7 @@
 //! other's assignments.
 
 use super::objects::{is_concrete, ref_to, GcDef, GcKey, Member};
-use super::{FnGen, FuncKey, Gen, Var, R};
+use super::{Body, FnGen, FuncKey, Gen, Var, R};
 use crate::check::ty::Ty;
 use crate::diag::Span;
 use crate::syntax::ast::*;
@@ -639,6 +639,11 @@ impl FnGen<'_, '_> {
     }
 
     /// With the function value in local `f` and then its arguments on the stack: calls it.
+    /// With a function value on the stack: the same, as JavaScript holds it.
+    pub(super) fn lend(&mut self) {
+        self.emit(I::ExternConvertAny);
+    }
+
     pub(super) fn call_local(&mut self, base: u32, f: u32) {
         self.emit(I::LocalGet(f));
         self.emit(I::StructGet {
@@ -646,5 +651,65 @@ impl FnGen<'_, '_> {
             field_index: 0,
         });
         self.emit(I::CallRef(base + 1));
+    }
+}
+
+impl Gen<'_> {
+    /// The export by which JavaScript calls a function value of type `fty` that was lent to
+    /// it (decision 0085), made the first time it is asked for.
+    pub(super) fn lent_export(&mut self, fty: &Ty) -> String {
+        let key = self.member_key(Member::Lent(fty.clone()));
+        let FuncKey::Member(id) = key else {
+            unreachable!("a member's key is a member");
+        };
+        let name = format!("cairn.fn.{id}");
+        if !self.host_exports.iter().any(|(n, _)| *n == name) {
+            self.func(key);
+            self.host_exports.push((name.clone(), key));
+        }
+        name
+    }
+
+    /// `(value, arguments) -> result`, each argument and the result as they cross to
+    /// JavaScript: a number, a `bool`, a string or a host object as itself, anything else
+    /// in the plain form the loader has already checked.
+    pub(super) fn lent_body(&mut self, fty: &Ty) -> Option<Body> {
+        let Ty::Func(ptys, ret, _) = fty else {
+            return None;
+        };
+        let base = self.closure_type(fty).ok()?;
+        let mut g = FnGen::new(self, (**ret).clone(), false);
+        let raw = |g: &mut FnGen, t: &Ty| super::crosses_as_itself(t) || g.m.is_host(t);
+        let mut params = vec![ValType::EXTERNREF];
+        for p in ptys.iter() {
+            params.push(if raw(&mut g, p) {
+                g.valtype(p, Span::new(0, 0)).ok()??
+            } else {
+                ValType::EXTERNREF
+            });
+        }
+        let results: Vec<ValType> = match &**ret {
+            Ty::Void => Vec::new(),
+            r if raw(&mut g, r) => g.valtype(r, Span::new(0, 0)).ok()?.into_iter().collect(),
+            _ => vec![ValType::EXTERNREF],
+        };
+        g.nparams = params.len() as u32;
+        let f = g.new_local(ref_to(base));
+        g.emit(I::LocalGet(0));
+        g.emit(I::AnyConvertExtern);
+        g.emit(I::RefCastNonNull(HeapType::Concrete(base)));
+        g.emit(I::LocalTee(f));
+        for (i, p) in ptys.iter().enumerate() {
+            g.emit(I::LocalGet(i as u32 + 1));
+            if !raw(&mut g, p) {
+                g.plain_in(p);
+            }
+        }
+        g.call_local(base, f);
+        if !matches!(&**ret, Ty::Void) && !raw(&mut g, ret) {
+            g.plain_out(ret);
+        }
+        g.emit(I::End);
+        Some(g.finish((params, results), "lent".into()))
     }
 }

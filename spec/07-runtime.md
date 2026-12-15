@@ -246,7 +246,7 @@ Built in milestone 6 ([decision 0048](../docs/decisions/0048-uses-checked-and-th
 
 ## From TypeScript
 
-Being built in milestone 7 ([decision 0049](../docs/decisions/0049-npm-and-typescript.md), in [decision 0086](../docs/decisions/0086-milestone-7-scope-and-order.md)'s order). Built: the checked functions, `instantiate().functions`, each value going out copied by the table below and each coming in checked as it is copied; and handles. Still to come: the `.d.ts`, the package, the plugin and the import itself.
+Being built in milestone 7 ([decision 0049](../docs/decisions/0049-npm-and-typescript.md), in [decision 0086](../docs/decisions/0086-milestone-7-scope-and-order.md)'s order). Built: the checked functions, `instantiate().functions`, each value going out copied by the table below and each coming in checked as it is copied; handles; and the types, `name.d.mts` beside the loader from `cairn build` and `name.crn.d.ts` beside the source from `cairn types` (`--check` for CI), read from what the loader checks. Still to come: the package, the plugin and the import itself.
 
 ```ts
 import { Price, type Order } from "./pricing.crn";

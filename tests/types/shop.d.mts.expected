@@ -1,0 +1,54 @@
+// Written by `cairn` from shop.crn: the types of its `public` functions, read from what
+// the loader checks them against (decision 0049). Don't edit it: build again instead.
+
+export interface Item {
+  Name: string;
+  Price: number;
+  Qty: number;
+}
+export interface Order {
+  Items: Array<Item>;
+  Coupon?: string | undefined | null;
+}
+export type Size = "Small" | "Large";
+export type Shape = { kind: "Circle"; R: number } | { kind: "Square"; Side: number };
+
+/** The program's `public` functions, each checking what it is given. */
+export interface Functions {
+  Total(order: Order): number;
+  Sample(): Order;
+  Bigger(a: Size, b: Size): Size;
+  Area(s: Shape): number;
+  Half(n: number): { ok: true; value: number } | { ok: false; error: string };
+  Big(n: bigint): bigint;
+  Doubled(b: Uint8Array): Uint8Array;
+  Flip(b: boolean): boolean;
+  Nothing(): void;
+  Later(n: number): Promise<number>;
+  Boom(): number;
+}
+
+/** What `instantiate()` takes: the capabilities granted, the JavaScript modules handed over, and where printing goes. */
+export interface Options {
+  grant?: string[];
+  modules?: Record<string, unknown> | Map<string, unknown>;
+  output?: { print(text: string): void; write(text: string): void; flush(): void };
+  [option: string]: unknown;
+}
+
+/** One instance of the program. */
+export interface Instance {
+  /** The `public` functions, checked: what TypeScript calls. */
+  functions: Functions;
+  /** The module's raw exports, which check nothing: the host's own. */
+  exports: WebAssembly.Exports;
+  /** Runs an export as a task of its own, `main` for the program's statements. */
+  call(name: string, ...args: unknown[]): Promise<unknown>;
+  /** Whether this host can pause the program while a promise settles. */
+  waits: boolean;
+}
+
+export declare function instantiate(options?: Options): Promise<Instance>;
+export declare class CairnPanic extends Error {}
+export declare class CairnHostError extends Error {}
+export declare class CancelledError extends Error {}

@@ -4419,3 +4419,22 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Not offered.** A function whose types can't cross (a function among them) is left out
   of `functions`, not refused: in a project every `public` function is exported.
 
+## 2026-12-15: milestone 7, step 2: what TypeScript is told
+
+- **Built.** `cairn build` writes `name.d.mts` beside the loader, the loader's own exports
+  with `instantiate()` giving typed functions; `cairn types` writes `name.crn.d.ts` beside the
+  source for a bundler's import, and `--check` fails when it is out of date. Both are read
+  from the `cairn.exports` section, the descriptions the loader checks values against, so
+  what TypeScript is told and what it meets come from one place.
+- **Checked with TypeScript itself.** `tsc` 5.9 in strict mode, on a file that makes every
+  call right and every kind of wrong call marked `@ts-expect-error` (a string price, a field
+  left out, a case that isn't one, a `number` for a `long`, a made-up handle, one handle for
+  another): clean, which means each wrong call is refused. Both ways of importing, the
+  built `.mjs` and the `.crn` through bundler resolution, resolve.
+- **Decided on the way.** `.d.mts`, the name TypeScript looks for beside an `.mjs`. A type
+  is named as in Cairn, with a number where two clash, not under its namespace: TypeScript
+  namespaces are what most projects switch off. A handle is a branded type.
+- **Not in CI yet.** No TypeScript is pinned in the project, so CI checks the declarations
+  against the recorded files and skips `tsc`; pinning it is an install, asked for with the
+  package's step.
+

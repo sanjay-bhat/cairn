@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod dts;
 mod fmt_cmd;
 mod json;
 mod lsp;
@@ -102,6 +103,7 @@ fn usage() -> String {
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
+    out.push_str("cairn types [--check] <file.crn>\n");
     out
 }
 
@@ -116,6 +118,7 @@ fn run(args: &[String]) -> Outcome {
         Some("fmt") => fmt_cmd::fmt_command(&args[1..]),
         Some("fix") => fix_command(&args[1..]),
         Some("why") => why::why_command(&args[1..]),
+        Some("types") => types_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
         Some("lsp") => Outcome::fail(
@@ -868,6 +871,14 @@ fn write_program(
         .unwrap_or_default();
     let loader = wasm_path.with_extension("mjs");
     std::fs::write(&loader, codegen::loader_js_for(&name, wasm)).map_err(|e| fail(e, &loader))?;
+    // The loader's types, `name.d.mts`, which TypeScript reads for `import "./name.mjs"`
+    // (decisions 0049 and 0086).
+    let types = wasm_path.with_extension("d.mts");
+    let source = Path::new(&o.file)
+        .file_name()
+        .map_or(o.file.clone(), |f| f.to_string_lossy().into_owned());
+    std::fs::write(&types, dts::declarations(wasm, &source, dts::Shape::Loader))
+        .map_err(|e| fail(e, &types))?;
     Ok(loader)
 }
 
@@ -994,6 +1005,51 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
             restore(format!("wasm-opt failed ({}){detail}", out.status))
         }
         Err(e) => restore(format!("couldn't run wasm-opt ({e})")),
+    }
+}
+
+/// `cairn types`: write `name.crn.d.ts` beside the source, the types of its `public`
+/// functions as a bundler imports the file (decisions 0049 and 0086); with `--check`, fail
+/// when the file there isn't what would be written, for CI.
+fn types_command(args: &[String]) -> Outcome {
+    let check = args.iter().any(|a| a == "--check");
+    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if let Some(flag) = args.iter().find(|a| a.starts_with("--") && *a != "--check") {
+        return Outcome::fail(format!(
+            "error: `cairn types` doesn't take `{flag}`; it takes `--check` and a file"
+        ));
+    }
+    let [file] = files.as_slice() else {
+        return Outcome::fail("usage: cairn types [--check] <file.crn>".into());
+    };
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) => return Outcome::fail(format!("error: can't read {file}: {e}")),
+    };
+    let mut notes = String::new();
+    let wasm = match compile(file, &text, &mut notes) {
+        Ok(w) => w,
+        Err(e) => return Outcome::fail(notes + &e),
+    };
+    let source = Path::new(file.as_str())
+        .file_name()
+        .map_or((*file).clone(), |f| f.to_string_lossy().into_owned());
+    let written = dts::declarations(&wasm, &source, dts::Shape::Import);
+    let path = format!("{file}.d.ts");
+    if check {
+        return match std::fs::read_to_string(&path) {
+            Ok(there) if there == written => Outcome::ok(format!("{notes}{path} is up to date.")),
+            Ok(_) => Outcome::fail(format!(
+                "{notes}error: {path} is out of date: run `cairn types {file}`"
+            )),
+            Err(_) => Outcome::fail(format!(
+                "{notes}error: {path} doesn't exist: run `cairn types {file}`"
+            )),
+        };
+    }
+    match std::fs::write(&path, written) {
+        Ok(()) => Outcome::ok(format!("{notes}Wrote {path}.")),
+        Err(e) => Outcome::fail(format!("error: can't write {path}: {e}")),
     }
 }
 

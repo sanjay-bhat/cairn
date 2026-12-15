@@ -1,0 +1,14 @@
+public opaque record Token(string Secret) {
+    public static Token Make() => Token("s3cret");
+    public bool Is(string s) => Secret == s;
+}
+class Counter { public int N = 0; }
+interface Named { string Name(); }
+record Dog(string Who) : Named { public string Name() => Who; }
+public Token Get() => Token.Make();
+public bool Check(Token t, string s) => t.Is(s);
+public Counter NewCounter() => Counter();
+public int Bump(Counter c) { c.N += 1; return c.N; }
+public Named Pet() => Dog("rex");
+public string Call(Named n) => n.Name();
+Console.Print(1);

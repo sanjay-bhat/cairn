@@ -76,4 +76,13 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   as the object itself, which the loader remembers and takes back only as the type it went
   out as. Building them found that an opaque record's fields had been copied out to
   JavaScript by any binding since milestone 6.
+- **Step 2, types**, built 15 December 2026, from the same description the loader checks
+  values against (`crates/cairn/src/dts.rs`), so the two can't disagree. The loader's types
+  are `name.d.mts`, the name TypeScript looks for beside `name.mjs`. A type is named by its
+  own name, with a number after it where two would clash, rather than under its namespace
+  (`Orders.Order`) as 0049 wrote: TypeScript namespaces are a second way to write modules
+  that most projects turn off. A handle is a branded type, which TypeScript code can't make
+  or read. `tests/types/` holds the declarations and TypeScript files that use them, checked
+  with `tsc` in strict mode where one is installed; CI has none until the package's step
+  pins TypeScript.
 

@@ -1,0 +1,47 @@
+// Written by `cairn` from handles.crn: the types of its `public` functions, read from what
+// the loader checks them against (decision 0049). Don't edit it: build again instead.
+
+declare const Token$: unique symbol;
+/** A handle: TypeScript holds it and hands it back, and can't read or make one. */
+export type Token = { readonly [Token$]: true };
+declare const Counter$: unique symbol;
+/** A handle: TypeScript holds it and hands it back, and can't read or make one. */
+export type Counter = { readonly [Counter$]: true };
+declare const Named$: unique symbol;
+/** A handle: TypeScript holds it and hands it back, and can't read or make one. */
+export type Named = { readonly [Named$]: true };
+
+/** The program's `public` functions, each checking what it is given. */
+export interface Functions {
+  Get(): Token;
+  Check(t: Token, s: string): boolean;
+  NewCounter(): Counter;
+  Bump(c: Counter): number;
+  Pet(): Named;
+  Call(n: Named): string;
+}
+
+/** What `instantiate()` takes: the capabilities granted, the JavaScript modules handed over, and where printing goes. */
+export interface Options {
+  grant?: string[];
+  modules?: Record<string, unknown> | Map<string, unknown>;
+  output?: { print(text: string): void; write(text: string): void; flush(): void };
+  [option: string]: unknown;
+}
+
+/** One instance of the program. */
+export interface Instance {
+  /** The `public` functions, checked: what TypeScript calls. */
+  functions: Functions;
+  /** The module's raw exports, which check nothing: the host's own. */
+  exports: WebAssembly.Exports;
+  /** Runs an export as a task of its own, `main` for the program's statements. */
+  call(name: string, ...args: unknown[]): Promise<unknown>;
+  /** Whether this host can pause the program while a promise settles. */
+  waits: boolean;
+}
+
+export declare function instantiate(options?: Options): Promise<Instance>;
+export declare class CairnPanic extends Error {}
+export declare class CairnHostError extends Error {}
+export declare class CancelledError extends Error {}

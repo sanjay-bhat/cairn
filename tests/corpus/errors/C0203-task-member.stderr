@@ -1,0 +1,18 @@
+error[C0203]: `Task<Stream<int>>` has no member `Count`
+  --> errors/C0203-task-member.crn:15:29
+   |
+15 | await foreach (x in await t.Count) {
+   |                             ^^^^^ a task has no members: `await` it for what it gives
+
+error[C0203]: `Task<int>` has no member `ToString`
+  --> errors/C0203-task-member.crn:19:19
+   |
+19 | Console.Print(one.ToString());
+   |                   ^^^^^^^^ a task has no members: `await` it for what it gives
+
+error[C0203]: `Task<int>`'s `WithTimeout` is a method: call it
+  --> errors/C0203-task-member.crn:20:16
+   |
+20 | let read = one.WithTimeout;
+   |                ^^^^^^^^^^^ a task has no properties
+

@@ -30,3 +30,23 @@ public void Churn(int rounds) {
         kept.Add(b);
     }
 }
+
+// Buffers made in the middle of an expression: nothing holds one once it has been read, so
+// each is freed there. Left to the collector, which can't run while this loop does, they
+// would take 5 KB of memory a turn.
+public int Temporaries(string text, int turns) {
+    var total = 0;
+    foreach (i in 0..turns) {
+        total += text.ToBytes().Count;
+        total += int(text.ToBytes()[i % 7]);
+        total += text.ToBytes()[0..8].ToList().Count;
+        foreach (b in text.ToBytes()) {
+            if (b == 0) { break; }
+        }
+        match text.ToBytes().Get(i % 5) {
+            Some(b) => { total += int(b); }
+            None => {}
+        }
+    }
+    return total;
+}

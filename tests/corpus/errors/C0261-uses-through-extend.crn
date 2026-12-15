@@ -1,0 +1,18 @@
+// A method an `extend` block adds to a type the program didn't declare is a method like
+// any other to the `uses` check (decision 0062): `Reads` needs `Db.Read`, the lambda
+// given to `Via` uses it, and `NoClause` declares nothing. Until these calls were
+// resolved, this program passed the check (decision 0061's gap, found by the fuzzer).
+interface Store {
+    int Count(string table) uses Db.Read;
+}
+
+extend int {
+    int Via(Func<int, int> f) => f(this);
+    int Reads(Store store) uses Db.Read => store.Count("a") + this;
+}
+
+int NoClause(Store store) => 3.Via((int x) => x + store.Count("a")) + 4.Reads(store);
+
+int Direct(Store store) => 5.Reads(store);
+
+Console.Print("checked");

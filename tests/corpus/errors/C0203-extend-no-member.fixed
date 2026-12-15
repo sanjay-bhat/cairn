@@ -1,0 +1,20 @@
+// An `extend` block for a type the program didn't declare adds what it lists and nothing
+// else (decision 0062). Before, one such block anywhere made every unknown member of
+// every standard type pass the check, and the build refused it (fuzz seed 28).
+extend int {
+    int Twice() => this * 2;
+}
+
+extend List<int> {
+    int Total() => 0;
+}
+
+Console.Print(3.Thrice());
+Console.Print("three".Twice());
+Console.Print(["a"].Total());
+Console.Print(int.Twice());
+let pair = (1, 2);
+Console.Print(pair.Twice());
+let maybe: int? = None;
+Console.Print(maybe?.Twice());
+Console.Print(3.Twice());

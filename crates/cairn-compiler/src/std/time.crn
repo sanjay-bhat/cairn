@@ -1,0 +1,245 @@
+// Std.Time (decision 0077): the time now, a clock that never goes backwards, lengths of time
+// and waiting. Every time in it is a `Duration`, never a bare number (decision 0066), and the
+// wall clock's `Instant` and a `Stopwatch`'s readings are different types, so they can't be
+// mixed up. What reads the clock or waits on it uses `Clock`; in `cairn test` that is a
+// virtual clock, which starts at 2026-01-01T00:00:00Z and moves only when every task waits.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Time;`. `Host.X(...)` calls the loader's own functions,
+// and only a file of the standard library may.
+
+/// A length of time, to the nanosecond: `Duration.Seconds(5)`, `Duration.Milliseconds(250)`.
+public opaque record Duration(long Ns) : Comparable<Duration> {
+    public static Duration Zero() => Duration(0L);
+    public static Duration Nanoseconds(long n) => Duration(n);
+    public static Duration Microseconds(long n) => Duration(n * 1000L);
+    public static Duration Milliseconds(long n) => Duration(n * 1000000L);
+    public static Duration Seconds(long n) => Duration(n * 1000000000L);
+    public static Duration Minutes(long n) => Duration(n * 60000000000L);
+    public static Duration Hours(long n) => Duration(n * 3600000000000L);
+    public static Duration Days(long n) => Duration(n * 86400000000000L);
+
+    /// The whole nanoseconds, milliseconds and seconds in it, rounded towards zero.
+    public long TotalNanoseconds => Ns;
+    public long TotalMilliseconds => Ns / 1000000L;
+    /// The seconds in it, with their fraction.
+    public double TotalSeconds => double(Ns) / 1000000000.0;
+    public bool IsZero => Ns == 0L;
+    public bool IsNegative => Ns < 0L;
+
+    public Duration Plus(Duration other) => Duration(Ns + other.Ns);
+    public Duration Minus(Duration other) => Duration(Ns - other.Ns);
+    public Duration Times(long n) => Duration(Ns * n);
+    public Duration Abs() => if (Ns < 0L) Duration(-Ns) else Duration(Ns);
+
+    public int CompareTo(Duration other) => if (Ns < other.Ns) -1 else if (Ns > other.Ns) 1 else 0;
+
+    /// As Go writes one, which models read and write well: `1h30m0s`, `1.5s`, `250ms`,
+    /// `1.2µs`, `500ns`, `0s`.
+    public string ToString() {
+        if (Ns == 0L) {
+            return "0s";
+        }
+        let sign = if (Ns < 0L) "-" else "";
+        let n = if (Ns < 0L) -Ns else Ns;
+        if (n < 1000L) {
+            return $"{sign}{n}ns";
+        }
+        if (n < 1000000L) {
+            return sign + Duration.Decimal(n, 1000L, 3) + "µs";
+        }
+        if (n < 1000000000L) {
+            return sign + Duration.Decimal(n, 1000000L, 6) + "ms";
+        }
+        let hours = n / 3600000000000L;
+        let minutes = n / 60000000000L % 60L;
+        let seconds = Duration.Decimal(n % 60000000000L, 1000000000L, 9) + "s";
+        if (hours > 0L) {
+            return $"{sign}{hours}h{minutes}m{seconds}";
+        }
+        if (minutes > 0L) {
+            return $"{sign}{minutes}m{seconds}";
+        }
+        return sign + seconds;
+    }
+
+    /// `n / unit` with its fraction, as many digits as it needs: `Decimal(1500, 1000, 3)` is
+    /// `"1.5"`.
+    static string Decimal(long n, long unit, int digits) {
+        let whole = n / unit;
+        let part = n % unit;
+        if (part == 0L) {
+            return $"{whole}";
+        }
+        var fraction = $"{part}";
+        fraction = "0".Repeat(digits - fraction.Length) + fraction;
+        while (fraction.EndsWith("0")) {
+            fraction = fraction[0..fraction.Length - 1];
+        }
+        return $"{whole}.{fraction}";
+    }
+}
+
+/// A moment, in UTC, from the wall clock. Two of them give the `Duration` between them; it
+/// can be wrong when the computer's clock is set, so measure with a `Stopwatch`.
+public opaque record Instant(long UnixNs) : Comparable<Instant> {
+    /// The milliseconds since 1970-01-01T00:00:00Z.
+    public long UnixMilliseconds => UnixNs / 1000000L;
+
+    public static Instant FromUnixMilliseconds(long ms) => Instant(ms * 1000000L);
+
+    /// How long after `earlier` this is: negative if it is before.
+    public Duration Since(Instant earlier) => Duration.Nanoseconds(UnixNs - earlier.UnixNs);
+    public Instant Plus(Duration d) => Instant(UnixNs + d.TotalNanoseconds);
+    public Instant Minus(Duration d) => Instant(UnixNs - d.TotalNanoseconds);
+
+    public int CompareTo(Instant other) => if (UnixNs < other.UnixNs) -1 else if (UnixNs > other.UnixNs) 1 else 0;
+
+    /// RFC 3339 in UTC, to the millisecond: `2026-12-12T09:30:00.000Z`.
+    public string ToString() {
+        let ms = Instant.Floor(UnixNs, 1000000L);
+        let days = Instant.Floor(ms, 86400000L);
+        let inDay = ms - days * 86400000L;
+        // Howard Hinnant's days-to-civil, for the proleptic Gregorian calendar.
+        let z = days + 719468L;
+        let era = Instant.Floor(z, 146097L);
+        let doe = z - era * 146097L;
+        let yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L;
+        let doy = doe - (365L * yoe + yoe / 4L - yoe / 100L);
+        let mp = (5L * doy + 2L) / 153L;
+        let day = doy - (153L * mp + 2L) / 5L + 1L;
+        let month = if (mp < 10L) mp + 3L else mp - 9L;
+        let year = yoe + era * 400L + (if (month <= 2L) 1L else 0L);
+        let h = inDay / 3600000L;
+        let m = inDay / 60000L % 60L;
+        let s = inDay / 1000L % 60L;
+        let f = inDay % 1000L;
+        return $"{Instant.Pad(year, 4)}-{Instant.Pad(month, 2)}-{Instant.Pad(day, 2)}T{Instant.Pad(h, 2)}:{Instant.Pad(m, 2)}:{Instant.Pad(s, 2)}.{Instant.Pad(f, 3)}Z";
+    }
+
+    /// `2026-12-12T09:30:00Z`, `2026-12-12T09:30:00.250Z`, or with an offset,
+    /// `2026-12-12T03:30:00-06:00`: RFC 3339. Anything else is `None`.
+    public static Instant? Parse(string text) {
+        if (text.Length < 20 || text[4] != "-" || text[7] != "-" || text[10] != "T" || text[13] != ":" || text[16] != ":") {
+            return None;
+        }
+        let Some(year) = Instant.Digits(text, 0, 4) else { return None; };
+        let Some(month) = Instant.Digits(text, 5, 2) else { return None; };
+        let Some(day) = Instant.Digits(text, 8, 2) else { return None; };
+        let Some(h) = Instant.Digits(text, 11, 2) else { return None; };
+        let Some(m) = Instant.Digits(text, 14, 2) else { return None; };
+        let Some(s) = Instant.Digits(text, 17, 2) else { return None; };
+        if (month < 1L || month > 12L || day < 1L || day > Instant.DaysIn(year, month) || h > 23L || m > 59L || s > 59L) {
+            return None;
+        }
+        var at = 19;
+        var ms = 0L;
+        if (text[at] == ".") {
+            at += 1;
+            var digits = 0;
+            while (at < text.Length && "0123456789".Contains(text[at])) {
+                if (digits < 3) {
+                    ms = ms * 10L + long(text.CodeAt(at) - 48);
+                }
+                digits += 1;
+                at += 1;
+            }
+            if (digits == 0) {
+                return None;
+            }
+            while (digits < 3) {
+                ms *= 10L;
+                digits += 1;
+            }
+        }
+        var offset = 0L;
+        let rest = text[at..text.Length];
+        if (rest != "Z") {
+            if (rest.Length != 6 || (rest[0] != "+" && rest[0] != "-") || rest[3] != ":") {
+                return None;
+            }
+            let Some(oh) = Instant.Digits(rest, 1, 2) else { return None; };
+            let Some(om) = Instant.Digits(rest, 4, 2) else { return None; };
+            if (oh > 23L || om > 59L) {
+                return None;
+            }
+            offset = (oh * 60L + om) * 60000L;
+            if (rest[0] == "-") {
+                offset = -offset;
+            }
+        }
+        let days = Instant.DaysFromCivil(year, month, day);
+        let unixMs = ((days * 24L + h) * 60L + m) * 60000L + s * 1000L + ms - offset;
+        return Some(Instant(unixMs * 1000000L));
+    }
+
+    static long? Digits(string text, int from, int count) {
+        var n = 0L;
+        for (var i = from; i < from + count; i++) {
+            let c = text.CodeAt(i);
+            if (c < 48 || c > 57) {
+                return None;
+            }
+            n = n * 10L + long(c - 48);
+        }
+        return Some(n);
+    }
+
+    static long DaysIn(long year, long month) {
+        if (month == 2L) {
+            let leap = year % 4L == 0L && (year % 100L != 0L || year % 400L == 0L);
+            return if (leap) 29L else 28L;
+        }
+        return if (month == 4L || month == 6L || month == 9L || month == 11L) 30L else 31L;
+    }
+
+    // Howard Hinnant's days-from-civil.
+    static long DaysFromCivil(long year, long month, long day) {
+        let y = if (month <= 2L) year - 1L else year;
+        let era = Instant.Floor(y, 400L);
+        let yoe = y - era * 400L;
+        let mp = if (month > 2L) month - 3L else month + 9L;
+        let doy = (153L * mp + 2L) / 5L + day - 1L;
+        let doe = yoe * 365L + yoe / 4L - yoe / 100L + doy;
+        return era * 146097L + doe - 719468L;
+    }
+
+    static long Floor(long n, long d) => if (n >= 0L) n / d else -((-n + d - 1L) / d);
+
+    static string Pad(long n, int width) {
+        let text = $"{n}";
+        return "0".Repeat(width - text.Length) + text;
+    }
+}
+
+/// Measures time on a clock that never goes backwards, whatever happens to the wall clock:
+/// `let watch = Stopwatch.Start();` then `watch.Elapsed()`.
+public opaque record Stopwatch(long StartNs) {
+    public static Stopwatch Start() uses Clock => Stopwatch(Host.MonotonicNanos());
+
+    /// How long since it started.
+    public Duration Elapsed() uses Clock => Duration.Nanoseconds(Host.MonotonicNanos() - StartNs);
+}
+
+/// `WithTimeout`'s error: the time ran out first, and the task was cancelled.
+public record TimedOut(Duration After);
+
+/// The clock itself.
+public opaque record Time() {
+    /// The moment now, from the wall clock.
+    public static Instant Now() uses Clock => Instant(Host.NowNanos());
+
+    /// Waits `d`, then goes on. A cancelled task stops waiting at once.
+    public static async void Sleep(Duration d) uses Clock {
+        await Host.Sleep(d.TotalNanoseconds);
+    }
+
+    /// What `await task.WithTimeout(limit)` calls: the task's value, or `TimedOut` when
+    /// `limit` passes first, the task then cancelled.
+    static async Result<T, TimedOut> Bound<T>(Task<T> task, Duration limit) uses Clock {
+        if (await Host.Finishes(task, limit.TotalNanoseconds)) {
+            return Ok(await task);
+        }
+        return Err(TimedOut(limit));
+    }
+}

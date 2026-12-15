@@ -1,0 +1,16 @@
+warning[C0266]: this file declares Dom, and none of its statements, tests or evals uses it
+  --> errors/C0273-extern-member-without-ffi.crn:3:6
+   |
+ 3 | uses Dom;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Dom
+
+error[C0273]: `Canvas.Clear` binds a member of a JavaScript object, so it uses `Ffi`
+  --> errors/C0273-extern-member-without-ffi.crn:6:17
+   |
+ 6 |     extern void Clear() uses Dom;
+   |                 ^^^^^ a member binding without `Ffi`
+   = note: from one JavaScript object every other can be reached, so nothing narrower can be believed of it
+help: declare `Ffi`
+

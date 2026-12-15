@@ -1,6 +1,6 @@
 # 0048: `uses` is checked; a function passed as an argument is borrowed; a binding always says what it uses
 
-- Status: accepted (v0)
+- Status: accepted (v0); how an `extern class`'s members are written is amended by [0085](0085-bindings-fourth-cut.md)
 - Date: 2026-12-05
 - Amends: [0005](0005-permissions.md) (its "capability polymorphism ... v0 requires the caller to name them" becomes borrowed parameters; its sixth rule gains `Serve` and `Dom` among what a test refuses) and [0045](0045-ten-features-from-two-researches.md) (items 1 and 6 read "a function without `uses` is pure" as this record states it, below)
 

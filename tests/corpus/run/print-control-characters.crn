@@ -1,0 +1,8 @@
+// A string inside a printed value is written with every control character as its escape:
+// the C1 controls, and U+2028 and U+2029, which some readers take as line breaks, included,
+// so a printed value stays one line (decision 0073). A string printed on its own is left
+// as it is: it is the program's output.
+record Note(string Text);
+
+Console.Print(Note("a\u{2028}b\u{85}c\u{1b}d\u{2029}e\u{9f}f\u{7f}"));
+Console.Print(["tab\there", "line\nbreak"]);

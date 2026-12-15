@@ -1,14 +1,14 @@
-error[C0204]: expected `Func<double?, int, double?>`, found `Func<double?, int, int?>`
-  --> errors/C0204-settled-later.crn:6:36
+error[C0204]: expected `double`, found `int`
+  --> errors/C0204-settled-later.crn:6:53
    |
  6 |     let d: double? = xs.Fold(None, (acc, x) => Some(x));
-   |                                    ^^^^^^^^^^^^^^^^^^^ this is `Func<double?, int, int?>`
+   |                                                     ^ this is `int`
 
-error[C0204]: expected `Func<int?, int, int?>`, found `Func<int?, int, List<int>?>`
-  --> errors/C0204-settled-later.crn:7:33
+error[C0204]: expected `int`, found `List<int>`
+  --> errors/C0204-settled-later.crn:7:50
    |
  7 |     let f: int? = xs.Fold(None, (acc, x) => Some([x]));
-   |                                 ^^^^^^^^^^^^^^^^^^^^^ this is `Func<int?, int, List<int>?>`
+   |                                                  ^^^ this is `List<int>`
 
 error[C0204]: `Select` needs a function that gives a value, and this one never returns
   --> errors/C0204-settled-later.crn:8:42

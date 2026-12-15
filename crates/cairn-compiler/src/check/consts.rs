@@ -23,6 +23,9 @@ use crate::syntax::ast::*;
 use std::collections::HashMap;
 
 /// What a constant is worth.
+/// The longest text a constant may hold, in bytes (decision 0068).
+pub const MAX_TEXT: usize = 65_536;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i32),
@@ -468,11 +471,32 @@ impl Work<'_> {
                             out.push_str(&self.eval(expr)?.text().ok_or(Stop::Quiet)?)
                         }
                     }
+                    if out.len() > MAX_TEXT {
+                        return Err(self.too_long(span));
+                    }
                 }
                 Ok(Value::Str(out))
             }
             Lit::Unit => Err(Stop::Quiet),
         }
+    }
+
+    /// C0244 for a string constant past `MAX_TEXT`: what the compiler works out is bounded,
+    /// since it runs on every edit in an editor, an agent's tools and the playground
+    /// (decision 0068). Thirty lines that each double a string once took 24 GB.
+    fn too_long(&self, span: Span) -> Stop {
+        Stop::Error(Box::new(
+            Diagnostic::error(
+                "C0244",
+                format!(
+                    "the constant `{}` would be longer than {MAX_TEXT} bytes of text",
+                    self.name
+                ),
+                span,
+            )
+            .with_label("too long for a constant")
+            .with_note("a constant is worked out by the compiler, which holds it whole; text this long belongs in a file the program reads, or is made when it runs"),
+        ))
     }
 
     fn binary(&self, op: BinOp, lhs: &Expr, rhs: &Expr, span: Span) -> R {
@@ -522,9 +546,12 @@ impl Work<'_> {
                     _ => matches!(found, Some(Ordering::Greater | Ordering::Equal)),
                 }))
             }
-            // `"n=" + 5`: a string on either side joins the two as text.
+            // Two strings join (anything else joined is C0290, decision 0067).
             BinOp::Add if matches!(l, Str(_)) || matches!(r, Str(_)) => {
                 let (l, r) = (l.text().ok_or(Stop::Quiet)?, r.text().ok_or(Stop::Quiet)?);
+                if l.len() + r.len() > MAX_TEXT {
+                    return Err(self.too_long(span));
+                }
                 Ok(Str(l + &r))
             }
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => match (l, r) {

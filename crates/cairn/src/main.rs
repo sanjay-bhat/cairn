@@ -97,8 +97,8 @@ fn usage() -> String {
     );
     out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
-    out.push_str("cairn run [--release] [--no-opt] <file.crn>\n");
-    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [file.crn or folder]...\n");
+    out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>\n");
+    out.push_str("cairn test [--format text|json] [--timeout <seconds>] [--grant <capability>]... [file.crn or folder]...\n");
     out.push_str("cairn fmt [--check] <file.crn or folder>...\n");
     out.push_str("cairn fix [--dry-run] [file.crn or folder]...\n");
     out.push_str("cairn why <Capability> [--format text|json] [file.crn or folder]...\n");
@@ -622,6 +622,15 @@ struct BuildOptions {
     out: Option<String>,
     release: bool,
     no_opt: bool,
+    /// `cairn run --grant Net`: the capabilities this run gives the program (decision
+    /// 0063).
+    grant: Vec<String>,
+    /// `cairn run --module shapes=./shapes.mjs`: a JavaScript module handed to a program of
+    /// one file, which has no manifest to list it (decision 0063).
+    modules: Vec<(String, String)>,
+    /// `cairn run --listen 127.0.0.1:8080`: where a program that serves listens (decision
+    /// 0072). The loader refuses an address beyond this machine.
+    listen: Option<String>,
 }
 
 fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outcome> {
@@ -635,6 +644,35 @@ fn build_options(args: &[String], allow_out: bool) -> Result<BuildOptions, Outco
             "-o" | "--out" if allow_out => match it.next() {
                 Some(path) => o.out = Some(path.clone()),
                 None => return Err(Outcome::fail("error: `-o` needs a file name".into())),
+            },
+            "--grant" if !allow_out => match it.next().map(|list| project::capabilities(list)) {
+                Some(Ok(list)) => o.grant.extend(list),
+                Some(Err(why)) => return Err(Outcome::fail(format!("error: `--grant`: {why}"))),
+                None => {
+                    return Err(Outcome::fail(
+                        "error: `--grant` needs a capability, like `--grant Net`".into(),
+                    ))
+                }
+            },
+            "--listen" if !allow_out => match it.next() {
+                Some(address) if !address.is_empty() && !address.starts_with('-') => {
+                    o.listen = Some(address.clone())
+                }
+                _ => {
+                    return Err(Outcome::fail(
+                        "error: `--listen` needs an address, like `--listen 127.0.0.1:8080`".into(),
+                    ))
+                }
+            },
+            "--module" if !allow_out => match it.next().and_then(|m| m.split_once('=')) {
+                Some((name, path)) if !name.is_empty() && !path.is_empty() => {
+                    o.modules.push((name.to_string(), path.to_string()))
+                }
+                _ => {
+                    return Err(Outcome::fail(
+                        "error: `--module` names a module and its file, like `--module shapes=./shapes.mjs`".into(),
+                    ))
+                }
             },
             flag if flag.starts_with('-') => {
                 return Err(Outcome::fail(format!("error: unknown option `{flag}`")))
@@ -829,7 +867,7 @@ fn write_program(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let loader = wasm_path.with_extension("mjs");
-    std::fs::write(&loader, codegen::loader_js(&name)).map_err(|e| fail(e, &loader))?;
+    std::fs::write(&loader, codegen::loader_js_for(&name, wasm)).map_err(|e| fail(e, &loader))?;
     Ok(loader)
 }
 
@@ -911,6 +949,30 @@ fn wasm_opt(path: &Path, release: bool, tool: &str) -> Result<Option<String>, St
                 let needs = codegen::needs(&original);
                 if codegen::needs(&bytes) != needs {
                     bytes.extend(codegen::needs_section(&needs));
+                    changed = true;
+                }
+                // And what it declares it uses: without that list the loader would have
+                // nothing to hold against what its host grants (decision 0063).
+                let uses = codegen::declared_uses(&original);
+                if codegen::declared_uses(&bytes) != uses {
+                    bytes.extend(codegen::uses_section(&uses));
+                    changed = true;
+                }
+                // And what its `extern`s bind: the loader builds each one's checks from it
+                // (decision 0069).
+                let externs = codegen::externs_lines(&original);
+                if codegen::externs_lines(&bytes) != externs {
+                    bytes.extend(codegen::externs_section(&externs));
+                    changed = true;
+                }
+                let logs = codegen::logs_lines(&original);
+                if codegen::logs_lines(&bytes) != logs {
+                    bytes.extend(codegen::logs_section(&logs));
+                    changed = true;
+                }
+                let json = codegen::json_lines(&original);
+                if codegen::json_lines(&bytes) != json {
+                    bytes.extend(codegen::json_section(&json));
                     changed = true;
                 }
                 if changed {
@@ -995,6 +1057,65 @@ fn build_command(args: &[String]) -> Outcome {
     }
 }
 
+/// Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`).
+pub(crate) fn covers(granted: &str, capability: &str) -> bool {
+    capability == granted
+        || capability
+            .strip_prefix(granted)
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// `a`, `a and b`, `a, b and c`, each in backticks.
+pub(crate) fn listed(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    match quoted.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// What `cairn run` says of a program that declares capabilities this run doesn't grant.
+fn not_granted(missing: &[String], file: &str, manifest: Option<&[String]>) -> String {
+    let it = if missing.len() == 1 { "it" } else { "them" };
+    let list = missing.join(",");
+    let mut out = format!(
+        "error: this program uses {}, which this run doesn't grant\nhelp: grant {it} for this run: `cairn run --grant {list} {file}`\n",
+        listed(missing)
+    );
+    // The manifest's list as it would be afterwards: what it has, and what is missing.
+    if let Some(has) = manifest {
+        let quoted: Vec<String> = has
+            .iter()
+            .chain(missing)
+            .map(|m| format!("\"{m}\""))
+            .collect();
+        out.push_str(&format!(
+            "help: or for every run, in the project's `cairn.toml`:\n      [run]\n      grant = [{}]\n",
+            quoted.join(", ")
+        ));
+    }
+    out
+}
+
+/// `path` as a `file://` URL, which every host's `import()` takes.
+fn file_url(path: &Path) -> String {
+    let mut out = String::from("file://");
+    let text = path.to_string_lossy().replace('\\', "/");
+    if !text.starts_with('/') {
+        out.push('/');
+    }
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 /// `cairn run`: build into a temporary directory and run the program with Node.
 fn run_command(args: &[String]) -> Outcome {
     let o = match build_options(args, false) {
@@ -1034,6 +1155,92 @@ fn run_command(args: &[String]) -> Outcome {
         };
         return Outcome::fail(format!("{notes}error: {what}\n"));
     }
+    // Nothing is granted unless this run says so (decision 0063): with `--grant`, or in
+    // the project's manifest. The loader holds the same rule; said here first, it can name
+    // the command to type.
+    let mut granted = o.grant.clone();
+    // The JavaScript modules this run hands the program: a project's from its manifest, a
+    // file's from `--module` (decision 0063). Each a file, as a URL Node can import.
+    let mut handed: Vec<(String, String)> = Vec::new();
+    let mut modules_from = None;
+    let manifest = match project::of_file(Path::new(&o.file)) {
+        Ok(Some((found, _))) => {
+            granted.extend(found.run_grant.iter().cloned());
+            modules_from = Some((found.root.clone(), found.modules.clone()));
+            Some(found.run_grant)
+        }
+        _ => None,
+    };
+    let named = codegen::extern_modules(&wasm);
+    let listed: Vec<(String, String, PathBuf)> = match &modules_from {
+        Some((root, list)) => list
+            .iter()
+            .map(|(n, from)| (n.clone(), from.clone(), root.clone()))
+            .collect(),
+        None => {
+            let here = std::env::current_dir().unwrap_or_default();
+            o.modules
+                .iter()
+                .map(|(n, from)| (n.clone(), from.clone(), here.clone()))
+                .collect()
+        }
+    };
+    for name in &named {
+        let Some((_, from, base)) = listed.iter().find(|(n, _, _)| n == name) else {
+            let how = if modules_from.is_some() {
+                format!("list it under `[modules]` in `cairn.toml`: `\"{name}\" = \"./path/to/{name}.mjs\"`")
+            } else {
+                format!(
+                    "hand it over: `cairn run --module {name}=./path/to/{name}.mjs {}`",
+                    o.file
+                )
+            };
+            return Outcome {
+                stderr: format!("{notes}error: this program binds the JavaScript module `{name}`, which this run wasn't given\nhelp: {how}\n"),
+                success: false,
+                code: Some(2),
+                ..Outcome::default()
+            };
+        };
+        if !from.starts_with("./") && !from.starts_with('/') && modules_from.is_some() {
+            return Outcome::fail(format!(
+                "{notes}error: `{name}` in `[modules]` is an npm package, which `cairn run` hands over from milestone 7\nhelp: for now, list a file in the project, as `\"{name}\" = \"./js/{name}.mjs\"`\n"
+            ));
+        }
+        let path = base.join(from);
+        let real = match std::fs::canonicalize(&path) {
+            Ok(p) => p,
+            Err(e) => {
+                return Outcome::fail(format!(
+                    "{notes}error: can't read the module `{name}` at {}: {e}\n",
+                    path.display()
+                ))
+            }
+        };
+        // A project's module is a file of the project, and can't lead out of it.
+        if let Some((root, _)) = &modules_from {
+            let root = std::fs::canonicalize(root).unwrap_or(root.clone());
+            if !real.starts_with(&root) {
+                return Outcome::fail(format!(
+                    "{notes}error: the module `{name}` is outside the project, at {}\n",
+                    real.display()
+                ));
+            }
+        }
+        handed.push((name.clone(), file_url(&real)));
+    }
+    let missing: Vec<String> = codegen::declared_uses(&wasm)
+        .into_iter()
+        .filter(|c| !granted.iter().any(|g| covers(g, c)))
+        .collect();
+    if !missing.is_empty() {
+        return Outcome {
+            stderr: notes + &not_granted(&missing, &o.file, manifest.as_deref()),
+            success: false,
+            code: Some(2),
+            ..Outcome::default()
+        };
+    }
     let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
     if let Some(problem) = node_problem(&node) {
         return Outcome::fail(notes + &problem);
@@ -1052,10 +1259,32 @@ fn run_command(args: &[String]) -> Outcome {
         |loader| {
             eprint!("{notes}");
             notes.clear();
-            Command::new(&node)
-                .arg(&loader)
-                .status()
-                .map_err(|e| format!("error: couldn't start {node}: {e}"))
+            let mut command = Command::new(&node);
+            if let Some(cap) = young_generation_cap(std::env::var("NODE_OPTIONS").ok().as_deref()) {
+                command.arg(cap);
+            }
+            command.arg(&loader);
+            if !granted.is_empty() {
+                command.arg("--grant").arg(granted.join(","));
+            }
+            for (name, url) in &handed {
+                command.arg("--module").arg(format!("{name}={url}"));
+            }
+            if let Some(address) = &o.listen {
+                command.arg("--listen").arg(address);
+            }
+            // A program that serves stops when this command is gone (the loader's `run`).
+            command.env("CAIRN_RUN_PARENT", std::process::id().to_string());
+            let mut child = command
+                .spawn()
+                .map_err(|e| format!("error: couldn't start {node}: {e}"))?;
+            // An interrupt or a request to stop sent to this command is the program's:
+            // it is handed on, and this command waits for the program to finish.
+            #[cfg(unix)]
+            signals::hand_on_to(child.id());
+            child
+                .wait()
+                .map_err(|e| format!("error: couldn't wait for {node}: {e}"))
         },
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1066,10 +1295,106 @@ fn run_command(args: &[String]) -> Outcome {
                 code: Some(code.clamp(0, 255) as u8),
                 ..Outcome::default()
             },
-            None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
+            // Ended by the interrupt or the stop it was handed: 128 and the signal's number,
+            // as a shell has it, and nothing to say, as nothing went wrong.
+            None => match signals::stopped_code(&status) {
+                Some(code) => Outcome {
+                    success: false,
+                    code: Some(code),
+                    ..Outcome::default()
+                },
+                None => Outcome::fail(format!("error: {node} was stopped by a signal ({status})")),
+            },
         },
         Err(e) => Outcome::fail(notes + &e),
     }
+}
+
+/// Signals sent to `cairn run` alone, as `kill`, `docker stop` and Kubernetes send them, to
+/// the process they started, which is this one: an interrupt (`SIGINT`) or a request to
+/// stop (`SIGTERM`) is handed on to the program, which stops as it would for its own, and
+/// this command waits for it. A terminal's Ctrl-C reaches the program as well, so it gets
+/// the interrupt twice; the loader takes two within a second for one.
+mod signals {
+    #[cfg(unix)]
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    #[cfg(unix)]
+    static PROGRAM: AtomicI32 = AtomicI32::new(0);
+
+    #[cfg(unix)]
+    extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+
+    #[cfg(unix)]
+    const HANDED_ON: [i32; 2] = [2, 15];
+
+    #[cfg(unix)]
+    extern "C" fn hand_on(sig: i32) {
+        let pid = PROGRAM.load(Ordering::SeqCst);
+        if pid > 0 {
+            // SAFETY: `kill` is async-signal-safe, and this reads nothing but an atomic.
+            unsafe {
+                kill(pid, sig);
+            }
+        }
+    }
+
+    /// From here on, `SIGINT` and `SIGTERM` sent to this process go to `pid` instead.
+    #[cfg(unix)]
+    pub fn hand_on_to(pid: u32) {
+        PROGRAM.store(pid as i32, Ordering::SeqCst);
+        for sig in HANDED_ON {
+            // SAFETY: the handler is async-signal-safe (above), and replacing the
+            // disposition of these two signals affects nothing else this process does.
+            unsafe {
+                signal(sig, hand_on as extern "C" fn(i32) as usize);
+            }
+        }
+    }
+
+    /// The exit code a shell gives a program ended by an interrupt (130) or a request to
+    /// stop (143); `None` for anything else.
+    pub fn stopped_code(status: &std::process::ExitStatus) -> Option<u8> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            match status.signal() {
+                Some(sig @ (2 | 15)) => Some(128 + sig as u8),
+                _ => None,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = status;
+            None
+        }
+    }
+}
+
+/// The megabytes each half of V8's young generation may grow to under `cairn run`
+/// (decision 0079). The young generation is two such halves.
+const YOUNG_HALF_MB: u32 = 8;
+
+/// The flag that caps V8's young generation, unless the program's owner has set that size
+/// themselves in `NODE_OPTIONS`, in which case theirs stands and nothing is passed (a flag
+/// on the command line would win over it).
+///
+/// V8 sizes the young generation by the machine and not by what the program needs: on a
+/// machine with plenty of memory it lets it reach 128 MB, and a program that allocates
+/// steadily fills what it is given before anything is collected. The server benchmark
+/// held 197 MB with no cap and 101 MB with this one, and was no slower
+/// (`bench/serve/README.md`). A program can't set it for itself once it is running, which
+/// is why the launcher does.
+fn young_generation_cap(node_options: Option<&str>) -> Option<String> {
+    let theirs = node_options.is_some_and(|options| {
+        // Anywhere in it: Node takes a quoted entry (`"--max-semi-space-size=2"`), which
+        // doesn't start with the flag, and the launcher's own was then put over it.
+        options.replace('_', "-").contains("--max-semi-space-size")
+    });
+    (!theirs).then(|| format!("--max-semi-space-size={YOUNG_HALF_MB}"))
 }
 
 /// Why `node` can't run Cairn programs, if it can't: Wasm GC needs Node 22 or later.
@@ -1179,6 +1504,30 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn the_young_generation_is_capped_unless_its_owner_sized_it() {
+        let cap = Some("--max-semi-space-size=8".to_string());
+        assert_eq!(young_generation_cap(None), cap);
+        assert_eq!(young_generation_cap(Some("")), cap);
+        assert_eq!(
+            young_generation_cap(Some("--no-warnings --max-old-space-size=512")),
+            cap
+        );
+        // Theirs, in either spelling V8 reads, with `=` or with a space.
+        assert_eq!(young_generation_cap(Some("--max-semi-space-size=64")), None);
+        assert_eq!(
+            young_generation_cap(Some("--no-warnings --max_semi_space_size 64")),
+            None
+        );
+        // Quoted, as Node takes an entry of `NODE_OPTIONS`.
+        assert_eq!(
+            young_generation_cap(Some("\"--max-semi-space-size=2\"")),
+            None
+        );
+        // The smallest it may be isn't the largest.
+        assert_eq!(young_generation_cap(Some("--min-semi-space-size=1")), cap);
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
@@ -1470,7 +1819,7 @@ mod tests {
         }
         let later = temp_program(
             "later.crn",
-            "test \"later\" { let d = Duration.Seconds(4); Assert.Equal(d.Count, 4); }\n",
+            "test \"later\" { let d = Schema.Of(4); Assert.Equal(d.Count, 4); }\n",
         );
         let out = run(&args(&["test", &later.to_string_lossy()]));
         assert!(out.success, "{}", out.stdout);
@@ -1513,16 +1862,13 @@ mod tests {
 
     #[test]
     fn build_reports_type_errors_and_later_phases() {
-        let path = temp_program(
-            "bad.crn",
-            "let x: int = \"no\";\nlet xs = Duration.Seconds(4);\n",
-        );
+        let path = temp_program("bad.crn", "let x: int = \"no\";\nlet xs = Schema.Of(4);\n");
         let out = run(&args(&["build", &path.to_string_lossy()]));
         assert!(!out.success);
         assert!(out.stderr.contains("error[C0204]"), "{}", out.stderr);
         // Type errors come first; code generation only runs on a program that checks.
         assert!(!out.stderr.contains("C0301"), "{}", out.stderr);
-        std::fs::write(&path, "let xs = Duration.Seconds(4);\n").unwrap();
+        std::fs::write(&path, "let xs = Schema.Of(4);\n").unwrap();
         let out = run(&args(&["build", &path.to_string_lossy()]));
         assert!(out.stderr.contains("error[C0301]"), "{}", out.stderr);
         assert!(out.stderr.contains("later phase"), "{}", out.stderr);

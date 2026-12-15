@@ -592,6 +592,214 @@ As of 5 December 2026, the state of the union:
 - What doesn't yet: talking to the network, enforced permissions and the AI library. So, a few small things. The compiler will check code that uses these and tell you that it can't build it yet, which is the polite version of "not today".
 - The first report card says 28 out of 100. Room to grow, as they say on report cards.
 
+## Day nine, into the night: the permission slips get checked (decision 61)
+
+*7 December.*
+
+Since day one, a Cairn function has been able to write `uses Net` to say it talks to the network. And since day one, nobody checked. You could write `uses Net` on a function that adds two numbers, or leave it off one that phones home, and the compiler would nod along like a bouncer asleep on his stool.
+
+The bouncer is awake now. Call a function that uses the network from one that doesn't say so, and you get error C0261, with the fix attached: the missing two words, written in the right place.
+
+Waking him up turned up a small embarrassment. Fifty-one of Cairn's own test programs said `uses Console`, which isn't a permission and never was (printing is free). They had been wrong for days and nothing had noticed, which is rather the point of checking.
+
+A few rules came out of the building, each one the strict choice, because loosening a rule later breaks nobody's program and tightening one does:
+
+- A function you were only lent (see day seven) really can't be kept. Tuck it into a variable and the compiler says no, and offers to write `uses Nothing` on it, which is the promise that it does nothing sneaky and so is safe to keep.
+- The code that builds an object, and anything that looks like reading a field, uses nothing. If making a thing needs the database, a function with a name does it and says so.
+- Tests get a clock that doesn't tick, dice that always roll the same, recorded model answers and an empty database. Anything else, the test has to ask for by name: `[Allow(Net)]`.
+- Say you need a permission and then don't use it, and you get a warning, with the fix that deletes it. No hoarding.
+
+What isn't done yet: nothing in Cairn can actually reach the network. That comes next, and it arrives into a language that already checks who asked.
+
+### And then the robot found a hole (decision 62)
+
+Cairn has a program whose whole job is to break Cairn. It takes the test programs, scrambles them sixty thousand ways, and checks that the compiler keeps its promises. One promise: if the checker says a program is fine, it builds.
+
+On its second night shift after the bouncer woke up, it found a liar.
+
+Cairn lets you teach old types new tricks: `extend int { int Twice() => this * 2; }`, and now `3.Twice()` means something. Or it was supposed to. The checker had never actually looked those tricks up. Worse, the moment a program taught `int` anything at all, the checker stopped asking whether *any* trick on *any* built-in type existed. `3.DoTheLaundry()`? Sure, sounds plausible.
+
+That was a white lie when it was only about typos. With permissions being checked it became a real one: a trick that reads the database could be called from a function that swore it touched nothing.
+
+There were three ways out: ban the feature, add the hole to the list of known holes, or build the thing properly. The list of known holes is not allowed to grow, so: built properly. `3.Twice()` now checks, runs, and has to show its permission slip like everybody else. And `3.DoTheLaundry()` is an error again, as nature intended.
+
+One rule came with it: you can teach `int` new tricks, and you can't un-teach it old ones. No redefining what `ToString` means for every number in the program. That way lies madness.
+
+### Who signs the permission slip? (decision 63)
+
+The bouncer checks that every function shows its permission slip. Fine. But a slip a program writes for itself is only half the story. Somebody has to actually say yes.
+
+Most languages answer "whoever runs it, obviously": type the command and the program gets whatever it asks for. Sanjay picked the grumpier option. `cairn run` now grants nothing. A program that says `uses Net` is turned away at the door, before a single line runs, with the exact command to let it in: `cairn run --grant Net app.crn`. A project can write the same thing once in its settings file, `cairn.toml`, where it shows up in every code review.
+
+Why so strict? Because otherwise an AI writes `uses Net`, a human types `cairn run`, and between them the program got the internet without anybody actually deciding it should. Now somebody has to.
+
+Tests got the same treatment. They still get their pretend clock, pretend dice, pretend AI and empty database for free. A test that asks for the real network with `[Allow(Net)]` now also needs the run to grant it. If nobody does, the test sits this one out: it's named in the report with the flag that would run it, and it doesn't count as a failure. A contributor without network access can still run everything else.
+
+The same goes for JavaScript libraries a Cairn program will soon be able to call: they get listed in `cairn.toml`, by name, or the program can't have them. That part arrives with the bindings themselves.
+
+### Who takes out the trash? (decision 64)
+
+Programs make garbage: little objects they use once and drop. Most languages hire a garbage collector, a janitor that wanders through memory every so often and sweeps up what nobody's using. Rust fired the janitor. In Rust you clean up after yourself, and the compiler checks that you did, which is a big part of why Rust is fast and a big part of why Rust is hard.
+
+Sanjay asked the fair question: companies are switching to Rust partly because the janitor gets in the way when the building is huge. Every so often everyone has to stand still while he sweeps, and the unlucky requests caught in that moment are slow. Should Cairn fire the janitor too?
+
+The answer: not without evidence. The janitor is a big part of why Cairn is easier to write than Rust, and that matters most for AI models writing code, which trip over Rust's clean-up rules more than anything else. Cairn already does the Rust thing for its heaviest stuff: big blocks of bytes get cleaned up the moment their block of code ends, no janitor involved (that was decision 23).
+
+So the plan is to measure first. When Cairn can run a web server (soon), it races the same server written in Rust. If Cairn's slowest requests or its memory come out more than twice Rust's, and the janitor is the reason, then Cairn gets new tools to make less garbage in the first place. Sanjay leaned toward a stricter 1.5×, then picked 2×: Cairn is already slower than Rust at plain arithmetic for reasons that have nothing to do with garbage, and a bar that fails for the wrong reason sends you off to fix the wrong thing.
+
+### The argument against Cairn, taken seriously (decision 65)
+
+The same day, Sanjay sent over a video: the man who spent fifteen years defending PHP had rebuilt his famous PHP framework in Rust, in two months, with AI agents doing the typing. His point was blunt. Rust is hard for humans, but humans aren't writing the code anymore, so who cares? Take the speed.
+
+That's Cairn's own pitch, flipped. Cairn says: the language AI writes should be easy to write correctly and safe to run. The video says: if AI writes it, just pick the fastest language and let the robots suffer.
+
+You don't win that argument by arguing. So the plan is to race. Cairn's benchmark of AI models writing code will give the same tasks in Rust too, and publish how often each language comes out right first time. If the robots write Rust just as reliably, the page will say so, and Cairn will have some thinking to do.
+
+Four smaller lessons came along. Measure the server against Rust on more than one number (speed, CPU, how long it takes to build). Measure what it costs to pass data between Cairn and JavaScript, because one company in the video ditched Rust for exactly that. Make a web endpoint that doesn't say who's allowed to call it refuse to compile, just as a function that doesn't declare its permissions does. And when Cairn talks about security, say the quiet part: most security holes aren't memory bugs at all, which is exactly the kind Cairn's permission slips go after. With a real source for the number, not a YouTube caption.
+
+### Lessons from the grumpy old master (decision 66)
+
+C++ is forty years old, very fast, and famous for letting you shoot yourself in the foot. That makes it a great teacher: it has made most of the mistakes a language can make, and then spent decades fixing them in public.
+
+Sanjay sent an AI researcher off to study it, with one rule: don't suggest what Cairn already took. It came back with twelve ideas and, more usefully, five places where Cairn was quietly making a C++ mistake. Three of those got checked on the spot, and all three were real:
+
+- Misspell an attribute, `[MaxLenght(3)]` instead of `[MaxLength(3)]`, and Cairn just... ignored it. The limit you thought you set wasn't there. Now that's an error, and it suggests the spelling you meant.
+- Write `name.Trim();` on its own line and nothing happens, because text in Cairn never changes in place; you have to keep the result. Cairn said nothing. Now it warns.
+- Add to a list while looping over that same list, and the loop keeps going over the new items too. Sometimes forever. Now that warns too.
+
+Sanjay adopted all twelve. Six small ones get built now. The rest wait for the part of Cairn they belong to: time values that always carry their unit, so nobody confuses seconds with milliseconds again; and safety checks that can't be switched off where an AI model calls into your code.
+
+### PHP's scars (decision 67)
+
+Then a second researcher went off to study PHP, the language half the web was built on, and Laravel, its most loved framework. PHP is the language everyone makes fun of, which makes it an even better teacher than C++: it has been laughed at for every mistake, and fixed most of them.
+
+The researcher found Cairn making three of them. The scariest: if you promise, in an interface, that a function takes `(cents, qty)`, Cairn let the real code quietly swap them to `(qty, cents)`. Call it by name, `Price(cents: 5, qty: 2)`, and you got 25 one way and 52 the other. Same call, two answers, no error. That's now an error, with a fix that puts the names back.
+
+The second: `"x" + 1 + 2` gives `"x12"`, but `1 + 2 + "x"` gives `"3x"`. The answer depends on which side the text is on. Earlier the same day Cairn had decided to just warn about mixing text and numbers with `+`; with two researchers now pointing at the same trap, Sanjay made it an error. Write `$"n = {n}"` instead, and the compiler offers to do it for you.
+
+The third waits for Cairn's web server: a request handler that remembers things between requests can leak one user's data to the next. Laravel's fast mode has pages of warnings about it. Cairn plans to make it a compile error instead of a page of warnings.
+
+### Two burglars hired to case the house (decision 68)
+
+Then came the part where you hire burglars. Two AI researchers were sent to study how JavaScript and Python programs get broken into, and then to try the same tricks on Cairn.
+
+They got in. A sneaky trick in JavaScript lets one careless library quietly change the default settings of every object in the program. The researchers used it to tell Cairn's brand-new permission check "yes, the network is allowed" when nobody had said so. That check had been written the same day. It now only listens to what it's actually told.
+
+Three more: a long run of digits followed by a letter could keep the number reader busy for seconds (now it takes a blink); thirty lines of text that each doubled the one before made the compiler eat 24 GB of memory (now there's a size limit); and functions made inside a counting loop all remembered the loop's last number instead of their own (now each turn of the loop keeps its own, as Go and modern JavaScript do).
+
+The rest of their list is about the door Cairn is building next, the one that lets it talk to JavaScript libraries. Every value that comes through gets checked once and never quietly converted, and a library gets a copy of your data, not a window into all of it.
+
+### The door opens, a crack (decision 69)
+
+Then the door got built, or the first slice of it. A Cairn program can now call a function written in JavaScript, if it says so in two places: a label saying which JavaScript it means (`[Js("area", module: "shapes")]`), and a permission slip saying what that JavaScript might do. Leave either out and the compiler stops you, with a fix where it can guess one.
+
+What comes back is checked at the door. Ask JavaScript for a whole number and get back the text `"5"`, and Cairn doesn't shrug and use 5, which is what plain JavaScript would do. It stops, and says which function handed it the wrong thing. Same for `NaN`, a not-a-number that JavaScript loves to return when something goes wrong.
+
+For now only simple values go through: numbers, true/false, text. Lists, records and functions come next, through the same door with the same doorman.
+
+### Bigger parcels (decision 70)
+
+Next, the parcels got bigger: whole records, lists of them, things that might be missing, and answers that might be errors. Cairn and JavaScript keep their data in ways neither can read, so everything is unpacked into plain lists and numbers at the door, checked, and packed again on the other side.
+
+The doorman got stricter too. He reads each label exactly once, so a sneaky value that says "7" the first time and "seven" the second can't slip through. He ignores anything a value merely inherited, so a library that scribbled on every object in the program can't hand Cairn a free coupon. And a JavaScript function that might blow up can be declared as giving back "a result or an error", in which case its explosion arrives as a tidy error value the program can deal with, not a crash.
+
+### Boxes of boxes (decision 71)
+
+Then came the awkward parcels: dictionaries, bags of things where each appears once, values that come in several flavours each carrying different stuff, and raw bytes. Each now crosses the door in a shape JavaScript knows: a dictionary becomes a JavaScript `Map` (or, when JavaScript can't compare its keys the way Cairn does, a list of pairs), and a flavoured value says which flavour it is in a `kind` label.
+
+The doorman learned to spot forgeries. Asked "are you a Map?", a value could just say yes, so he never asks the value: he asks the JavaScript engine itself, using tools he pocketed the moment he started work, before anyone could swap them out. A dictionary that lies about how many things it holds, or a library that rewires every dictionary in the program just before handing one over, gets exactly nowhere. Raw bytes are photocopied in both directions, so neither side can peek at the other's memory later. And a list of pairs that names the same key twice is sent back, because "which one did you mean?" is not a question a program should have to guess at.
+
+### Four detectives (decisions 72 to 74)
+
+The maintainer sent four detectives out at once, each to study someone else's mistakes: GraphQL (how web apps ask servers for data), Redis and Memcached (the fast memory everyone bolts onto servers), logging (the diary every program keeps), and Lean (a language where you can prove your code correct, the way you prove a maths theorem).
+
+They came back with receipts. A function that looked harmless kept a little notebook of answers, and handed Bob the answer it had written for Alice. A typo in `dryRun` quietly turned a practice money transfer into a real one. One crash on a server took everyone else's requests down with it. A sneaky newline in a name wrote a fake line into the program's diary. Each of these is now on the list to fix before Cairn serves a single web request, and the program that kept a notebook will be refused outright.
+
+The logging detective's advice was simple: write your diary the way the big monitoring companies already read it, so that pointing it at Datadog is one line of settings and not a week of plumbing. And the Lean detective's verdict was the funniest: AI models are good at writing code and dreadful at writing proofs (under 5%), so Cairn borrows Lean's toolbox, not its maths homework. Holes in half-written code will show everything around them, every example in the rulebook gets checked, and a pull request that quietly weakens a test gets called out.
+
+### Crumbs and secret handshakes (decision 75)
+
+Two more detectives went out while the program's diary was still being built. The first was asked about breadcrumbs, the "Home > Billing > Invoice 42" trail at the top of a website. It came back saying the word has a second meaning that matters far more: the trail of the last few things a program did before it crashed, the way a black box on a plane records the last minutes of a flight. So Cairn's host will keep a short trail for each request, writing down every diary call (even the ones nobody switched on) and every time the program touched the outside world, and hand it over with the crash. The clever part: the trail holds only names and numbers, never anyone's data, so it's safe to send anywhere. The website kind of breadcrumbs waits for the framework, which comes later.
+
+The second detective studied zero-knowledge proofs: maths that lets you prove something ("I'm over 18") without showing the thing itself (your birthday). Its verdict was blunt. Making such proofs needs a room full of graphics cards, so Cairn will never make them; it will only *check* them, the way a bouncer checks an ID without photocopying it. It also spotted a name problem: Cairo, a language built for exactly these proofs, is one letter away from Cairn, so the FAQ now says plainly that Cairn is not Cairo.
+
+### Naming the stones (decision 76)
+
+The framework Cairn will grow after its first release got a name: Dolmen. A dolmen is a few standing stones with a big flat one laid across the top, built as a shelter about 5,000 years ago. A cairn marks the trail; a dolmen is where you shelter. The maintainer pointed out that a cairn is many stones stacked together, so more than one framework can stand on Cairn, and three more stone names were put aside for later: Lintel (the stone over a doorway), Quarry (where stones come from) and Basalt (the hard rock under everything). Names like Bedrock and Granite were left alone: big AI companies already use them, and nobody wants to explain which Granite they meant.
+
+### Clocks and dice (decision 77)
+
+Cairn learned to tell the time and roll dice, and it did it in Cairn itself: the code that turns a number of nanoseconds into "1h30m0s", or a moment into `2026-12-12T09:30:00.000Z`, is ordinary Cairn that ships inside the compiler, joined to any program that asks for it with `using Std.Time;`. Forget the `using` and the compiler tells you exactly which line to add. The clever part is in tests: there the clock is make-believe. It starts at midnight on 1 January 2026 and only moves when every part of the program is waiting, so a test that waits thirty seconds finishes before you can blink, and says exactly thirty seconds went by. The dice are loaded too, in the good way: in a test they roll the same numbers every time, so a test of chance gives the same answer twice.
+
+### Talking to the internet, politely (decision 78)
+
+Next came the plan for the part everyone actually wants: calling web APIs and being a web server. Most of the safety rules were already settled, so this round was about manners. Every request Cairn sends gets a 30-second timeout whether you remember to ask or not, because "the program hung forever waiting on a dead server" is the oldest bug in the book. Then the naming squabble: Cairn spells things `FullName`, the web spells them `full_name` or `fullName`. The peace treaty: Cairn writes `fullName`, insists on exactly that when strangers send it data, and is easygoing about spelling when it's the one reading somebody else's API. And the simplest possible server, one line that answers "hi", now counts as a real handler even though it never waits for anything. The building starts with the plumbing underneath.
+
+Then it got built, and the one-line server became a real one. The trick that makes it hard to wreck: every request being answered gets its own private copy of your program (an "instance"). Not one shared copy with a polite sign asking requests to take turns. Its own. So when one request blows up, exactly one caller gets an "it broke on our side" reply (a `500`) with a ticket number, the copy it blew up in goes in the bin, and everyone else carries on none the wiser. The gory details go in the log, not to the stranger who caused them. The host keeps up to 16 copies going, lets 256 more requests wait in line, and tells anyone past that to come back later, which beats falling over. (Those two numbers were a first guess; a few paragraphs on, they get measured and changed.)
+
+It also means a handler can't keep a little notebook between requests, because which copy would the notebook be in? Put a counter outside your handler, bump it inside, and the compiler says no (error C0295) before you learn in production that your visitor count depends on which copy picked up the phone.
+
+The dull safety work happens before your code runs. Oversized bodies, too many headers, and the old trick where some other website gets your visitor's browser to post a form to your server behind their back are all turned away at the door. Replies say "don't keep a copy of this" unless you say otherwise, and if you say otherwise after peeking at who's asking, Cairn overrules you and leaves a note in the log.
+
+Running it on four different hosts turned up two things no amount of staring at the code would have. Cloudflare's runtime won't let one request wake up something an earlier request left sleeping, so every second request failed there. And a copy left asleep for good is never cleaned up: about 45 KB lost per request until, a little past request 16,000, everything stopped. So on that kind of host each request gets a fresh copy that runs to the end and goes away. Test on the real thing. It has opinions.
+
+Then came the race decision 64 had promised: the same little service written three times, in Cairn, in TypeScript and in Rust, each sent 500 requests a second while a stopwatch ran. (The service does what an AI app does: read a question, build a prompt, ask a model, answer. The "model" is a stand-in that replies instantly, so what gets timed is the server and not somebody's GPU.) The rule Cairn had set itself: be within twice Rust on the slowest 1% of requests and on memory. It missed both, and here are the numbers, because hiding them would be a strange way to run a benchmark. The slowest 1% took 0.81 thousandths of a second in Cairn against Rust's 0.34, so 2.3 times, a near miss. Memory was not a near miss: 204 MB against 3.9. (The same evening, after some honest plumbing work on the slow parts, the stopwatch half squeaked under the bar: 0.70 against 0.36, which is 1.96 times. The plumbing included one proper facepalm: asking a piece of text how many bytes it is used to build a whole copy of the text just to count it, and then leave the copy lying around for the garbage collector. The memory half didn't budge, and it turned out most of it was never Cairn's to begin with: the JavaScript engine sees a big laptop and helps itself to 128 MB of elbow room. Tell it to make do with less and the whole thing fits in 101 MB, no slower.)
+
+The interesting part is why, and it is not what anyone bet on. Decision 64 worried about the garbage collector, the engine's cleaner that pauses your program to sweep up. The cleaner turned out to be innocent: it paused for 77 thousandths of a second in total over 25 seconds, never more than 4 at a time. The time goes on Cairn's own helper code, the JavaScript that reads JSON and hands the result to your program: it reads JSON with a careful hand-written reader (because the built-in one can't spot a property written twice), builds every record with belt, braces and a second belt, and converts text to bytes twice where once would do. The memory is mostly Node itself, which holds 53 MB before it has answered anything, thirteen times what the whole Rust program ever uses. You can't diet your way under a bar your plate already weighs more than. The rest is that Cairn makes 73 KB of short-lived garbage per request where TypeScript makes 18, and the engine, seeing all that, keeps a big bin handy.
+
+The measuring had its own comedy. The first load generator slept until each request was due and woke up 2 thousandths of a second late, every time, which is longer than the thing it was timing. The second kept reusing its favourite connection until Node hung up on the neglected ones. And for a while Cairn looked dozens of times worse than it is, because its log was being written to a disk that was busy with something else, and each line waited its turn. Measure the ruler before you measure the table.
+
+One thing did get settled. The host used to keep up to 16 copies of your program and let 256 requests queue. Measured, a copy costs about 110 KB and 0.6 thousandths of a second to make, which is cheap, and a queue sixteen times longer than the pool just means people wait sixteen times longer before giving up anyway. So now it is 256 copies and a queue of 256: if you have to wait for a copy, you wait about as long again as one request takes, and past that you're told to come back.
+
+### Moving the goalposts, honestly (decision 79)
+
+So the stopwatch half of the bar was met and the memory half was a crater: 197 MB against Rust's 3.9. The maintainer's verdict on that was one word, and the word was "unacceptable". Fair. An independent researcher was sent off to find out where 197 MB comes from, and came back with a theory, which was then measured, which is the order those two things should always happen in.
+
+The theory held. The JavaScript engine (the thing inside Node that actually runs the program) keeps a nursery for brand-new objects, called the young generation, and it sizes the nursery by how much memory the *machine* has, not by what the program needs. On a big laptop it helps itself to 128 MB. Tell it to make do with 16 and the whole service fits in 101 MB and runs no slower. You can't tell it from inside the program, mind: it has to be said on the command line, so `cairn run` says it for you (as of the day after).
+
+That still leaves a problem no cleverness fixes. Node takes 53 MB just to say hello, before a single request, and Rust's whole service peaks at 3.9. "Within twice Rust" on that host is a race where the other runner starts at the finish line. The maintainer asked the right question before deciding: is wanting 1.5 times Rust on speed and twice on memory unreasonable, or just impossible? Answer: not unreasonable at all, and impossible *on Node*. So decision 79 splits the bar in two, by where the program runs:
+
+- **On a JavaScript engine**, Cairn is measured against the same service written in TypeScript on the same engine: the slowest 1% within 1.25 times, and no more memory. This is not a participation trophy. Cairn missed both that day (1.43 times, and 2.1 times the memory, or 1.1 with the nursery capped). A day and a great deal of stopwatch-squinting later the first one went in: 1.22 times on the slowest 1%, after the loader stopped making every caller wait for a log line they would never read. The memory was still 6% over, and 6% over is still over. So that night the memory got the stopwatch treatment too, and it turned out the server had been starting a whole new task, with a stack of its own, for every single request's handler, when it could simply have called the thing; the engine kept a scrap of each of those stacks lying about like ticket stubs. Now it simply calls the thing. 83 MB against TypeScript's 92, 0.90 times, with the slowest 1% at 1.17 times: both halves in, said the record. Hold that thought for four paragraphs.
+- **On a native host** (running the compiled program without a JavaScript engine around it, which does not exist yet), the target is the maintainer's: 1.5 times Rust on speed, twice on memory. Target, not promise. First comes a spike, which is engineer for "a few days of hacking to find out if this is even possible before anyone prints it on a brochure".
+
+Decision 64's bar is retired; everything else in it stays, collector included. Moving goalposts is normally cheating. Here the old ones were bolted to a pitch the game isn't played on, and the new ones are closer to the ball and still not scored on.
+
+And then, one day after the victory lap, the referee asked to see the tape. Three independent reviewers were pointed at the server work with orders to trust nothing, and one of them noticed what the memory number was being compared with. The TypeScript service had been started the lazy way, `node service.ts`, where Node strips the type annotations out as it loads the file. Handy. Also 25 MB of machinery that then sits in memory for the rest of the program's life, doing nothing, like a removal van parked in the living room. Nobody ships a service that way: you compile TypeScript to plain JavaScript first, and the van never comes inside.
+
+So it was measured properly. TypeScript the lazy way: 92 MB. TypeScript compiled first, the way people actually deploy it: 67 MB. Cairn: 82 MB. Cairn hadn't beaten TypeScript on memory. It had beaten TypeScript carrying a removal van.
+
+Decision 80 is the maintainer's, and it is short: the bar is measured against TypeScript **compiled first**. Same two numbers as before (the slowest 1% within 1.25 times, no more memory). Speed still passes, at 1.22 times. Memory goes back in the "missed" column, at 1.25 times where 1.0 was wanted (84 MB against 67). The maintainer looked at 1.25, called it not bad, and put fixing it off to Phase 8, when the rest of the machine exists: you tune the engine after the car has wheels. The lazy-way number stays on the page for anyone who wants it, with no medal attached. Marking your own homework and then asking a stranger to mark it again is how you find out which of your medals are chocolate.
+
+While clearing up after all that, one more crack turned up between two rules that had never been in the same room. Cairn lets you write a name out in full instead of importing it: `Acme.Orders.Find(...)` works with no `using Acme.Orders;` at the top. The standard library, though, is bolted on by those `using` lines: the line is what drags the library's code into your program. So `Std.Json.Json.Write(order)` was a sentence in two languages. The checker shrugged and said nothing; the compiler then refused it with an error about something else entirely. The worst of both worlds: a program that passes inspection and then won't build is exactly the thing Cairn promises never to do.
+
+Decision 81 picks the cheap, honest rule: write it in full if you like, but you still need the `using` line, and without it you get a proper error that tells you which line to add. (The alternative was teaching the compiler to drag in library code on sight of a full name anywhere in the file, for the privilege of writing `Json` twice in a row. No thank you.)
+
+Then a promise from decision 78 finally got paid. Cairn's web server could only take text: anything else got a polite "400, that isn't text" before your code ever saw it. Lovely for JSON, useless for a photo, a voice note or a PDF, which is exactly what an AI service is asked to look at. Decision 82 lets the request's `Content-Type` decide. Say it's text (or JSON, or a form) and it had better really be text, or the old 400 still applies. Say it's `image/png` and your handler gets the bytes as sent. Ask for bytes as text anyway and the broken bits come out as the little replacement-character diamond, the way every browser shows them, instead of an error. And when you hand Cairn your buffer to send, it takes a copy, so freeing yours afterwards can't pull the rug out from under the response mid-flight.
+
+Next on the bench: streaming, which is the thing that makes a chat page type its answer at you instead of going quiet for ten seconds and then dumping a wall of text. Decision 83 was designed in the afternoon and built by the evening, on every host that serves. Before proposing anything, two experiments were run on the compiler as it stood, to find out whether the plan needed new language features. It didn't. (Measure first, promise second. It keeps coming up.)
+
+The plan, in four choices the maintainer made:
+
+- **Your handler hands back a stream and the server does the pouring.** You write a function that yields words; the server asks for the next one only when the reader is ready for it. Reader on a slow train? Your code slows down with them. Reader closed the tab? The server cancels your code on the spot, and the model call behind it stops costing money. The alternative was giving you a hose and trusting you to turn it off.
+- **A stream that can fail says so in every item.** Each thing you pull out is either a value or an error, so a reply that got cut off by a dropped connection can't be quietly saved as "the answer". One extra `?` per item is the price of never shipping half a sentence as the whole truth.
+- **Answers only, for now.** Streaming a reply out of your server and reading one in from somebody else's are both covered. Streaming a giant upload waits until something actually needs it.
+- **No stopwatch on length, only on silence.** A stream that keeps moving can run all afternoon. One where nothing has moved for 30 seconds is cut loose.
+
+Building it turned up one sneaky case. When the program reading a stream from another server breaks out of its loop, the code fetching the data is paused mid-sentence, not waiting on the network, so nothing ever told the connection to hang up: the other server kept talking to nobody. The fix borrows a rule the language already had. Every reader now starts a tiny task whose only job is to be cancelled, and Cairn always cancels a function's leftover tasks when that function ends, however it ends. When that little task is cancelled, the connection is hung up. It's a tripwire: it does nothing until someone walks away.
+
+One more rule got fixed the same evening, decision 84, about switching a server off. The old rule was: the moment you say stop, everyone still being served gets a polite "come back later" (a 503) and their request is dropped mid-sentence. Fine for a toy, rotten for an AI service, where the request in progress might be a model halfway through an expensive answer. Worse, the rule was quietly breaking its own promise that the code after the server's loop still runs. Now a stop works like closing time at a decent shop: the door is locked to newcomers, the people already inside get served, and after 10 seconds anyone still dawdling is shown out. Then the lights go off and the code after the loop runs, as promised.
+
+Last design of the day, decision 85: finishing the bridge to JavaScript. Three slices of it were built already (numbers, text, records, lists and raw bytes all cross safely). The fourth slice is the awkward stuff, and four choices settled it:
+
+- **JavaScript objects look like objects.** A browser image or a canvas is a thing with methods, so in Cairn you write `picture.Rotate(90.0)`, exactly what you (and any AI writing Cairn) would guess. The earlier plan had you write `Rotate(picture, 90.0)`, which nobody guesses.
+- **The "I don't know what this is" type stays on a short lead.** A `JsValue` is a mystery box from JavaScript. You may carry the box around and hand it back, and you may open it by saying what you expect inside (`As<T>()`), which checks. You may not rummage in it by guessing property names, because a typo there is a bug you meet at midnight.
+- **JavaScript may borrow your function, not keep it.** Lend one for the length of a call (sorting, looping) and it works; the moment the call ends, the loan is void. Anything that happens later, such as a click, arrives as a stream you pull from. A function someone else can call whenever they like is the sort of thing ghost stories are written about.
+- **A small kit for web pages.** Find things on the page, change their text, react to clicks and typing. Enough for a chat page, which is the page AI products actually have. And it takes text only, never raw HTML, so whatever a user or a model says ends up as words on the screen and not as code running in it.
+
+Tomorrow arrived early: all of it was built over the next day and a bit, one slice at a time, each tested before the next. Objects with methods; functions on loan, which throw if JavaScript tries to call them after the loan ends (and if your function crashes, JavaScript can't quietly swallow the crash and carry on: the program stops, as it should); the mystery box, which turned out to have been accepted *everywhere* by mistake until then, so `let n: int = mysteryBox` used to pass without a word; streams from JavaScript; the keyless half of the cryptography kit (fingerprints of data, comparing secrets without the clock giving away where they differ, and checking the signatures passkeys make); and the page kit, tested by a robot that clicks, types 300 characters faster than any human, sends the form and presses keys in real Chrome and Firefox, while checking that nothing it typed ever ran as code. To prove the pieces fit, there's now an example chat page with its server: you type, the server answers a word at a time, the way a model does. Type `<img src=x onerror=alert(1)>` into it and you get exactly those characters on the screen, and no picture, and no alert.
+
+The same three reviewers found fifteen other real bugs while they were in there, including one where a log message could quietly rewrite every object in the host program (fixed) and one where the writer of this very server work had broken a corner of the compiler the night before (also fixed, and yes, that was embarrassing). Each got a fix, and all but one got a test, so they stay fixed.
+
 ## What to take from this
 
 If you're new to building software, a few habits in this story are worth stealing, whatever you build. They cost nothing and nobody does them:
@@ -633,6 +841,7 @@ The cheat sheet. No jokes in here: you came for answers.
 | MCP | A standard way for an AI agent to call tools |
 | Milestone | A checkpoint inside a phase, with a clear "done when" |
 | Namespace | A named group of code. In Cairn, each folder of a project is one |
+| Native host | A program that runs Cairn's compiled code directly on the machine, with no JavaScript engine around it. Cairn doesn't have one yet |
 | npm | The place JavaScript and TypeScript programmers get their tools and libraries from |
 | Opaque type | A type only its own file can make or look inside |
 | Option | An answer that might be empty: `Some(value)` or `None` |
@@ -648,5 +857,7 @@ The cheat sheet. No jokes in here: you came for answers.
 | Sandbox | A sealed box a program runs in, with only the doors its host opens |
 | Seed | The starting number for randomness; the same seed gives the same result |
 | Spec | The written description of exactly what the language is |
+| Spike | A short, throwaway experiment to find out whether something is possible before building it properly |
 | Test | Code that checks other code |
 | WebAssembly | A compact program format that browsers and servers can run |
+| Young generation | The part of the engine's memory where brand-new objects live until the garbage collector has looked at them once |

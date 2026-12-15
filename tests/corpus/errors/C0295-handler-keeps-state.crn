@@ -1,0 +1,49 @@
+// A handler given to `Http.Serve` keeps no state (decision 0072, built with decision 0078):
+// each request in flight has an instance of the program to itself, so what a handler kept
+// would be there for some requests and not for others. It is refused where a `[Tool]` that
+// keeps state is: a top-level value that changes, through a call or directly, and anything
+// a lambda takes from outside itself that changes. A constant it only reads is no state.
+using Std.Http;
+uses Serve;
+
+var hits = 0;
+let seen: Map<string, int> = [:];
+let greeting = "hello";
+
+void Count(string path) {
+    seen[path] = (seen.Get(path) ?? 0) + 1;
+}
+
+Response Tally(Request request) {
+    Count(request.Path);
+    return Response.Text("counted");
+}
+
+async void First() uses Serve {
+    await Http.Serve(request => {
+        hits += 1;
+        return Response.Text($"{greeting} {hits}");
+    });
+}
+
+async void Second() uses Serve {
+    await Http.Serve(Tally);
+}
+
+async void Fine() uses Serve {
+    await Http.Serve(request => Response.Text($"{greeting}, {request.Path}"));
+}
+
+hits = 1;
+await Http.Serve(request => Response.Text($"{seen.Count}"));
+
+async void Captured() uses Serve {
+    var answered = 0;
+    let limit = 10;
+    await Http.Serve(request => {
+        var mine = 0;
+        mine += limit;
+        answered += 1;
+        return Response.Status(204);
+    });
+}

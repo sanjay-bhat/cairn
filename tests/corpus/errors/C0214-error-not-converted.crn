@@ -1,0 +1,14 @@
+// `?` returns the `Err` it finds, so its type has to be the function's own error type, or
+// one the function's says how to take: a static `From` of exactly that type (chapter 2).
+// No `From` at all, a type that can't have one, and a `From` of some other type.
+enum IoError { Gone(string Path) }
+enum AppError { Io(IoError Inner) }
+enum Other { Odd(int N) }
+extend Other : From<string> {
+    public static Other From(string s) => Other.Odd(s.Length);
+}
+Result<string, IoError> Read(string p) => Err(IoError.Gone(p));
+Result<int, AppError> A(string p) => Ok((Read(p)?).Length);
+Result<int, string> B(string p) => Ok((Read(p)?).Length);
+Result<int, Other> C(string p) => Ok((Read(p)?).Length);
+Console.Print(A("x"));

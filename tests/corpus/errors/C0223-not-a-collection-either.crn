@@ -7,7 +7,7 @@ T Largest<T>(List<T> items, T start) where T : Comparable<T> {
     return best;
 }
 
-void Main() uses Console {
+void Main() {
     Comparable.Print("x");
     let byRank: Map<Comparable, int> = [:];
 }

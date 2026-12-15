@@ -1,0 +1,43 @@
+// `?` on a `Result` that fails with another type than the function's (chapter 2): the
+// function's error type says how it is made from the other with a static `From`, and the
+// `?` calls it on the way out. In a function, an `async` function and a lambda; where the
+// two types are the same nothing is called.
+enum ParseError { Bad(string Text) }
+enum IoError { Gone(string Path) }
+enum AppError { BadInput(string Why), Io(IoError Inner) }
+record Wrapped(string Why);
+
+extend AppError : From<ParseError> {
+    public static AppError From(ParseError e) => AppError.BadInput(e.ToString());
+}
+extend Wrapped : From<IoError> {
+    public static Wrapped From(IoError e) => Wrapped($"io: {e}");
+}
+
+Result<int, ParseError> Parse(string s) => if (s == "1") Ok(1) else Err(ParseError.Bad(s));
+Result<string, IoError> Read(string p) => if (p == "a") Ok("1") else Err(IoError.Gone(p));
+
+Result<int, AppError> Load(string s) {
+    let n = Parse(s)?;
+    return Ok(n + 1);
+}
+Result<int, Wrapped> Size(string p) => Ok((Read(p)?).Length);
+async Result<int, AppError> Later(string s) {
+    let n = Parse(s)?;
+    return Ok(n * 10);
+}
+Result<int, ParseError> Same(string s) => Ok(Parse(s)? + 5);
+
+Console.Print(Load("1"));
+Console.Print(Load("x"));
+Console.Print(Size("a"));
+Console.Print(Size("b"));
+Console.Print(await Later("1"));
+Console.Print(await Later("z"));
+Console.Print(Same("q"));
+let inside = (string s) => {
+    let f: Func<string, Result<int, AppError>> = t => Ok(Parse(t)? + 100);
+    return f(s);
+};
+Console.Print(inside("1"));
+Console.Print(inside("no"));

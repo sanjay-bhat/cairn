@@ -1,0 +1,27 @@
+// A program's own function called `Bytes` is the one its call means: the language's
+// `Bytes(n)` is for a program that declares no such name.
+Buffer<byte> Bytes(int n) {
+    let b = Buffer<byte>(2);
+    b[0] = byte(n);
+    return b;
+}
+
+let x = Bytes(7);
+Console.Print($"{x.Count} {x[0]}");
+
+// The same for a method called `Bytes`, inside its class.
+class Pad {
+    Buffer<byte> kept = Buffer<byte>(1);
+
+    Buffer<byte> Bytes(int n) {
+        kept[0] = byte(n);
+        return kept;
+    }
+
+    public byte First(int n) => Bytes(n)[0];
+    public byte Again() => kept[0];
+}
+
+let pad = Pad();
+Console.Print(pad.First(9));
+Console.Print(pad.Again());

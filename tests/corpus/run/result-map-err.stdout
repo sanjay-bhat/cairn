@@ -1,0 +1,4 @@
+Ok(10)
+Err(NotFound(Key: "zz"))
+Err(4)
+Ok(4)

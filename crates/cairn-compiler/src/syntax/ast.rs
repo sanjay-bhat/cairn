@@ -115,6 +115,9 @@ pub struct FnDecl {
     pub name: Ident,
     pub generics: Vec<GenericParam>,
     pub params: Vec<Param>,
+    /// Just past the `)` of the parameters: where a `uses` clause goes.
+    pub params_end: u32,
+    /// The capabilities it declares. One with a dot (`Db.Read`) is one name.
     pub uses: Vec<Ident>,
     pub where_clauses: Vec<WhereClause>,
     pub body: Option<FnBody>,
@@ -153,10 +156,15 @@ pub struct ClassDecl {
     pub generics: Vec<GenericParam>,
     pub implements: Vec<Type>,
     pub members: Vec<Item>,
+    /// Written `extern class`: a handle on a JavaScript object, whose members are
+    /// `extern` methods (decision 0085).
+    pub is_extern: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnumCase {
+    /// `[Deprecated(use: "Closed")] Done`: attributes written before the case.
+    pub attrs: Vec<Attribute>,
     pub doc: Option<String>,
     pub name: Ident,
     /// `None` for a case without data.

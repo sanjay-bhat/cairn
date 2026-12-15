@@ -28,6 +28,12 @@ pub struct Marked {
     /// Which of the files `marked` was given declares the replacement: 0 is the file
     /// itself, 1 and on the files beside it.
     pub replacement_in: Option<usize>,
+    /// A parameter: its position and name. Its uses are the arguments passed to it, found
+    /// from the calls of the function it belongs to (decision 0072).
+    pub param: Option<(usize, String)>,
+    /// Where the name whose references are its uses is written: the declaration's own, or
+    /// for a parameter its function's.
+    pub owner_span: Span,
 }
 
 /// What a declaration is, as far as replacing it goes.
@@ -218,7 +224,7 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
             diags.push(
                 Diagnostic::error(
                     "C0254",
-                    "`[Deprecated]` goes on a function, a method, a type, a field or a property",
+                    "`[Deprecated]` goes on a function, a method, a type, a field, a property, a parameter or an enum case",
                     a.span,
                 )
                 .with_label("can't be marked"),
@@ -280,9 +286,13 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
             replacement,
             certain,
             replacement_in,
+            param: None,
+            owner_span: name_span,
         });
     };
     let mut on_params = Vec::new();
+    // Fields, cases and parameters marked: `look` holds `found` for the loop.
+    let mut parts: Vec<Marked> = Vec::new();
     for d in &file.decls {
         let TopDecl::Item(item) = d else { continue };
         look(item, &top, false);
@@ -293,36 +303,116 @@ pub fn marked(file: &File, src: &str, beside: &[&File]) -> (Vec<Marked>, Vec<Dia
         for m in members(item) {
             look(m, &siblings, true);
         }
-        // A record's positional field can't be marked yet (decision 0055's Open).
+        // A record's positional field, an enum case and a parameter (decision 0072, answering
+        // decision 0055's Open): what crosses the wire can be on its way out too.
         if let ItemKind::Record(r) = &item.kind {
+            let fields: Vec<(String, String)> = r
+                .params
+                .iter()
+                .map(|p| {
+                    (
+                        p.name.name.clone(),
+                        p.ty.as_ref().map_or("_".into(), type_str),
+                    )
+                })
+                .chain(r.members.iter().filter_map(|m| match &m.kind {
+                    ItemKind::Field(f) => Some((f.name.name.clone(), type_str(&f.ty))),
+                    _ => None,
+                }))
+                .collect();
             for p in &r.params {
-                if let Some(a) = p.attrs.iter().find(|a| a.path.to_string() == "Deprecated") {
-                    on_params.push(
-                        Diagnostic::error(
-                            "C0254",
-                            "`[Deprecated]` can't mark a record's positional field yet",
-                            a.span,
-                        )
-                        .with_label("not on a field written in the record's parentheses")
-                        .with_note("mark the record itself, or declare the field in its body"),
-                    );
-                }
+                let mine = p.ty.as_ref().map_or("_".into(), type_str);
+                mark_part(
+                    &p.attrs,
+                    &p.name,
+                    with_doc(src, p.span),
+                    &mine,
+                    &fields,
+                    "field",
+                    &mut parts,
+                    &mut on_params,
+                );
             }
         }
-        // A parameter can't be marked: a caller can't stop passing it.
-        if let ItemKind::Function(f) = &item.kind {
-            for p in &f.params {
-                if let Some(a) = p.attrs.iter().find(|a| a.path.to_string() == "Deprecated") {
-                    on_params.push(Diagnostic::error(
-                        "C0254",
-                        "`[Deprecated]` goes on a function, a method, a type, a field or a property, not a parameter",
-                        a.span,
-                    ).with_label("a caller can't stop passing it"));
+        if let ItemKind::Enum(e) = &item.kind {
+            let shape_of = |c: &crate::syntax::ast::EnumCase| -> String {
+                c.params.as_ref().map_or(String::new(), |ps| {
+                    ps.iter()
+                        .map(|p| p.ty.as_ref().map_or("_".into(), type_str))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+            };
+            let cases: Vec<(String, String)> = e
+                .cases
+                .iter()
+                .map(|c| (c.name.name.clone(), shape_of(c)))
+                .collect();
+            for c in &e.cases {
+                mark_part(
+                    &c.attrs,
+                    &c.name,
+                    with_doc(src, c.span),
+                    &shape_of(c),
+                    &cases,
+                    "case",
+                    &mut parts,
+                    &mut on_params,
+                );
+            }
+        }
+        let functions = std::iter::once(item).chain(members(item).iter());
+        for f in functions.filter_map(|i| match &i.kind {
+            ItemKind::Function(f) | ItemKind::Extern(f) => Some(f),
+            _ => None,
+        }) {
+            for (k, p) in f.params.iter().enumerate() {
+                let Some(a) = p.attrs.iter().find(|a| a.path.to_string() == "Deprecated") else {
+                    continue;
+                };
+                let (message, wanted) = match read(a) {
+                    Ok(read) => read,
+                    Err(d) => {
+                        on_params.push(*d);
+                        continue;
+                    }
+                };
+                // `use:` on a parameter names the one to pass in its place; a call can't be
+                // switched to it by editing one name, so it is said, not fixed.
+                let message = match (&message, &wanted) {
+                    (Some(m), Some((w, _))) => Some(format!("{}; pass `{w}` instead", m.trim())),
+                    (None, Some((w, _))) => Some(format!("pass `{w}` instead")),
+                    _ => message,
+                };
+                if let Some((w, at)) = &wanted {
+                    if !f
+                        .params
+                        .iter()
+                        .any(|q| q.name.name == *w && q.name.name != p.name.name)
+                    {
+                        on_params.push(
+                            Diagnostic::error("C0254", format!("`use:` names `{w}`, and `{}` has no other parameter called that", short(&f.name.name)), *at)
+                                .with_label("not one of its parameters"),
+                        );
+                        continue;
+                    }
                 }
+                parts.push(Marked {
+                    name: p.name.name.clone(),
+                    name_span: p.name.span,
+                    span: with_doc(src, p.span),
+                    message,
+                    replacement: None,
+                    certain: false,
+                    replacement_in: None,
+                    param: Some((k, p.name.name.clone())),
+                    owner_span: f.name.span,
+                });
             }
         }
     }
     diags.extend(on_params);
+    found.extend(parts);
     (found, diags)
 }
 
@@ -362,4 +452,143 @@ pub fn warnings(m: &Marked, uses: &[Span], inside: &[Span], shadowed: bool) -> V
             }
         })
         .collect()
+}
+
+/// A name without its namespace.
+fn short(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+/// `[Deprecated]` on a positional field or an enum case: `siblings` are the other fields or
+/// cases, each with its type (or its fields' types), which `use:` may name.
+#[allow(clippy::too_many_arguments)]
+fn mark_part(
+    attrs: &[Attribute],
+    name: &crate::syntax::ast::Ident,
+    span: Span,
+    mine: &str,
+    siblings: &[(String, String)],
+    kind: &str,
+    found: &mut Vec<Marked>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let Some(a) = attrs.iter().find(|a| a.path.to_string() == "Deprecated") else {
+        return;
+    };
+    let (message, wanted) = match read(a) {
+        Ok(read) => read,
+        Err(d) => {
+            diags.push(*d);
+            return;
+        }
+    };
+    let mut replacement = None;
+    let mut certain = false;
+    if let Some((w, at)) = wanted {
+        match siblings.iter().find(|(n, _)| *n == w) {
+            Some(_) if w == name.name => {
+                diags.push(
+                    Diagnostic::error("C0254", format!("`use:` names `{w}` itself"), at)
+                        .with_label("the same declaration"),
+                );
+                return;
+            }
+            Some((_, theirs)) => {
+                // The same type (or the same fields): switching a use can't change meaning.
+                certain = theirs == mine;
+                replacement = Some(w);
+            }
+            None => {
+                diags.push(
+                    Diagnostic::error(
+                        "C0254",
+                        format!("`use:` names `{w}`, and there is no other {kind} called that"),
+                        at,
+                    )
+                    .with_label(format!("not a {kind} beside `{}`", name.name)),
+                );
+                return;
+            }
+        }
+    }
+    let replacement_in = replacement.as_ref().map(|_| 0);
+    found.push(Marked {
+        name: name.name.clone(),
+        name_span: name.span,
+        span,
+        message,
+        replacement,
+        certain,
+        replacement_in,
+        param: None,
+        owner_span: name.span,
+    });
+}
+
+/// Where each call in `file` passes the parameter at `index`, named `name`, to the function
+/// whose name is written at `owner_uses`: the argument named so, or the one at that position.
+pub fn param_uses(file: &File, owner_uses: &[Span], index: usize, name: &str) -> Vec<Span> {
+    let mut out = Vec::new();
+    let mut look = |e: &crate::syntax::ast::Expr| {
+        let ExprKind::Call { callee, args } = &e.kind else {
+            return;
+        };
+        let at = match &callee.kind {
+            ExprKind::Name(id) => id.span,
+            ExprKind::Field { name, .. } => name.span,
+            _ => return,
+        };
+        if !owner_uses.contains(&at) {
+            return;
+        }
+        if let Some(a) = args
+            .iter()
+            .find(|a| a.name.as_ref().is_some_and(|n| n.name == name))
+        {
+            out.push(a.name.as_ref().map_or(a.value.span, |n| n.span));
+        } else if args.iter().take_while(|a| a.name.is_none()).count() > index {
+            out.push(args[index].value.span);
+        }
+    };
+    every_expr(file, &mut look);
+    out
+}
+
+/// Calls `f` on every expression in `file`, nested ones included.
+fn every_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a crate::syntax::ast::Expr)) {
+    use crate::syntax::ast::{Expr, FnBody};
+    use crate::syntax::walk;
+    fn expr<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
+        f(e);
+        walk::children(e, &mut |c| expr(c, f));
+    }
+    fn item<'a>(i: &'a Item, f: &mut dyn FnMut(&'a Expr)) {
+        match &i.kind {
+            ItemKind::Function(d) | ItemKind::Extern(d) => match &d.body {
+                Some(FnBody::Expr(e)) => expr(e, f),
+                Some(FnBody::Block(b)) => walk::block_children(b, &mut |c| expr(c, f)),
+                None => {}
+            },
+            ItemKind::Test(t) => walk::block_children(&t.body, &mut |c| expr(c, f)),
+            ItemKind::Eval(t) => walk::block_children(&t.body, &mut |c| expr(c, f)),
+            ItemKind::Constructor(c) => walk::block_children(&c.body, &mut |e| expr(e, f)),
+            ItemKind::Property(p) => expr(&p.body, f),
+            ItemKind::Field(d) => {
+                if let Some(e) = &d.init {
+                    expr(e, f);
+                }
+            }
+            _ => {}
+        }
+        for m in members(i) {
+            item(m, f);
+        }
+    }
+    for d in &file.decls {
+        match d {
+            TopDecl::Item(i) => item(i, f),
+            TopDecl::Stmt(s) => walk::stmt_children(s, &mut |c| expr(c, f)),
+            _ => {}
+        }
+    }
 }

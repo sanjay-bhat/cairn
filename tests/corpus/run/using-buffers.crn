@@ -54,7 +54,7 @@ Holder Stored() {
     return Holder(b);
 }
 
-void Main() uses Console {
+void Main() {
     Console.Print($"{Local(4)} {Passed(4)} {Blocked(4)} {Early(1)} {Early(0)} {Early(-1)}");
     let kept = Kept(3);
     let held = Stored();

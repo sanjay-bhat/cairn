@@ -22,7 +22,7 @@ Result<int, string> Sum(string a, string b) {
 
 Point? Find(bool yes) => if (yes) Some(Point(3, 4)) else None;
 
-void Main() uses Console {
+void Main() {
     Console.Print($"{Quarter(8) ?? -1} {Quarter(6) ?? -1} {Quarter(3) ?? -1}");
     Console.Print($"{Half(10)} {Half(3)}");
     Console.Print($"{Sum("one", "two")} {Sum("one", "six")}");

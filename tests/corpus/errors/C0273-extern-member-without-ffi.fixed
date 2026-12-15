@@ -1,0 +1,9 @@
+// From one JavaScript object every other can be reached, so a member bound outside the
+// standard library declares `Ffi` (decisions 0048 and 0085).
+
+
+extern class Canvas {
+    extern void Clear() uses Dom, Ffi;
+}
+
+Console.Print("unreached");

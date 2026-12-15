@@ -1,6 +1,6 @@
 # 0019: Lambdas capture variables by sharing them, and the list methods that take a function
 
-- Status: accepted (v0)
+- Status: accepted (v0); its rule for the `var` in a `for` header is changed by [0068](0068-lessons-from-javascript-and-python-security.md): each turn has its own
 - Date: 2026-12-01
 
 ## Context

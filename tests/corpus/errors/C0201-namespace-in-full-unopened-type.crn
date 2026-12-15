@@ -1,0 +1,4 @@
+// The same for a type written in full: the error says which namespace has it.
+record Wrapped(Std.Json.JsonError Why);
+
+Console.Print("unreached");

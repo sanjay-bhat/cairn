@@ -1,0 +1,143 @@
+// A program that serves (decision 0078), for the tests beside it: `serve-requests.mjs` is
+// what they send it, `serve-outside.mjs` starts it as a command and stops it, and
+// `serve-inside.mjs` holds it in the same process to see the pool, the queue and the log.
+// `crates/cairn/tests/http_serve.rs` runs them on Node, and `scripts/test-hosts.mjs` on
+// Deno, Bun and workerd.
+using Std.Http;
+using Std.Time;
+uses Serve, Clock;
+
+record NewOrder(string Sku, int Qty);
+record Order(int Id, string Sku, int Qty);
+
+async Response Handle(Request request) uses Clock {
+    if (request.Path == "/hello") {
+        return Response.Text($"hello, {request.Query("name") ?? "world"}");
+    }
+    if (request.Method == "POST" && request.Path == "/orders") {
+        return match request.Json<NewOrder>() {
+            Ok(order) => Response.Json(Order(7, order.Sku, order.Qty)).WithStatus(201).WithHeader("Location", "/orders/7"),
+            Err(e) => Response.Invalid(e),
+        };
+    }
+    if (request.Path == "/prices") {
+        return Response.Json(["pen": 120]).Public(Duration.Minutes(5L));
+    }
+    if (request.Path == "/me") {
+        return Response.Text(request.Header("Authorization") ?? "nobody").Public(Duration.Minutes(5L));
+    }
+    if (request.Path == "/lang") {
+        return Response.Text(request.Header("Accept-Language") ?? "none");
+    }
+    if (request.Path == "/slow") {
+        await Time.Sleep(Duration.Milliseconds(300L));
+        return Response.Text("slow");
+    }
+    // Longer than a test's stop lets a request run on (decision 0084).
+    if (request.Path == "/slower") {
+        await Time.Sleep(Duration.Milliseconds(3000L));
+        return Response.Text("slower");
+    }
+    if (request.Path == "/boom") {
+        let xs: List<int> = [];
+        return Response.Text($"{xs[3]}");
+    }
+    // A body sent as bytes (decision 0082): each byte turned over, so what comes back can't
+    // be what was sent by accident; and the same bytes read as text, forgivingly.
+    if (request.Method == "POST" && request.Path == "/flip") {
+        let sent = request.Bytes();
+        let back = Bytes(sent.Count);
+        for (var i = 0; i < sent.Count; i++) {
+            back[i] = byte(255 - int(sent[i]));
+        }
+        return Response.Bytes(back, "image/png").WithHeader("X-Count", $"{sent.Count}");
+    }
+    if (request.Method == "POST" && request.Path == "/describe") {
+        return Response.Text($"{request.Bytes().Count} bytes; as text: {request.Text()}");
+    }
+    // Streamed answers (decision 0083).
+    if (request.Path == "/lines") {
+        return Response.Lines(Spaced(["one", "two", "three"], 150));
+    }
+    if (request.Path == "/events") {
+        return Response.Events(Events());
+    }
+    if (request.Path == "/chunks") {
+        return Response.Stream(Chunks());
+    }
+    if (request.Path == "/breaks") {
+        return Response.Lines(Breaks());
+    }
+    if (request.Path == "/forever") {
+        return Response.Lines(Forever());
+    }
+    if (request.Path == "/big") {
+        return Response.Stream(Big());
+    }
+    if (request.Path == "/thinking") {
+        return Response.Events(Thinking());
+    }
+    if (request.Path == "/split") {
+        return Response.Text("x").WithHeader("X-A", "ok").WithHeader("X-Bad", "a\r\nSet-Cookie: evil=1").WithHeader("Cache-Control", "public");
+    }
+    return Response.Status(404);
+}
+
+async Stream<string> Spaced(List<string> items, int gap) uses Clock {
+    foreach (item in items) {
+        yield item;
+        await Time.Sleep(Duration.Milliseconds(long(gap)));
+    }
+}
+
+// A line break in the data is another `data:` line, and one in a name or an id ends it.
+async Stream<ServerEvent> Events() {
+    yield ServerEvent("hello");
+    yield ServerEvent("two\nlines\r\nand a third", "token\nevent: forged", "7");
+    yield ServerEvent.Of(["pen": 2], "done");
+}
+
+async Stream<Bytes> Chunks() {
+    for (var i = 0; i < 3; i++) {
+        let b = Bytes(2);
+        b[0] = byte(i);
+        b[1] = byte(255);
+        yield b;
+    }
+}
+
+// A panic halfway: the reader sees a failure, never an answer that looks whole.
+async Stream<string> Breaks() uses Clock {
+    yield "fine";
+    await Time.Sleep(Duration.Milliseconds(50L));
+    let xs: List<int> = [];
+    yield $"{xs[3]}";
+}
+
+// Made until its reader goes: what it made says where it was stopped.
+async Stream<string> Forever() uses Clock {
+    var i = 0;
+    while (true) {
+        Console.Print($"made {i}");
+        yield $"{i}";
+        i += 1;
+        await Time.Sleep(Duration.Milliseconds(100L));
+    }
+}
+
+// Large pieces without end, for a reader that stops taking them.
+async Stream<Bytes> Big() {
+    while (true) {
+        yield Bytes(65536);
+    }
+}
+
+// A model that thinks before it answers: the host fills the quiet with comment lines.
+async Stream<ServerEvent> Thinking() uses Clock {
+    await Time.Sleep(Duration.Milliseconds(450L));
+    yield ServerEvent("answer");
+}
+
+Console.Print("starting");
+await Http.Serve(Handle);
+Console.Print("stopped");

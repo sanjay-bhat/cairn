@@ -1,0 +1,11 @@
+// A host object is made in JavaScript: an `extern class` has no constructor here
+// (decision 0085).
+uses Ffi;
+
+[Js("Image", module: "pictures")]
+extern class Picture {
+    extern void Rotate(double degrees) uses Ffi;
+}
+
+let made = Picture();
+made.Rotate(1.0);

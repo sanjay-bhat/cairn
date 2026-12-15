@@ -1,0 +1,18 @@
+// Each line doubles the one before. A constant is held whole by the compiler, which works it
+// out on every edit, so text past 65,536 bytes is an error (decision 0068): thirty lines of
+// this once took 24 GB.
+let L0 = "xxxxxxxxxx";
+let L1: string = L0 + L0;
+let L2: string = L1 + L1;
+let L3: string = L2 + L2;
+let L4: string = L3 + L3;
+let L5: string = L4 + L4;
+let L6: string = L5 + L5;
+let L7: string = L6 + L6;
+let L8: string = L7 + L7;
+let L9: string = L8 + L8;
+let L10: string = L9 + L9;
+let L11: string = L10 + L10;
+let L12: string = L11 + L11;
+let L13: string = L12 + L12;
+let L14: string = L13 + L13;

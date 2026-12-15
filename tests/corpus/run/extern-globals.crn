@@ -1,0 +1,25 @@
+// An `extern` binds a JavaScript function with a Cairn signature (decision 0069). These
+// bind globals every host has, so they declare `Ffi`, and the run grants it. What comes
+// back is held to the type, never converted: a `bool` is a real boolean.
+//@ grant: Ffi
+uses Ffi;
+
+[Js("Math.hypot")]
+extern double Hypot(double a, double b) uses Ffi;
+
+[Js("Number.isInteger")]
+extern bool IsWhole(double x) uses Ffi;
+
+[Js("parseInt")]
+extern int ParseInt(string text) uses Ffi;
+
+[Js("Math.max")]
+extern long Biggest(long a, long b) uses Ffi;
+
+[Js("String.fromCharCode")]
+extern string Letter(int code) uses Ffi;
+
+Console.Print(Hypot(3.0, 4.0));
+Console.Print($"{IsWhole(2.0)} {IsWhole(2.5)}");
+Console.Print(ParseInt("42") + 1);
+Console.Print(Letter(67));

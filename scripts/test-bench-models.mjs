@@ -235,7 +235,7 @@ try {
       // The answer is the longest block, not a usage example after it.
       assert.equal(extractCode("```cairn\nint F() => 1;\nint G() => 2;\n```\nUse it:\n```cairn\nF();\n```"), "int F() => 1;\nint G() => 2;\n");
       // Valid Cairn the builder can't build yet is the compiler's gap, not the model's mistake.
-      const later = evaluate(CAIRN, 'int F() {\n    let d = Duration.Seconds(4);\n    Console.Print($"{d}");\n    return 1;\n}', task, work);
+      const later = evaluate(CAIRN, 'int F() {\n    let d = Schema.Of(4);\n    Console.Print($"{d}");\n    return 1;\n}', task, work);
       assert.equal(later.outcome, "needs-later-phase", later.feedback);
       assert.match(later.feedback, /can't build yet/);
     } finally {

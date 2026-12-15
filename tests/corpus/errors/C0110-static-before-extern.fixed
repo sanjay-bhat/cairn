@@ -1,0 +1,10 @@
+// A static member of an `extern class` is `static extern`, as a function is
+// `static async` (decision 0085).
+
+
+[Js("Image", module: "pictures")]
+extern class Picture {
+    static extern Picture Load(Bytes data) uses Ffi;
+}
+
+Console.Print("unreached");

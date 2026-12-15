@@ -1,6 +1,6 @@
 // `Comparable` gives a generic parameter `CompareTo`, and nothing else.
 bool Less<T>(T a, T b) where T : Comparable<T> => a.Nope(b);
 
-void Main() uses Console {
+void Main() {
     Console.Print(Less(1, 2));
 }

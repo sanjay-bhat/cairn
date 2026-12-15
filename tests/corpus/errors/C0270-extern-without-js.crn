@@ -1,0 +1,7 @@
+// An `extern` says what JavaScript it binds with `[Js(...)]` (decision 0069): the name and,
+// for an export of a module, the module.
+uses Ffi;
+
+extern double Hypot(double a, double b) uses Ffi;
+
+Console.Print(Hypot(3.0, 4.0));

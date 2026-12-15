@@ -1,0 +1,21 @@
+error[C0202]: unknown name `Twice`
+  --> errors/C0202-extend-sibling.crn:6:19
+   |
+ 6 |     int Four() => Twice() + Twice();
+   |                   ^^^^^ a member of the type this block extends
+help: write `this.` before it
+
+error[C0202]: unknown name `Twice`
+  --> errors/C0202-extend-sibling.crn:6:29
+   |
+ 6 |     int Four() => Twice() + Twice();
+   |                             ^^^^^ a member of the type this block extends
+help: write `this.` before it
+
+error[C0202]: unknown name `IsBig`
+  --> errors/C0202-extend-sibling.crn:7:26
+   |
+ 7 |     string Size() => if (IsBig) "big" else "small";
+   |                          ^^^^^ a member of the type this block extends
+help: write `this.` before it
+

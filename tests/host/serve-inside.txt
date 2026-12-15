@@ -1,0 +1,14 @@
+one: 200
+7 at once, 3 instances, a queue of 2: 200 200 200 200 200 503 503 in time
+a panic: 500 then: 200
+in flight at the stop: 200
+the first instance: returned
+the statements after Http.Serve ran in each instance but the one that panicked: true
+after the stop: dropped
+records: {"http.listening":1,"http.request":11,"http.request.panic":1}
+a request's: INFO GET /hello 200 Std.Http {"status_code":200} number true
+a panic's: ERROR index 3 is out of range for a list of 0 | Handle (serve.crn:43:33)
+and its request's: ERROR GET /boom 500 true
+before a request: nothing has run
+handle: 201 /orders/7 {"id":7,"sku":"ink","qty":1}
+two at once: 200 200

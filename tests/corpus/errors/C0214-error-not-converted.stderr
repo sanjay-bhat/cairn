@@ -1,0 +1,22 @@
+error[C0214]: `?` can't turn a `IoError` into the `AppError` this function fails with
+  --> errors/C0214-error-not-converted.crn:11:41
+   |
+11 | Result<int, AppError> A(string p) => Ok((Read(p)?).Length);
+   |                                         ^^^^^^^^^^ this fails with `IoError`
+   = note: say how with `extend AppError : From<IoError> { public static AppError From(IoError e) => ...; }`, or convert here: `.MapErr(e => ...)?`
+
+error[C0214]: `?` can't turn a `IoError` into the `string` this function fails with
+  --> errors/C0214-error-not-converted.crn:12:39
+   |
+12 | Result<int, string> B(string p) => Ok((Read(p)?).Length);
+   |                                       ^^^^^^^^^^ this fails with `IoError`
+   = note: convert it here: `.MapErr(e => ...)?`
+
+error[C0214]: `?` can't turn a `IoError` into the `Other` this function fails with
+  --> errors/C0214-error-not-converted.crn:13:38
+   |
+13 | Result<int, Other> C(string p) => Ok((Read(p)?).Length);
+   |                                      ^^^^^^^^^^ this fails with `IoError`
+   = note: `Other.From` isn't that conversion: one is `public static Other From(IoError e)`, with a body, not `async` and not generic, and a type has one `From`
+   = note: or convert here: `.MapErr(e => ...)?`
+

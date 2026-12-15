@@ -1,0 +1,11 @@
+// A stream is work, not a value: it is read, and has no `ToString`, `Equals` or
+// `GetHashCode`.
+async Stream<int> Count(int n) {
+    foreach (i in 0..n) {
+        yield i;
+    }
+}
+
+let s = Count(3);
+Console.Print(s.GetHashCode());
+Console.Print(s.Equals(s));

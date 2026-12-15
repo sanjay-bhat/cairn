@@ -1,0 +1,7 @@
+warning[C0294]: `queue` is changed inside a loop over it
+  --> errors/C0294-list-changed-in-loop.crn:7:9
+   |
+ 7 |         queue.Add(n + 10);
+   |         ^^^^^^^^^^^^^^^^^ `Add` changes `queue`
+   = note: a `foreach` over a list goes on over what is added and moves past what is removed, so this can skip items or never end: loop over a copy, or collect the changes and make them after the loop
+

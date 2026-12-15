@@ -1,0 +1,39 @@
+// Only a function, a method and the entry file's statements declare what they use. Code
+// that runs without being called by name has nowhere to write it, so it uses nothing: a
+// property, a field's value, a default value and a constructor (chapter 3). So do the two
+// methods the language calls itself: `ToString`, wherever a value is printed or put in a
+// string, and `CompareTo`, wherever two are compared or a list is sorted.
+interface Store {
+    int Count(string table) uses Db.Read;
+}
+
+class Fixed : Store {
+    int Count(string table) => 3;
+}
+
+Store Shared() => Fixed();
+
+record Page(string Title, int Views = Shared().Count("views"));
+
+class Pages {
+    Store store;
+    int size = Shared().Count("pages");
+
+    public Pages(Store store) {
+        this.store = store;
+        Console.Print($"{store.Count("pages")}");
+    }
+
+    int Size => store.Count("pages");
+
+    // A method declares it, and is called.
+    int Counted() uses Db.Read => store.Count("pages");
+
+    // `$"{pages}"` calls this, in code that declares nothing: a clause here is refused,
+    // and so is a body that needs one.
+    string ToString() uses Db.Read => $"{store.Count("pages")} pages";
+
+    int CompareTo(Pages other) => size - other.store.Count("pages");
+}
+
+Console.Print($"{Page("home").Views}");

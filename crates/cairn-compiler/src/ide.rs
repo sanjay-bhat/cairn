@@ -75,13 +75,15 @@ pub struct Symbol {
     pub children: Vec<Symbol>,
 }
 
-/// Methods the language itself looks for by name (to print, compare and hash a value):
-/// renaming one would change what the program does, not just what it's called.
-const KNOWN_METHODS: &[&str] = &["ToString", "Equals", "GetHashCode", "CompareTo"];
+/// Methods the language itself looks for by name (to print, compare and hash a value, and
+/// `From`, which `?` calls to turn one error into another): renaming one would change what
+/// the program does, not just what it's called.
+const KNOWN_METHODS: &[&str] = &["ToString", "Equals", "GetHashCode", "CompareTo", "From"];
 
 /// Names the language and its standard library provide, offered where a name can start.
 const STD_NAMES: &[(&str, &str)] = &[
     ("Console", "module"),
+    ("Log", "module"),
     ("Math", "module"),
     ("Assert", "module"),
     ("List", "type"),
@@ -203,6 +205,14 @@ impl<'a> Ide<'a> {
 
     // ---------------------------------------------------------------- declarations
 
+    /// The name members go by when the `extend` block whose type is written at `target`
+    /// adds to a type the program didn't declare (decision 0062).
+    fn ext_owner(&self, target: Span) -> Option<String> {
+        let syms = &self.analysis.syms;
+        let (_, i) = syms.std_ext_at.iter().find(|(s, _)| *s == target)?;
+        Some(syms.std_ext[*i].1.name.clone())
+    }
+
     fn add_decl(&mut self, target: Target, name: Span, code: String, doc: &Option<String>) {
         self.decls.push(Decl {
             target,
@@ -293,7 +303,11 @@ impl<'a> Ide<'a> {
                 self.declare_members(&i.members, &i.name.name);
             }
             ItemKind::Extend(x) => {
-                if let TypeKind::Named { path, .. } = &x.target.kind {
+                // A type the program didn't declare (`extend int`, `extend List<int>`):
+                // its added members go by the type as the checker writes it.
+                if let Some(owner) = self.ext_owner(x.target.span) {
+                    self.declare_members(&x.members, &owner);
+                } else if let TypeKind::Named { path, .. } = &x.target.kind {
                     if let Some(last) = path.segments.last() {
                         let owner = last.name.clone();
                         self.declare_members(&x.members, &owner);
@@ -473,7 +487,7 @@ impl<'a> Ide<'a> {
                 }
             }
         }
-        let grouped: Vec<(Span, Target)> = out
+        let mut grouped: Vec<(Span, Target)> = out
             .into_iter()
             .map(|(span, target)| (span, root(&group, &target)))
             .collect();
@@ -481,6 +495,9 @@ impl<'a> Ide<'a> {
         for d in &mut self.decls {
             d.target = root(&group, &d.target);
         }
+        // Only places in this file: a name of the standard library's own code (the
+        // `strict` of `Json.Read`) is declared where no editor can go (decision 0077).
+        grouped.retain(|(s, _)| !crate::check::std_ns::is_std(*s));
         self.uses = grouped;
     }
 
@@ -551,6 +568,9 @@ impl<'a> Ide<'a> {
     /// Where the name at `offset` is declared.
     pub fn definition(&self, offset: u32) -> Option<Span> {
         match &self.at(offset)?.1 {
+            // A name of the standard library's own code (the `strict:` of `Json.Read`) is
+            // declared in no file an editor can open (decision 0077).
+            Target::Local(def) if crate::check::std_ns::is_std(*def) => None,
             Target::Local(def) => Some(*def),
             other => self.decl(other).map(|d| d.name),
         }
@@ -571,6 +591,8 @@ impl<'a> Ide<'a> {
             .iter()
             .filter(|(s, t)| t == target && (with_declaration || Some(*s) != declared))
             .map(|(s, _)| *s)
+            // Only places in this file: not the standard library's own declaration.
+            .filter(|s| !crate::check::std_ns::is_std(*s))
             .collect();
         out.sort_by_key(|s| s.start);
         out
@@ -581,7 +603,8 @@ impl<'a> Ide<'a> {
     pub fn can_rename(&self, offset: u32) -> Option<Span> {
         let (span, target) = self.at(offset)?;
         let declared = match target {
-            Target::Local(_) => true,
+            // A parameter of the standard library's can't be renamed from here.
+            Target::Local(def) => !crate::check::std_ns::is_std(*def),
             Target::Member(_, name) if KNOWN_METHODS.contains(&name.as_str()) => false,
             // The function a program starts at.
             Target::Func(name) if name == "Main" => false,
@@ -763,6 +786,21 @@ impl<'a> Ide<'a> {
             return Err("fix the syntax errors first: a rename could miss names in the code that doesn't parse".to_string());
         }
         let mut spans = self.references(offset, true);
+        // A parameter of an interface's method is the same parameter in every method that
+        // implements it, here: they keep one name (decision 0067), so they are renamed
+        // together, with every use of each.
+        if let Target::Local(def) = target {
+            for other in self.param_family(*def) {
+                // Its declaration, which a method with no body doesn't record as a local.
+                spans.push(other);
+                spans.extend(
+                    self.uses
+                        .iter()
+                        .filter(|(_, t)| *t == Target::Local(other))
+                        .map(|(s, _)| *s),
+                );
+            }
+        }
         if matches!(target, Target::Func(_) | Target::Type(_)) {
             spans.extend(self.in_doc_examples(&old_name));
         }
@@ -773,6 +811,97 @@ impl<'a> Ide<'a> {
             .into_iter()
             .map(|s| (s, new_name.to_string()))
             .collect())
+    }
+
+    /// The parameters that must share the name of the parameter declared at `def`: if it
+    /// is a parameter of an interface's method, the same parameter of each method in this
+    /// file that implements it; if of an implementation, the interface's and the other
+    /// implementations'. Empty when it is neither.
+    fn param_family(&self, def: Span) -> Vec<Span> {
+        struct Method {
+            owner: String,
+            interfaces: Vec<String>,
+            is_interface: bool,
+            name: String,
+            params: Vec<Span>,
+        }
+        let (file, _) = parse_file(self.src);
+        let mut methods: Vec<Method> = Vec::new();
+        let base = |t: &crate::syntax::ast::Type| match &t.kind {
+            crate::syntax::ast::TypeKind::Named { path, .. } => path.to_string(),
+            _ => String::new(),
+        };
+        for d in &file.decls {
+            let crate::syntax::ast::TopDecl::Item(item) = d else {
+                continue;
+            };
+            use crate::syntax::ast::ItemKind as K;
+            let (owner, interfaces, is_interface, members) = match &item.kind {
+                K::Record(r) => (
+                    r.name.name.clone(),
+                    r.implements.iter().map(base).collect(),
+                    false,
+                    &r.members,
+                ),
+                K::Class(c) => (
+                    c.name.name.clone(),
+                    c.implements.iter().map(base).collect(),
+                    false,
+                    &c.members,
+                ),
+                K::Enum(e) => (
+                    e.name.name.clone(),
+                    e.implements.iter().map(base).collect(),
+                    false,
+                    &e.members,
+                ),
+                K::Extend(x) => (
+                    base(&x.target),
+                    x.implements.iter().map(base).collect(),
+                    false,
+                    &x.members,
+                ),
+                K::Interface(i) => (i.name.name.clone(), Vec::new(), true, &i.members),
+                _ => continue,
+            };
+            for m in members {
+                if let K::Function(f) = &m.kind {
+                    methods.push(Method {
+                        owner: owner.clone(),
+                        interfaces: interfaces.clone(),
+                        is_interface,
+                        name: f.name.name.clone(),
+                        params: f.params.iter().map(|p| p.name.span).collect(),
+                    });
+                }
+            }
+        }
+        let Some((this, at)) = methods
+            .iter()
+            .find_map(|m| m.params.iter().position(|p| *p == def).map(|i| (m, i)))
+        else {
+            return Vec::new();
+        };
+        let interfaces: Vec<&str> = if this.is_interface {
+            vec![this.owner.as_str()]
+        } else {
+            this.interfaces.iter().map(String::as_str).collect()
+        };
+        methods
+            .iter()
+            .filter(|m| m.name == this.name && m.params.len() == this.params.len())
+            .filter(|m| {
+                if m.is_interface {
+                    interfaces.contains(&m.owner.as_str())
+                } else {
+                    m.interfaces
+                        .iter()
+                        .any(|i| interfaces.contains(&i.as_str()))
+                }
+            })
+            .map(|m| m.params[at])
+            .filter(|p| *p != def)
+            .collect()
     }
 
     /// Checks a rename by doing it: the renamed text is checked, and has to have no new
@@ -824,6 +953,9 @@ impl<'a> Ide<'a> {
                 _ => o.clone(),
             };
             match t {
+                // A name of the standard library's own code (`strict:` of `Json.Read`) is
+                // where it was: no edit to this file moves it (decision 0077).
+                Target::Local(def) if crate::check::std_ns::is_std(*def) => t.clone(),
                 Target::Local(def) => Target::Local(span_moved(*def)),
                 Target::Func(n) => Target::Func(name_moved(n, this)),
                 Target::Type(n) => Target::Type(name_moved(n, this)),
@@ -988,8 +1120,10 @@ impl<'a> Ide<'a> {
                     ItemKind::Class(c) => Some(c.name.name.as_str()),
                     ItemKind::Enum(e) => Some(e.name.name.as_str()),
                     // Members added to a type from outside it see the type's own.
+                    // (Not for a type the program didn't declare: there a bare name is
+                    // never a member, decision 0062.)
                     ItemKind::Extend(x) => match &x.target.kind {
-                        TypeKind::Named { path, .. } => {
+                        TypeKind::Named { path, .. } if self.ext_owner(x.target.span).is_none() => {
                             path.segments.last().map(|s| s.name.as_str())
                         }
                         _ => None,
@@ -1048,6 +1182,7 @@ impl<'a> Ide<'a> {
             let module: &[&str] = match name {
                 _ if own => &[],
                 "Console" => &["Print", "Write"],
+                "Log" => crate::check::log::LEVELS,
                 "Math" => stdlib::MATH,
                 "Assert" => stdlib::ASSERT,
                 _ => &[],
@@ -1404,6 +1539,26 @@ impl Found<'_> {
             if let Ty::Option(inner) = ty {
                 ty = *inner;
             }
+        }
+        // What an `extend` block added to a type the program didn't declare: to a value
+        // of the type, or (a static method) to the type's name before the dot.
+        let syms = &self.analysis.syms;
+        let added = match &base.kind {
+            ExprKind::Name(id) if ty.is_vague() => syms
+                .ext_named(&id.name)
+                .map(|(_, d)| d)
+                .filter(|d| d.methods.iter().any(|m| m.name == name.name && m.is_static)),
+            _ => syms.ext(&ty).filter(|d| {
+                d.methods.iter().any(|m| m.name == name.name)
+                    || d.properties.iter().any(|(p, _)| *p == name.name)
+            }),
+        };
+        if let Some(def) = added {
+            self.uses.push((
+                name.span,
+                Target::Member(def.name.clone(), name.name.clone()),
+            ));
+            return;
         }
         let types = &self.analysis.syms.types;
         match &ty {

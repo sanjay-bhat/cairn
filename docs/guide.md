@@ -206,6 +206,7 @@ cargo run -q -- run examples/11-numbers.crn
 
 Now break something on purpose to see an error. Make a file `try.crn` containing:
 
+<!-- expect: C0204 -->
 ```cairn
 let x: int = "hello";
 ```

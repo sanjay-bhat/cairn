@@ -28,41 +28,44 @@
 ## Your agent writes this
 
 ```cairn
-enum Plan { Free, Pro, Team }
-
-/// What one seat costs a month, in dollars.
-int SeatPrice(Plan plan) => match plan {
-    Free => 0,
-    Pro => 12,
-};
+/// Today's weather in `city`, as a sentence.
+async string Forecast(string city) {
+    let reply = await Http.Get($"https://api.example.com/weather/{city}");
+    return reply.Text;
+}
 ```
 
-Someone added `Team` last week. The agent didn't notice.
-
-## Cairn notices
+## Cairn says no
 
 ```text
-$ cairn check seats.crn
-error[C0209]: `match` doesn't handle `Team`
-  --> seats.crn:4:29
+$ cairn check weather.crn
+error[C0261]: `Forecast` calls `Http.Get`, which uses Net
+  --> weather.crn:3:23
    |
- 4 | int SeatPrice(Plan plan) => match plan {
-   |                             ^^^^^ missing cases
-   = note: add the missing cases, or `_ => ...` to handle everything else
-help: add the missing case
+ 3 |     let reply = await Http.Get($"https://api.example.com/weather/{city}");
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ uses Net
+help: declare it on `Forecast`
 ```
 
-The fix adds the case as `Team => panic("not handled yet")`, so the program builds and the gap stays loud. It's a guess (nobody but you knows what a Team seat costs), so `cairn fix`, which applies every fix the compiler is certain of, leaves this one for you to choose. `--format json` hands the error, its place and its fix to an agent.
+Every function that touches the outside world says so in its signature, `uses Net`, and so does everything that calls it, all the way up. Accept the fix and every caller now admits to the network: `cairn why Net` lists them, and a code review can see at a glance what a change lets the code reach.
 
-**In the next release:** every function that touches the outside world says so, `uses Net`, the compiler checks it all the way up the calls, and a host refuses to run a program that wants what it wasn't granted. The models write the code; you decide what it can reach.
+The host is just as stubborn. A program starts with nothing granted and gets only what you hand it:
+
+```text
+$ cairn run app.crn
+error: this program uses `Clock` and `Db`, which this run doesn't grant
+help: grant them for this run: `cairn run --grant Clock,Db app.crn`
+```
+
+That's the whole idea. Models write a lot of code, quickly, and you run it with your keys on your machines. Cairn is built so a model gets it right more often, and so that when it doesn't, the damage has a ceiling you chose.
 
 ## Why another language?
 
-- 🧠 **Made for the one writing it.** Every error has a code that never changes, many come with a fix a tool can apply, and `--format json` hands it all to an agent. Write `todo()` anywhere and the compiler says what fits there: its type, and the names in scope that have it.
-- 🔐 **Permissions you can read.** `uses Net`, `uses Db.Read`, written on the function. From the next release the compiler checks them and a host refuses what it didn't grant, so "What's the worst this code can do?" has an answer one line long.
+- 🧠 **Made for the one writing it.** Every error has a code that never changes, about two in five come with a fix a tool can apply without guessing, and `--format json` hands it all to an agent. Write `todo()` anywhere and the compiler says what fits there: its type, every name in scope, what those types are made of.
+- 🔐 **Permissions you can read.** `uses Net`, `uses Db.Read`, checked by the compiler, and refused by the host unless granted. "What's the worst this code can do?" has an answer one line long.
 - 🦀 **Rust's habits in C#'s clothes.** No `null`, no exceptions, no forgotten `match` case. `Option`, `Result` and `?`, in syntax you can read on day one.
 - 🌍 **One program, every JavaScript host.** It compiles to WebAssembly, and CI runs the same programs on Node, Deno, Bun, Chromium, Firefox, Safari and Cloudflare's workerd.
-- ⚡ **Small and quick.** Hello world is under 20 KB compressed, loader included, and benchmarks against TypeScript and Rust run in CI and fail on a slowdown.
+- 🤝 **Polite to JavaScript, not trusting.** `extern` bindings check every value that crosses: read once, never coerced, and a `Map` that lies about itself is caught out.
 - 🧪 **A compiler that gets attacked daily.** A fuzzer throws 60,000 mangled programs at it every day, and holds it to one promise above all: if it says "no errors", the program builds.
 
 ## Try it
@@ -136,12 +139,14 @@ The tagline is where Cairn is going. We'd rather tell you which half is already 
 
 | ✅ Works today | ⏳ Not yet |
 |---|---|
-| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | `uses` checked by the compiler, grants refused by the host, calling JavaScript (the next release) |
-| Programs of many files, with namespaces and `opaque` types | The network, the clock, randomness, serving HTTP and logs (this phase) |
-| `async` and `await`, tasks that can't outlive their owner, streams | Importing Cairn from TypeScript, and npm (this phase) |
-| Seven hosts in CI, five tested editors, a language server, an MCP server, a playground | Files, secrets and budgets (Phase 5); model calls, tools and agents (Phase 6); packages and v0.1 (Phase 8) |
+| Records, classes, enums with data, generics, interfaces, closures, `Option`, `Result`, collections, bytes | The network, the clock, randomness, serving HTTP and logs (this milestone) |
+| Programs of many files, with namespaces and `opaque` types | Importing Cairn from TypeScript, and npm (the next milestone) |
+| `async` and `await`, tasks that can't outlive their owner, streams | Files, secrets and spending budgets (Phase 5) |
+| `uses` checked by the compiler; a host refuses what it didn't grant | Model calls, tools and agents (Phase 6); evals and replay (Phase 7) |
+| Calling JavaScript through checked `extern` bindings | Packages, and v0.1 (Phase 8) |
+| Seven hosts in CI, five tested editors, a language server, an MCP server, a playground | |
 
-Today a program can only print. That's most of why it's safe today, and [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet.
+Today a program can print, and call the JavaScript it was handed through bindings that say `uses Ffi`. That's all it can do, which is most of why it's safe today. [SECURITY.md](SECURITY.md) lists what protects you and what doesn't yet.
 
 <details>
 <summary><b>The toolbox</b></summary>
@@ -151,7 +156,7 @@ Today a program can only print. That's most of why it's safe today, and [SECURIT
 | Command | What it does |
 |---|---|
 | `cairn check` | Errors and warnings, as text or as JSON with fixes. `--watch` keeps going |
-| `cairn run` | Builds and runs with Node.js 22 or later |
+| `cairn run` | Builds and runs with Node.js 22 or later, granting only what `--grant` names |
 | `cairn build` | WebAssembly plus a small JavaScript loader. `--release` makes it smaller |
 | `cairn test` | `test` blocks and the examples in doc comments, each on a fresh copy of the program |
 | `cairn fmt` | One style, no options, no arguments about tabs |
@@ -185,8 +190,8 @@ The [full roadmap](https://cairnlang.ing/roadmap/) says what each phase delivers
 
 Most of Cairn is written by an AI agent, with one human making the calls. That sounds reckless, so here are the rules that keep it from being:
 
-- 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [60 of them so far](docs/decisions/README.md).
-- 🔍 **Independent agents research before anything big**: what other languages and tools got right, and how they got broken into. [Every proposal they make](docs/research/README.md) gets a verdict.
+- 📜 **Every decision is written down**, with the options it turned down, and never rewritten. [74 of them so far](docs/decisions/README.md).
+- 🔍 **Independent agents research before anything big**: what C++, PHP, JavaScript, Python, GraphQL, Redis, Lean and others got right, and how they got broken into. [Ten reports](docs/research/README.md), and every proposal in them gets a verdict.
 - 🥊 **Every milestone is reviewed by a fresh agent** that saw none of the work and is told to break it. It always finds something.
 - 🛡️ **Every phase ends with a security audit and a score out of 100** for how far Cairn is from enterprise AI work, on [a scale that doesn't move](docs/audits/README.md). An open critical or high finding means the phase isn't done, and CI says so.
 - ✋ **Nothing reaches `main` without the human's approval.** The AI can't merge its own work.
@@ -200,6 +205,8 @@ The whole story, mistakes included, is told three ways in the [History](https://
 **Is it ready for production?** No. v0.1 is Phase 8. Until then it's ready for curiosity, the playground, and telling us what's wrong.
 
 **Why not just TypeScript or Python?** Use them, and Cairn will fit inside: by Phase 8 a Cairn library installs into a TypeScript project from npm. Cairn is for the part of a program you most want a model to write and least want to trust: the part that calls models, tools and the outside world.
+
+**Is this StarkWare's Cairo?** No. Cairo, one letter away, is a language for zero-knowledge proofs and blockchains. Cairn is a language for AI software, compiled to WebAssembly, and it proves nothing: it can check a signature, and later a proof someone else made, and that's it.
 
 **Can my coding agent use it?** That's the point. `cairn mcp` lets an agent check code, ask the type at a position, find definitions and references across a project, run a snippet with nothing granted, and call a "manager" when it's stuck on an error. The repository also ships two [Claude Code](https://claude.com/claude-code) skills in `.claude/skills/`.
 

@@ -303,7 +303,7 @@ fn interfaces() {
 
 #[test]
 fn standard_library_is_not_flagged() {
-    let src = "uses Net;\nlet r = await Http.Get(\"https://example.com\");\nConsole.Print(Math.Sqrt(2.0));";
+    let src = "uses Llm;\nlet r = await Llm.Ask(\"why\");\nConsole.Print(Math.Sqrt(2.0));";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
 
@@ -739,7 +739,7 @@ fn no_cascades() {
 
 #[test]
 fn standard_library_enum_cases_are_lenient() {
-    let src = "string F(Result<int, HttpError> r) => match r {\n    Ok(n) => \"ok\",\n    Err(HttpError.Timeout) => \"slow\",\n    Err(HttpError.Status(c)) => \"bad\",\n};";
+    let src = "string F(Result<int, ModelError> r) => match r {\n    Ok(n) => \"ok\",\n    Err(ModelError.Timeout) => \"slow\",\n    Err(ModelError.Status(c)) => \"bad\",\n};";
     assert_eq!(codes(src), Vec::<&str>::new());
 }
 
@@ -1242,7 +1242,10 @@ fn ampersand_recovery_only_between_operands() {
 /// The hole (C0231) in `src`, which must have exactly one.
 fn hole(src: &str) -> cairn_compiler::diag::Hole {
     let ds = diags(src);
-    let holes: Vec<_> = ds.iter().filter_map(|d| d.hole.clone()).collect();
+    let holes: Vec<_> = ds
+        .iter()
+        .filter_map(|d| d.hole.as_deref().cloned())
+        .collect();
     assert_eq!(holes.len(), 1, "{ds:#?}");
     assert!(ds.iter().all(|d| !d.is_error()), "{ds:#?}");
     holes[0].clone()
@@ -1318,7 +1321,7 @@ fn a_hole_is_in_the_json_and_a_programs_own_todo_is_not_one() {
     let json = ds[0].to_json(&SourceFile::new("f.crn", src));
     assert!(
         json.ends_with(
-            ",\"hole\":{\"type\":\"int\",\"inScope\":[\"a\"],\"nearby\":[],\"functions\":[]}}"
+            ",\"hole\":{\"type\":\"int\",\"inScope\":[\"a\"],\"nearby\":[],\"functions\":[],\"locals\":[{\"name\":\"a\",\"type\":\"int\"}],\"definitions\":[],\"in\":{\"signature\":\"int F(int a)\"}}}"
         ),
         "{json}"
     );

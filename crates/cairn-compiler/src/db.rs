@@ -167,9 +167,9 @@ impl Database {
     /// with the others in view. Their texts are set with `set_file`, before or after.
     pub fn set_project(&mut self, layout: Layout) {
         assert!(
-            layout.members.len() <= crate::diag::MAX_PROJECT_FILES,
+            layout.members.len() <= crate::diag::MAX_USER_FILES,
             "a project can have at most {} files",
-            crate::diag::MAX_PROJECT_FILES
+            crate::diag::MAX_USER_FILES
         );
         if self.layout.as_ref() != Some(&layout) {
             self.layout = Some(layout);
@@ -229,7 +229,7 @@ impl Database {
         st.names = Arc::new(Names::new(layout, &files));
         // A source file's constants are declarations too. The `let`s of the entry file and
         // of a test file are their own globals.
-        let decls = st
+        let mut decls: Vec<TopDecl> = st
             .seen
             .iter()
             .zip(&layout.members)
@@ -245,6 +245,11 @@ impl Database {
             })
             .cloned()
             .collect();
+        // The standard library's namespaces any file opens (decision 0077), under their own
+        // names: each file sees those it opens itself (`Checker::def`).
+        for ns in crate::check::std_ns::opened(files.iter().copied()) {
+            decls.extend(crate::check::std_ns::parsed(ns).decls.iter().cloned());
+        }
         st.decls = Arc::new(File { decls });
         st.generation += 1;
         if interfaces_changed {
@@ -403,6 +408,13 @@ impl Database {
         if analyses.is_empty() {
             return Err(Vec::new());
         }
+        // The standard library's namespaces the project opens are compiled with it, their
+        // bodies' types from their own check (decision 0077).
+        let opened = crate::check::std_ns::opened(st.seen.iter().flatten().map(|s| &s.parsed.file));
+        for ns in &opened {
+            decls.extend(crate::check::std_ns::parsed(ns).decls.iter().cloned());
+            types.absorb(&crate::check::std_ns::analysis(ns).types);
+        }
         // The declarations as they now stand. A file's kept check has them as they were
         // when it was made, and what another file keeps `private` may have changed since
         // without that file being checked again.
@@ -428,6 +440,7 @@ impl Database {
             root: &layout.root,
             consts: &consts.values,
             sources: &sources,
+            package: layout.package.as_ref(),
         };
         codegen::compile_project(&whole, tests).map_err(|diags| {
             // What the code generator says, sorted to the files it is about.
@@ -489,8 +502,10 @@ impl Database {
             let mut st = self.project.lock().unwrap();
             let analysis = self.member_analysis(&mut st, i);
             let consts = self.consts(&mut st);
-            let mut diags = st.seen[i].as_ref().expect("refreshed").parsed.diags.clone();
+            let parsed = st.seen[i].as_ref().expect("refreshed").parsed.clone();
+            let mut diags = parsed.diags.clone();
             diags.extend(analysis.diags.iter().cloned());
+            diags.extend(self.unlisted_modules(&parsed.file));
             diags.extend(consts.diags.iter().filter(|d| d.span.file() == i).cloned());
             drop(st);
             // Outside the compiler a place is a place in the file's own text.
@@ -601,7 +616,16 @@ impl Database {
                     let inside: Vec<crate::diag::Span> = marked.iter().map(|m| m.span).collect();
                     let symbols = ide.symbols();
                     for m in &marked {
-                        let uses = ide.references(m.name_span.start, false);
+                        // A parameter's uses are the arguments passed to it (decision 0072).
+                        let uses = match &m.param {
+                            Some((k, name)) => crate::deprecated::param_uses(
+                                &parsed.file,
+                                &ide.references(m.owner_span.start, false),
+                                *k,
+                                name,
+                            ),
+                            None => ide.references(m.name_span.start, false),
+                        };
                         // The replacement is declared here; anything else by its name shadows it.
                         let shadowed = m.replacement.as_ref().is_some_and(|r| {
                             declared_named(&symbols, &analysis.locals.defs, r) > 1
@@ -617,6 +641,57 @@ impl Database {
     /// Decision 0055 in a project: what is wrong with how `path` marks a declaration
     /// `[Deprecated]`, and each of its uses of one marked anywhere in the project. Found as
     /// `references` finds them, so it runs after the checks, with places local to `path`.
+    /// C0276 for each `extern` in `file` that names a JavaScript module the project's
+    /// `cairn.toml` doesn't list (decision 0063): a new JavaScript dependency is a line in a
+    /// reviewed file before it is a call.
+    fn unlisted_modules(&self, file: &crate::syntax::ast::File) -> Vec<Diagnostic> {
+        use crate::syntax::ast::{ItemKind, TopDecl};
+        let Some(listed) = self.layout.as_ref().and_then(|l| l.modules.as_ref()) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for d in &file.decls {
+            let TopDecl::Item(item) = d else { continue };
+            // A binding's module, or the module an `extern class` takes its constructor
+            // from (decision 0085), which its members are found through.
+            let (name, m) = match &item.kind {
+                ItemKind::Extern(f) => {
+                    let Some(x) = crate::check::externs::read(&item.attrs, f, &mut Vec::new())
+                    else {
+                        continue;
+                    };
+                    (&f.name, x.module)
+                }
+                ItemKind::Class(c) if c.is_extern => (
+                    &c.name,
+                    crate::check::externs::read_host(&item.attrs, &mut Vec::new()).module,
+                ),
+                _ => continue,
+            };
+            let Some(m) = m else { continue };
+            if listed.contains(&m) {
+                continue;
+            }
+            let at = item
+                .attrs
+                .iter()
+                .find(|a| a.path.to_string() == "Js")
+                .map_or(name.span, |a| a.span);
+            out.push(
+                Diagnostic::error(
+                    "C0276",
+                    format!("`{}` binds the JavaScript module `{m}`, which `cairn.toml` doesn't list", name.name.rsplit('.').next().unwrap_or(&name.name)),
+                    at,
+                )
+                .with_label("not in `[modules]`")
+                .with_note(format!(
+                    "a project's JavaScript comes only from what its manifest lists: add `\"{m}\" = \"{m}\"` for an installed package, or `\"{m}\" = \"./path/to/{m}.mjs\"` for a file in the project, under `[modules]` in `cairn.toml`"
+                )),
+            );
+        }
+        out
+    }
+
     fn project_deprecations(&self, path: &str) -> Vec<Diagnostic> {
         let Some(layout) = self.layout() else {
             return Vec::new();
@@ -665,13 +740,22 @@ impl Database {
         }
         let view = self.view(path);
         let symbols = view.ide().symbols();
+        // The file being checked, for the calls that pass a marked parameter.
+        let here = crate::syntax::parse_file(&self.text(path)).0;
         for (declared, m, there) in &marked_in {
-            let uses: Vec<crate::diag::Span> = self
-                .references(declared, m.name_span.start, false)
-                .into_iter()
-                .filter(|p| p.path == path)
-                .map(|p| p.span)
-                .collect();
+            let refs = |at: u32| -> Vec<crate::diag::Span> {
+                self.references(declared, at, false)
+                    .into_iter()
+                    .filter(|p| p.path == path)
+                    .map(|p| p.span)
+                    .collect()
+            };
+            let uses = match &m.param {
+                Some((k, name)) => {
+                    crate::deprecated::param_uses(&here, &refs(m.owner_span.start), *k, name)
+                }
+                None => refs(m.name_span.start),
+            };
             // The use's file may declare something else by the replacement's name.
             let shadowed = m.replacement.as_ref().is_some_and(|r| {
                 let expected = usize::from(there.as_deref() == Some(path));
@@ -1187,10 +1271,7 @@ mod tests {
     fn code_generation_errors_come_back_from_build() {
         let mut db = Database::new();
         // The standard library's `Duration` is checked now and compiled in a later phase.
-        db.set_file(
-            "a.crn",
-            "let xs = Duration.Seconds(4);\nConsole.Print(1);\n",
-        );
+        db.set_file("a.crn", "let xs = Schema.Of(4);\nConsole.Print(1);\n");
         assert!(db.diagnostics("a.crn").iter().all(|d| !d.is_error()));
         let errs = db.build("a.crn").unwrap_err();
         assert_eq!(errs[0].code, "C0301");
@@ -1204,6 +1285,8 @@ mod tests {
     fn project(files: &[(&str, &str, Role, &str)]) -> Database {
         let mut db = Database::new();
         db.set_project(Layout {
+            modules: None,
+            package: None,
             root: files[0].1.split('.').next().unwrap_or("").to_string(),
             members: files
                 .iter()

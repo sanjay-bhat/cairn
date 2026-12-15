@@ -6,6 +6,17 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 |---|---|
 | [Feature research A: builders](2026-12-05-features-builders.md) | What would make Cairn the language a team building AI software, and the coding agents writing it, would choose and stay with? |
 | [Feature research B: languages](2026-12-05-features-languages.md) | What do comparable languages have that Cairn lacks, what do they get wrong, and what can only Cairn do? |
+| [Research C: C++](2026-12-07-cpp.md) | What qualities of C++ can Cairn adopt? (asked 7 December 2026; [decision 0066](../decisions/0066-ideas-from-cpp.md) adopted all twelve proposals) |
+| [Research D: PHP and Laravel](2026-12-07-php-laravel.md) | What qualities of PHP and Laravel can Cairn adopt? (asked 7 December 2026; [decision 0067](../decisions/0067-ideas-from-php-and-laravel.md) adopted all fourteen proposals) |
+| [Research E: JavaScript and npm](2026-12-07-javascript-npm.md) | What should Cairn learn from the vulnerabilities of JavaScript, Node and npm, at its JavaScript boundary above all? (asked 7 December 2026; [decision 0068](../decisions/0068-lessons-from-javascript-and-python-security.md) adopted all fifteen proposals) |
+| [Research F: Python and AI agents](2026-12-07-python-ai.md) | What should Cairn learn from the vulnerabilities of Python, PyPI and the AI-agent frameworks? (asked 7 December 2026; [decision 0068](../decisions/0068-lessons-from-javascript-and-python-security.md) adopted all sixteen proposals) |
+| [Research G: GraphQL](2026-12-08-graphql.md) | What should Cairn learn from GraphQL's design ideas and its security history? (asked 8 December 2026; [decision 0072](../decisions/0072-serving-state-and-caches.md) adopted all twelve proposals) |
+| [Research H: Redis and Memcached](2026-12-08-redis-memcached.md) | What should Cairn learn from Redis's and Memcached's design ideas and their security history? (asked 8 December 2026; [decision 0072](../decisions/0072-serving-state-and-caches.md) adopted all thirteen proposals) |
+| [Research I: logging and Datadog](2026-12-08-logging.md) | How should Cairn make logging, Datadog included, very easy to set up and use, with logs of the best industry standard? (asked 8 December 2026; [decision 0073](../decisions/0073-logging.md) adopted all thirteen proposals) |
+| [Research J: Lean](2026-12-08-lean.md) | What is useful to Cairn from Lean, and how much of it? (asked 8 December 2026; [decision 0074](../decisions/0074-what-lean-teaches.md) adopted all ten proposals) |
+| [Research K: breadcrumbs](2026-12-11-breadcrumbs.md) | A breadcrumbs feature like Angular's, or one from a framework or language that does it better, or Cairn's own equivalent of it? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted three of five proposals and deferred two) |
+| [Research L: zero-knowledge proofs](2026-12-11-zero-knowledge.md) | Zero-knowledge proofs seem novel: can Cairn use them in any capacity? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted six of seven proposals and deferred one) |
+| [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, and [decision 0079](../decisions/0079-the-servers-bars-by-host.md) adopted five of the other six and deferred one) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -21,7 +32,7 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 25 of 46 from report A, 4 of 37 from report B.
+Open now: 23 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 0 of 14 from report D, 0 of 15 from report E, 0 of 16 from report F, 0 of 12 from report G, 0 of 13 from report H, 0 of 13 from report I, 0 of 10 from report J.
 
 ## Report A: builders
 
@@ -45,13 +56,13 @@ Open now: 25 of 46 from report A, 4 of 37 from report B.
 | A-S16 | A scripted model for unit tests | Phase 4 | To validate |
 | A-S17 | Embeddings typed by their model | Phase 4 | To validate |
 | A-S18 | Any trace can become an eval case | Phase 4 | To validate |
-| A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | To validate |
+| A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | Adopted, Phase 6, as a tool's `context:` filled by the host ([0072](../decisions/0072-serving-state-and-caches.md), G-4) |
 | A-M2 | Streaming typed partial output | Phase 4 | To validate |
 | A-M3 | Prompts as checked templates | Phase 4 | To validate |
 | A-M4 | Cache-aware prompts | Phase 4 | Adopted for Phase 6: markers placed by the adapter, a warning when a run-time value breaks the cache ([0054](../decisions/0054-context-is-a-budget.md)) |
 | A-M5 | A token budget for context, and compaction | Phase 4 | Adopted for Phase 6: old tool results cleared, then a typed error; compaction only when asked; results cut by type ([0054](../decisions/0054-context-is-a-budget.md)) |
 | A-M6 | Fallback chains and retries in the host | Phase 4 | To validate |
-| A-M7 | Record invariants as output checks | Phase 4 | To validate |
+| A-M7 | Record invariants as output checks | Phase 4 | Adopted, Phase 6, as record invariants checked in a model's reply ([0074](../decisions/0074-what-lean-teaches.md), J-5) |
 | A-M8 | Traces exported to OpenTelemetry | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
 | A-M9 | A `trace` tool in `cairn mcp` | Phase 4 | To validate |
 | A-M10 | Statistical tests and evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
@@ -115,3 +126,195 @@ Open now: 25 of 46 from report A, 4 of 37 from report B.
 | B-N3 | Not: a promise that type-constrained generation works | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-N4 | Not: a codebase without text files | Phase 4 | Adopted as a rule ([0057](../decisions/0057-research-batch-two.md)) |
 | B-N5 | Not: JSPI or shared threads without fallbacks | Phase 4 | Declined for JSPI, kept for threads ([0052](../decisions/0052-research-batch-one.md)) |
+
+## Report C: C++
+
+Items 1 to 12 are the report's ranked proposals; M2, M4 and M5 are mistakes it found in Cairn (M1 and M3 are items 1 and 9). What it declined is not listed: it stays declined.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| C-1 | Unknown attributes are an error, with the nearest name | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-2 | `Std.Time` like chrono: `Duration`, typed clocks, no bare numbers | Phase 4 | Adopted, milestone 6; designed when that piece starts ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-3 | `[MustUse]` and the library's members that change nothing | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-4 | Contracts always checked at a `[Tool]` or `public` boundary | Phase 7 | Adopted: changes the Phase 7 item ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-5 | A warning for arguments that look swapped | Phase 4 | Adopted, after counting false alarms; else Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-6 | Quantities through an interface (`Tokens`, money) | Phase 5 | Adopted, Phase 5 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-7 | List chains built as one loop | Phase 8 | Adopted, after the server benchmark or Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-8 | `using` and `Dispose` for any resource | Phase 5 | Adopted, Phase 5 or 6 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-9 | The order of evaluation written into the spec | Phase 4 | Adopted, written in chapter 1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-10 | `MapErr` on `Result` | Phase 4 | Adopted, built in Phase 4 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-11 | Suppressions with a reason, listed in the pull-request report | Phase 8 | Adopted: the report in Phase 4, `[Suppress]` in Phase 8 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-12 | Constants of records, tuples and lists | Phase 8 | Adopted, Phase 8 or after v0.1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-M2 | Mistake: `"n = " + 5` compiles | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)), then as an error ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| C-M4 | Mistake: a list changed inside its own loop | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)) |
+| C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | To validate (decision 0023's open item) |
+
+## Report D: PHP and Laravel
+
+What it declined is not listed: it stays declined. The framework's items are marked Phase 8, the last phase before it.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| D-1 | Request handlers share nothing between requests; instances recycled or fresh | Phase 4 | Adopted, designed with `Http.Serve` in milestone 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-2 | An implementation keeps its interface's parameter names | Phase 4 | Adopted, built in Phase 4; publish check in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-3 | `+` between a string and a non-string is an error | Phase 4 | Adopted, built in Phase 4 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-4 | Capability ceilings per namespace | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-5 | Typed configuration checked at load | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-6 | A warning for a query inside a loop | Phase 5 | Adopted, Phase 5 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-7 | "Who may call": deny by default, a named marker, opaque proof of identity | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-8 | Warning baselines | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-9 | Agent guidelines and skills shipped by packages | Phase 8 | Adopted: composing in M7, packages in Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-10 | `cairn dev` with a module swap | Phase 8 | Adopted, M7 or Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-11 | Upgrade guides as data | Phase 8 | Adopted, Phase 8 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-12 | Decoding goes through a type's own check | Phase 6 | Adopted, Phase 6 ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-13 | Jobs as durable functions with data-only arguments | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+| D-14 | One shape for validation errors | Phase 8 | Adopted for the framework ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
+
+## Report E: JavaScript and npm
+
+What it declined is not listed: it stays declined.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| E-1 | The loader reads only options passed to it; imports with no prototype | Phase 4 | Adopted, fixed in Phase 4 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-2 | The crossing never coerces and reads each value once; no raw exports | Phase 4 | Adopted, built with `extern` in milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-3 | Own data properties only; no `__proto__` fields across | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-4 | `Bytes` handed to an `extern` are copied | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-5 | An import namespace per capability; one section of each kind; a module hash | Phase 4 | Adopted, milestone 6 (the hash in 6 or 7) ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-6 | Number parsing in linear time; `[Pattern]` that can't backtrack | Phase 4 | Adopted: the parsing fixed in Phase 4, patterns in Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-7 | Decoding limits with no panics; a `long` from a JSON number's digits | Phase 4 | Adopted, milestone 6 with `Std.Http` ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-8 | `[modules]` pinned, aged and checked to exist | Phase 4 | Adopted, milestones 6 and 7 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-9 | `cairn run` and `cairn test` under Node's permission model | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-10 | npm publishing hygiene; no install scripts in CI | Phase 4 | Adopted: CI fixed in Phase 4, publishing in milestone 7 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-11 | A strict Content-Security-Policy and Trusted Types test; no HTML string sink | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-12 | Built-ins captured when the loader loads; works after `lockdown()` | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-13 | Only borrowed callbacks re-enter during a synchronous `extern` call | Phase 4 | Adopted, milestone 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-14 | npm modules in compartments, optional | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| E-15 | The lockfile regenerated and compared; advisories filtered by reach | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+
+## Report F: Python and AI agents
+
+What it declined is not listed: it stays declined.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| F-1 | Traces sealed by the host; approvals never replayed into a live run | Phase 5 | Adopted, Phase 5 (format) and 7 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-2 | Model-written SQL only through `Sql.Check`; checking never runs code | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-3 | A size limit on what the compiler works out for a constant | Phase 4 | Adopted, fixed in Phase 4 (C0244) ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-4 | Each turn of a `for` loop has its own variable | Phase 4 | Adopted, built in Phase 4; changes decision 0019 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-5 | Prompt templates filled by name only, checked when compiling | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-6 | A warning for an agent with the lethal trifecta of tools | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-7 | `Net` kept from private and metadata addresses | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-8 | `RelPath`, and files opened beneath the host's root | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-9 | The host scrubs the secrets it handed out from traces and spans | Phase 5 | Adopted, Phase 5 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-10 | JavaScript modules pinned, no install scripts, shown as whole-host | Phase 4 | Adopted, milestone 6 and Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-11 | Scoped grants per dependency in the lockfile; the compiler verified | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-12 | MCP tool definitions pinned by hash | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-13 | `[Pattern]` without unbounded backtracking, beside `[MaxLength]` | Phase 6 | Adopted, Phase 6 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-14 | A default worked out at each call, in the spec | Phase 4 | Adopted, written in chapter 1 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-15 | Contracts checked everywhere by default | Phase 7 | Adopted, Phase 7; widens 0066 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+| F-16 | A guard against invented packages | Phase 8 | Adopted, Phase 8 ([0068](../decisions/0068-lessons-from-javascript-and-python-security.md)) |
+
+## Report G: GraphQL
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| G-1 | A request body is JSON sent on purpose and decoded strictly: simple cross-site writes refused, unknown properties an `Err` coming in (lenient where Cairn is the client), equal keys refused | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-2 | A panic ends its own request (an instance per request in flight), and a client never sees a panic's message, stack or Cairn names | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-3 | Code mode costs a model's program before it runs: calls to a tool that writes bounded through `[Tool(maxItems:)]`, refused before the first call; the check under time and memory limits | Phase 6 | Adopted, Phase 6 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-4 | The viewer comes from the host, never the model: a tool's `context:` parameter left out of its schema, opaque ids, a warning for a tool taking an id with no viewer | Phase 6 | Adopted, Phase 6 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-5 | `cairn check --emit wire` prints what crosses the program's edge, and the pull-request Action posts its diff; a `Secret<T>` can't leave | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-6 | A list that reaches a response or a model is bounded: an unbounded `select` warns, grants cap rows read, `Page<T>` with a sealed `Cursor` | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-7 | N+1 found through `uses`, across files (widening D-6) | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-8 | A tool's result projected when compiling: `[Tool(fields: [...])]` checked against the result type | Phase 6 | Adopted, Phase 6 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-9 | `Patch<T>` (`Keep`, `Clear`, `Set`) tells a missing property, `null` and a value apart where values cross | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-10 | Clients for GraphQL APIs generated from operations checked against a committed schema, as SQL is checked | Phase 8 | Adopted, Phase 8 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-11 | `[Deprecated]` on positional fields, parameters and enum cases, carried into generated schemas | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| G-12 | A stream that outlives its request checks who may listen: identity with an expiry, WebSocket origins listed, streams per caller capped | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+
+## Report H: Redis and Memcached
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| H-1 | A cancelled call never leaves its connection to the next caller | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-2 | The checker finds functions that keep state across calls (a top-level value that changes), and a handler, `[Durable]` or `[Tool]` function refuses them | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-3 | `Std.Kv`: a store the host holds, as it holds the database, with lifetimes, test stand-ins and simulated faults | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-4 | Keys and values that can't collide, be forged or run: typed keys the host encodes, tenant prefixes, envelopes | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-5 | `GetOrAdd`: one fill per key, stale on error, no cached errors | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-6 | Reused model answers keep provenance, tag and tenant | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-7 | Only tools that read are memoised; embeddings cached by model and tenant | Phase 6 | Adopted, Phase 6 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-8 | Serving listens on loopback by default, with limits before identity | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-9 | Responses are `no-store` unless declared public; `Vary` from what the handler read | Phase 4 | Adopted, Phase 4 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-10 | Rates in budgets; idempotent endpoints in the framework | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-11 | Queues acknowledge when a durable job finishes | Phase 8 | Adopted, Phase 8 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-12 | No lock API; leases only with fencing tokens | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+| H-13 | `Kv` calls in a loop warn; adapters batch | Phase 5 | Adopted, Phase 5 ([0072](../decisions/0072-serving-state-and-caches.md)) |
+
+## Report I: logging and Datadog
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| I-1 | `Log`: one structured logger in the prelude whose message is a template the compiler checks (a literal or `$"..."` at the call, holes named), with a table of events in a `cairn.logs` section | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-2 | Right by default on every host: pretty on a terminal, JSON lines on stderr otherwise, console objects in browsers and workers, `instantiate({ log })` for an embedding host | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-3 | Context follows the task tree: an id for each request, W3C `traceparent` in and out, `Log.With` scoped to the function and copied to tasks | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-4 | Logs that can't be forged: nothing in a logged value is read for directives, every control character escaped (printing gains C1, U+2028 and U+2029), keys only from the compiler | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-5 | A `Secret<T>` hole is a compile error; `[Personal]` on a type or field with a host policy (drop, mask, keyed hash); the host's scrub covers logs; no model text in the host's records | Phase 5 | Adopted, Phase 5 ([0073](../decisions/0073-logging.md)) |
+| I-6 | One switch to Datadog or OTLP, owned by the host: no `Net`, no key in the program, a missing key refuses the start | Phase 5 | Adopted, Phase 5 ([0073](../decisions/0073-logging.md)) |
+| I-7 | Logging never blocks or fails the program: a bounded queue that drops low levels first and counts drops, flushed on exit and panic, a panic as one record | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-8 | Cheap when off, bounded when on: holes not evaluated at a disabled level, `Debug` left out of release builds, sampling per event, value limits, levels per namespace | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-9 | One canonical line per request and per run, written by the host | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-10 | `cairn check --emit logs`: the log catalogue, and its diff in the pull-request summary | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+| I-11 | Replay-aware logs: records from replayed code not written again on resume; `cairn replay` exports nothing by default | Phase 5 | Adopted, Phase 5 ([0073](../decisions/0073-logging.md)) |
+| I-12 | An audit stream only the host writes, hash-chained | Phase 5 | Adopted, Phase 5 ([0073](../decisions/0073-logging.md)) |
+| I-13 | Logs where agents and tests look: `cairn mcp`'s `run` and `test` return records, `Assert.Logged` by template, a strict-profile lint on `Console.Print` in a handler | Phase 4 | Adopted, Phase 4 ([0073](../decisions/0073-logging.md)) |
+
+## Report J: Lean
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| J-1 | A hole shows its whole goal: every local's type, the definitions of the types involved, the enclosing signature and `uses`, built-in properties in `nearby`; `type_at` gains the expected type | Phase 4 | Adopted, Phase 4 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-2 | `fuzz` blocks before contracts: values made from types, the smallest counterexample printed as code, seeds kept, a differential form | Phase 5 | Adopted, Phase 5 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-3 | A ledger of what code rests on: `cairn why todo`, `Unwrap`, `panic` and `Ffi`, `restsOn` in `--emit reach`, a release build refusing a reachable hole | Phase 4 | Adopted, Phase 4 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-4 | A weakened spec is reported, never silent: removed or changed tests, doc examples and schema limits in the pull-request report, later contracts | Phase 4 | Adopted, Phase 4 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-5 | Record invariants, with `[Range]`, `[MaxLength]` and `[Pattern]` as sugar, checked in code, through `with`, in decoding and in model output | Phase 6 | Adopted, Phase 6 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-6 | Candidate fills checked in place: a `fill` tool in `cairn mcp`, Cairn's `exact?` | Phase 4 | Adopted, Phase 4 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-7 | Outline then fill, measured in the model benchmark, with a small model filling | Phase 5 | Adopted, Phase 5 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-8 | Contracts checked at run time, decided when constant, never an SMT solver: written into the Phase 7 design now | Phase 7 | Adopted, Phase 7 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-9 | Every `cairn` code block in the spec, the primer and `llms.txt` is checked in CI | Phase 4 | Adopted, Phase 4 ([0074](../decisions/0074-what-lean-teaches.md)) |
+| J-10 | Compile-time evaluation with fuel, one answer, nothing run at build, and doc examples of pure calls checked by `cairn check` | Phase 8 | Adopted, Phase 8 ([0074](../decisions/0074-what-lean-teaches.md)) |
+
+## Report K: breadcrumbs
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| K-1 | A ring of crumbs the host keeps for each request, test or run: every `Log` call, written or not, and every capability call, names and numbers only, carried by the `FATAL` record, a 5xx's canonical line, a failed test and an agent's failure; `[log] crumbs = 50` | Phase 4 | Adopted, Phase 4 milestone 7 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| K-2 | `agent.Steps`: a typed trail of an agent's model calls, tool calls and approvals with no content, in records, `cairn mcp` and `Manager` | Phase 4 | Adopted, Phase 6 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| K-3 | `[trace] keep = "failed"`: a failed request's recording kept, sealed and replayable, everything else dropped | Phase 4 | Deferred to Phase 5's design of the recorder ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| K-4 | Error return traces that start at the capability call that failed and note each `From` and `MapErr` | Phase 4 | Adopted, Phase 5 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| K-5 | Navigation crumbs from typed places in the framework after v0.1, with ARIA, `BreadcrumbList` and `--emit routes` | Phase 4 | Deferred to the framework, after v0.1 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+
+## Report L: zero-knowledge proofs
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| L-1 | Run receipts: signed by the host's own key, chained to the audit stream, checked by `cairn replay --verify`, optionally logged to a transparency log | Phase 4 | Adopted, Phases 5 and 7 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| L-2 | ECDSA P-256 verification in `Std.Crypto`, the algorithm set by the key's type and never by the message; ECDH-ES P-256 with keys in Phase 5 | Phase 4 | Adopted, Phase 4 milestone 6 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| L-3 | Verified credentials (SD-JWT VC, mdoc) as proof-of-identity types in a package; zero-knowledge presentations later behind the same call | Phase 4 | Deferred to after v0.1 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| L-4 | A pure WebAssembly module, refused at load if it imports anything, bound by an `extern` that needs no `uses` | Phase 4 | Adopted, `extern`'s fourth cut or Phase 8 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| L-5 | Five rules for any proof verifier (the statement passed in, the key pinned when compiling, the system a type, a `Result` with limits, the security level stated), and no prover or trusted setup in the toolchain | Phase 4 | Adopted, now ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| L-6 | A model's reply carries the provider's evidence (attestation, later a proof), checked by the host; a grant can require it | Phase 4 | Adopted: fields in Phases 5 and 6, checking after v0.1 ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+| L-7 | "Not StarkWare's Cairo" said once in the FAQ and `llms.txt`, the benchmark watching for Cairo's words, and no zero-knowledge in the headline | Phase 4 | Adopted, now ([0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md)) |
+
+## Report M: the server's memory
+
+The report ran nothing, so every figure in it for Cairn is an estimate. M-1 was measured the day it came back (`bench/serve/README.md`, and the journal for 12 December 2026); what it found changes what M-2 is expected to give. The verdicts are decision 0079's.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| M-1 | Find which part of the heap grew: the young generation at its largest, the old generation before its first full collection, or memory outside the heap | Phase 4 | Done, 12 December 2026: the young generation. V8 sizes it at 128 MB on this machine and had 78 to 107 MB of it in use; the old generation held 12 to 22 MB and memory outside the heap under 6 MB |
+| M-2 | Give V8 a budget: cap the young generation (`--max-semi-space-size`) where the program is launched, and state the limit beside the result | Phase 4 | Adopted, Phase 4 ([0079](../decisions/0079-the-servers-bars-by-host.md)): `cairn run` starts Node with the young generation capped at 8 MB a half, unless the owner has set it. Measured 12 December 2026: the cap took the server from 141 MB to 101 MB under the benchmark's load and made its slowest 1% faster, not slower; it can't be set from inside a running program (`v8.setFlagsFromString` changed nothing). Built and measured 13 December 2026: 101 MB with it (1.09× TypeScript's) for 197 MB without, the slowest 1% at 0.67 ms for 0.70, the slowest request at 1.6 ms for 4.4 |
+| M-3 | Allocate less in the loader: UTF-8 encoded once, JSON read straight into records, `Split` and `Trim` in the module | Phase 4 | Adopted, Phase 4 ([0079](../decisions/0079-the-servers-bars-by-host.md)). UTF-8 is encoded once and the JSON reader makes far fewer objects since 12 December 2026 (73 KB a request to 42 KB); JSON is read in one pass by the loader since 13 December (7.5 µs a request to 4.3; the whole service 168 µs to 158 and 101 MB to 96), not inside the module, which measuring showed would save little: reading JSON was under a tenth of a request. The 35 µs a request cost before its handler ran, which the proposal didn't name, was cut the same day: the log record written after the answer has gone, a list from JavaScript checked without defining each item, the body decoded by Node's own check (the service 158 µs to 130; and the record of that evening, `bench/serve/results/2026-12-13b.json`, has the slowest 1% at 0.59 ms against TypeScript's 0.49, 1.22× and inside the bar; memory 98 MB against 93, 1.06×, still over). The memory went inside later that night, by a cause the proposal didn't name either: `Http.Serve` called its handler through a function value, which started a task on a stack of its own for every request, and the engine leaves part of each stack in its old generation; a function value awaited where it is called is now a plain call (`bench/serve/results/2026-12-13c.json`: 82.8 MB against 91.9, 0.90×, and the slowest 1% 1.17×, recorded as inside both bars). That was against TypeScript run from its source; against TypeScript compiled first, which the bar has been since 14 December ([0080](../decisions/0080-the-typescript-the-bar-is-against.md)), memory is 1.25× (84 MB against 67) and over. `Split` and `Trim` in the module and a cheaper log record are not built, and wait for Phase 8 with the rest of the memory work, by the maintainer's word of 14 December |
+| M-4 | Run the same benchmark on Bun, Deno and `workerd` | Phase 4 | Adopted, Phase 4 ([0079](../decisions/0079-the-servers-bars-by-host.md)): each host against TypeScript on that host. Not run yet |
+| M-5 | Trim the instance: linear memory only for a module that uses buffers, the loader's closures shared between instances | Phase 4 | Deferred ([0079](../decisions/0079-the-servers-bars-by-host.md)) until a program runs hundreds of requests in flight: it is not the cause of the benchmark's number |
+| M-6 | A native host on Wasmtime, as a time-boxed spike: 10 to 20 MB estimated, strings and every host function to be written again | Phase 4 | Adopted as a spike only, Phase 4, after milestone 6 ([0079](../decisions/0079-the-servers-bars-by-host.md)): the benchmark's service, one endpoint, measured before any native host is promised or built. Its target is the slowest 1% within 1.5× Rust's and peak memory within twice Rust's |
+| M-7 | Restate the memory bar by kind of host: on a JavaScript engine, no heavier than the same service in TypeScript | Phase 4 | Adopted ([0079](../decisions/0079-the-servers-bars-by-host.md)): on a JavaScript engine, the slowest 1% within 1.25× the same service in TypeScript on the same host and peak memory no more; the bar against Rust becomes the native host's target. Since 14 December 2026 the TypeScript is the one compiled to JavaScript first ([0080](../decisions/0080-the-typescript-the-bar-is-against.md)) |

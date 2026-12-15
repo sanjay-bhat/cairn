@@ -1,0 +1,42 @@
+error[C0262]: there is no capability `Network`
+  --> errors/C0262-uses-unknown.crn:4:37
+   |
+ 4 | async string Fetch(string url) uses Network => url;
+   |                                     ^^^^^^^ not a capability
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write
+
+error[C0262]: there is no capability `random`
+  --> errors/C0262-uses-unknown.crn:6:17
+   |
+ 6 | int Roll() uses random => 4;
+   |                 ^^^^^^ not a capability
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write
+help: change it to `Random`
+
+error[C0262]: `Nothing` is written only on a function type
+  --> errors/C0262-uses-unknown.crn:8:16
+   |
+ 8 | int One() uses Nothing => 1;
+   |                ^^^^^^^ a function that uses nothing has no `uses` clause
+   = note: on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`
+
+error[C0262]: only a function type takes a `uses` clause
+  --> errors/C0262-uses-unknown.crn:10:26
+   |
+10 | int Total(List<int> uses Net items) => items.Sum();
+   |                          ^^^ this type is not a function
+   = note: as in `Func<string, Task<Order>> uses Net`
+
+error[C0262]: `Nothing` stands alone: a function that uses nothing uses nothing else
+  --> errors/C0262-uses-unknown.crn:12:31
+   |
+12 | int Apply(Func<int, int> uses Nothing, Net f) => 1;
+   |                               ^^^^^^^ remove it, or the others
+
+error[C0262]: there is no capability `Internet`
+  --> errors/C0262-uses-unknown.crn:14:8
+   |
+14 | [Allow(Internet)]
+   |        ^^^^^^^^ not a capability
+   = note: the capabilities are Net, Serve, Llm, Fs, Env, Clock, Random, Dom, Spawn, Ffi, Db, Db.Read, Db.Write
+

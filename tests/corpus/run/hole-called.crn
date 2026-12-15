@@ -10,7 +10,7 @@ int Bump(List<int> xs, bool odd) {
     return xs[0];
 }
 
-void Main() uses Console {
+void Main() {
     Console.Print(Name(Point(1, 2)));
     Console.Print(Bump([7], false));
 }

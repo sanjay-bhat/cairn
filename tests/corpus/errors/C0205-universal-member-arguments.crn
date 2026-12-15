@@ -1,0 +1,11 @@
+// `ToString`, `Equals` and `GetHashCode` are members every value has, and on a list, a
+// number or an option they take what they take anywhere: the checker let any arguments
+// through here, and only the build refused them (the fuzzer's seed 220).
+string? FirstLongWord(List<string> words, int minLength) =>
+    Some(words.ToString(w => w.Length >= minLength));
+
+string Shown(int n) => n.ToString(1);
+
+bool Same(List<int> xs) => xs.Equals(1, 2);
+
+int Hash(int? n) => n.GetHashCode("x");

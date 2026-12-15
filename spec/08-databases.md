@@ -10,6 +10,7 @@ Status: v0 draft. Designed in [decision 0043](../docs/decisions/0043-databases.m
 
 ## Queries are SQL, checked when compiling
 
+<!-- unchecked: `Std.Db` comes in Phase 5 -->
 ```cairn
 using Std.Db;
 

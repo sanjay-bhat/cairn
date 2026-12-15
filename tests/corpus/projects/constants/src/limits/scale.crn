@@ -12,4 +12,4 @@ float LeftFloat(float a, float b) => a % b;
 int Cut(double x) => int(x);
 float Narrow(double x) => float(x);
 bool Before(string a, string b) => a < b;
-string Joined(string a, int n, bool b) => a + n + b;
+string Joined(string a, int n, bool b) => $"{a}{n}{b}";

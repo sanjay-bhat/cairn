@@ -104,7 +104,7 @@ A position is a `line` with either a `column` or a `name`: `{"line": 3, "name": 
 | Tool | Arguments | Returns |
 |---|---|---|
 | `check` | `file` | `errors`, `warnings`, `holes`, `stuck` (counts), `stuckAdvice` when something is stuck, and `diagnostics`: each with its code, message, span, notes, fixes as exact edits, `hole` for a `todo()`, and `stuck` for an error three edits near it haven't fixed |
-| `type_at` | `file`, a position | `text`, `type`, and for a name its `declaration` and `docs` |
+| `type_at` | `file`, a position | `text`, `type`, `expected` (what the code around wants there, when that differs from what is written), and for a name its `declaration` and `docs` |
 | `definition` | `file`, a position | `line`, `column` and the `code` on that line |
 | `references` | `file`, a position, `declaration` (default true), `budget` | `count` and `references`, each with its line of code |
 | `outline` | `file`, `budget` | `declarations`: name, kind, signature, lines, and `members` for a type |

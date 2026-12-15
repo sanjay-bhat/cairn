@@ -1,0 +1,14 @@
+error[C0204]: a task of `List<int>` can't be indexed
+  --> errors/C0204-index-a-task.crn:12:13
+   |
+12 | let first = Many()[0];
+   |             ^^^^^^ `await` it for what it gives
+help: await it
+
+error[C0204]: a task of `List<Stream<int>>` can't be indexed
+  --> errors/C0204-index-a-task.crn:13:21
+   |
+13 | await foreach (x in MakeStreams()[0]) {
+   |                     ^^^^^^^^^^^^^ `await` it for what it gives
+help: await it
+

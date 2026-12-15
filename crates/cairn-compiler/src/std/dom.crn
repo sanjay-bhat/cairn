@@ -1,0 +1,174 @@
+// Std.Dom (decision 0085): a small page kit, under `Dom`. Text is never markup: nothing in
+// it takes a string of HTML, `Create("script")` gives nothing to run, and `SetAttribute` sets
+// no attribute that would run text as code (one whose name begins `on`, `srcdoc`, or a
+// `javascript:` address), logging a warning instead. Events are streams: listening starts
+// when one is first asked for an item and stops when its loop is left, and up to 256 wait
+// for a loop that is busy. A browser page only: anywhere else a program that uses it is
+// refused when it loads.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Dom;`. The `extern`s below reach the loader's own
+// `cairn:dom`, which only a file of the standard library may.
+
+/// An element of the page. JavaScript makes it: `Dom.Create`, `Dom.Find`. What the kit
+/// lacks (a canvas, media, storage) a program binds itself, under `Ffi`, taking one.
+public extern class Element {
+}
+
+/// A click: where in the window, and which keys were held.
+public record Click(double X, double Y, bool Shift, bool Ctrl, bool Alt, bool Meta);
+
+/// A form sent, kept from going anywhere: each field's name and value, in the form's order.
+public record Submit(List<string> Names, List<string> Values) {
+    /// The first field called `name`.
+    public string? Field(string name) {
+        for (var i = 0; i < Names.Count; i += 1) {
+            if (Names[i] == name) {
+                return Some(Values[i]);
+            }
+        }
+        return None;
+    }
+}
+
+/// A key pressed: as the browser names it (`"Enter"`, `"a"`), and which keys were held.
+public record KeyPress(string Key, bool Shift, bool Ctrl, bool Alt, bool Meta);
+
+/// The page: `Dom.Find("#chat")`, `Dom.Create("li")`, `Dom.Body()`.
+public opaque record Dom() {
+    /// The first element `selector` matches, if any.
+    public static Element? Find(string selector) uses Dom => HostDomFind(None, selector);
+
+    /// Every element `selector` matches, in the page's order.
+    public static List<Element> FindAll(string selector) uses Dom => HostDomFindAll(None, selector);
+
+    /// A new element, not yet on the page. `Create("script")` is one that never runs.
+    public static Element Create(string tag) uses Dom => HostDomCreate(tag);
+
+    /// The page's body.
+    public static Element Body() uses Dom => HostDomBody();
+}
+
+extend Element {
+    /// The first element inside this one that `selector` matches.
+    public Element? Find(string selector) uses Dom => HostDomFind(Some(this), selector);
+
+    /// Every element inside this one that `selector` matches.
+    public List<Element> FindAll(string selector) uses Dom => HostDomFindAll(Some(this), selector);
+
+    /// Its text, and everything inside it, as text.
+    public string Text() uses Dom => HostDomText(this);
+
+    /// Puts `text` in it, in place of what it held, as text: never read as markup.
+    public void SetText(string text) uses Dom => HostDomSetText(this, text);
+
+    /// A field's value; an element that isn't a field has `""`.
+    public string Value() uses Dom => HostDomValue(this);
+
+    public void SetValue(string text) uses Dom => HostDomSetValue(this, text);
+
+    public string? Attribute(string name) uses Dom => HostDomAttribute(this, name);
+
+    /// Sets an attribute, unless it would run text as code: then a warning is logged.
+    public void SetAttribute(string name, string value) uses Dom => HostDomSetAttribute(this, name, value);
+
+    public void RemoveAttribute(string name) uses Dom => HostDomRemoveAttribute(this, name);
+
+    public List<string> Classes() uses Dom => HostDomClasses(this);
+
+    public void AddClass(string name) uses Dom => HostDomClass(this, name, true);
+
+    public void RemoveClass(string name) uses Dom => HostDomClass(this, name, false);
+
+    /// Puts `child` last inside it, moving it from wherever it was.
+    public void Append(Element child) uses Dom => HostDomAppend(this, child);
+
+    /// Takes it off the page.
+    public void Remove() uses Dom => HostDomRemove(this);
+
+    /// Takes everything inside it away.
+    public void Clear() uses Dom => HostDomClear(this);
+
+    public void Focus() uses Dom => HostDomFocus(this);
+
+    public void ScrollIntoView() uses Dom => HostDomScroll(this);
+
+    /// Its clicks, as they come.
+    public Stream<Click> Clicks() uses Dom => HostDomClicks(this);
+
+    /// A field's value each time it changes.
+    public Stream<string> Inputs() uses Dom => HostDomInputs(this);
+
+    /// A form's sendings, each kept from leaving the page.
+    public Stream<Submit> Submits() uses Dom => HostDomSubmits(this);
+
+    /// The keys in `keys` as they are pressed, each kept from the browser with
+    /// `preventDefault: true`; every other key passes untouched.
+    public Stream<KeyPress> Keys(List<string> keys, bool preventDefault = false) uses Dom => HostDomKeys(this, keys, preventDefault);
+}
+
+[Js("find", module: "cairn:dom")]
+extern Element? HostDomFind(Element? within, string selector) uses Dom;
+
+[Js("findAll", module: "cairn:dom")]
+extern List<Element> HostDomFindAll(Element? within, string selector) uses Dom;
+
+[Js("create", module: "cairn:dom")]
+extern Element HostDomCreate(string tag) uses Dom;
+
+[Js("body", module: "cairn:dom")]
+extern Element HostDomBody() uses Dom;
+
+[Js("text", module: "cairn:dom")]
+extern string HostDomText(Element e) uses Dom;
+
+[Js("setText", module: "cairn:dom")]
+extern void HostDomSetText(Element e, string text) uses Dom;
+
+[Js("value", module: "cairn:dom")]
+extern string HostDomValue(Element e) uses Dom;
+
+[Js("setValue", module: "cairn:dom")]
+extern void HostDomSetValue(Element e, string text) uses Dom;
+
+[Js("attribute", module: "cairn:dom")]
+extern string? HostDomAttribute(Element e, string name) uses Dom;
+
+[Js("setAttribute", module: "cairn:dom")]
+extern void HostDomSetAttribute(Element e, string name, string value) uses Dom;
+
+[Js("removeAttribute", module: "cairn:dom")]
+extern void HostDomRemoveAttribute(Element e, string name) uses Dom;
+
+[Js("classes", module: "cairn:dom")]
+extern List<string> HostDomClasses(Element e) uses Dom;
+
+[Js("klass", module: "cairn:dom")]
+extern void HostDomClass(Element e, string name, bool add) uses Dom;
+
+[Js("append", module: "cairn:dom")]
+extern void HostDomAppend(Element e, Element child) uses Dom;
+
+[Js("remove", module: "cairn:dom")]
+extern void HostDomRemove(Element e) uses Dom;
+
+[Js("clear", module: "cairn:dom")]
+extern void HostDomClear(Element e) uses Dom;
+
+[Js("focus", module: "cairn:dom")]
+extern void HostDomFocus(Element e) uses Dom;
+
+[Js("scroll", module: "cairn:dom")]
+extern void HostDomScroll(Element e) uses Dom;
+
+[Js("clicks", module: "cairn:dom")]
+async extern Stream<Click> HostDomClicks(Element e) uses Dom;
+
+[Js("inputs", module: "cairn:dom")]
+async extern Stream<string> HostDomInputs(Element e) uses Dom;
+
+[Js("submits", module: "cairn:dom")]
+async extern Stream<Submit> HostDomSubmits(Element e) uses Dom;
+
+[Js("keys", module: "cairn:dom")]
+async extern Stream<KeyPress> HostDomKeys(Element e, List<string> keys, bool preventDefault) uses Dom;

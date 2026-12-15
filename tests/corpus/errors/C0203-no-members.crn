@@ -1,7 +1,7 @@
 // Types with no members of their own, and members that don't exist (found by the fuzzer).
 int Twice(int n) => n * 2;
 
-void Main() uses Console {
+void Main() {
     let n = 3;
     let ok = true;
     let pair = (1, 2);

@@ -645,19 +645,16 @@ fn later_phases_are_reported_not_crashed() {
             "function used as a value",
         ),
         (
-            "record Tags(HttpError E);\nvoid Show(Tags t) { Console.Print(t); }",
-            "type (here `HttpError`)",
+            "record Tags(ModelError E);\nvoid Show(Tags t) { Console.Print(t); }",
+            "type (here `ModelError`)",
         ),
-        (
-            "let xs = Duration.Seconds(4);\nConsole.Print(1);",
-            "`Duration.Seconds`",
-        ),
+        ("let xs = Schema.Of(4);\nConsole.Print(1);", "`Schema.Of`"),
         ("let f = (int x) => x + 1;\nConsole.Print(f);", "converting"),
         (
             "record Maybe<T>(int N);\nlet m = Maybe(1);\nConsole.Print(m.N);",
             "generic type",
         ),
-        ("Console.Print(Duration.Seconds(2));", "`Duration.Seconds`"),
+        ("Console.Print(Schema.Of(2));", "`Schema.Of`"),
         (
             "void F() { int G() => 1; Console.Print(G()); }\nF();",
             "a function declared inside a block",
@@ -731,14 +728,15 @@ fn void_variables_have_no_storage() {
 }
 
 #[test]
-fn string_plus_converts_the_other_side() {
+fn interpolation_turns_each_value_into_text() {
+    // `+` joins only strings (decision 0067); interpolation writes the rest.
     prints(
         r#"let x = 2.5;
-           var s = "n=" + 1;
-           s += 2;
-           s += true;
-           Console.Print(s + x + "!");
-           Console.Print(1 + "a" + 2L + 1.5f);"#,
+           var s = $"n={1}";
+           s += $"{2}";
+           s += $"{true}";
+           Console.Print(s + $"{x}" + "!");
+           Console.Print($"{1}a{2L}{1.5f}");"#,
         &lines(&["n=12true2.5!", "1a21.5"]),
     );
 }
@@ -877,7 +875,7 @@ fn nested_loops_break_the_right_one() {
 fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
     // Found by the M4 corpus: later globals took the failed one's slot and its type.
     let errors = build_errors(
-        "record Box(HttpError V);\nlet p = Box(HttpError.Timeout);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
+        "record Box(ModelError V);\nlet p = Box(ModelError.Timeout);\nint F() => 1;\nlet (q, r) = (F(), 2);\nlet n = 5;\nvar (a, b) = (1, 2);\n(a, b) = (b, a);\nConsole.Print($\"{n} {a} {b}\");\n",
     );
     // Only `Box`'s field: uses of `p` stay quiet, and nothing after it is affected.
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -886,9 +884,9 @@ fn a_top_level_let_that_cant_compile_leaves_later_ones_alone() {
 
 #[test]
 fn a_signature_names_the_type_it_cant_compile() {
-    let errors = build_errors("HttpError Pair(HttpError a) => a;\n");
+    let errors = build_errors("ModelError Pair(ModelError a) => a;\n");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].1.contains("`HttpError`"), "{}", errors[0].1);
+    assert!(errors[0].1.contains("`ModelError`"), "{}", errors[0].1);
 }
 
 /// Found by the M8 review: the loader kept one table of lines, so with two programs
@@ -979,6 +977,87 @@ fn map_keys_are_hashed_with_siphash_under_a_seed_from_the_host() {
     );
 }
 
+/// A wait leaves nothing in the engine's old generation: the function a waiting task is
+/// woken by is allocated young (the loader's `brief`), where one written straight onto the
+/// task was allocated old and stayed until a full collection; and a function value awaited
+/// where it is called is a plain call, where it started a task, whose stack the engine
+/// leaves part of there. `tests/host/brief-waits` counts what 60,000 waits of each kind
+/// leave.
+#[test]
+fn a_wait_leaves_nothing_in_the_old_generation() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}brief-waits.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}brief-waits.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "a binding's promise: nothing kept\n\
+         a stream's items: nothing kept\n\
+         an async function as a value: nothing kept\n\
+         a lambda that awaits: nothing kept\n\
+         a function that waits for nothing, where one that gives a task is wanted: nothing kept\n\
+         300000\n",
+        "stderr: {stderr}"
+    );
+}
+
+/// Decision 0079: `Json.Read` reads a text in one pass when it is what nearly every caller
+/// sends, and the long way otherwise. The two must give one answer, on the texts a caller
+/// sends and on every small change to them; and the quick way has to be the way a text in
+/// order goes, or the test would pass with it never run.
+#[test]
+fn the_quick_json_reader_agrees_with_the_long_way() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}json-quick.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}json-quick.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "good texts read both ways: 24\n\
+         quick for a text in order: true\n\
+         long for the same text inside another: true\n\
+         long for a property out of order: true\n\
+         changed texts: 54069, still the value: 7850\n\
+         careless texts read: 9\n\
+         the two ways agree on every text\n",
+        "{stderr}"
+    );
+}
+
 /// The goal of Phase 2's last milestone: JavaScript reads and writes a Cairn `Bytes` in
 /// place, and buffers the program drops are released by the collector.
 #[test]
@@ -1048,4 +1127,55 @@ fn javascript_shares_bytes_without_a_copy() {
         "{stderr}"
     );
     assert_eq!(lines.next(), Some("live after Free: 0 3"), "{stderr}");
+    // Found by the server benchmark (12 December 2026): a buffer made in the middle of an
+    // expression waited for the collector, and the memory grew until it ran.
+    assert_eq!(
+        lines.next(),
+        Some("temporaries grew the memory by: 0"),
+        "{stderr}"
+    );
+}
+
+/// Decision 0073: a log record's fields and attributes, a level that is off evaluating
+/// nothing, keys a value can't forge, values cut at the limits, an event sampled past 100
+/// a second, and one JSON line a record on stderr, U+2028 escaped, when the host takes none.
+#[test]
+fn log_records_are_structured_bounded_and_unforgeable() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
+    let src = std::fs::read_to_string(format!("{root}log-records.crn")).unwrap();
+    let script = std::fs::read_to_string(format!("{root}log-records.mjs")).unwrap();
+    let wasm = build(&src).unwrap_or_else(|e| panic!("didn't build:\n{e}"));
+    let Some(node) = node() else { return };
+    let dir = std::env::temp_dir().join(format!(
+        "cairn-codegen-test-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("p.wasm"), &wasm).unwrap();
+    std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")).unwrap();
+    std::fs::write(dir.join("test.mjs"), script).unwrap();
+    let out = Command::new(node)
+        .arg(dir.join("test.mjs"))
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stdout,
+        "levels: INFO,WARN,ERROR,INFO,INFO\n\
+         debug off evaluates nothing: true\n\
+         event: charging {order.customer_id} for {order.cents} | charging A-1 for 250\n\
+         attributes: {\"customer_id\":\"A-1\",\"cents\":250} {\"customer_id\":\"A-1\",\"cents\":250}\n\
+         logger and seq: main 1,2,3,4,5\n\
+         error: {\"kind\":\"Declined\",\"message\":\"Declined(Reason: \\\"no funds\\\")\"}\n\
+         keys can't be forged: INFO {\"level\":\"FATAL\",\"trace_id\":\"forged\"}\n\
+         value kept whole: true\n\
+         debug on: DEBUG noisy ran\n\
+         cut: 8193 8193 2 true\n\
+         sampled: 102\n\
+         json lines: 5 true false true\n",
+        "{stderr}"
+    );
 }

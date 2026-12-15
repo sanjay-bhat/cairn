@@ -1,0 +1,7 @@
+error[C0295]: the tool `Answer` keeps state between calls: it calls `Remember`, which changes or reads `answers`, a top-level value that outlives the call
+  --> errors/C0295-tool-keeps-state.crn:17:8
+   |
+17 | string Answer(string prompt, string user) => Remember(prompt, user);
+   |        ^^^^^^ a tool gives the same result for the same arguments
+   = note: `answers` is touched at line 7; pass what it needs as an argument, or keep it in the host's store (`Kv`, Phase 5), keyed by whom it is for
+

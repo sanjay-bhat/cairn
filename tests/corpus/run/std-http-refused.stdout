@@ -1,0 +1,7 @@
+Err(Refused(Why: "only http and https are requested, not `ftp:`"))
+Err(Refused(Why: "that isn't a URL"))
+Err(Refused(Why: "only http and https are requested, not `file:`"))
+Err(Refused(Why: "only http and https are requested, not `mailto:`"))
+true
+Some("text/plain")
+None

@@ -1,0 +1,17 @@
+// `[Js(...)]` takes the JavaScript name, then `module:`, and `true` or `false` for
+// `signal:`, `method:`, `get:` and `set:` (decision 0069). `signal:` is for an `async
+// extern`, whose call is a task that can be cancelled.
+uses Dom;
+
+[Js("draw", module: "canvas", color: "red")]
+extern void Draw(string what) uses Dom;
+
+[Js(module: "canvas", signal: true)]
+extern void Clear() uses Dom;
+
+[Js("size", "width", module: "canvas")]
+extern int Size() uses Dom;
+
+Draw("a cairn");
+Clear();
+Console.Print(Size());

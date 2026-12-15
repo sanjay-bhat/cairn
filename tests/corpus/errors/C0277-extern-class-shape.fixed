@@ -1,0 +1,19 @@
+// An `extern class` is a handle on a JavaScript object (decision 0085): its members are
+// `extern` bindings, and it has no type parameters, no interfaces and nothing of its own.
+
+
+interface Shape {
+    double Area();
+}
+
+extern class Canvas<T> : Shape {
+    extern void Clear() uses Ffi;
+    int width = 0;
+    int Twice() => 2;
+}
+
+class Plain {
+    extern void Nope() uses Ffi;
+}
+
+Console.Print("unreached");

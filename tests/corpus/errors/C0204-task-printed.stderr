@@ -11,8 +11,8 @@ error[C0204]: a task can't be printed
    |                      ^^^^^^^^^ `await` it, and print what it produces
 
 error[C0204]: a task can't be printed
-  --> errors/C0204-task-printed.crn:8:32
+  --> errors/C0204-task-printed.crn:8:30
    |
- 8 |     Console.Print("four is " + Double(2));
-   |                                ^^^^^^^^^ `await` it, and join what it produces
+ 8 |     Console.Print($"four is {Double(2)}");
+   |                              ^^^^^^^^^ `await` it, and print what it produces
 

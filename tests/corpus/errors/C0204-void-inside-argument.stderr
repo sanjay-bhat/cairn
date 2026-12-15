@@ -1,0 +1,6 @@
+error[C0204]: `Box` would hold `void` here: its `Items` would be `List<void>`
+  --> errors/C0204-void-inside-argument.crn:6:19
+   |
+ 6 | let box = Box([], Some(()));
+   |                   ^^^^^^^^ this holds no value
+

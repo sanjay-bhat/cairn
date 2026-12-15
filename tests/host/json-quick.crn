@@ -1,0 +1,78 @@
+// The quick JSON reader against the long way (decision 0079). `Json.Read` reads a text in
+// one pass when it is what nearly every caller sends, and the long way otherwise. A text
+// read on its own goes the quick way if it can; the same text as the second property of a
+// record whose first comes after it goes the long way, whatever it holds. `json-quick.mjs`
+// reads thousands of texts both ways and the two must agree.
+using Std.Json;
+
+enum Tint { Red, Green, Blue }
+
+enum Shape {
+    Circle(double Radius),
+    Rect(double Width, double Height),
+    Dot,
+}
+
+record Turn(string Role, string Text);
+record Ask(string User, string Question, List<Turn> History);
+
+record Mixed(
+    int Count,
+    long Big,
+    double Ratio,
+    bool On,
+    string? Note,
+    List<int> Cites,
+    Tint Tint,
+    List<string?> Tags,
+    Turn? Last,
+    Patch<int> Qty,
+    [Name("odd name")] int Odd);
+
+// What the quick reader leaves to the long way, each inside a record it reads itself.
+record Rare(
+    Map<string, int> Counts,
+    (int, string) Pair,
+    Set<int> Seen,
+    Shape Form,
+    Result<int, string> Done,
+    Quoted Quoted);
+
+// A name that JSON writes with an escape.
+record Quoted([Name("say \"hi\"")] int Said, int Plain);
+
+record InAsk(Ask Value, int Z);
+record InMixed(Mixed Value, int Z);
+record InRare(Rare Value, int Z);
+
+string Wrong(JsonError e) => $"ERR {e.Path}|{e.Wanted}|{e.Found}";
+
+public string AskAlone(string text, bool strict) => match Json.Read<Ask>(text, strict) {
+    Ok(v) => "OK " + Json.Write(v),
+    Err(e) => Wrong(e),
+};
+
+public string AskInside(string text, bool strict) => match Json.Read<InAsk>(text, strict) {
+    Ok(v) => "OK " + Json.Write(v.Value),
+    Err(e) => Wrong(e),
+};
+
+public string MixedAlone(string text, bool strict) => match Json.Read<Mixed>(text, strict) {
+    Ok(v) => "OK " + Json.Write(v),
+    Err(e) => Wrong(e),
+};
+
+public string MixedInside(string text, bool strict) => match Json.Read<InMixed>(text, strict) {
+    Ok(v) => "OK " + Json.Write(v.Value),
+    Err(e) => Wrong(e),
+};
+
+public string RareAlone(string text, bool strict) => match Json.Read<Rare>(text, strict) {
+    Ok(v) => "OK " + Json.Write(v),
+    Err(e) => Wrong(e),
+};
+
+public string RareInside(string text, bool strict) => match Json.Read<InRare>(text, strict) {
+    Ok(v) => "OK " + Json.Write(v.Value),
+    Err(e) => Wrong(e),
+};

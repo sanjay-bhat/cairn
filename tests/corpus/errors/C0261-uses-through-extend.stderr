@@ -1,0 +1,14 @@
+error[C0261]: `NoClause` gives `Via` a function that uses Db.Read
+  --> errors/C0261-uses-through-extend.crn:14:36
+   |
+14 | int NoClause(Store store) => 3.Via((int x) => x + store.Count("a")) + 4.Reads(store);
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this function uses Db.Read
+help: declare it on `NoClause`
+
+error[C0261]: `Direct` calls `Reads`, which uses Db.Read
+  --> errors/C0261-uses-through-extend.crn:16:28
+   |
+16 | int Direct(Store store) => 5.Reads(store);
+   |                            ^^^^^^^^^^^^^^ uses Db.Read
+help: declare it on `Direct`
+

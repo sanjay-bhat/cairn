@@ -665,7 +665,7 @@ impl<'a> Parser<'a> {
             return Ok(TopDecl::Using(path, self.since(start)));
         }
         if self.eat_kw(Kw::Uses) {
-            let caps = self.ident_list()?;
+            let caps = self.capabilities()?;
             self.semi();
             return Ok(TopDecl::Uses(caps, self.since(start)));
         }
@@ -730,10 +730,22 @@ impl<'a> Parser<'a> {
         (public || now_public, private || !now_public)
     }
 
-    fn ident_list(&mut self) -> PResult<Vec<Ident>> {
-        let mut out = vec![self.ident()?];
-        while self.eat(P::Comma) {
-            out.push(self.ident()?);
+    /// What a `uses` clause lists: `Net, Db.Read`. A capability with a dot is one name
+    /// (chapter 3).
+    fn capabilities(&mut self) -> PResult<Vec<Ident>> {
+        let mut out = Vec::new();
+        loop {
+            let mut cap = self.ident()?;
+            while self.at(P::Dot) {
+                self.bump();
+                let part = self.ident()?;
+                cap.name = format!("{}.{}", cap.name, part.name);
+                cap.span = Span::new(cap.span.start as usize, part.span.end as usize);
+            }
+            out.push(cap);
+            if !self.eat(P::Comma) {
+                break;
+            }
         }
         Ok(out)
     }
@@ -795,6 +807,29 @@ impl<'a> Parser<'a> {
             }),
             _ => false,
         }
+    }
+
+    /// How many tokens the attributes at the parser's place take, `[A(1), B] [C]`: 0 if
+    /// none start here. Brackets and parentheses inside are matched, and an unclosed one
+    /// stops the count at the end of the file.
+    fn attributes_ahead(&self) -> usize {
+        let mut n = 0;
+        while matches!(self.peek_n(n), TokenKind::Punct(P::LBracket)) {
+            let mut depth = 0usize;
+            loop {
+                match self.peek_n(n) {
+                    TokenKind::Punct(P::LBracket | P::LParen) => depth += 1,
+                    TokenKind::Punct(P::RBracket | P::RParen) => depth = depth.saturating_sub(1),
+                    TokenKind::Eof => return n,
+                    _ => {}
+                }
+                n += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+        }
+        n
     }
 
     fn attributes(&mut self) -> PResult<Vec<Attribute>> {
@@ -876,8 +911,33 @@ impl<'a> Parser<'a> {
                     body: self.block()?,
                 })
             }
-            TokenKind::Kw(Kw::Extern) => {
+            // `extern class Picture { ... }`: a host object (decision 0085).
+            TokenKind::Kw(Kw::Extern) if *self.peek_n(1) == TokenKind::Kw(Kw::Class) => {
                 self.bump();
+                let mut kind = self.class()?;
+                if let ItemKind::Class(c) = &mut kind {
+                    c.is_extern = true;
+                }
+                kind
+            }
+            TokenKind::Kw(Kw::Extern) => {
+                let at = self.bump().span;
+                // `extern static Picture Load(...)`: the order decision 0085's own example
+                // had. A member is `static extern`, as a function is `static async`.
+                if *self.peek() == TokenKind::Kw(Kw::Static) {
+                    let s = self.bump().span;
+                    self.diags.push(
+                        Diagnostic::error("C0110", "`static` comes before `extern`", s)
+                            .with_label("write `static extern`")
+                            .with_certain_fix(
+                                "write `static extern`",
+                                vec![Edit {
+                                    span: Span::new(at.start as usize, s.end as usize),
+                                    replacement: "static extern".into(),
+                                }],
+                            ),
+                    );
+                }
                 let ret = self.ty()?;
                 let name = self.ident()?;
                 let f = self.fn_rest(is_async, ret, name, true)?;
@@ -1000,8 +1060,9 @@ impl<'a> Parser<'a> {
     ) -> PResult<FnDecl> {
         let generics = self.generics()?;
         let params = self.params()?;
+        let params_end = self.prev_end();
         let uses = if self.eat_kw(Kw::Uses) {
-            self.ident_list()?
+            self.capabilities()?
         } else {
             Vec::new()
         };
@@ -1034,6 +1095,7 @@ impl<'a> Parser<'a> {
             name,
             generics,
             params,
+            params_end,
             uses,
             where_clauses,
             body,
@@ -1125,6 +1187,7 @@ impl<'a> Parser<'a> {
             generics,
             implements,
             members,
+            is_extern: false,
         }))
     }
 
@@ -1136,9 +1199,12 @@ impl<'a> Parser<'a> {
         self.expect(P::LBrace)?;
         let mut cases = Vec::new();
         loop {
-            let is_case = matches!(self.peek(), TokenKind::Ident(_))
+            // A case may have attributes first: `[Deprecated] Done,`. Skip past them to see
+            // whether a case follows, or a member with attributes of its own.
+            let skip = self.attributes_ahead();
+            let is_case = matches!(self.peek_n(skip), TokenKind::Ident(_))
                 && matches!(
-                    self.peek_n(1),
+                    self.peek_n(skip + 1),
                     TokenKind::Punct(P::LParen | P::Comma | P::RBrace | P::Semi)
                 );
             if !is_case {
@@ -1146,6 +1212,7 @@ impl<'a> Parser<'a> {
             }
             let start = self.span();
             let doc = self.tok().doc.clone();
+            let attrs = self.attributes()?;
             let case_name = self.ident()?;
             let params = if self.at(P::LParen) {
                 Some(self.params()?)
@@ -1153,6 +1220,7 @@ impl<'a> Parser<'a> {
                 None
             };
             cases.push(EnumCase {
+                attrs,
                 doc,
                 name: case_name,
                 params,
@@ -1231,7 +1299,7 @@ impl<'a> Parser<'a> {
             };
             let uses = if self.at_kw(Kw::Uses) && !args.is_empty() {
                 self.bump();
-                self.ident_list()?
+                self.capabilities()?
             } else {
                 Vec::new()
             };
@@ -1947,9 +2015,14 @@ impl<'a> Parser<'a> {
             let name = if matches!(self.peek(), TokenKind::Ident(_))
                 && *self.peek_n(1) == TokenKind::Punct(P::Colon)
             {
-                let n = self.ident()?;
+                // A label names a parameter; it declares nothing, so a reserved word is
+                // one: `[Js("confetti", module: "canvas-confetti")]` (decision 0069).
+                let TokenKind::Ident(name) = self.peek().clone() else {
+                    unreachable!("checked above")
+                };
+                let span = self.bump().span;
                 self.bump();
-                Some(n)
+                Some(Ident { name, span })
             } else {
                 None
             };

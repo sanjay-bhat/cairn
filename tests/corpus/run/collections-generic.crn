@@ -6,6 +6,6 @@ Map<K, int> Tally<K>(List<K> xs) {
     foreach (x in xs) { out[x] = (out.Get(x) ?? 0) + 1; }
     return out;
 }
-void Main() uses Console {
+void Main() {
     Console.Print($"{Twice([1, 2], x => $"n{x}")} {Best(["b", "c", "a"])} {Tally(["a", "b", "a"])} {Tally([1, 1, 2])}");
 }

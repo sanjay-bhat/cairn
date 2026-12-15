@@ -1,0 +1,9 @@
+// The loader's own functions, which the standard library's namespaces are written over
+// (`cairn:http` is what `Std.Http` sends with), are theirs alone to bind (decision 0078): a
+// program that could bind one would reach the network under whatever name it chose.
+uses Dom;
+
+[Js("send", module: "cairn:http")]
+extern string Send(string url) uses Dom;
+
+Console.Print(Send("https://example.com"));

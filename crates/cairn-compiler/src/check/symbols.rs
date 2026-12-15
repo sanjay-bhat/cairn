@@ -1,7 +1,7 @@
 //! Declarations: what types and functions a file declares, and their signatures.
 //! Built before any function body is checked, so declarations can appear in any order.
 
-use super::ty::{Ty, PRIMITIVE_NAMES, STD_TYPES};
+use super::ty::{Caps, Ty, CAPABILITIES, PRIMITIVE_NAMES, STD_TYPES};
 use crate::diag::{Diagnostic, Edit, Span};
 use crate::syntax::ast::{self, ItemKind, TopDecl, TypeKind as AstTypeKind};
 use std::collections::HashMap;
@@ -28,6 +28,8 @@ pub struct FnSig {
     pub has_body: bool,
     /// `where T : Show`: the interfaces each generic parameter must implement.
     pub bounds: Vec<(String, Vec<Ty>)>,
+    /// What its `uses` clause declares (chapter 3): what a call needs of its caller.
+    pub uses: Vec<String>,
     pub span: Span,
 }
 
@@ -47,6 +49,7 @@ impl FnSig {
         Ty::Func(
             self.params.iter().map(|p| p.ty.clone()).collect(),
             Box::new(self.call_ret()),
+            Caps::of(self.uses.iter().cloned()),
         )
     }
 }
@@ -98,6 +101,101 @@ pub struct TypeDef {
     pub opaque: bool,
 }
 
+/// `JsError(string Name, string Message)`: what an `extern` whose result is
+/// `Result<T, JsError>` gives when its JavaScript throws, or gives a value of the wrong
+/// shape (decision 0069).
+pub const JS_ERROR: &str = "JsError";
+
+/// `JsValue`: any JavaScript value, held, passed back and turned into a Cairn type with
+/// `As<T>()`, and nothing else (decision 0085). To the checker a class with nothing in it
+/// that only JavaScript makes; to the code generator the value itself, as a host object is.
+pub const JS_VALUE: &str = "JsValue";
+
+pub fn js_value_def() -> TypeDef {
+    TypeDef {
+        name: JS_VALUE.to_string(),
+        kind: DefKind::Class,
+        generics: Vec::new(),
+        fields: Vec::new(),
+        cases: Vec::new(),
+        methods: Vec::new(),
+        properties: Vec::new(),
+        ctor: None,
+        implements: Vec::new(),
+        span: Span::new(0, 0),
+        private_members: HashMap::new(),
+        opaque: false,
+    }
+}
+
+/// `Patch<T>`: `Keep`, `Clear` or `Set(T Value)`, which tells a property left out, `null`
+/// and a value apart where values cross (decision 0072). The language declares it, unless
+/// the program declares its own; this is its source, which the code generator builds from.
+pub const PATCH: &str = "Patch";
+pub const PATCH_SOURCE: &str = "enum Patch<T> { Keep, Clear, Set(T Value) }";
+
+pub fn patch_def() -> TypeDef {
+    let value = ParamSig {
+        name: "Value".to_string(),
+        ty: Ty::Param("T".into()),
+        has_default: false,
+        span: Span::new(0, 0),
+    };
+    let case = |name: &str, fields: Option<Vec<ParamSig>>| CaseSig {
+        name: name.to_string(),
+        span: Span::new(0, 0),
+        fields,
+    };
+    TypeDef {
+        name: PATCH.to_string(),
+        kind: DefKind::Enum,
+        generics: vec!["T".to_string()],
+        fields: Vec::new(),
+        cases: vec![
+            case("Keep", None),
+            case("Clear", None),
+            case("Set", Some(vec![value])),
+        ],
+        methods: Vec::new(),
+        properties: Vec::new(),
+        ctor: None,
+        implements: Vec::new(),
+        span: Span::new(0, 0),
+        private_members: HashMap::new(),
+        opaque: false,
+    }
+}
+
+/// The definition of `JsError`, which the language declares.
+pub fn js_error_def() -> TypeDef {
+    let field = |name: &str| FieldSig {
+        name: name.to_string(),
+        ty: Ty::Str,
+        mutable: false,
+        span: Span::new(0, 0),
+    };
+    let param = |name: &str| ParamSig {
+        name: name.to_string(),
+        ty: Ty::Str,
+        has_default: false,
+        span: Span::new(0, 0),
+    };
+    TypeDef {
+        name: JS_ERROR.to_string(),
+        kind: DefKind::Record,
+        generics: Vec::new(),
+        fields: vec![field("Name"), field("Message")],
+        cases: Vec::new(),
+        methods: Vec::new(),
+        properties: Vec::new(),
+        ctor: Some(vec![param("Name"), param("Message")]),
+        implements: Vec::new(),
+        span: Span::new(0, 0),
+        private_members: HashMap::new(),
+        opaque: false,
+    }
+}
+
 /// The name a `private` constructor is kept under in `TypeDef::private_members`: no member
 /// can be called this.
 pub const PRIVATE_CTOR: &str = "()";
@@ -133,9 +231,56 @@ pub struct Symbols {
     /// The project's constants, by full name. A program of one file has none: its
     /// top-level `let`s are globals.
     pub consts: HashMap<String, ConstSig>,
-    /// The program has an `extend` block for a standard-library type. Its members aren't
-    /// collected yet, so a member the library doesn't list may still exist.
-    pub std_extended: bool,
+    /// What `extend` blocks add to types the program didn't declare (`extend int`,
+    /// `extend List<string>`): the type, and a definition that holds the added methods
+    /// and properties and nothing else. One entry for each type.
+    pub std_ext: Vec<(Ty, TypeDef)>,
+    /// Where each such block's type is written, and the entry of `std_ext` it added to.
+    pub std_ext_at: Vec<(Span, usize)>,
+    /// What each `extern` binds, by the function's name (decision 0069). The function
+    /// itself is in `funcs`, like any other.
+    pub externs: HashMap<String, super::externs::Extern>,
+    /// Each `extern class`, by name, and the constructor its own `[Js(...)]` names (decision
+    /// 0085). Its members are its methods, and what each binds is in `externs`, by
+    /// `Class.Member`.
+    pub hosts: HashMap<String, super::externs::Host>,
+    /// The fields given another name on the wire with `[Name("...")]` (decision 0078), by
+    /// `Type.Field`, or `Type.Case.Field` for a field of an enum's case.
+    pub wire: HashMap<String, String>,
+}
+
+impl Symbols {
+    /// The name a field has in JSON (decision 0078): its `[Name]`, or its own in camelCase.
+    /// `owner` is the type, or `Type.Case`.
+    pub fn wire_name(&self, owner: &str, field: &str) -> String {
+        self.wire
+            .get(&format!("{owner}.{field}"))
+            .cloned()
+            .unwrap_or_else(|| camel(field))
+    }
+
+    /// What `extend` blocks add to `t`, a type the program didn't declare.
+    pub fn ext(&self, t: &Ty) -> Option<&TypeDef> {
+        self.std_ext.iter().find(|(x, _)| x == t).map(|(_, d)| d)
+    }
+
+    /// The same, for a type written by its name before a dot: `int.Zero()`.
+    pub fn ext_named(&self, name: &str) -> Option<(&Ty, &TypeDef)> {
+        self.std_ext
+            .iter()
+            .find(|(x, _)| x.to_string() == name)
+            .map(|(t, d)| (t, d))
+    }
+}
+
+/// `Std.Json.JsonError` written in full: the name the namespace declares it under
+/// (`JsonError`). `None` for anything else (decision 0081).
+pub(super) fn std_in_full(written: &str) -> Option<&str> {
+    let (path, name) = written.rsplit_once('.')?;
+    let ns = super::std_ns::NAMESPACES
+        .iter()
+        .find(|ns| ns.path == path)?;
+    ns.names.contains(&name).then_some(name)
 }
 
 /// Turns type syntax into `Ty`.
@@ -147,6 +292,53 @@ pub struct Resolver<'a> {
 
 impl Resolver<'_> {
     pub fn resolve(&self, t: &ast::Type, generics: &[String], diags: &mut Vec<Diagnostic>) -> Ty {
+        self.resolve_in(t, generics, diags, false)
+    }
+
+    /// A parameter's type. A function type written there with no `uses` clause is
+    /// borrowed (chapter 3, decision 0048): it may be given a function that uses anything.
+    pub fn resolve_param(
+        &self,
+        t: &ast::Type,
+        generics: &[String],
+        diags: &mut Vec<Diagnostic>,
+    ) -> Ty {
+        self.resolve_in(t, generics, diags, true)
+    }
+
+    /// What a `uses` clause on a type says: the capabilities it names, each one that
+    /// exists. `Nothing` alone is a function that uses nothing, said aloud.
+    fn clause(&self, uses: &[ast::Ident], diags: &mut Vec<Diagnostic>) -> Caps {
+        let mut names = Vec::new();
+        for u in uses {
+            if u.name == "Nothing" {
+                if uses.len() > 1 {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0262",
+                            "`Nothing` stands alone: a function that uses nothing uses nothing else",
+                            u.span,
+                        )
+                        .with_label("remove it, or the others"),
+                    );
+                }
+                continue;
+            }
+            match capability(u) {
+                Ok(()) => names.push(u.name.clone()),
+                Err(d) => diags.push(*d),
+            }
+        }
+        Caps::of(names)
+    }
+
+    fn resolve_in(
+        &self,
+        t: &ast::Type,
+        generics: &[String],
+        diags: &mut Vec<Diagnostic>,
+        param: bool,
+    ) -> Ty {
         match &t.kind {
             AstTypeKind::Optional(inner) => {
                 Ty::Option(Box::new(self.resolve(inner, generics, diags)))
@@ -156,16 +348,47 @@ impl Resolver<'_> {
                     .map(|t| self.resolve(t, generics, diags))
                     .collect(),
             ),
-            AstTypeKind::Named { path, args, .. } => {
+            AstTypeKind::Named { path, args, uses } => {
+                // A function type's own parameters are parameters: `Func<Func<int, int>, int>`
+                // takes a borrowed function. What it gives back is not.
+                let is_func = path.to_string() == "Func"
+                    && !generics.iter().any(|g| g == "Func")
+                    && !self.type_names.contains_key("Func");
+                let last = args.len().saturating_sub(1);
                 let args: Vec<Ty> = args
                     .iter()
-                    .map(|a| self.resolve(a, generics, diags))
+                    .enumerate()
+                    .map(|(i, a)| self.resolve_in(a, generics, diags, is_func && i < last))
                     .collect();
+                let caps = if !is_func {
+                    if let Some(first) = uses.first() {
+                        diags.push(
+                            Diagnostic::error(
+                                "C0262",
+                                "only a function type takes a `uses` clause",
+                                first.span,
+                            )
+                            .with_label("this type is not a function")
+                            .with_note("as in `Func<string, Task<Order>> uses Net`"),
+                        );
+                    }
+                    Caps::default()
+                } else if uses.is_empty() && param {
+                    Caps::borrowed()
+                } else {
+                    self.clause(uses, diags)
+                };
                 // A type is known by its full name; a file may write the short one.
                 let written = path.to_string();
                 let name = match self.names {
                     Some(names) => names.full(&written, path.span).to_string(),
                     None => written.clone(),
+                };
+                // `Std.Time.Duration`: a standard namespace's type written in full means
+                // that type, in a file that has opened the namespace (decision 0081).
+                let name = match std_in_full(&written) {
+                    Some(short) if self.type_names.contains_key(short) => short.to_string(),
+                    _ => name,
                 };
                 let arg = |i: usize| Box::new(args.get(i).cloned().unwrap_or(Ty::Unknown));
                 // `List`, `Map<int>`: the language's own types need all their arguments.
@@ -193,6 +416,30 @@ impl Resolver<'_> {
                         );
                     }
                 }
+                // `int<string>`, `void<int>`: a type that takes none was given some, and
+                // they used to be dropped without a word.
+                let plain = matches!(
+                    name.as_str(),
+                    "bool"
+                        | "byte"
+                        | "int"
+                        | "long"
+                        | "float"
+                        | "double"
+                        | "string"
+                        | "void"
+                        | "Bytes"
+                );
+                if plain && own && !args.is_empty() {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0205",
+                            format!("`{name}` takes no type arguments, found {}", args.len()),
+                            t.span,
+                        )
+                        .with_label(format!("write `{name}`")),
+                    );
+                }
                 match name.as_str() {
                     "bool" => Ty::Bool,
                     "byte" => Ty::Byte,
@@ -213,8 +460,10 @@ impl Resolver<'_> {
                     "Task" => Ty::Task(arg(0)),
                     "Stream" => Ty::Stream(arg(0)),
                     "Func" => match args.split_last() {
-                        Some((ret, params)) => Ty::Func(params.to_vec(), Box::new(ret.clone())),
-                        None => Ty::Func(Vec::new(), Box::new(Ty::Void)),
+                        Some((ret, params)) => {
+                            Ty::Func(params.to_vec(), Box::new(ret.clone()), caps)
+                        }
+                        None => Ty::Func(Vec::new(), Box::new(Ty::Void), caps),
                     },
                     _ if generics.contains(&name) => Ty::Param(name),
                     _ if self.type_names.contains_key(&name) => {
@@ -238,6 +487,15 @@ impl Resolver<'_> {
                             );
                         }
                         Ty::Named(name, args)
+                    }
+                    // What JavaScript threw, or why its value didn't fit (decision 0069): a
+                    // record the language declares, unless the program has its own.
+                    _ if written == JS_ERROR && args.is_empty() => {
+                        Ty::Named(JS_ERROR.into(), Vec::new())
+                    }
+                    _ if written == PATCH && args.len() == 1 => Ty::Named(PATCH.into(), args),
+                    _ if written == JS_VALUE && args.is_empty() => {
+                        Ty::Named(JS_VALUE.into(), Vec::new())
                     }
                     _ if STD_TYPES.contains(&name.as_str()) => Ty::Opaque(name, args),
                     _ if self
@@ -283,6 +541,17 @@ impl Resolver<'_> {
                                 }],
                             );
                         }
+                        // One of the standard library's, in a file that hasn't opened it.
+                        if let Some(short) = std_in_full(&written) {
+                            if let Some(ns) = super::std_ns::declaring(short) {
+                                d = d
+                                    .with_label(format!("`{short}` is in `{}`", ns.path))
+                                    .with_note(format!(
+                                    "add `using {};` at the top of the file, and write `{short}`",
+                                    ns.path
+                                ));
+                            }
+                        }
                         if let Some(names) = self.names {
                             d = names.open_hint(d, &written, path.span);
                         }
@@ -293,6 +562,123 @@ impl Resolver<'_> {
             }
         }
     }
+}
+
+/// A field's name as JSON has it: `FullName` is `fullName`, `ID` is `id`, `HTTPStatus` is
+/// `httpStatus` (the capitals a name opens with go lower, but for the last of several, which
+/// opens the next word).
+pub fn camel(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let mut out = String::with_capacity(name.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let opening = chars[..i].iter().all(|p| p.is_uppercase());
+        let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+        if c.is_uppercase() && opening && (i == 0 || !next_lower) {
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A name with its case, `_` and `-` set aside: how a client matches a property to a field
+/// (decision 0078), and how two fields' names are found to meet.
+pub fn loose(name: &str) -> String {
+    name.chars()
+        .filter(|c| *c != '_' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// `[Name("full_name")]` on each field of `ps`, into `wire` under `owner`. One written
+/// wrong is C0298.
+fn wire_names(
+    owner: &str,
+    ps: &[ast::Param],
+    wire: &mut HashMap<String, String>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for p in ps {
+        for a in p.attrs.iter().filter(|a| a.path.to_string() == "Name") {
+            let given = match &a.args[..] {
+                [one] if one.name.is_none() => super::externs::text(&one.value),
+                _ => None,
+            };
+            match given {
+                Some(name) if !name.is_empty() => {
+                    wire.insert(format!("{owner}.{}", p.name.name), name);
+                }
+                _ => diags.push(
+                    Diagnostic::error("C0298", "`[Name]` takes one name, in quotes", a.span)
+                        .with_label("not a name")
+                        .with_note(format!(
+                            "as in `[Name(\"{}\")] {}`: the name the field has in JSON",
+                            loose_snake(&p.name.name),
+                            p.name.name
+                        )),
+                ),
+            }
+        }
+    }
+}
+
+/// `FullName` as `full_name`, for a message's example.
+fn loose_snake(name: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push('_');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
+/// Is this a capability that exists? If not, the error that says so (C0262), with the
+/// nearest one that does.
+pub fn capability(u: &ast::Ident) -> Result<(), Box<Diagnostic>> {
+    if CAPABILITIES.contains(&u.name.as_str()) {
+        return Ok(());
+    }
+    let mut d = Diagnostic::error(
+        "C0262",
+        format!("there is no capability `{}`", u.name),
+        u.span,
+    )
+    .with_label("not a capability")
+    .with_note(format!("the capabilities are {}", CAPABILITIES.join(", ")));
+    if u.name == "Nothing" {
+        d = Diagnostic::error(
+            "C0262",
+            "`Nothing` is written only on a function type",
+            u.span,
+        )
+        .with_label("a function that uses nothing has no `uses` clause")
+        .with_note("on a parameter's type it means a function that is kept and uses nothing: `Func<int, int> uses Nothing f`");
+    } else if let Some(s) = suggest(&u.name, CAPABILITIES.iter().copied()) {
+        d = d.with_fix(
+            format!("change it to `{s}`"),
+            vec![Edit {
+                span: u.span,
+                replacement: s,
+            }],
+        );
+    }
+    Err(Box::new(d))
+}
+
+/// The capabilities a `uses` clause names, each one that exists.
+pub fn declared(uses: &[ast::Ident], diags: &mut Vec<Diagnostic>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for u in uses {
+        match capability(u) {
+            Ok(()) if out.contains(&u.name) => {}
+            Ok(()) => out.push(u.name.clone()),
+            Err(d) => diags.push(*d),
+        }
+    }
+    out
 }
 
 /// The closest candidate to a misspelled name, if one is close enough.
@@ -435,7 +821,13 @@ pub fn collect_in(
     // Pass 2: signatures.
     for item in &items {
         match &item.kind {
-            ItemKind::Function(f) => {
+            ItemKind::Function(f) | ItemKind::Extern(f) => {
+                if let ItemKind::Extern(_) = &item.kind {
+                    // What is wrong with its attribute is said when its file is checked.
+                    if let Some(x) = super::externs::read(&item.attrs, f, &mut Vec::new()) {
+                        symbols.externs.insert(f.name.name.clone(), x);
+                    }
+                }
                 let sig = fn_sig(&resolver, f, item.is_static, &[], diags);
                 diags.extend(kept(&f.name));
                 // In a project a function and a type of one namespace can't share a name:
@@ -460,7 +852,8 @@ pub fn collect_in(
                     continue;
                 }
                 let generics = generic_names(&r.generics);
-                let params = param_sigs(&resolver, &r.params, &generics, diags);
+                let params = param_sigs(&resolver, &r.params, &generics, false, diags);
+                wire_names(&r.name.name, &r.params, &mut symbols.wire, diags);
                 let mut def = TypeDef {
                     name: r.name.name.clone(),
                     kind: DefKind::Record,
@@ -516,7 +909,24 @@ pub fn collect_in(
                     opaque: item.opaque,
                 };
                 members(&resolver, &c.members, &generics, &mut def, diags);
-                if def.ctor.is_none() {
+                // A host object is made in JavaScript: it has no constructor here.
+                if c.is_extern {
+                    let host = super::externs::read_host(&item.attrs, &mut Vec::new());
+                    symbols.hosts.insert(def.name.clone(), host);
+                    for m in &c.members {
+                        if let ItemKind::Extern(f) = &m.kind {
+                            let x = super::externs::read_member(
+                                &m.attrs,
+                                f,
+                                m.is_static,
+                                &mut Vec::new(),
+                            );
+                            symbols
+                                .externs
+                                .insert(format!("{}.{}", def.name, f.name.name), x);
+                        }
+                    }
+                } else if def.ctor.is_none() {
                     def.ctor = Some(Vec::new());
                 }
                 symbols.types.insert(def.name.clone(), def);
@@ -541,13 +951,17 @@ pub fn collect_in(
                         );
                         continue;
                     }
+                    if let Some(ps) = &c.params {
+                        let owner = format!("{}.{}", e.name.name, c.name.name);
+                        wire_names(&owner, ps, &mut symbols.wire, diags);
+                    }
                     cases.push(CaseSig {
                         name: c.name.name.clone(),
                         span: c.name.span,
                         fields: c
                             .params
                             .as_ref()
-                            .map(|ps| param_sigs(&resolver, ps, &generics, diags)),
+                            .map(|ps| param_sigs(&resolver, ps, &generics, false, diags)),
                     });
                 }
                 let mut def = TypeDef {
@@ -604,20 +1018,68 @@ pub fn collect_in(
         let ItemKind::Extend(x) = &item.kind else {
             continue;
         };
-        let AstTypeKind::Named { path, .. } = &x.target.kind else {
-            continue;
-        };
-        let name = match names {
-            Some(names) => names.full(&path.to_string(), path.span).to_string(),
-            None => path.to_string(),
+        // `extend int?`, `extend (int, int)`: no name, so not a type the program declared.
+        let name = match &x.target.kind {
+            AstTypeKind::Named { path, .. } => match names {
+                Some(names) => names.full(&path.to_string(), path.span).to_string(),
+                None => path.to_string(),
+            },
+            _ => String::new(),
         };
         let Some(def) = symbols.types.get(&name) else {
             if type_names.contains_key(&name) {
                 continue;
             }
-            // Extending a standard-library type, or an unknown one: resolve to report it.
-            resolver.resolve(&x.target, &[], diags);
-            symbols.std_extended = true;
+            // Extending a standard-library type, or an unknown one (which resolving it
+            // reports).
+            let target = resolver.resolve(&x.target, &[], diags);
+            if target.has_unknown() {
+                continue;
+            }
+            let at = match symbols.std_ext.iter().position(|(t, _)| *t == target) {
+                Some(i) => i,
+                None => {
+                    let def = TypeDef {
+                        name: target.to_string(),
+                        kind: DefKind::Class,
+                        generics: Vec::new(),
+                        fields: Vec::new(),
+                        cases: Vec::new(),
+                        methods: Vec::new(),
+                        properties: Vec::new(),
+                        ctor: None,
+                        implements: Vec::new(),
+                        span: x.target.span,
+                        private_members: HashMap::new(),
+                        opaque: false,
+                    };
+                    symbols.std_ext.push((target.clone(), def));
+                    symbols.std_ext.len() - 1
+                }
+            };
+            symbols.std_ext_at.push((x.target.span, at));
+            let mut def = symbols.std_ext[at].1.clone();
+            for m in &x.members {
+                // The library's own member of that name is the one a call would reach.
+                let name = match &m.kind {
+                    ItemKind::Function(f) => &f.name,
+                    ItemKind::Property(p) => &p.name,
+                    _ => continue,
+                };
+                if super::stdlib::has_member(&target, &name.name) {
+                    diags.push(
+                        Diagnostic::error(
+                            "C0211",
+                            format!("`{target}` already has a member `{}`", name.name),
+                            name.span,
+                        )
+                        .with_label("the language's own")
+                        .with_note("an `extend` block adds members, and can't replace one"),
+                    );
+                }
+            }
+            members(&resolver, &x.members, &[], &mut def, diags);
+            symbols.std_ext[at].1 = def;
             continue;
         };
         let generics = def.generics.clone();
@@ -721,6 +1183,19 @@ pub fn collect_in(
             );
         }
     }
+    // `JsError`, unless the program declares a type of that name itself.
+    if !symbols.types.contains_key(JS_ERROR) && !type_names.contains_key(JS_ERROR) {
+        symbols.types.insert(JS_ERROR.to_string(), js_error_def());
+    }
+    if !symbols.types.contains_key(PATCH) && !type_names.contains_key(PATCH) {
+        symbols.types.insert(PATCH.to_string(), patch_def());
+    }
+    if !symbols.types.contains_key(JS_VALUE) && !type_names.contains_key(JS_VALUE) {
+        symbols.types.insert(JS_VALUE.to_string(), js_value_def());
+        symbols
+            .hosts
+            .insert(JS_VALUE.to_string(), Default::default());
+    }
     symbols
 }
 
@@ -746,10 +1221,14 @@ fn declared_twice(
     }
 }
 
+/// `borrows`: these are a function's or a method's parameters, so a function type with no
+/// `uses` clause is borrowed. A record's, a class's and an enum case's fields are kept,
+/// and so is what a constructor is given: there a function type means exactly what it says.
 fn param_sigs(
     r: &Resolver,
     ps: &[ast::Param],
     generics: &[String],
+    borrows: bool,
     diags: &mut Vec<Diagnostic>,
 ) -> Vec<ParamSig> {
     let mut out: Vec<ParamSig> = Vec::new();
@@ -769,7 +1248,7 @@ fn param_sigs(
             ty: p
                 .ty
                 .as_ref()
-                .map(|t| r.resolve(t, generics, diags))
+                .map(|t| r.resolve_in(t, generics, diags, borrows))
                 .unwrap_or(Ty::Unknown),
             has_default: p.default.is_some(),
             span: p.name.span,
@@ -790,7 +1269,7 @@ pub fn fn_sig(
     FnSig {
         name: f.name.name.clone(),
         generics: generic_names(&f.generics),
-        params: param_sigs(r, &f.params, &generics, diags),
+        params: param_sigs(r, &f.params, &generics, true, diags),
         ret: r.resolve(&f.ret, &generics, diags),
         is_async: f.is_async,
         is_static,
@@ -831,6 +1310,7 @@ pub fn fn_sig(
                 (w.param.name.clone(), tys)
             })
             .collect(),
+        uses: declared(&f.uses, diags),
         span: f.name.span,
     }
 }
@@ -845,7 +1325,9 @@ fn members(
     for m in items {
         if m.private {
             let at = match &m.kind {
-                ItemKind::Function(f) => Some((f.name.name.as_str(), f.name.span)),
+                ItemKind::Function(f) | ItemKind::Extern(f) => {
+                    Some((f.name.name.as_str(), f.name.span))
+                }
                 ItemKind::Field(fd) => Some((fd.name.name.as_str(), fd.name.span)),
                 ItemKind::Property(p) => Some((p.name.name.as_str(), p.name.span)),
                 ItemKind::Constructor(c) => Some((PRIVATE_CTOR, c.name.span)),
@@ -856,7 +1338,8 @@ fn members(
             }
         }
         match &m.kind {
-            ItemKind::Function(f) => {
+            // An `extern class`'s members are its methods (decision 0085).
+            ItemKind::Function(f) | ItemKind::Extern(f) => {
                 let sig = fn_sig(r, f, m.is_static, generics, diags);
                 diags
                     .extend(kept(&f.name).filter(|_| PRIMITIVE_NAMES.contains(&sig.name.as_str())));
@@ -894,7 +1377,7 @@ fn members(
                     .push((p.name.name.clone(), r.resolve(&p.ty, generics, diags)))
             }
             ItemKind::Constructor(c) => {
-                def.ctor = Some(param_sigs(r, &c.params, generics, diags));
+                def.ctor = Some(param_sigs(r, &c.params, generics, false, diags));
             }
             _ => {}
         }
@@ -941,5 +1424,38 @@ mod tests {
         assert_eq!(suggest("Shpae", ["Shape", "Point"]), Some("Shape".into()));
         assert_eq!(suggest("strng", ["string", "int"]), Some("string".into()));
         assert_eq!(suggest("Banana", ["Shape", "Point"]), None);
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::{camel, loose};
+
+    /// A field's name in JSON, and what a client's spelling of it is matched by: the
+    /// loader matches with the same rule (`looseName` in `loader.mjs`), and the corpus's
+    /// `std-json` program holds the two together.
+    #[test]
+    fn a_fields_name_in_json() {
+        for (name, want) in [
+            ("FullName", "fullName"),
+            ("Id", "id"),
+            ("ID", "id"),
+            ("HTTPStatus", "httpStatus"),
+            ("XMLHttpRequest", "xmlHttpRequest"),
+            ("X", "x"),
+            ("full_name", "full_name"),
+            ("already", "already"),
+            ("IOStream2", "ioStream2"),
+        ] {
+            assert_eq!(camel(name), want, "{name}");
+        }
+        for (a, b) in [
+            ("full_name", "FullName"),
+            ("FULL-NAME", "fullName"),
+            ("userId", "User_Id"),
+        ] {
+            assert_eq!(loose(a), loose(b), "{a} and {b}");
+        }
+        assert_ne!(loose("user"), loose("users"));
     }
 }

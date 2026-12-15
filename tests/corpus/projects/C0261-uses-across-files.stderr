@@ -1,0 +1,22 @@
+error[C0261]: this file's statements call `Store.Take`, which uses Db.Write
+  --> src/main.crn:15:1
+   |
+15 | store.Take("pen", 1);
+   | ^^^^^^^^^^^^^^^^^^^^ uses Db.Write
+help: add it to the file's `uses` line
+
+error[C0263]: this function uses Db.Write, and a function that uses no more than Db.Read is wanted here
+  --> src/main.crn:17:26
+   |
+17 | let wrong = Check("ink", item => {
+   |                          ^^^^^^^^^ uses Db.Write
+   = note: the type wanted is `Func<string, int> uses Db.Read`; a function type says what calling it needs, so that whoever calls it can be asked for that
+
+error[C0268]: a constant's value calls `Store.Count`, which uses Db.Read, and has nowhere to declare it
+  --> src/stock/store.crn:34:26
+   |
+34 | public let OnHand: int = Open().Count("pen");
+   |                          ^^^^^^^^^^^^^^^^^^^ uses Db.Read
+   = note: only a function, a method and the entry file's statements declare what they use; do this in one of them
+
+Checked 3 files: 3 errors.

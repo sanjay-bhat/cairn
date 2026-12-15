@@ -1,0 +1,18 @@
+// A `JsValue` is held, passed back and turned into a Cairn type with `As<T>()`, and
+// nothing else (decision 0085): no members by name, no comparing, no printing, and `As`
+// says the type it makes. JavaScript makes one; Cairn can't.
+uses Ffi;
+
+[Js("get", module: "m")]
+extern JsValue Get() uses Ffi;
+
+let v = Get();
+let name = v.Name;
+v.Call(1);
+let n = v.As();
+let m = v.As<int>(3);
+let same = v.As<JsValue>();
+let made = JsValue();
+Console.Print(v == v);
+Console.Print([v].Contains(v));
+Console.Print($"{v}");

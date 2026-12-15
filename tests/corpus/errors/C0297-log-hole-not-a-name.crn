@@ -1,0 +1,9 @@
+// Each value in a log message becomes an attribute of the record, named by what is
+// written in the hole: a name, or a member of one. An expression has no name to give it.
+record Order(string Id, int Cents);
+
+void Charge(Order order) {
+    Log.Info($"charging {order.Id} for {order.Cents * 2}");
+}
+
+Charge(Order("A-1", 250));

@@ -1,0 +1,46 @@
+error[C0290]: `+` joins two strings, and this side is `int`
+  --> errors/C0290-joined-not-string.crn:9:24
+   |
+ 9 | Console.Print("n = " + count);
+   |                        ^^^^^ not a string
+   = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
+help: write it with interpolation
+
+error[C0290]: `+` joins two strings, and this side is `int`
+  --> errors/C0290-joined-not-string.crn:10:15
+   |
+10 | Console.Print(count + " items");
+   |               ^^^^^ not a string
+   = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
+help: write it with interpolation
+
+error[C0290]: `+` joins two strings, and this side is `bool`
+  --> errors/C0290-joined-not-string.crn:11:27
+   |
+11 | Console.Print("ready: " + ok);
+   |                           ^^ not a string
+   = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
+help: write it with interpolation
+
+error[C0290]: `+` joins two strings, and this side is `Func<string, string>`
+  --> errors/C0290-joined-not-string.crn:12:26
+   |
+12 | Console.Print("name: " + Up);
+   |                          ^^ not a string
+   = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
+
+error[C0290]: `+` joins two strings, and this side is `int`
+  --> errors/C0290-joined-not-string.crn:13:21
+   |
+13 | Console.Print("x" + 1 + 2);
+   |                     ^ not a string
+   = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
+help: write it with interpolation
+
+error[C0290]: `+` joins two strings, and this side is `int`
+  --> errors/C0290-joined-not-string.crn:13:25
+   |
+13 | Console.Print("x" + 1 + 2);
+   |                         ^ not a string
+   = note: Cairn never turns a value into text by itself: write it with interpolation, as in `$"n = {n}"`
+

@@ -313,7 +313,9 @@ await test("every History page has the strict policy, and nothing inline for it 
     assert.deepEqual(rules["form-action"], ["'none'"], name);
     assert.ok(!/unsafe-inline|unsafe-eval|\*|data:|blob:/.test(policy), `${name}: ${policy}`);
     // What the policy would refuse isn't there to be refused.
-    for (const script of page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+    // In any case, and an end tag with anything before its `>`, as a browser reads one
+    // (`</script foo>` ends a script too).
+    for (const script of page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
       assert.match(script[1], /\bsrc="/, `${name} has a script with code in it`);
       assert.equal(script[2].trim(), "", `${name} has a script with code in it`);
     }

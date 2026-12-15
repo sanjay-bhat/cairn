@@ -1,0 +1,7 @@
+error[C0297]: a value in a log message needs a name
+  --> errors/C0297-log-hole-not-a-name.crn:6:41
+   |
+ 6 |     Log.Info($"charging {order.Id} for {order.Cents * 2}");
+   |                                         ^^^^^^^^^^^^^^^ not a name or a member of one
+   = note: the name is the attribute the record carries: write it in a `let` first, as in `let total = a + b;` and `{total}`
+

@@ -161,6 +161,9 @@ In the tables, **Kind** is `question`, a kind of promise, or `—` for a member 
 | `Map` | `U? Map<U>(Func<T, U> f)`; on a `Result`, `Result<U, E>` | — | built |
 | `AndThen` | `U? AndThen<U>(Func<T, U?> f)`; on a `Result`, `Result<U, E> AndThen<U>(Func<T, Result<U, E>> f)` | — | built |
 | `OrElse` | `T? OrElse(Func<T?> f)`; on a `Result`, `Result<T, F> OrElse<F>(Func<E, Result<T, F>> f)` | — | built |
+| `MapErr` | On a `Result` only: `Result<T, F> MapErr<F>(Func<E, F> f)`, the error changed and a value left as it is (decision 0066) | — | built |
+| `Patch<T>` | `Keep`, `Clear` or `Set(T Value)`: a missing property, `null` or a value where values cross ([decision 0072](decisions/0072-serving-state-and-caches.md)) | — | built: crosses to JavaScript; `Http`'s request bodies in milestone 6 |
+| `Page<T>`, `Cursor` | a page of results, and a cursor the host seals ([decision 0072](decisions/0072-serving-state-and-caches.md)) | — | Phase 6 or the framework |
 
 The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 
@@ -184,6 +187,8 @@ The language's own questions on them are `??`, `?`, `?.`, `match` and `is`.
 |---|---|---|---|
 | `Console.Print` | `void Print(T value)`: its text and a line break | — | built |
 | `Console.Write` | `void Write(T value)`: its text alone | — | built |
+| `Log.Debug`, `Info`, `Warn`, `Error` | `void Info(message, error:)`: a record whose message is a template written at the call ([decision 0073](decisions/0073-logging.md)) | — | built |
+| `Log.With` | `void With(values)`: attributes on every record until the function returns | — | Phase 4, milestone 7 |
 | `Assert.Equal`, `NotEqual`, `True`, `False`, `Near`, `Fail` | | saying so | built |
 | `panic`, `todo` | | saying so | built |
 
@@ -213,16 +218,77 @@ What is above needs no `using`. The rest of the standard library is in namespace
 
 | Namespace | What | Status |
 |---|---|---|
-| `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 |
-| `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, ticks, `WithTimeout` (`Clock`) | Phase 4, milestone 6 |
-| `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | Phase 4, milestone 6 |
-| `Std.Dom` | The page, canvas and events, in a browser (`Dom`) | Phase 4, milestone 6 |
-| `Std.Crypto` | Below | Phase 4, milestone 6 (no key); Phase 5 (keys) |
-| `Std.Json` | Typed values to and from JSON text | Phase 6 |
-| `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`) | Phase 6 |
+| `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 ([below](#stdhttps-names)) |
+| `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
+| `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
+| `Std.Dom` | A page kit, in a browser (`Dom`): finding and making elements, text, values, attributes, classes, and events as streams; text and never markup ([decision 0085](decisions/0085-bindings-fourth-cut.md), [below](#stddoms-names)). The canvas later | built |
+| `Std.Crypto` | Below | built (no key); Phase 5 (keys) |
+| `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
+| `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
 | `Std.Db` | SQLite and Postgres, SQL checked when compiling ([chapter 8](../spec/08-databases.md)) (`Db`) | Phase 5 |
+| `Std.Kv` | A store the host holds, with typed keys, lifetimes and `GetOrAdd` ([decision 0072](decisions/0072-serving-state-and-caches.md)) (`Kv`) | Phase 5 |
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
+
+`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto` and `Std.Dom` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+
+### Std.Http's names
+
+From [decision 0078](decisions/0078-http-requests-and-serving.md). JSON is written in camelCase, read exactly by a server and tolerantly by a client, and `[Name("...")]` on a field gives it another name.
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Http.Get(url)`, `Post(url, body)`, `Put`, `Patch`, `Delete`, `Send(request)`, with `headers:` and `timeout:` | `Result<HttpResponse, HttpError>`: any status is `Ok`; 30 seconds, 10 MB and 5 redirects unless said otherwise | `Net` | built |
+| `response.Status`, `Ok`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>(strict:)` | What came back; `Header` is a question, `Json<T>()` a `Result<T, HttpError>`, read as a client reads unless `strict: true`; `Text()` of bytes reads what isn't UTF-8 as U+FFFD | question | built |
+| `Body.Json(value)`, `Body.Text(text, contentType:)`, `Body.Bytes(bytes, contentType:)`, `Body.Empty()` | What a request carries; bytes are copied | — | built |
+| `HttpError` | `Unreachable`, `TimedOut`, `TooLarge`, `TooManyRedirects`, `Refused`, `Decode(Path, Wanted, Found)` | — | built |
+| `Http.Serve(handler)` | Serves until the host stops; the handler takes a `Request` and gives a `Response`, waiting or not, and keeps no state (C0295). Each request in flight has an instance of the program to itself, from a pool of 256 with a queue as long behind it unless the host says otherwise | `Serve` | built, on Node, Deno, Bun and `workerd` |
+| `request.Method`, `Url`, `Path`, `Query(name)`, `Header(name)`, `Text()`, `Bytes()`, `Json<T>()` | The request; its body is text or bytes by its `Content-Type` (decision 0082); `Json<T>()` is strict, and wants `application/json` | — | built |
+| `Response.Text`, `Json`, `Bytes(bytes, contentType:)`, `Status`, `Invalid`; `WithStatus`, `WithHeader`, `Public(maxAge)`; `response.StatusCode`, `Header(name)`, `Content` | A response, and what a test reads of one; `no-store` unless `Public`; reading a bytes response's bytes back in a test isn't built | — | built |
+| `Request.Get(url)`, `Request.Post(url, body)`, and the rest, with `headers:` | A request made by hand: `Http.Send` sends one, and a test calls a handler with one | — | built |
+| `Response.Stream(bytes, contentType:)`, `Response.Lines(lines, contentType:)`, `Response.Events(events)` | A streamed answer, from a `Stream<Bytes>`, a `Stream<string>` or a `Stream<ServerEvent>`: the host pulls it, waits for a slow reader, and cancels the producer when the reader leaves (decision 0083) | — | built, on Node, Deno, Bun and `workerd` |
+| `ServerEvent(data, event, id)`, `ServerEvent.Of(value, event:)`, `event.Json<T>()` | A server-sent event | — | built |
+| `Http.Stream(request, timeout:, idle:)`; `stream.Status`, `Ok`, `Header(name)`, `Bytes()`, `Lines()`, `Events()`, `Collect()` | A streamed answer read as it arrives: each reading is a stream of `Result`s whose failure is its last item; reading needs nothing | `Net` for `Http.Stream` | built |
+| `response.Received()` | What a client would receive of a handler's `Response`, as an `HttpStream`, with no network: for tests | — | built |
+
+### Std.Time's names
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Duration.Seconds(long)`, `Milliseconds`, `Microseconds`, `Nanoseconds`, `Minutes`, `Hours`, `Days`, `Duration.Zero()` | A length of time, whole nanoseconds; never a bare number (decision 0066) | — | built |
+| `d.TotalNanoseconds`, `TotalMilliseconds`, `TotalSeconds`, `IsZero`, `IsNegative` | What it holds; `TotalSeconds` is a `double` | — | built |
+| `d.Plus(Duration)`, `Minus`, `Times(long)`, `Abs()`, `CompareTo` | Arithmetic and order; it sorts | — | built |
+| `d.ToString()` | As Go writes one: `1h30m0s`, `1.5s`, `250ms`, `500ns` | — | built |
+| `Time.Now()` | `Instant`: a moment in UTC, from the wall clock | `Clock` | built |
+| `t.Since(Instant)`, `t.Plus(Duration)`, `t.Minus(Duration)`, `t.UnixMilliseconds`, `Instant.FromUnixMilliseconds(long)`, `CompareTo` | The `Duration` between two moments, and moments moved | — | built |
+| `t.ToString()`, `Instant.Parse(string)` | RFC 3339 to the millisecond; `Parse` reads `Z` or an offset | question | built |
+| `Stopwatch.Start()`, `watch.Elapsed()` | A `Duration` from a clock that never goes backwards: not an `Instant` | `Clock` | built |
+| `await Time.Sleep(Duration)` | A pause; a cancelled task stops waiting at once | `Clock` | built |
+| `await task.WithTimeout(Duration)` | `Result<T, TimedOut>`: the value, or `TimedOut(After)` with the task cancelled | `Clock` | built |
+
+### Std.Random's names
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Random.Int(int min, int max)` | From `min` up to but not including `max`, as C#'s `Random.Next`; `max <= min` gives `min` | `Random` | built |
+| `Random.Double()`, `Random.Bool()` | In [0, 1); true or false | `Random` | built |
+| `Random.Pick<T>(List<T>)` | `T?`: `None` for an empty list | question, `Random` | built |
+| `Random.Shuffle<T>(List<T>)` | A copy in a random order | `Random` | built |
+| `Random.Bytes(int)`, `Random.Id()` | Bytes; a version 4 UUID | `Random` | built |
+
+### Std.Dom's names
+
+From [decision 0085](decisions/0085-bindings-fourth-cut.md), built. `Element` is an `extern class`, so a program's own binding can take one. What reads the page is a method, `element.Text()` and `Dom.Body()`, since a property can't say what it uses. A program that uses `Dom` is refused when it loads anywhere but a browser page (`tests/host/dom.crn` is driven in each browser).
+
+| Name | What | Needs | Status |
+|---|---|---|---|
+| `Dom.Find(selector)`, `Dom.FindAll(selector)`, `Dom.Create(tag)`, `Dom.Body()` | An `Element?`, a `List<Element>`, a new `Element` (a `script` that never runs), the page's body | `Dom` | built |
+| `element.Find(selector)`, `element.FindAll(selector)` | The same, inside it | `Dom` | built |
+| `element.Text()`, `SetText(text)`, `Value()`, `SetValue(text)` | Its text, and a field's value | `Dom` | built |
+| `element.Attribute(name)`, `SetAttribute(name, value)`, `RemoveAttribute(name)` | An attribute, as a question; none that would run text as code is set, and a warning is logged | `Dom` | built |
+| `element.Classes()`, `AddClass(name)`, `RemoveClass(name)` | Its classes | `Dom` | built |
+| `element.Append(child)`, `Remove()`, `Clear()`, `Focus()`, `ScrollIntoView()` | The tree, and where the page looks | `Dom` | built |
+| `element.Clicks()`, `Inputs()`, `Submits()`, `Keys(keys:, preventDefault:)` | Events as streams: a `Click`, the field's value, a `Submit`, a `KeyPress`. Up to 256 wait for a busy loop. `Click(X, Y, Shift, Ctrl, Alt, Meta)`, `Submit(Names, Values)` with `Field(name)`, `KeyPress(Key, Shift, Ctrl, Alt, Meta)` | `Dom` | built |
 
 ### Std.Crypto's names
 
@@ -230,15 +296,17 @@ From [decision 0036](decisions/0036-cryptography-from-the-platform.md), every ca
 
 | Name | What | Needs | Status |
 |---|---|---|---|
-| `Crypto.Sha256(Bytes)`, `Crypto.Sha512(Bytes)` | A hash | nothing | Phase 4, milestone 6 |
-| `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ | nothing | Phase 4, milestone 6 |
-| `PublicKey.Verify(Bytes message, Bytes signature)` | An Ed25519 signature checked: a `bool` | nothing | Phase 4, milestone 6 |
-| `Crypto.RandomBytes(int)`, `Crypto.RandomId()` | From the host's generator | `Random` | Phase 4, milestone 6 |
+| `Crypto.Sha256(Bytes)`, `Crypto.Sha512(Bytes)` | A hash | nothing | built |
+| `Crypto.Equal(Bytes, Bytes)` | Two secrets compared without the time saying where they differ: each side's HMAC under a key made for the call | nothing | built |
+| `PublicKey(Bytes raw)`, `key.Verify(Bytes message, Bytes signature)` | An Ed25519 key, its 32 bytes, and a signature checked: a `bool`, `false` for a key or signature of the wrong length | nothing | built |
+| `P256PublicKey.ImportJwk(Bytes)`, `ImportCose(Bytes)`, `key.Verify(Bytes message, Bytes signature)` | An ECDSA P-256 signature checked, raw or DER: the algorithm is the key's type, never the message's ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)). An import is a `Result<P256PublicKey, CryptoError>`, `BadKey(Why)` for anything but a public key on P-256, and `key.Raw` is its uncompressed point | nothing | built |
 | `AeadKey.Generate()`, `key.Seal(Bytes, context:)`, `key.Open(Bytes, context:)` | AES-256-GCM; `Open` is a question | `Random` to make or seal | Phase 5 |
 | `AeadKey.Import(Secret<string>)`, `key.Export()` | A key in and out, as a `Secret` | | Phase 5 |
 | `Hmac.Sign`, `Hmac.Verify`, `Hkdf.Derive` | With a key | | Phase 5 |
 | `SigningKey.Generate()`, `key.Sign(Bytes)`, `key.Public` | Ed25519 | `Random` to make | Phase 5 |
 | `KeyPair.Generate()`, `publicKey.SealTo(Bytes)`, `pair.Open(Bytes)` | HPKE, to someone's public key | `Random` to make or seal | Phase 5 |
 | `Password.Hash(string)`, `Password.Verify(string, string)` | PBKDF2 until Argon2id | `Random` to hash | Phase 5 |
+
+A host whose Web Cryptography lacks an algorithm panics, saying which, rather than answer `false`, and so does one whose Ed25519 fails RFC 8032's own tests, which the loader asks it first (decision 0085); every host the project promises has them all (`tests/corpus/run/std-crypto.crn`).
 
 The question decision 0036 left, whether hashing may be called from a function that isn't `async`, is answered by decision 0047: it can't, since hashing is a host call and every host call that may wait is `async`.

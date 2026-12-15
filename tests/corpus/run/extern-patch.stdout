@@ -1,0 +1,5 @@
+Ok(ProfileChange(Name: Keep, Nickname: Clear))
+Ok(ProfileChange(Name: Set(Value: "Ann"), Nickname: Keep))
+Err(JsError(Name: "TypeError", Message: "`Read` gave `5` at `.Name` from JavaScript, where its type says `string`"))
+{"Name":"Bo","Nickname":null}
+{"Nickname":"B"}

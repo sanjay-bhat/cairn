@@ -18,6 +18,8 @@ record Cart(int Items) {
 
 int Total() => 4;
 
-int Pay([Deprecated] int cents) => cents;
-
-Console.Print(Pay(1));
+// A test isn't something code uses, so it can't be on its way out.
+[Deprecated]
+test "an old test" {
+    Assert.True(Total() == 4);
+}

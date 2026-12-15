@@ -26,9 +26,9 @@ error[C0254]: `use:` names `Total`, and nothing beside `Size` is called that
    |                      ^^^^^^^ not found beside it
    = note: it has to be a member of the same type as `Size`
 
-error[C0254]: `[Deprecated]` goes on a function, a method, a type, a field or a property, not a parameter
-  --> errors/C0254-deprecated-unread.crn:21:10
+error[C0254]: `[Deprecated]` goes on a function, a method, a type, a field, a property, a parameter or an enum case
+  --> errors/C0254-deprecated-unread.crn:22:2
    |
-21 | int Pay([Deprecated] int cents) => cents;
-   |          ^^^^^^^^^^ a caller can't stop passing it
+22 | [Deprecated]
+   |  ^^^^^^^^^^ can't be marked
 

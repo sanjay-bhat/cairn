@@ -86,7 +86,8 @@ export default grammar({
     source_file: ($) => repeat(choice($.using_directive, $.uses_directive, $._declaration, $._statement)),
 
     using_directive: ($) => seq("using", choice($.identifier, $.qualified_name), ";"),
-    uses_directive: ($) => seq("uses", commaSep1($.identifier), ";"),
+    // A capability may have a dot: `Db.Read` (chapter 3).
+    uses_directive: ($) => seq("uses", commaSep1(choice($.identifier, $.qualified_name)), ";"),
 
     // ------------------------------------------------------------------ declarations
 
@@ -130,7 +131,7 @@ export default grammar({
         field("name", $.identifier),
         optional(seq("=", field("default", $._expression))),
       ),
-    uses_clause: ($) => seq("uses", commaSep1($.identifier)),
+    uses_clause: ($) => seq("uses", commaSep1(choice($.identifier, $.qualified_name))),
     where_clause: ($) => seq("where", $.identifier, ":", commaSep1($._type)),
     implements: ($) => seq(":", commaSep1($._type)),
 
@@ -166,7 +167,7 @@ export default grammar({
         field("body", $.enum_body),
       ),
     enum_body: ($) => seq("{", commaSep($.enum_case), repeat($._member), "}"),
-    enum_case: ($) => seq(field("name", $.identifier), optional(field("parameters", $.parameters))),
+    enum_case: ($) => seq(repeat($.attribute), field("name", $.identifier), optional(field("parameters", $.parameters))),
     interface_declaration: ($) =>
       seq(
         repeat($.attribute),

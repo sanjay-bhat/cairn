@@ -1,0 +1,25 @@
+// A function is lent to JavaScript as an `extern`'s own parameter, for the length of the
+// call (decision 0085). Each of these is refused by name for now: a function JavaScript
+// keeps (its type says what it uses), a list of functions, a function that comes from
+// JavaScript, and a function that waits.
+uses Ffi;
+uses Net;
+
+[Js("keep", module: "lists")]
+extern void Keep(Func<int, int> uses Net f) uses Ffi;
+
+[Js("all", module: "lists")]
+extern void All(List<Func<int, int>> fs) uses Ffi;
+
+[Js("make", module: "lists")]
+extern Func<int, int> uses Ffi Make() uses Ffi;
+
+[Js("later", module: "lists")]
+async extern int Later(Func<int, Task<int>> f) uses Ffi;
+
+async int Slow(int n) => n;
+
+Keep(n => n);
+All([n => n]);
+Console.Print(Make()(1));
+Console.Print(await Later(Slow));

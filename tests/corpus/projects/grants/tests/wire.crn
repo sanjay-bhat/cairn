@@ -1,0 +1,40 @@
+interface Wire {
+    string Fetch(string url) uses Net;
+}
+
+interface Disk {
+    string Read(string path) uses Fs;
+}
+
+class Canned : Wire, Disk {
+    string Fetch(string url) => "canned: " + url;
+
+    string Read(string path) => "empty";
+}
+
+string Get(Wire wire) uses Net => wire.Fetch("/status");
+
+string Load(Disk disk) uses Fs => disk.Read("notes.txt");
+
+// Needs nothing: it runs whatever is granted.
+test "a stand-in answers" {
+    Assert.Equal(Canned().Fetch("/a"), "canned: /a");
+}
+
+// `[test] grant` in the manifest has `Net`, so this one runs.
+[Allow(Net)]
+test "the wire is reached" {
+    Assert.Equal(Get(Canned()), "canned: /status");
+}
+
+// Nothing grants `Fs`: the test isn't run, the summary names it, and the run still passes.
+[Allow(Fs)]
+test "the disk is read" {
+    Assert.Equal(Load(Canned()), "empty");
+}
+
+// One of the four every test has: no grant is asked for.
+[Allow(Db.Read)]
+test "a test has Db anyway" {
+    Assert.Equal(1 + 1, 2);
+}

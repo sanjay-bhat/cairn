@@ -4,7 +4,7 @@ int? Find(bool go) {
     return None?;
 }
 
-void Main() uses Console {
+void Main() {
     None.Print("x");
     Console.Print([]);
     Console.Print([:]);
@@ -19,7 +19,7 @@ void Main() uses Console {
 }
 
 // A `let` with neither a type nor a value, and a `match` on a bare `None`.
-void Later() uses Console {
+void Later() {
     let nothing;
     Console.Print(match None {
         Some(n) => "one",

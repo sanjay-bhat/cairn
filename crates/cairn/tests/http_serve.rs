@@ -1,0 +1,180 @@
+//! `Http.Serve` (decision 0078), served for real on this machine: `tests/host/serve.crn`
+//! is the program, and the scripts beside it send it requests and say what came back.
+//! From outside, as a command: the checks before the handler, what a response carries, a
+//! panic that ends one request, and a stop that lets the program finish. From inside the
+//! process: the pool of instances and the queue behind it, a stop with a request in
+//! flight, serving with nothing listening, and the record written for each request.
+//! Needs Node.js 24 or later; without it these tests say so and pass. `CAIRN_BLESS=1`
+//! records what the scripts print.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn node() -> Option<String> {
+    let node = std::env::var("CAIRN_NODE").unwrap_or_else(|_| "node".into());
+    let out = Command::new(&node).arg("--version").output().ok()?;
+    let version = String::from_utf8_lossy(&out.stdout);
+    let major: u32 = version
+        .trim()
+        .trim_start_matches('v')
+        .split('.')
+        .next()?
+        .parse()
+        .ok()?;
+    (out.status.success() && major >= 24).then_some(node)
+}
+
+fn source() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/host")
+}
+
+/// A folder with the program built in it and the scripts beside it.
+fn built(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cairn-http-serve-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in [
+        "serve.crn",
+        "serve-requests.mjs",
+        "serve-outside.mjs",
+        "serve-inside.mjs",
+        "serve-stop.mjs",
+        "serve-streams.mjs",
+    ] {
+        std::fs::copy(source().join(file), dir.join(file)).unwrap();
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["build", "serve.crn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    dir
+}
+
+/// What `node <args>` prints in `dir`.
+fn said(node: &str, dir: &Path, args: &[&str]) -> String {
+    let out = Command::new(node)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+/// Holds `got` to the file `name` beside the program, or records it there.
+fn expect(name: &str, got: &str) {
+    let path = source().join(name);
+    if std::env::var_os("CAIRN_BLESS").is_some() {
+        std::fs::write(&path, got).unwrap();
+        return;
+    }
+    let want = std::fs::read_to_string(&path).unwrap_or_default();
+    assert_eq!(got, want, "{name} (CAIRN_BLESS=1 records it)");
+}
+
+#[test]
+fn a_program_serves_requests_and_stops_when_it_is_told_to() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    if !cfg!(unix) {
+        eprintln!("skipped: the script stops the program with a signal");
+        return;
+    }
+    let dir = built("outside");
+    // The built program, started the way a deployment starts it.
+    let own = said(
+        &node,
+        &dir,
+        &[
+            "serve-outside.mjs",
+            "--",
+            &node,
+            "serve.mjs",
+            "--grant",
+            "Serve,Clock",
+            "--listen",
+            "127.0.0.1:0",
+        ],
+    );
+    expect("serve-outside.txt", &own);
+    if std::env::var_os("CAIRN_BLESS").is_some() {
+        std::fs::remove_dir_all(&dir).ok();
+        return;
+    }
+    // The same through `cairn run`, with the command itself sent `SIGTERM` and nothing
+    // sent to the program: the command hands it on, the program stops as it does for an
+    // interrupt of its own, and the command ends as the program did.
+    let run = said(
+        &node,
+        &dir,
+        &[
+            "serve-outside.mjs",
+            "parent",
+            "--",
+            env!("CARGO_BIN_EXE_cairn"),
+            "run",
+            "--grant",
+            "Serve,Clock",
+            "--listen",
+            "127.0.0.1:0",
+            "serve.crn",
+        ],
+    );
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(run, own);
+}
+
+#[test]
+fn a_server_has_a_pool_a_queue_and_a_record_for_each_request() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = built("inside");
+    let got = said(&node, &dir, &["serve-inside.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    expect("serve-inside.txt", &got);
+}
+
+/// A stop at the awkward moments (the review of 14 December 2026): a request whose body
+/// was still arriving is answered `503` and has its record, where it used to wait in the
+/// queue for good; a record still owed is written before the stop returns; and a log
+/// that throws leaves the server finished, where it used to leave it stopped and waiting.
+#[test]
+fn a_stop_answers_what_is_arriving_writes_what_is_owed_and_always_finishes() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = built("stop");
+    let got = said(&node, &dir, &["serve-stop.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    expect("serve-stop.txt", &got);
+}
+
+/// Streamed answers (decision 0083), for what takes a clock to see: a reader that leaves
+/// halfway stops the producer where it waits; one that stops taking items is given up on;
+/// a quiet stream of events is filled with comment lines; a panic halfway and a stop each
+/// cut the connection; and each request's record says how its stream ended.
+#[test]
+fn a_streamed_answer_waits_for_its_reader_and_stops_when_it_goes() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = built("streams");
+    let got = said(&node, &dir, &["serve-streams.mjs"]);
+    std::fs::remove_dir_all(&dir).ok();
+    expect("serve-streams.txt", &got);
+}

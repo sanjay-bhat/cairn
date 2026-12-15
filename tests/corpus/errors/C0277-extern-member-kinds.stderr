@@ -1,0 +1,33 @@
+warning[C0266]: this file declares Ffi, and none of its statements, tests or evals uses it
+  --> errors/C0277-extern-member-kinds.crn:4:6
+   |
+ 4 | uses Ffi;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Ffi
+
+error[C0277]: `Node.Make` calls `Node`'s constructor, which its `extern class` doesn't name
+  --> errors/C0277-extern-member-kinds.crn:7:24
+   |
+ 7 |     static extern Node Make() uses Ffi;
+   |                        ^^^^ no constructor to call
+   = note: name it on the class: `[Js("Node", module: "...")] extern class Node { ... }`
+
+error[C0277]: `Node.Size` reads a property, and takes nothing
+  --> errors/C0277-extern-member-kinds.crn:10:16
+   |
+10 |     extern int Size(int n) uses Ffi;
+   |                ^^^^ `get: true` takes no argument
+
+error[C0277]: `Node.Name` sets a property: it takes its value and gives nothing
+  --> errors/C0277-extern-member-kinds.crn:13:16
+   |
+13 |     extern int Name(string n) uses Ffi;
+   |                ^^^^ `set: true` takes one argument
+
+error[C0277]: `Element.Create` makes a new `Element`, so it gives one
+  --> errors/C0277-extern-member-kinds.crn:19:23
+   |
+19 |     static extern int Create() uses Ffi;
+   |                       ^^^^^^ `new: true` gives its class
+

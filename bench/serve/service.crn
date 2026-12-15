@@ -1,0 +1,55 @@
+// Benchmark: a small service of the kind an AI app is (decision 0064). `POST /ask` reads a
+// question and the conversation so far, builds a prompt, asks a model, reads the model's
+// reply and answers. The model is a stand-in that answers at once, with JSON worked out
+// from the prompt, so the time measured is the server's own and every version of this
+// service (`service.ts`, `rust/`) gives the same bytes. `scripts/bench-serve.mjs` runs it.
+using Std.Http;
+using Std.Json;
+uses Serve;
+
+record Turn(string Role, string Text);
+record Ask(string User, string Question, List<Turn> History);
+record Reply(string Answer, List<int> Cites, int Tokens);
+record Answer(string User, string Answer, List<int> Cites, int Tokens, int PromptBytes);
+
+/// The prompt a model would get: an instruction, the conversation, then the question.
+string Prompt(Ask ask) {
+    var lines = ["You answer questions about orders. Be brief."];
+    foreach (turn in ask.History) {
+        lines.Add($"{turn.Role}: {turn.Text.Trim()}");
+    }
+    lines.Add($"user ({ask.User}): {ask.Question.Trim()}");
+    return lines.Join("\n");
+}
+
+/// The stand-in for a model: the reply's text, as a model would send it.
+async string Model(string prompt) {
+    let raw = prompt.ToBytes();
+    var sum = 7;
+    for (var i = 0; i < raw.Count; i++) {
+        sum = (sum * 31 + int(raw[i])) % 1000003;
+    }
+    let words = prompt.Split(" ").Count;
+    return $"\{\"answer\":\"Order {sum % 9000 + 1000} has shipped ({words} words read).\",\"cites\":[{sum % 7},{sum % 11},{sum % 13}],\"tokens\":{raw.Count / 4}\}";
+}
+
+async Response Handle(Request request) {
+    if (request.Method == "POST" && request.Path == "/ask") {
+        return match request.Json<Ask>() {
+            Ok(ask) => {
+                let prompt = Prompt(ask);
+                match Json.Read<Reply>(await Model(prompt)) {
+                    Ok(reply) => Response.Json(Answer(ask.User, reply.Answer, reply.Cites, reply.Tokens, prompt.ToBytes().Count)),
+                    Err(_) => Response.Status(502),
+                }
+            },
+            Err(e) => Response.Invalid(e),
+        };
+    }
+    if (request.Path == "/health") {
+        return Response.Text("ok");
+    }
+    return Response.Status(404);
+}
+
+await Http.Serve(Handle);

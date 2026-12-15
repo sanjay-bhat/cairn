@@ -1,0 +1,42 @@
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:14:1
+   |
+14 | name.Trim();
+   | ^^^^^^^^^^^ nothing uses this
+   = note: `Trim` gives a new string, and a string never changes: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:15:1
+   |
+15 | name.ToUpper();
+   | ^^^^^^^^^^^^^^ nothing uses this
+   = note: `ToUpper` gives a new string, and a string never changes: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:17:1
+   |
+17 | xs.Where(x => x > 1);
+   | ^^^^^^^^^^^^^^^^^^^^ nothing uses this
+   = note: `Where` gives a new value and leaves the list as it was: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:19:1
+   |
+19 | a with { Granted = false };
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing uses this
+   = note: a `with` makes a changed copy and leaves the record as it was: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:20:1
+   |
+20 | Ask("refund");
+   | ^^^^^^^^^^^^^ nothing uses this
+   = note: an approval nobody checks approves nothing: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+
+warning[C0293]: this value is thrown away
+  --> errors/C0293-value-thrown-away.crn:21:1
+   |
+21 | Score(3);
+   | ^^^^^^^^ nothing uses this
+   = note: `Score` is marked `[MustUse]`: keep it with `let`, or write `let _ = ...;` to drop it on purpose
+

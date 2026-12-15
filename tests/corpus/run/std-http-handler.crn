@@ -1,0 +1,58 @@
+// A handler is a function from a `Request` to a `Response` (decision 0078), so it is called
+// here by hand, with requests made by hand: no network, no grant, nothing listening.
+using Std.Http;
+using Std.Json;
+using Std.Time;
+
+record NewOrder(string Sku, int Qty);
+record Order(int Id, string Sku, int Qty);
+
+Response Handle(Request request) {
+    if (request.Method == "GET" && request.Path == "/hello") {
+        let name = request.Query("name") ?? "world";
+        return Response.Text($"hello, {name}");
+    }
+    if (request.Method == "POST" && request.Path == "/orders") {
+        return match request.Json<NewOrder>() {
+            Ok(order) => Response.Json(Order(7, order.Sku, order.Qty)).WithStatus(201).WithHeader("Location", "/orders/7"),
+            Err(e) => Response.Invalid(e),
+        };
+    }
+    if (request.Path == "/prices") {
+        return Response.Json(["pen": 120, "ink": 450]).Public(Duration.Minutes(5L));
+    }
+    if (request.Path == "/me") {
+        return Response.Text(request.Header("Authorization") ?? "nobody");
+    }
+    return Response.Status(404);
+}
+
+void Show(Response r) {
+    Console.Print($"{r.StatusCode} {r.Header("Content-Type") ?? "-"} {r.Header("location") ?? "-"} {r.Content}");
+}
+
+Show(Handle(Request.Get("/hello")));
+Show(Handle(Request.Get("/hello?name=caf%C3%A9+au+lait&x=1#top")));
+Show(Handle(Request.Get("https://example.com/hello?x=1&name=Ada")));
+Show(Handle(Request.Get("/hello?name")));
+Show(Handle(Request.Get("/hello?name=%zz%4")));
+Show(Handle(Request.Post("/orders", Body.Json(NewOrder("pen", 2)))));
+Show(Handle(Request.Post("/orders", Body.Text("{\"sku\":\"pen\",\"qty\":2}"))));
+Show(Handle(Request.Post("/orders", Body.Text("{\"sku\":\"pen\",\"qty\":2,\"free\":true}", "application/json"))));
+Show(Handle(Request.Post("/orders", Body.Text("{\"sku\":\"pen\"}", "application/vnd.shop+json; charset=utf-8"))));
+Show(Handle(Request.Post("/orders")));
+Show(Handle(Request.Get("/prices")));
+Show(Handle(Request.Get("/me", headers: ["authorization": "Bearer abc"])));
+Show(Handle(Request.Delete("/nowhere")));
+let made = Handle(Request.Post("/orders", Body.Json(NewOrder("ink", 1))));
+Console.Print(Json.Read<Order>(made.Content));
+let paths = ["http://h", "http://h?x=1", "h/a?b", "/a/b%20c?d", "/?to=http://x/y"];
+foreach (p in paths) {
+    Console.Print($"{Request.Get(p).Path} {Request.Get(p).Query("x")} {Request.Get(p).Query("to")}");
+}
+
+test "an order is made" {
+    let r = Handle(Request.Post("/orders", Body.Json(NewOrder("pen", 2))));
+    Assert.Equal(r.StatusCode, 201);
+    Assert.Equal(Json.Read<Order>(r.Content), Ok(Order(7, "pen", 2)));
+}

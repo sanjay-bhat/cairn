@@ -40,6 +40,16 @@ use std::time::{Duration, Instant};
 /// new ones: a part of the message that tells it apart, and where it is recorded. Empty is
 /// the aim. An entry here is a bug waiting, not an excuse.
 const KNOWN: &[(&str, &str)] = &[
+    // What milestone 6's `extern` crosses next (decision 0069): the first cut crosses
+    // numbers, `bool`, `string` and `void`, and binds no `async` function or member.
+    (
+        "an `extern` whose types aren't yet ones that cross",
+        "maps, enums with data, `Bytes` and functions crossing to JavaScript",
+    ),
+    (
+        "an `extern` that binds a member",
+        "`method:`, `get:` and `set:` on an `extern class`",
+    ),
     // Valid Cairn that this phase doesn't compile yet. Each already says so plainly
     // (C0301); they are listed in docs/phase-3.md, "Known gaps after M8".
     (
@@ -108,8 +118,6 @@ const LATER: &[&str] = &[
     "Agent",
     "Chat",
     "Dataset",
-    "Duration",
-    "Http",
     "Llm",
     "Schema",
     "Score",
@@ -118,8 +126,6 @@ const LATER: &[&str] = &[
     "AgentError",
     "Display",
     "From",
-    "HttpError",
-    "HttpResponse",
     "Iterable",
     "JsValue",
     "ModelError",
@@ -499,7 +505,7 @@ fn inspect(text: &str, strict: bool, rng_seed: u64) -> Option<Broken> {
 
     // A program that names something a later phase brings may wait for that phase in any
     // way: what such a name gives back has no type yet, and nothing after it is checked.
-    // (A name in a comment, or a member of that name, `x.Duration`, isn't one of them.)
+    // (A name in a comment, or a member of that name, `x.Schema`, isn't one of them.)
     let code: String = text
         .lines()
         .map(|l| l.split("//").next().unwrap_or(""))
@@ -788,18 +794,19 @@ fn a_break_is_noticed_and_cut_down() {
     // A program that names something from a later phase may wait for that phase.
     let waiting = seeds()
         .into_iter()
-        .find(|s| !s.builds && (s.text.contains("Http.") || s.text.contains("Llm.")))
+        .find(|s| !s.builds && s.text.contains("Llm."))
         .expect("a program that waits for a later phase");
     assert!(judge(&waiting.text, false, 1).is_none());
     assert!(judge(&waiting.text, true, 1).is_none());
     // One that names nothing of the kind, checks, and doesn't build is a break. (This
     // one is a gap that is written down: `KNOWN` is applied after the judging.)
-    let nested = "void Main() uses Console {\n    int Twice(int n) => n * 2;\n    Console.Print($\"{Twice(2)}\");\n}\n";
+    let nested =
+        "void Main() {\n    int Twice(int n) => n * 2;\n    Console.Print($\"{Twice(2)}\");\n}\n";
     let broken = judge(nested, true, 1).expect("a break");
     assert_eq!(broken.promise, "a program with no errors builds");
     assert!(broken.known(), "{}", broken.said);
     // A name from a later phase in a comment, or as a member, doesn't make a program wait.
-    let named = format!("// Like Http.Get, later.\n{nested}");
+    let named = format!("// Like Llm.Ask, later.\n{nested}");
     assert!(judge(&named, true, 1).is_some());
     // Two gaps that differ in their syntax are two kinds of break.
     let one = Broken {

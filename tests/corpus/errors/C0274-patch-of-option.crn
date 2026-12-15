@@ -1,0 +1,11 @@
+// A `Patch` of an option can't cross to JavaScript: `Set(None)` would be left out or
+// `null`, and those are `Keep` and `Clear` (decision 0072).
+//@ grant: Ffi
+uses Ffi;
+
+record Change(Patch<int?> Limit);
+
+[Js("JSON.parse")]
+extern Result<Change, JsError> Read(string text) uses Ffi;
+
+Console.Print(Read("{}"));

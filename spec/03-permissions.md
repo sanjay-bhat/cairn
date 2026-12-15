@@ -4,6 +4,7 @@ Status: v0 draft. The decision and its reasoning are in [decision 0005](../docs/
 
 ## The `uses` clause
 
+<!-- unchecked: a fragment: assumes `Order` -->
 ```cairn
 async Result<Order, NotFound> GetOrder(string id) uses Net { ... }
 
@@ -14,7 +15,7 @@ int Add(int a, int b) => a + b;   // no clause: pure
 
 A function without a `uses` clause can compute, allocate, and call other functions without a `uses` clause. It can't do I/O, read the time, or draw random numbers.
 
-The clauses have been read since Phase 1. `cairn check` enforces the rules below from Phase 4's milestone 6, before the first binding that does I/O ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md)).
+The clauses have been read since Phase 1, and `cairn check` holds every program to the rules below since Phase 4's milestone 6, before the first binding that does I/O ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md); what building it settled is [decision 0061](../docs/decisions/0061-the-uses-check-as-built.md)). What the module says of itself and what the host grants ([At run time](#at-run-time)) are [decision 0063](../docs/decisions/0063-what-a-run-is-granted.md).
 
 ## Capabilities
 
@@ -29,7 +30,7 @@ The clauses have been read since Phase 1. `cairn check` enforces the rules below
 | `Random` | Non-deterministic random numbers (seeded generators are pure) |
 | `Dom` | The browser page |
 | `Spawn` | Starting workers |
-| `Ffi` | Calling untyped JavaScript through `JsValue` |
+| `Ffi` | Untyped JavaScript: turning a `JsValue` into a Cairn value, a member of a host object bound outside the standard library, and a global of the host |
 | `Db` | The project's database through `Std.Db`: reading (`Db.Read`) and changing rows (`Db.Write`, which includes reading); a grant can name tables and cap rows ([chapter 8](08-databases.md), Phase 5) |
 
 `Console.Print` is pure: output goes to a host-provided sink and can't be read back.
@@ -37,7 +38,7 @@ The clauses have been read since Phase 1. `cairn check` enforces the rules below
 ## Checking rules
 
 1. **Calls:** calling a function that uses capability *C* requires the caller to declare *C*.
-2. **Lambdas** infer their capabilities from their bodies. Calling one needs them, as calling any function does.
+2. **Lambdas** infer their capabilities from their bodies. Calling one needs them, as calling any function does. A lambda written where a function type is wanted takes that type's clause when it uses no more than it, so `[() => 1]` is a `List<Func<int> uses Net>` where one is wanted.
 3. **Function types** carry capabilities: `Func<string, Task<Order>> uses Net`. A function value with more capabilities than its type allows is a compile error, except for a borrowed parameter (below).
 4. **Interface methods** declare capabilities in their signatures. An implementation may use fewer, never more.
 5. **Top-level statements** get the capabilities declared by a `uses` line at the top of the entry file:
@@ -49,16 +50,46 @@ The clauses have been read since Phase 1. `cairn check` enforces the rules below
    ```
 
    A `Main` function declares them in its own clause instead.
-6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and `Net`, `Serve`, `Dom`, `Fs` and `Ffi` refused unless a test opts in with an attribute such as `[Allow(Net)]`.
+6. **Tests and evals** declare nothing. They run with `Clock` and `Random` made deterministic, `Llm` answered from recordings, `Db` granted on a fresh database for each test (chapter 8), and every other capability refused (`Net`, `Serve`, `Fs`, `Env`, `Dom`, `Spawn`, `Ffi`) unless a test opts in with an attribute such as `[Allow(Net)]`, which takes one capability or several.
 
-Three smaller rules:
+Smaller rules:
 
 - A `uses` clause names capabilities that exist; an unknown name is an error.
-- A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round.
-- Declaring a capability the body doesn't use is a warning, with a fix that removes it. An interface's method, an `extern` and a function with a hole in it are left alone.
+- A capability with a dot is a narrower one of the name before the dot: a function that declares `Db` may call one that uses `Db.Read`, and not the other way round. `Db.Write` includes reading.
+- Declaring a capability the body doesn't use is a warning, with a fix that removes it. An interface's method, an `extern` and a function with a hole in it are left alone. The entry file's `uses` line is held to the same; a capability one of the file's tests or evals uses isn't called unused.
+- Where a value may be either of two functions, it needs what either does: the branches of an `if` or a `match`, and the items of a list nobody gave a type.
+- A local function declares what it uses, as any function does.
+
+## Code that declares nothing
+
+Only a function, a method and the entry file's statements have somewhere to write a `uses` clause. Code that runs without being called by name uses nothing:
+
+- a property;
+- a constructor;
+- the value a field starts with, and a field's default value;
+- a constant's value (a top-level `let` of a source file, chapter 6);
+- a `ToString()` and a `CompareTo(other)` method, which the language calls itself: wherever a value is printed or put in a string, and wherever two are compared or a list is sorted. A `uses` clause on one is an error.
+
+A parameter's default value is part of its function, which declares what the value uses. A class that needs a capability to be made is made by a function that declares it:
+
+<!-- unchecked: a fragment: assumes `Store` -->
+```cairn
+class Pages {
+    Store store;
+    int size;
+
+    public Pages(Store store, int size) {
+        this.store = store;
+        this.size = size;
+    }
+}
+
+Pages Open(Store store) uses Db.Read => Pages(store, store.Count("pages"));
+```
 
 ## Functions passed as arguments
 
+<!-- unchecked: a fragment: assumes `Repo` -->
 ```cairn
 async List<Repo> LoadAll(List<string> names) uses Net {
     return await Task.All(names.Select(n => Load(n)));   // Select declares nothing
@@ -67,7 +98,7 @@ async List<Repo> LoadAll(List<string> names) uses Net {
 
 - **A parameter whose type is a function type with no `uses` clause is borrowed**, wherever a parameter is written: on a function, a method, a lambda, an interface's method, or inside a function type (the first `Func` in `Func<Func<int, int>, int>`). The function it is given may use anything, and the call needs of its caller whatever that function uses. `LoadAll` needs `Net` because the lambda it gives `Select` does.
 - **Every mention of a borrowed function is one of two things**, wherever it is written, a lambda's body included: the function being called, `f(x)`; or an argument, as it is, to another borrowed parameter. Anything else keeps it and is an error with a fix: storing it in a field, a `let` or a collection; returning it, from the function or from a lambda (`() => f`); wrapping it (`Some(f)`, a tuple, a record); passing it to a parameter that isn't borrowed, a parameter of a generic type `T` included.
-- **A lambda that mentions a borrowed function is borrowed too**, and the same two rules hold for every mention of it.
+- **A lambda that mentions a borrowed function is borrowed too**, and the same two rules hold for every mention of it. A local function can be kept, so it can't use one: it takes the function as a parameter of its own.
 - **Only the outermost `uses` is relaxed.** The parameter and result types of a borrowed function are checked exactly.
 - **Type arguments must match in `uses` exactly.** Rule 3's "fewer fit where more are allowed" holds where one function value is passed or assigned; `List<Func<int>>` and `List<Func<int> uses Net>` are different types, and neither fits the other. A generic parameter `T` given a lambda takes the lambda's exact type, `uses` and all.
 - **Borrowed is read from the signature alone**, never from a body, so it is part of what other files are checked against (chapter 6) and can't change without the signature changing.
@@ -89,7 +120,7 @@ async List<Repo> LoadAll(List<string> names) uses Net {
 - For an `async` function the call lasts as long as its task or its stream (chapter 4).
 - A function handed to JavaScript through a binding is borrowed in the same way, and the loader holds JavaScript to it ([chapter 7](07-runtime.md#javascript-interop)).
 
-So every piece of I/O happens under a function that declared it, or in work such a function started. A function without `uses` starts no I/O of its own; given no function, task or stream that uses something, it is pure. A `Task` and a `Stream` are work somebody holding the capability already asked for: waiting for one, or taking a stream's next item, needs nothing, and chapter 4 keeps each inside the scope of the function that asked.
+So every piece of I/O happens under a function that declared it, or in work such a function started. A function without `uses` starts no I/O of its own; given no function, task or stream that uses something, and reaching no top-level value that changes, it is pure. A function that writes a top-level `var`, changes or reads a top-level value of a type that can change (a class, `List`, `Map`, `Set`, `Deque` or `Buffer`), or calls one that does, keeps state: the checker works this out from the calls as it does `uses`, and a handler given to `Http.Serve`, a `[Durable]` function, a `[Tool]` and compile-time evaluation refuse it ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md); built in milestone 6). The entry file's own statements may still change top-level values. A `Task` and a `Stream` are work somebody holding the capability already asked for: waiting for one, or taking a stream's next item, needs nothing, and chapter 4 keeps each inside the scope of the function that asked.
 
 A list of functions isn't borrowed, nor an optional one. How a value that holds functions is charged, such as an agent's `tools:` (chapter 5), is designed in Phase 6.
 
@@ -98,7 +129,7 @@ A list of functions isn't borrowed, nor an optional one. How a value that holds 
 Missing capabilities are errors with a fix:
 
 ```text
-error[C0260]: `Summarize` calls `Llm.Ask`, which uses Llm
+error[C0261]: `Summarize` calls `Llm.Ask`, which uses Llm
   --> src/summary.crn:12:18
    |
 12 |     return await Llm.Ask<Summary>(prompt);
@@ -112,10 +143,26 @@ help: declare it on `Summarize`
 
 The same error is available as JSON for tools and coding agents (`cairn check --format json`).
 
+| Code | Says |
+|---|---|
+| C0261 | A call needs a capability its caller doesn't declare. The fix writes it: on the function, or in the file's `uses` line |
+| C0262 | A name that isn't a capability, `Nothing` out of place, or a `uses` clause on a type that isn't a function |
+| C0263 | A function uses more than the type wanted allows, or two types differ in what the function types inside them use |
+| C0264 | A borrowed function is kept. The fix writes `uses Nothing` on the parameter's type |
+| C0265 | An implementation uses more than its interface's method |
+| C0266 | A warning: a capability declared and not used. The fix removes it |
+| C0267 | A test or an eval needs a capability tests aren't given. The fix writes `[Allow(...)]` |
+| C0268 | Code that declares nothing needs a capability |
+
+Until the standard library's own files declare what they use (Phase 5), the compiler holds a table for its namespaces: `Http.Serve` uses `Serve` and the rest of `Http` uses `Net`; `Llm`, `Agent`, `Chat` and `Score.Judge` use `Llm`; `Dataset` uses `Fs`, except in a test or an eval, where the runner reads it ([chapter 5](05-ai.md)); `Time` uses `Clock`; `Random` uses `Random`; `Dom` uses `Dom`. A call the compiler can't yet see into, a method of a value one of those gave back, is charged nothing.
+
 ## At run time
 
-- The compiler writes the program's capabilities into a custom section of the Wasm module and turns each one into a set of imports. A program that doesn't declare `Net` doesn't import any network function.
-- **The host grants capabilities at load time.** If it grants fewer than the program declares, loading fails with an error that names the missing ones. Nothing fails halfway through a run.
+- The compiler writes the program's capabilities into a custom section of the Wasm module, `cairn.uses`, one to a line, and turns each one into a set of imports. A program that doesn't declare `Net` doesn't import any network function. The list is the entry file's `uses` line and `Main`'s clause, and for a library the clauses of its exported functions; a capability a wider one in the list covers is left out (`Db` and not `Db.Read`).
+- **The host grants capabilities at load time, and grants nothing it isn't told to** ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). If it grants fewer than the program declares, loading fails with an error that names the missing ones, and a host that runs from a command line exits with code 2. Nothing fails halfway through a run. A grant covers what is narrower, as a `uses` clause does: `Db` grants `Db.Read`.
+- **`cairn run` is a host like any other.** It grants nothing by default: `cairn run --grant Net app.crn` grants a capability (the flag can be given more than once, or with a list, `--grant Net,Db.Read`), and so does `[run] grant = ["Net"]` in a project's manifest ([chapter 6](06-modules-and-packages.md#a-package)); the two add up. A program a run doesn't grant enough is refused before it is started, with the command that would run it. A built program started directly takes the same flag: `node app.mjs --grant Net`.
+- **`cairn test` gives every test its four** (`Clock`, `Random`, `Llm` and `Db`, each a stand-in) with no flag. A test's `[Allow(Net)]` asks for more, and the run has to grant it, with `cairn test --grant Net` or `[test] grant = ["Net"]`. A test that asks for a capability the run doesn't grant isn't run: it is named in the report with the flag that would run it, counted in the summary (`"status": "not_run"` and a top-level `"not_run"` in `--format json`), and doesn't fail the run.
+- `cairn mcp`'s `run` grants nothing and has no way to.
 - Hosts configure what a capability reaches: which model providers `Llm` routes to, which directory `Fs` sees, and in a later version which hosts `Net` may contact.
 
 ## Budgets
@@ -140,7 +187,7 @@ A replayed run makes no model calls or network requests and behaves exactly as t
 Decision 0045 adds to this, each built in the phase named:
 
 - **Shadow replay** (Phase 7): `cairn replay run.trace --live Llm` answers every capability from the recording except those named, which run for real. A new model or prompt meets recorded inputs with no side effects.
-- **Durable runs** (Phase 7): a `[Durable]` function saves its trace at each capability call and resumes by replaying it, after a crash or a wait of days. A function without `uses` is pure, so what runs between calls is the same each time; the trace holds a hash of the function's code, and resuming on changed code is an error.
+- **Durable runs** (Phase 7): a `[Durable]` function saves its trace at each capability call and resumes by replaying it, after a crash or a wait of days. A function without `uses` that keeps no state is pure, so what runs between calls is the same each time; the trace holds a hash of the function's code, and resuming on changed code is an error.
 - **A key for each write** (the trace format, Phase 5): the runtime gives each write a key made from the run and the call's place in it, and a resumed run doesn't send again a write that was recorded as sent.
 - **Where a value came from** (Phases 5 to 7): the host tags values that came from `Net`, `Fs`, a tool or a model, and a grant's policy can refuse a tagged value at a call ("the `to` of `SendEmail` may not come from fetched content").
 - **Spans** (Phases 5 and 6): the same layer emits OpenTelemetry spans for every capability call, with secrets redacted.

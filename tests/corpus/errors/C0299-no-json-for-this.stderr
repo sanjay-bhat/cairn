@@ -1,0 +1,49 @@
+error[C0299]: a `T` can't be carried as JSON: `T` stands for any type here, and which one has to be known where JSON is read or written
+  --> errors/C0299-no-json-for-this.crn:21:28
+   |
+21 | string Dump<T>(T value) => Json.Write(value);
+   |                            ^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+
+error[C0299]: a `Cart` can't be carried as JSON: `Cart` is a class, and only records and enums are written as JSON
+  --> errors/C0299-no-json-for-this.crn:23:15
+   |
+23 | Console.Print(Json.Write(Cart()));
+   |               ^^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+
+error[C0299]: a `Upload` can't be carried as JSON: a buffer has no JSON form
+  --> errors/C0299-no-json-for-this.crn:24:15
+   |
+24 | Console.Print(Json.Write(Upload("a", Bytes(2))));
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+
+error[C0299]: a `Clash` can't be carried as JSON: `Clash`'s fields `UserId` and `User_Id` would be one property to a client: give one a `[Name("...")]`
+  --> errors/C0299-no-json-for-this.crn:25:15
+   |
+25 | Console.Print(Json.Write(Clash(1, 2)));
+   |               ^^^^^^^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+
+error[C0299]: a `Timed` can't be carried as JSON: `Duration` is opaque: what it is made of doesn't show outside its file
+  --> errors/C0299-no-json-for-this.crn:26:15
+   |
+26 | Console.Print(Json.Write(Timed(Duration.Seconds(1L))));
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+
+error[C0299]: a `Step` can't be carried as JSON: `Go`'s field `Way` would be `kind` in JSON, which says the case
+  --> errors/C0299-no-json-for-this.crn:27:15
+   |
+27 | Console.Print(Json.Write(Step.Go("north")));
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+
+error[C0299]: a `List<Func<int, int>>` can't be carried as JSON: a function has no JSON form
+  --> errors/C0299-no-json-for-this.crn:28:15
+   |
+28 | Console.Print(Json.Write([(int x) => x + 1]));
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no JSON for this
+   = note: JSON carries numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and enums
+

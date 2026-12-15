@@ -1,0 +1,53 @@
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-borrowed-kept.crn:15:16
+   |
+15 |     let kept = f;
+   |                ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `f` uses nothing, so it can be kept
+
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-borrowed-kept.crn:19:35
+   |
+19 | Job InARecord(Func<int> f) => Job(f);
+   |                                   ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `f` uses nothing, so it can be kept
+
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-borrowed-kept.crn:21:36
+   |
+21 | Func<int> Returned(Func<int> f) => f;
+   |                                    ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `f` uses nothing, so it can be kept
+
+error[C0264]: `f` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-borrowed-kept.crn:23:42
+   |
+23 | int ThroughAGeneric(Func<int> f) => Same(f)();
+   |                                          ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `f`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `f` uses nothing, so it can be kept
+
+error[C0264]: this lambda uses a borrowed function, so it is borrowed too: it can be called, or passed to a parameter that borrows it, and not kept
+  --> errors/C0264-borrowed-kept.crn:26:35
+   |
+26 | Func<int> Wrapped(Func<int> f) => () => f() + 1;
+   |                                   ^^^^^^^^^^^^^ this would keep it
+
+error[C0264]: the local function `Inner` uses `f`, which is borrowed
+  --> errors/C0264-borrowed-kept.crn:30:9
+   |
+30 |     int Inner() => f();
+   |         ^^^^^ a local function can be kept, and a borrowed function can't
+   = note: give `Inner` a parameter for it and pass `f` in, or use a lambda where it is called
+
+error[C0264]: `g` is borrowed: it can be called, or passed on to a parameter that borrows it, and not kept
+  --> errors/C0264-borrowed-kept.crn:37:20
+   |
+37 |         let kept = g;
+   |                    ^ this would keep it
+   = note: a parameter whose function type has no `uses` clause is borrowed, so that it can be given a function that uses anything. To keep `g`, say what it may use on its type: `uses Nothing`, or the capabilities
+help: say that `g` uses nothing, so it can be kept
+

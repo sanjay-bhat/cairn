@@ -20,7 +20,7 @@ class Counter {
     int Total() => total;
 }
 
-void Main() uses Console {
+void Main() {
     let counter = Counter();
     Each([1, 2, 3], n => counter.Add(n));
     Run(() => counter.Add(10));

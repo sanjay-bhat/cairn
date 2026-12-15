@@ -4,6 +4,7 @@ Status: v0 draft.
 
 ## async and await
 
+<!-- unchecked: a fragment: assumes `User` -->
 ```cairn
 async Result<User, HttpError> LoadUser(string id) uses Net {
     let response = await Http.Get($"https://api.example.com/users/{id}")?;
@@ -14,12 +15,14 @@ async Result<User, HttpError> LoadUser(string id) uses Net {
 - An `async` function's declared return type is the value it produces. Callers see `Task<T>` and `await` it. C# writes `async Task<User>`; Cairn writes `async User`.
 - `await` is allowed inside an `async` function, in the entry file's top-level statements, and in a `test` or an `eval`, which `cairn test` and `cairn eval` wait for. Anywhere else it is an error (C0258): a function that isn't `async` can't wait. `Main` may be `async`. A lambda whose body awaits is async: calling it starts a task, so its type is a function that gives a `Task<T>`, and it can't be passed where a function that gives a plain value is wanted (C0204). An `await` inside a lambda inside it belongs to that lambda.
 - Being `async` needs no capability. What is awaited needs its own.
+- **A plain function stands where a task-returning one is wanted** ([decision 0078](../docs/decisions/0078-http-requests-and-serving.md)): where a function type whose result is `Task<T>` is wanted, a lambda whose result is a `T`, wherever it is written, and a function passed as an argument, are each one that gives a task already finished. So `Http.Serve(request => Response.Text("hi"))` is a handler, as is one that awaits, and `Task.All(inputs, n => n * 2)` works on a function that waits for nothing. A lambda that gives the task itself (`x => Load(x)`) is left as it is. A function of the wrong shape is reported as the function it is.
 - `await (a, b)` awaits several tasks at once and returns a tuple of what they produce, in the order written. They are all running before the first is waited for, calls written inside the parentheses included. Tasks that all produce nothing give nothing; a tuple can't hold `void`, so a task that produces nothing among ones that do is awaited on its own.
 - **`Task.All(tasks)`** waits for every task of a `List<Task<T>>` and gives what they produced, in the list's order whatever order they finish in. **`Task.All(inputs, f, max: n)`** calls `f`, an `async` function or a lambda that starts a task, on each input, at most `n` at a time, starting the next as one finishes; without `max:` it starts them all. `max:` below 1 is taken as 1 ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)).
 - **An `Err` fails a batch.** Over tasks that give a `Result<T, E>`, `Task.All` gives `Result<List<T>, E>`: the first `Err` to arrive cancels the rest, an input not started yet is never started, and the `Err` is the answer, so `?` takes it. Over other tasks it gives `List<T>`, and over tasks that produce nothing, nothing.
 - **`Task.Race(tasks)`** gives what the first task to finish produced, `Ok` or `Err`, and cancels the others. Of an empty list it panics: nothing can finish first.
 - Both wait for what they cancel to stop before they give their answer, and each is a task of its own, awaited as any other.
 
+<!-- unchecked: a fragment: assumes `names` -->
 ```cairn
 let repos = await Task.All(names, n => Load(n), max: 5)?;   // at most 5 requests at once
 let reply = await Task.Race([Ask(fast), Ask(slow)]);         // the slower one is cancelled
@@ -38,7 +41,7 @@ Built in Phase 4's milestone 5 ([decision 0047](../docs/decisions/0047-async.md)
 - `await await t` awaits a task of a task.
 - **A host without JSPI doesn't run a program that waits.** The module says that it does, and the loader refuses it at start, naming what is missing (chapter 7). A program waits if it starts a task or awaits one; one whose every `await` is on a call where it is made never pauses, and runs wherever WebAssembly GC does, as a program with no `async` in it.
 
-- **A lambda that awaits, an `async` function used as a value, and an `async` method called through an interface** start a task when called, as a direct call does. Awaited where it is called, an interface's method is a plain call through the interface's table; a function value always starts a task, which `await` then waits for.
+- **A lambda that awaits, an `async` function used as a value, and an `async` method called through an interface** start a task when called, as a direct call does. Awaited where it is called, each is a plain call on the caller's stack, as a named function is: an interface's method through the interface's table, and a function value through a second way in, which every function value that gives a task carries beside the one that starts a task. So `await handler(request)` starts nothing, whatever `handler` holds. The one exception is a function that gives a task it didn't wait for, a lambda (`x => Fetch(x)`) or a named function that isn't `async` (`Task<Page> Get(string url) => Fetch(url)`): called and awaited, it still starts that task, and the `await` waits for it.
 
 Built so far (milestone 5): `async` functions and methods, through an interface too, lambdas that await, `async` functions used as values, `await` on a call and on a task, `await` of several, an `async` `Main`, the entry file's statements and tests that wait, the refusal on a host that can't, owners and cancelling, `Task.All` and `Task.Race` ([decision 0059](../docs/decisions/0059-task-all-race-and-cancelling.md)), and streams ([decision 0060](../docs/decisions/0060-streams.md)). Not yet: `Err(Cancelled)` (with the bindings, milestone 6). A task started by the host's call into a function that isn't `async` (an exported one) is left running when the call returns, until the bindings give such calls their own owners.
 
@@ -65,28 +68,34 @@ Every `async` function can be cancelled.
 - The task's result is `Err(Cancelled)` if its error type implements `From<Cancelled>`. Otherwise it has none, and something that awaits it afterwards is cancelled in turn.
 - The standard library's bindings pass cancellation to the host, so a model call or an HTTP request is actually aborted. A hand-written `async extern` does if it takes the host's signal (chapter 7).
 
-**A panic is different, and unchanged** (chapter 2): it can't be caught and ends the program, whichever task it happens in. An instance that has panicked is finished, and the host loads a new one; for a program that serves, that ends every request in flight on it.
+**A panic is different, and unchanged** (chapter 2): it can't be caught and ends the program, whichever task it happens in. An instance that has panicked is finished, and the host loads a new one. For a program that serves, the host gives each request in flight an instance of its own, so a panic ends its own request, which gets a `500`, and the others carry on; sharing an instance between requests is a setting the program's configuration names, never the default ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md); its memory is measured by decision 0064's benchmark).
 
 - A task that panics before its first pause ends the program there: the code that started it doesn't run another line.
 - From the moment the host knows of a panic, no paused stack is resumed, no task is started, and no call into the program is taken. A stack the host had already resumed can run as far as its next `await`, and no further.
 - The host is given the one panic, with the stack of the task it happened in.
 
+<!-- unchecked: a fragment: assumes `Summarize` -->
 ```cairn
 let task = Summarize(longText);
 let result = await task.WithTimeout(Duration.Seconds(30));   // uses Clock
 ```
+
+A task has that one method and no other member. It is work, not a value: a member of what it will give is asked of what `await` gives, `(await task).Count`, and `task.Count` is an error (C0203), as `task.ToString()` is.
 
 ## Streams
 
 `Stream<T>` is an async sequence. Model output, server-sent events and file lines are streams.
 
 ```cairn
-async void PrintAnswer(string question) uses Llm {
-    await foreach (chunk in Llm.Stream(question)) {
-        Console.Write(chunk);
+async Result<void, ModelError> PrintAnswer(string question) uses Llm {
+    await foreach (item in Llm.Stream(question)) {
+        Console.Write(item?);
     }
+    return Ok(());
 }
 ```
+
+- **A stream that can fail is a stream of `Result`s, and its failure is its last item** ([decision 0083](../docs/decisions/0083-streamed-answers.md)): a model's reply, a body arriving over the network. `item?` reads one in a function that gives a `Result`, so a reply cut off halfway can't be taken for a whole one. It is the standard library's convention, not a rule of the language: a stream of plain items is one that can't fail short of a panic.
 
 - **A stream is pulled.** `await foreach` asks for the next item and waits. A producer written in Cairn runs only when asked, so a slow consumer slows it, with no buffer between them. A stream from the host arrives whether or not anyone asks, and its binding says what it holds meanwhile.
 - An `async Stream<T>` function produces one with `yield item;`. Calling it makes the stream and runs nothing: nothing of it runs until the first item is asked for; it then runs on a stack of its own and pauses at each `yield` until the next is asked for. `return;` ends it, and it returns nothing else (C0213).

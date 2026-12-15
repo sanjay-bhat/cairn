@@ -11,10 +11,10 @@ error[C0204]: `Func<string, int>?`, which holds a function, can't be printed
    |                      ^^^^^^^^^^^ print what it holds one by one
 
 error[C0204]: `(int, Func<string, int>)`, which holds a function, can't be printed
-  --> errors/C0204-printing-what-holds-a-function.crn:17:30
+  --> errors/C0204-printing-what-holds-a-function.crn:17:28
    |
-17 |     Console.Print("pair: " + (1, Depth));
-   |                              ^^^^^^^^^^ join what it holds one by one
+17 |     Console.Print($"pair: {(1, Depth)}");
+   |                            ^^^^^^^^^^ print what it holds one by one
 
 error[C0204]: `List<Task<int>>`, which holds a task, can't be printed
   --> errors/C0204-printing-what-holds-a-function.crn:19:19

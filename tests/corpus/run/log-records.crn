@@ -1,0 +1,26 @@
+// Logging (decision 0073) writes records beside the program's output, never into it: on
+// every host this prints what it would print without its `Log` calls.
+record Order(string CustomerId, int Cents, List<string> Tags);
+
+enum Failure {
+    Declined(string Reason),
+    Timeout,
+}
+
+int Charge(Order order) {
+    Log.Info($"charging {order.CustomerId} for {order.Cents}");
+    if (order.Cents > 1000) {
+        Log.Error($"refused {order}", error: Failure.Declined("over the limit"));
+        return 0;
+    }
+    let total = order.Cents + 30;
+    Log.Debug($"with the fee {total}");
+    return total;
+}
+
+Console.Print(Charge(Order("A-1", 250, ["new"])));
+Console.Print(Charge(Order("A-2", 5000, [])));
+for (var i = 0; i < 150; i++) {
+    Log.Info($"tick {i}");
+}
+Console.Print("done");

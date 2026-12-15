@@ -1,0 +1,113 @@
+// Std.Dom in a browser page (decision 0085), driven by `dom-driver.js`, which clicks, types,
+// sends the form and presses keys, and says what it saw; `scripts/test-hosts.mjs` runs it in
+// each browser and holds what is printed to `dom.txt`. Anywhere else it is refused.
+using Std.Dom;
+uses Dom;
+
+async void Main() uses Dom {
+    let body = Dom.Body();
+    let form = Dom.Create("form");
+    let field = Dom.Create("input");
+    field.SetAttribute("name", "message");
+    form.Append(field);
+    let send = Dom.Create("button");
+    send.SetAttribute("type", "button");
+    send.SetText("Send");
+    form.Append(send);
+    let list = Dom.Create("ul");
+    list.SetAttribute("id", "messages");
+    body.Append(form);
+    body.Append(list);
+
+    // Text, never markup.
+    let item = Dom.Create("li");
+    item.SetText("<b>bold</b>");
+    list.Append(item);
+    Console.Print(item.Text());
+    Console.Print(Dom.FindAll("#messages li").Count);
+    Console.Print(Dom.FindAll("#messages b").Count);
+
+    // Nothing that would run text as code is set.
+    item.SetAttribute("onclick", "window.ran = 1");
+    Console.Print(item.Attribute("onclick"));
+    let link = Dom.Create("a");
+    link.SetAttribute("href", " JaVa\tScript:window.ran = 2");
+    Console.Print(link.Attribute("href"));
+    link.SetAttribute("href", "https://cairnlang.ing/");
+    Console.Print(link.Attribute("href"));
+    let frame = Dom.Create("iframe");
+    frame.SetAttribute("srcdoc", "<script>parent.ran = 3</script>");
+    Console.Print(frame.Attribute("srcdoc"));
+    let script = Dom.Create("script");
+    script.SetText("window.ran = 4");
+    script.SetAttribute("type", "module");
+    body.Append(script);
+    Console.Print(script.Attribute("type"));
+
+    // A script the page already holds, as data, is never written to: given a type that
+    // runs and a text, it would run them.
+    match Dom.Find("#data") {
+        Some(data) => {
+            data.SetAttribute("type", "text/javascript");
+            data.SetText("window.ran = 5");
+            data.RemoveAttribute("type");
+            Console.Print(data.Attribute("type"));
+        }
+        None => Console.Print("no data block"),
+    }
+    // Nothing that sends the page's own addresses elsewhere, or sends the page away.
+    let base = Dom.Create("base");
+    base.SetAttribute("href", "https://elsewhere.example/");
+    body.Append(base);
+    let meta = Dom.Create("meta");
+    meta.SetAttribute("http-equiv", "refresh");
+    Console.Print(meta.Attribute("http-equiv"));
+    let picture = Dom.Create("img");
+    picture.SetAttribute("src", "data:text/html,<script>parent.ran = 6</script>");
+    Console.Print(picture.Attribute("src"));
+    picture.SetAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+    Console.Print(picture.Attribute("src") is Some(_));
+    // Bad input from a user is refused with a warning, not the end of the program.
+    Console.Print(Dom.FindAll("li[").Count);
+    item.AddClass("two words");
+    item.AddClass("mine");
+    item.AddClass("new");
+    item.RemoveClass("new");
+    Console.Print(item.Classes());
+    Console.Print(Dom.Find("#nothing-here"));
+    Console.Print(list.Find("li") is Some(_));
+
+    Console.Print("listening for clicks");
+    await foreach (c in send.Clicks()) {
+        Console.Print($"a click, shift held: {c.Shift}");
+        break;
+    }
+    Console.Print("listening for inputs");
+    var count = 0;
+    await foreach (v in field.Inputs()) {
+        count += 1;
+        if (v == "i299") {
+            break;
+        }
+    }
+    Console.Print($"{count} inputs read");
+    Console.Print("listening for submits");
+    await foreach (s in form.Submits()) {
+        Console.Print(s.Field("message"));
+        break;
+    }
+    Console.Print("listening for keys");
+    await foreach (k in field.Keys(["Enter", "Escape"], preventDefault: true)) {
+        Console.Print(k.Key);
+        if (k.Key == "Escape") {
+            break;
+        }
+    }
+    field.SetValue("done");
+    Console.Print(field.Value());
+    list.Clear();
+    Console.Print(Dom.FindAll("#messages li").Count);
+    Console.Print("finished");
+}
+
+await Main();

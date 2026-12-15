@@ -1,0 +1,8 @@
+error[C0272]: `extern Now` doesn't say what it uses
+  --> errors/C0272-extern-without-uses.crn:6:13
+   |
+ 6 | extern long Now();
+   |             ^^^ no `uses` clause
+   = note: the compiler can't see into JavaScript, so a binding can't claim to use nothing: declare what the JavaScript reaches, or `Ffi`
+help: declare `Ffi`
+

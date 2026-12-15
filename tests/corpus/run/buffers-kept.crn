@@ -40,7 +40,7 @@ int InLoop(Bytes p) {
     return int(b[0]);
 }
 
-void Main() uses Console {
+void Main() {
     let c = Cache();
     c.Set(5);
     Console.Print($"{Checksum(c)} {c.First()} {Checksum(c)}");

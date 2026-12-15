@@ -1,0 +1,7 @@
+error[C0234]: can't tell the full type of this value: it's `Result<_, int>`
+  --> errors/C0234-open-negative-literal.crn:8:18
+   |
+ 8 |             _ => Err(-1),
+   |                  ^^^^^^^ nothing here says the rest
+   = note: give it a type first, as in `let xs: List<int> = [];`
+

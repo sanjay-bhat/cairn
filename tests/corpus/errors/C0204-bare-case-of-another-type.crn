@@ -1,0 +1,8 @@
+// `Some`, `Ok`, `Err` and `None` are cases of an Option or a Result, never a new name: a
+// pattern of a type that has no such case can't match. `r is Some` was a binding that always
+// matched, true for an `Err`.
+let r: Result<int, string> = Err("no");
+Console.Print(r is Some);
+let o: int? = Some(1);
+Console.Print(o is Ok);
+Console.Print(o is Err(_));

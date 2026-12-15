@@ -15,7 +15,7 @@ Status: v0 draft. Modules are decisions [0039](../docs/decisions/0039-modules-ac
   using Acme.Orders;
   ```
 
-- **Any declaration can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The first part of a dotted name is looked for as a bare name first, then as a root namespace; so a root namespace can't be named after a standard module or type (`Math`, `Console`, `Std`, `List`). A full name works in a pattern too: `Acme.Shapes.Kind.Round(r)`.
+- **Any declaration of a project can be named in full** with no `using`: `Acme.Orders.Find("A-17")`. The standard library's namespaces are the exception: a file's `using` lines are what join their code to the program, so `Std.Json.Json.Write(x)` means what `Json.Write(x)` means in a file that opens `Std.Json`, and is an unknown name in one that doesn't, with the line to add as a certain fix ([decision 0081](../docs/decisions/0081-a-namespace-in-full-still-needs-its-using.md)). The first part of a dotted name is looked for as a bare name first, then as a root namespace; so a root namespace can't be named after a standard module or type (`Math`, `Console`, `Std`, `List`). A full name works in a pattern too: `Acme.Shapes.Kind.Round(r)`.
 - **A bare name** is looked for in the file's own scopes, then its namespace, then the namespaces it opens, then the prelude (the built-in types, `Option` and `Result`, `Console`, `Math`, `Assert`). A name in the file's own namespace wins over one from a `using`. A name found in two opened namespaces is an error that lists both: the order of `using` lines never changes what a program means.
 - **Only the entry file runs code.** It is the top of the program: it sees its namespace, and nothing sees it, neither its globals nor its functions. Every other file holds declarations and constants.
 - **A constant** is a top-level `let` of one name outside the entry file, which the compiler works out. It is a number, a string or a `bool`, and its value is literals and other constants with operators, number conversions (`long(Max)`), `Math.PI` and `Math.E`, and strings with constants inside (`$"up to {MaxRetries}"`, with no format, and no `double` or `float` turned into text). Its type is written unless its value is a single literal (a number, a string, `true` or `false`), and always when it is `public`. Constants may refer to each other in any order and across files; one that depends on itself, or whose arithmetic doesn't fit or divides by zero, is an error when compiled. A `var`, a statement, or a `let` whose value has to run is an error in any file but the entry file:
@@ -129,7 +129,20 @@ retry = "github.com/acme/cairn-retry@v1.2.0"
 
 [llm]
 default = "anthropic/claude-sonnet-5-5"
+
+[run]
+grant = ["Net"]           # what `cairn run` grants the program (chapter 3)
+
+[test]
+grant = ["Net"]           # what `cairn test` grants a test that asks with `[Allow(...)]`
+
+[modules]
+"canvas-confetti" = "canvas-confetti"    # an installed npm package
+"shapes"          = "./js/shapes.mjs"    # a file in the project
 ```
+
+- **`[run]` and `[test]`** each hold a `grant` list, written on one line, of capabilities by name ([decision 0063](../docs/decisions/0063-what-a-run-is-granted.md)). `cairn run` and `cairn test` grant nothing else, except the four every test has; a `--grant` flag adds to the list. A name that isn't a capability is an error when the manifest is read.
+- **`[modules]` lists the JavaScript modules the project's bindings may name** ([chapter 7](07-runtime.md#javascript-interop)), each with where it comes from: an npm package's name, or a file whose path starts with `./`, read from the project's folder and never from outside it. `cairn run` and `cairn test` hand a program the listed modules its `extern` declarations name, and no others; an `extern` naming a module the list doesn't have is an error when the project is checked, with the line to add. A file on its own has no manifest: `cairn run --module shapes=./shapes.mjs app.crn` hands one over. *(`[run]` and `[test]` are built; `[modules]` is built for files in the project, and npm packages are handed over from milestone 7, pinned by version and hash, decision 0068.)*
 
 ## Dependencies
 

@@ -20,7 +20,7 @@ interface Container<T> {
 }
 record Ints(List<int> Xs) : Container<int> { public List<int> Items() => Xs; }
 
-void Main() uses Console {
+void Main() {
     let b: B = Both(1);
     let r: B = Rev(1);
     let ra: A = Rev(1);

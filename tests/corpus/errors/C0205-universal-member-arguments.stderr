@@ -1,0 +1,30 @@
+error[C0205]: `ToString` takes 0 arguments, found 1
+  --> errors/C0205-universal-member-arguments.crn:5:10
+   |
+ 5 |     Some(words.ToString(w => w.Length >= minLength));
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+
+error[C0205]: `ToString` takes 0 arguments, found 1
+  --> errors/C0205-universal-member-arguments.crn:7:24
+   |
+ 7 | string Shown(int n) => n.ToString(1);
+   |                        ^^^^^^^^^^^^^ 
+
+error[C0205]: `Equals` takes 1 argument, found 2
+  --> errors/C0205-universal-member-arguments.crn:9:28
+   |
+ 9 | bool Same(List<int> xs) => xs.Equals(1, 2);
+   |                            ^^^^^^^^^^^^^^^ 
+
+error[C0204]: expected `List<int>`, found `int`
+  --> errors/C0205-universal-member-arguments.crn:9:38
+   |
+ 9 | bool Same(List<int> xs) => xs.Equals(1, 2);
+   |                                      ^ this is `int`
+
+error[C0205]: `GetHashCode` takes 0 arguments, found 1
+  --> errors/C0205-universal-member-arguments.crn:11:21
+   |
+11 | int Hash(int? n) => n.GetHashCode("x");
+   |                     ^^^^^^^^^^^^^^^^^^ 
+

@@ -1,0 +1,8 @@
+// A function lent to a plain `extern` can't wait (decision 0085): nothing can pause the
+// JavaScript between the program and the function it calls.
+
+
+[Js("forEach", module: "lists")]
+extern void Each(List<int> items, Func<int, Task<int>> visit) uses Ffi;
+
+Console.Print("unreached");

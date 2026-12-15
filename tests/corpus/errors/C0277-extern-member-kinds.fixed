@@ -1,0 +1,22 @@
+// What each kind of member asks of it (decision 0085): a property read takes nothing, a
+// property set takes its value and gives nothing, `new` gives its class, and `new` and a
+// static member call a constructor the class has to name.
+
+
+extern class Node {
+    static extern Node Make() uses Ffi;
+
+    [Js("size", get: true)]
+    extern int Size(int n) uses Ffi;
+
+    [Js("name", set: true)]
+    extern int Name(string n) uses Ffi;
+}
+
+[Js("Element")]
+extern class Element {
+    [Js(new: true)]
+    static extern int Create() uses Ffi;
+}
+
+Console.Print("unreached");

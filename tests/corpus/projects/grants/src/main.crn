@@ -1,0 +1,15 @@
+// The manifest's `[run]` list grants `Db`, which covers the `Db.Read` this file declares
+// (decision 0063). Without that list `cairn run` would refuse the program.
+uses Db.Read;
+
+interface Store {
+    int Count(string item) uses Db.Read;
+}
+
+class Shelf : Store {
+    int Count(string item) => item.Length;
+}
+
+int OnHand(Store store) uses Db.Read => store.Count("pen") + store.Count("ink");
+
+Console.Print(OnHand(Shelf()));

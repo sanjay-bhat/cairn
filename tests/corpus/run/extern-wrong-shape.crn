@@ -1,0 +1,12 @@
+// A value from JavaScript that isn't what the binding's type says stops the program,
+// naming the binding (decision 0068): `parseInt("x")` is `NaN`, which no `int` is, where
+// a conversion would have made it 0.
+//@ grant: Ffi
+//@ exit: 101
+//@ panic: `ParseInt` gave `NaN` from JavaScript, where its type says `int`
+uses Ffi;
+
+[Js("parseInt")]
+extern int ParseInt(string text) uses Ffi;
+
+Console.Print(ParseInt("x"));

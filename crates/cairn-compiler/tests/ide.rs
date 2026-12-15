@@ -440,7 +440,9 @@ fn renaming_any_name_in_a_working_program_leaves_it_working() {
             if !done.insert(places) {
                 continue;
             }
-            let mut edits = ide.rename(offset as u32, "zzRenamed9").unwrap();
+            let mut edits = ide
+                .rename(offset as u32, "zzRenamed9")
+                .unwrap_or_else(|e| panic!("{}, at {offset}: {e}", path.display()));
             edits.sort_by_key(|(s, _)| s.start);
             let mut out = src.clone();
             for (span, new) in edits.iter().rev() {

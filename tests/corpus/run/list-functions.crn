@@ -8,7 +8,7 @@ record Version(int Major, int Minor) {
 
 bool IsEven(int n) => n % 2 == 0;
 
-void Main() uses Console {
+void Main() {
     let xs = [5, 3, 8, 1, 9, 2];
     Console.Print($"{xs.Where(x => x > 2)} {xs.Where(IsEven)} {xs.Select(x => x * 10)} {xs.Select(x => $"<{x}>")}");
     Console.Print($"{xs.Any(x => x > 8)} {xs.Any(x => x > 9)} {xs.All(x => x > 0)} {xs.All(IsEven)}");

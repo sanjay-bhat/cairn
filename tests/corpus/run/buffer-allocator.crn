@@ -18,7 +18,7 @@ void Mark(Slot s) {
     s.Data[0] = v; s.Data[n - 1] = v; s.Data[n / 2] = v;
 }
 
-void Main() uses Console {
+void Main() {
     let live: List<Slot> = [];
     var r = 7;
     var bad = 0;

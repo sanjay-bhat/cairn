@@ -1,0 +1,16 @@
+["200 hi /a", "200 hi /b"]
+["404 none", "200 found"]
+["200 plain /a", "200 plain /b"]
+["200 waits /a", "200 waits /b"]
+["200 waits /a", "200 waits /b"]
+["200 plain /a", "200 plain /b"]
+["200 plain /a", "200 plain /b"]
+["201 /a", "201 /b"]
+[2, 4, 6]
+[2, 4, 6]
+["#1", "#2", "#3"]
+["A", "B"]
+[2, 4]
+x
+y
+[false]

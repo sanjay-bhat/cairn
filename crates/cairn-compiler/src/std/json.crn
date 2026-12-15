@@ -1,0 +1,25 @@
+// Std.Json (decision 0078): values written as JSON text and read from it. A record's field
+// is the property of its name in camelCase (`FullName` is `fullName`), or of its
+// `[Name("...")]`; an enum's case is its name, and with data an object with `kind`; a `None`
+// is a property left out; a map keyed by strings is an object. A `Bytes`, a class and a
+// function have no JSON.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Json;`. `Host.X(...)` calls the loader's own functions,
+// and only a file of the standard library may.
+
+/// Why a text isn't the JSON wanted: where in it (`$.items[2].cents`), what was wanted
+/// there, and what was found.
+public record JsonError(string Path, string Wanted, string Found);
+
+/// JSON text, written and read.
+public opaque record Json() {
+    /// `value` as JSON text. A number JSON can't hold (not finite) is written `null`.
+    public static string Write<T>(T value) => Host.JsonWrite(value);
+
+    /// `text` read as a `T`. Exactly, unless `strict: false`: a property the type doesn't
+    /// have is an `Err` that names it, as is one given twice. With `strict: false`, as a
+    /// client reads an API it doesn't own: a property fills the field of its name whatever
+    /// its case, `_` or `-`, and one the type doesn't have is passed over.
+    public static Result<T, JsonError> Read<T>(string text, bool strict = true) => Host.JsonRead<T>(text, strict);
+}

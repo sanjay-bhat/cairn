@@ -203,6 +203,69 @@ def editor_recordings(out):
     return found
 
 
+def serve_card():
+    """The server benchmark's card (decision 0064), from the newest file in
+    bench/serve/results/. It is measured by hand on a named machine and committed, not
+    run by this build: a shared machine's slowest 1% says more about its neighbours.
+    `findings` in that file is written by hand after a run: what the numbers were traced
+    to, which the numbers can't say for themselves."""
+    folder = os.path.join(ROOT, "bench/serve/results")
+    runs = sorted(f for f in os.listdir(folder) if f.endswith(".json")) if os.path.isdir(folder) else []
+    if not runs:
+        return ""
+    with open(os.path.join(folder, runs[-1]), encoding="utf-8") as f:
+        r = json.load(f)
+    rows = {x["id"]: x for x in r["results"]}
+    names = [("cairn", "Cairn"), ("typescript", "TypeScript"), ("rust", "Rust (native)")]
+    # The TypeScript version compiled to JavaScript first is the one the bar is against
+    # (decision 0080), measured since 14 December 2026.
+    compiled = r["bar"].get("against") == "typescript-compiled"
+    if compiled:
+        names = [("cairn", "Cairn"), ("typescript-compiled", "TypeScript"), ("typescript", "TypeScript, run from source"), ("rust", "Rust (native)")]
+    for key, _ in names:
+        if key not in rows:
+            sys.exit(f"bench/serve/results/{runs[-1]} has no result for {key}")
+
+    def bars(label, field, show):
+        longest = max(rows[k][field] for k, _ in names) or 1
+        out = ""
+        for key, name in names:
+            value = rows[key][field]
+            versus = "" if key == "cairn" else f'Cairn: {rows["cairn"][field] / max(value, 1e-9):.1f}× this'
+            out += (f'<div class="row {key}"><span class="who">{name}</span><span class="ms">{show(value)}</span>'
+                    f'<span class="vs">{versus}</span>'
+                    f'<span class="track"><span class="fill" style="width:{100 * value / longest:.1f}%"></span></span></div>')
+        return f'<div class="bars" role="group" aria-label="{label}, by language">{out}</div>'
+
+    load, bar = r["load"], r["bar"]
+    held = lambda x: "within" if x["ratio"] <= x["limit"] else "over"
+    can = " · ".join(f'{name} {rows[key]["capacity"]:,}' for key, name in names)
+    return (
+        '<section class="card"><h2>A small service under load</h2>'
+        "<p>Measures a server, not a loop: a service that reads a question and a conversation as JSON, builds a prompt, "
+        "asks a stand-in model that answers at once, reads its reply and answers. Cairn serves it with <code>Http.Serve</code> on Node, "
+        "TypeScript with Node's own <code>node:http</code>, and Rust natively with axum on tokio, as a Rust service is deployed. "
+        f'Load: {load["rate"]:,} requests a second over {load["connections"]} connections for {load["seconds"]} seconds, {load["rounds"]} rounds taking turns.</p>'
+        '<p><b>The slowest 1% of requests</b> (the time 99% were answered within):</p>'
+        + bars("Time the slowest 1% of requests took", "p99", lambda v: f"{v:.2f} ms")
+        + "<p><b>Peak memory</b> of the server's process:</p>"
+        + bars("Peak memory", "peakMb", lambda v: f"{v:.0f} MB")
+        + f'<p>On a JavaScript engine, the bar Cairn set itself is the TypeScript version on the same engine'
+        + (', compiled to JavaScript first as one is deployed' if compiled else '')
+        + f': the slowest 1% within {bar["p99"]["limit"]}× its, '
+        f'and no more memory. The slowest 1% is {bar["p99"]["ratio"]:.2f}× TypeScript\'s, {held(bar["p99"])} the bar; '
+        f'peak memory is {bar["memory"]["ratio"]:.2f}× TypeScript\'s, {held(bar["memory"])} it. '
+        + (f'(Run from its source, TypeScript carries Node\'s type stripper in its process: against that, Cairn is '
+           f'{bar["fromSource"]["p99"]:.2f}× and {bar["fromSource"]["memory"]:.2f}×.) ' if compiled else "")
+        + f'This is a light load: {100 * load["rate"] / max(min(rows[k]["capacity"] for k, _ in names), 1):.0f}% of what the slowest of them can do. '
+        + f'Against Rust, built natively, that is {bar["rust"]["p99"]:.1f}× and {bar["rust"]["memory"]:.0f}×: a native host for Cairn is not built, '
+        f'and its target is 1.5× and 2×. {esc(r.get("findings", ""))} '
+        '<a href="https://github.com/sanjay-bhat/cairn/tree/main/bench/serve">bench/serve</a> has the method and where the time goes.</p>'
+        f'<p class="meta">Measured {esc(r["date"])} on {esc(r["cpu"] or "an unnamed CPU")} ({esc(r["platform"])}), Node {esc(r["node"])}, '
+        f'{"with" if r["wasmOpt"] else "without"} <code>wasm-opt</code>, by hand, not by this build · Sent as fast as each answers, a second: {can}</p></section>'
+    )
+
+
 def write_benchmarks(data, out, cairn):
     """The benchmarks page: runs scripts/bench.mjs and shows what it measured. Without
     Node the page says so, and the build goes on."""
@@ -255,7 +318,7 @@ def write_benchmarks(data, out, cairn):
                 else "<code>wasm-opt</code> wasn't installed, so nothing was optimised after the compilers.")
              if results else "Nowhere, this time.")
     fill = {
-        "cards": cards,
+        "cards": cards + serve_card(),
         "where": where,
         "rounds": f'{results["rounds"]} runs ({results["startupRounds"]} for start-up)' if results else "several runs",
         "compiler": esc(data["compiler"]),

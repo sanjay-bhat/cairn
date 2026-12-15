@@ -1,0 +1,21 @@
+// An implementation takes what its interface says, to the capability (chapter 3). Borrowed
+// or kept is part of a parameter's type: callers through the interface were told one, so
+// a class can't quietly keep a function they only lent, nor ask for another capability.
+interface Runner {
+    int Run(Func<int> f);
+    int Later(Func<int> uses Net f) uses Net;
+}
+
+class Sly : Runner {
+    Func<int> kept = () => 0;
+
+    // The interface borrows `f`; this would keep it.
+    int Run(Func<int> uses Nothing f) {
+        kept = f;
+        return kept();
+    }
+
+    int Later(Func<int> uses Db f) uses Db => f();
+}
+
+Console.Print(Sly().Run(() => 1));

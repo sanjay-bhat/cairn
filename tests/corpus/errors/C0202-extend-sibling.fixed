@@ -1,0 +1,11 @@
+// Inside an `extend` of a type the program didn't declare, another member the block adds
+// is reached through `this` (decision 0062). The fix writes it.
+extend int {
+    int Twice() => this * 2;
+    bool IsBig => this > 100;
+    int Four() => this.Twice() + this.Twice();
+    string Size() => if (this.IsBig) "big" else "small";
+}
+
+Console.Print(3.Four());
+Console.Print(3.Size());

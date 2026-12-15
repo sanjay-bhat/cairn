@@ -1,0 +1,10 @@
+// `[Name("...")]` gives a record's field, or a field of an enum's case, another name in
+// JSON (decision 0078). It takes one name in quotes, and on anything else it names nothing.
+using Std.Json;
+
+[Name("order")]
+record Order([Name()] string Id, [Name(3)] int Cents, [Name("ok")] bool Paid);
+
+int Total([Name("n")] int cents) => cents;
+
+Console.Print(Json.Write(Order("A-1", Total(5), true)));

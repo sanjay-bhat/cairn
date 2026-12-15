@@ -1,0 +1,27 @@
+// A member binding is written in the body of its `extern class`, and nowhere else
+// (decision 0085): not in an `extend` block, a record, an enum or an interface, none of
+// which the build binds. More of a class that isn't the program's own, such as `Std.Dom`'s
+// `Element`, is bound by a function of a module that takes the object.
+using Std.Dom;
+uses Dom;
+
+extend Element {
+    [Js("offsetWidth", get: true)]
+    extern int Width() uses Ffi;
+}
+
+extend int {
+    [Js("Math.abs")]
+    extern int Abs() uses Ffi;
+}
+
+record Size(int W) {
+    [Js("Math.abs")]
+    extern int Bigger() uses Ffi;
+}
+
+interface Shape {
+    extern double Area() uses Ffi;
+}
+
+Console.Print(Dom.Body().Text());

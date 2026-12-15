@@ -1,0 +1,81 @@
+// Std.Crypto, the part that holds no key (decisions 0036, 0075 and 0085): hashes, a
+// comparison of secrets whose time says nothing, and checking a signature with a public
+// key. Every call is the host's Web Cryptography, so every one is `async`; none needs a
+// capability. Keys that sign or seal come in Phase 5, with `Secret<T>`.
+//
+// This file is part of the compiler. It is checked once, by the compiler's tests, and joined
+// to a program that says `using Std.Crypto;`. The `extern`s below reach the loader's own
+// `cairn:crypto`, which only a file of the standard library may.
+
+/// Why a key wasn't imported.
+public enum CryptoError {
+    /// Not a key of this kind, or not one written as its format says: what was wrong.
+    BadKey(string Why),
+}
+
+/// Hashing and comparing: `await Crypto.Sha256(data)`.
+public opaque record Crypto() {
+    /// The SHA-256 of `data`: 32 bytes.
+    public static async Bytes Sha256(Bytes data) => await HostCryptoDigest(256, data);
+
+    /// The SHA-512 of `data`: 64 bytes.
+    public static async Bytes Sha512(Bytes data) => await HostCryptoDigest(512, data);
+
+    /// Whether two secrets, a token or a tag, are the same, compared so that the time it
+    /// takes says nothing about where they differ: the host makes a key for this one call
+    /// and compares the two sides' HMACs, never the bytes themselves (decision 0036).
+    public static async bool Equal(Bytes a, Bytes b) => await HostCryptoEqual(a, b);
+}
+
+/// An Ed25519 public key, its 32 bytes. The algorithm is the key's type, never anything in
+/// the message (decision 0075).
+public record PublicKey(Bytes Raw) {
+    /// Whether `signature` is this key's on `message`. A key or a signature of the wrong
+    /// length is `false`.
+    public async bool Verify(Bytes message, Bytes signature) => await HostCryptoVerify(1, Raw, message, signature);
+}
+
+/// An ECDSA public key on P-256, the curve passkeys and digital credentials sign with
+/// (decision 0075), imported from a JWK or a COSE key, checked as a point on the curve.
+public opaque record P256PublicKey(Bytes Point) {
+    /// A key written as a JSON Web Key: `{"kty":"EC","crv":"P-256","x":...,"y":...}`.
+    public static async Result<P256PublicKey, CryptoError> ImportJwk(Bytes jwk) => match await HostCryptoImport(1, jwk) {
+        Ok(point) => Ok(P256PublicKey(Host.Kept(point))),
+        Err(e) => Err(CryptoError.BadKey(e.Message)),
+    };
+
+    /// A key written as a COSE key (RFC 9053), as WebAuthn hands one over: a CBOR map with
+    /// `kty` 2, `crv` 1, and its `x` and `y`.
+    public static async Result<P256PublicKey, CryptoError> ImportCose(Bytes cose) => match await HostCryptoImport(2, cose) {
+        Ok(point) => Ok(P256PublicKey(Host.Kept(point))),
+        Err(e) => Err(CryptoError.BadKey(e.Message)),
+    };
+
+    /// Whether `signature` is this key's on `message`, under SHA-256: raw (`r` then `s`, 64
+    /// bytes) or DER, as WebAuthn sends it.
+    public async bool Verify(Bytes message, Bytes signature) => await HostCryptoVerify(2, Point, message, signature);
+
+    /// The key as the curve's uncompressed point: `0x04`, then `x` and `y`. A copy, the
+    /// caller's own: writing to it changes nothing of the key.
+    public Bytes Raw => P256PublicKey.Copy(Point);
+
+    private static Bytes Copy(Bytes bytes) {
+        let out = Bytes(bytes.Count);
+        out.CopyFrom(bytes);
+        return out;
+    }
+}
+
+[Js("digest", module: "cairn:crypto")]
+async extern Bytes HostCryptoDigest(int bits, Bytes data);
+
+[Js("equal", module: "cairn:crypto")]
+async extern bool HostCryptoEqual(Bytes a, Bytes b);
+
+// The algorithm, 1 for Ed25519 and 2 for ECDSA on P-256, then the key's bytes.
+[Js("verify", module: "cairn:crypto")]
+async extern bool HostCryptoVerify(int algorithm, Bytes key, Bytes message, Bytes signature);
+
+// A P-256 key from a JWK (1) or a COSE key (2), as its uncompressed point.
+[Js("import", module: "cairn:crypto")]
+async extern Result<Bytes, JsError> HostCryptoImport(int format, Bytes key);

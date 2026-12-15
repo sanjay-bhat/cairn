@@ -212,7 +212,7 @@ fn documented_all(heading: &str) -> HashMap<String, String> {
 
 fn returns_a_question(t: &Ty) -> bool {
     match t {
-        Ty::Func(_, ret) => matches!(**ret, Ty::Option(_) | Ty::Result(..)),
+        Ty::Func(_, ret, _) => matches!(**ret, Ty::Option(_) | Ty::Result(..)),
         other => matches!(other, Ty::Option(_) | Ty::Result(..)),
     }
 }
@@ -290,6 +290,11 @@ fn the_written_list_and_the_compiler_agree() {
         let opt = Ty::Option(Box::new(Ty::Int));
         assert!(stdlib::option_method(&opt, name).is_some(), "{name}");
     }
+    // A `Result`'s own: its error changed (decision 0066).
+    assert!(doc.contains_key("MapErr"), "docs/stdlib.md lacks `MapErr`");
+    let res = Ty::Result(Box::new(Ty::Int), Box::new(Ty::Str));
+    assert!(stdlib::option_method(&res, "MapErr").is_some());
+    assert!(stdlib::option_method(&Ty::Option(Box::new(Ty::Int)), "MapErr").is_none());
     assert_eq!(doc.get("Unwrap").map(String::as_str), Some("Unwrap"));
     let numbers = documented_all("Numbers");
     for name in stdlib::MATH {
@@ -654,6 +659,7 @@ const EDGES: &[(&str, &str, &[&str])] = &[
         "OrElse",
         &["O.OrElse(() => None)", "R.OrElse(e => Err(e))"],
     ),
+    ("Option", "MapErr", &["R.MapErr(e => e.Length)"]),
     ("Option", "Unwrap", &["O.Unwrap()", "R.Unwrap()"]),
     ("Math", "Math.PI", &["Math.PI"]),
     ("Math", "Math.E", &["Math.E"]),
@@ -691,7 +697,7 @@ const PRELUDE: &str = "let E: List<int> = [];\nlet S: List<string> = [];\nList<i
 fn stmt(kind: &str, name: &str, call: &str) -> String {
     let void = type_of(kind)
         .iter()
-        .any(|t| matches!(stdlib::member(t, name), Some(Ty::Func(_, ret)) if *ret == Ty::Void));
+        .any(|t| matches!(stdlib::member(t, name), Some(Ty::Func(_, ret, _)) if *ret == Ty::Void));
     if void {
         format!("{call};\n")
     } else {

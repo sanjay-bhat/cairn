@@ -128,6 +128,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; f
     <h2>How to read these</h2>
     <ul>
       <li><b>Where they were measured.</b> {{where}} A shared machine is noisy, so each time is the best of {{rounds}}, with the languages taking turns.</li>
+      <li><b>The server is the odd one out.</b> It wasn't run by this build: a server's slowest requests need a machine with no neighbours, so it is measured by hand on the machine it names, and its numbers change when someone measures again. Its Rust is a native program, as a Rust service is deployed, not WebAssembly in the same engine.</li>
       <li><b>What Cairn is today.</b> Version 0.0: the compiler aims to be correct first. It doesn't yet remove allocations it could, and a string method is a call into the host. The parsing benchmark shows that most.</li>
       <li><b>Rust is the yardstick, not the rival.</b> Nobody is picking that fight. It manages memory by hand, compiles to plain WebAssembly, and here uses a fast hasher in place of its safe default. Cairn uses the engine's garbage collector. TypeScript is the closest comparison: the same engine, the same collector.</li>
       <li><b>What ships.</b> A Cairn module comes with a loader, a JavaScript file of about 16 KB that holds what every Cairn program shares; a Rust module carries its own allocator and formatting code inside it. The sizes above count both.</li>

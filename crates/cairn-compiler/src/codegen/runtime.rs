@@ -60,11 +60,20 @@ pub(super) enum Import {
     Track,
     /// `(buffer)`: it was freed by hand; forget it.
     Untrack,
+    /// `(buffer)`: a buffer the standard library holds inside a value of its own, which a
+    /// test isn't asked to free (`Host.Kept`).
+    Kept,
     Utf8Length,
+    /// `(string) -> bytes`: how long it is in UTF-8, when nothing is written after
+    /// (`text.ToBytes().Count`). `Utf8Length` keeps what it encoded for the write.
+    Utf8Count,
     /// `(string, address)`: writes its UTF-8 there.
     Utf8Write,
     /// `(address, length) -> string`, or null if the bytes aren't UTF-8.
     Utf8Read,
+    /// `(address, length) -> string`: the bytes as text, U+FFFD for what isn't UTF-8
+    /// (`Host.TextLossy`, decision 0082).
+    HostTextLossy,
     /// `(kind, left, right, offset)`: an `Assert` that didn't hold. Doesn't return.
     AssertFail,
     /// `(index, length)`: "index 5 is out of range for a string of length 3". Doesn't
@@ -123,6 +132,51 @@ pub(super) enum Import {
     /// paused does: each holds on to some of the engine's stack until then (milestone 5's
     /// review).
     TaskBreathe,
+    // What an `extern`'s compound values travel as between the module and the loader
+    // (decision 0069): plain arrays of numbers, booleans, strings and arrays, which the
+    // loader turns into the shapes chapter 7 promises, and back, checking as it goes.
+    /// `() -> array`
+    JsArray,
+    /// `(array, value)`
+    JsPush,
+    /// `(a, b) -> bool`: whether two host objects are the same one (decision 0085).
+    JsSame,
+    /// `(array, index) -> value`
+    JsAt,
+    /// `(array) -> int`
+    JsLen,
+    /// `(value) -> bool`: whether it is `undefined`, a `None`.
+    JsIsUndefined,
+    /// `() -> undefined`
+    JsUndefined,
+    /// The loader's own functions that the standard library's namespaces call as `Host.X`
+    /// (`check::std_ns::host`, decision 0077): `() -> i64` nanoseconds of the wall clock and
+    /// of the clock that never goes backwards; `(task, i64)` a pause of that many
+    /// nanoseconds; `(i32, i32) -> i32` and `() -> f64` from the host's generator.
+    HostNowNanos,
+    HostMonotonicNanos,
+    HostSleep,
+    /// `(task, waited for, i64) -> bool`: whether the task finished in time.
+    HostFinishes,
+    HostRandomInt,
+    HostRandomDouble,
+    /// `(plain, descriptor) -> string`: a value as JSON text; and `(text, descriptor,
+    /// strict) -> plain`: a text read as a value, a `Result` in the plain form (decision
+    /// 0078).
+    JsonWrite,
+    JsonRead,
+    /// `(event) -> bool`: whether a `Log` event is on (decision 0073).
+    LogOn,
+    /// `(event, message, values, error)`: a log record.
+    LogRecord,
+    JsFromI32,
+    JsFromI64,
+    JsFromF64,
+    JsFromBool,
+    JsToI32,
+    JsToI64,
+    JsToF64,
+    JsToBool,
 }
 
 /// Why a helper stopped the program. The loader turns the code into a message.
@@ -171,16 +225,19 @@ impl Import {
             Import::FormatLong => ("cairn", "format_long"),
             Import::HashSeed => ("cairn", "hash_seed"),
             Import::Pow => ("cairn", "pow"),
-            Import::Log => ("cairn", "log"),
+            Import::LogRecord => ("cairn", "log_record"),
             Import::Exp => ("cairn", "exp"),
             Import::ParseOk => ("cairn", "parse_ok"),
             Import::ParseLong => ("cairn", "parse_long"),
             Import::ParseDouble => ("cairn", "parse_double"),
             Import::Track => ("cairn", "track"),
             Import::Untrack => ("cairn", "untrack"),
+            Import::Kept => ("cairn", "kept"),
             Import::Utf8Length => ("cairn", "utf8_length"),
+            Import::Utf8Count => ("cairn", "utf8_count"),
             Import::Utf8Write => ("cairn", "utf8_write"),
             Import::Utf8Read => ("cairn", "utf8_read"),
+            Import::HostTextLossy => ("cairn", "host_text_lossy"),
             Import::AssertFail => ("cairn", "assert_fail"),
             Import::TaskStart => ("cairn", "task_start"),
             Import::TaskAwait => ("cairn", "task_await"),
@@ -199,6 +256,31 @@ impl Import {
             Import::StreamYield => ("cairn", "stream_yield"),
             Import::StreamClose => ("cairn", "stream_close"),
             Import::TaskBreathe => ("cairn", "task_breathe"),
+            Import::JsArray => ("cairn", "js_array"),
+            Import::JsPush => ("cairn", "js_push"),
+            Import::JsSame => ("cairn", "js_same"),
+            Import::JsAt => ("cairn", "js_at"),
+            Import::JsLen => ("cairn", "js_len"),
+            Import::JsIsUndefined => ("cairn", "js_is_undefined"),
+            Import::JsUndefined => ("cairn", "js_undefined"),
+            Import::HostNowNanos => ("cairn", "host_now_nanos"),
+            Import::HostMonotonicNanos => ("cairn", "host_monotonic_nanos"),
+            Import::HostSleep => ("cairn", "host_sleep"),
+            Import::HostFinishes => ("cairn", "host_finishes"),
+            Import::HostRandomInt => ("cairn", "host_random_int"),
+            Import::HostRandomDouble => ("cairn", "host_random_double"),
+            Import::JsonWrite => ("cairn", "json_write"),
+            Import::JsonRead => ("cairn", "json_read"),
+            Import::LogOn => ("cairn", "log_on"),
+            Import::Log => ("cairn", "log"),
+            Import::JsFromI32 => ("cairn", "js_from_i32"),
+            Import::JsFromI64 => ("cairn", "js_from_i64"),
+            Import::JsFromF64 => ("cairn", "js_from_f64"),
+            Import::JsFromBool => ("cairn", "js_from_bool"),
+            Import::JsToI32 => ("cairn", "js_to_i32"),
+            Import::JsToI64 => ("cairn", "js_to_i64"),
+            Import::JsToF64 => ("cairn", "js_to_f64"),
+            Import::JsToBool => ("cairn", "js_to_bool"),
             Import::StrIndexPanic => ("cairn", "str_index_panic"),
             Import::StrRuneNext => ("cairn", "str_rune_next"),
             Import::CharCodeAt => ("wasm:js-string", "charCodeAt"),
@@ -248,6 +330,52 @@ impl Import {
             Import::StreamYield => (vec![super::tasks::ANYREF, ValType::I32], vec![]),
             Import::StreamClose => (vec![ValType::EXTERNREF, ValType::I32], vec![]),
             Import::TaskBreathe => (vec![ValType::I32], vec![]),
+            Import::JsArray | Import::JsUndefined => (vec![], vec![ValType::EXTERNREF]),
+            Import::HostNowNanos | Import::HostMonotonicNanos => (vec![], vec![ValType::I64]),
+            Import::HostSleep => (vec![ValType::I32, ValType::I64], vec![]),
+            Import::HostFinishes => (
+                vec![ValType::I32, ValType::EXTERNREF, ValType::I64],
+                vec![ValType::I32],
+            ),
+            Import::HostRandomInt => (vec![ValType::I32, ValType::I32], vec![ValType::I32]),
+            Import::HostRandomDouble => (vec![], vec![ValType::F64]),
+            Import::JsonWrite => (
+                vec![ValType::EXTERNREF, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
+            Import::JsonRead => (
+                vec![ValType::EXTERNREF, ValType::I32, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
+            Import::LogOn => (vec![ValType::I32], vec![ValType::I32]),
+            Import::LogRecord => (
+                vec![
+                    ValType::I32,
+                    ValType::EXTERNREF,
+                    ValType::EXTERNREF,
+                    ValType::EXTERNREF,
+                ],
+                vec![],
+            ),
+            Import::JsPush => (vec![ValType::EXTERNREF, ValType::EXTERNREF], vec![]),
+            Import::JsSame => (
+                vec![ValType::EXTERNREF, ValType::EXTERNREF],
+                vec![ValType::I32],
+            ),
+            Import::JsAt => (
+                vec![ValType::EXTERNREF, ValType::I32],
+                vec![ValType::EXTERNREF],
+            ),
+            Import::JsLen | Import::JsIsUndefined | Import::JsToI32 | Import::JsToBool => {
+                (vec![ValType::EXTERNREF], vec![ValType::I32])
+            }
+            Import::JsFromI32 | Import::JsFromBool => {
+                (vec![ValType::I32], vec![ValType::EXTERNREF])
+            }
+            Import::JsFromI64 => (vec![ValType::I64], vec![ValType::EXTERNREF]),
+            Import::JsFromF64 => (vec![ValType::F64], vec![ValType::EXTERNREF]),
+            Import::JsToI64 => (vec![ValType::EXTERNREF], vec![ValType::I64]),
+            Import::JsToF64 => (vec![ValType::EXTERNREF], vec![ValType::F64]),
             Import::Print | Import::Write | Import::Panic => (vec![s], vec![]),
             Import::Trap => (vec![ValType::I32], vec![]),
             Import::IntToString => (vec![ValType::I32], vec![s]),
@@ -277,10 +405,10 @@ impl Import {
                 vec![ValType::Ref(RefType::EQREF), ValType::I32, ValType::I32],
                 vec![],
             ),
-            Import::Untrack => (vec![ValType::Ref(RefType::EQREF)], vec![]),
-            Import::Utf8Length => (vec![s], vec![ValType::I32]),
+            Import::Untrack | Import::Kept => (vec![ValType::Ref(RefType::EQREF)], vec![]),
+            Import::Utf8Length | Import::Utf8Count => (vec![s], vec![ValType::I32]),
             Import::Utf8Write => (vec![s, ValType::I32], vec![]),
-            Import::Utf8Read => (vec![ValType::I32, ValType::I32], vec![s]),
+            Import::Utf8Read | Import::HostTextLossy => (vec![ValType::I32, ValType::I32], vec![s]),
             Import::AssertFail => (vec![ValType::I32, s, s, ValType::I32], vec![]),
             Import::StrIndexPanic => (vec![ValType::I32, ValType::I32], vec![]),
             Import::StrRuneNext | Import::CharCodeAt => (vec![s, ValType::I32], vec![ValType::I32]),
@@ -518,6 +646,333 @@ const LOADER: &str = include_str!("loader.mjs");
 /// The JavaScript loader for `<name>.wasm`. `cairn build` writes it next to the module as
 /// `<name>.mjs`; `node <name>.mjs` runs the program.
 pub fn loader_js(wasm_file_name: &str) -> String {
+    static SHIPPED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let quoted = crate::diag::json_str(wasm_file_name);
-    LOADER.replace("\"__CAIRN_WASM__\"", &quoted)
+    SHIPPED
+        .get_or_init(|| without_comments(LOADER))
+        .replace("\"__CAIRN_WASM__\"", &quoted)
+}
+
+/// The loader for one module, as `cairn build` writes it: without the parts the module
+/// can't reach. A module that never logs has no `cairn.logs` section and imports neither
+/// `log_on` nor `log_record`, so the loader's logs (decision 0073) are left out, and a
+/// hello world stays within its size budget (decision 0007).
+pub fn loader_js_for(wasm_file_name: &str, wasm: &[u8]) -> String {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    // One loader for each set of regions kept, made once.
+    type Made = Mutex<HashMap<[bool; 8], &'static str>>;
+    static MADE: OnceLock<Made> = OnceLock::new();
+    // The loader's own modules a standard namespace joined to the program binds.
+    let own = super::extern_modules_all(wasm);
+    // `Http.Serve`: the server, which writes a log record for each request it answers.
+    let serve = own.iter().any(|m| m == "cairn:serve");
+    let logs = serve || !super::logs_lines(wasm).is_empty();
+    let host = imports_with_prefix(wasm, "host_");
+    let json = imports_with_prefix(wasm, "json_");
+    // The loader's own request function, for a module `Std.Http` is joined to.
+    let http = own.iter().any(|m| m == "cairn:http");
+    // `Std.Crypto`'s hashes and checks (decision 0085).
+    let crypto = own.iter().any(|m| m == "cairn:crypto");
+    // `Std.Dom`'s page kit (decision 0085).
+    let dom = own.iter().any(|m| m == "cairn:dom");
+    // The checks values cross by: for a module's `extern`s, what its logs carry, and JSON.
+    let bindings = logs || json || !super::externs_lines(wasm).is_empty();
+    if logs && host && json && http && serve && crypto && dom {
+        return loader_js(wasm_file_name);
+    }
+    let made = MADE.get_or_init(|| Mutex::new(HashMap::new()));
+    let shipped = *made
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry([logs, host, json, http, serve, bindings, crypto, dom])
+        .or_insert_with(|| {
+            let mut src = LOADER.to_string();
+            if !logs {
+                src = without_region(&src, "logs", "const makeLogs = () => ({});");
+            }
+            if !host {
+                src = without_region(
+                    &src,
+                    "host",
+                    "const makeHost = () => ({ imports: {}, timer: () => ({ done: Promise.resolve(), stop() {} }) });",
+                );
+                src = without_region(&src, "host-wait", "");
+            }
+            if !json {
+                src = without_region(&src, "json", "const makeJson = () => ({});");
+            }
+            if !http {
+                src = without_region(&src, "http", "const OWN_HTTP = null;");
+            }
+            if !dom {
+                src = without_region(&src, "dom", "const OWN_DOM = null;");
+            }
+            if !crypto {
+                src = without_region(&src, "crypto", "const OWN_CRYPTO = null;");
+            }
+            if !serve {
+                src = without_region(
+                    &src,
+                    "serve",
+                    "const OWN_SERVE = null;\nconst makeServer = null;\nconst commandServes = null;",
+                );
+            }
+            if !bindings {
+                src = without_region(
+                    &src,
+                    "bindings",
+                    "const bindExterns = () => ({ __proto__: null });",
+                );
+            }
+            Box::leak(without_comments(&src).into_boxed_str())
+        });
+    let quoted = crate::diag::json_str(wasm_file_name);
+    shipped.replace("\"__CAIRN_WASM__\"", &quoted)
+}
+
+/// Whether the module imports a function of the loader's whose name starts with `prefix`.
+fn imports_with_prefix(wasm: &[u8], prefix: &str) -> bool {
+    wasmparser::Parser::new(0).parse_all(wasm).any(|p| match p {
+        Ok(wasmparser::Payload::ImportSection(reader)) => reader
+            .into_imports()
+            .flatten()
+            .any(|i| i.module == "cairn" && i.name.starts_with(prefix)),
+        _ => false,
+    })
+}
+
+/// `src` with the lines from `// @region name` to `// @end name` replaced by `stub`.
+fn without_region(src: &str, name: &str, stub: &str) -> String {
+    let begin = format!("// @region {name}");
+    let end = format!("// @end {name}");
+    let mut out = String::with_capacity(src.len());
+    let mut inside = false;
+    // A marker is its own line, indented or not, followed by nothing or by `: why`: so
+    // `host` never matches `host-wait`.
+    let begins = |line: &str| {
+        let t = line.trim_start();
+        t == begin
+            || t.strip_prefix(&begin)
+                .is_some_and(|rest| rest.starts_with(':'))
+    };
+    for line in src.lines() {
+        if begins(line) {
+            inside = true;
+            out.push_str(stub);
+            out.push('\n');
+        } else if inside {
+            inside = line.trim_start() != end;
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The loader as it ships: its first line (what wrote it), and none of its other comment
+/// lines or blank lines, which are a fifth of it and count against hello world's size budget
+/// (decision 0007). Whole lines only: a comment after code stays. That is safe because no
+/// string or template literal in the loader spans lines, which
+/// `the_loader_has_no_string_that_spans_lines` holds it to.
+fn without_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut in_block = false;
+    for (i, line) in src.lines().enumerate() {
+        let t = line.trim();
+        if in_block {
+            in_block = !t.ends_with("*/");
+            continue;
+        }
+        if i > 0 && (t.is_empty() || t.starts_with("//")) {
+            continue;
+        }
+        if t.starts_with("/*") {
+            in_block = !t.ends_with("*/");
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod loader_tests {
+    use super::*;
+
+    /// A module gets a loader without the parts it can't reach: the logs without a
+    /// `cairn.logs` section, the clock and the generator without a `host_` import.
+    #[test]
+    fn a_module_gets_a_loader_without_what_it_cannot_reach() {
+        let full = loader_js("p.wasm");
+        let bare = b"\0asm\x01\0\0\0".to_vec();
+        let mut logs = bare.clone();
+        logs.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
+        // A module that imports the named functions of the loader's.
+        let importing = |names: &[&str]| {
+            use wasm_encoder::{EntityType, ImportSection, Module, TypeSection, ValType};
+            let mut types = TypeSection::new();
+            types.ty().function([], [ValType::I64]);
+            let mut imports = ImportSection::new();
+            for name in names {
+                imports.import("cairn", name, EntityType::Function(0));
+            }
+            let mut m = Module::new();
+            m.section(&types);
+            m.section(&imports);
+            m.finish()
+        };
+        let host = importing(&["host_now_nanos"]);
+        let mut both = host.clone();
+        both.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
+        let has = |js: &str, what: &str| js.contains(what);
+        let slim = loader_js_for("p.wasm", &bare);
+        assert!(!has(&slim, "log_record") && !has(&slim, "host_now_nanos"));
+        assert!(
+            has(&slim, "const makeLogs = () => ({});"),
+            "the logs' stub is missing"
+        );
+        assert!(
+            has(&slim, "const makeHost = () =>"),
+            "the host's stub is missing"
+        );
+        assert!(
+            full.len() > slim.len() + 8000,
+            "{} against {}",
+            full.len(),
+            slim.len()
+        );
+        // The checks values cross by go with a module's bindings and its logs, and with
+        // nothing else: a hello world carries none of them.
+        assert!(has(&slim, "const bindExterns = () =>") && !has(&slim, "function fromShape"));
+        let logging = loader_js_for("p.wasm", &logs);
+        assert!(has(&logging, "log_record") && !has(&logging, "host_now_nanos"));
+        assert!(has(&logging, "function toShape"));
+        let timing = loader_js_for("p.wasm", &host);
+        assert!(!has(&timing, "log_record") && has(&timing, "host_now_nanos"));
+        assert!(!has(&timing, "function fromShape"));
+        let binding = {
+            let mut m = bare.clone();
+            m.extend(super::super::externs_section(&[
+                "{\"types\":{}}".to_string()
+            ]));
+            loader_js_for("p.wasm", &m)
+        };
+        assert!(has(&binding, "function fromShape") && !has(&binding, "log_record"));
+        assert!(
+            has(&timing, "host_sleep"),
+            "the host-wait region went with the host's"
+        );
+        assert!(!has(&loader_js_for("p.wasm", &both), "function jsonParse"));
+        // JSON goes with the checks values cross by, and a module with every part gets
+        // the whole loader.
+        let json = loader_js_for("p.wasm", &importing(&["json_read"]));
+        assert!(has(&json, "function jsonParse") && has(&json, "function fresh"));
+        assert!(!has(&json, "log_record") && !has(&slim, "function jsonParse"));
+        let mut all = importing(&["host_now_nanos", "json_read"]);
+        all.extend(super::super::logs_section(&["{\"types\":{}}".to_string()]));
+        assert!(!has(
+            &loader_js_for("p.wasm", &all),
+            "async function httpSend"
+        ));
+        // The loader's own request function goes with a binding of `cairn:http`, and its
+        // server with one of `cairn:serve`, which writes a record for each request and so
+        // brings the logs. A module with both gets the whole loader.
+        let send = "{\"name\":\"Send\",\"module\":\"cairn:http\",\"js\":\"send\",\"params\":[],\"ret\":\"void\"}";
+        let next = "{\"name\":\"Next\",\"module\":\"cairn:serve\",\"js\":\"next\",\"params\":[],\"ret\":\"void\"}";
+        let with = |base: &[u8], externs: &[&str]| {
+            let mut m = base.to_vec();
+            let mut list: Vec<String> = externs.iter().map(|e| e.to_string()).collect();
+            list.push("{\"types\":{}}".to_string());
+            m.extend(super::super::externs_section(&list));
+            loader_js_for("p.wasm", &m)
+        };
+        let requesting = with(&all, &[send]);
+        assert!(has(&requesting, "async function httpSend"));
+        assert!(!has(&requesting, "function makeServer"));
+        let serving = with(&bare, &[next]);
+        assert!(has(&serving, "function makeServer") && has(&serving, "log_record"));
+        assert!(!has(&serving, "async function httpSend"));
+        // `Std.Crypto`'s module goes with a binding of `cairn:crypto` and nothing else.
+        let digest = "{\"name\":\"Digest\",\"module\":\"cairn:crypto\",\"js\":\"digest\",\"params\":[],\"ret\":\"void\"}";
+        assert!(!has(&requesting, "cryptoDigest"));
+        assert!(has(&with(&bare, &[digest]), "cryptoDigest"));
+        let find = "{\"name\":\"Find\",\"module\":\"cairn:dom\",\"js\":\"find\",\"params\":[],\"ret\":\"void\"}";
+        assert!(!has(&requesting, "DOM_SCHEMES") && has(&with(&bare, &[find]), "DOM_SCHEMES"));
+        assert_eq!(with(&all, &[send, next, digest, find]), full);
+        // The markers are where `without_region` looks for them, each once.
+        for name in [
+            "logs",
+            "host",
+            "host-wait",
+            "bindings",
+            "json",
+            "http",
+            "serve",
+            "crypto",
+            "dom",
+        ] {
+            let begin = format!("// @region {name}:");
+            let end = format!("// @end {name}\n");
+            assert_eq!(LOADER.matches(&begin).count(), 1, "{name}");
+            assert_eq!(LOADER.matches(&end).count(), 1, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_loader_has_no_string_that_spans_lines() {
+        // A line with an odd number of backticks or quotes opens a string another line
+        // closes, and stripping whole comment lines inside it would change its text.
+        for (i, line) in LOADER.lines().enumerate() {
+            let code = line.split(" // ").next().unwrap_or(line);
+            let ticks = code.matches('`').count() - code.matches("\\`").count();
+            assert!(
+                ticks % 2 == 0,
+                "loader.mjs line {}: a template literal spans lines",
+                i + 1
+            );
+        }
+        // A block comment ends at the end of its line, so nothing after `*/` is dropped.
+        let mut in_block = false;
+        for (i, line) in LOADER.lines().enumerate() {
+            let t = line.trim();
+            if t.starts_with("/*") || in_block {
+                if let Some(at) = t.find("*/") {
+                    assert_eq!(
+                        at + 2,
+                        t.len(),
+                        "loader.mjs line {}: code after `*/`",
+                        i + 1
+                    );
+                    in_block = false;
+                } else {
+                    in_block = true;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_shipped_loader_keeps_every_line_of_code() {
+        let shipped = without_comments(LOADER);
+        assert!(shipped.starts_with("// Loader written by `cairn build`"));
+        let code = |s: &str| {
+            s.lines()
+                .filter(|l| {
+                    let t = l.trim();
+                    !(t.is_empty()
+                        || t.starts_with("//")
+                        || t.starts_with('*')
+                        || t.starts_with("/*"))
+                })
+                .count()
+        };
+        assert_eq!(code(&shipped), code(LOADER));
+        assert!(
+            shipped.len() * 10 < LOADER.len() * 9,
+            "comments are more than a tenth of it"
+        );
+    }
 }

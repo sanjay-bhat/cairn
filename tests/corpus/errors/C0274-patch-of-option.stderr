@@ -1,0 +1,7 @@
+error[C0274]: `Patch<int?>` can't cross to JavaScript: `Set(None)` would read as `Keep` or `Clear`
+  --> errors/C0274-patch-of-option.crn:9:8
+   |
+ 9 | extern Result<Change, JsError> Read(string text) uses Ffi;
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ can't cross to JavaScript
+   = note: chapter 7's table says how each type crosses
+

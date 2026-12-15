@@ -6,7 +6,7 @@ int Sum(Bytes b) {
     return total;
 }
 
-void Main() uses Console {
+void Main() {
     let b = Bytes(4);
     b[0] = 1; b[1] = 2; b[3] = 250;
     b[1] += 5;
@@ -47,7 +47,7 @@ void Main() uses Console {
 Buffer<T> Zeros<T>(int n) => Buffer<T>(n);
 Buffer<T> Packed<T>(List<T> xs) => xs.ToBuffer();
 
-void Generic() uses Console {
+void Generic() {
     let marked = "\u{FEFF}x";
     Console.Print($"{Zeros<double>(2)} {Packed([1, 2])} {Zeros<byte>(1)} {marked.ToBytes().ToText() == Some(marked)}");
 }

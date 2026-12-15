@@ -1,0 +1,34 @@
+// What a function uses is part of what other files are checked against (chapter 3,
+// decision 0048): its clause, and the clause on a parameter's function type.
+public interface Store {
+    int Count(string item) uses Db.Read;
+    void Take(string item, int n) uses Db.Write;
+}
+
+// A stand-in that uses nothing, where a database is asked for.
+public class Shelf : Store {
+    Map<string, int> held = Map();
+
+    public int Count(string item) => held.Get(item) ?? 0;
+
+    public void Take(string item, int n) {
+        held[item] = Count(item) - n;
+    }
+}
+
+public Store Open() => Shelf();
+
+// Borrowed: this file can't tell what `each` uses, and whoever calls `Sum` answers for it.
+public int Sum(List<string> items, Func<string, int> each) {
+    var total = 0;
+    foreach (item in items) {
+        total += each(item);
+    }
+    return total;
+}
+
+// Kept, so its type says what it may use.
+public record Check(string Item, Func<string, int> uses Db.Read Count);
+
+// A constant's value uses nothing: this one reads the store.
+public let OnHand: int = Open().Count("pen");

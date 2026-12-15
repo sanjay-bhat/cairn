@@ -1,0 +1,21 @@
+// The entry file declares for its statements. `Db.Read` is here and `Db.Write` isn't, so
+// `Take` is refused, and so is a function that writes where one that reads is wanted.
+uses Db.Read;
+
+using Acme.Stock;
+
+let store = Open();
+
+// `Sum` borrows the lambda, and the lambda reads: the line above covers it.
+Console.Print(Sum(["pen", "ink"], item => store.Count(item)));
+
+let check = Check("pen", item => store.Count(item));
+Console.Print(check.Count("pen"));
+
+store.Take("pen", 1);
+
+let wrong = Check("ink", item => {
+    store.Take(item, 1);
+    return 0;
+});
+Console.Print(wrong.Item);

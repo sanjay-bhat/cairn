@@ -13,5 +13,6 @@
 | [history/](history/README.md) | How Cairn got here, told three ways (for experienced developers and agents, for new developers, and as a storybook). Published with a search over everything at <https://cairnlang.ing/history/> |
 | [errors.md](errors.md) | Every error code |
 | [editors.md](editors.md) | Using Cairn in an editor: the language server and the editor packages |
+| [deploying.md](deploying.md) | Deploying a service: what you ship, how to start it, the memory flag `cairn run` passes for you, logs, stopping, and what isn't built yet |
 | [agents.md](agents.md) | Using Cairn from a coding agent: `cairn mcp` and typed holes |
 | [../brand/](../brand/BRAND.md) | Logo, colours and usage rules. Logo sheet at <https://cairnlang.ing/brand/> |

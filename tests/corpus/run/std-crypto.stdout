@@ -1,0 +1,17 @@
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+64
+true
+false
+false
+true
+false
+false
+true
+true
+false
+false
+65
+true
+Err(BadKey(Why: "its `crv` isn't `P-256`"))
+Err(BadKey(Why: "it isn't JSON"))
+Err(BadKey(Why: "its `crv` (-1) isn't 1, P-256"))

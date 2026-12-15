@@ -181,7 +181,7 @@ impl Gen<'_> {
     pub(super) fn task_all_body(&mut self, t: &Ty, f: Option<&Ty>) -> Option<Body> {
         let r = t.all_of();
         let inputs = match f {
-            Some(Ty::Func(ps, _)) => Ty::List(Box::new(ps.first()?.clone())),
+            Some(Ty::Func(ps, _, _)) => Ty::List(Box::new(ps.first()?.clone())),
             Some(_) => return None,
             None => Ty::List(Box::new(Ty::Task(Box::new(t.clone())))),
         };
@@ -483,7 +483,7 @@ impl Gen<'_> {
                 give(&mut g);
                 g.emit(I::End);
             }
-            (1, Some(base), Ty::Func(_, r)) => {
+            (1, Some(base), Ty::Func(_, r, _)) => {
                 g.emit(I::LocalGet(1));
                 unbox(&mut g);
                 g.call_local(base, 1);
@@ -618,8 +618,15 @@ impl FnGen<'_, '_> {
             }
         } else {
             let f = given.get(1).ok_or(())?;
-            let fty = self.ty(&f.value);
-            let Ty::Func(_, fr) = &fty else {
+            // A function that gives a `T` stands for one that gives a `Task<T>` (decision
+            // 0078): `expr_as`, below, makes it one.
+            let fty = match self.ty(&f.value) {
+                Ty::Func(ps, r, caps) if !matches!(&*r, Ty::Task(_)) => {
+                    Ty::Func(ps, Box::new(Ty::Task(r)), caps)
+                }
+                other => other,
+            };
+            let Ty::Func(_, fr, _) = &fty else {
                 return Err(());
             };
             let Ty::Task(t) = &**fr else {
@@ -849,7 +856,7 @@ impl FnGen<'_, '_> {
 
     /// With a task on the stack, or a tuple of them (`t`): waits, and leaves what they
     /// produced. A tuple's tasks are all running already; they are waited for in order.
-    fn await_value(&mut self, t: &Ty, span: Span) -> R<Ty> {
+    pub(super) fn await_value(&mut self, t: &Ty, span: Span) -> R<Ty> {
         match t {
             Ty::Task(inner) => {
                 let task = self.task_global(TASK);
@@ -926,6 +933,21 @@ impl FnGen<'_, '_> {
     /// Calls `import`, which may pause this stack: the task globals are saved around it,
     /// since other stacks run while this one waits.
     pub(super) fn pause(&mut self, import: Import) {
+        self.pause_on(Some(import), None);
+    }
+
+    /// The same, around a call to an `async extern`'s import.
+    pub(super) fn pause_call(&mut self, key: FuncKey) {
+        self.pause_on(None, Some(key));
+    }
+
+    /// The task this code runs in, for a host function that pauses it.
+    pub(super) fn task_id(&mut self) {
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+    }
+
+    fn pause_on(&mut self, import: Option<Import>, key: Option<FuncKey>) {
         let saved = match self.saved {
             Some(l) => l,
             None => {
@@ -942,7 +964,11 @@ impl FnGen<'_, '_> {
             self.emit(I::GlobalGet(g));
             self.emit(I::LocalSet(saved + k as u32));
         }
-        self.import(import);
+        match (import, key) {
+            (Some(i), _) => self.import(i),
+            (None, Some(k)) => self.call(k),
+            (None, None) => {}
+        }
         for k in 0..STARTED {
             let g = self.task_global(k);
             self.emit(I::LocalGet(saved + k as u32));
@@ -951,7 +977,7 @@ impl FnGen<'_, '_> {
         // Starting a task adds one to what this stack has started; any other pause was one,
         // and it starts counting again.
         let g = self.task_global(STARTED);
-        if import == Import::TaskStart {
+        if import == Some(Import::TaskStart) {
             self.emit(I::LocalGet(saved + STARTED as u32));
             self.emit(I::I32Const(1));
             self.emit(I::I32Add);
@@ -1003,6 +1029,37 @@ impl FnGen<'_, '_> {
         self.emit(I::End);
         self.emit(I::LocalGet(outer));
         self.emit(I::GlobalSet(owner));
+    }
+
+    /// `await Host.Sleep(nanos)` in a standard namespace (decision 0077): a pause the loader
+    /// ends after that long, or when the task is cancelled, which then unwinds.
+    pub(super) fn host_sleep(&mut self, nanos: &Expr) -> R<Ty> {
+        let task = self.task_global(TASK);
+        self.emit(I::GlobalGet(task));
+        if self.expr_as(nanos, &Ty::Long)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        self.pause(Import::HostSleep);
+        self.cancelled_check();
+        Ok(Ty::Void)
+    }
+
+    /// `await Host.Finishes(task, nanos)` in `Std.Time` (decision 0077): a pause that ends
+    /// when the task does, giving true, or after that long, giving false with the task
+    /// cancelled.
+    pub(super) fn host_finishes(&mut self, task: &Expr, nanos: &Expr) -> R<Ty> {
+        let me = self.task_global(TASK);
+        self.emit(I::GlobalGet(me));
+        let t = self.ty(task);
+        if self.expr_as(task, &t)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        if self.expr_as(nanos, &Ty::Long)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        self.pause(Import::HostFinishes);
+        self.cancelled_check();
+        Ok(Ty::Bool)
     }
 
     /// After a pause: if the task is being cancelled, or what it waited for was, it
@@ -1091,5 +1148,75 @@ impl Gen<'_> {
             )
             .collect();
         fields.iter().any(|f| self.holds_work_in(f, seen))
+    }
+}
+
+impl Gen<'_> {
+    /// The producer of a stream from the host (decision 0085), given the handle `open`
+    /// made: waits for each item (`next`, a pause the loader ends when the iterator gives
+    /// one, finishes, or the task is cancelled, when it tells the iterator it's done), takes
+    /// it with a result's checks (`take`), and yields it. Left at a `yield`, it tells the
+    /// iterator itself (`close`).
+    pub(super) fn host_stream_body(&mut self, key: &str, item: &Ty) -> Option<Body> {
+        let at = |m: &Gen, name: String| {
+            m.externs
+                .iter()
+                .position(|x| x.name == name)
+                .map(|k| FuncKey::Extern(k as u32))
+        };
+        let open = at(self, key.to_string())?;
+        let FuncKey::Extern(opens) = open else {
+            return None;
+        };
+        let params = self.externs[opens as usize].sig.0.clone();
+        let next = at(self, format!("{key}#next"))?;
+        let take = at(self, format!("{key}#take"))?;
+        let close = at(self, format!("{key}#close"))?;
+        let mut g = FnGen::new(self, Ty::Void, false);
+        g.nparams = params.len() as u32;
+        g.open_owner(false);
+        let boxed = g.m.box_type(item).ok()?;
+        let raw = super::crosses_as_itself(item) || g.m.is_host(item);
+        let task = g.task_global(TASK);
+        // The call itself, made when the stream is first asked for an item: a stream that
+        // is made and never read runs nothing of the JavaScript (chapter 4).
+        let h = g.new_local(ValType::EXTERNREF);
+        for k in 0..params.len() {
+            g.emit(I::LocalGet(k as u32));
+        }
+        g.call(open);
+        g.emit(I::LocalSet(h));
+        g.emit(I::Block(BlockType::Empty));
+        g.emit(I::Loop(BlockType::Empty));
+        g.task_id();
+        g.emit(I::LocalGet(h));
+        g.pause_call(next);
+        let ready = g.new_local(ValType::I32);
+        g.emit(I::LocalSet(ready));
+        g.cancelled_check();
+        g.emit(I::LocalGet(ready));
+        g.emit(I::I32Eqz);
+        g.emit(I::BrIf(1));
+        g.emit(I::LocalGet(h));
+        g.call(take);
+        if !raw {
+            g.plain_in(item);
+        }
+        g.emit(I::StructNew(boxed));
+        g.emit(I::GlobalGet(task));
+        g.pause(Import::StreamYield);
+        g.emit(I::GlobalGet(task));
+        g.import(Import::TaskState);
+        g.emit(I::If(BlockType::Empty));
+        g.emit(I::LocalGet(h));
+        g.call(close);
+        g.emit(I::End);
+        g.cancelled_check();
+        g.emit(I::Br(0));
+        g.emit(I::End);
+        g.emit(I::End);
+        g.close_owner();
+        g.emit(I::End);
+        Some(g.finish((params, Vec::new()), format!("{key}.stream")))
     }
 }

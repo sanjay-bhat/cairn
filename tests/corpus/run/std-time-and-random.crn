@@ -1,0 +1,53 @@
+//@ grant: Clock,Random
+// `Std.Time` and `Std.Random` (decision 0077), written in Cairn and joined to a program that
+// opens them. What this prints is the same on every run and every host: lengths of time,
+// instants read and written, and the wall clock, a stopwatch, a sleep, a timeout and the
+// generator only where the answer can't vary. Its tests run on `cairn test`'s virtual clock
+// and seeded generator, where every answer is exact.
+using Std.Time;
+using Std.Random;
+uses Clock, Random;
+
+async string After(long ms) uses Clock {
+    await Time.Sleep(Duration.Milliseconds(ms));
+    return $"after {ms}ms";
+}
+
+foreach (d in [Duration.Zero(), Duration.Nanoseconds(500L), Duration.Microseconds(1500L), Duration.Milliseconds(250L), Duration.Seconds(90L), Duration.Hours(25L).Plus(Duration.Milliseconds(5L)), Duration.Seconds(-3L)]) {
+    Console.Print(d);
+}
+let lengths = [Duration.Minutes(2L), Duration.Seconds(30L), Duration.Hours(1L)];
+lengths.Sort();
+Console.Print(lengths);
+Console.Print(Duration.Milliseconds(1500L).TotalSeconds);
+Console.Print(Instant.FromUnixMilliseconds(0L));
+Console.Print(Instant.Parse("2026-12-12T03:30:00.25-06:00"));
+Console.Print(Instant.Parse("2023-02-29T00:00:00Z"));
+let launch = Instant.Parse("2026-01-01T00:00:00Z").Unwrap();
+Console.Print(launch.Plus(Duration.Days(45L)).Since(launch));
+Console.Print(Time.Now().CompareTo(launch) > 0);
+let watch = Stopwatch.Start();
+Console.Print(await After(20L));
+Console.Print(watch.Elapsed().TotalMilliseconds >= 15L);
+Console.Print(await After(10L).WithTimeout(Duration.Seconds(5L)));
+Console.Print(Random.Int(4, 5));
+Console.Print(Random.Pick(["only"]));
+Console.Print(Random.Id().Length);
+
+test "the virtual clock starts at a known moment and moves only by sleeping" {
+    Assert.Equal("2026-01-01T00:00:00.000Z", $"{Time.Now()}");
+    let watch = Stopwatch.Start();
+    Assert.Equal("after 60000ms", await After(60000L));
+    Assert.Equal("1m0s", $"{watch.Elapsed()}");
+    Assert.Equal("2026-01-01T00:01:00.000Z", $"{Time.Now()}");
+}
+
+test "a task that runs too long is cut off at its limit" {
+    let r = await After(60000L).WithTimeout(Duration.Seconds(30L));
+    Assert.Equal("Err(TimedOut(After: 30s))", $"{r}");
+}
+
+test "the seeded generator gives the same numbers on every run" {
+    let rolls = [Random.Int(1, 7), Random.Int(1, 7), Random.Int(1, 7), Random.Int(1, 7)];
+    Assert.Equal([5, 6, 3, 3], rolls);
+}

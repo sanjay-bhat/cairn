@@ -1,0 +1,9 @@
+[package]
+name = "shapes-app"
+
+# What `cairn run` grants (decision 0063), and the JavaScript the bindings may name.
+[run]
+grant = ["Dom"]
+
+[modules]
+"shapes" = "./js/shapes.mjs"

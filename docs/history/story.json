@@ -3165,6 +3165,861 @@
           "sources": [
             "decision:0060"
           ]
+        },
+        {
+          "id": "d0061-uses-checked",
+          "title": "The permission slips get checked",
+          "scene": "code",
+          "caption": "`uses` had been written since the first day and never checked. Now a call that needs the network, from a function that doesn't say so, is an error with the fix attached.",
+          "file": "tests/corpus/errors/C0261-uses-missing.crn",
+          "lines": [
+            "async string Fetch(string url) uses Net => ...;",
+            "",
+            "async string Title(string url) =>",
+            "    await Fetch(url);",
+            "",
+            "// `Title` calls `Fetch`, which uses Net",
+            "// help: declare it on `Title`"
+          ],
+          "stamp": "C0261",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "Each of these can be relaxed without breaking a program. None can be tightened later without breaking one."
+            }
+          ],
+          "sources": [
+            "decision:0061",
+            "decision:0048",
+            "doc:tests/corpus/errors/C0261-uses-missing.crn"
+          ]
+        },
+        {
+          "id": "d0062-extend-any-type",
+          "title": "The fuzzer finds the one gap",
+          "scene": "code",
+          "caption": "One gap in the new check was written down and held by a test program. The fuzzer went through it in a night: with any `extend int` in a program, a call to a method that didn't exist passed the check. So the feature was built instead of the gap being listed.",
+          "file": "tests/corpus/run/extend-standard-types.crn",
+          "lines": [
+            "extend int {",
+            "    int Twice() => this * 2;",
+            "    int Reads(Store store) uses Db.Read =>",
+            "        store.Count(\"a\") + this;",
+            "}",
+            "",
+            "Console.Print(3.Twice());   // 6",
+            "// 3.Thrice() is C0203 again"
+          ],
+          "stamp": "0062",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "The grammar, chapter 1 and the bodies already being checked all say the feature exists."
+            }
+          ],
+          "sources": [
+            "decision:0062",
+            "decision:0061",
+            "doc:tests/corpus/run/extend-standard-types.crn"
+          ]
+        },
+        {
+          "id": "d0063-who-grants",
+          "title": "Somebody has to say yes",
+          "scene": "code",
+          "caption": "A program's `uses` line says what it wants. Now the run has to grant it: `cairn run` grants nothing by default, and a program that asks for more is turned away before any of it runs, with the command that would let it in.",
+          "file": "tests/corpus/run/uses-not-granted.crn",
+          "lines": [
+            "uses Net;",
+            "",
+            "Console.Print(\"started\");",
+            "Console.Print(Get(Canned()));",
+            "",
+            "// error: this program uses `Net`, which this run doesn't grant",
+            "// help: `cairn run --grant Net uses-not-granted.crn`"
+          ],
+          "stamp": "0063",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "The `uses` line is the program's word, and a grant is the host's."
+            }
+          ],
+          "sources": [
+            "decision:0063",
+            "decision:0048",
+            "doc:tests/corpus/run/uses-not-granted.crn"
+          ]
+        },
+        {
+          "id": "d0064-memory-at-scale",
+          "title": "Fire the janitor?",
+          "scene": "fork",
+          "caption": "Rust has no garbage collector, and services move to it for what a collector costs at scale. Cairn keeps its collector, races a server against the same one in Rust, and changes memory only if the collector is why it misses twice Rust's numbers.",
+          "options": [
+            {
+              "label": "Measure, then allocate less",
+              "chosen": true
+            },
+            {
+              "label": "Per-request memory now"
+            },
+            {
+              "label": "Value records now"
+            },
+            {
+              "label": "Rust's lifetimes"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "While it holds, nothing about memory changes."
+            }
+          ],
+          "sources": [
+            "decision:0064",
+            "decision:0003",
+            "decision:0023"
+          ]
+        },
+        {
+          "id": "d0065-race-rust",
+          "title": "Race it, don't argue",
+          "scene": "ledger",
+          "caption": "A video argued that once agents write the code, Rust's difficulty stops mattering. That turns Cairn's premise around, so Cairn will measure it: five lessons, all taken.",
+          "file": "decision 0065",
+          "rows": [
+            [
+              "Models write Rust as well?",
+              "the model benchmark runs Rust too"
+            ],
+            [
+              "More than one number",
+              "throughput, CPU, build time"
+            ],
+            [
+              "The boundary cost",
+              "timed as it is built"
+            ],
+            [
+              "Who may call this?",
+              "the framework won't compile without it"
+            ],
+            [
+              "What memory safety leaves",
+              "said, with a sourced figure"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A security claim needs a source."
+            }
+          ],
+          "sources": [
+            "decision:0065",
+            "decision:0064",
+            "decision:0033"
+          ]
+        },
+        {
+          "id": "d0066-from-cpp",
+          "title": "The old master's lessons",
+          "scene": "code",
+          "caption": "An independent agent studied C++ and found Cairn repeating its mistakes. A misspelt attribute was silently ignored, and a thrown-away `Trim()` said nothing. All twelve of its ideas were adopted; these become errors and warnings with fixes.",
+          "file": "docs/research/2026-12-07-cpp.md",
+          "lines": [
+            "record Row([MaxLenght(3)] string Name);",
+            "// was: no errors, no limit",
+            "",
+            "name.Trim();",
+            "// was: silence; strings never change",
+            "",
+            "foreach (x in xs) { xs.Add(x); }",
+            "// was: a loop that never ends"
+          ],
+          "stamp": "0066",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "Each of the six built now is a slip an agent makes today and the compiler doesn't mention."
+            }
+          ],
+          "sources": [
+            "decision:0066",
+            "doc:docs/research/2026-12-07-cpp.md"
+          ]
+        },
+        {
+          "id": "d0067-from-php",
+          "title": "Same call, two answers",
+          "scene": "code",
+          "caption": "A second agent studied PHP and Laravel and ran the compiler. An implementation could swap its interface's parameter names, so one call by name gave two answers. It becomes an error, and so does `\"n = \" + 5`.",
+          "file": "docs/research/2026-12-07-php-laravel.md",
+          "lines": [
+            "interface Pricer { int Price(int cents, int qty); }",
+            "record Flat(int Fee) : Pricer {",
+            "    public int Price(int qty, int cents) => ...;",
+            "}",
+            "",
+            "p.Price(cents: 5, qty: 2)        // 25",
+            "Flat(1).Price(cents: 5, qty: 2)  // 52"
+          ],
+          "stamp": "0067",
+          "kind": "bad",
+          "says": [
+            {
+              "who": "record",
+              "text": "It is the kind of bug the compiler exists to stop."
+            }
+          ],
+          "sources": [
+            "decision:0067",
+            "decision:0066",
+            "doc:docs/research/2026-12-07-php-laravel.md"
+          ]
+        },
+        {
+          "id": "d0068-security-history",
+          "title": "Burglars, invited",
+          "scene": "ledger",
+          "caption": "Two agents studied how JavaScript and Python programs get broken into, then tried it on Cairn. Four tricks worked, and each is fixed.",
+          "file": "decision 0068",
+          "rows": [
+            [
+              "Object.prototype.grant",
+              "granted Net to anyone; fixed"
+            ],
+            [
+              "20,000 digits and a letter",
+              "1.8 s to parse; now linear"
+            ],
+            [
+              "30 doubling constants",
+              "24 GB in the checker; capped"
+            ],
+            [
+              "lambdas in a for loop",
+              "all saw 3; each turn its own"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The four fixed now are holes, not choices."
+            }
+          ],
+          "sources": [
+            "decision:0068",
+            "doc:docs/research/2026-12-07-javascript-npm.md",
+            "doc:docs/research/2026-12-07-python-ai.md"
+          ]
+        },
+        {
+          "id": "d0069-extern-first-cut",
+          "title": "Checked at the door",
+          "scene": "code",
+          "caption": "Cairn can call JavaScript now, if it says which and what it may do. What comes back is held to its type: a string where a number was promised stops the program, naming the binding, instead of quietly becoming the number.",
+          "file": "tests/corpus/run/extern-wrong-shape.crn",
+          "lines": [
+            "[Js(\"parseInt\")]",
+            "extern int ParseInt(string text) uses Ffi;",
+            "",
+            "Console.Print(ParseInt(\"x\"));",
+            "",
+            "// panic: `ParseInt` gave `NaN` from JavaScript,",
+            "//        where its type says `int`"
+          ],
+          "stamp": "0069",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A value coming back is checked as it is, never converted."
+            }
+          ],
+          "sources": [
+            "decision:0069",
+            "decision:0068",
+            "doc:tests/corpus/run/extern-wrong-shape.crn"
+          ]
+        },
+        {
+          "id": "d0070-extern-values",
+          "title": "Unpacked at the door",
+          "scene": "code",
+          "caption": "Records, lists, options and Results cross to JavaScript now, unpacked into plain arrays at the door and checked once on the way in. A JavaScript failure can be an ordinary `Err`.",
+          "file": "tests/corpus/run/extern-values.crn",
+          "lines": [
+            "[Js(\"JSON.parse\")]",
+            "extern Result<Order, JsError> Read(string text) uses Ffi;",
+            "",
+            "Console.Print(Read(text) == Ok(order));   // true",
+            "Console.Print(Read(\"{\\\"Items\\\": [], \\\"Ref\\\": [1]}\"));",
+            "// Err(JsError(Name: \"TypeError\", Message:",
+            "//   \"`Read` gave an array of 1 at `.Ref` ...\"))"
+          ],
+          "stamp": "0070",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A polluted `Object.prototype.Coupon` is no coupon."
+            }
+          ],
+          "sources": [
+            "decision:0070",
+            "decision:0068",
+            "doc:tests/corpus/run/extern-values.crn"
+          ]
+        },
+        {
+          "id": "d0071-extern-collections",
+          "title": "Forgeries refused",
+          "scene": "code",
+          "caption": "Maps, sets, enums with data and raw bytes cross to JavaScript now. A JavaScript `Map` is read through the engine's own tools, taken before anyone could swap them, so a map that lies about what it holds gives Cairn what it really holds.",
+          "file": "tests/corpus/run/extern-collections.crn",
+          "lines": [
+            "[Js(\"JSON.parse\")]",
+            "extern Result<Map<(int, int), string>, JsError> ReadGrid(string text) uses Ffi;",
+            "",
+            "Console.Print(ReadGrid(\"[[[1, 2], \\\"a\\\"], [[1, 2], \\\"b\\\"]]\"));",
+            "// Err(JsError(Name: \"TypeError\", Message:",
+            "//   \"`ReadGrid` gave a key it already gave at `[1][0]` ...\"))"
+          ],
+          "stamp": "0071",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "A `Map` is known by asking the engine, never the value."
+            }
+          ],
+          "sources": [
+            "decision:0071",
+            "decision:0068",
+            "doc:tests/corpus/run/extern-collections.crn"
+          ]
+        },
+        {
+          "id": "d0072-serving-state",
+          "title": "Bob got Alice's answer",
+          "scene": "ledger",
+          "caption": "Two agents studied GraphQL, Redis and Memcached, then tried their lessons on Cairn before it serves anything. Three tricks worked, and each is fixed before the first request.",
+          "file": "decision 0072",
+          "rows": [
+            [
+              "a top-level answer cache",
+              "Bob got Alice's; state now found"
+            ],
+            [
+              "\"dryRun\": true, misspelt",
+              "a real transfer; now an error"
+            ],
+            [
+              "one panic",
+              "ended every request; now its own"
+            ],
+            [
+              "serving",
+              "on this machine, no-store, by default"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Each is cheap while Http.Serve is written and expensive afterwards."
+            }
+          ],
+          "sources": [
+            "decision:0072",
+            "doc:docs/research/2026-12-08-graphql.md",
+            "doc:docs/research/2026-12-08-redis-memcached.md"
+          ]
+        },
+        {
+          "id": "d0073-logging",
+          "title": "A diary nobody can forge",
+          "scene": "code",
+          "caption": "Logging arrives with the server: a template the compiler checks, records written the way Datadog already reads them, and nothing in a value that can forge a line or run code.",
+          "file": "docs/decisions/0073-logging.md",
+          "lines": [
+            "Log.Info($\"charging {order.Id} for {cents}\");",
+            "",
+            "// {\"level\":\"INFO\",\"message\":\"charging A-1042 for 1250\",",
+            "//  \"event\":\"charging {order.id} for {cents}\",",
+            "//  \"trace_id\":\"4bf92f35...\", \"order\":{\"id\":\"A-1042\"}, ...}",
+            "",
+            "// cairn.toml:  [log] export = \"datadog\""
+          ],
+          "stamp": "0073",
+          "kind": "good",
+          "says": [
+            {
+              "who": "record",
+              "text": "Log4Shell was code running on a log record. Nothing in Cairn's log path runs code."
+            }
+          ],
+          "sources": [
+            "decision:0073",
+            "doc:docs/research/2026-12-08-logging.md"
+          ]
+        },
+        {
+          "id": "d0074-lean",
+          "title": "The workbench, not the logic",
+          "scene": "ledger",
+          "caption": "An agent asked how much of Lean, the language of proofs, Cairn should take. Its answer: models write code well and proofs badly, so take the tools around Lean's checker and leave the maths.",
+          "file": "decision 0074",
+          "rows": [
+            [
+              "proofs by the best models",
+              "under 5%: not taken"
+            ],
+            [
+              "a hole's whole context",
+              "about 3x the tests passed: taken"
+            ],
+            [
+              "property tests at Cedar",
+              "21 bugs, against 4 from proofs"
+            ],
+            [
+              "[Range(1, 5)] and a 9",
+              "built anyway; invariants coming"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A model will change the question to pass, so a weakened test is reported."
+            }
+          ],
+          "sources": [
+            "decision:0074",
+            "doc:docs/research/2026-12-08-lean.md"
+          ]
+        },
+        {
+          "id": "d0075-crumbs-proofs",
+          "title": "Crumbs, and proofs nobody makes",
+          "scene": "ledger",
+          "caption": "Two agents asked about breadcrumbs and zero-knowledge proofs. Both said: keep what the host already sees, check what others prove, and prove nothing yourself.",
+          "rows": [
+            [
+              "DEBUG before a panic",
+              "never made: the host will keep it"
+            ],
+            [
+              "a crumb",
+              "names and numbers, never a value"
+            ],
+            [
+              "proving",
+              "GPUs and gigabytes: not taken"
+            ],
+            [
+              "Cairo, one letter away",
+              "the FAQ says: not us"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Replay already proves what a Cairn program did, by running it again."
+            }
+          ],
+          "file": "decision 0075",
+          "sources": [
+            "decision:0075",
+            "doc:docs/research/2026-12-11-breadcrumbs.md",
+            "doc:docs/research/2026-12-11-zero-knowledge.md"
+          ]
+        },
+        {
+          "id": "d0076-names",
+          "title": "Stones with names",
+          "scene": "ledger",
+          "caption": "The framework got its name, Dolmen: standing stones with a capstone, built as a shelter. Three more stone names were kept for what Cairn builds next.",
+          "rows": [
+            [
+              "Dolmen",
+              "the framework for services and agents"
+            ],
+            [
+              "Lintel",
+              "kept: a framework for interfaces"
+            ],
+            [
+              "Quarry",
+              "kept: where packages come from"
+            ],
+            [
+              "Basalt",
+              "kept: a host outside JavaScript"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Stones stack into a cairn; frameworks can stack on Cairn."
+            }
+          ],
+          "file": "decision 0076",
+          "sources": [
+            "decision:0076",
+            "decision:0044"
+          ]
+        },
+        {
+          "id": "d0077-time-random",
+          "title": "A clock that waits for you",
+          "scene": "ledger",
+          "caption": "Std.Time and Std.Random arrived, written in Cairn itself. In a test the clock is make-believe and the dice are loaded, so time and chance give one answer.",
+          "rows": [
+            [
+              "Duration.Seconds(90)",
+              "prints 1m30s"
+            ],
+            [
+              "a 30-second timeout, tested",
+              "4 milliseconds"
+            ],
+            [
+              "Random.Int(1, 7) in a test",
+              "the same rolls every run"
+            ],
+            [
+              "Time.Now() with no using",
+              "a certain fix adds it"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The namespaces are Cairn code over a few of the host's own functions."
+            }
+          ],
+          "file": "decision 0077",
+          "sources": [
+            "decision:0077",
+            "doc:docs/stdlib.md"
+          ]
+        },
+        {
+          "id": "d0078-http",
+          "title": "Manners for the internet",
+          "scene": "ledger",
+          "caption": "The plan for calling web APIs and serving them: safe defaults nobody has to remember, one rule for JSON's names, and a one-line server that counts.",
+          "rows": [
+            [
+              "a request with no timeout",
+              "there is none: 30 seconds by default"
+            ],
+            [
+              "FullName, as JSON",
+              "written fullName"
+            ],
+            [
+              "full_name from someone's API",
+              "read anyway, as a client"
+            ],
+            [
+              "request => Response.Text(\"hi\")",
+              "a handler, though it waits for nothing"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Strict where a program is reached, forgiving where it reaches."
+            }
+          ],
+          "file": "decision 0078",
+          "sources": [
+            "decision:0078",
+            "decision:0072"
+          ]
+        },
+        {
+          "id": "d0078-serve",
+          "title": "A copy for every caller",
+          "scene": "ledger",
+          "caption": "The server was built. Each request being answered has a copy of the program to itself, so one that blows up takes nobody else with it, and running it on four hosts found what reading the code couldn't.",
+          "rows": [
+            [
+              "a panic in one request",
+              "one 500, with an id and nothing else"
+            ],
+            [
+              "a counter kept between requests",
+              "refused: C0295"
+            ],
+            [
+              "a form posted from another site",
+              "403, before the handler runs"
+            ],
+            [
+              "workerd, the first try",
+              "every second request failed"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A request that finds none free waits in a bounded queue, and past it gets a 503."
+            }
+          ],
+          "file": "spec chapter 7",
+          "sources": [
+            "decision:0078",
+            "doc:spec/07-runtime.md",
+            "doc:docs/phase-4.md"
+          ]
+        },
+        {
+          "id": "d0064-measured",
+          "title": "The race against Rust",
+          "scene": "ledger",
+          "caption": "The same small service, written three times and sent 500 requests a second. Cairn missed its own bar on both counts, and the collector it had worried about wasn't why.",
+          "rows": [
+            [
+              "slowest 1% of requests",
+              "Cairn 0.81 ms, TypeScript 0.48, Rust 0.34"
+            ],
+            [
+              "memory held",
+              "Cairn 204 MB, TypeScript 93, Rust 3.9"
+            ],
+            [
+              "the collector's pauses",
+              "77 ms in 25 seconds, none over 4.3"
+            ],
+            [
+              "Node, before any request",
+              "53 MB"
+            ],
+            [
+              "the pool and the queue",
+              "were 16 and 256, now 256 and 256"
+            ]
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A miss names its cause before anything is built."
+            }
+          ],
+          "file": "bench/serve",
+          "sources": [
+            "decision:0064",
+            "decision:0078",
+            "doc:bench/serve/README.md",
+            "doc:docs/phase-4.md"
+          ]
+        },
+        {
+          "id": "d0079-bars-by-host",
+          "title": "Two bars, by where it runs",
+          "scene": "fork",
+          "caption": "The memory half of the bar could never be met on Node, which holds 53 MB before the first request against Rust's peak of 3.9. So the bar was split: TypeScript on the same engine now, and Rust for a native host that a spike has to prove first. Cairn misses both halves of the new one on the day it was set.",
+          "options": [
+            {
+              "label": "Twice Rust on every host"
+            },
+            {
+              "label": "TypeScript only, no Rust"
+            },
+            {
+              "label": "A native host, built now"
+            },
+            {
+              "label": "TypeScript now, Rust for native",
+              "chosen": true
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A bar has to be one the thing measured can meet or miss by its own doing."
+            }
+          ],
+          "sources": [
+            "decision:0079",
+            "decision:0064",
+            "doc:bench/serve/README.md",
+            "doc:docs/research/2026-12-12-server-memory.md"
+          ]
+        },
+        {
+          "id": "d0080-compiled-typescript",
+          "title": "The referee checks the tape",
+          "scene": "fork",
+          "caption": "A day after Cairn was recorded inside both halves of the bar, an independent review found the TypeScript side had been run from its source, with 25 MB of Node's type stripper in its process. Compiled first, as one is deployed, TypeScript peaks at 67 MB against Cairn's 82. The bar moved to the compiled version, and the memory half is a miss again.",
+          "options": [
+            {
+              "label": "Keep node service.ts"
+            },
+            {
+              "label": "TypeScript compiled first",
+              "chosen": true
+            },
+            {
+              "label": "Both, as two bars"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A bar is for the comparison a reader takes it to be."
+            }
+          ],
+          "sources": [
+            "decision:0080",
+            "decision:0079",
+            "doc:bench/serve/README.md"
+          ]
+        },
+        {
+          "id": "d0081-namespace-in-full",
+          "title": "A name in two languages",
+          "scene": "fork",
+          "caption": "`Std.Json.Json.Write(x)` passed the checker and then failed to build: chapter 6 says any declaration can be written in full with no `using`, while a standard namespace's code is joined to the program by exactly those `using` lines. The rule chosen: write it in full if you like, but open the namespace all the same.",
+          "options": [
+            {
+              "label": "Join the code on any full name"
+            },
+            {
+              "label": "Open it, then write it in full",
+              "chosen": true
+            },
+            {
+              "label": "Refuse the full spelling"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "Whatever rule holds, a program must not pass `cairn check` and then fail to build."
+            }
+          ],
+          "sources": [
+            "decision:0081",
+            "decision:0077",
+            "doc:spec/06-modules-and-packages.md"
+          ]
+        },
+        {
+          "id": "d0082-bodies-of-bytes",
+          "title": "A picture at the door",
+          "scene": "fork",
+          "caption": "The server refused any body that wasn't UTF-8 text, so no handler could ever be handed an image, a recording or a PDF. Now the request's content type decides: text must still be text, and anything else arrives as the bytes that were sent.",
+          "options": [
+            {
+              "label": "The content type decides",
+              "chosen": true
+            },
+            {
+              "label": "Every body bytes"
+            },
+            {
+              "label": "Keep the 400 for all"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The content type is what the caller said the body is."
+            }
+          ],
+          "sources": [
+            "decision:0082",
+            "decision:0078",
+            "doc:spec/07-runtime.md"
+          ]
+        },
+        {
+          "id": "d0083-streamed-answers",
+          "title": "Word by word",
+          "scene": "fork",
+          "caption": "A design for answers that arrive as they are written, tried on the compiler before it was proposed. A handler returns a stream and the server pulls it: a slow reader slows the producer, and a reader who leaves cancels it and the model call behind it. A stream that can fail carries a Result in every item, so a reply cut off halfway is never taken for a whole one. Built the same day, on every host that serves.",
+          "options": [
+            {
+              "label": "Return a stream, the host pulls",
+              "chosen": true
+            },
+            {
+              "label": "Hand the handler a writer"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A `Result` an item can't be forgotten."
+            }
+          ],
+          "sources": [
+            "decision:0083",
+            "decision:0060",
+            "decision:0078"
+          ]
+        },
+        {
+          "id": "d0084-stop-lets-requests-finish",
+          "title": "Closing time",
+          "scene": "fork",
+          "caption": "A stop used to answer every request in flight with a 503 and cancel it, which also stopped the code after the server's loop from running. Now no one new gets in, those being served finish, a streamed answer runs on, and after 10 seconds whatever is left is cut off.",
+          "options": [
+            {
+              "label": "Let them finish, with a limit",
+              "chosen": true
+            },
+            {
+              "label": "Keep cancelling at once"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "The limit keeps a stop a stop."
+            }
+          ],
+          "sources": [
+            "decision:0084",
+            "decision:0078",
+            "doc:docs/deploying.md"
+          ]
+        },
+        {
+          "id": "d0085-bindings-fourth-cut",
+          "title": "The last span of the bridge",
+          "scene": "fork",
+          "caption": "The design for what is left of the bridge to JavaScript. A JavaScript object's methods are written as methods. A function may be lent for the length of a call and never kept, with clicks and the like arriving as streams. An untyped value can be carried and converted, not rummaged in. And a small kit for web pages takes text, never markup. Not built yet.",
+          "options": [
+            {
+              "label": "Lend functions, stream the rest",
+              "chosen": true
+            },
+            {
+              "label": "Let JavaScript keep functions"
+            }
+          ],
+          "says": [
+            {
+              "who": "record",
+              "text": "A function JavaScript keeps is where the hard bugs are."
+            }
+          ],
+          "sources": [
+            "decision:0085",
+            "decision:0048",
+            "decision:0068"
+          ]
         }
       ]
     },

@@ -1,0 +1,36 @@
+//@ grant: Ffi
+// An `async extern` binds JavaScript that returns a promise (decisions 0048 and 0078): the
+// task that calls it waits, and what the promise settles to is checked as any binding's
+// result is. Here the binding is `Promise.resolve`, a global every host has, so values go
+// to JavaScript and come back a moment later: a number, a record, a list, and an `Err` for
+// a value of the wrong shape. Two calls wait side by side.
+uses Ffi;
+
+record Quote(string Symbol, int Cents, List<string> Tags);
+
+[Js("Promise.resolve")]
+async extern int Number(int n) uses Ffi;
+
+[Js("Promise.resolve")]
+async extern Quote Echo(Quote q) uses Ffi;
+
+[Js("Promise.resolve")]
+async extern Result<int, JsError> AsNumber(string text) uses Ffi;
+
+[Js("Promise.resolve")]
+async extern long Big(long n) uses Ffi;
+
+async int Twice(int n) uses Ffi {
+    let once = await Number(n);
+    return once + await Number(n);
+}
+
+Console.Print(await Number(7));
+Console.Print(await Echo(Quote("CRN", 1250, ["new", "wasm"])));
+Console.Print(await AsNumber("seven"));
+Console.Print(await Big(5000000000L));
+let a = Twice(20);
+let b = Twice(1);
+Console.Print(await (a, b));
+let all = await Task.All([1, 2, 3], (n) => Number(n * 10), max: 2);
+Console.Print(all);

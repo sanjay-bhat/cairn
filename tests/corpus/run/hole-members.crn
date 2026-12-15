@@ -17,6 +17,6 @@ int Swap(bool odd) {
     return a + b;
 }
 
-void Main() uses Console {
+void Main() {
     Console.Print(Root(9.0, false));
 }

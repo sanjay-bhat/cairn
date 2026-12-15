@@ -50,6 +50,13 @@ pub struct Layout {
     /// The project's root namespace: `Acme`.
     pub root: String,
     pub members: Vec<Member>,
+    /// The JavaScript modules `cairn.toml`'s `[modules]` lists, by the name bindings use
+    /// (decision 0063). An `extern` that names another is C0276. `None` where nothing
+    /// was read from a manifest, as in a test of the compiler alone.
+    pub modules: Option<Vec<String>>,
+    /// `[package]`'s name and version, which log records carry as `service` and `version`
+    /// (decision 0073). `None` where nothing was read from a manifest.
+    pub package: Option<(String, String)>,
 }
 
 impl Layout {
@@ -791,6 +798,8 @@ mod tests {
     #[test]
     fn a_name_means_what_its_file_can_see() {
         let layout = Layout {
+            modules: None,
+            package: None,
             root: "Acme".into(),
             members: vec![
                 member("src/main.crn", "Acme", Role::Entry),
@@ -864,6 +873,8 @@ mod tests {
     #[test]
     fn nothing_is_named_after_a_namespace() {
         let layout = Layout {
+            modules: None,
+            package: None,
             root: "Acme".into(),
             members: vec![
                 member("src/main.crn", "Acme", Role::Entry),
@@ -942,6 +953,8 @@ mod tests {
     #[test]
     fn private_is_the_files_own() {
         let layout = Layout {
+            modules: None,
+            package: None,
             root: "Acme".into(),
             members: vec![
                 member("src/orders/a.crn", "Acme.Orders", Role::Source),

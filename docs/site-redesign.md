@@ -122,6 +122,7 @@ About **280 visible words** (from ~1,370) in about **6 screens** (from 10.9), st
 ## 6. Other pages
 
 - **Playground** (about 60 words): already lean. Show the keyboard help as a hint when the editor has focus; add the "Break it" mistakes to its examples.
+- **Security copy** (decision 0065): the home page's security section says what memory safety leaves, that most vulnerabilities aren't memory errors and `uses` is aimed at code reaching for what it shouldn't, with one figure read at its primary source and linked, inside the word budget.
 - **Bench** (709 words): cut the 63-word intro to ≤ 15; a scoreboard row of the four ratios against TypeScript at the top; each benchmark keeps one line and its bars, with "Why the gap? ▸" behind a click.
 - **Models bench** (1,071 words): lead with its number strip (the best thing on the site); cut "The short version" to one line; column definitions as tooltips, the method in a panel.
 - **History hub** (706 words): lead with the search box; a 15-word intro; the index numbers as chips; the three ways to read as three cards.

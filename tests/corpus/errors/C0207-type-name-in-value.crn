@@ -1,0 +1,15 @@
+// A type's name isn't a value, inside `Some(...)` or a list as much as on its own. The
+// checker refused `let kept = Point;` but passed `let kept = Some(Point);`, which then
+// couldn't be built (fuzz seed 46). `Point(1)` makes one, and `Point.Origin()` asks the type.
+record Point(int X) {
+    public static Point Origin() => Point(0);
+}
+
+void Main() {
+    let fine = Some(Point(1));
+    let also = Point.Origin();
+    let kept = Some(Point);
+    Console.Print($"{fine} {also}");
+}
+
+Main();

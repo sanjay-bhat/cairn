@@ -1,0 +1,8 @@
+// An `extern` in a project names only a module its `cairn.toml` lists (decision 0063), so
+// a new JavaScript dependency is a line in a reviewed file before it is a call.
+uses Dom;
+
+[Js("confetti", module: "canvas-confetti")]
+extern void Confetti() uses Dom;
+
+Confetti();

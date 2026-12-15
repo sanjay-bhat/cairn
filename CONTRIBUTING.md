@@ -55,13 +55,13 @@ The `cairn-spec` Claude Code skill walks through these steps.
 
 ## Building and testing
 
-`scripts/check.sh` runs exactly what CI runs: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and a check that every example is listed in `spec/README.md`.
+`scripts/check.sh` runs what CI's compiler job runs: formatting, lints, every test, the website and its size budgets, the editors, and the checks of the docs. `scripts/check.sh --quick` runs the fast part: formatting, lints, the compiler's and the CLI's own tests, the corpus, and the docs, journal and history checks. On a laptop both hold cargo to four jobs.
 
 ```bash
-scripts/check.sh
+scripts/check.sh --quick
 ```
 
-Turn on the pre-push hook once per clone, so a push never cuts a release that fails CI:
+The pre-push hook runs the quick check; CI runs everything, every host and two seeds of the compiler fuzzer on each push, and `main` takes nothing that isn't green. Turn the hook on once per clone:
 
 ```bash
 git config core.hooksPath .githooks

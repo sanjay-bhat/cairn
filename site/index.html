@@ -788,16 +788,19 @@ const data = JSON.parse($("#data").textContent);
 // --------------------------------------------------------------------------------- install
 const REPO = "https://github.com/sanjay-bhat/cairn";
 const tag = data.release;
+// Every value from the page's data is escaped before it is written as markup, even the
+// build's own (CodeQL's js/xss-through-dom): what the page says is never read as HTML.
+const TAG = tag ? esc(tag) : "";
 const asset = (name) => `${REPO}/releases/download/${tag}/cairn-${tag}-${name}`;
 const VERIFY = ` <a href="${REPO}/blob/main/SECURITY.md#checking-a-download">Check the download</a>.`;
 const INSTALL = [
   ...(tag ? [
     { id: "macos", label: "macOS", cmd: `curl -L ${asset("macos-arm64.tar.gz")} | tar xz`,
-      hint: `Unpacks <code>cairn-${tag}-macos-arm64/cairn</code>. On an Intel Mac, use <code>macos-x64</code> in the address.${VERIFY}` },
+      hint: `Unpacks <code>cairn-${TAG}-macos-arm64/cairn</code>. On an Intel Mac, use <code>macos-x64</code> in the address.${VERIFY}` },
     { id: "linux", label: "Linux", cmd: `curl -L ${asset("linux-x64.tar.gz")} | tar xz`,
-      hint: `Unpacks <code>cairn-${tag}-linux-x64/cairn</code>.${VERIFY}` },
+      hint: `Unpacks <code>cairn-${TAG}-linux-x64/cairn</code>.${VERIFY}` },
     { id: "windows", label: "Windows", cmd: `curl.exe -L -o cairn.zip ${asset("windows-x64.zip")}; tar -xf cairn.zip`,
-      hint: `In PowerShell. Unpacks <code>cairn-${tag}-windows-x64\\cairn.exe</code>.${VERIFY}` },
+      hint: `In PowerShell. Unpacks <code>cairn-${TAG}-windows-x64\\cairn.exe</code>.${VERIFY}` },
   ] : []),
   { id: "source", label: "From source", cmd: `cargo install --git ${REPO} cairn`,
     hint: `Needs Rust. ${tag ? "" : `Prebuilt downloads are on <a href="${REPO}/releases">GitHub Releases</a>.`}` },
@@ -829,13 +832,13 @@ $("#copy").onclick = async () => {
 let demo = data.demos[0];
 const kb = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
 $("#demotabs").innerHTML = data.demos
-  .map((d, i) => `<button role="tab" aria-selected="${i === 0}" data-id="${d.id}">${esc(d.title)}</button>`)
+  .map((d, i) => `<button role="tab" aria-selected="${i === 0}" data-id="${esc(d.id)}">${esc(d.title)}</button>`)
   .join("");
 function showDemo(d) {
   demo = d;
   render($("#democode"), d.source, "crn");
-  $("#demoblurb").innerHTML = d.blurb.replace(/`([^`]+)`/g, "<code>$1</code>");
-  $("#demostat").innerHTML = `<b>${d.id}.wasm</b> · ${kb(d.bytes)}`;
+  $("#demoblurb").innerHTML = esc(d.blurb).replace(/`([^`]+)`/g, "<code>$1</code>");
+  $("#demostat").innerHTML = `<b>${esc(d.id)}.wasm</b> · ${esc(kb(d.bytes))}`;
   $("#demoout").innerHTML = `<span class="sys">Press Run.</span>`;
 }
 tabs($("#demotabs"), (b) => showDemo(data.demos.find((d) => d.id === b.dataset.id)));
@@ -864,7 +867,7 @@ $("#run").onclick = async () => {
     console.log = log;
     out.innerHTML = esc(lines.join("\n")) + (panic ? `\n<span class="err">panic: ${esc(panic.message)}</span>` : "");
     const same = lines.join("\n") === d.expected.replace(/\n$/, "");
-    $("#demostat").innerHTML = `<b>${d.id}.wasm</b> · ${kb(d.bytes)} · ran in <b>${ms < 1 ? ms.toFixed(2) : ms.toFixed(1)} ms</b>${same ? " · matches the test corpus ✓" : ""}`;
+    $("#demostat").innerHTML = `<b>${esc(d.id)}.wasm</b> · ${esc(kb(d.bytes))} · ran in <b>${ms < 1 ? ms.toFixed(2) : ms.toFixed(1)} ms</b>${same ? " · matches the test corpus ✓" : ""}`;
   } catch (e) {
     console.log = log;
     out.innerHTML = `<span class="err">This browser couldn't run it: ${esc(String(e.message || e))}. Cairn needs WebAssembly GC (Chrome 119+, Firefox 120+, Safari 18.2+).</span>`;
@@ -966,7 +969,7 @@ const MISTAKES = [{ id: "original", title: "The original", what: "As written in 
 // (loaded when they choose this, from play/) checks what they typed.
 const OWN = { id: "own", title: "Make your own", what: "Type in the program. The compiler checks as you type." };
 $("#mistakes").innerHTML = [...MISTAKES, OWN].map((m, i) =>
-  `<button class="mistake ${i === 0 ? "reset" : ""} ${m === OWN ? "own" : ""}" aria-pressed="${i === 0}" data-id="${m.id}"><b>${m.title.replace(/`([^`]+)`/g, "<code>$1</code>")}</b><span>${esc(m.what).replace(/`([^`]+)`/g, "<code>$1</code>")}</span></button>`).join("");
+  `<button class="mistake ${i === 0 ? "reset" : ""} ${m === OWN ? "own" : ""}" aria-pressed="${i === 0}" data-id="${esc(m.id)}"><b>${esc(m.title).replace(/`([^`]+)`/g, "<code>$1</code>")}</b><span>${esc(m.what).replace(/`([^`]+)`/g, "<code>$1</code>")}</span></button>`).join("");
 let current = MISTAKES[0], fixed = false, fmt = "text";
 
 // ------------------------------------------------------------------ break it, typed
@@ -1138,7 +1141,7 @@ showMistake();
     dots.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-current", i === frame));
     if (r.kind === "image") {
       screen.style.background = "";
-      screen.innerHTML = `<img src="editors/${r.images[frame]}" width="${r.width}" height="${r.height}" alt="${esc(r.captions[frame])}">`;
+      screen.innerHTML = `<img src="editors/${esc(String(r.images[frame]))}" width="${esc(String(r.width))}" height="${esc(String(r.height))}" alt="${esc(r.captions[frame])}">`;
       return;
     }
     if (!loaded.has(r.id)) loaded.set(r.id, fetch(`editors/${r.id}.json`).then((x) => x.json()));
@@ -1402,7 +1405,7 @@ showWhy(data.examples[0].id);
 const PEBBLES = {
   null: ["There is no <code>null</code>. Missing is <code>None</code>, and the compiler makes you handle it. Runs today.",
     "let city = user?.Address?.City;   // string?\nConsole.Print(city ?? \"nowhere\");"],
-  uses: ["A function says what it may touch: the compiler checks it later in Phase 4, the host enforces it in Phase 5.",
+  uses: ["A function says what it may touch: the compiler checks it, the host enforces it in Phase 5.",
     "async Result<Order, NotFound> GetOrder(string id) uses Net {\n    // only this may reach the network\n}"],
   fixes: ["Every fix is an exact edit, marked certain or a guess; <code>cairn fix</code> applies the certain ones. Runs today.",
     "$ cairn fix src/\nFixed 3 problems in 2 files."],
@@ -1429,7 +1432,7 @@ $("#pebbles").onclick = (e) => {
 
 // ------------------------------------------------------------------------------- progress
 $("#track").innerHTML = data.phases.filter((p) => p.n <= 8).map((p) =>
-  `<div class="phase ${p.state}"><span class="n">PHASE ${p.n}</span><b>${esc(p.name)}</b><span class="st">${p.state === "done" ? "✓ done" : p.state === "now" ? "● now" : "planned"}</span></div>`).join("");
+  `<div class="phase ${esc(p.state)}"><span class="n">PHASE ${esc(String(p.n))}</span><b>${esc(p.name)}</b><span class="st">${p.state === "done" ? "✓ done" : p.state === "now" ? "● now" : "planned"}</span></div>`).join("");
 const now = data.phases.find((p) => p.state === "now");
 // "Done", or "Built and reviewed": done either way, and the plan has the rest.
 const isDone = (m) => /^(done|built and reviewed)/i.test(m.status);

@@ -1,0 +1,28 @@
+warning[C0266]: this file declares Ffi, and none of its statements, tests or evals uses it
+  --> errors/C0271-extern-member-attribute.crn:3:6
+   |
+ 3 | uses Ffi;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Ffi
+
+error[C0271]: a member doesn't name a module (`pictures`)
+  --> errors/C0271-extern-member-attribute.crn:7:6
+   |
+ 7 |     [Js("rotate", module: "pictures")]
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `module:` on a member
+   = note: a member is reached on its object, or on the constructor its `extern class` names: write `module:` on the class's own `[Js(...)]`
+
+error[C0271]: `new: true` makes an object, so its member is `static`
+  --> errors/C0271-extern-member-attribute.crn:10:6
+   |
+10 |     [Js(new: true)]
+   |      ^^^^^^^^^^^^^ `new:` here
+
+error[C0271]: `get:` binds a member, which is written inside its `extern class` (decision 0085)
+  --> errors/C0271-extern-member-attribute.crn:14:34
+   |
+14 | [Js("width", module: "pictures", get: true)]
+   |                                  ^^^ not what `[Js(...)]` takes
+   = note: `[Js("name", module: "package", signal: true)]`: the JavaScript name, then `module:`, and `true` for `signal:`, `method:`, `get:` or `set:`
+

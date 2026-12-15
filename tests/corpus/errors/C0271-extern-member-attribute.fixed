@@ -1,0 +1,17 @@
+// A member names no module, `new` is a static member's, and the flags that bind a member
+// are written inside its `extern class` (decision 0085).
+
+
+[Js("Image", module: "pictures")]
+extern class Picture {
+    [Js("rotate", module: "pictures")]
+    extern void Rotate(double degrees) uses Ffi;
+
+    [Js(new: true)]
+    extern Picture Copy() uses Ffi;
+}
+
+[Js("width", module: "pictures", get: true)]
+extern int Width() uses Ffi;
+
+Console.Print("unreached");

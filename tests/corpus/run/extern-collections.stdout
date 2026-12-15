@@ -1,0 +1,20 @@
+["pens": 3, "ink": 0]
+Set[Large]
+[(0, 0): "start", (2, 1): "end"]
+[Circle(Radius: 1.5), Rect(Width: 2, Height: 3), Empty]
+Box(Item: 1, Spares: [2, 3], Label: None)
+3 bytes: 7 0 255
+true
+7 1
+[{"kind":"Circle","Radius":1.5},{"kind":"Rect","Width":2,"Height":3},{"kind":"Empty"}]
+[[[0,0],"start"],[[2,1],"end"]]
+{}
+{"Item":"a","Spares":["b"],"Label":"c"}
+Ok([(1, 2): "a", (3, 4): "b"])
+Err(JsError(Name: "TypeError", Message: "`ReadGrid` gave a key it already gave at `[1][0]` from JavaScript, where its type says `Map<(int, int), string>`"))
+Err(JsError(Name: "TypeError", Message: "`ReadGrid` gave an array of 1 at `[0]` from JavaScript, where its type says `((int, int), string)`"))
+Ok(Rect(Width: 1, Height: 2))
+Err(JsError(Name: "TypeError", Message: "`ReadShape` gave \"Triangle\" at `.kind` from JavaScript, where its type says `Shape`"))
+Err(JsError(Name: "TypeError", Message: "`ReadShape` gave a string at `.Radius` from JavaScript, where its type says `double`"))
+Err(JsError(Name: "TypeError", Message: "`ReadCounts` gave an object from JavaScript, where its type says `Map<string, int>`"))
+Err(JsError(Name: "TypeError", Message: "`ReadBytes` gave an array from JavaScript, where its type says `Bytes`"))

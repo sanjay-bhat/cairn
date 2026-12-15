@@ -1,0 +1,208 @@
+//! `Log.Info($"charging {order.Id} for {cents}")` (decision 0073): one structured logger,
+//! whose message is a template the compiler checks.
+//!
+//! `Log` is a standard module, as `Console` is, and uses nothing: records are written and
+//! never read back. Its levels are `Debug`, `Info`, `Warn` and `Error`. The message is a
+//! string written at the call, a literal or `$"..."`, so that every record of one kind has
+//! one template (C0296), and each value in it is a name or a chain of members, which names
+//! the attribute it becomes (C0297): `{order.Id}` is `order.id`. `error:` takes any value
+//! that can be printed. The code generator writes the template and the attributes into the
+//! module's `cairn.logs` section.
+
+use super::ty::Ty;
+use super::Checker;
+use crate::diag::{Diagnostic, Edit, Span};
+use crate::syntax::ast::{Arg, Expr, ExprKind, Ident, Lit, StrSegment};
+
+pub const LEVELS: &[&str] = &["Debug", "Info", "Warn", "Error"];
+
+/// Whether `e` names its value: `cents`, `order.Id`, `this.Total`.
+pub fn names_itself(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Name(_) => true,
+        ExprKind::Field { base, .. } => matches!(base.kind, ExprKind::This) || names_itself(base),
+        _ => false,
+    }
+}
+
+/// The attribute a value in a template becomes: its names in snake case, joined by dots
+/// (`order.CustomerId` is `order.customer_id`), as OpenTelemetry's conventions write them.
+/// `this` adds nothing: `this.Total` is `total`.
+pub fn attribute_name(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(id) => Some(snake(&id.name)),
+        ExprKind::Field { base, name } if matches!(base.kind, ExprKind::This) => {
+            Some(snake(&name.name))
+        }
+        ExprKind::Field { base, name } => {
+            Some(format!("{}.{}", attribute_name(base)?, snake(&name.name)))
+        }
+        _ => None,
+    }
+}
+
+/// `CustomerId` as `customer_id`, `HTTPStatus` as `http_status`.
+pub fn snake(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    let mut out = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if c.is_uppercase() {
+            let after_lower =
+                i > 0 && (chars[i - 1].is_lowercase() || chars[i - 1].is_ascii_digit());
+            let before_lower = i > 0
+                && chars.get(i + 1).is_some_and(|n| n.is_lowercase())
+                && chars[i - 1].is_uppercase();
+            if after_lower || before_lower {
+                out.push('_');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+impl Checker<'_> {
+    /// `Log.Info` with no call: not a value.
+    pub(super) fn log_member(&mut self, name: &Ident, span: Span) -> Ty {
+        if !LEVELS.contains(&name.name.as_str()) {
+            self.log_unknown(name);
+            return Ty::Unknown;
+        }
+        self.err(
+            Diagnostic::error(
+                "C0207",
+                format!("`Log.{}` has to be called", name.name),
+                span,
+            )
+            .with_label("not a value"),
+        );
+        Ty::Unknown
+    }
+
+    fn log_unknown(&mut self, name: &Ident) {
+        let mut d = Diagnostic::error(
+            "C0203",
+            format!("`Log` has no member `{}`", name.name),
+            name.span,
+        )
+        .with_label("it has `Debug`, `Info`, `Warn` and `Error`");
+        if let Some(s) = super::symbols::suggest(&name.name, LEVELS.iter().copied()) {
+            d = d.with_fix(
+                format!("change it to `{s}`"),
+                vec![Edit {
+                    span: name.span,
+                    replacement: s,
+                }],
+            );
+        }
+        self.err(d);
+    }
+
+    /// `Log.Info(message, error: e)`.
+    pub(super) fn log_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        if !LEVELS.contains(&name.name.as_str()) {
+            self.args_unknown(args);
+            self.log_unknown(name);
+            return Ty::Void;
+        }
+        let mut message = None;
+        let mut error = None;
+        for a in args {
+            match &a.name {
+                None if message.is_none() => message = Some(a),
+                Some(n) if n.name == "error" && error.is_none() => error = Some(a),
+                _ => {
+                    self.value(&a.value, None);
+                    self.err(
+                        Diagnostic::error(
+                            "C0205",
+                            format!("`Log.{}` takes a message and, named `error:`, a value that went wrong", name.name),
+                            a.value.span,
+                        )
+                        .with_label("not one of them"),
+                    );
+                }
+            }
+        }
+        let Some(m) = message else {
+            self.err(
+                Diagnostic::error(
+                    "C0205",
+                    format!("`Log.{}` needs a message", name.name),
+                    span,
+                )
+                .with_label("nothing to say")
+                .with_note(format!(
+                    "as in `Log.{}($\"charging {{order.Id}}\")`",
+                    name.name
+                )),
+            );
+            return Ty::Void;
+        };
+        match &m.value.kind {
+            ExprKind::Lit(Lit::Str(parts)) => {
+                for part in parts {
+                    let StrSegment::Expr { expr, format } = part else {
+                        continue;
+                    };
+                    let t = self.value(expr, None);
+                    if format.is_none() {
+                        self.printable(expr, &t, "log");
+                    }
+                    if !names_itself(expr) {
+                        self.err(
+                            Diagnostic::error("C0297", "a value in a log message needs a name", expr.span)
+                                .with_label("not a name or a member of one")
+                                .with_note("the name is the attribute the record carries: write it in a `let` first, as in `let total = a + b;` and `{total}`"),
+                        );
+                    }
+                }
+            }
+            _ => {
+                let t = self.value(&m.value, Some(&Ty::Str));
+                let local = |at: u32| (at.saturating_sub(self.base) as usize).min(self.src.len());
+                let src = self.src[local(m.value.span.start)..local(m.value.span.end)].to_string();
+                let mut d = Diagnostic::error("C0296", "a log message is written where it is logged, so each kind of record has one template", m.value.span)
+                    .with_label("a string made while running");
+                if t == Ty::Str && names_itself(&m.value) {
+                    d = d.with_fix(
+                        format!("write it as `$\"{{{src}}}\"`, and better, as the words around its values"),
+                        vec![Edit {
+                            span: m.value.span,
+                            replacement: format!("$\"{{{src}}}\""),
+                        }],
+                    );
+                }
+                self.err(d);
+            }
+        }
+        if let Some(e) = error {
+            let t = self.value(&e.value, None);
+            self.printable(&e.value, &t, "log");
+        }
+        Ty::Void
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snake;
+
+    /// The loader names a record's fields with the same rule (`snake` in `loader.mjs`).
+    #[test]
+    fn names_are_snake_case_as_the_loader_writes_them() {
+        for (name, want) in [
+            ("CustomerId", "customer_id"),
+            ("HTTPStatus", "http_status"),
+            ("Id", "id"),
+            ("total", "total"),
+            ("URLPath2Go", "url_path2_go"),
+            ("ABCDef", "abc_def"),
+            ("aBC", "a_bc"),
+        ] {
+            assert_eq!(snake(name), want, "{name}");
+        }
+    }
+}

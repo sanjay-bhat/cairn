@@ -1,0 +1,64 @@
+// Std.Crypto's part that holds no key (decisions 0036, 0075 and 0085): hashes, a comparison
+// of secrets, an Ed25519 signature (RFC 8032's second test) and a P-256 one, raw and DER, with
+// the key imported from a JWK and from a COSE key. Nothing is granted, and nothing is needed.
+using Std.Crypto;
+
+int Digit(string c) => "0123456789abcdef".IndexOf(c) ?? 0;
+
+Bytes FromHex(string hex) {
+    var out = Bytes(hex.Length / 2);
+    for (var i = 0; i < out.Count; i += 1) {
+        out[i] = byte(Digit(hex[(2 * i)..(2 * i + 1)]) * 16 + Digit(hex[(2 * i + 1)..(2 * i + 2)]));
+    }
+    return out;
+}
+
+string Hex(Bytes b) {
+    var text = "";
+    for (var i = 0; i < b.Count; i += 1) {
+        let n = int(b[i]);
+        text = text + "0123456789abcdef"[(n / 16)..(n / 16 + 1)] + "0123456789abcdef"[(n % 16)..(n % 16 + 1)];
+    }
+    return text;
+}
+
+async void Main() {
+    let abc = "abc".ToBytes();
+    Console.Print(Hex(await Crypto.Sha256(abc)));
+    Console.Print((await Crypto.Sha512(abc)).Count);
+    Console.Print(await Crypto.Equal("token".ToBytes(), "token".ToBytes()));
+    Console.Print(await Crypto.Equal("token".ToBytes(), "tokem".ToBytes()));
+    Console.Print(await Crypto.Equal("token".ToBytes(), "tok".ToBytes()));
+
+    // RFC 8032's second test: a message of one byte. (Its first, of no bytes, is the
+    // loader's own check that a host's Ed25519 answers right; a host that gets it wrong
+    // panics, naming what it can't do, rather than call a good signature forged.)
+    let ed = PublicKey(FromHex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"));
+    let edSig = FromHex("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00");
+    Console.Print(await ed.Verify(FromHex("72"), edSig));
+    Console.Print(await ed.Verify(FromHex("73"), edSig));
+    Console.Print(await ed.Verify(FromHex("72"), Bytes(3)));
+
+    let message = "a passkey said yes".ToBytes();
+    let raw = FromHex("e31d42d299b110c6fb2d281806d0d7235b1894ec01248bd8d60f96c1c52956686299c6bc485bd46d9cb9a11b81b5a0266854c1822cd3d87f8b1dbc31b885f021");
+    let der = FromHex("3045022100e31d42d299b110c6fb2d281806d0d7235b1894ec01248bd8d60f96c1c529566802206299c6bc485bd46d9cb9a11b81b5a0266854c1822cd3d87f8b1dbc31b885f021");
+    match await P256PublicKey.ImportJwk("{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"0K2lVeo0655zAmT7o4s44JtnMOg9U4SbuMiOjdFeess\",\"y\":\"rBz6rA-hj8VqU-NaurBcM0kFD4y7twL0Oohyt_c0spo\"}".ToBytes()) {
+        Ok(key) => {
+            Console.Print(await key.Verify(message, raw));
+            Console.Print(await key.Verify(message, der));
+            Console.Print(await key.Verify("a passkey said no".ToBytes(), raw));
+            Console.Print(await key.Verify(message, Bytes(9)));
+            Console.Print(key.Raw.Count);
+        }
+        Err(e) => Console.Print(e),
+    }
+    match await P256PublicKey.ImportCose(FromHex("a5010203262001215820d0ada555ea34eb9e730264fba38b38e09b6730e83d53849bb8c88e8dd15e7acb225820ac1cfaac0fa18fc56a53e35abab05c3349050f8cbbb702f43a8872b7f734b29a")) {
+        Ok(key) => Console.Print(await key.Verify(message, der)),
+        Err(e) => Console.Print(e),
+    }
+    Console.Print(await P256PublicKey.ImportJwk("{\"kty\":\"EC\",\"crv\":\"P-384\"}".ToBytes()));
+    Console.Print(await P256PublicKey.ImportJwk("not json".ToBytes()));
+    Console.Print(await P256PublicKey.ImportCose(FromHex("a20102200a")));
+}
+
+await Main();

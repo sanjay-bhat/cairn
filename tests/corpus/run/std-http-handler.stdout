@@ -1,0 +1,19 @@
+200 text/plain; charset=utf-8 - hello, world
+200 text/plain; charset=utf-8 - hello, café au lait
+200 text/plain; charset=utf-8 - hello, Ada
+200 text/plain; charset=utf-8 - hello, 
+200 text/plain; charset=utf-8 - hello, %zz%4
+201 application/json /orders/7 {"id":7,"sku":"pen","qty":2}
+400 application/json - {"error":"invalid","path":"$","wanted":"a body sent as `application/json`","found":"`text/plain`"}
+400 application/json - {"error":"invalid","path":"$.free","wanted":"a property this takes","found":"a property it doesn't have"}
+400 application/json - {"error":"invalid","path":"$.qty","wanted":"int","found":"nothing"}
+400 application/json - {"error":"invalid","path":"$","wanted":"a body sent as `application/json`","found":"no `Content-Type`"}
+200 application/json - {"pen":120,"ink":450}
+200 text/plain; charset=utf-8 - Bearer abc
+404 - - 
+Ok(Order(Id: 7, Sku: "ink", Qty: 1))
+/ None None
+/ Some("1") None
+/h/a None None
+/a/b%20c None None
+/ None Some("http://x/y")

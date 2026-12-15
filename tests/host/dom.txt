@@ -1,0 +1,43 @@
+<b>bold</b>
+1
+0
+warning: Std.Dom: `onclick` would run its value as code: not set
+None
+warning: Std.Dom: a `javascript:` address in `href` isn't one this kit sets (it sets `http`, `https`, `mailto`, `tel`, a picture as `data:`, and addresses on this site): not set
+None
+Some("https://cairnlang.ing/")
+warning: Std.Dom: `srcdoc` would put a page of markup in a frame: not set
+None
+warning: Std.Dom: `Create("script")` makes a script that never runs
+warning: Std.Dom: a `script` is never written to: `SetText` did nothing
+warning: Std.Dom: a `script` is never written to, so its `type` is left as it is: not set
+Some("text/plain")
+warning: Std.Dom: a `script` is never written to, so its `type` is left as it is: not removed
+Some("application/json")
+warning: Std.Dom: `Create("base")` would send the page's own addresses somewhere else: a `span` stands in
+warning: Std.Dom: `http-equiv` would have the page obey its value: a refresh sends it elsewhere: not set
+None
+warning: Std.Dom: a `data:` address in `src` isn't one this kit sets (it sets `http`, `https`, `mailto`, `tel`, a picture as `data:`, and addresses on this site): not set
+None
+true
+warning: Std.Dom: `FindAll("li[")` was refused by the page, as it would be in JavaScript: nothing done
+0
+warning: Std.Dom: `AddClass("two words")` was refused by the page, as it would be in JavaScript: nothing done
+["mine"]
+None
+true
+listening for clicks
+a click, shift held: true
+listening for inputs
+warning: Std.Dom: more than 256 `input` events waited for a loop, and the oldest were dropped
+258 inputs read
+listening for submits
+Some("hello")
+listening for keys
+Enter
+Escape
+done
+0
+finished
+driver: "a" passed true, "Enter" kept true, still on the page true, nothing ran true, the page's addresses its own true
+listeners left: 0

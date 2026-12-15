@@ -8,8 +8,8 @@ class Counter {
     T Same<T>(T value) => value;
     void Add(int n) { total += Same.Count<int>(n); }
 }
-void Point() uses Console { Console.Print(Point == Point); }
-void Main() uses Console {
+void Point() { Console.Print(Point == Point); }
+void Main() {
     let stones = [Stone("a", 1)];
     stones.SortBy(s => panic("x").Weight);
     stones.CompareTo(stones);

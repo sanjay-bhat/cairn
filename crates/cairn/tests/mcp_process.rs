@@ -66,7 +66,7 @@ fn a_whole_conversation_one_message_a_line() {
         // The hole's facts are in the structured answer.
         assert!(
             lines[1]
-                .contains(r#""hole":{"type":"int","inScope":["a"],"nearby":[],"functions":[]}"#),
+                .contains(r#""hole":{"type":"int","inScope":["a"],"nearby":[],"functions":[],"locals":[{"name":"a","type":"int"}],"definitions":[],"in":{"signature":"int F(int a)"}}"#),
             "{out}"
         );
     }

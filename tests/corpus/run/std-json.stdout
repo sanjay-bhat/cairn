@@ -1,0 +1,36 @@
+{"id":"A-1","customer_ref":"c-9","lines":[{"sku":"pen","qty":2,"priceCents":150},{"sku":"ink \"blue\"\n","qty":1,"priceCents":9000000000000000001}],"status":"Shipped","payment":{"kind":"Card","last4":"4242","expiryYear":2030},"weights":{"a":1.5,"b":-2},"notes":[[3,"three"]],"tags":[],"slot":[7,"x"],"stock":{"ok":false,"error":"none left"},"gift":true}
+true
+{"id":1,"httpStatus":"ok","xmlHttpRequest":"x","x":0.5,"full_name":"n"}
+[null,2.5]
+{"id":"A-1","qty":3}
+Ok(Change(Id: "A-1", Coupon: Clear, Qty: Set(Value: 4)))
+null
+Ok([Some(1), None, Some(3)])
+Ok(1000)
+Ok("café 😀 /")
+Err(JsonError(Path: "$.qtty", Wanted: "a property of Line; the nearest is `qty`", Found: "a property it doesn't have"))
+Err(JsonError(Path: "$.colour", Wanted: "a property of Line", Found: "a property it doesn't have"))
+Err(JsonError(Path: "$.Qty", Wanted: "a property of Line; the nearest is `qty`", Found: "a property it doesn't have"))
+Err(JsonError(Path: "$.qty", Wanted: "one `qty`", Found: "it twice"))
+Ok(Line(Sku: "pen", Qty: 2, PriceCents: 5))
+Ok(Line(Sku: "a", Qty: 1, PriceCents: 1))
+Err(JsonError(Path: "$.sku", Wanted: "one `sku`", Found: "both `Sku` and `SKU`"))
+Err(JsonError(Path: "$.qty", Wanted: "int", Found: "a string"))
+Err(JsonError(Path: "$.qty", Wanted: "int", Found: "`2.5`"))
+Err(JsonError(Path: "$.qty", Wanted: "int", Found: "`3000000000`"))
+Err(JsonError(Path: "$.qty", Wanted: "int", Found: "nothing"))
+Err(JsonError(Path: "$[1]", Wanted: "Line", Found: "`7`"))
+Err(JsonError(Path: "$", Wanted: "one of Status's cases", Found: "\"Lost\""))
+Err(JsonError(Path: "$.expiryYear", Wanted: "int", Found: "nothing"))
+Err(JsonError(Path: "$.kind", Wanted: "one of Payment's cases", Found: "nothing"))
+Ok(Invoice)
+Err(JsonError(Path: "$[2]", Wanted: "Set<int>", Found: "an item it already gave"))
+Err(JsonError(Path: "$.a", Wanted: "Map<string, int>", Found: "a key it already gave"))
+Err(JsonError(Path: "$", Wanted: "(int, string)", Found: "an array of 1"))
+Err(JsonError(Path: "$", Wanted: "JSON", Found: "the end of the text at 1:1"))
+Err(JsonError(Path: "$", Wanted: "JSON", Found: "more text after the value at 1:3"))
+Err(JsonError(Path: "$", Wanted: "JSON", Found: "an array that doesn't end at 1:6"))
+Err(JsonError(Path: "$", Wanted: "JSON", Found: "something that isn't a value at 1:1"))
+Err(JsonError(Path: "$", Wanted: "JSON", Found: "a control character in a string at 2:1"))
+Err(JsonError(Path: "$", Wanted: "JSON", Found: "more text after the value at 1:2"))
+Err(JsonError(Path: "$", Wanted: "JSON", Found: "a value nested more than 32 deep at 1:34"))

@@ -14,9 +14,11 @@
 mod buffers;
 mod closures;
 mod deques;
+mod externs;
 pub mod lines;
 mod list_fns;
 mod lists;
+mod logs;
 mod maps;
 mod objects;
 mod runtime;
@@ -40,7 +42,7 @@ use wasm_encoder::{
     StructType, SubType, TypeSection, ValType,
 };
 
-pub use runtime::loader_js;
+pub use runtime::{loader_js, loader_js_for};
 
 /// A `test` block in a module built by `compile_tests`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +55,9 @@ pub struct TestInfo {
     /// The function to call first, on the fresh copy of the program the test gets: it
     /// makes the top-level `let`s the test can see. `None` if there are none to make.
     pub setup: Option<String>,
+    /// The capabilities its `[Allow(...)]` asks for. Whoever runs it grants them, or
+    /// doesn't run it (decision 0063).
+    pub allows: Vec<String>,
 }
 
 /// A module built for `cairn test`, and the tests in it.
@@ -102,6 +107,8 @@ pub struct Whole<'a> {
     /// Each file's text and name, by its number, for the module's table of lines. Empty
     /// for a module without one.
     pub sources: &'a [SourceFile],
+    /// The package's name and version, for its log records.
+    pub package: Option<&'a (String, String)>,
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
@@ -115,6 +122,7 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.consts = Some(whole.consts);
         m.sources = whole.sources;
         m.root = whole.root.to_string();
+        m.package = whole.package.cloned();
         // With no entry file, no file's spans are the entry's.
         m.entry_at = Span::at(crate::diag::file_base(
             whole.entry.unwrap_or(crate::diag::MAX_PROJECT_FILES - 1),
@@ -130,7 +138,23 @@ fn compile_with(
     source: Option<&SourceFile>,
 ) -> Result<TestBuild, Vec<Diagnostic>> {
     crate::with_big_stack(|| {
-        let mut m = Gen::new(file, &analysis.types, &analysis.syms);
+        // The standard library's namespaces the program opens are compiled with it: their
+        // declarations joined to its, and their bodies' types from their own check.
+        let opened = crate::check::std_ns::opened(std::iter::once(file));
+        let joined;
+        let mut types;
+        let (file, types) = if opened.is_empty() {
+            (file, &analysis.types)
+        } else {
+            joined = crate::check::std_ns::joined(file, &opened);
+            types = crate::check::Types::default();
+            types.absorb(&analysis.types);
+            for ns in &opened {
+                types.absorb(&crate::check::std_ns::analysis(ns).types);
+            }
+            (&joined, &types)
+        };
+        let mut m = Gen::new(file, types, &analysis.syms);
         m.test_mode = tests;
         m.sources = source.map(std::slice::from_ref).unwrap_or(&[]);
         finish_program(m)
@@ -149,7 +173,7 @@ fn finish_program(mut m: Gen) -> Result<TestBuild, Vec<Diagnostic>> {
         if let Some(k) = m
             .func_keys
             .iter()
-            .find(|k| !matches!(k, FuncKey::Import(_)) && !m.bodies.contains_key(k))
+            .find(|k| !k.is_import() && !m.bodies.contains_key(k))
         {
             return Err(vec![internal_error(&format!(
                 "no code was generated for {k:?}"
@@ -200,10 +224,127 @@ pub fn has_entry(wasm: &[u8]) -> bool {
 /// `cairn.needs` section lists it. The loader reads the same section before it starts the
 /// program.
 pub fn needs(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, tasks::NEEDS)
+}
+
+/// The `cairn.needs` section for `names`, to put at the end of a module that lost its own
+/// (an optimiser may drop a section it doesn't know).
+pub fn needs_section(names: &[String]) -> Vec<u8> {
+    lines_of(tasks::NEEDS, names)
+}
+
+/// A custom section that is a list of names, one to a line.
+fn lines_of(section: &str, names: &[String]) -> Vec<u8> {
+    use wasm_encoder::Section;
+    let text: String = names.iter().map(|n| format!("{n}\n")).collect();
+    let mut out = Vec::new();
+    wasm_encoder::CustomSection {
+        name: section.into(),
+        data: text.into_bytes().into(),
+    }
+    .append_to(&mut out);
+    out
+}
+
+/// The section that lists the capabilities a program declares (chapter 3), which its host
+/// grants or refuses before any of it runs (decision 0063).
+pub const USES: &str = "cairn.uses";
+
+/// The capabilities a module built by `compile` declares, as its `cairn.uses` section
+/// lists them.
+pub fn declared_uses(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, USES)
+}
+
+/// The `cairn.externs` section's lines, and the section again for a module that lost it.
+pub fn externs_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, EXTERNS)
+}
+
+pub fn externs_section(lines: &[String]) -> Vec<u8> {
+    lines_of(EXTERNS, lines)
+}
+
+/// The `cairn.logs` section's lines (decision 0073), and the section again for a module
+/// that lost it to `wasm-opt`.
+pub fn logs_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, logs::LOGS)
+}
+
+pub fn logs_section(lines: &[String]) -> Vec<u8> {
+    lines_of(logs::LOGS, lines)
+}
+
+/// The name of the section that says how each type read or written as JSON is laid out
+/// (decision 0078), its lines, and the section again for a module that lost it.
+pub const JSON: &str = "cairn.json";
+
+pub fn json_lines(wasm: &[u8]) -> Vec<String> {
+    section_lines(wasm, JSON)
+}
+
+pub fn json_section(lines: &[String]) -> Vec<u8> {
+    lines_of(JSON, lines)
+}
+
+/// The JavaScript modules a module's `extern`s bind, each once, in order: what its host has
+/// to hand it (decision 0063).
+pub fn extern_modules(wasm: &[u8]) -> Vec<String> {
+    // The loader's own (`cairn:http`) are its to supply, not the host's.
+    let mut out = extern_modules_all(wasm);
+    out.retain(|m| !m.starts_with("cairn:"));
+    out
+}
+
+pub(crate) fn extern_modules_all(wasm: &[u8]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    // Every module a line names: a binding's own, a member's class's (`classModule`), and on
+    // the last line each `extern class`'s. (A quote inside a name is written `\"`, so the
+    // text looked for is never part of one.)
+    let lines = externs_lines(wasm);
+    let found = lines.iter().flat_map(|line| {
+        ["\"module\":\"", "\"classModule\":\""]
+            .into_iter()
+            .flat_map(move |key| {
+                line.match_indices(key)
+                    .map(move |(at, _)| &line[at + key.len()..])
+            })
+    });
+    for rest in found {
+        // A JSON string, as `externs::json_str` wrote it.
+        let mut name = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => match chars.next() {
+                    Some('u') => {
+                        let hex: String = chars.by_ref().take(4).collect();
+                        name.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+                    }
+                    Some(c) => name.push(c),
+                    None => break,
+                },
+                c => name.push(c),
+            }
+        }
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// The `cairn.uses` section for `names`, for a module that lost its own.
+pub fn uses_section(names: &[String]) -> Vec<u8> {
+    lines_of(USES, names)
+}
+
+fn section_lines(wasm: &[u8], section: &str) -> Vec<String> {
     wasmparser::Parser::new(0)
         .parse_all(wasm)
         .filter_map(|p| match p {
-            Ok(wasmparser::Payload::CustomSection(s)) if s.name() == tasks::NEEDS => {
+            Ok(wasmparser::Payload::CustomSection(s)) if s.name() == section => {
                 Some(String::from_utf8_lossy(s.data()).into_owned())
             }
             _ => None,
@@ -217,20 +358,6 @@ pub fn needs(wasm: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// The `cairn.needs` section for `names`, to put at the end of a module that lost its own
-/// (an optimiser may drop a section it doesn't know).
-pub fn needs_section(names: &[String]) -> Vec<u8> {
-    use wasm_encoder::Section;
-    let text: String = names.iter().map(|n| format!("{n}\n")).collect();
-    let mut out = Vec::new();
-    wasm_encoder::CustomSection {
-        name: tasks::NEEDS.into(),
-        data: text.into_bytes().into(),
-    }
-    .append_to(&mut out);
-    out
-}
-
 /// Whether a module built by `compile` can wait (decision 0047): it starts a task or
 /// awaits one, so it runs only on a host that can pause WebAssembly for a promise.
 pub fn waits(wasm: &[u8]) -> bool {
@@ -239,10 +366,63 @@ pub fn waits(wasm: &[u8]) -> bool {
 
 // ---------------------------------------------------------------------------- index spaces
 
+impl FuncKey {
+    /// Imported from the host: numbered before every function the module defines.
+    fn is_import(&self) -> bool {
+        matches!(self, FuncKey::Import(_) | FuncKey::Extern(_))
+    }
+}
+
+/// An `extern`'s import: what the loader binds it to and holds it to (decision 0069).
+struct ExternImport {
+    /// The function's full name: the import's own name, and what a panic says.
+    name: String,
+    binds: crate::check::externs::Extern,
+    /// For a member of an `extern class`, the constructor its class names (decision 0085).
+    host: Option<crate::check::externs::Host>,
+    /// How each parameter crosses, and the result, as JSON descriptors (`externs.rs`).
+    params: Vec<String>,
+    ret: String,
+    sig: Sig,
+    /// An `async extern`: its import takes the task that waits first, and the loader pauses
+    /// that task until the promise settles or the task is cancelled (decision 0078).
+    is_async: bool,
+    /// One of the four imports a stream from the host is made of (decision 0085): `"open"`
+    /// calls the JavaScript function and keeps what it gives, `"next"` waits for an item,
+    /// `"take"` hands it over with a result's checks, `"close"` tells the iterator it's done.
+    stream: Option<&'static str>,
+}
+
+/// One of a host stream's imports: its name, parameters' and result's descriptors, its
+/// signature, whether it pauses, and which it is (decision 0085).
+type StreamPart = (String, Vec<String>, String, Sig, bool, &'static str);
+
+/// The `cairn.externs` section: a line of JSON for each `extern` (`name`, `module`, `js`,
+/// `params` and `ret`, each type as a descriptor), and a last line with `types`, the records
+/// and enums the descriptors name. Read by the loader (decision 0069).
+pub const EXTERNS: &str = "cairn.externs";
+
+/// Whether a value of `t` crosses as itself, a number, a `bool` or a string, or in the
+/// plain form of `externs.rs`, as an `externref`.
+/// The language's `Patch<T>`, parsed once from its source.
+fn patch_file() -> &'static crate::syntax::ast::File {
+    static FILE: std::sync::OnceLock<crate::syntax::ast::File> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| crate::syntax::parse_file(crate::check::symbols::PATCH_SOURCE).0)
+}
+
+fn crosses_as_itself(t: &Ty) -> bool {
+    matches!(
+        t,
+        Ty::Int | Ty::Byte | Ty::Long | Ty::Float | Ty::Double | Ty::Bool | Ty::Str | Ty::Void
+    )
+}
+
 /// A function before it has its final index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum FuncKey {
     Import(Import),
+    /// An `extern`'s JavaScript function, by its position in `Gen::externs` (decision 0069).
+    Extern(u32),
     Helper(Helper),
     /// A top-level function, by its position in `Gen::fns`.
     User(usize),
@@ -352,7 +532,12 @@ struct Gen<'a> {
     /// The syntax of each record, class and enum, with its `extend` blocks, and the order
     /// they're declared in.
     type_asts: HashMap<String, TypeAst<'a>>,
+    /// The program uses the language's own `Patch<T>`, not one it declares.
+    builtin_patch: bool,
     type_order: Vec<String>,
+    /// What `extend` blocks add to types the program didn't declare (`extend int`): the
+    /// type, and the members as written.
+    ext_asts: Vec<(Ty, Vec<&'a Item>)>,
     members: Vec<Member>,
     member_ids: HashMap<Member, u32>,
     /// Struct types, in the order of their (final) type indices.
@@ -371,6 +556,18 @@ struct Gen<'a> {
     diags: Vec<Diagnostic>,
     fns: Vec<UserFn<'a>>,
     fn_names: HashMap<String, usize>,
+    /// The `extern`s called, each one import (decision 0069).
+    externs: Vec<ExternImport>,
+    /// The records and enums the externs' descriptors name, each as JSON.
+    js_types: std::collections::BTreeMap<String, String>,
+    /// Each `Log` call (`logs.rs`, decision 0073), and the records and enums their values name.
+    logs: Vec<logs::LogEvent>,
+    log_types: std::collections::BTreeMap<String, String>,
+    package: Option<(String, String)>,
+    /// The types read and written as JSON (decision 0078): each one's descriptor, and the
+    /// records and enums they name.
+    json_descs: Vec<String>,
+    json_types: std::collections::BTreeMap<String, String>,
     globals: Vec<UserGlobal>,
     /// By the file that declares it (0 in a program of one file) and its name.
     global_names: HashMap<(u32, String), usize>,
@@ -405,6 +602,45 @@ impl<'a> Gen<'a> {
             Some(names) => names.full(name, at).to_string(),
             None => name.to_string(),
         }
+    }
+
+    /// The capabilities the program declares (chapter 3), for its host to grant: the entry
+    /// file's `uses` line, `Main`'s clause, and the clause of each function the host can
+    /// call. A module built for `cairn test` lists what its tests allow themselves: a test
+    /// is given nothing else, whatever the file's own line says.
+    fn declared_uses(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let entry = self.file_of(self.entry_at.start);
+        if self.test_mode {
+            out.extend(self.tests.iter().flat_map(|t| t.allows.iter().cloned()));
+        } else {
+            for d in &self.file.decls {
+                if let TopDecl::Uses(caps, span) = d {
+                    if self.file_of(span.start) == entry {
+                        out.extend(caps.iter().map(|c| c.name.clone()));
+                    }
+                }
+            }
+            let main = self.main_fn();
+            for (i, f) in self.fns.iter().enumerate() {
+                let full = &f.decl.name.name;
+                let here = self.file_of(f.decl.name.span.start) == entry;
+                let test_file = self.names.is_some() && full.contains(".<") && !here;
+                if main == Some(i) || (f.public && !test_file) {
+                    out.extend(f.decl.uses.iter().map(|c| c.name.clone()));
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        // One that a wider one covers says nothing more: `Db` and `Db.Read`.
+        let wider = out.clone();
+        out.retain(|c| {
+            !wider.iter().any(|w| {
+                c.len() > w.len() && c.starts_with(w.as_str()) && c.as_bytes()[w.len()] == b'.'
+            })
+        });
+        out
     }
 
     /// The program's `Main`: the entry file's, in a project.
@@ -449,6 +685,8 @@ impl<'a> Gen<'a> {
             root: String::new(),
             type_names,
             type_asts: HashMap::new(),
+            builtin_patch: false,
+            ext_asts: Vec::new(),
             type_order: Vec::new(),
             members: Vec::new(),
             member_ids: HashMap::new(),
@@ -461,6 +699,13 @@ impl<'a> Gen<'a> {
             diags: Vec::new(),
             fns: Vec::new(),
             fn_names: HashMap::new(),
+            externs: Vec::new(),
+            js_types: std::collections::BTreeMap::new(),
+            logs: Vec::new(),
+            log_types: std::collections::BTreeMap::new(),
+            package: None,
+            json_descs: Vec::new(),
+            json_types: std::collections::BTreeMap::new(),
             globals: Vec::new(),
             global_names: HashMap::new(),
             func_keys: Vec::new(),
@@ -539,6 +784,14 @@ impl<'a> Gen<'a> {
                 self.declare_type(item);
             }
         }
+        // `Patch<T>`, which the language declares unless the program has its own
+        // (decision 0072): built from its source, as a program's own enum is.
+        if !self.type_asts.contains_key(crate::check::symbols::PATCH) {
+            if let Some(TopDecl::Item(item)) = patch_file().decls.first() {
+                self.declare_type(item);
+                self.builtin_patch = true;
+            }
+        }
         for d in &file.decls {
             if let TopDecl::Item(item) = d {
                 self.declare_extend(item);
@@ -557,7 +810,8 @@ impl<'a> Gen<'a> {
         // Pass 2: function bodies.
         for i in 0..self.fns.len() {
             let f = &self.fns[i];
-            if !f.decl.generics.is_empty() || f.decl.body.is_none() {
+            let bound = self.syms.externs.contains_key(&f.decl.name.name);
+            if !f.decl.generics.is_empty() || (f.decl.body.is_none() && !bound) {
                 continue; // reported where they're called
             }
             let key = FuncKey::User(i);
@@ -595,6 +849,7 @@ impl<'a> Gen<'a> {
                     export,
                     offset: item.span.start,
                     setup: None,
+                    allows: crate::check::uses::allows(&item.attrs),
                 });
             }
             if self.names.is_some() {
@@ -706,7 +961,7 @@ impl<'a> Gen<'a> {
     }
 
     fn declare_item(&mut self, item: &'a Item) {
-        let ItemKind::Function(decl) = &item.kind else {
+        let (ItemKind::Function(decl) | ItemKind::Extern(decl)) = &item.kind else {
             return; // tests and evals aren't code yet; types are declared by `declare_type`
         };
         if self.fn_names.contains_key(&decl.name.name) {
@@ -823,6 +1078,7 @@ impl<'a> Gen<'a> {
                 Ok(false) => break,
                 // The error may have left blocks open; the next statement is top-level.
                 Err(()) => {
+                    g.gave_up_silently(s.span);
                     g.labels.clear();
                     g.scopes.truncate(1);
                     g.is_binds.clear();
@@ -872,13 +1128,13 @@ impl<'a> Gen<'a> {
         let mut final_func = vec![0u32; self.func_keys.len()];
         let mut next = 0;
         for (v, k) in self.func_keys.iter().enumerate() {
-            if matches!(k, FuncKey::Import(_)) {
+            if k.is_import() {
                 final_func[v] = next;
                 next += 1;
             }
         }
         for (v, k) in self.func_keys.iter().enumerate() {
-            if !matches!(k, FuncKey::Import(_)) {
+            if !k.is_import() {
                 final_func[v] = next;
                 next += 1;
             }
@@ -933,6 +1189,15 @@ impl<'a> Gen<'a> {
                 imports.import(module, field, EntityType::Function(t));
                 func_names.append(final_func[v], &format!("{module}.{field}"));
             }
+            // An `extern`'s module is a namespace of its own, which the loader fills only
+            // when its host hands that module over (decision 0068).
+            if let FuncKey::Extern(x) = k {
+                let x = &self.externs[*x as usize];
+                let module = format!("js:{}", x.binds.module.as_deref().unwrap_or(""));
+                let t = sig_index(&x.sig, &mut sigs);
+                imports.import(&module, &x.name, EntityType::Function(t));
+                func_names.append(final_func[v], &x.name);
+            }
         }
         for k in &self.global_keys {
             if let GlobalKey::Str(s) = k {
@@ -970,7 +1235,7 @@ impl<'a> Gen<'a> {
             .func_keys
             .iter()
             .enumerate()
-            .filter(|(_, k)| !matches!(k, FuncKey::Import(_)))
+            .filter(|(_, k)| !k.is_import())
             .map(|(v, k)| (final_func[v], *k))
             .collect();
         order.sort_by_key(|(i, _)| *i);
@@ -1016,8 +1281,9 @@ impl<'a> Gen<'a> {
                         heap_type: h @ HeapType::Concrete(_),
                         ..
                     }) => ConstExpr::ref_null(h),
-                    // A task has no value until the top-level code starts it.
-                    _ if matches!(g.ty, Ty::Task(_) | Ty::Stream(_)) => {
+                    // A task has no value until the top-level code starts it, nor a host
+                    // object until a binding gives one (decision 0085).
+                    _ if matches!(g.ty, Ty::Task(_) | Ty::Stream(_)) || self.is_host(&g.ty) => {
                         ConstExpr::ref_null(HeapType::EXTERN)
                     }
                     // A string read before the top-level code sets it is "", not null.
@@ -1089,7 +1355,16 @@ impl<'a> Gen<'a> {
                 && self.file_of(f.decl.name.span.start) != self.file_of(self.entry_at.start);
             // An `async` function isn't offered to the host until it can be handed a
             // promise for it (milestone 6).
-            let exported = f.public && name != ENTRY && !test_file && !f.decl.is_async;
+            // Nor is one that takes a host object (decision 0085): an export is called with
+            // what the host passes and nothing checks it on the way in, where a binding's
+            // result is checked, so `null` or any object stood where a `Picture` was promised
+            // (found by the review of 15 December 2026). A `JsValue` is any value already.
+            let takes_host = f.params.iter().any(|p| {
+                self.is_host(p)
+                    && !matches!(p, Ty::Named(n, _) if n == crate::check::symbols::JS_VALUE)
+            });
+            let exported =
+                f.public && name != ENTRY && !test_file && !f.decl.is_async && !takes_host;
             if exported {
                 if let Some(&v) = self.func_ids.get(&key) {
                     if self.bodies.contains_key(&key) {
@@ -1178,23 +1453,84 @@ impl<'a> Gen<'a> {
         // anything (decision 0046): a program that can wait says so (decision 0047).
         let mut needs = Vec::new();
         // What can make a program pause: starting or awaiting a task, pulling an item, and
-        // waiting on a group (milestone 5's review: `Task.All` of an empty list pauses too).
-        // A producer's own `yield` runs only once something pulls, and a group's cancelling
-        // or a stream's closing only after one of these.
+        // waiting on a group (milestone 5's review: `Task.All` of an empty list pauses too),
+        // and sleeping (decision 0077). A producer's own `yield` runs only once something
+        // pulls, and a group's cancelling or a stream's closing only after one of these.
         if [
             runtime::Import::TaskStart,
             runtime::Import::TaskAwait,
             runtime::Import::StreamNext,
             runtime::Import::GroupNext,
+            runtime::Import::HostSleep,
+            runtime::Import::HostFinishes,
         ]
         .iter()
         .any(|i| self.func_ids.contains_key(&FuncKey::Import(*i)))
+            || self.externs.iter().any(|x| x.is_async)
         {
             needs.push(tasks::WAITING.to_string());
         }
+        let uses = self.declared_uses();
         let mut bytes = module.finish();
         if !needs.is_empty() {
             bytes.extend(needs_section(&needs));
+        }
+        if !uses.is_empty() {
+            bytes.extend(uses_section(&uses));
+        }
+        if !self.externs.is_empty() {
+            let mut lines: Vec<String> = self
+                .externs
+                .iter()
+                .map(|x| {
+                    // `async`: the loader waits for a promise; `signal`: and hands the
+                    // function a signal that its task was cancelled.
+                    let waits = match (x.is_async, x.binds.signal) {
+                        (true, true) => ",\"async\":true,\"signal\":true",
+                        (true, false) => ",\"async\":true",
+                        _ => "",
+                    };
+                    // A member of an `extern class`: what kind, and the constructor its class
+                    // names, which `new` and a static member call (decision 0085).
+                    let member = match (x.binds.member, &x.host) {
+                        (Some(m), Some(h)) => format!(
+                            ",\"member\":{},\"class\":{},\"classModule\":{}",
+                            externs::json_str(m),
+                            externs::json_str(h.js.as_deref().unwrap_or("")),
+                            externs::json_str(h.module.as_deref().unwrap_or(""))
+                        ),
+                        _ => String::new(),
+                    };
+                    // A stream's `open` is handed the signal, when asked for, at the call.
+                    let stream = x.stream.map_or(String::new(), |s| {
+                        let signal = if s == "open" && x.binds.signal { ",\"signal\":true" } else { "" };
+                        format!(",\"stream\":{}{signal}", externs::json_str(s))
+                    });
+                    format!(
+                        "{{\"name\":{},\"module\":{},\"js\":{},\"params\":[{}],\"ret\":{}{waits}{member}{stream}}}",
+                        externs::json_str(&x.name),
+                        externs::json_str(x.binds.module.as_deref().unwrap_or("")),
+                        externs::json_str(&x.binds.js),
+                        x.params.join(","),
+                        x.ret
+                    )
+                })
+                .collect();
+            let types: Vec<String> = self
+                .js_types
+                .iter()
+                .map(|(n, d)| format!("{}:{d}", externs::json_str(n)))
+                .collect();
+            lines.push(format!("{{\"types\":{{{}}}}}", types.join(",")));
+            bytes.extend(lines_of(EXTERNS, &lines));
+        }
+        let log_lines = self.logs_lines();
+        if !log_lines.is_empty() {
+            bytes.extend(lines_of(logs::LOGS, &log_lines));
+        }
+        let json_lines = self.json_lines();
+        if !json_lines.is_empty() {
+            bytes.extend(lines_of(JSON, &json_lines));
         }
         if !self.sources.is_empty() {
             bytes.extend(lines_section(
@@ -1243,6 +1579,9 @@ fn lines_section(
             continue;
         };
         let (file, local) = match one {
+            // A standard namespace's code, compiled with a program of one file, is from no
+            // file of it.
+            true if crate::check::std_ns::is_std(Span::at(offset)) => (usize::MAX, 0),
             true => (0, offset),
             false => {
                 let file = Span::at(offset).file();
@@ -1510,9 +1849,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 None => return self.unsupported("a `void` parameter", 2, p.span),
             }
         }
-        let results = self.valtype(ret, decl.ret.span)?.into_iter().collect();
+        let results: Vec<ValType> = self.valtype(ret, decl.ret.span)?.into_iter().collect();
         let Some(body) = decl.body.as_ref() else {
-            return Err(());
+            // An `extern`: its body hands the arguments to its JavaScript function, which the
+            // loader holds to this signature (decision 0069).
+            return self.extern_body(decl, params, ret, param_types, results);
         };
         // An `async Stream<T>` function's maker: the arguments become the stream.
         if let Some((key, item)) = self.producer.clone() {
@@ -1539,6 +1880,400 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.close_owner();
         self.code.push(Instruction::End);
         Ok((param_types, results))
+    }
+
+    /// An `extern`'s body: its arguments, as they are, to its import.
+    fn extern_body(
+        &mut self,
+        decl: &FnDecl,
+        params: &[Ty],
+        ret: &Ty,
+        param_types: Vec<ValType>,
+        results: Vec<ValType>,
+    ) -> R<Sig> {
+        // A member of an `extern class` is found by `Class.Member`, and an instance's takes
+        // the object first (decision 0085).
+        let owner = self.owner.clone().filter(|o| self.m.is_host(o));
+        let key = match &owner {
+            Some(Ty::Named(n, _)) => format!("{n}.{}", decl.name.name),
+            _ => decl.name.name.clone(),
+        };
+        let Some(binds) = self.m.syms.externs.get(&key).cloned() else {
+            return Err(());
+        };
+        let host = match &owner {
+            Some(Ty::Named(n, _)) => self.m.syms.hosts.get(n).cloned(),
+            _ => None,
+        };
+        let receiver = owner.clone().filter(|_| self.this.is_some());
+        let declared = params;
+        let with_receiver: Vec<Ty> = receiver
+            .iter()
+            .cloned()
+            .chain(declared.iter().cloned())
+            .collect();
+        let params: &[Ty] = &with_receiver;
+        // How each value crosses (`externs.rs`): a number, a `bool` or a string as itself,
+        // anything else in the plain form the loader checks and turns into its shape.
+        let mut types = std::mem::take(&mut self.m.js_types);
+        // A member's class is described whatever its member takes, so that the loader has
+        // the constructor it names (decision 0085).
+        if let Some(o) = &owner {
+            let _ = self.m.js_desc(o, &mut types);
+        }
+        let mut descs = Vec::new();
+        let mut failed = None;
+        for (i, t) in params.iter().enumerate() {
+            // A function lent to JavaScript for the length of the call (decision 0085): the
+            // way into it, and how its arguments and its result cross.
+            if let Ty::Func(ps, r, caps) = t {
+                let at = i
+                    .checked_sub(receiver.is_some() as usize)
+                    .and_then(|k| decl.params.get(k))
+                    .map_or(decl.name.span, |p| p.ty.as_ref().map_or(p.span, |t| t.span));
+                if !caps.open {
+                    self.m.js_types = types;
+                    return self.unsupported(
+                        "a function JavaScript keeps (its type says what it uses)",
+                        4,
+                        at,
+                    );
+                }
+                if matches!(&**r, Ty::Task(_)) {
+                    self.m.js_types = types;
+                    return self.unsupported("a waiting function lent to JavaScript", 4, at);
+                }
+                let mut each = Vec::new();
+                for p in ps.iter().chain(std::iter::once(&**r)) {
+                    match self.m.js_desc(p, &mut types) {
+                        Ok(d) => each.push(d),
+                        Err(part) => {
+                            failed = Some((part, at));
+                            break;
+                        }
+                    }
+                }
+                if failed.is_some() {
+                    break;
+                }
+                let ret_d = each.pop().unwrap_or_default();
+                let name = self.m.lent_export(t);
+                descs.push(format!(
+                    "{{\"fn\":{},\"params\":[{}],\"ret\":{ret_d}}}",
+                    externs::json_str(&name),
+                    each.join(",")
+                ));
+                continue;
+            }
+            match self.m.js_desc(t, &mut types) {
+                Ok(d) => descs.push(d),
+                Err(part) => {
+                    let at = i
+                        .checked_sub(receiver.is_some() as usize)
+                        .and_then(|k| decl.params.get(k));
+                    failed = Some((
+                        part,
+                        at.map_or(decl.name.span, |p| p.ty.as_ref().map_or(p.span, |t| t.span)),
+                    ));
+                    break;
+                }
+            }
+        }
+        // A stream from the host (decision 0085): each item is what the result would be.
+        let ret = match ret {
+            Ty::Stream(item) if decl.is_async => {
+                self.m.js_types = types;
+                if let Some((part, span)) = failed {
+                    return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+                }
+                return self.host_stream(decl, &key, binds, params, descs, item, &param_types);
+            }
+            r => r,
+        };
+        // `Result<T, JsError>`: what JavaScript throws, or a value of the wrong shape, is
+        // its `Err` (chapter 7).
+        let js_result = match ret {
+            Ty::Result(ok, err) if matches!(&**err, Ty::Named(n, a) if n == crate::check::symbols::JS_ERROR && a.is_empty()) => {
+                Some((**ok).clone())
+            }
+            _ => None,
+        };
+        let ret_desc = match &js_result {
+            Some(ok) => self
+                .m
+                .js_desc(ok, &mut types)
+                .map(|d| format!("{{\"jsres\":{d}}}")),
+            None => self.m.js_desc(ret, &mut types),
+        };
+        self.m.js_types = types;
+        if let Some((part, span)) = failed {
+            return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span);
+        }
+        let ret_desc = match ret_desc {
+            Ok(d) => d,
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, decl.ret.span),
+        };
+        // An `async extern`'s import is told which task waits, before its arguments.
+        let import_params: Vec<ValType> = decl
+            .is_async
+            .then_some(ValType::I32)
+            .into_iter()
+            .chain(params.iter().zip(&param_types).map(|(t, vt)| {
+                if crosses_as_itself(t) || self.m.is_host(t) {
+                    *vt
+                } else {
+                    ValType::EXTERNREF
+                }
+            }))
+            .collect();
+        let import_results: Vec<ValType> = if crosses_as_itself(ret) || self.m.is_host(ret) {
+            results.clone()
+        } else {
+            vec![ValType::EXTERNREF]
+        };
+        let sig: Sig = (param_types.clone(), results);
+        let k = match self.m.externs.iter().position(|x| x.name == key) {
+            Some(k) => k,
+            None => {
+                self.m.externs.push(ExternImport {
+                    name: key.clone(),
+                    binds,
+                    host,
+                    params: descs,
+                    ret: ret_desc,
+                    sig: (import_params, import_results),
+                    is_async: decl.is_async,
+                    stream: None,
+                });
+                self.m.externs.len() - 1
+            }
+        };
+        if decl.is_async {
+            self.task_id();
+        }
+        for (i, t) in params.iter().enumerate() {
+            self.emit(Instruction::LocalGet(i as u32));
+            if matches!(t, Ty::Func(..)) {
+                self.lend();
+            } else if !crosses_as_itself(t) && !self.m.is_host(t) {
+                self.plain_out(t);
+            }
+        }
+        if decl.is_async {
+            // A pause, which ends when the promise settles or the task is cancelled; a
+            // cancelled task unwinds here, what the import gave unread.
+            self.pause_call(FuncKey::Extern(k as u32));
+            self.cancelled_check();
+        } else {
+            self.call(FuncKey::Extern(k as u32));
+        }
+        if !crosses_as_itself(ret) && !self.m.is_host(ret) {
+            self.plain_in(ret);
+        }
+        self.code.push(Instruction::End);
+        Ok(sig)
+    }
+
+    /// The maker of a stream from the host (decision 0085): calls the JavaScript function
+    /// through the `open` import, which keeps the iterable it gives, and makes a stream
+    /// whose producer (`Member::HostStream`) pulls each item through `next` and `take`.
+    #[allow(clippy::too_many_arguments)]
+    fn host_stream(
+        &mut self,
+        decl: &FnDecl,
+        key: &str,
+        binds: crate::check::externs::Extern,
+        params: &[Ty],
+        descs: Vec<String>,
+        item: &Ty,
+        param_types: &[ValType],
+    ) -> R<Sig> {
+        let span = decl.ret.span;
+        let item_vt = self.valtype(item, span)?;
+        let mut types = std::mem::take(&mut self.m.js_types);
+        let js_result = matches!(item, Ty::Result(_, err) if matches!(&**err, Ty::Named(n, a) if n == crate::check::symbols::JS_ERROR && a.is_empty()));
+        let desc = match item {
+            Ty::Result(ok, _) if js_result => self
+                .m
+                .js_desc(ok, &mut types)
+                .map(|d| format!("{{\"jsres\":{d}}}")),
+            t => self.m.js_desc(t, &mut types),
+        };
+        self.m.js_types = types;
+        let desc = match desc {
+            Ok(d) => d,
+            Err(part) => return self.unsupported(&format!("an `extern` whose types aren't yet ones that cross to JavaScript (here `{part}`)"), 4, span),
+        };
+        let raw = crosses_as_itself(item) || self.m.is_host(item);
+        let import_params: Vec<ValType> = params
+            .iter()
+            .zip(param_types)
+            .map(|(t, vt)| {
+                if crosses_as_itself(t) || self.m.is_host(t) {
+                    *vt
+                } else {
+                    ValType::EXTERNREF
+                }
+            })
+            .collect();
+        let any = "\"any\"".to_string();
+        let handed = import_params.clone();
+        let parts: [StreamPart; 4] = [
+            (
+                key.to_string(),
+                descs,
+                any.clone(),
+                (import_params, vec![ValType::EXTERNREF]),
+                false,
+                "open",
+            ),
+            (
+                format!("{key}#next"),
+                vec![any.clone()],
+                "\"bool\"".into(),
+                (vec![ValType::I32, ValType::EXTERNREF], vec![ValType::I32]),
+                true,
+                "next",
+            ),
+            (
+                format!("{key}#take"),
+                vec![any.clone()],
+                desc,
+                (
+                    vec![ValType::EXTERNREF],
+                    if raw {
+                        item_vt.into_iter().collect()
+                    } else {
+                        vec![ValType::EXTERNREF]
+                    },
+                ),
+                false,
+                "take",
+            ),
+            (
+                format!("{key}#close"),
+                vec![any],
+                "\"void\"".into(),
+                (vec![ValType::EXTERNREF], Vec::new()),
+                false,
+                "close",
+            ),
+        ];
+        for (name, ps, r, sig, is_async, kind) in parts {
+            if !self.m.externs.iter().any(|x| x.name == name) {
+                self.m.externs.push(ExternImport {
+                    name: name.clone(),
+                    binds: binds.clone(),
+                    host: None,
+                    params: ps,
+                    ret: r,
+                    sig,
+                    is_async,
+                    stream: Some(kind),
+                });
+            }
+        }
+        for (i, t) in params.iter().enumerate() {
+            self.emit(Instruction::LocalGet(i as u32));
+            if matches!(t, Ty::Func(..)) {
+                return self.unsupported("a function lent to a stream from the host", 4, span);
+            }
+            if !crosses_as_itself(t) && !self.m.is_host(t) {
+                self.plain_out(t);
+            }
+        }
+        // Nothing of the JavaScript runs yet: a stream that is made and never read calls
+        // nothing and has nothing to be told (chapter 4). Its producer's first step is the
+        // call, with the arguments as they were handed over here.
+        let body = self
+            .m
+            .member_key(objects::Member::HostStream(key.to_string(), item.clone()));
+        self.m.func(body);
+        self.make_stream(body, &handed, item, span)?;
+        self.code.push(Instruction::End);
+        Ok((param_types.to_vec(), vec![ValType::EXTERNREF]))
+    }
+
+    /// `value.As<T>()` (decision 0085): a binding of the loader's own that hands the value
+    /// back, so that it is checked as any binding's `Result<T, JsError>` is.
+    fn js_as(&mut self, value: &Expr, made: &Ty, span: Span) -> R<Ty> {
+        let Ty::Result(ok, _) = made else {
+            return Err(());
+        };
+        self.valtype(made, span)?;
+        let mut types = std::mem::take(&mut self.m.js_types);
+        let desc = self.m.js_desc(ok, &mut types);
+        self.m.js_types = types;
+        let desc = match desc {
+            Ok(d) => d,
+            Err(part) => {
+                return self.unsupported(
+                    &format!("`As<{ok}>()`, where `{part}` doesn't yet cross from JavaScript"),
+                    4,
+                    span,
+                )
+            }
+        };
+        // One import for each type it is turned into. Two types may print alike, a `Cfg`
+        // in each of two files: the descriptor says which, and the second has a name of
+        // its own (what follows `#` is no part of what a message shows).
+        let ret = format!("{{\"jsres\":{desc}}}");
+        let shown = format!("JsValue.As<{ok}>");
+        let k = match self
+            .m
+            .externs
+            .iter()
+            .position(|x| x.binds.member == Some("as") && x.ret == ret)
+        {
+            Some(k) => k,
+            None => {
+                let taken = self
+                    .m
+                    .externs
+                    .iter()
+                    .filter(|x| x.name.split('#').next() == Some(shown.as_str()))
+                    .count();
+                let key = if taken == 0 {
+                    shown
+                } else {
+                    format!("{shown}#{taken}")
+                };
+                self.m.externs.push(ExternImport {
+                    name: key,
+                    binds: crate::check::externs::Extern {
+                        js: "As".into(),
+                        module: None,
+                        signal: false,
+                        member: Some("as"),
+                    },
+                    host: Some(Default::default()),
+                    params: vec!["\"any\"".into()],
+                    ret,
+                    sig: (vec![ValType::EXTERNREF], vec![ValType::EXTERNREF]),
+                    is_async: false,
+                    stream: None,
+                });
+                self.m.externs.len() - 1
+            }
+        };
+        if self.expr(value)? == Ty::Never {
+            return Ok(Ty::Never);
+        }
+        self.call(FuncKey::Extern(k as u32));
+        self.plain_in(made);
+        Ok(made.clone())
+    }
+
+    /// A statement that couldn't be compiled has said why, always: one that gave up and
+    /// said nothing would be left out of the program without a word, so that is the
+    /// compiler's own fault, and reported as one. (Found when `Task.All` was given a plain
+    /// function, decision 0078, and its statement vanished.)
+    fn gave_up_silently(&mut self, span: Span) {
+        if self.m.diags.is_empty() {
+            let mut d = internal_error("a statement couldn't be compiled, and nothing said why");
+            d.span = span;
+            self.m.diags.push(d);
+        }
     }
 
     fn emit(&mut self, ins: Instruction<'static>) {
@@ -1641,6 +2376,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// Then it isn't a member at all, whatever the type the body is being built for has
     /// by that name: the body was written, and checked, without knowing that type.
     fn not_the_interfaces(&self, name: &str) -> bool {
+        // In an `extend` of a type the program didn't declare, a bare name is never a
+        // member either: the checker reaches those through `this` (decision 0062).
+        if self
+            .owner
+            .as_ref()
+            .is_some_and(|o| self.m.syms.ext(o).is_some())
+        {
+            return true;
+        }
         self.home.as_ref().is_some_and(|home| {
             self.m.property_of(home, name).is_none() && self.m.method_sig(home, name).is_none()
         })
@@ -1823,10 +2567,27 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// `Buffer<T>(n)`, a string's `ToBytes()`, a list's `ToBuffer()`, or a slice of a
     /// buffer. A user's method of the same name isn't one of these: it may hand back a
     /// buffer it keeps.
-    fn makes_buffer(&self, e: &Expr) -> bool {
-        let builtin = |name: &str| {
-            self.lookup(name).is_none() && self.fn_index(name).is_none() && !self.has_type(name)
+    pub(super) fn makes_buffer(&self, e: &Expr) -> bool {
+        self.makes_buffer_inner(e)
+    }
+
+    /// Whether a bare `name` called here is the language's own (`Bytes`, `Buffer`): the
+    /// program has no local, function, type, or method of the type it is written in, by
+    /// that name. The call and `makes_buffer` both ask this, so that a buffer a program's
+    /// own `Bytes` gave is never freed as a temporary of the language's.
+    pub(super) fn language_s_own(&self, name: &str) -> bool {
+        let method = match (&self.owner, self.not_the_interfaces(name)) {
+            (Some(owner), false) => self.m.method_sig(owner, name).is_some(),
+            _ => false,
         };
+        self.lookup(name).is_none()
+            && self.fn_index(name).is_none()
+            && !self.has_type(name)
+            && !method
+    }
+
+    fn makes_buffer_inner(&self, e: &Expr) -> bool {
+        let builtin = |name: &str| self.language_s_own(name);
         match &e.kind {
             ExprKind::Call { callee, args } => match &callee.kind {
                 ExprKind::Name(id) => id.name == "Bytes" && args.len() == 1 && builtin("Bytes"),
@@ -1986,6 +2747,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             self.m.next_global = first_global + self.m.top_bindings(pat, &t).len();
         }
         if r.is_err() {
+            self.gave_up_silently(pat.span);
             // Later uses of these names would only repeat the error.
             self.cut_back(before);
             let mut names = Vec::new();
@@ -2151,6 +2913,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         let t = self.expr_with(e, Some(want))?;
+        // A function that gives a `T` where one that gives a `Task<T>` is wanted (decision
+        // 0078): wrapped as one whose task has finished by the time it is given.
+        if let (Ty::Func(_, r, _), Ty::Func(_, wr, _)) = (&t, want) {
+            if matches!(&**wr, Ty::Task(_)) && !matches!(&**r, Ty::Task(_)) {
+                self.as_task_fn(&t, want, e.span)?;
+                return Ok(want.clone());
+            }
+        }
         let have = self.vt(&t);
         let need = self.valtype(want, e.span)?;
         match (have, need) {
@@ -2384,7 +3154,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, &t, e.span),
             ExprKind::While { cond, body } => {
                 self.scopes.push(HashMap::new());
-                let r = self.loop_(Some(cond), None, body);
+                let r = self.loop_(Some(cond), None, body, &[]);
                 self.scopes.pop();
                 r?;
                 Ok(Ty::Void)
@@ -2395,7 +3165,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 step,
                 body,
             } => {
-                // The loop's own `var` is shared with the lambdas in the loop, like any other.
+                // Each turn of the loop has its own `var` (decision 0068): a lambda made in
+                // one turn keeps that turn's value. Captured, it lives in a box, and a new
+                // box holding the same value is made before each step.
                 let mut inside = std::collections::HashSet::new();
                 crate::syntax::walk::lambda_names(e, &mut inside);
                 self.captured.push(inside);
@@ -2404,7 +3176,19 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     if let Some(s) = init {
                         self.stmt(s)?;
                     }
-                    self.loop_(cond.as_deref(), step.as_deref(), body)
+                    let fresh: Vec<(u32, u32)> = self
+                        .scopes
+                        .last()
+                        .map(|s| {
+                            s.values()
+                                .filter_map(|v| match v {
+                                    Var::Boxed { local, idx, .. } => Some((*local, *idx)),
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    self.loop_(cond.as_deref(), step.as_deref(), body, &fresh)
                 })();
                 self.scopes.pop();
                 self.captured.pop();
@@ -3271,7 +4055,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
     // ------------------------------------------------------------------------ control flow
 
     /// `while`, and `for` after its initialiser. `step` runs after the body and on `continue`.
-    fn loop_(&mut self, cond: Option<&Expr>, step: Option<&Expr>, body: &Expr) -> R {
+    /// `fresh`: the boxes of a `for` loop's captured variables, each replaced by a new box
+    /// holding the same value before the step, so every turn has its own.
+    fn loop_(
+        &mut self,
+        cond: Option<&Expr>,
+        step: Option<&Expr>,
+        body: &Expr,
+        fresh: &[(u32, u32)],
+    ) -> R {
         use Instruction as I;
         self.emit(I::Block(BlockType::Empty));
         self.labels.push(Label::Break);
@@ -3295,6 +4087,15 @@ impl<'g, 'a> FnGen<'g, 'a> {
         r?;
         self.labels.pop();
         self.emit(I::End);
+        for &(local, idx) in fresh {
+            self.emit(I::LocalGet(local));
+            self.emit(I::StructGet {
+                struct_type_index: idx,
+                field_index: 0,
+            });
+            self.emit(I::StructNew(idx));
+            self.emit(I::LocalSet(local));
+        }
         if let Some(s) = step {
             self.expr_as(s, &Ty::Void)?;
         }
@@ -3427,7 +4228,121 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     // ------------------------------------------------------------------------ calls
 
+    /// `Host.NowNanos()` and the rest (`check::std_ns::host`): one of the loader's own
+    /// functions, called from a standard namespace's code (decision 0077).
+    fn host_call(&mut self, name: &str, args: &[Arg], span: Span) -> R<Ty> {
+        let Some((params, ret, _, _)) = crate::check::std_ns::host(name) else {
+            return self.unsupported(&format!("`Host.{name}`"), 0, span);
+        };
+        if name == "Sleep" || name == "Finishes" {
+            if !self.awaited_here(span) {
+                let what = format!("a `Host.{name}` not awaited where it is called");
+                return self.unsupported(&what, 0, span);
+            }
+            return match name {
+                "Sleep" => self.host_sleep(&args[0].value),
+                _ => self.host_finishes(&args[0].value, &args[1].value),
+            };
+        }
+        // A value as JSON text, and a text read as a `T` (decision 0078): the value crosses
+        // in the plain form, with the number of its type's descriptor.
+        if name == "JsonWrite" || name == "JsonRead" {
+            return self.host_json(name == "JsonRead", args, &ret, span);
+        }
+        // A buffer the library keeps: the loader forgets it for a test's count, and it is
+        // handed back as it was.
+        if name == "Kept" {
+            let bytes = Ty::Buffer(Box::new(Ty::Byte));
+            if self.expr_as(&args[0].value, &bytes)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            let vt = self.valtype(&bytes, span)?.ok_or(())?;
+            let held = self.new_local(vt);
+            self.emit(Instruction::LocalTee(held));
+            self.import(Import::Kept);
+            self.emit(Instruction::LocalGet(held));
+            return Ok(bytes);
+        }
+        // Bytes as text, forgiving (decision 0082): the buffer's place and length go over.
+        if name == "TextLossy" {
+            let bytes = Ty::Buffer(Box::new(Ty::Byte));
+            if self.expr_as(&args[0].value, &bytes)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            self.buf_fn(buffers::BufFn::ToTextLossy, &bytes);
+            return Ok(Ty::Str);
+        }
+        for (a, t) in args.iter().zip(&params) {
+            if self.expr_as(&a.value, t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        self.import(match name {
+            "NowNanos" => Import::HostNowNanos,
+            "MonotonicNanos" => Import::HostMonotonicNanos,
+            "RandomInt" => Import::HostRandomInt,
+            _ => Import::HostRandomDouble,
+        });
+        Ok(ret)
+    }
+
+    fn host_json(&mut self, read: bool, args: &[Arg], ret: &Ty, span: Span) -> R<Ty> {
+        // What `T` is here: written (`JsonRead<T>`), or the argument's own type.
+        let t = match read {
+            true => {
+                let given = self.m.types.call_args(span).cloned().unwrap_or_default();
+                self.concrete(given.first().cloned().ok_or(())?)
+            }
+            false => self.ty(&args[0].value),
+        };
+        let k = match self.m.json_desc(&t) {
+            Ok(k) => k,
+            Err(part) => {
+                let what = format!("JSON for a `{part}`");
+                return self.unsupported(&what, 4, span);
+            }
+        };
+        if !read {
+            if self.expr_as(&args[0].value, &t)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            self.valtype(&t, span)?;
+            self.plain_out(&t);
+            self.emit(Instruction::I32Const(k as i32));
+            self.import(Import::JsonWrite);
+            return Ok(Ty::Str);
+        }
+        for (a, want) in args.iter().zip([Ty::Str, Ty::Bool]) {
+            if self.expr_as(&a.value, &want)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+        }
+        // The descriptor's number goes between the text and `strict`.
+        let strict = self.new_local(ValType::I32);
+        self.emit(Instruction::LocalSet(strict));
+        self.emit(Instruction::I32Const(k as i32));
+        self.emit(Instruction::LocalGet(strict));
+        self.import(Import::JsonRead);
+        let made = self.concrete(ret.clone().subst(&[("T".to_string(), t)]));
+        self.valtype(&made, span)?;
+        self.plain_in(&made);
+        Ok(made)
+    }
+
     fn call_expr(&mut self, callee: &Expr, args: &[Arg], span: Span) -> R<Ty> {
+        // `value.As<T>()` on a `JsValue` (decision 0085).
+        if let ExprKind::Generic { base, .. } = &callee.kind {
+            if let ExprKind::Field { base: value, name } = &base.kind {
+                let on = self.ty(value);
+                if name.name == "As"
+                    && matches!(&on, Ty::Named(n, _) if n == crate::check::symbols::JS_VALUE)
+                    && self.m.is_host(&on)
+                {
+                    let made = self.ty_at(span);
+                    return self.js_as(value, &made, span);
+                }
+            }
+        }
         // `Id<int>(1)` and `Box<int>(1)`: the checker recorded the types with the call.
         let callee = match &callee.kind {
             ExprKind::Generic { base, .. }
@@ -3441,7 +4356,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let here = self.ty_at(span);
         // `Bytes(1024)`, `Buffer<double>(n)`: that many zeros.
         if let (ExprKind::Name(id), [length], Ty::Buffer(_)) = (&callee.kind, args, &here) {
-            if ["Bytes", "Buffer"].contains(&id.name.as_str()) && self.lookup(&id.name).is_none() {
+            // The language's own, unless the program has declared the name: a function
+            // called `Bytes` that gave a buffer was passed over for this, without a word.
+            // (`makes_buffer` asks the same, and the two change together.)
+            if ["Bytes", "Buffer"].contains(&id.name.as_str()) && self.language_s_own(&id.name) {
                 return self.new_buffer(&here, &length.value, span);
             }
         }
@@ -3553,6 +4471,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     }
                 }
                 if let ExprKind::Name(b) = &base.kind {
+                    if b.name == "Host" && crate::check::std_ns::is_std(callee.span) {
+                        return self.host_call(&name.name, args, span);
+                    }
+                    if b.name == "Log"
+                        && self.lookup("Log").is_none()
+                        && !self.has_type("Log")
+                        && crate::check::log::LEVELS.contains(&name.name.as_str())
+                    {
+                        return self.log_call(&name.name, args, span);
+                    }
                     if b.name == "Console"
                         && self.lookup("Console").is_none()
                         && matches!(name.name.as_str(), "Print" | "Write")
@@ -3580,6 +4508,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     return self.unsupported("static methods of a generic type", 2, callee.span);
                 }
                 let bt = self.ty(base);
+                // `await task.WithTimeout(limit)` (decision 0077): `Std.Time`'s
+                // `Time.Bound(task, limit)`, as the checker has it.
+                if matches!(bt, Ty::Task(_)) && name.name == "WithTimeout" {
+                    let mut all = vec![Arg {
+                        name: None,
+                        value: (**base).clone(),
+                    }];
+                    all.extend(args.iter().cloned());
+                    let time = Ty::Named("Time".into(), Vec::new());
+                    return self.method_call(&time, "Bound", &all, callee.span, span);
+                }
                 // `Shape.Circle(1.0)` and `Counter.Create()`.
                 if let Ty::TypeName(tn) = &bt {
                     if let Some(def) = self.m.syms.types.get(tn) {
@@ -3603,6 +4542,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
                             return self.method_call(&owner, &name.name, args, callee.span, span);
                         }
                     }
+                }
+                // `3.Twice()`: a method an `extend` block added to the value's type.
+                let added = self.m.syms.ext(&bt).is_some_and(|d| {
+                    d.methods
+                        .iter()
+                        .any(|m| m.name == name.name && !m.is_static)
+                });
+                if added {
+                    if self.expr_as(base, &bt)? == Ty::Never {
+                        return Ok(Ty::Never);
+                    }
+                    return self.method_call(&bt, &name.name, args, callee.span, span);
                 }
                 if name.name != "ToString" {
                     match &bt {
@@ -3641,7 +4592,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 {
                     return self.unwrap(base, &bt, span);
                 }
-                if ["Map", "AndThen", "OrElse"].contains(&name.name.as_str())
+                if ["Map", "AndThen", "OrElse", "MapErr"].contains(&name.name.as_str())
                     && matches!(bt, Ty::Option(_) | Ty::Result(..))
                 {
                     return self.option_method(base, &bt, &name.name, args, span);
@@ -3702,6 +4653,23 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if self.is_std(base, "Task") {
                     return self.task_call(name, args, span);
                 }
+                // `int.Zero()`: a static method an `extend` block added to the type.
+                if let ExprKind::Name(b) = &base.kind {
+                    let added = match self.lookup(&b.name) {
+                        None => self.m.syms.ext_named(&b.name),
+                        Some(_) => None,
+                    };
+                    if let Some((t, def)) = added {
+                        let t = t.clone();
+                        if def
+                            .methods
+                            .iter()
+                            .any(|m| m.name == name.name && m.is_static)
+                        {
+                            return self.method_call(&t, &name.name, args, callee.span, span);
+                        }
+                    }
+                }
                 if let (ExprKind::Name(b), "Parse") = (&base.kind, name.name.as_str()) {
                     if ["int", "long", "double"].contains(&b.name.as_str()) {
                         return self.parse_call(&b.name, args, span);
@@ -3736,7 +4704,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.get(&v);
                     self.call_value(&ft, args, span)
                 }
-                _ => self.unsupported("calling this", 2, callee.span),
+                // C#'s "Color Color" rule, as the checker has it: a field named after its own
+                // type (`record Line(Product Product, int Qty)`) holds no function, so a call
+                // by its name builds the type.
+                _ => {
+                    let full = self.full(&id.name);
+                    if let Some(def) = self.m.syms.types.get(&full) {
+                        if matches!(def.kind, DefKind::Record | DefKind::Class) {
+                            let ty = match &here {
+                                Ty::Named(n, _) if *n == full => here.clone(),
+                                _ => Ty::Named(full, Vec::new()),
+                            };
+                            return self.construct(&ty, args, callee.span);
+                        }
+                    }
+                    self.unsupported("calling this", 2, callee.span)
+                }
             },
             // Anything else that gives a function: `Make()(1)`, `(f)(1)`, `handlers[0](x)`.
             _ if matches!(self.ty(callee), Ty::Func(..)) => {
@@ -3753,9 +4736,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn user_call(&mut self, i: usize, args: &[Arg], span: Span) -> R<Ty> {
         let f = &self.m.fns[i];
         let decl = f.decl;
-        if decl.body.is_none() {
-            return self.unsupported("`extern` functions", 4, span);
-        }
         let params = f.params.clone();
         let ret = f.ret.clone();
         // An `async` function awaited where it is called is a plain call; otherwise the
@@ -3876,11 +4856,23 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// A parameter's default value. Only literals for now: anything else would need the
-    /// callee's scope.
+    /// callee's scope. The standard library's own parameters may also take a value made of
+    /// nothing but its types (`[:]`, `Duration.Seconds(30L)`, `Body.Empty()`; decision
+    /// 0078), which is worked out here with none of the caller's names in sight.
     fn default_arg(&mut self, p: &Param, t: &Ty) -> R {
         let Some(d) = &p.default else {
             return Err(()); // the checker reported the missing argument
         };
+        if crate::check::std_ns::is_std(d.span) && !matches!(d.kind, ExprKind::Lit(_)) {
+            let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+            let this = self.this.take();
+            let owner = self.owner.take();
+            let made = self.expr_as(d, t);
+            self.scopes = scopes;
+            self.this = this;
+            self.owner = owner;
+            return made.map(|_| ());
+        }
         match &d.kind {
             ExprKind::Lit(lit @ Lit::Str(segs))
                 if segs

@@ -56,6 +56,9 @@ jobs:
         run: cargo run --quiet --locked -- test examples tests/corpus/run
       - name: The examples and the corpus are formatted
         run: cargo run --quiet --locked -- fmt --check examples apps tests/corpus/run site bench
+      # Decision 0074: a stale example in the spec teaches every model the wrong thing.
+      - name: Every code block in the spec, the guide and the primer checks
+        run: python3 scripts/check-spec-code.py target/debug/cairn
       # The home page's demos, errors and fixes all come from running the compiler.
       # Building it also builds the compiler for the browser and checks the size budgets
       # (decision 0007).
@@ -157,6 +160,11 @@ jobs:
           else
             node scripts/bench.mjs --require-all --json bench-results.json
           fi
+      # Decision 0064: the same service in Cairn, TypeScript and Rust. A short run: the three
+      # have to agree and the pieces have to work. Its times aren't judged here, where the
+      # slowest 1% says more about the machine's neighbours; bench/serve/results/ has them.
+      - name: The server benchmark's three versions agree, and it runs
+        run: node scripts/bench-serve.mjs --quick
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -180,8 +188,11 @@ jobs:
           node-version: 24
       - name: The grammars' tests, and the copies each package carries
         working-directory: editors
+        # No dependency's install script runs (decision 0068), except the one named here,
+        # which fetches the tree-sitter binary the tests use.
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm rebuild tree-sitter-cli
           node build.mjs --check
           npm test
       - name: Install Vim, Emacs, Neovim and Helix
@@ -203,8 +214,10 @@ jobs:
           node editors/test/editors.test.mjs --require vim,neovim,helix,emacs
       - name: The extension, inside VS Code
         working-directory: editors/vscode
+        # No dependency's install script runs (decision 0068), except the packager's own.
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm rebuild @vscode/vsce-sign
           xvfb-run -a node test/run.mjs
           npx vsce package --out vscode-extension.vsix --skip-license
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

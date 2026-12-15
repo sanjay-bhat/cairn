@@ -1,0 +1,14 @@
+// A list changed inside a `foreach` over it is a warning (decision 0066). The loop goes on
+// over what is added and past what is removed (decision 0018), so this one would never end
+// without its `if`, and a `RemoveAt` would skip items.
+let queue = [1, 2, 3];
+foreach (n in queue) {
+    if (n < 3) {
+        queue.Add(n + 10);
+    }
+}
+let other = [1, 2];
+foreach (n in queue) {
+    other.Add(n);
+}
+Console.Print($"{queue} {other}");

@@ -2283,6 +2283,309 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   to exit code 2 and runs two `async` programs that never pause on Node 22.
 
 
+## 2026-12-07: the `uses` check (milestone 6, first piece; decision 0061)
+
+- **Attempt.** Build what decision 0048 designed: `cairn check` holds every call to its
+  caller's `uses` clause, a parameter whose function type has no clause is borrowed, an
+  implementation uses no more than its interface, tests are given four capabilities.
+- **Where the capabilities live.** A function type gained a third part, what it uses.
+  The first run of the tests after that built closures of two different Wasm types for
+  one `Func<int>`: the code generator names a closure's type after the function type, and
+  a generic function's copies after its type arguments. Rather than strip capabilities
+  at every one of those places, the type's equality and hash ignore them, and the check
+  compares them itself where the rule says to (`Caps::same`, `Caps::within`).
+- **Two things decision 0048 had wrong.** It kept C0260 for these errors, and milestone 5
+  had given C0260 to `yield`: the errors are C0261 to C0268. And it said no program that
+  compiled would stop compiling. Fifty-one corpus programs wrote `uses Console`, which
+  was never a capability, and `Compose` in `run/closures.crn` returned a lambda that
+  called two borrowed functions. All fifty-two were changed; none was right before.
+- **What the library uses.** Nothing declares that `Http.Get` uses `Net`: the standard
+  library's namespaces are names the compiler knows, not Cairn files. A table in
+  `check/uses.rs` says it until Phase 5. A method of a value one of them gave back
+  (`response.Json<Repo>()`) can't be charged, since the value has no type yet; such a call
+  is charged nothing and silences the "declared and not used" warning for its body.
+- **Dead end: one error per call.** A body missing two capabilities got two fixes that
+  wrote at the same place, and `cairn fix` joined them into `uses Net uses Llm`. Only the
+  first error in a body carries the fix now; the next run offers the next.
+- **Dead end: the same error twice.** `() => f` for a borrowed `f` was reported at `f`
+  and again at the lambda, since any mention marked the lambda as borrowed. Only a
+  mention that is allowed (a call, or passing it on) marks it.
+- **A list of functions.** `[() => 1, Now]` was refused: the second item was held to the
+  first one's type. Items of a list nobody gave a type now join as the branches of an
+  `if` do, and the list needs what any item does.
+- **Decided, the stricter way each time**, since a check that later accepts more breaks
+  no program: a property, a constructor and a field's value use nothing (C0268); a
+  constructor's parameters are kept; a local function can't use a borrowed function;
+  tests refuse `Env` and `Spawn` too, which chapter 3 hadn't named.
+- **The fix for a kept function** writes `uses Nothing` on the parameter's type, once for
+  each parameter, so that two errors about one parameter don't write it twice.
+- **No runnable leaf yet.** Nothing a program can run uses a capability until `Std.Time`
+  and `extern` exist, and a function that declares `Clock` and calls nothing gets the
+  unused warning. `run/uses.crn` gets its capabilities from interfaces instead: a method
+  declared `uses Db.Read`, implemented by a class that uses nothing, which is also how a
+  test double is written.
+- **Dead end: `Allow(Fs)` on example 10.** The table charged `Dataset.Csv` with `Fs`, the
+  example's evals failed C0267, and the first answer was to give them `[Allow(Fs)]`.
+  Chapter 5 already says an eval's dataset is read by the runner and needs no `Fs`. The
+  example went back as it was; `Dataset` needs nothing in a test or an eval and `Fs`
+  anywhere else.
+- **A project.** `projects/C0261-uses-across-files` holds the check across files: a
+  borrowed parameter and a kept one declared in one file and used from another, a
+  constant whose value reads a store (C0268), and a test given `Db`.
+- **`cairn mcp`'s `run`** refused a snippet by reading its clauses; a snippet whose
+  statements call a function that uses `Net` without a `uses` line now comes back with
+  C0261 first. Its test says both.
+- **A hole found by probing: `ToString`.** `string ToString() uses Db.Read` passed, and
+  so did `$"{tag}"` in a function with no clause: interpolation calls the method and
+  nothing charged it. The same for `CompareTo` under `a < b`. Both are methods the
+  language calls itself, so they use nothing now, and a clause on one is C0268.
+- **A gap left open: `extend int`.** A method an `extend` block adds to a standard type
+  isn't resolved by the checker (a known gap since Phase 2), so a call to one is charged
+  nothing. The build refuses every such call with C0301, so no running program gets
+  through. `valid/uses-extend-standard-type.crn` holds it: the day those calls compile,
+  that program stops being "valid" and the test fails.
+- **Not built by this.** The module's own list of capabilities and what a host grants.
+  They come with `extern`.
+
+## 2026-12-07: `extend` on a type the program didn't declare (decision 0062)
+
+The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break.
+
+- **The break.** "A program with no errors builds", from a changed copy of the program
+  that held the `extend int` gap: the fuzzer deleted `Via` from the block and kept
+  `3.Via(...) ?? ...`, and the check passed. Since Phase 2, any `extend` of a standard
+  type set one flag, and with it set the checker asked nothing about members of numbers,
+  strings, lists, options or tuples anywhere in the program. No corpus program had such a
+  block until the one that pinned the gap, so the fuzzer had never seen it.
+- **Three ways out.** Take the pin program out of the corpus (hides it), add the refusal
+  to the fuzzer's list of known gaps (the rule is that the list doesn't grow), or build
+  the feature. The first two leave a `uses` check that a method on `int` walks around.
+- **Built.** The symbol table keeps what each such block adds, by the type written. A
+  call finds it after the language's own members, and goes through the same code as any
+  call to a declared function, so arguments, defaults, generics and the `uses` clause are
+  checked with nothing new. The code generator's methods were already keyed by type, so
+  it needed a place to find the block's syntax and four lookups. The flag is gone.
+- **Any type that can be written**: `extend int?` and `extend (int, int)` had been read
+  and dropped (only a name was looked at). They work the same way now.
+- **Can't replace a member** (C0211). The language's own would win a call anyway, since
+  it is looked up first; saying so at the declaration beats a method nobody can reach.
+- **Dead end: bare sibling names.** Inside `extend int`, `Twice()` for `this.Twice()`
+  needs the fourteen places that find a bare name through the name of the enclosing
+  type. Left as C0202 with a fix that writes `this.`.
+- **A message while there.** `order.Total` with no call said "this type (here `Order`)
+  can't be compiled"; it says "a method used as a value" now, for these and for a
+  program's own types.
+- **The pin program** moved from `valid/` to `errors/C0261-uses-through-extend.crn`, as
+  its own comment said it would the day these calls compiled.
+- **Rename followed.** `cairn`'s editor support found a member's uses by the name of the
+  type before the dot, so renaming `Twice` in `extend int` left `3.Twice()` behind. The
+  rename test caught it on the new corpus program. These members go by the type as
+  written (`int`, `List<int>`) now, at the declaration and at each use.
+- **Seed 31, an older bug.** `Err(-1)` left as a statement got no C0234 and failed to
+  build. A negative literal is checked as one number, and the `1` under the minus had no
+  type recorded, which reads as "a part nothing could type", and C0234 stays quiet for
+  those. Recorded now; `errors/C0234-open-negative-literal.crn` holds it. Nothing to do
+  with `uses` or `extend`: a seed nobody had run.
+
+## 2026-12-07: what a run is granted (decision 0063)
+
+- **Asked.** Milestone 6's next piece is `extern`, the first code that reaches outside
+  the program. Two questions came first: what `cairn run` grants a program that declares
+  `uses Net`, and where it finds a JavaScript module an `extern` names. Both were put to
+  the maintainer with options.
+- **Decided.** Nothing is granted unless the host says so (`--grant`, or `[run] grant`
+  in `cairn.toml`), and modules come from a `[modules]` table in the manifest. The record
+  is 0063.
+- **Built.** The compiler writes what a module declares into a `cairn.uses` section: the
+  entry file's `uses` line, `Main`'s clause, exported functions' clauses, with `Db.Read`
+  dropped when `Db` is there. The loader reads it beside `cairn.needs` and refuses before
+  anything runs (`CairnHostError` with `missing`, exit code 2 from `run()`), and `run()`
+  reads `--grant` from the command line. `cairn run` checks first so it can name the
+  command, and in a project the manifest's line as it would be.
+- **Tests.** The test module lists what its tests allow themselves, so the runner, as
+  the host, grants all of it and decides test by test: a test whose `[Allow]` isn't
+  granted gets a `skip` row without running. It is named, counted in the summary with
+  the flag, `"not_run"` in JSON, and doesn't fail the run. The four stand-ins
+  (`Clock`, `Random`, `Llm`, `Db`) are left out of what a test asks for, so
+  `[Allow(Db.Read)]` needs no grant.
+- **What broke.** The corpus ran `run/uses.crn` (which declares `Db, Clock`) with no
+  grants, so it would have been refused: the corpus gained `//@ grant:`, and
+  `run/uses-not-granted.crn` holds the refusal. `scripts/test-hosts.mjs` passes grants
+  to every host now and runs `uses` twice on each, granted and not.
+- **Wording.** `cairn test` already says "skipped" of files a later phase brings, so
+  these are "not run", with the capability and the flag that would run them.
+- **Left.** `[modules]` and `--module` come with `extern` itself; `cairn build` doesn't
+  compare a project's `[run]` list with the program (open in the record).
+
+## 2026-12-07: memory at scale (decision 0064)
+
+- **Asked.** The maintainer: Rust has no garbage collector and services move to it for
+  what a collector costs at scale; should Cairn line up with it?
+- **Found.** Cairn can't tune the collector, which is the engine's (decision 0003). Its
+  heaviest data already skips it: buffers are freed at the end of their block (0023).
+  Nothing measures a server under load yet, and the only Rust numbers are decision
+  0027's first run, where Rust took a quarter to 60% of Cairn's time on computation.
+- **Decided.** Keep the collector; build a server benchmark against native Rust with
+  `Http.Serve` in milestone 6; bar 2× on the slowest 1% of requests and peak memory.
+  The maintainer leaned toward 1.5×, asked why 2×, and chose 2× once the reason was
+  put: Cairn's computation is already 1.7 to 4 times Rust's for reasons that aren't the
+  collector, so a stricter bar could send the work to the wrong fix.
+- **Not checked yet.** Whether `wasm-opt -O3` already removes records that never leave
+  their function (Binaryen's `heap2local`): `wasm-opt` isn't installed on this machine,
+  so the check is left for where it is (CI), as the record says.
+
+## 2026-12-07: lessons from Rust's adoption (decision 0065)
+
+- **Read.** A video the maintainer sent (Fireship's Code Report of 7 December 2026, on
+  Laravel rebuilt in Rust with agents). A plain fetch of the page returned only its
+  title; the built-in browser's transcript panel gave the automatic transcript, which
+  misspells names, so its numbers are recorded as the video's claims, unchecked.
+- **Found.** Its argument, that agents writing code make Rust's difficulty irrelevant, is
+  the strongest one against Cairn's line. Its other points matched Cairn's own designs:
+  compile-time SQL with bound parameters is decision 0043; a boundary that cost more
+  than Rust saved is what decision 0049's copying could become.
+- **Decided.** Five lessons, all chosen by the maintainer: Rust in the model benchmark,
+  a fuller server report, timing every boundary as it is built, a framework that
+  refuses an endpoint without a "who may call this", and security copy with a sourced
+  figure. The curl figure stays out until it is read at its source.
+
+## 2026-12-07: twelve ideas from C++ (decision 0066)
+
+- **Asked.** An independent research agent, read-only, on what C++ can give Cairn
+  beyond what it had already taken. Its report is kept in `docs/research/` as report C,
+  with a row for each proposal.
+- **Checked.** Three of its claims, on the compiler: misspelt attributes check clean,
+  `s.Trim();` gets no warning, and a list grows in its own `foreach`. All held. A probe
+  of evaluation order found it left to right, and `box.N += Grow(box)` reads `box.N`
+  before `Grow` runs (so `Grow`'s own write is lost), which is what chapter 1 now says.
+- **Decided.** The maintainer adopted all twelve, and agreed to build six small ones
+  now: unknown attributes as errors, thrown-away pure results and `[MustUse]`,
+  evaluation order in the spec, `MapErr`, and warnings for a list changed in its own
+  loop and for `"n = " + 5` (a warning, not the report's error, so nothing stops
+  building). The rest are placed in Phases 4 to 8.
+- **Also started.** A second agent on PHP and Laravel, asked the same way.
+
+## 2026-12-07: fourteen ideas from PHP and Laravel (decision 0067)
+
+- **Asked.** A second independent agent, read-only, on PHP and Laravel, prompted by the
+  Laravel-in-Rust video. Its report is research report D.
+- **Checked.** Its worst finding, on the compiler: a record implementing
+  `Price(int cents, int qty)` as `Price(int qty, int cents)` checks clean, and
+  `Price(cents: 5, qty: 2)` gives 25 through the interface and 52 on the record.
+- **Decided.** The maintainer adopted all fourteen as recommended. The parameter-name
+  rule is built now with decision 0066's batch, and `"n = " + 5` becomes an error rather
+  than 0066's warning: two reports argued for it, and `"x" + 1 + 2` against
+  `1 + 2 + "x"` shows a warning doesn't make it safe. 0066's status line says so; the
+  record itself is unchanged.
+- **Next.** Build the seven: unknown attributes, thrown-away pure results and
+  `[MustUse]`, `MapErr`, a list changed in its own loop, string `+`, parameter names,
+  and the evaluation-order corpus program.
+
+## 2026-12-07: the seven small fixes from C++ and PHP (decisions 0066 and 0067)
+
+- **Built.** C0290 (`+` between a string and anything else, an error with a certain fix
+  to interpolation where both sides fit in one), C0291 (an implementation's parameter
+  names), C0292 (an attribute Cairn doesn't know, with the nearest name), C0293 (a value
+  thrown away from something that changes nothing, and `[MustUse]`), C0294 (a list
+  changed inside its own `foreach`), `MapErr`, and a corpus program for the order of
+  evaluation. C0290 to C0294 sit after the bindings' C0270s, leaving those room.
+- **C0291's fix.** Renaming the declaration alone would break the body, so the fix is
+  made after the whole file is checked, from the record of every local's uses: each
+  parameter and every use of it, named arguments at calls included. So each call keeps
+  its meaning: in the corpus program, `Flat(1).Price(qty: 2, cents: 5)` is left as a call
+  that still gives 52, now written so that it says so. A swap is one fix; the fix is left
+  out when a new name is already a name inside the method.
+- **What broke.** The editor's rename test: renaming a parameter that an interface
+  shares now broke the program (C0291), so the rename refused. An editor's rename of
+  such a parameter now renames the interface's and every implementation's in the file.
+  A trace showed an interface's parameter in a method with no body isn't a local, so its
+  declaration is added by hand. Across files it still refuses, which is safe.
+- **What else changed.** Nothing outside the corpus used `+` with a number. Four corpus
+  programs, the `constants` project (whose constant and runtime joins it compares) and
+  `C0241-outside-entry` now use interpolation; the old `C0204-function-joined` became
+  `C0290-joined-not-string`. `run/lists-nested` grows a list in its loop on purpose
+  (decision 0018), so its expected output now has the C0294 warning.
+
+## 2026-12-07: what JavaScript's and Python's security history teaches (decision 0068)
+
+- **Asked.** Two more independent agents, read-only: one on JavaScript, Node and npm,
+  one on Python, PyPI and the AI-agent frameworks, each asked for vulnerabilities and to
+  try them on Cairn. Their reports are research E and F.
+- **Checked.** Four findings, on the compiler: `Object.prototype.grant = ["Db","Clock"]`
+  made the loader run `run/uses.crn` with nothing granted; `double.Parse`'s pattern took
+  1.8 s on 20,000 digits and a letter; lambdas made in `for (var i ...)` all gave 3; and
+  doubling string constants doubled `cairn check`'s memory with each line (337 MB at 22).
+- **Fixed.** The loader copies only its own options into an object with no prototype,
+  validates the grant list, and gives its import objects no prototype. The pattern is
+  `(?:\d+(?:\.\d*)?|\.\d+)`, the same strings in linear time. A constant's text is
+  capped at 65,536 bytes (C0244); the thirty-line project now stops at `L13` in 0.02 s.
+  A `for` loop's captured variable gets a fresh box, holding the same value, before
+  each step, which is Go's rule: a lambda keeps its turn's value and a change in the body
+  still reaches the step.
+- **CI.** `--ignore-scripts` everywhere npm installs, with `npm rebuild` for the two
+  packages whose scripts are needed: `tree-sitter-cli` (its binary) and
+  `@vscode/vsce-sign`. A blanket switch would have broken the editors' tests.
+- **Decided for later.** The `extern` boundary's rules, built next in milestone 6, and
+  the rest in Phases 5 to 8, all in the record.
+- **Fuzz seed 36, an older bug.** A lambda kept in a local, called with type arguments
+  (`at<(int, int)>()`), checked clean, its missing argument unnoticed, and the build
+  failed with an internal error. The checker said nothing because a function value
+  skipped the "takes no type arguments" error. It is C0205 now, with
+  `errors/C0205-lambda-type-arguments.crn`. The pushed tip had the same bug; nothing in
+  today's changes caused it. Seed 37 was clean.
+
+## 2026-12-07: `extern`, first cut (decision 0069)
+
+- **Found.** An `extern` was parsed and then ignored: calling one said "unknown name",
+  and the code generator refused it. `[Js("x", module: "m")]` was C0111, because
+  `module` is a reserved word; a label declares nothing, so labels may be reserved words.
+- **Built, checker.** Externs collected as functions (so `uses` is charged at each call),
+  `[Js(...)]` read in `check/externs.rs`, and C0270 to C0275 checked per file. C0276, a
+  module the manifest doesn't list, is checked by the database, which now holds the
+  project's `[modules]` names in its `Layout`, so the language server sees it too.
+- **Built, crossing.** Each binding is an import `js:<module>` / its full name, with a
+  generated body that passes its arguments through. A `cairn.externs` section (tabs:
+  import, module, JavaScript name, parameter kinds, result kind) tells the loader what to
+  check. The loader's `bindExterns` fills a namespace only for a module handed over,
+  reads exports and globals through own properties, checks results with `typeof` and
+  ranges only, and panics with the binding's name on a wrong value or an exception.
+- **Tried.** `Math.hypot`, `Number.isInteger`, `parseInt` as globals under `Ffi`; a
+  module from a file with `--module`; a project with `[modules]`. `parseInt("x")` as an
+  `int` panics where JavaScript would have coerced; an export returning `"5"` for an
+  `int` panics rather than giving 5.
+- **Left.** Everything but scalar types, `async extern`, members, `JsValue` and npm
+  packages: refused with C0301 naming each, and listed as known gaps for the fuzzer.
+
+## 2026-12-07: `extern`, second cut (decision 0070)
+
+- **Problem.** A Wasm GC struct can't be read from JavaScript, and a JavaScript object
+  can't be read from Wasm, so compound values need taking apart and building on each side.
+- **Chosen.** A plain form between module and loader (arrays of fields in order, case
+  numbers, `undefined` for `None`, `[tag, value]` for a `Result`), with `Member::ToJs`
+  and `Member::FromJs` generated per type in `codegen/externs.rs` from fourteen imports.
+  The loader converts the plain form to chapter 7's shapes from JSON descriptors in
+  `cairn.externs` (the section's format changed from the first cut's tabs to JSON lines).
+- **Kept from 0068.** One read per property into a fresh array, `Object.hasOwn` only,
+  `defineProperty` rather than assignment, loops rather than `Array.prototype` methods,
+  depth 64 and a million items. `crates/cairn/tests/bindings.rs` pollutes
+  `Object.prototype.Coupon` and returns a getter that answers 7 then "seven": the coupon
+  is `None`, the getter is read once, and Cairn gets 7.
+- **JsError.** A built-in record, defined unless the program has its own; its constructor
+  had no syntax to build from, so the generator makes it directly (the first try was an
+  internal error, "no code was generated").
+- **Slips.** The CLI still read the first cut's tab format, so it handed nothing over
+  and the loader said every module was missing; `codegen::extern_modules` now reads the
+  JSON. Inserting `mod externs;` took `pub` off `mod lines;`. Engines word `SyntaxError`
+  differently, so the corpus prints only the error's name.
+- **Fuzzer, seed 42.** A break older than this cut:
+  `let folded: int? = [1].Fold(None, (acc, x) => ... acc.Count)` checked clean and then
+  couldn't be built. `U` is first worked out from `None`, so `acc` is checked as an
+  Option of a type not yet known, and a member of one was let through with no error. The
+  `let`'s type settles `U` afterwards, but only the lambda's type is compared again, not
+  its body. An Option has no `Count` whatever is inside it, so C0203 now says so, naming
+  it "an optional value" while its type isn't known
+  (`errors/C0203-fold-accumulator-member`).
+
 ## 2026-12-07: 🐸 Kermitted, with no exceptions
 
 - **What happened.** The maintainer found a commit header without `🐸 Kermitted`:
@@ -2304,6 +2607,22 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   pull request's title, and that is the maintainer's to change. Commits already on `main`
   stay as they are.
 
+## 2026-12-07: hello world over its size budget, from the loader's comments
+
+- **What happened.** `scripts/check.sh` stopped the second `extern` cut: hello world, as
+  `cairn build --release` writes it, was 55,768 bytes against decision 0007's ceiling of
+  51,200 (15,720 with Brotli, under its 20,480). The `.wasm` is 486 bytes; the rest is the
+  loader, copied whole with its comments, which grew from 39.6 KB at milestone 5's merge
+  to 48.2 KB with the first cut and 55.3 KB with the second.
+- **Decided.** The loader ships without its comment lines and blank lines, keeping its
+  first line, for every caller: `cairn build`, `cairn run` and `test`, the playground and
+  the test suites, so what is tested is what ships. Hello world is 39,299 bytes. No string
+  or template literal in the loader spans lines, so dropping whole lines is safe, and a
+  test holds the loader to that.
+- **Slip.** Checking the pull request's branch in a second worktree with the build folder
+  shared built `phase-4`'s CLI against `main`'s compiler library: twelve errors that
+  weren't real. The folder isn't shared any more.
+
 ## 2026-12-08: Dependabot's two red pull requests
 
 - **What happened.** Once Dependabot's titles started with `🐸 Kermitted`, two of its
@@ -2321,6 +2640,1556 @@ Each entry: the date, what was being attempted, what happened, and what was deci
 - **Found.** vscode-languageclient 12 needs VS Code 1.91 or later, so the extension's
   `engines` is `^1.91.0` (from `^1.82.0`). The grammar's tests pass on the new parser, all
   204 programs parse, and the extension packages; the run inside VS Code is CI's.
+
+## 2026-12-08: `extern`, third cut (decision 0071)
+
+- **Split.** What was left of chapter 7's table is two kinds of thing: values (maps, sets,
+  enums with data, generic records, `Bytes`) and handles (functions, `async extern`,
+  `extern class`, `JsValue`), which need an `externref` held by Cairn and questions of
+  their own. This cut is the values; the handles are the fourth.
+- **Built.** Descriptors for each (`{"map":[K,V],"keyed":bool}`, `{"set":K,...}`,
+  `"bytes"`, and an enum's `data`), and plain forms built from what 0070 had: a map as
+  `[keys, values]` from its own `Keys` and `Values`, rebuilt with `Put`; an enum with data
+  as `[case, ...fields]`; `Bytes` as itself, copied by the loader through the buffer
+  functions the module exports. A generic record needed only its key: `Box<int>` and
+  `Box<string>` are described apart.
+- **The loader.** A `Map`, a `Set` or a `Uint8Array` is known by the engine's getters
+  taken at load, and read with the built-ins taken then. Writing it found that the second
+  cut destructured descriptors (`const [name, fd] = ...`), which runs the array iterator a
+  binding can replace: everything is read by index now, and `slice`, which asks an array
+  for its `constructor`, is replaced by a `set` into a new array.
+- **The hostile test.** Its first run said 7 calls of replaced built-ins. Two were the
+  test's own (a `Set` built after the iterator was replaced, and a restore written with
+  `for...of`); the other five were Node loading its crypto code while the program drew the
+  hash seed for its first map key. With the seed drawn first, and counting stopped by a
+  second binding, the count is 0.
+- **Messages.** "gave a object" is "gave an object" (and "an array"), a duplicate is "a key
+  it already gave", and a pair that isn't one names the pair's type.
+- **Workerd.** The corpus program first went to JavaScript and back through
+  `structuredClone`, and workerd refused to start it: there `structuredClone` is on the
+  global object's prototype, and a binding reaches only the global's own properties
+  (decision 0069). The program uses `Object.freeze`, which hands back what it was given;
+  the rule is left open in 0071 for the fourth cut.
+- **Fuzzer, seed 43.** Seed 43 was clean this morning; with one more program in the corpus
+  it made others, and found `Box([], Some(()))`: `T` inferred as `void` from inside
+  `Some(())`, so `List<T> Items` was a `List<void>` the code generator can't build. The
+  checker refused `()` passed straight in, and a written `List<void>`, but not this. A
+  generic call now refuses a parameter that would hold `void` once its type parameters are
+  inferred, as a written one is (`errors/C0204-void-inside-argument`); a `Result<void, E>`
+  and a function that returns nothing still pass.
+
+## 2026-12-08: four researches, G to J
+
+- **Asked.** The maintainer asked what Cairn should learn from GraphQL, from Redis and
+  Memcached, from logging practice (Datadog included), and from Lean. Four independent
+  agents, read-only, ran in parallel, each told to search without naming the project.
+- **Kept.** Each report is in `docs/research/` as handed back (report I with the path of
+  the compiler it ran shortened, since it named a home folder), with 48 proposals in the
+  index, each "To validate".
+- **Checked the day they came back, and held:** a function with no `uses` kept answers in
+  a top-level `Map` and gave Bob the one written for Alice, though chapter 3 calls such a
+  function pure (H); a misspelt `"dryRun": true` decoded as `DryRun: None`, and of two
+  equal keys the last won (G); a newline in a printed value wrote a forged second line,
+  and U+2028 passed raw inside a printed record (I); `[Range(1, 5)]` on a field let
+  `Review(9, ...)` build (J).
+
+## 2026-12-08: research G to J adopted (decisions 0072 to 0074)
+
+- **Decided.** The maintainer adopted all 48 proposals. Three records, one for each kind of
+  thing: 0072 for serving, state and caches (reports G and H), 0073 for logging (I), 0074
+  for what Lean teaches (J). Two older rows were answered on the way: A-M1 (typed context
+  for tools) by G-4, and A-M7 (record invariants for model output) by J-5.
+- **Changed now in the spec.** Chapter 3's purity rule: a function that reaches a top-level
+  value that changes is not pure, and a handler, durable function or tool refuses one that
+  keeps state. Chapter 4's panic rule: a panic ends its own request. Chapter 7 gains
+  serving's defaults (loopback, limits before identity, strict JSON bodies, cross-site
+  writes refused, `no-store`, no internals in a response, connections never reused after a
+  cancelled call) and a section on logs. `docs/stdlib.md` lists `Log`, `Std.Kv`,
+  `Patch<T>` and `Page<T>`.
+- **Moved.** `fuzz` blocks from Phase 7 to Phase 5, ahead of contracts.
+
+## 2026-12-08: milestone 6's first adopted items, batch one
+
+- **Printing.** A string inside a printed value escapes the C1 controls and U+2028 and
+  U+2029 as well (decision 0073), in the loader's one rule; `run/print-control-characters`.
+- **C0295, a tool that keeps state** (decision 0072). `check/state.rs` records, as names
+  resolve, which entry-file functions and methods touch a top-level value (a write to a
+  `var`, or any use of one whose type can change) and which they mention; a `[Tool]` that
+  reaches one by a chain of calls is an error naming the chain. Only the entry file has
+  values that live between calls, so one file's check sees the whole graph. A handler and a
+  `[Durable]` function use the same answer when each is built. Reading a `var` that never
+  changes in a function stays legal, as the decision words it.
+- **Holes** (decision 0074): the JSON gains `locals`, `definitions` (one-line declarations
+  of the types involved) and `in` (the enclosing signature with its `uses`), and `nearby`
+  offers `xs.Count` and `name.Length`, which decision 0031 promised and the hole had never
+  given. `type_at`'s expected type waits for batch two.
+- **The spec's code blocks** (decision 0074). 37 blocks; 11 checked as written. Reading `...`
+  as `todo();` fixed two. Of the rest: the guide's `let x: int = "hello";` shows an error on
+  purpose (`expect: C0204`); chapter 7's serving example wrote `async request => ...`, which
+  isn't Cairn (a lambda is async if it awaits), and is fixed; nine use what isn't built
+  (`Http.Serve`, `Log`, the AI library, `Std.Db`); fourteen are fragments assuming a name.
+  Those 23 carry `<!-- unchecked: why -->`, and the check fails when one starts checking,
+  so the list only shrinks; preludes for the fragments are the next step. The site's reader
+  drops Markdown comments so the markers never show.
+- **Fuzzer, seed 46.** The first run of the state check overflowed the checker's stack: to
+  ask whether a top-level value can change, it looked into its type's fields, and a record
+  can hold itself (`record Node(int Value, Node? Next)`). It now stops at a type it has
+  already seen (`run/state-recursive-type`). The crash ended the fuzz process itself, so
+  that seed's run printed nothing: a silent seed is a finding, not a pass.
+- **Fuzzer, seed 46 again.** With the stack fixed, the seed found `Fold(None, ...)` with
+  `acc?.Count`: seed 42's narrow fix covered `acc.Count` only. The general fix: when a
+  generic method's seed is `None`, `[]` or `[:]`, the type expected of the call settles its
+  `U` before the function is checked, so `acc` is checked as `int?` from the start
+  (`errors/C0203-fold-accumulator-optional-member`). Seed 42's message now names `int?`
+  where it said "an optional value".
+- **Fuzzer, seed 46, a third time.** `let kept = Some(Point);` passed the checker: a `let`
+  with no type refused a type's name as its whole value, not one inside it. It now looks
+  inside (`errors/C0207-type-name-in-value`). Older than this work; the corpus programs
+  added today changed what the seed generates.
+- **A stack overflow in the tests, hidden by my own filter.** `check_errors` aborted on its
+  9,000-call builder chain: the checker goes through `receiver`, `call_of`, `call`,
+  `expr_inner`, `expr` and `value` once for each call, about 60 KB a level in a debug
+  build, `expr_inner` 32 KB and `call_of` 24 KB of it, against the 512 MB the compiler
+  gives itself. The hole's three new fields made every `Diagnostic` bigger, and a debug
+  build gives each temporary its own slot. The hole is boxed now, and a 9,990-call chain,
+  the longest the parser allows, checks. The earlier runs had "passed" because an abort
+  prints neither "FAILED" nor "panicked"; the filter now looks for "overflowed" and
+  "test failed" too.
+
+## 2026-12-11: batch two, part one: type_at's expected type, `[Deprecated]` on the wire, `Patch<T>`
+
+- **`type_at` says what is expected** (decision 0074). The checker records, beside each
+  expression's type, the type the code around wanted of it, through a function of its own
+  that is never inlined, so `expr`'s frame doesn't grow (batch one's lesson). `type_at`
+  gives `expected` where it differs from what is written: `"name"` is a `string` where an
+  `int` is expected.
+- **`[Deprecated]` on a record's positional field, a parameter and an enum case**
+  (decision 0072). A field's and a case's uses are found as references are; a parameter's
+  are the calls that pass it, by name or in its place, found from the references to its
+  function by a walk of the file's calls. An enum case couldn't carry an attribute at all:
+  the parser looks past any attributes to see whether a case follows, the tree-sitter
+  grammar does the same, and the token-based formatter needed nothing. C0254's corpus
+  program marked a parameter to show a refusal; it marks a test now.
+- **`Patch<T>`** (decision 0072): `Keep`, `Clear` or `Set(T Value)`, declared by the
+  language unless a program has its own. The first plan, a type made by hand as `JsError`
+  is, would have built `Patch.Set(Value: "B")` badly, since the code generator reads
+  argument names from a declaration's source; so the code generator builds it from its
+  one line of source, parsed once. Crossing to JavaScript, a property left out is `Keep`
+  and `null` is `Clear`, both ways; a `Patch` of an option is C0274, since `Set(None)`
+  would read as one of them.
+
+## 2026-12-11: batch two, part two: `Log`
+
+- **The checker** (decision 0073, items 1, 2, 4 to 6). `Log` is a standard module, as
+  `Console` is, and uses nothing. Its message must be written at the call (C0296, with a
+  guessed fix that wraps a name in `$"{...}"`), and each value in it must be a name or a
+  chain of members (C0297), which names its attribute in snake case: `{order.CustomerId}`
+  is `order.customer_id`. `Log.Inf` suggests `Info`, `Log.Warn` without a call and
+  `Log(...)` are refused as `Console`'s are, and a declaration of one's own named `Log`
+  hides it.
+- **The code generator** writes each call as an event in a `cairn.logs` section, one JSON
+  line each, its attributes described as an `extern`'s values are, so a record crosses as
+  an index and plain values. A call asks the loader first whether its event is on, and
+  only then works out its values, each once, into locals; the message is built from them.
+  **Dead end:** the import was to be `Import::Log`, `cairn.log`, but `Math.Log` already
+  has both names; it is `LogRecord`, `cairn.log_record`.
+- **The loader** draws a record for a person on a terminal, writes a JSON line to stderr
+  otherwise, and uses the console's four methods in a browser or a worker; `cairn test`
+  keeps a test's records with what it printed. `CAIRN_LOG` sets levels, per namespace
+  too, and `off`. Values are cut at 8,192 characters, 100 items and 8 levels, and marked;
+  an event is written 100 times a second, then once in a hundred. **What happened:** a
+  whole record logged as `{order}` kept its fields as written (`CustomerId`) while
+  `{order.CustomerId}` became `customer_id`; the loader now names a record's fields by
+  the compiler's rule, and a test holds the two `snake` functions to the same answers
+  (they disagreed on a digit before a capital). An enum given as `error:` came out as
+  JSON; the code generator now sends its printed text beside its value, and the loader
+  takes `error.kind` from the case. The message itself was never cut, only its values;
+  it is now.
+- **Sampling by the clock's second made a test flaky by design:** 300 records that
+  straddle a second's edge would pass 200. The window now starts at an event's first
+  record.
+- **The run corpus refuses anything on stderr**, which logs now use; the corpus runner
+  sets `CAIRN_LOG=off`, and `tests/host/log-records.mjs` holds the records to their
+  format instead. The run program that logs runs on six hosts, unchanged.
+- **The package's name and version** reach the code generator for `service` and
+  `version`: `cairn.toml`'s `version` is read now, and a `Layout` carries both.
+- **Deferred to milestone 7**, as planned: `Log.With`, request ids and trace context, the
+  panic's `FATAL` record, `[log] release`, `--emit logs`, and records beside output in
+  `cairn mcp`'s `run`.
+
+## 2026-12-11: research K (breadcrumbs) and L (zero-knowledge proofs)
+
+- **Asked.** Mid-way through `Log`, the maintainer asked for research on breadcrumbs "like
+  Angular, or any framework or language that does it better", and then on whether
+  zero-knowledge proofs belong in Cairn in any capacity. Each went to an independent,
+  read-only agent, as reports A to J did; `Log` went on meanwhile.
+- **What came back.** K says navigation crumbs wait for the framework, and that Cairn's
+  real version is the crash trail Sentry calls breadcrumbs, kept by the host and holding
+  names and numbers only. L says Cairn should check proofs others make (an age credential,
+  some day a provider's proof of inference) and never prove anything itself, with signed
+  run receipts and P-256 verification as the near-term pieces. Twelve rows are "To
+  validate" in `docs/research/README.md`.
+- **Side findings, checked and held, not yet fixed:** a record field named after its own
+  type (`record Line(Product Product, int Qty)`) hides the type's constructor inside the
+  record's methods (C0207, no fix), where C# allows both; `Some(Home())` returned as a
+  `Place?` checks but is C0301 when built; `uses Nothing` on an `extern` reports C0262
+  twice. The roadmap's Phase 4 card lists HMAC and HKDF among `Std.Crypto`'s keyless parts,
+  which decision 0036 puts in Phase 5.
+
+## 2026-12-12: the loader leaves out the logs of a module that never logs
+
+- **What happened.** `scripts/check.sh` failed after `Log` was committed: hello world was
+  53,997 bytes against decision 0007's 51,200 (13,776 against 20,480 with Brotli), since
+  every module's loader now carried the logs' sinks, levels, escapes and limits.
+- **Decided.** The loader's logs sit between `// @region logs` and `// @end logs`, and
+  `cairn build` writes a loader without them, with a one-line stub, for a module with no
+  `cairn.logs` section, which imports neither `log_on` nor `log_record`. Hello world is
+  46,645 bytes again; a module that logs gets the whole loader. Every other caller (tests,
+  the playground, `cairn mcp`'s `run`) keeps the whole loader. The next part of the loader
+  that only some modules reach (`Http.Serve`'s, the exporters') goes in a region too:
+  AGENTS.md says so.
+
+## 2026-12-12: decision 0075, the verdicts on research K and L
+
+- **Decided** by the maintainer, choosing the recommendation over adopting everything.
+  Adopted: the host's crash trail (milestone 7), `agent.Steps` (Phase 6), error traces
+  from the failing call (Phase 5), P-256 verification (milestone 6), rules for any proof
+  verifier, pure WebAssembly modules bound with no capability (`extern`'s fourth cut or
+  Phase 8), signed run receipts (Phases 5 and 7), a provider's evidence (fields now,
+  checking after v0.1), and "not StarkWare's Cairo" in the README's FAQ. Deferred: keeping
+  failed requests' recordings (Phase 5 must first choose between personal data kept
+  encrypted and replay that stops at a masked value), navigation crumbs (the framework),
+  credentials and zero-knowledge age proofs (after v0.1).
+- **What happened.** The roadmap's Phase 4 card had listed HMAC and HKDF among
+  `Std.Crypto`'s keyless parts, against decision 0036; it says hashing, comparing, random
+  bytes and verifying a signature now, Ed25519 and P-256.
+- **Lesson about reporting.** Both reports were saved, journaled and committed, but the
+  maintainer heard almost nothing of them until asking; a report that comes back gets its
+  summary to the maintainer when it lands, not at the end of the batch.
+
+## 2026-12-12: decision 0076, names from stone
+
+- **Asked.** What the framework of decision 0044 would be called, a synonym of stone or
+  rock; and, the maintainer thinking out loud, that stones stack into a cairn as
+  frameworks could stack on Cairn, which decision 0044 already expects.
+- **What happened.** Bare names were looked up on npm and crates.io only: `dolmen` is a
+  small npm package and free on crates.io, while `lintel`, `quarry` and `basalt` are
+  taken by small packages on both. That matters little, since Cairn packages come from git
+  and npm releases are scoped. Names big AI or developer tools own (Bedrock, Granite,
+  Keystone) were set aside.
+- **Decided** by the maintainer: Dolmen for the framework; Lintel, Quarry and Basalt kept,
+  with suggested uses (a framework for interfaces, where packages come from, a host outside
+  JavaScript) that the decision starting each piece of work settles. Calling packages
+  "stones" is left to Phase 8.
+
+## 2026-12-12: a quick check before pushing, and the fuzzer in CI
+
+- **What happened.** The maintainer said the laptop ran "really hot". That day I had run
+  two full `scripts/check.sh` runs at once (the main checkout and a worktree, each with its
+  own build), after fuzzing; Spotlight then indexed the new build output, the load reached
+  about 14, Emacs missed its five minutes in the editor tests twice, the Mac slept, and two
+  pushes failed to reach GitHub. Run alone, the editor tests took 43 seconds.
+- **Decided** by the maintainer, of two options ("quick local, full CI" or "full local,
+  fewer cores"): the pre-push hook runs `scripts/check.sh --quick` (formatting, lints, the
+  compiler's and the CLI's own tests, the corpus, the docs, journal and history checks),
+  and CI, which already ran all of the full check and more on every push, also runs two
+  fuzz seeds of 60,000 programs on every push or pull request that changes the compiler or
+  a Cairn program. This replaces fuzzing on the laptop before each push (chosen on 8
+  December): a break is found minutes after a push to a phase branch, and `main` still
+  takes nothing that isn't green. On a laptop, `check.sh` holds cargo to four jobs, and
+  heavy jobs run one at a time.
+
+## 2026-12-12: three bugs research K and L found
+
+- **A field named after its own type** (`record Line(Product Product, int Qty)`) hid that
+  type's constructor inside the record's methods: `Product("copy", 1)` was C0207. C#
+  allows both ("Color Color"); models trained on C# write it. A call by such a name now
+  builds the type, in the checker (recorded as a use of the type, for rename) and in the
+  code generator, which had found the field first too and called it "calling this".
+- **`Some(Home())` where a `Place?` is wanted** checked but was C0301 when built: the
+  checker typed it `Home?`, and the code generator can't turn an option of a record into
+  an option of an interface after it is made. `Some`, `Ok` and `Err` now take the
+  interface wanted as their contents' type when the value implements it, so the option is
+  built as a `Place?` from the start.
+- **`uses Nothing` on an `extern`** said C0262 twice: an `extern`'s clause was checked when
+  declarations were collected, as every function's is, and again by the `extern` check.
+  The second is gone; a project still reports it once.
+- Each has a corpus program. Verified with the quick check; CI runs the rest and fuzzes.
+
+## 2026-12-12: decision 0077, `Std.Time` and `Std.Random`
+
+- **Decided** by the maintainer: the proposed names (Go's `Duration` printing, RFC 3339
+  `Instant`s, a `Stopwatch` for the clock that never goes backwards, C#'s bounds for
+  `Random.Int`, `Random.Bytes` and `Id` moved here from `Std.Crypto`).
+- **What happened.** No machinery existed for standard-library code written in Cairn,
+  which decision 0048 had asked for; the estimate of three to four hours didn't count it,
+  and the maintainer was told so before it was built. A namespace is now a file of Cairn in
+  the compiler (`src/std/`) with a file number past any project's (a project may have
+  1,016 files), parsed once, collected with a program that opens it, its bodies' types
+  taken from its own check, which the compiler's tests hold clean. A project joins the
+  namespaces any file opens; each file sees those it opens (`Checker::def`).
+- **`Host.X(...)`**: a handful of the loader's own functions (the two clocks, a sleep, a
+  race of a task against a timer, the generator), callable only from a namespace's file,
+  each checked as an ordinary signature so `await`, generics and `uses` need nothing new.
+  **Dead end:** binding them as `extern`s would have brought the JavaScript-module rules
+  (grants per module, value checks) for functions the loader owns.
+- **What happened.** The sleep failed in `cairn test` at first: the loader only switches
+  stacks when the module's `cairn.needs` section says so, and the new pause wasn't counted;
+  it is now, as `HostFinishes` is. Hello world grew 1.1 KB with the new loader code, so it
+  went into two regions left out of a module that imports none of it (46,824 bytes now);
+  a region's marker is now matched exactly, since `host` is a prefix of `host-wait`.
+- **Found.** In a static method, a sibling static method can't be called by its bare name
+  (C# allows it): `Instant.Digits(...)` in the namespace's own code, until it is fixed.
+  `Duration` had been the corpus's and the tests' example of a later phase's name; they use
+  `Schema` now.
+- **The virtual clock.** A sleep in a test is a timer the loader fires, earliest first,
+  after every pending turn has run, so a 30-second timeout test takes about 4 ms and the
+  clock then reads exactly 30 seconds later. The generator is sfc32 seeded by splitmix32.
+
+## 2026-12-12: CI caught what the quick check didn't
+
+- **What happened.** The first push of `Std.Time` passed the quick check and failed CI:
+  `tests/stdlib.rs` holds every panic the loader can raise to decision 0041's list, and the
+  loader had a new one, for `Time.Sleep` on a host that can't wait. That branch can't run:
+  a module that sleeps says in `cairn.needs` that it waits, and such a host refuses it
+  before it starts. It is a no-op now, as `host_finishes`'s is.
+- **Decided.** The quick check now runs `tests/stdlib.rs` and `tests/examples.rs` too:
+  each takes a few seconds, and this is what the quick check should catch. The split
+  itself worked as meant: CI found it minutes after the push, on a phase branch.
+
+## 2026-12-12: decision 0078, the design of `Std.Http`
+
+- **Attempt.** A design round before building, on what decisions 0046, 0048, 0064 and
+  0072 left open. Three probes of the compiler shaped it: a plain lambda is refused for
+  `Func<Request, Task<Response>>`, so chapter 7's first example couldn't check; an
+  `async extern` checks but is C0301 when built; functions and awaiting lambdas passed as
+  handlers, with one task a request, already work.
+- **Decided** by the maintainer, both as recommended: JSON written in camelCase, read
+  exactly by a server and tolerantly by a client, with `[Name]` brought forward from Phase
+  6; and a plain function accepted where a task-returning one is wanted, as a rule about
+  function values. **Considered and not recommended:** names exactly as written (every
+  field of a real API would need an attribute), one convention per type (more to
+  remember), and tolerant reading on a server (it would read a request differently from
+  the proxy in front of it, the fault decision 0072 took from GraphQL's history).
+- **The order**, mine: `async extern` first, so `Std.Http` is Cairn over the loader's own
+  functions, as decision 0048 said, and not a longer list of `Host.X` intrinsics; then the
+  plain-function rule, JSON, the client, serving, the benchmark; streamed bodies second.
+
+## 2026-12-12: `async extern`, the first step of decision 0078
+
+- **Built.** An `async extern`'s import takes the task that waits before its arguments. The
+  wrapper pauses as `await` does (`pause_call`), then asks whether the task was cancelled
+  before it reads what came back. The loader wraps the JavaScript function so it may wait
+  (`WebAssembly.Suspending`), makes whatever it returns a promise, checks what it settles
+  to as a binding's result is checked, and races it against the task being cancelled.
+- **Cancelling.** A cancelled task stops waiting at once (decision 0048: "the Cairn side
+  has stopped"). With `signal: true` the function gets an `AbortSignal`. The import still
+  has to give something back to a task that is unwinding, and `undefined` can't be an
+  `i64`, so the loader gives `0n` for a `long` and `0` otherwise; nothing reads it.
+- **A rejected promise with no `Result` to hold it is a panic.** `pause` never resumes a
+  stack on a rejection, so the wait calls the loader's `end` with the panic, which rejects
+  every call into the program, as a panic in any task does.
+- **Worked first time**, but for the expected text of one message in the new test
+  (`.Cents`, as the loader writes a path). A module with an `async extern` says it waits
+  (`cairn.needs`), so a host that can't is refused at start, as for `await`.
+
+## 2026-12-12: a hello world without the bindings' code
+
+- **What happened.** `async extern` brought hello world to 48,518 bytes of its 51,200:
+  every loader carried the code that binds `extern`s and checks what crosses, whether or
+  not the module bound anything, and `Std.Http` is about to add more.
+- **Decided.** That code (what a value must be to cross, the shapes each way, `bindExterns`)
+  is a region of the loader now, kept for a module with an `extern` or a log, whose values
+  go through the same checks, and left out otherwise. Hello world is 32,169 bytes, a third
+  smaller than it has been since the bindings arrived. Only three captured built-ins of
+  the region are named outside it, inside functions that never run without a binding.
+
+## 2026-12-12: a plain function where a task is wanted, the second step of decision 0078
+
+- **How a function value is held** decided the shape: one of type `Func<A, Task<T>>` is
+  code that gives a task, so a function that gives a `T` can't simply be relabelled. A
+  lambda's own code is made the way an awaiting lambda's is (its body a task's), told by
+  a mark the checker leaves on its body. Any other function value passed as an argument
+  is wrapped where it is passed (`expr_as`): a small value that holds it and starts a
+  task that calls it.
+- **The checker.** A lambda that waits for nothing, where a `Task<T>` is wanted, has its
+  result worked out and then held to `T`; one that gives the task itself (`x => Load(x)`)
+  is left alone. Where the task's kind isn't known yet (`Task.All`'s `Task<U>`, a generic
+  `Func<T, Task<U>>`), the lambda says it.
+- **Found: a statement that vanished.** `await Task.All([1, 2, 3], Double)` compiled to
+  nothing: `Task.All`'s code gave up on a function that gives no task, said nothing, and
+  the statement was left out; the program printed around the hole. `Task.All` wraps the
+  function now, and a statement that can't be compiled and says nothing is reported as
+  the compiler's own fault (C0399), never dropped.
+- **Not done:** a named plain function given to a typed `let`, a field or a `return` of a
+  task-returning type; only arguments and lambdas, which is what handlers are. The spec
+  says so.
+
+## 2026-12-12: `Std.Json` and `[Name]`, the third step of decision 0078
+
+- **Decided while building:** JSON is its own namespace, `Std.Json` (`Json.Write`,
+  `Json.Read<T>`, `JsonError`), brought forward from Phase 6 where the accepted list had
+  it, since `Std.Http` needs all of it and a program can test it with no network. Read
+  alone, it is exact unless `strict: false`: which way to lean can't come from who is
+  calling, as it does in `Std.Http`, so it leans to the safe side.
+- **How.** A value crosses to the loader in the plain form with the number of its type's
+  descriptor (a new `cairn.json` section), the same descriptors bindings use; each field's
+  entry gained its name in JSON, its `[Name]` or its own in camelCase, worked out by the
+  compiler. The loader has its own reader and writer for the plain form. **Dead end:**
+  reading with `JSON.parse` and the bindings' checks would have lost a key given twice, a
+  `long` past 2^53 and any limit on depth, and its errors would have named Cairn's fields,
+  not the JSON's.
+- **The checker says what JSON can't carry at the call** (C0299), where the type is known:
+  the namespace's own code is generic, and by the time it is compiled for a type the only
+  place to point at would be inside the standard library. A type parameter there is
+  refused too. **Found by the corpus program:** the check read a generic type's fields
+  without its arguments, and refused every `Patch<string>` as "`T` stands for any type".
+- **A slip in a name is said as the unknown property, not the missing field:** strict
+  reading first settles which property is each field's, then reports one it doesn't have
+  (with the nearest field when one is close by edit distance), then reads the values.
+- **Not yet:** `Bytes` as JSON (base64 is the likely form), a type's own way of writing
+  itself (an opaque `Duration` or `Instant` inside a record is refused today), and
+  `Json.Read` into a class.
+
+## 2026-12-12: an editor's view of a file ends at the file
+
+- **What happened.** CI failed on `Std.Json`'s push in the editor tests, which ask every
+  question at every place of every corpus program: `strict: false`, a label naming a
+  parameter of `Json.Read`, has its declaration in the standard library's own source, and
+  the list of a file's uses held that declaration, a place in no file an editor can open.
+  "Go to definition" pointed outside the file, and a rename of any other name was refused,
+  its check having moved that place with the edit. `Std.Time`'s corpus program had no
+  named argument, so nothing had shown it.
+- **Decided.** A file's uses are places in that file; a name of the standard library's own
+  code has no definition to go to and can't be renamed from a program. The rename test
+  now says which file and place it failed at.
+- **Not in the quick check:** the editor tests take 76 seconds, more than the rest of it
+  together. CI found this in minutes, on the phase branch, which is the split as chosen.
+
+## 2026-12-12: `Std.Http`'s requests, the fourth step of decision 0078
+
+- **Groundwork.** A standard namespace can now be built on others: `Std.Http` opens
+  `Std.Json` and `Std.Time`, and a program that opens it has all three joined, though it
+  may name only the types of those it opens itself. A program's own type with the name of
+  one behind a namespace it opens (`Json`, under `Std.Http`) is refused, since the two
+  would be one name in the program. Each namespace's check is made once and kept.
+- **The loader's own `fetch`.** `Std.Http` is Cairn over one `async extern` of
+  `cairn:http`, a module the loader supplies itself, to a program granted `Net` and no
+  other; a program that names a `cairn:` module is refused (C0271), or it could reach the
+  network under any capability it chose to write.
+- **Decided while building:** a `Duration?` parameter made callers write
+  `timeout: Some(Duration.Seconds(5))`, so the timeout and the body are plain parameters
+  with defaults (`Duration.Seconds(30L)`, `Body.Empty()`, `[:]`). The compiler only wrote
+  literal defaults at a call; the standard library's own parameters may now default to a
+  value made of its types, worked out with none of the caller's names in sight. A
+  program's own non-literal defaults are still to come.
+- **Redirects** are followed by the loader hop by hop (`redirect: "manual"`), a `303` and
+  a `POST`'s `301` or `302` going on as `GET`, as `fetch` has them, and `Authorization`,
+  `Cookie` and `Proxy-Authorization` dropped once the origin changes. In a browser a
+  script sees no redirect, so the browser follows them: the spec says so.
+- **A body that isn't text** comes back one character a byte, so nothing has to be freed
+  for a response nobody reads as bytes. **Not built in this step:** `response.Bytes()` and
+  `Body.Bytes`, which come with streamed bodies; and an `async` function exported to the
+  host, so the test's program gets its server's address from a binding.
+- **Found:** `examples/07-async-fetch.crn` checks against the real namespace (its `Stars`
+  field given its `[Name]`), but can't be built: a `?` that converts the error through
+  `From` isn't compiled yet. That is its own piece of work.
+
+## 2026-12-12: `?` that converts an error, which CI found missing
+
+- **What happened.** The push of `Std.Http`'s requests went red on one step: the examples'
+  test blocks. Examples 07 and 09 had been skipped for as long as `Http.Get` was a name for
+  a later phase. With `Http` real, they reached their `?`, which turns an `HttpError` into
+  the function's own error through `From`, and the code generator had never compiled that.
+- **Found.** Chapter 2 has promised that `?` since Phase 2, and nothing held it: the
+  checker let a `?` carry any error type out of a function that fails with any other, with
+  or without a `From`, and the build then said no phase had it on its list.
+- **Built.** The checker's rule (C0214, widened): the two error types are the same, or
+  the function's has a `public static` `From` that takes exactly the other and gives
+  itself, with a body, not `async`, not generic. The message says which to write: the
+  `extend ... : From<...>` block, or `.MapErr(e => ...)?` where the type can't have one.
+  The `?` is a call, so what `From` uses is asked of the function the `?` is in. The code
+  generator asks the same question and calls it on the way out.
+- **Not built.** A type has one `From`, since a type has one method of a name: a second
+  `extend AppError : From<IoError>` is still C0211. Telling several apart by what they
+  take is a design question of its own, and the spec now says so.
+- **Found on the way.** Example 07 built for the first time, so its test ran, and failed:
+  a test's setup runs the file's top-level `let`s, and the example's was its two requests.
+  The loader had refused to start any module joined to `Std.Http` without `Net`; now it
+  starts, and the request function stops whatever calls it ungranted, since code that
+  reaches it has to declare `Net` and a program that declares it ungranted never starts.
+  The example keeps its tuple `await` in a function, so its pure test stays pure. Run with
+  a stand-in for `fetch`, it prints one repository and one that doesn't exist.
+- **Left.** A program that forgets `using Std.Http;` still checks, because `Http`,
+  `HttpError` and `HttpResponse` are also in the checker's table of names for later
+  phases, and is then told a later phase compiles it. They leave the table when
+  `Http.Serve` lands and the name is whole; six corpus programs gain their `using` then.
+
+## 2026-12-12: a handler's `Request` and `Response`, and a wall the standard library lacked
+
+- **Built.** The handler's side of `Std.Http`, in Cairn with no host behind it: a request's
+  `Method`, `Path`, `Query(name)`, `Header(name)`, `Text()` and a strict `Json<T>()`;
+  `Response.Text`, `Json`, `Status` and `Invalid`, then `WithStatus`, `WithHeader` and
+  `Public(maxAge)`. One `Request` type is the one `Http.Send` sends and the one a handler
+  is given, so `Request.Post("/orders", Body.Json(order))` calls a handler in a test.
+- **Decided while building.** `Path` is the path as it was sent, nothing decoded, so the
+  program sees what every proxy in front of it saw; `Query` decodes (`+`, `%C3%A9`) and
+  leaves what isn't an escape as written. A request remembers which headers were asked
+  for, which is what the host will write `Vary` from. `Response.Invalid` leaves the name
+  of the program's type out of what it says. A response is read back in a test through
+  `StatusCode`, `Header` and `Content`, since `Response.Status`, `Text` and `Json` are
+  already the ways of making one and a type has one member of a name.
+- **Found.** `opaque` held only between the files of a project, so a program of one file
+  could write `Body("x", "y")`, read `Duration`'s nanoseconds, or call a helper the
+  standard library never meant to offer. Nothing dangerous is opaque yet, but the keys of
+  `Std.Crypto` will be, and "it has no bytes to read" has to be true of them. The wall
+  (C0252) and `private` (C0246) now treat the standard library's files as files like any
+  other. What a program reads of a response or a request is a public property; the
+  fields behind them have other names.
+- **Not built.** `request.Bytes()` and `Response.Bytes`, with streamed bodies.
+
+## 2026-12-12: `Http.Serve`, and what four hosts said about it
+
+- **Built.** Step 5 of decision 0078. `Http.Serve(handler)` is a loop in Cairn over two
+  functions of the loader's own module `cairn:serve`: wait for the next request, answer
+  it. The loader's `serve` region is the server. Each instance of the program runs the
+  entry file up to `Http.Serve` and holds a seat; the server keeps a pool of them (16),
+  a queue behind it (256), and makes a new instance when a request finds none free. A
+  panic ends its request with a `500` that carries a request id and nothing else, and its
+  instance, which is replaced when one is next needed. A program that never reaches
+  `Http.Serve` three times running stops being restarted for every request.
+- **Before the handler.** More than 100 headers is a `431`; a `POST` with no header of
+  the sender's own and no `Content-Type` or a form's is a `403`; a body over 1 MiB a
+  `413`; a body that isn't UTF-8 a `400`. Only `POST` is checked: a browser asks first
+  about a `PUT`, a `PATCH` or a `DELETE` from another site, and a program that doesn't
+  answer a preflight has refused it. `Basic` credentials don't count as written on
+  purpose, since a browser sends the ones it remembers as it sends cookies.
+- **Going out.** `no-store` unless `Public` and the handler read neither `Authorization`
+  nor `Cookie`; when it did, the response goes out `no-store` and the log says so,
+  where the spec had said "refused". Refusing would turn a caching mistake into an
+  outage, and the safe answer was already to hand. `Vary` is written from the headers
+  the handler asked for. A header whose value would start another header is dropped.
+- **Stopping.** An interrupt stops the listening; a request in flight gets a `503`;
+  idle instances are told serving is over, `Http.Serve` returns in each and what follows
+  it runs. The first try cancelled every instance, idle ones too, so nothing after
+  `Http.Serve` ever ran: only an instance with a request in flight is cancelled now.
+- **The pool miscounted.** Under seven requests at once the count of instances being
+  started drifted with timing, and a request could wait for an instance nobody was
+  making. Instances not made yet and instances made but not yet asking are counted
+  apart now, and an instance the server asked for says so with what it was asked with,
+  in place of a guess from the order they arrive in. An instance that can't be made at
+  all (the host out of memory) is counted too, so its requests don't wait for good.
+- **Found on `workerd`.** Every second request failed. A worker's host ends what one
+  request started when that request is over, and cancels it if another request wakes
+  it: an instance waiting for its next request is exactly that. First fix tried: let
+  the instance go after its one request and leave it paused. Measured under Node over
+  30,000 requests: about 45 KB lost a request, and a hang at request 16,375. A paused
+  instance is never freed. **Decided:** in a worker each request has an instance made
+  for it; after its one request `Http.Serve` returns, the rest of the program runs, and
+  the answer goes out when the instance has finished, so nothing outlives the request.
+  The same 30,000 requests then hold steady, at about half a millisecond each on a debug
+  build against 83 microseconds for an instance that stays. `workerd` says it is Node
+  under a recent compatibility date, so it is known by what it calls itself.
+- **Also from the hosts.** An oversized body answered before it was read reset the
+  connection, so the client never saw the `413`: the rest is read and dropped, up to
+  eight times the limit. An empty answer got a content type from the host; it has no
+  body now. With those, Node, Deno, Bun and `workerd` print the same 17 lines, and
+  `scripts/test-hosts.mjs` holds each to them on every push.
+- **A handler keeps no state.** C0295 covers a handler given to `Http.Serve`: what it
+  touches and calls is kept under a key of the call's own, so the chain is found as a
+  `[Tool]`'s is. A lambda written in the entry file's own statements slipped through,
+  the file's top-level values being its locals; so inside a handler anything from
+  outside the handler that can change counts, a function's local included.
+- **`cairn run`.** `--listen 127.0.0.1:3000` says where; otherwise `CAIRN_LISTEN`, `PORT`,
+  or `127.0.0.1:8080`. An address off this machine is refused. The command can't catch a
+  signal (no `unsafe`, no dependency), so a `kill` aimed at it alone would have left the
+  program serving: the program is told who started it and stops within half a second of
+  that command going. A terminal's Ctrl-C reaches both anyway.
+- **Out of the table.** `Http`, `HttpError` and `HttpResponse` left the checker's list of
+  names for later phases, so a program that forgets `using Std.Http;` is told so, with
+  the fix. Three corpus programs gained the line and two took another later-phase name.
+- **Left.** A namespace written in full (`Std.Http.Http.Get`) still checks and then isn't
+  compiled, `Std` being in that table. The command's exit code after a signal is the
+  signal's. The pool's and the queue's sizes wait for the benchmark against Rust.
+  Hello world's loader grew by 2,016 bytes, to 34,397 with its module against a budget of
+  51,200: the parts of serving inside `instantiate` and `run` aren't in a region yet.
+
+## 2026-12-12: CI's two objections to the server
+
+- **What happened.** CI went red on the `Http.Serve` commit in two jobs; the fuzzer passed.
+- **Tests that leaned on the placeholder.** Five tests of the checker and the code
+  generator wrote `Http.Get` or `HttpError` as a name from a later phase. They use `Llm`
+  and `ModelError` now. The pre-push check runs neither file, which is how they got
+  through: after a change to what the checker knows, the whole of `cargo test` is run
+  once before the push.
+- **Deno, stopped by the wrong process.** CI installs the hosts with scripts off, which
+  leaves `deno` as a script that starts the real binary and waits. The interrupt that
+  stops a serving program ended the script, so the test saw `SIGINT` where it wanted a
+  clean exit; here the command is the binary itself, so it passed. The hosts script
+  runs the binary from Deno's platform package, as it already did for Bun.
+- **While waiting.** The command-line side of serving (signals, and the watch on
+  `cairn run`) moved into the loader's `serve` region: hello world is 33,739 bytes, 658
+  fewer.
+
+## 2026-12-12: the server benchmark against Rust
+
+- **Attempt.** Step 6 of decision 0078, the measurement decision 0064 asked for: one small
+  service in Cairn (`Http.Serve` on Node), in TypeScript (`node:http`) and in Rust (axum
+  on tokio, native; the maintainer allowed cargo to download them), the same requests at
+  the same rate, the slowest 1% and peak memory held to twice Rust's. It is in
+  `bench/serve/`, run by `scripts/bench-serve.mjs`.
+- **The load's shape, settled here** as decision 0064 left it to be: 500 requests a second
+  on a timetable over 32 connections, 20 seconds after 5 of warm-up, five rounds taking
+  turns with a fresh process each, the middle round's times and the most memory of any.
+  A request's time counts from when it was due, so a stall is charged for all it delayed.
+- **Dead end: a load that sleeps.** The first generator gave each connection a thread
+  that slept until its next request was due. On macOS it woke about 2 ms late, and Rust
+  "took" 1.8 ms at the middle. One thread that never sleeps and waits on no socket took
+  its place: Rust's middle became 0.23 ms. It costs a core while it runs.
+- **Dead end: lost requests.** Two of ten thousand got no answer from Cairn. The
+  generator took the connection last freed, so the others sat idle until Node closed them
+  after five seconds, and a request sent as one closed was lost. It uses the one longest
+  unused now. An earlier 14 lost with a pool of one were most likely the same thing: seven
+  more runs with that pool lost none.
+- **Dead end: the collector.** Cairn's 99% mark was 25 to 54 ms with stalls of 60 to 80.
+  `--trace-gc` showed no pause over 2.3 ms. A profile showed single log writes taking
+  18 ms: Node writes to a file on `stderr` and waits, and Spotlight had a core and the
+  disk to itself at the time.
+  With the log going nowhere the mark was 0.8 ms. Logs go to `/dev/null` for all three,
+  and `--diagnose` measures the log to a file (the mark holds on a quiet disk; the
+  slowest request was 20 to 62 ms in three rounds of five).
+- **Dead end: the machine.** Some rounds still showed 30 to 130 ms, Rust's too. The
+  generator now reports the longest its own thread went without a turn; a round where
+  that is over 5 ms is run again. After that the five rounds agreed to 0.03 ms.
+- **What happened.** The slowest 1%: Cairn 0.81 ms, TypeScript 0.48, Rust 0.34. Peak
+  memory: 204 MB, 93 MB, 3.9 MB. The middle: 0.57, 0.40, 0.29 ms. Sent as fast as each
+  answers: 3,120, 6,716 and 19,109 a second. Processor at the fixed rate: 27%, 15% and 8%
+  of a core. Built from nothing: 35 ms against 45 seconds. Both halves of the bar miss:
+  2.3× and 53×.
+- **Where the time goes.** I guessed the stack a handler runs on under `await`, since
+  the profiler called a quarter of the time "(program)". Wrong: a host call there is
+  45 ns against 24, and the same work 241 µs against 229. Timing the handler's work on
+  the largest request (256 µs) on the main stack named it: the loader's own JSON reader
+  about 30%, each record and list read made as a fresh array with every item defined
+  about 23%, text encoded to UTF-8 twice about 12%, and 829 host calls, 680 of them
+  `Split` making one word each. The request log is another 0.04 ms a request.
+- **Where the memory goes.** Node holds 53 MB before a request. Cairn allocates 73 KB a
+  request against TypeScript's 18; 8 MB is live after a full collection, but the engine
+  keeps a heap of 148 MB against TypeScript's 21. The collector paused 77 ms in 25
+  seconds, 4.3 ms at most. So neither miss is its pauses, and the garbage is the
+  loader's JavaScript, which memory freed per request and value records wouldn't touch.
+- **Decided.** Nothing is built on the misses: decision 0064 says a miss names its cause
+  first, and what these open is the maintainer's to say. The causes are in
+  `bench/serve/README.md`.
+- **The pool and the queue.** An instance costs about 110 KB at rest and 0.6 ms to make.
+  With a model that takes a second, 256 in flight held 162 MB and 1,024 held 347 MB.
+  Behind a pool of 16, a queue of 256 refused nothing and had half its requests wait
+  4.4 seconds; a queue of 16 kept every answer within 2.0 seconds. The defaults are now
+  256 instances and a queue as long, from 16 and 256.
+- **Left.** Not measured with `wasm-opt` (not installed here), on a host other than
+  Node, or with a handler that waits against Rust. CI runs the benchmark's quick form
+  and judges no time. Dependabot doesn't watch `bench/serve/rust` yet.
+
+## 2026-12-12: the fuzzer's seed 220, a `ToString` given arguments
+
+- **What happened.** The push of the server benchmark started the fuzzer, and one of its
+  two seeds broke the first promise: `words.ToString(w => w.Length >= minLength)` on a
+  `List<string>` had no errors and didn't build. The benchmark only set it off (the
+  workflow runs when a `.crn` file changes); the gap is older.
+- **The cause.** `ToString`, `Equals` and `GetHashCode` are members every value has. For a
+  type the program declares, the checker reads the call against the member's signature.
+  For a type the language has (a number, a string, a list, a map, an option, a tuple) the
+  member has no type of its own, since calling one "goes another way", and that way only
+  handled `ToString()` with nothing in the brackets. Anything else fell through as a call
+  of something unknown: any arguments, any result.
+- **Decided.** A call of one of the three on such a type is held to its signature: C0205
+  for the count, C0204 for what `Equals` is given, and the result is a `string`, a `bool`
+  or an `int`, not unknown. `tests/corpus/errors/C0205-universal-member-arguments.crn`.
+- **Left.** `xs.Equals(ys)`, `n.GetHashCode()` and `map.ToString()` check and are refused
+  by `cairn build` (C0301), and none is on the fuzzer's list of what a later phase
+  compiles. The fuzzer hasn't met them because it only swaps in names a program already
+  has. Seen while fixing this; not changed here.
+
+## 2026-12-12: the server's time and memory, after the miss
+
+- **Asked.** The maintainer, of the benchmark's miss: speed up the three costs it named,
+  and 204 MB against Rust's 3.9 MB is unacceptable, so have an independent agent research
+  how to bring it down. Then, on hearing what `ToBytes().Count` cost: find more like it.
+- **The loader, three changes.**
+  - *Arrays.* A list or record read from outside was built item by item with
+    `defineProperty`, so a setter put on `Array.prototype` couldn't see the items. An array
+    made with its items already there (a literal, or `Array.from` of a length) is as safe,
+    since writing an index the array owns never looks at the prototype, and costs a
+    fraction: `blank(n)`, then plain assignment.
+  - *The JSON reader.* Strings are cut whole from the text where they have no escapes,
+    numbers are matched by one pattern, and the path to each value (`$.turns[3].text`) is
+    no longer built as the reader goes: a document of the wrong shape is read a second
+    time, keeping paths, to say where. Fields that arrive in the order the record declares
+    them, which is how every serializer writes them, are matched without a lookup.
+  - *UTF-8.* `ToBytes` asked the length and then wrote, encoding twice. The bytes made to
+    count are kept for the write.
+  - Timed in the handler alone: the largest request from 338 µs to 246, the mix from 183
+    to 150, with the same answers.
+- **Dead end.** The profiler, on the real server. It showed Node's own HTTP code, the
+  loader and "(program)", and almost nothing of the handler, because code running on a
+  suspended stack isn't sampled where it runs. Timing copies of the service with one piece
+  of work taken out each found what it couldn't.
+- **What that found.** `prompt.ToBytes().Count`, the benchmark's count of a prompt's
+  bytes, cost 65 µs where `let raw = prompt.ToBytes()` cost 10. The `let`'s buffer is freed
+  when its block ends. The other is a buffer nothing can reach and no block owns, so it
+  waited for the collector, and the collector doesn't run in the middle of a loop or a
+  request: the module's memory grew to hold every one of them, and memory that has grown
+  never shrinks. A loop of ten such expressions took the memory from 64 KB to 4.8 MB in
+  5,000 turns and hadn't finished 200,000 turns after five minutes.
+- **Decided.** A buffer made in the middle of an expression and only read there is freed
+  as soon as it has been read: a property, an index, `Get`, `ToList`, `ToText`, the buffer
+  a slice is cut from (a slice is a copy), what `CopyFrom` is given, and what a `foreach`
+  loops over (freed after the loop, and by a `return` or an outer `break` on the way
+  past). `text.ToBytes().Count` makes no buffer: the host says how long the text is in
+  UTF-8. The same loop now holds 64 KB and runs 200,000 turns in 2.4 seconds. A user's own
+  `ToBytes` or `Slice` is not touched, since it may hand back a buffer it keeps.
+  `tests/corpus/run/buffers-temporary.crn`, and `tests/host/shared-bytes` holds the memory
+  to no growth. The first version missed the buffer a slice is cut from; that test caught
+  it.
+- **Measured and left.** A buffer freed at its block's end costs 430 ns, nearly all of it
+  registering with the collector and taking that back (550 ns for the pair in JavaScript
+  alone). Not registering a buffer whose block will free it would make it ten times
+  cheaper and would leak the block when a panic passes it. Not changed.
+- **What a request allocates now.** 42 KB, from 73 KB, sampled on the real server with
+  every allocation counted, collected or not. No one source is over 12%: what a suspended
+  call costs the engine (5 KB), the JSON reader's tree and the arrays handed to the module
+  (9 KB between them), `Split` making a string a word (2.4 KB), promises and their
+  callbacks (4 KB), the request's log record (2.4 KB), Node's own HTTP code. The next
+  large cut is reading JSON straight into records, with no tree between.
+- **The research** (`docs/research/2026-12-12-server-memory.md`, report M) ran nothing and
+  said so. Its main claim was an inference from V8's source: that most of the 150 MB of
+  growth is the young generation, which V8 lets reach 128 MB on a machine with this much
+  memory, and not anything the program needs. Measured the same day, it holds:
+
+  | Under the benchmark's load | Whole process | Young generation | Old generation | Outside the heap |
+  |---|---|---|---|---|
+  | 500 a second, as sent | 169 MB | 78 MB of 128 | 12 MB | 5 MB |
+  | as fast as it can go | 221 MB | 107 MB of 128 | 22 MB | 6 MB |
+  | 500 a second, young generation capped at 8 MB | 104 MB | 13 MB of 16 | 14 MB | 4 MB |
+  | as fast as it can go, capped at 8 MB | 133 MB | 16 MB of 16 | 31 MB | 5 MB |
+
+- **The cap costs no time.** Without the probe: 141 MB and a 99% mark of 1.07 and 1.11 ms
+  uncapped (with one request of 78 and 95 ms in each run, when the young generation is
+  first collected at full size); 113 MB and 0.71 ms at 16 MB; 101 MB and 0.74 and 0.77 ms
+  at 8 MB; 94 MB and 0.69 ms at 4 MB, and no request over 2.3 ms in any capped run. The
+  TypeScript service under the same cap holds 88 MB.
+- **Dead end.** Setting the cap from inside the program (`v8.setFlagsFromString` before
+  the server starts) changed nothing: 143 MB. Node says as much. It has to be on the
+  command line or in `NODE_OPTIONS`, so it is the launcher's to pass (`cairn run`, a
+  container's command), or a worker's `resourceLimits`.
+- **Not decided.** Whether Cairn's launcher passes a cap, and what the memory bar is: no
+  program on Node comes within twice a native one's 3.9 MB when Node holds 53 MB before
+  the first request. The report's question for the maintainer is whether the promise is
+  twice Rust (a second, native host on Wasmtime, 10 to 20 MB estimated and unproven) or no
+  heavier than TypeScript on the same host.
+- **The benchmark again**, on the same machine with nothing else running
+  (`bench/serve/results/2026-12-12b.json`): Cairn's slowest 1% 0.70 ms in every one of
+  five rounds, against Rust's 0.36 and TypeScript's 0.49. That is 1.96× Rust's, inside
+  the bar of 2×, where the first measurement was 2.3×. It is inside by a little: against
+  the 0.34 ms Rust did in the first measurement it would be 2.06×. Capacity 3,562 a
+  second, from 3,120. Peak memory 197 MB, from 204: unchanged, as the measurements above
+  say it would be without a cap.
+- **A test that objected.** `the_loader_has_no_string_that_spans_lines` counts backticks
+  on each line of the loader, and a new comment had one inside a pair. Reworded.
+
+## 2026-12-12: the site's secrets, after a video about Terraform
+
+- **Asked.** The maintainer shared an account of the attack on HashiCorp's repositories
+  and asked what Cairn can take from it. One account, a video's, not checked against
+  another: a bot's stolen token pushed a branch carrying a new workflow file, and GitHub
+  hands a repository's own secrets to any workflow on any pushed branch.
+- **What happened.** Cairn's repository had the same hole. The two secrets that publish
+  the site were repository secrets, so a branch with a new workflow could have read them,
+  and the rule that protects `main` doesn't cover branches. Every workflow GitHub had run
+  in the repository was read: all ours, and nothing that named a secret from a branch.
+- **Decided.** The secrets belong to an environment, `site`, that only `main` may deploy
+  to and no administrator can bypass; `site.yml`'s deploy job names it. The maintainer
+  made the environment, rolled the token (the old one is dead) and deleted the
+  repository's copies. `SECURITY.md`'s command to verify a release now names the workflow
+  and the branch that must have signed it: `--repo` alone accepts any workflow on any
+  branch. Sent as its own pull request, 58, from `main`, so it deploys by itself.
+- **Left.** Until that pull request merges, `main` can't publish the site: the job still
+  asks the repository for secrets it no longer has. Ideas for the language from the same
+  conversation (a `Secret<T>` whose characters can't be reached, a secret granted with
+  where it may go, a lock file that records what each package may reach) are not written
+  up or decided.
+
+## 2026-12-12: the bar, split by where a program runs (decision 0079)
+
+- **Asked.** With the research's question in front of them (twice Rust by way of a native
+  host, or no heavier than TypeScript on the same host), the maintainer asked first:
+  is a bar of 1.5× Rust on speed and twice on memory unreasonable, or not possible?
+- **Answered, from the measurements.** Neither is unreasonable. On Node the memory one is
+  not possible: the engine holds 53 MB before the first request and the Rust service
+  peaks at 3.9. The speed one is at the edge there: TypeScript itself is 1.4× Rust, so
+  1.5× means Cairn within a tenth of hand-written TypeScript while doing more than it
+  does; a guess of 0.60 to 0.65 ms from the cuts that are known, which is about 1.7×,
+  and it was said to be a guess. On a native host both are plausible and neither is
+  measured: the research's estimate for memory there, 10 to 20 MB, is already over twice.
+  Also said: the ratio is harsh partly because the baseline is tiny, and what Cairn
+  controls is the growth under load (144 MB uncapped, 48 capped, against TypeScript's 18
+  and Rust's 2.3).
+- **Decided**, by the maintainer: "TypeScript bar now, Rust bar for native." On a
+  JavaScript engine, the slowest 1% within 1.25× the TypeScript version's and no more
+  memory, with `cairn run` capping the young generation; 1.5× and twice Rust's as the
+  target of a native host, measured by a spike before it is promised. Decision 0079
+  replaces 0064's bar and nothing else in it.
+- **Both halves of the new bar miss the day it is set**: 1.43× and 2.1× (1.1× capped).
+  The record says so, and so do the results file and the site's card, which now judge
+  against TypeScript and give the ratios to Rust beside.
+- **Mine, and flagged.** 1.25× and "no more than" were my example when I proposed the
+  option; they were accepted with it and are listed as open in the record. So is the
+  spike's "few days".
+- **Not built here.** The cap in `cairn run`, the spike, JSON straight into records, the
+  benchmark on other hosts. The benchmark's committed measurement ran uncapped.
+
+## 2026-12-13: `cairn run` caps the young generation
+
+- **Asked.** "Yes, build the cap", the first piece of decision 0079.
+- **Checked first: does it cost a program that isn't a server?** The two computation
+  benchmarks that allocate most, `bench/prompts` and `bench/json`, took the same time
+  with and without it in four runs each (144 to 147 ms, 12 to 13 ms). So every
+  `cairn run` gets it, not only one that serves.
+- **Built.** `cairn run` puts `--max-semi-space-size=8` before the program, unless
+  `NODE_OPTIONS` already names a size, in either spelling V8 reads; then it passes
+  nothing, because a flag on the command line would win over the owner's. That settles
+  one of the record's open points: `NODE_OPTIONS` is how an owner says otherwise, and
+  there is no flag of Cairn's own. `cairn test` and the snippet runner are unchanged.
+- **Tested** by a program that asks its host what Node was started with and how far a
+  half of the young generation grew after 64 MB of short-lived objects: 8 MB under
+  `cairn run`, 2 MB with the owner's own 2, where plain `node` let it reach 16
+  (`crates/cairn/tests/run_memory.rs`).
+- **The benchmark starts Cairn the same way**, reading the size from the launcher's
+  source so the two can't drift, and `--diagnose` adds the uncapped program.
+- **Measured, and half of it thrown away.** A full run, five rounds, six servers: 100.7 MB
+  capped, 199.3 MB uncapped, TypeScript 92.6. That is 1.09× TypeScript's, still over a bar
+  of no more. The times are not kept. Every server took about three times as long as the
+  day before, Rust included (1.01 ms at the 99% mark against 0.36): a browser tab had a
+  core to itself for the whole run. The ratios in it (1.31× TypeScript's on the slowest
+  1%) are not evidence of anything either. The results file of 12 December stays the
+  newest, with its findings saying what was measured since; a timed run with the cap is
+  owed, on a quiet machine.
+- **Left.** Whether the loader says a word when it serves on Node with no cap (a program
+  started by `node` directly gets none): not built, still open in the record.
+
+## 2026-12-13: the timed measurement with the cap, and what spoiled the first one
+
+- **Asked.** To run the timed measurement the morning's run owed, and, when Low Power Mode
+  turned out to be on, to compare the benchmark with it on and off.
+- **Looked before running.** Fifteen seconds of load on the Cairn server alone: half the
+  requests under 0.91 ms where 12 December had 0.55. So the machine was still not right,
+  and eight minutes would have been thrown away again. Not run.
+- **Suspects.** Spotlight indexing (three cores; gone after nine minutes, and the probe
+  was no better). Low Power Mode, on for mains and battery: the maintainer says it always
+  has been, so the earlier measurements had it too. A browser's graphics process holding a
+  whole core, with the window server at half of one beside it. Single-thread speed was
+  untouched (`bench/prompts` in 145 ms, as that morning), and a 1 ms timer fired 0.36 ms
+  late at the middle: the machine was slow to wake, not slow to compute.
+- **What it was.** The browser. Its graphics process went quiet, and the full run that
+  started then gave 12 December's times again with Low Power Mode still on: Rust 0.29 and
+  0.35 ms where the morning had 0.43 and 1.01.
+- **Measured** (`bench/serve/results/2026-12-13.json`, five rounds that agree): Cairn
+  0.54 ms at the middle, 0.67 at the 99% mark, 1.62 slowest, 101.0 MB; TypeScript 0.40,
+  0.49, 1.61, 92.5 MB; Rust 0.29, 0.35, 0.51, 3.8 MB. Against the bar: 1.38× TypeScript's
+  slowest 1% (1.25× allowed) and 1.09× its memory (no more allowed). Both still miss.
+- **What the cap did to time.** Nothing bad: 0.67 ms for 0.70 at the 99% mark, and the
+  slowest request 1.6 ms for 4.4, the long pause of an uncapped run being the first
+  collection of a full-sized young generation.
+- **Kept as practice.** Probe for fifteen seconds before a measurement; the README says so.
+- **Left.** The same run with Low Power Mode off, which needs the maintainer to switch it.
+
+## 2026-12-13: the server benchmark with Low Power Mode on and off
+
+- **Asked.** "We can compare with both on and off fresh", after I had said to leave the
+  mode alone because the earlier measurements had it on.
+- **Measured**, the full benchmark twice, an hour apart, a quiet machine both times. On is
+  the record of the entry above. Off: Cairn 0.33 ms at the middle and 0.64 at the 99%
+  mark, TypeScript 0.25 and 0.51, Rust 0.18 and 0.41; 6,014, 10,763 and 28,641 requests a
+  second where on gave 3,582, 6,757 and 19,047.
+- **What it shows.** The mode costs every server about 38% at the middle and a third to 40% of
+  what it can do, evenly, so no ratio of middles moves (Cairn 1.35× TypeScript's on, 1.33×
+  off). The 99% mark is another matter: off, it is no better for anyone and less steady.
+  Cairn's went 0.63, 0.63, 0.64, 0.74, 0.75 over the five rounds; on, it was 0.67 or 0.68
+  every time.
+- **What that does to the bar.** 1.26× TypeScript's slowest 1% off, 1.38× on, against
+  1.25×. A miss either way, and the size of it is the power setting's more than Cairn's.
+  A bar on one machine's 99% mark is soft by that much.
+- **Decided.** The record stays the run with the mode on: its rounds agree, the earlier
+  measurements were taken that way, and it is how the machine is kept. The comparison is
+  in the benchmark's README, not in `results/`, so the site draws the record.
+- **Wrong earlier.** I told the maintainer the mode couldn't be why the morning's run was
+  slow, which was right, and implied it made no difference worth measuring, which was not.
+
+## 2026-12-13: reading JSON in one pass, and what measuring first showed
+
+- **Asked.** "Yes, start it", of JSON read straight into records, which I had called the
+  largest cut left.
+- **Measured first, and it wasn't.** Reading a request's body took 7.5 µs over the
+  benchmark's mix (28 for the largest; `JSON.parse` 5.5). On the real server, by what each
+  variant can do with 32 connections kept busy, Low Power Mode off: Node's HTTP server
+  alone 60 µs a request, TypeScript's service 90, Cairn answering `ok` without looking
+  108, the whole Cairn service 168. Built up a step at a time: route 1, body read as JSON
+  13, prompt 10, stand-in model 14, reply read 9, answer written 12.
+- **So the miss is spread.** Of 78 µs over TypeScript: about 35 before the handler runs,
+  13 to 21 the request's log record, 30 the handler's work over TypeScript's. What I said
+  of JSON came from the first measurement's shares, before the reader was rewritten.
+- **A mistake in the measuring.** My script sent the server's log to a file for a while,
+  to see why a variant would not start. Every figure from those runs carried about 8 µs
+  of writing to disk. Run again to `/dev/null`, as the benchmark does.
+- **Built anyway, smaller.** The record's list still has it and it allocates a fifth of a
+  request. Not in the module: the profile put 3% of the reading there. In the loader,
+  `jsonQuick`: one pass led by the type, for a text whose properties come in the fields'
+  order; anything else throws to the reader there was. A `None` left out is read on the
+  quick way when the reading is strict, and not otherwise, since a forgiving reader looks
+  for a field left out under other spellings.
+- **What the profile said next.** A third of the time was a string read a character at a
+  time: one sticky pattern finds the plain stretch instead. Then `blank`: 12% of reading
+  a list of 24. `Array.from` over a length takes 0.8 µs for twelve items and 1.5 for
+  thirty-two; a literal takes 0.02. Literals to sixteen now, and past that
+  `Array(...kept)` from one kept array a length, 0.16 µs, to 256.
+- **Dead ends.** Comparing a property's name a character at a time instead of with
+  `startsWith` changed nothing. Kept, since it asks nothing of `String.prototype`.
+  A record whose two fields a forgiving reader could fill from one property, to test that
+  case: the checker refuses the type (C0299), so the case can't arise.
+- **Tested.** `tests/host/json-quick`: each text read alone (quick if it can be) and as
+  the second property of a record whose first comes after it (always the long way); 24
+  good texts, 54,069 with one small change of which 7,865 are still the value, 18
+  careless ones; every answer the same. That the quick way is the way taken is checked by
+  counting calls only the long way makes. Breaking the list's comma check in a copy made
+  the test fail. The whole suite passes.
+- **Measured after** (Low Power Mode off, so not the record): reading 4.3 µs for 7.5, the
+  largest 15 for 28; the service 158 µs for 168, 6,290 a second for 6,014; peak 95.7 MB
+  for 101.3, 1.04× TypeScript's. The 99% mark at 500 a second: 0.78 ms against
+  TypeScript's 0.60, where the run before the change had 0.64 against 0.51. Nothing to
+  read into either: the rounds range over 0.70 to 0.82. One run between was thrown away,
+  started as a build finished.
+- **Left.** The record's run, with Low Power Mode back on. The 35 µs before a handler
+  runs, which nothing on decision 0079's list names. The loader for a module that reads
+  JSON is 7 KB larger.
+
+## 2026-12-13: the time a request costs before its handler runs
+
+- **Asked.** "Yes, that next", of the time a request costs before its handler does
+  anything, the largest piece the measuring had found.
+- **Timed piece by piece.** Timers along the path in a copy of the built server that
+  answers `ok`, one connection: 94 µs from headers to the answer handed to the socket.
+  Node's own: 13 waiting for the body, 32 in `writeHead` and `end`. The log record 17.
+  `fromShape` over the request's list 8. The body decoded and awaited 7, the program
+  woken 6, its request built and its answer made 4, the answer taken 4.
+- **The log record after the answer.** It was written before the answer went out, so
+  every caller waited for it. Where the loader listens itself it is queued and written by
+  `setImmediate`, in the same turn of the loop; `stop` writes what is owed. A host that
+  calls `serve.handle` gets it as before, since nothing says the instance lives on after
+  the answer. The spec says so now.
+- **The list.** `fromShape` defined each item of a list with `defineProperty` and built
+  each item's path as text, for an error almost no value has. Now `blank(n)`, plain
+  writes, and the path worked out in a `catch` for the one item that doesn't fit: 7.6 µs
+  to 1.3 for a request's dozen strings.
+- **Found by the test for it.** I wrote a test with setters on `Array.prototype`'s first
+  items, to show the list still wrote past them. It failed on records: `fieldsIn` wrote
+  each field to an empty array, the setter took it, and `fresh`, which was there to
+  protect it, copied what the getter gave. The program printed `Row(Name: "stolen", Tags:
+  ["s", "t", "o", "l", "e", "n"])`: a string read as a list. On the committed loader
+  the same test ends the program with a `TypeError` from the host. Older than today, and
+  in decision 0071's ground. Fixed for records, and for a map's and a set's keys and
+  values, which had it too; the two copies `fresh` made are gone with it.
+- **Not looked for.** The same pattern elsewhere in the loader (JSON's long way, the
+  serving code's own arrays). For the independent review.
+- **A wrong reading on the way.** The test said 100 setter calls after the fix. Node
+  loading its crypto code for the map's first hash seed, inside the window; the older
+  test beside it already says to make a map first.
+- **The body.** `isUtf8` and `toString` where there was a fatal `TextDecoder` over a
+  joined copy: two thirds of the time, a microsecond or two.
+- **Tried and left.** Young-generation caps of 1, 2, 4 and 16 MB against 8: within 3% of
+  each other, 8 no worse than any. Running the handler from the body's `end` event
+  without a promise between: it reorders Node's work and saves none.
+- **Measured** (Low Power Mode off, so not the record). Capacity: the `ok` server 108 µs
+  a request to 86, the service 158 to 130, TypeScript's 88. Benchmark, five rounds:
+  Cairn 0.31 ms and 0.60 (rounds 0.60 to 0.62), 97.6 MB, 7,501 a second; TypeScript 0.26
+  and 0.50, 91.9 MB, 11,011; Rust 0.18 and 0.39, 3.7 MB. 1.20× on the slowest 1%, inside
+  the bar; 1.06× on memory, over. A profile under load has no function of the loader's
+  over 2%.
+- **Left.** The record's run with Low Power Mode on. Memory. The log record itself still
+  takes 17 µs of the thread where it takes 5 alone.
+- **CI went red on the push, for the heading.** This entry was headed with a `µ`. A
+  heading's letters go into its address as they are, the search page refuses an address
+  with a letter outside ASCII, and `test-history.mjs`, which only CI runs, fails for an
+  entry with no address. Reworded. `history_site.py --check`, which the pre-push hook
+  does run, now names such an entry, so the next one stops before it is pushed.
+
+## 2026-12-13: the fuzzer's seed 290, a member of a task
+
+- **What happened.** The fuzzer's run on the push before went red on one of its two
+  seeds: an internal compiler error, "a statement couldn't be compiled, and nothing said
+  why", for `await foreach (x in await t.Count)` where `t` is a started task. Nothing to
+  do with that push, which changed the loader: the seed found something older.
+- **The cause.** The checker had no rule for a member of a task. `t.Count`,
+  `t.Anything()` and `t.ToString()` all passed as a value of unknown type, and the build
+  either said "async code can't be compiled yet", which was untrue, or, in the head of an
+  `await foreach`, had nothing to say at all.
+- **Fixed in the checker.** A task has no members (C0203, "`await` it for what it
+  gives"); its one method, `WithTimeout`, is still found where it is called, and reading
+  it without calling it says so. The async chapter and the error's row say it.
+- **Checked.** `tests/corpus/errors/C0203-task-member`. Seed 290 again, 60,000 programs:
+  no break. The whole suite passes, and no other program of the corpus changed what it
+  says.
+- **Seen and left.** A function declared with the name `Some` is answered with "`Some`
+  takes 1 argument, found 0" at the first character of the file. A poor message for a
+  name that is taken; not looked into.
+
+## 2026-12-13: the record, with the path to a handler cut
+
+- **Asked.** "It's on, run it": Low Power Mode back on, for the record.
+- **Waited first.** Spotlight was indexing, five workers at 23% of a core each. Five
+  minutes later it had stopped, and fifteen seconds of load gave half of requests under
+  0.49 ms and 99% under 0.59, steadier than the morning's probe.
+- **Measured.** Five rounds. Cairn 0.48 ms and 0.59, the 99% mark 0.59 in every round;
+  98.3 MB; 4,396 a second. TypeScript 0.40 and 0.49, 93.0 MB, 6,753. Rust 0.29 and 0.35,
+  3.5 MB, 19,253.
+- **Against the bar.** 1.22× TypeScript's slowest 1%, inside 1.25× for the first time
+  (1.38× that morning). 1.06× its memory, over a bar of no more (1.09× that morning).
+  1.68× Rust's slowest 1%.
+- **Recorded** as `bench/serve/results/2026-12-13b.json`, the morning's kept beside it.
+- **Seen and left.** Cairn's slowest request of all is 1.7 to 2.3 ms in each round, one
+  pause, against TypeScript's 0.6 to 0.7. The 99% mark doesn't see it. Not looked into.
+- **The power setting** made little difference to this build: 1.22× on, 1.20× off, every
+  round of both within 0.02 ms. That morning's build wandered with it off.
+
+## 2026-12-13: the memory, and a stack for every request
+
+- **Asked.** The memory half of decision 0079's bar: 98.3 MB against TypeScript's 93.0.
+- **Measured first**, from inside both servers under the benchmark's load. The difference
+  was all heap: Cairn's 33 MB against 22, with about 60 MB outside it for each. Cairn's
+  young generation was at its 16 MB limit; a full collection forced at the end freed 5 MB
+  of its old generation and nothing of TypeScript's. TypeScript starts 19 MB higher (it
+  strips types at start), which is why a 12 MB difference in heap showed as 5 at the peak.
+- **Dead ends**, each measured and each no difference. The pool: one instance serves the
+  whole load, and taking the idle one first or last, or a pool of four, changed nothing.
+  The request's `AbortController`. Its log record. V8's pretenuring by allocation site,
+  switched off. Buffers registered with the `FinalizationRegistry`: none are, on this
+  path. The copy of the request's list on its way into the program. Promises that settle
+  on a later turn of the loop and not at once: one byte each.
+- **What narrowed it.** The do-nothing server showed the same garbage as the whole
+  service, and with the loader answering by itself, the program never woken, it peaked at
+  76 MB against 94. So: waking the program.
+- **First cause.** 200,000 awaits of a binding's promise from a program of ten lines:
+  41 MB to 70, 43 bytes of old generation an await, the young generation at its limit. The
+  same waits made by hand on a module with no loader kept nothing, so not the engine's
+  JSPI. Taking the loader's wait apart: without the race, 25 bytes still; without
+  `self.wake = () => { ... }`, none. V8 allocates a function literal written straight
+  onto a property in the old generation. Through a variable, none, and 48 MB.
+- **Fixed** with `brief`, a function that gives back what it is given, around each of the
+  ten such functions the loader makes for one wait (a binding's promise, a sleep, a task,
+  a group, a stream's item, a stream's producer).
+- **And the server didn't notice.** 96 MB before and after. The collector's log said each
+  young collection still promoted 40 KB, 1.15% of what was allocated, against
+  TypeScript's 0.02%.
+- **Second cause.** The engine alone, no Cairn: 60,000 calls through
+  `WebAssembly.promising` grew the old generation by 6 MB, 110 bytes a call, and by 15 MB,
+  257 a call, when each paused once. A stack of its own costs that, until a full
+  collection. In Cairn an `async` function awaited where it is called kept nothing, and
+  the same function called through a function value and awaited kept 78 bytes a call:
+  a function value that gives a task started one for every call, awaited or not. The
+  spec said so ("a function value always starts a task"). `Http.Serve` calls its handler
+  that way, once a request.
+- **Decided.** Decision 0047's rule, a call awaited where it is made is a plain call,
+  holds for a function value too. No new record: 0047 never said otherwise, the spec's
+  chapter 4 did, as a note of what milestone 5 had built, and it is changed.
+- **Built.** A function type that gives a `Task<T>` has a third type beside its struct
+  and its code's: the same parameters, giving the `T`. The struct's second field holds a
+  function of that type, and what a lambda captured starts after it. An async lambda's
+  body is that function; a named `async` function's is a wrapper that drops the struct;
+  a plain function given where one that gives a task is wanted (decision 0078) has its
+  call; and a lambda that gives a task it didn't wait for has one that calls it and
+  waits. `await f(x)` calls the second field. Every other call still starts a task.
+- **Weighed and not taken.** One way in that always runs plainly, with whoever doesn't
+  await starting the task around it: fewer functions in the module, but `Task.All` with a
+  function, `Select` on a stream and every list method given an `async` function would
+  each have had to change, and get it right. Two ways in leaves them as they were.
+- **Also weighed.** A 4 MB cap on the young generation, in place of 8: 87 MB before any
+  of this. Not taken: it hides the garbage and leaves the stack being made.
+- **Tested.** `tests/host/brief-waits` counts what 60,000 waits of each kind leave in the
+  old generation: a binding's promise, a stream's items, an `async` function as a value,
+  a lambda that awaits, a plain function as one that gives a task. It failed first for a
+  reason of its own: I had it await a task kept in a `let`, which is a task and costs what
+  the engine charges. `tests/corpus/run/await-function-value` awaits every kind in place
+  and beside a started one. The whole suite passes.
+- **Measured.** The server that answers `ok`: 94 MB to 79. The whole service: 96 to 85,
+  its heap 33 MB to 18, a full collection at the end freeing 1 MB for 5.
+- **The record**, five rounds, Low Power Mode on, after waiting out Spotlight: Cairn
+  0.47 ms and 0.57, 82.8 MB, 4,706 a second; TypeScript 0.40 and 0.49, 91.9 MB, 6,795;
+  Rust 0.29 and 0.35, 3.4 MB, 19,191. 1.17× TypeScript's slowest 1% and 0.90× its memory:
+  inside both bars for the first time. `bench/serve/results/2026-12-13c.json`.
+- **Left.** A lambda that gives a task it didn't wait for (`x => Fetch(x)`) still starts
+  that task when called and awaited: 89 bytes a call. Cairn's slowest request of all is
+  still one pause a round, 1.6 to 2.1 ms. And passing a named function that uses `Ffi`
+  where a `Func` that uses nothing is wanted was accepted in a call's argument while a
+  lambda in a `let` of that type was refused (C0263): seen while writing the corpus
+  program, not looked into.
+
+## 2026-12-13: the fuzzer's seed 310, a case of a case
+
+- **What happened.** The push with the plain call went red on the fuzzer, seed 310: an
+  internal error from a changed copy of `examples/07-async-fetch.crn`, whose pattern had
+  become `Err(LoadError.NotFound.Count(name))`. Nothing to do with function values.
+- **Cause.** A case pattern of several names is a type and then a case. When the names
+  before the last weren't a type, the checker resolved only the first, to say "unknown
+  type" of a misspelt enum; here the first, `LoadError`, is a type, so it said nothing,
+  and the pattern went on unchecked to a code generator that couldn't compile it.
+- **Fixed.** It resolves every name before the case's: `unknown type
+  `LoadError.NotFound``, C0201. `tests/corpus/errors/C0201-case-of-a-case.crn`. Seed 310
+  again, 60,000 programs: none broken.
+
+## 2026-12-14: three reviewers, and what they found
+
+- **Attempt.** With the server inside both bars, three fresh agents reviewed the work
+  since `aceb6cc`, each read-only and with no account of it from me: one the loader, one
+  the compiler, one the benchmark's honesty. They were told to run what they claimed.
+- **The benchmark.** Its arithmetic was right and its memory claim was not. The baseline
+  is `node service.ts`, and Node's type stripper is about 25 MB of that process and stays
+  there. Measured (20 s runs, memory sampled ten times a second): TypeScript from its
+  source 92.1 MB, the same file with its types taken out first 67.1 MB, Cairn 81.8 MB.
+  Against TypeScript as it is deployed Cairn is 1.22x on memory, over the bar. To the
+  letter of decision 0079 ("started as `node` starts it") the bar is met; that is not
+  the comparison a reader takes it for. Capping the young generation changed neither
+  TypeScript figure (91.2 and 68.3 MB), and no longer changes Cairn's at this load (81.2
+  uncapped). Under load Cairn grows by 29 MB and TypeScript by 18: ten megabytes outside
+  the JavaScript heap, not looked into.
+- **Decided.** `scripts/bench-serve.mjs` measures a fourth version, the TypeScript file
+  with its types stripped (`stripTypeScriptTypes`), and says the bar against both. Which
+  of the two the bar is held against is the maintainer's to say; the record says both.
+  The service's `promptBytes` is `Buffer.byteLength`, as a Node service would write it.
+- **The loader, fixed.** Ten things, each with a test.
+  A log attribute named `__proto__` was written by assignment, so `{__proto__.Polluted}`
+  in a message put a property on `Object.prototype`, from a program with nothing granted:
+  attributes are defined, never assigned (`define`), and `put` goes only into what a
+  record holds as its own.
+  An `async extern`'s promise was waited for through `promise.then`, which is the
+  binding's `then` if it put one there, and what that gave skipped every check: the
+  loader makes a promise of its own and listens through the `then` taken at load.
+  An array from JavaScript said its own length, and a `Proxy` saying 2.5 had its third
+  item written past `blank(2)` to a setter: a length is a whole number or refused. That
+  one was mine, from the change that brought `blank` in.
+  An enum case with data coming in, and every record and enum case going out, were built
+  by assignment to an empty array, so a setter on `Array.prototype` saw the fields and
+  could keep them from the function they were meant for: both start as `blank(n)`.
+  A request whose body was still arriving at `stop` was queued for an instance that
+  never came, unanswered and unlogged: `stopped` is asked again once the body is read.
+  `stop` wrote the owed records before finishing, so a log that threw left the server
+  stopped and never finished: it finishes in a `finally`, and each owed record is tried.
+  An unknown JSON name of a million characters cost 1.3 seconds of edit distance against
+  every field: no nearest name is looked for past 64 characters, and the path keeps 40.
+  A `long` written `9007199254740993.0` was read as ...992 and `1e400` as an infinite
+  `double`: both are an `Err` now, in both readers, and the spec says so (chapter 7).
+  A descriptor's `async`, `signal` and `keyed` were read through its prototype.
+- **The compiler, fixed.** Five things.
+  My two ways in broke a function that isn't `async` and gives a task
+  (`Task<int> Make(int n) => Slow(n)`): used as a value it made invalid WebAssembly,
+  because the plain way in was typed as if the function waited. It gets the thunk a
+  lambda of that kind gets, which calls it and waits for its task.
+  A case written under a built-in type (`int.One(x)` against a `Kind`) passed, matched by
+  the case's name alone and counted as covering every case: C0204, and the fix of the
+  day before had stopped one name short of it.
+  A stream's `Equals`, `GetHashCode` and `ToString` passed unchecked into an internal
+  error: C0203, since a stream is work and not a value.
+  A program's own function or method called `Bytes` was passed over for the language's,
+  silently: the call and `makes_buffer` now ask one question (`language_s_own`), so a
+  buffer the program's own `Bytes` gave is never freed as the language's temporary.
+  `cairn run` put its young-generation cap over the owner's when `NODE_OPTIONS` quoted
+  the flag: the flag is looked for anywhere in it.
+- **Not taken, and why.** The `serve` and `http` regions build some lists with `push`
+  and `for...of`: Node's own HTTP code does the same, what they hold is checked again
+  where it enters the program, and no value crosses unchecked. Members the checker lets
+  pass and the build refuses politely (`d.Nope` on a `Duration`, `Std.Nope`, a task
+  inside a tuple's `ToString`): wrong message at the wrong stage, no wrong program;
+  left for the checker-gaps item. `ot?.WithTimeout(d)` on a `Task<int>?` says a task
+  has no members. `cairn run` says it couldn't find `node` when `NODE_OPTIONS` holds
+  something Node refuses. Duplicate headers and the count behind `431` may differ
+  between Node and a fetch-style host: suspected, not run. A module whose every `await`
+  is now a plain call still declares that it waits, because the entry that starts a
+  task is generated: a host without JSPI would refuse it; not tested on one.
+- **Tests that were missing.** Taking `written()` out of `stop` changed no test's
+  output. `tests/host/serve-stop.mjs` now holds the stop to three things, and
+  `bindings.rs` puts setters under what goes out as well as what comes in.
+
+## 2026-12-14: the bar moves to compiled TypeScript, and the memory waits
+
+- **Decided**, by the maintainer, on the recommendation put with the review: the
+  yardstick is TypeScript compiled to JavaScript first. Decision 0080, which amends
+  0079's yardstick and nothing else in it; 0079's status line says so.
+- **Built.** `scripts/bench-serve.mjs` judges against the compiled version and reports
+  the from-source ratios beside it (`bar.against`, `bar.fromSource`); the site's card
+  draws both TypeScripts and says which is the bar, and what share of capacity the load
+  is.
+- **Measured**, five rounds, Low Power Mode on (`bench/serve/results/2026-12-14.json`):
+  Cairn 0.47 ms and 0.59, 84.2 MB, 4,632 a second; TypeScript compiled 0.40 and 0.49,
+  67.1 MB, 6,790; TypeScript from its source 0.40 and 0.49, 93.0 MB, 6,850; Rust 0.29
+  and 0.35, 4.0 MB, 19,147. Against the bar: 1.22x on the slowest 1%, inside, and 1.25x
+  on memory, over.
+- **What the run was like.** Noisier than the day before's: three rounds run again, and
+  the first two slow for every version (0.67 ms at the 99% mark for Cairn and for
+  compiled TypeScript in the first). The last three agree. Cairn's 0.59 was 0.57 on 13
+  December.
+- **Dead end.** A probe to say whether that 0.02 ms is the review's fixes (a log
+  record's attributes are now defined, not assigned, once a request) or the machine: it
+  ran an old build by my mistake, a glob that matched nothing, on a machine that was
+  busy by then, and says nothing. Not established; the README says so.
+- **Decided**, by the maintainer, shown 1.25x: not bad, and closing it waits for Phase
+  8, when the working parts are in. The bar is not lowered. `Split` and `Trim` in the
+  module and a cheaper log record move there with it, on the roadmap's Phase 8 card.
+- **A test's number changed.** `json-quick` counts how many changed texts still read as
+  a value: 7,865 before, 7,850 now. The fifteen are numbers the readers now refuse. The
+  two readers still agree on every text.
+
+## 2026-12-14: the fuzzer's seed 330, a field of nothing
+
+- **What happened.** The push with the review's fixes went red on the fuzzer, seed 330:
+  a changed copy of `tests/corpus/run/generics-and-void.crn` had a record with the
+  field `void<int> Cites`. The checker said nothing and the build refused it (C0301, "a
+  `void` value stored in a tuple or a field"). Nothing to do with the review's changes.
+- **Cause.** Two gaps, both old. A parameter of type `void` was refused and a local
+  that would hold one was, but a record's or an enum case's field never was. And type
+  arguments written on a type that takes none (`int<string>`, `void<int>`) were dropped
+  without a word, though `docs/errors.md` has said C0205 covers them.
+- **Fixed.** A field of `void`, or of a list or an option of it, is C0204 where the
+  field is written; type arguments on a plain type are C0205.
+  `tests/corpus/errors/C0204-void-field.crn` and
+  `C0205-type-arguments-on-a-plain-type.crn`.
+- **Also that push.** CI's Safari job was cancelled after fifteen minutes queued, with
+  no step run: GitHub gave it no macOS machine. Every job that ran passed.
+
+## 2026-12-14: a name written in full, in two languages
+
+- **Attempt.** Next of milestone 6's gaps: "a namespace written in full
+  (`Std.Http.Http.Get`), which checks and then isn't compiled".
+- **What happened.** Worse than the note said. `Std.Json.Json.Write(order)` passed
+  `cairn check` and the build refused it with C0301, whose words are about methods on
+  code the phase can't compile. In a type (`Std.Time.Duration`) and in a pattern
+  (`Std.Http.HttpError.TimedOut`) it was C0201, unknown type: a no, in the wrong words.
+- **Why.** Chapter 6 says any declaration can be named in full with no `using`, which is
+  how a project's namespaces work. Decision 0077 joins a standard namespace's code to
+  the program from the `using` lines and nowhere else, so nothing had ever resolved the
+  full spelling of one: the chain was an unknown name, and a member of an unknown name
+  is unknown, which is how the checker keeps quiet about code a later phase compiles.
+- **Put to the maintainer**, three ways: join the namespace on any use of its full name;
+  require the `using` and let the full spelling mean the short one; refuse the full
+  spelling for the library. **Chosen**: the second. Decision 0081.
+- **Built.** `Checker::std_in_full` for an expression, `symbols::std_in_full` for a type,
+  and `case_pattern` dropping the two names when the namespace is open, so a pattern
+  written in full reaches the same code a short one does. The code generator needed no
+  change: it sees the name the checker resolved. Without the `using`, C0202 or C0201
+  names the namespace and offers the line, the same certain fix the short name has had
+  since 0077. `tests/corpus/run/namespace-in-full.crn` and two error programs.
+- **Seen on the way.** `Std.Time.Duration.Milliseconds(1500)` is charged `Clock`, as
+  everything written under `Time` is (`uses::std_needs` reads the names, not the
+  library's own declarations). Arithmetic charged for a clock it never reads; older than
+  this work, and in 0081's open questions.
+
+## 2026-12-14: the deploying guide decision 0079 promised
+
+- **Found** by the benchmark's review: decision 0079 says a program started with `node`
+  directly gets no cap on the young generation, "and the guide to deploying one says to
+  pass it". There was no such guide. `docs/guide.md` is for people building the
+  compiler, not for people running what it builds.
+- **Written.** `docs/deploying.md`: what a build ships (the `.wasm` and its loader, and
+  nothing else), what each host needs, how to start it with its grants and its address,
+  the flag and why, logs, stopping, why it listens only on this machine and what that
+  means in a container, what a request is held to before the handler, what isn't built,
+  and where the measured numbers are.
+- **Checked against the code, and two of my sentences were wrong.** I had written that a
+  request finding no place in the pool is refused at once; it waits in the queue, and
+  only a full queue is refused. And I had given Deno and Bun minimum versions; CI runs
+  one version of each, which is what the page now says, with Deno's reported minimum
+  marked as reported.
+
+## 2026-12-14: bodies of bytes
+
+- **Attempt.** Milestone 6's streamed and binary bodies, which I told the maintainer were
+  designed in decision 0078. **Wrong**: 0078 gives four names for bytes and one sentence
+  for streaming. Said so, and split it: bytes now, streaming after a decision of its own.
+- **In the way.** Chapter 7 refused any request body that isn't UTF-8, before the
+  handler, so `request.Bytes()` could never have held an image. Put to the maintainer
+  three ways (the content type decides; every body bytes, decoded on demand; keep the
+  refusal); **chosen**: the content type. Decision 0082.
+- **Built.** `Body.Bytes`, `Response.Bytes`, `request.Bytes()`, `response.Bytes()`;
+  `Host.TextLossy`, the loader's forgiving decoder, in its `host` region; the loader's
+  server reads a body as bytes or text by its type before reading it, and marks a request
+  of bytes `2` so its bytes are asked for apart and a request of text carries no buffer.
+  The client's `Text()` of bytes is forgiving now too, where it gave one character a
+  byte: one rule on both sides.
+- **Two things the language said on the way.** A type can't have a static and an
+  instance member of one name (C0211), so the server's `Response`, whose `Response.Bytes`
+  is the constructor 0078 named, has no `Bytes()` for a test to read back; that is in
+  0082's open questions. And inside a type with a method called `Bytes`, the bare
+  `Bytes(n)` is that method (the fix of this morning for a program's own `Bytes`), so
+  `Std.Http` makes its buffers with `Buffer<byte>(n)`. A field's default of `None`
+  checks and doesn't build (C0301), so every construction passes `None`.
+- **Checked.** On Node, directly and through `cairn run`: bytes in and flipped back,
+  bytes read as text, and text and JSON that aren't UTF-8 still refused. The client sends
+  bytes (copied when the body is made, so changing the buffer afterwards sends nothing
+  new) and reads them. CI holds Deno, Bun and `workerd` to the same output.
+- **A leak the corpus showed.** Re-recording the corpus changed one old program's output:
+  `Body("{}", "application/json")`, written outside `Std.Http`, got its right error (an
+  opaque type's constructor doesn't exist here) and then a second one, "`Body` takes 3
+  arguments, found 2: missing `Raw`", naming a field the type keeps to itself. Older than
+  this work (any wrong count did it); it showed now because `Body` gained a field.
+  **Fixed** in the checker: past that first error, the arguments of a hidden constructor
+  are checked as values and nothing more.
+
+## 2026-12-14: streamed answers, designed
+
+- **Attempt.** The design decision 0078's one line on streaming needed, before any code.
+- **Tried first, on the compiler as it stands.** Whether a handler can return a stream at
+  all: a record carried one out of the `async` function that made it, the caller pulled
+  it after that function had returned, and a `break` after two items cancelled the
+  producer where it stood, without its last line running. And whether a failing stream
+  reads well: a `Stream<Result<string, Fail>>` fed by an `async extern`, read with
+  `let line = item?;`, gave three lines and `Ok(3)`, then one line and the `Err`. Both
+  worked, so the design asks nothing new of the language.
+- **Put to the maintainer**, four questions, each with a recommendation; the first of
+  each was chosen. A handler returns a stream and the host pulls it (not a writer). A
+  stream that can fail is a stream of `Result`s (not ask-afterwards, not a panic).
+  Answers on both sides now, request bodies later. A limit on stalling, none on length.
+- **Decided beyond the four, and written in the record**: the head goes out when the
+  handler returns; a panic halfway cuts the connection so an answer never ends cleanly;
+  events can't have a field forged by their data, are never `Public`, carry
+  `X-Accel-Buffering: no` and get a comment line after 15 quiet seconds;
+  `Http.Stream`'s three readings and `Collect()`; and `response.Received()`, the
+  client's view of a handler's answer for a test, which also reads the bytes 0082 left
+  unread.
+- **Learnt from this morning.** A type can't have a static and an instance member of one
+  name, which cost `Response` its `Bytes()` reader in 0082. So the names here were
+  chosen with that in mind: constructors on `Response` and `ServerEvent.Of`, readers on
+  `HttpStream`, which has no constructors, and one door between them, `Received()`.
+- **Changed with it.** Chapter 5's `Llm.Stream` is `Stream<Result<string, ModelError>>`,
+  and chapter 4's example reads `item?`.
+- **Not built.** Decision 0083's status says so, and so do the roadmap, the phase note
+  and the library's list.
+
+## 2026-12-14: streamed answers, built
+
+- **Attempt.** Decision 0083, in the record's order, on the record's design.
+- **Proved first.** The server's one hard part, cancelling a producer the moment its
+  reader leaves even while it waits on something slow, on the compiler as it stood:
+  `Task.Race([Pump(stream), Gone()])`, an `async extern` that settles when the reader
+  goes. Left at 250 ms, the slow call the producer was waiting on was cancelled at 272,
+  not when its next item would have come.
+- **Built, the server.** `Response.Stream`, `Lines` and `Events`, `ServerEvent`; `Serve`
+  races its pump against the reader going; in the loader a pipe between the instance and
+  the listener, and a sink each for Node's server and for a `Response` with a pulled body
+  (Deno, Bun, a worker). Checked on all four before a test was written: items 100 ms apart
+  arrived 100 ms apart; a reader that left after two stopped the producer before a third;
+  `HEAD` and `204` never started it; a panic halfway cut the connection on every host.
+- **Each host says so in its own words** when a pulled body is errored, Node saying
+  nothing: Deno prints the reason, Bun a source excerpt and the reason. No way to cut a
+  body there without it. The reason is a plain string with no stack, and the serving
+  script sets that line aside.
+- **Dead end, mine.** The host tests hung locally for ten minutes: on Safari, whose
+  driver waits on a setting of the machine's. Safari is CI's, as the notes say. Each other
+  host run alone passed.
+- **Built, the client.** `Http.Stream` and `HttpStream` with `Bytes()`, `Lines()`,
+  `Events()` and `Collect()`; the loader's request split in two, reaching the answer
+  (redirects and their rules, once) and reading its body (whole, or a piece at a time).
+  Two things the record didn't foresee. Reading a body needs no capability: the readings
+  are made inside `Http.Stream`, which has `Net`, and pulling one is taking the next item
+  of work already asked for (decision 0048), so `response.Received()` in a test needs no
+  grant. And leaving a loop didn't end the request: a reader that breaks out leaves the
+  producer paused at a `yield`, not in the loader, so nothing told it. Each reading now
+  starts by holding the request with a task it never awaits (`HostHttpHold`), which the
+  language cancels when the reading ends, however it ends; tried on its own first, early
+  and whole. An answer nobody starts to read is ended after `idle`.
+- **Seen and left.** A piece that holds both valid text and bytes that aren't UTF-8 is
+  reported as `Decode` before the valid part is given. And an event's `Id` is the last id
+  the stream gave, as the format has it, which surprises at first.
+- **Tested.** Every serving host is sent lines (the first before the rest), events with
+  line breaks they can't be forged by, bytes, a `HEAD`, and a panic halfway; Node, in
+  `serve-streams.mjs`, a reader that leaves, one that stalls, the quiet line, a panic's
+  record and a stop. The client against a server that splits a line and an `é` across
+  pieces, drops the connection, stalls, sends a line too long, bad UTF-8, an unfinished
+  event, and one whose reader leaves or never reads. `http-streamed.crn` reads streamed and
+  plain answers through `Received()`.
+- **Not measured.** Whether a plain request is any slower: the record says to measure the
+  path a request of text takes against `bench/serve`, and the machine had a browser on
+  more than a core of it. `--quick` ran: the four versions agree, and Cairn's slowest 1%
+  was 1.11 times TypeScript's under the same noise, which rules out nothing small. Owed,
+  on a quiet machine.
+- **CI red, once.** On CI, Bun writes the cut-off reason as a GitHub annotation, its
+  colon escaped as `%3A`, so the serving script's filter for the whole reason missed it.
+  The filter is now the words before the colon.
+
+## 2026-12-14: three small items, one of them not small
+
+- **Attempt.** Milestone 6's small items: a second `From` on one type, `cairn run`
+  handing on a signal sent to it alone, and a test for the descriptor-flags fix.
+- **A second `From`: not small.** A type with two `From`s is C0211, declared twice, and
+  allowing it means a method name overloaded by its parameter's type: the checker keeps
+  and finds methods by name, the code generator names them by name, a direct
+  `AppError.From(x)` would choose by its argument, the database's per-file interfaces
+  hold them, and rename finds them. A rule of the language, for a decision record. Put to
+  the maintainer instead of built.
+- **`cairn run` hands signals on.** Sent `SIGTERM` alone, as `docker stop` and Kubernetes
+  send it to the process they started, the command died with it and the program stopped
+  half a second later, when it noticed its parent gone; as a container's first process
+  the command would have ignored it, and been killed ten seconds later with everything
+  under it. Now `SIGINT` and `SIGTERM` are handed on (`signals` in `main.rs`: the CLI's
+  first `unsafe`, two calls into the C library the standard library links already,
+  `kill` being safe to call from a handler), and the command waits and ends as the
+  program did: 0, or 130 and 143 for one the signal ended, as a shell has it. **A
+  terminal's Ctrl-C reaches both**, so the program would get it twice, and a second
+  interrupt has always ended it at once. Telling a terminal's from the rest by the
+  foreground process group fails for a script that interrupts the whole group with no
+  terminal. **Decided**: the loader takes the same signal twice within a second for one,
+  and one after that ends it at once, as before. Driven by hand: a stop to the command
+  alone, an interrupt to the group, a program that doesn't serve (143, quietly).
+- **The descriptor flags' test.** `Object.prototype.async`, `signal` and `keyed` set,
+  and every binding still crosses as declared. Set first, they broke Node's own file
+  reading (`fs` reads `options.signal` through the prototype), so the test compiles the
+  module first and hands it over. With the fix taken out, the plain binding was given a
+  signal it didn't ask for, and the test failed.
+- **Found on the way, both mine to say.** The deploying guide I wrote this morning said
+  a stop lets each request in flight finish; the server answers them `503` and cancels
+  their handlers, as chapter 7 says. Corrected. And chapter 7 says the statements after
+  `Http.Serve` run after a stop; in the instance that had a request in flight they
+  don't, because a stop cancels every task of that instance, the call of `main` among
+  them (`seat.cancel`). Older than today, by the code; the spec says so now, and the
+  choice (wait for handlers, or keep cancelling and live without the statements after)
+  is the maintainer's.
+
+## 2026-12-14: a stop lets the requests in flight finish
+
+- **Decided by the maintainer**, two questions put after the small items. Several
+  `From`s on one type move after milestone 6 (`.MapErr(...)?` does a second error type
+  meanwhile). And a stop lets the requests in flight finish, for up to 10 seconds the
+  host sets, over cancelling them at once: decision 0084.
+- **Built.** The loader's `stop` closes the listener, answers what hasn't begun with a
+  `503`, and waits for each instance's request in flight, through every way one can end
+  (an answer, a stream's end, a panic, the instance finishing), until `drain`; then cuts
+  off what is left as before. `finished` waits for the last.
+- **What was in the way.** Closing the listener had been built for the stop that waited
+  for nothing: Node's server was told to close every connection 250 ms later, and Bun's
+  was stopped with `stop(true)`, which ends what is answering. Either would have cut a
+  request the stop now lets finish, the first by 250 ms. Closing is now two steps, the
+  listener at the stop and the last connections when it is over; and on Node the idle
+  ones once more a turn later, since the last answer is still on its way out when the
+  stop learns it was given.
+- **Tested.** A request in flight at the stop gets its answer (200, where it had a 503),
+  and every instance but the one that had panicked prints the line after its
+  `Http.Serve`. With a drain of 300 ms, a streamed answer runs on and is cut at it, a
+  request whose handler takes 3 seconds gets a `503` at it, and the stop takes its limit
+  and no more.
+
+## 2026-12-14: the bindings' fourth cut, designed
+
+- **Attempt.** The design for what is left of `extern`: functions handed over, host
+  objects, `JsValue`, and the two namespaces that need them.
+- **Read first.** Decision 0048 had decided most of it two weeks ago: borrowed functions
+  the loader holds JavaScript to, a handle with no fields, `Ffi` for a member outside the
+  standard library, events as streams. What was open was narrower than the list looked.
+- **Tried on the compiler as it stands.** `extern class` doesn't parse. A function type
+  and a `JsValue` in an `extern` check and are refused by the build. And JavaScript that
+  calls back into the program during a binding's call is refused by the loader (`this
+  program can't be entered while it is calling JavaScript`), through `call`; a raw
+  export called directly got in, which is the host reaching past the loader and is the
+  host's own to answer for.
+- **Put to the maintainer**, four questions; the first of each chosen. Methods in the
+  class's body (amending 0048's free functions). A `JsValue` held, passed and converted,
+  nothing else. Borrowed functions only, with streams for what happens later. A small
+  page kit.
+- **Decided beyond the four, in the record**: a member binds the camelCase of its own
+  name; `instanceof` where the class names a constructor; a function handed to a plain
+  `extern` can't wait; a host stream fails as its type says; the page kit takes text and
+  never markup, and what it refuses; 0048's open question on an event sometimes let
+  through, settled by the event's key.
+- **Left out on purpose**: kept functions, functions from JavaScript, the canvas, a page
+  in a test. Each is in the record's open questions.
+- **Not built.** Decision 0085's status says so.
+
+## 2026-12-14: the fourth cut, first piece: host objects
+
+- **Built.** `extern class` and its members, as decision 0085 has them: the parser takes
+  `extern class Name { ... }`; the checker keeps it as a class with no constructor whose
+  methods are its `extern` members (so `picture.Rotate(90.0)` and `Picture.Load(data)`
+  go through the method calls that exist), and holds the shape and each member's kind to
+  C0277; the code generator makes a host object the JavaScript object itself, an
+  `externref`, and compiles each member as a binding that takes the object first; the
+  loader calls it on the object, or on the constructor the class names, and checks a
+  value coming in is an object and an instance of that constructor, with the language's
+  own `instanceof`, which a class's `Symbol.hasInstance` can't answer for it.
+- **What was in the way, in order.** A method with no body was refused before it reached
+  the binding. A top-level `let` holding one wanted a starting value, and the code took
+  every reference of that kind for a string. And every class gets a constructor function
+  compiled up front, which for a host object built a struct where a JavaScript object
+  goes: invalid WebAssembly, which the engine named (`function "Picture"`) once the
+  module was written out to it.
+- **Two comparisons.** Strings compare through the engine's string builtins, which fail
+  on anything else, so host objects have a comparison of their own (`js_same`).
+- **Checked on the way.** The formatter leaves an `extern class` as written, the
+  tree-sitter grammar parses one (`extern` was already a modifier), and the existing rules
+  refuse one as a map's key or as JSON.
+
+## 2026-12-14: the fourth cut, second piece: functions lent to JavaScript
+
+- **Paused, then resumed.** The home page's sky following the visitor's location ran in
+  a session of its own (PR #60) while this one waited: the two share one checkout, and
+  can't each have a branch in it at once.
+- **Built.** An `extern`'s parameter may be a function, lent for the call as decision
+  0085 has it. The code generator passes the function value itself and exports, once per
+  function type, a way into it that takes the value and its arguments in the plain form;
+  the loader wraps that in a JavaScript function that checks each argument as any value
+  coming in, copies the result out, and throws once the binding has returned, or for an
+  `async extern` once its promise has settled or its task was cancelled.
+- **A panic JavaScript tries to keep.** The binding's JavaScript can catch what a panic
+  in the function throws and carry on. So the loader keeps the panic and throws it again
+  from every binding it passes through and from any later call of a lent function; for an
+  `async extern`, where nothing of the program is below the call, it ends the instance.
+- **Found on the way, not changed.** In a program that never waits, a panic doesn't end
+  its instance: `call("main")` runs it again. A program that waits refuses that. Ending
+  it would change how a host may re-enter an instance (tests, for one), so it is left for
+  its own change.
+- **Not yet.** A function that waits, which an `async extern` may take and JavaScript
+  would get a promise from, is refused by name (C0301) until it is built; one lent to a
+  plain `extern` is C0274. A function JavaScript keeps, a list of functions, and a
+  function that comes from JavaScript are refused by name, as the decision says.
+
+## 2026-12-14: the fourth cut, third piece: `JsValue`
+
+- **What it was.** A name the checker knew and said nothing about: a type of the
+  standard library with no signature, which fits anything. `let n: int = Get()` checked,
+  for a `JsValue` from JavaScript, and so did `v.Name()` and `v == v`.
+- **Built.** It is now a class the language declares, with nothing in it and no
+  constructor, so only JavaScript makes one, and to the code generator the value itself,
+  as a host object is. `value.As<T>()` gives a `Result<T, JsError>` and needs `Ffi`. It is
+  compiled as a binding of the loader's own that hands the value back, so its checks are
+  a binding result's own, deep ones included (`found a string at .Y`), and there is one
+  set of checks rather than two.
+- **Refused.** A member by name, by property or by call (C0278, new), `As` without its
+  type or with arguments, `As<JsValue>()`; comparing and printing it, in a record or a list
+  too, through the checks that already refuse a function there (C0204); a key of one
+  (C0229). `undefined`, `null` and a JavaScript function are each a `JsValue` like any other.
+
+## 2026-12-14: the fourth cut, fourth piece: streams from the host
+
+- **Built.** An `async extern` may give a `Stream<T>`. It is four imports and a producer
+  the code generator writes: `open` calls the JavaScript function and keeps the iterable
+  it gives; the producer asks `next`, a pause the loader ends when the iterator gives an
+  item, finishes, or its task is cancelled; `take` hands the item over through the checks a
+  binding's result gets, so a stream of `Result<T, JsError>` ends on an `Err` for a wrong
+  item or an exception, and any other stream panics; and `close` calls `return()` when the
+  loop is left at a `yield`, as the abort of `next` does when it is left while waiting.
+  With `signal: true` the function is handed a signal, aborted then too.
+- **Why imports, not a function in the standard library.** Each item's checks depend on
+  its type, and a function written once in Cairn would need them for every `T`; the
+  checks a binding's result already has are the ones `take` goes through.
+- **What was in the way.** Every `async Stream<T>` function's body is taken apart into a
+  producer, and a binding has no body: that made a function with nothing in it, which the
+  engine refused. A binding's stream is now passed by there.
+- **Said plainly.** What the loader finds wrong itself, a value that isn't iterable, was at
+  first reported as something the JavaScript threw, wrapped twice.
 
 ## 2026-12-14: the landscape's sky follows the visitor's own
 
@@ -2352,3 +4221,164 @@ Each entry: the date, what was being attempted, what happened, and what was deci
   the function sets its own. `scripts/test-sky.mjs` holds the function to its promises with
   a fake request and the sun and moon to known times (midsummer noon in London, a winter
   morning in Sydney, new, quarter and full moons).
+
+## 2026-12-15: the fourth cut, fifth piece: `Std.Crypto` with no key
+
+- **Built.** `Crypto.Sha256`, `Crypto.Sha512`, `Crypto.Equal`, Ed25519's `PublicKey` and
+  `P256PublicKey` with `ImportJwk`, `ImportCose` and `Verify`, as `docs/stdlib.md` listed
+  them. A file of the standard library written in Cairn over the loader's own
+  `cairn:crypto`, which uses the host's Web Cryptography and sits in a region of its own,
+  so a program that doesn't open `Std.Crypto` carries none of it.
+- **`Equal`** is decision 0036's: each side's HMAC under a key made for that call, then the
+  two compared, so its time says nothing about where the inputs differ.
+- **Decided on the way.** Imports fail as `CryptoError.BadKey(Why)`, the first case of the
+  type decision 0036 named; its `Rejected` and `NotText` come with the keys that need them.
+  A private key handed to an import is refused. A key or signature of the wrong length is
+  `false`, but a host whose Web Cryptography lacks Ed25519 panics, naming it: answering
+  `false` there would call a good signature forged.
+- **What was in the way.** A binding outside the standard library must say what it uses
+  (C0272), and these use nothing: the standard library's own are now let say none. The
+  namespaces' caches were arrays of four, one per namespace, and a fifth overran them.
+- **Checked.** A run program with RFC 8032's first Ed25519 test, SHA-256 of `abc`, a P-256
+  key and signature made once with Node's Web Crypto (raw and DER, the key as JWK and COSE),
+  and bad keys: as expected on Node, Deno, Bun, `workerd`, Chromium and Firefox; Safari in CI.
+
+## 2026-12-15: the fourth cut, sixth piece: `Std.Dom`
+
+- **Built.** The page kit as decision 0085's table has it, written in Cairn over the
+  loader's own `cairn:dom`. `Element` is an `extern class` with nothing in it, and the
+  kit's methods are an `extend` block beside it, which needed no change to the compiler:
+  the class stays a handle, as the decision says, and a program's own binding can take
+  one.
+- **Decided on the way.** What reads the page is a method: `element.Text()`, `Value()`,
+  `Classes()` and `Dom.Body()`, where the table wrote properties. A property can't say what
+  it uses, and these use `Dom`. `Click`, `Submit` (with `Field(name)`) and `KeyPress` are
+  records of what the event holds.
+- **Text, never markup**, as the loader enforces it: text is set as text; `SetAttribute`
+  refuses a name beginning `on`, `srcdoc`, and a `javascript:` address in an attribute that
+  takes one, read as a browser reads it (leading spaces and control characters dropped, tabs
+  and line breaks taken out); `Create("script")` makes one of type `text/plain`, and its
+  `type` and `src` can't be set. Each refusal logs a warning, once.
+- **Events.** Each stream listens from its first ask and stops when its loop is left; 256
+  wait, then the oldest go, with one warning. `Submits()` keeps the form from leaving the
+  page; `Keys(keys, preventDefault:)` hands over the keys named and lets the rest pass.
+- **Anywhere but a page**, the program is refused when it loads, before any of it runs.
+- **Tested in the browsers.** `tests/host/dom.crn` and a driver that clicks, types 300
+  inputs at once, sends the form and presses keys, run by `scripts/test-hosts.mjs` in
+  Chromium and Firefox here (Safari in CI): what it prints is `tests/host/dom.txt`, and the
+  driver checks that an unlisted key passed, a listed one was kept, the page never left,
+  and nothing ran. Node, Deno, Bun and `workerd` refuse it.
+
+## 2026-12-15: the fourth cut, last piece: a chat page and its server
+
+- **Built.** Examples 13 and 14: a server that answers each message with a reply streamed
+  as server-sent events, a word at a time, and a page that sends what is typed and shows
+  the reply as it arrives, every message put on the page as text.
+- **What the server wanted.** The page first posted plain text, and the server refused it
+  (403): a `POST` that a page on another site could send unasked is refused by design
+  (decision 0078). The page now sends JSON, which a browser won't send to another site
+  without asking first, and the server answers that asking (`OPTIONS`) for the page's own
+  origin only. The example says why, since anyone serving a page from elsewhere meets it.
+- **Run together** in Chromium: the browser asked, was answered, and the reply bubble
+  filled as the words came; `<img src=x onerror=alert(1)>` typed in came back as those
+  characters, with no image on the page. The run was by hand, not a test: the parts it
+  joins are each tested on their own (`tests/host/dom.crn`, the serving tests).
+
+## 2026-12-15: the server measured again after streaming, on a busy machine
+
+- **Attempt.** The check owed since streamed answers were built (decision 0083): that
+  plain requests are no slower for the loader carrying streams. The full benchmark, five
+  rounds, on the same laptop, with a browser using a whole core beside it, which could
+  not be stopped; every version was three to four times slower than in the record.
+- **What happened.** The versions take turns, so the ratio stands where the times don't:
+  Cairn's slowest 1% was 1.20 times compiled TypeScript's (2.03 ms against 1.69), against
+  1.22 in the record of 14 December. Plain requests are not slower. Memory was 1.32 times
+  (92.9 MB against 70.4), against 1.25 in the record (84 against 67): both sides held
+  more, Cairn nine megabytes more and TypeScript three.
+- **Decided.** Not kept as a record: a record is taken on a quiet machine, and this one
+  wasn't. Whether the memory ratio moved or the collector only ran later under the load
+  beside it is not known from one busy run; it is to be measured again, quiet, before the
+  memory work the maintainer put off to Phase 8.
+
+## 2026-12-15: the milestone's review, and what it found
+
+- **Attempt.** Three fresh agents, read-only and with no account of the work, reviewed
+  everything since the last review (decisions 0080 to 0085): one the loader and its
+  security, one the compiler, one whether the docs and tests say what the code does. They
+  were stopped once at the maintainer's word and resumed where they were.
+- **The worst.** A program granted `Dom` and nothing else could run JavaScript of its own
+  choosing in the page: a block of data the page held as a script, given a type and a text
+  by the kit, ran them. The kit's guard covered only the scripts it made itself. Now no
+  `script` element is written to, whoever made it. Close behind: `Create("base")`, which
+  sent the page's own scripts to another site; a frame with a `data:` page; a `meta`
+  refresh; and the kit's own `document.body` and `querySelector`, which an element named
+  `body` or a form named `querySelector` stood in for. Addresses are now a few schemes by
+  name, `base` and `http-equiv` are refused, and the page's methods are taken from the
+  prototypes. Bad input to the kit (a selector that isn't one) is a warning, not a panic.
+- **The loader.** A lent function still entered a program that had panicked. Its checked
+  arguments went through `Array.prototype`, and `new:` through a replaced iterator. A
+  binding's JavaScript that replaced `Promise.prototype.then`, the species, or
+  `SubtleCrypto.prototype.verify` decided what the program got: a bad signature read as
+  good. A host stream wasn't told it was done after a wrong item or a panic, so a dead page
+  program kept the form from being sent. Each is fixed: arrays made with `blank`, promises
+  made by the loader's own `chain` and `first`, the host's cryptography taken at load, and
+  every open stream closed at the program's end. The DER, CBOR and JWK readers are strict
+  now (one encoding for one value, no label twice, a key that says it is for something else
+  refused). A reader who left before a streamed answer's head went out is now noticed.
+- **The compiler.** A generic `extern` kept only its first instantiation: invalid
+  WebAssembly, or a value of the wrong type with no check. `As<T>()` was keyed by the
+  type's printed name, so two files' `Cfg`s shared one check, and a value that fitted one
+  crashed the other: the descriptions are keyed by full name. An `extern` member was taken
+  anywhere (an `extend` block, a record, an interface) and then failed to build. A program
+  of two host classes from two modules couldn't run. A program's own type called `JsValue`
+  lost its members. `Stream<void>`, a class's module missing from `cairn.toml`, a `private`
+  member called from another file, an export that took a host object unchecked, a stream
+  that called its JavaScript before anyone read it, `Std.Json.Nope`, `r is Some` true for
+  an `Err`, and the standard library's own bindings callable by any program: each fixed,
+  with a corpus program for each new error.
+- **The docs and tests.** A `cairn test` couldn't pass once it touched `Response.Bytes`:
+  the library's own copies counted against the test, which couldn't free them
+  (`Host.Kept`). A panic in a program that never waits didn't end its instance, which the
+  spec said it did (the journal had owned up to this, the spec hadn't): it does now. The
+  streaming and stop tests ran on Node only, though the pages said four hosts; they run on
+  Deno and Bun now too, and on Bun a request that outlasted the stop's limit was dropped
+  instead of answered `503`: Bun's own `stop(true)` comes a moment after the rest, as
+  Node's does. And a dozen stale or wrong lines, corrected.
+- **Left, said here.** A program's own type with a name a standard namespace declares
+  (`Submit` beside `using Std.Dom;`) still hides the namespace, and the fix offered adds a
+  `using` the file has; that is older than this work and is its own change. A generic
+  function compares or prints a `JsValue` (by identity and by its type's name, so nothing
+  of it leaks). `Std.Time.Json.Write` gets a `Clock` error beside the real one.
+
+## 2026-12-15: Safari's Ed25519 says a good signature is forged
+
+- **What happened.** CI's Safari, given a machine at last, printed `false` where every
+  other host printed `true`: RFC 8032's first Ed25519 test, a good signature on a message
+  of no bytes. A program on Safari would have called it forged, which is the one thing
+  decision 0085 says a host lacking an algorithm must not do; and nothing in the loader
+  could tell a host that lacks an answer from one that gives a wrong one.
+- **Decided.** The loader asks a host's Ed25519 two of RFC 8032's own tests, the empty
+  message and one of one byte, the first time it is needed. A host that gets the second
+  wrong is never asked; one that gets only the first wrong isn't asked about an empty
+  message. Either way the program ends, saying so, rather than print `false`. The run
+  program now checks the one-byte test; a test in `bindings.rs` gives Node an Ed25519 that
+  lies and holds the loader to ending the program.
+- **Then known.** CI's next run was green on every host, Safari's included: its Ed25519
+  answers RFC 8032's one-byte test right and only the empty message wrong. On Safari a
+  signature on an empty message ends the program, saying so; every other is checked.
+
+## 2026-12-15: the pull request's checks: a fuzzer seed and CodeQL
+
+- **The fuzzer, seed 510.** On the milestone's pull request one of the two seeds broke:
+  `MakeStreams()[0]`, an index on the result of an `async` call not awaited, passed the
+  check and failed to build without saying why. A member of a task was already refused
+  (seed 290); an index wasn't. It is C0204 now, with a fix that awaits it, and a corpus
+  program.
+- **CodeQL.** Eleven alerts open on the pull request's merge, ten of them open on `main`
+  already: the home page wrote values from its own data as markup without escaping them
+  (the build writes that data, so nothing reached it from outside, but nothing stopped it
+  either); `editors/build.mjs` escaped two of the characters a pattern reads specially;
+  the history test's check for inline scripts missed `<SCRIPT>`; and the hosts script built
+  code from names without making them literals. All eleven fixed in the code, none
+  dismissed.
+

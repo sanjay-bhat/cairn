@@ -34,6 +34,8 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 | [09-ai-agent-tools.crn](../examples/09-ai-agent-tools.crn) | **AI:** `[Tool]` functions, an agent, permissions on tools |
 | [10-ai-eval.crn](../examples/10-ai-eval.crn) | **AI:** `eval` blocks, datasets, exact and model-graded scores |
 | [11-numbers.crn](../examples/11-numbers.crn) | Numbers, loops and `match` on tuples: what `cairn run` compiles in Phase 1 |
+| [13-chat-server.crn](../examples/13-chat-server.crn) | **Serving:** a reply streamed as server-sent events, a word at a time, answering the browser's preflight (decision 0085) |
+| [14-chat-page.crn](../examples/14-chat-page.crn) | **A page:** `Std.Dom` and `Std.Http` together, text that never becomes markup, a reply shown as it streams in (decision 0085) |
 | [12-shop/](../examples/12-shop/) | **A project:** several files, a namespace for each folder, `using`, `private`, constants, and tests under `tests/` (decision 0039) |
 
 ## Open questions for v0
@@ -41,7 +43,7 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - Scoped capabilities such as `Net("api.example.com")`
 - Which model providers ship adapters in v0.1 ([chapter 5](05-ai.md#models-and-providers))
 - Each host's exact versions, from CI, and whether an edge worker needs a setting to wait on a promise ([decision 0046](../docs/decisions/0046-hosts.md))
-- How many tasks may run at once, a time limit for a test that waits, and keeping a panic to one request ([decision 0047](../docs/decisions/0047-async.md))
+- How many tasks may run at once, and a time limit for a test that waits ([decision 0047](../docs/decisions/0047-async.md)); keeping a panic to one request is settled by [decision 0072](../docs/decisions/0072-serving-state-and-caches.md)
 - How a value that holds functions is charged, such as an agent's `tools:`; whether a list of functions can be borrowed; WebSockets ([decision 0048](../docs/decisions/0048-uses-checked-and-the-first-bindings.md))
 - An option inside an option seen from TypeScript, and another name for a field ([decision 0049](../docs/decisions/0049-npm-and-typescript.md))
 - How an `opaque` type takes part in schemas and typed model output ([decision 0040](../docs/decisions/0040-what-a-module-shows.md))
@@ -52,4 +54,3 @@ Phase 0 is done when these ten programs exist and agree with the spec. Each is a
 - How each dialect's column types map to Cairn types, and whether a project may have two databases ([chapter 8](08-databases.md))
 - The policy language for values tagged by where they came from, how far a tag follows a value, and whether `[Durable]` is an attribute or a kind of function ([decision 0045](../docs/decisions/0045-ten-features-from-two-researches.md))
 - The application framework's name, and whether `cairn new` takes its templates from packages ([decision 0044](../docs/decisions/0044-a-framework-for-ai-services.md))
-- Whether `+` with one string operand converts the other, as in C# (`"n = " + 5`). The checker and compiler allow it today; [chapter 2](02-types.md) says numbers never convert implicitly, and interpolation (`$"n = {n}"`) may be enough

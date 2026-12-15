@@ -1,0 +1,28 @@
+error[C0301]: a function JavaScript keeps (its type says what it uses) can't be compiled to WebAssembly yet
+  --> errors/C0301-lent-function-shapes.crn:9:18
+   |
+ 9 | extern void Keep(Func<int, int> uses Net f) uses Ffi;
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: Phase 4 of the roadmap adds this; `cairn check` already checks it
+
+error[C0301]: an `extern` whose types aren't yet ones that cross to JavaScript (here `Func<int, int>`) can't be compiled to WebAssembly yet
+  --> errors/C0301-lent-function-shapes.crn:12:17
+   |
+12 | extern void All(List<Func<int, int>> fs) uses Ffi;
+   |                 ^^^^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: Phase 4 of the roadmap adds this; `cairn check` already checks it
+
+error[C0301]: an `extern` whose types aren't yet ones that cross to JavaScript (here `Func<int, int> uses Ffi`) can't be compiled to WebAssembly yet
+  --> errors/C0301-lent-function-shapes.crn:15:8
+   |
+15 | extern Func<int, int> uses Ffi Make() uses Ffi;
+   |        ^^^^^^^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: Phase 4 of the roadmap adds this; `cairn check` already checks it
+
+error[C0301]: a waiting function lent to JavaScript can't be compiled to WebAssembly yet
+  --> errors/C0301-lent-function-shapes.crn:18:24
+   |
+18 | async extern int Later(Func<int, Task<int>> f) uses Ffi;
+   |                        ^^^^^^^^^^^^^^^^^^^^ not supported by `cairn build` yet
+   = note: Phase 4 of the roadmap adds this; `cairn check` already checks it
+

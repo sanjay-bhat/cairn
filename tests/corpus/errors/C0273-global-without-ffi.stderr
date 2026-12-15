@@ -1,0 +1,8 @@
+error[C0273]: `extern Pick` binds a global of the host, so it uses `Ffi`
+  --> errors/C0273-global-without-ffi.crn:6:15
+   |
+ 6 | extern double Pick() uses Dom;
+   |               ^^^^ no `module:`, and no `Ffi`
+   = note: a global can be anything the host has, so nothing narrower can be believed of it: name the module it comes from with `module:`, or declare `Ffi`
+help: declare `Ffi`
+

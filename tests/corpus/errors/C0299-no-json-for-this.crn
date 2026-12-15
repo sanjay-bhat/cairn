@@ -1,0 +1,29 @@
+// What is written as JSON or read from it has to be a type JSON can carry (decision 0078):
+// numbers, `bool`, `string`, lists, sets, maps, tuples, options, `Result`, records and
+// enums. A class, a buffer, a function and an opaque type have no JSON; two fields a client
+// would take for one property, and a case's field that would be `kind`, are refused; and in
+// generic code the type has to be known where the JSON is read or written.
+using Std.Json;
+using Std.Time;
+
+class Cart {
+    public int Total = 0;
+}
+
+record Upload(string Name, Bytes Data);
+record Clash(int UserId, int User_Id);
+record Timed(Duration Wait);
+
+enum Step {
+    Go([Name("kind")] string Way),
+}
+
+string Dump<T>(T value) => Json.Write(value);
+
+Console.Print(Json.Write(Cart()));
+Console.Print(Json.Write(Upload("a", Bytes(2))));
+Console.Print(Json.Write(Clash(1, 2)));
+Console.Print(Json.Write(Timed(Duration.Seconds(1L))));
+Console.Print(Json.Write(Step.Go("north")));
+Console.Print(Json.Write([(int x) => x + 1]));
+Console.Print(Dump(5));

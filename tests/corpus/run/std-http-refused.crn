@@ -1,0 +1,19 @@
+//@ grant: Net
+// `Std.Http` (decision 0078) on every host, with no server to reach: what is never sent is
+// `Refused`, with the reason, and a request to a port nothing listens on is `Unreachable`,
+// whatever words the host has for it. Requests that do arrive are tested against a server on
+// the machine, in `crates/cairn/tests/http_client.rs`.
+using Std.Http;
+uses Net;
+
+record Order(string Sku, int Qty);
+
+Console.Print(await Http.Get("ftp://example.com/file"));
+Console.Print(await Http.Get("not a url"));
+Console.Print(await Http.Post("file:///etc/passwd", Body.Json(Order("pen", 2))));
+Console.Print(await Http.Send(Request.Delete("mailto:someone@example.com")));
+let gone = await Http.Get("http://127.0.0.1:9/nothing-listens-here");
+Console.Print(gone is Err(HttpError.Unreachable(_)));
+let request = Request.Post("https://example.com/orders", Body.Text("hi"), headers: ["Accept": "text/plain", "X-Trace": "abc"]);
+Console.Print(request.Header("accept"));
+Console.Print(request.Header("x-missing"));

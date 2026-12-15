@@ -1,0 +1,34 @@
+// A function declares only what it uses, so its callers aren't asked for more: a
+// capability nothing in the body needs is a warning, and the fix removes it (chapter 3).
+// An interface's method and a body with a hole are left alone. A file's `uses` line is
+// for its statements: here they need `Net`, a test uses `Db`, and nothing uses `Fs`.
+uses Net, Db;
+
+interface Store {
+    int Count(string table) uses Db.Read;
+}
+
+// Nothing here uses anything.
+int Add(int a, int b) => a + b;
+
+// One of three is used.
+int Size(Store store) uses Db.Read => store.Count("pages");
+
+// `Db` is wider than what is used, and it is used: no warning.
+int Wide(Store store) uses Db => store.Count("pages");
+
+// Not written yet: the hole may come to use it.
+int Later(Store store) uses Llm => todo();
+
+class Fixed : Store {
+    int Count(string table) => 3;
+}
+
+Store Chosen() => Fixed();
+
+// A test is given `Db` without the line, and what a test uses isn't called unused.
+test "sizes" {
+    Assert.Equal(Size(Chosen()), 3);
+}
+
+Console.Print($"{Add(1, 2)}");

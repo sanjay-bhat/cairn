@@ -1,0 +1,24 @@
+error[C0204]: a field can't be `void`
+  --> errors/C0204-void-field.crn:3:29
+   |
+ 3 | record Reply(string Answer, void Cites, int Tokens);
+   |                             ^^^^ there is no value to keep
+
+error[C0204]: `List<void>` would hold `void`
+  --> errors/C0204-void-field.crn:5:14
+   |
+ 5 | record Batch(List<void> Items, void? Last);
+   |              ^^^^^^^^^^ there is no value to keep
+
+error[C0204]: `void?` would hold `void`
+  --> errors/C0204-void-field.crn:5:32
+   |
+ 5 | record Batch(List<void> Items, void? Last);
+   |                                ^^^^^ there is no value to keep
+
+error[C0204]: a field can't be `void`
+  --> errors/C0204-void-field.crn:8:10
+   |
+ 8 |     Done(void Nothing),
+   |          ^^^^ there is no value to keep
+

@@ -1,0 +1,25 @@
+// An `extend` block adds members and can't replace one the language gives the type
+// (decision 0062), nor declare one twice across two blocks.
+extend int {
+    string ToString() => "n";
+    int Twice() => this * 2;
+}
+
+extend List<int> {
+    int Count => 0;
+    int Total() => 0;
+}
+
+extend string {
+    string ToUpper() => this;
+}
+
+extend int? {
+    int Unwrap() => 0;
+}
+
+extend int {
+    int Twice() => this + this;
+}
+
+Console.Print(3.Twice());

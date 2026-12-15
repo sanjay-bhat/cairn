@@ -15,7 +15,7 @@ int Twice(int n) => n * 2;
 void Quiet(void nothing) {
 }
 
-void Main() uses Console {
+void Main() {
     let n = 3;
     let nothing = [()];
     let boxed = Box(());

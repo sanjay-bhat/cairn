@@ -1,0 +1,19 @@
+// A `uses` clause names capabilities that exist (chapter 3): a misspelt one gets the
+// nearest name, `Nothing` belongs on a function type only, a type that isn't a function
+// has no clause, and `[Allow(...)]` takes capabilities too.
+async string Fetch(string url) uses Network => url;
+
+int Roll() uses Random => 4;
+
+int One() uses Nothing => 1;
+
+int Total(List<int> uses Net items) => items.Sum();
+
+int Apply(Func<int, int> uses Nothing, Net f) => 1;
+
+[Allow(Internet)]
+test "reaches out" {
+    Assert.Equal(One(), 1);
+}
+
+Console.Print($"{Roll()} {Total([2])} {Apply(x => x)}");

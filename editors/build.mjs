@@ -41,7 +41,8 @@ function renamed(text, names, editor) {
   let out = text.replace(/^; Highlighting for Cairn\..*\n.*\n/, `; Highlighting for Cairn, with ${editor}'s names for the colours.\n; Written by editors/build.mjs from tree-sitter-cairn/queries/highlights.scm: change that file, not this one.\n`);
   // Longest first, so `@string.escape` isn't caught by a rule for `@string`.
   for (const [from, to] of [...names].sort((a, b) => b[0].length - a[0].length)) {
-    out = out.replace(new RegExp(from.replace(/[.@]/g, "\\$&") + "(?![\\w.])", "g"), to);
+    // Every character a pattern reads specially is escaped, not only the two names hold.
+    out = out.replace(new RegExp(from.replace(/[.*+?^${}()|[\]\\@]/g, "\\$&") + "(?![\\w.])", "g"), to);
   }
   return out;
 }

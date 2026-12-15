@@ -1,0 +1,14 @@
+error[C0205]: `at` is a function kept in a value, and takes no type arguments
+  --> errors/C0205-lambda-type-arguments.crn:6:16
+   |
+ 6 |     let seen = at<(int, int)>();
+   |                ^^ a lambda isn't generic
+   = note: call it without them: its parameters already have their types
+
+error[C0205]: `at` is a function kept in a value, and takes no type arguments
+  --> errors/C0205-lambda-type-arguments.crn:7:16
+   |
+ 7 |     return x + at<int>(1);
+   |                ^^ a lambda isn't generic
+   = note: call it without them: its parameters already have their types
+

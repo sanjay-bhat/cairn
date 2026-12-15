@@ -28,7 +28,7 @@ export class CairnPanic extends Error {
     super(message, options);
     this.name = "CairnPanic";
     // The compiled module it came from, when that is known: its lines are read from it.
-    if (options?.module) Object.defineProperty(this, "module", { value: options.module });
+    if (options && Object.hasOwn(options, "module")) Object.defineProperty(this, "module", { value: options.module });
   }
 }
 
@@ -45,9 +45,11 @@ export class CancelledError extends Error {
 }
 
 export class CairnHostError extends Error {
-  constructor(message) {
+  constructor(message, missing = []) {
     super(message);
     this.name = "CairnHostError";
+    // The capabilities the program declares and the host didn't grant, if that is why.
+    this.missing = missing;
   }
 }
 
@@ -64,8 +66,1001 @@ export const canWait =
  * (decision 0046): today only "jspi", for a program that waits.
  */
 export function needs(module) {
-  const [section] = WebAssembly.Module.customSections(module, "cairn.needs");
+  return sectionLines(module, "cairn.needs");
+}
+
+function sectionLines(module, name) {
+  const [section] = WebAssembly.Module.customSections(module, name);
   return section ? new TextDecoder().decode(section).split("\n").filter(Boolean) : [];
+}
+
+/**
+ * The capabilities the compiled module declares it uses (`uses Net`), as the compiler
+ * wrote them in the module. Its host grants them, or the program isn't started
+ * (decision 0063).
+ */
+export function declares(module) {
+  return sectionLines(module, "cairn.uses");
+}
+
+/** Whether a grant covers a capability: itself, or a narrower one (`Db` covers `Db.Read`). */
+function covers(granted, capability) {
+  return granted === capability || capability.startsWith(granted + ".");
+}
+
+/** The capabilities the module declares that `granted` doesn't cover. */
+// What the loader relies on, taken now, before any other code can replace it (decision
+// 0068): a binding's checks must mean what they say whatever a module does afterwards.
+const apply = Reflect.apply;
+const construct = Reflect.construct;
+// Promises as the loader found them. What a binding's JavaScript does to `Promise` later, a
+// replaced `then` or a species of its own, must not decide what a task is woken with: a
+// promise is listened to through this `then`, and every promise that carries a value to the
+// program is made here, with `new`, never derived by `then` or `race` (which ask the
+// promise's constructor for its species).
+const CorePromise = Promise;
+const coreThen = Promise.prototype.then;
+const chain = (p, ok, err) =>
+  new CorePromise((resolve, reject) => {
+    apply(coreThen, p, [
+      (v) => {
+        try {
+          resolve(ok(v));
+        } catch (e) {
+          reject(e);
+        }
+      },
+      (e) => {
+        try {
+          resolve(err(e));
+        } catch (e2) {
+          reject(e2);
+        }
+      },
+    ]);
+  });
+// Whichever of two of the loader's own promises settles first.
+const first = (a, b) =>
+  new CorePromise((resolve, reject) => {
+    apply(coreThen, a, [resolve, reject]);
+    apply(coreThen, b, [resolve, reject]);
+  });
+const hasOwn = Object.hasOwn;
+const isInteger = Number.isInteger;
+const asIntN = BigInt.asIntN;
+
+// @region bindings: left out of a module with no `extern` and no log (`loader_js_for`).
+// What a value from JavaScript must be to cross into each Cairn type, checked as it is,
+// never converted (decision 0068): `"5"` is not an `int`, and `2 ** 32` doesn't wrap.
+const FITS = {
+  __proto__: null,
+  int: (v) => typeof v === "number" && isInteger(v) && v >= -2147483648 && v <= 2147483647,
+  byte: (v) => typeof v === "number" && isInteger(v) && v >= 0 && v <= 255,
+  long: (v) => typeof v === "bigint" && asIntN(64, v) === v,
+  float: (v) => typeof v === "number",
+  double: (v) => typeof v === "number",
+  bool: (v) => typeof v === "boolean",
+  string: (v) => typeof v === "string",
+  void: () => true,
+};
+
+// A value as a message says it, without running any of its code.
+function shapeOf(v) {
+  if (v === null) return "`null`";
+  if (typeof v === "number" || typeof v === "boolean") return `\`${v}\``;
+  if (typeof v === "bigint") return `\`${v}n\``;
+  if (typeof v === "string") return "a string";
+  if (v === undefined) return "nothing";
+  if (Array.isArray(v)) return "an array";
+  return typeof v === "object" ? "an object" : `a ${typeof v}`;
+}
+
+// What a thrown value says, read once.
+function thrown(e) {
+  if (e instanceof Error) {
+    const m = e.message;
+    return typeof m === "string" ? m : "an error";
+  }
+  return typeof e === "string" ? e : shapeOf(e);
+}
+
+/**
+ * The imports for a module's `extern`s (decision 0069): one namespace for each module its
+ * bindings name, filled only with what the host handed over, `modules` (a `Map`, or an
+ * object whose own properties count). A module or an export the host didn't hand over
+ * stops the program before any of it runs. An `async extern`'s import is told which task
+ * waits, and `hooks.wait(task, promise, abort, zero)` pauses that task until the promise
+ * settles, or the task is cancelled, when `abort` is called and `zero` given in place of an
+ * answer nothing reads; `hooks.suspending(f)` makes an import that may wait (decision
+ * 0078). `hooks.panic(message)` throws a panic;
+ * `hooks.enter` and `hooks.leave` mark a call into JavaScript; `hooks.bytesOut(bytes)` and
+ * `hooks.bytesIn(array, length)` copy a `Bytes` out of the module's memory and into a new
+ * one (decision 0071).
+ */
+export function bindExterns(module, modules, hooks) {
+  const lines = sectionLines(module, "cairn.externs");
+  const out = { __proto__: null };
+  if (lines.length === 0) return out;
+  const parsed = lines.map((l) => JSON.parse(l));
+  const types = parsed.at(-1).types ?? {};
+  // What the shapes need: the types, and the instance's hooks for copying `Bytes`.
+  const cx = { __proto__: null, types, bytesOut: hooks.bytesOut, bytesIn: hooks.bytesIn, hosts: { __proto__: null } };
+  const handed = (name) => {
+    if (modules instanceof Map) return modules.has(name) ? modules.get(name) : undefined;
+    if (modules !== null && typeof modules === "object" && hasOwn(modules, name)) return modules[name];
+    return undefined;
+  };
+  const missing = [];
+  // Each of the loader's own modules, made once for the program.
+  const made = { __proto__: null };
+  // A function handed over for the length of one call (decision 0085). What JavaScript
+  // passes it is checked as any value coming in, before any of it runs; what it gives is
+  // copied out; once the call is over it throws. A panic in it is the program's: kept in
+  // `cx.broken`, it is thrown again by every binding it passes through, whatever their
+  // JavaScript did with it, and a later call of a handed function throws it too.
+  const lend = (d, value, shown, lease) => {
+    const into = hooks.lent(d.fn);
+    return function () {
+      if (cx.broken !== undefined) throw cx.broken;
+      // A program that has panicked takes no call, a lent function's included.
+      if (hooks.over()) throw new CairnHostError("this instance of the program has panicked; make a new one");
+      if (!lease.live) throw new TypeError(`the function handed to \`${shown}\` was called after that call was over`);
+      // Its own items, written where they stand: nothing on `Array.prototype` sees a
+      // checked argument or stands in for one.
+      const args = blank(d.params.length + 1);
+      args[0] = value;
+      for (let i = 0; i < d.params.length; i++) {
+        let plain;
+        try {
+          plain = fromShape(d.params[i], arguments[i], cx, "", 0);
+        } catch (e) {
+          if (!(e instanceof WrongShape)) throw e;
+          const at = e.path ? ` at \`${e.path}\`` : "";
+          throw new TypeError(`the function handed to \`${shown}\` was given ${e.what}${at} as argument ${i + 1}, where its type says \`${e.wanted}\``);
+        }
+        args[i + 1] = d.params[i] === "bool" ? (plain ? 1 : 0) : plain;
+      }
+      let out;
+      try {
+        out = apply(into, undefined, args);
+      } catch (e) {
+        if (cx.broken === undefined) cx.broken = e;
+        // Called from a binding's promise rather than inside its call, nothing of the
+        // program is below to carry the panic: the instance is ended here.
+        if (!lease.inside) hooks.broke(e);
+        throw e;
+      }
+      return toShape(d.ret, out, cx, true);
+    };
+  };
+  const lending = (d) => d !== null && typeof d === "object" && hasOwn(d, "fn");
+  // A global of the host, reached through its own properties: `Math.hypot` from `Math`.
+  const global = (js) => {
+    let at = globalThis;
+    let self;
+    for (const part of js.split(".")) {
+      const holds = at !== null && (typeof at === "object" || typeof at === "function") && hasOwn(at, part);
+      self = at;
+      at = holds ? at[part] : undefined;
+    }
+    return [at, self];
+  };
+  // The constructor each `extern class` names, an export of a module handed over or a
+  // global: what a value coming in is checked to be an instance of, and what `new` and a
+  // static member call (decision 0085).
+  for (const [key, t] of Object.entries(types)) {
+    if (!hasOwn(t, "js")) continue;
+    const ctor = t.module === "" ? global(t.js)[0] : (() => {
+      const m = handed(t.module);
+      return m !== null && (typeof m === "object" || typeof m === "function") && hasOwn(m, t.js) ? m[t.js] : undefined;
+    })();
+    if (typeof ctor !== "function") {
+      missing.push(t.module === "" ? `\`${t.js}\`, a global this host doesn't have` : `\`${t.js}\` from the module \`${t.module}\``);
+      continue;
+    }
+    cx.hosts[key] = ctor;
+  }
+  // A stream from the host (decision 0085): what its iterator is asked, and how it is told
+  // it's done. `return()` is the iterator's, and what it gives is waited for by nobody.
+  // What the loader itself finds wrong with what a stream's JavaScript gave, said as it is
+  // rather than as something the JavaScript threw.
+  const ours = new WeakSet();
+  const wrong = (message) => {
+    const e = new TypeError(message);
+    ours.add(e);
+    return e;
+  };
+  // The streams still open, each told it's done when the program ends, however it ends: a
+  // page's listeners come off with the program that asked for them.
+  const streams = new Set();
+  hooks.atEnd(() => {
+    for (const h of [...streams]) closeIt(h);
+  });
+  const closeIt = (h) => {
+    if (h.closed) return;
+    h.closed = h.over = true;
+    streams.delete(h);
+    h.ctl?.abort();
+    const it = h.it;
+    if (it === null || (typeof it !== "object" && typeof it !== "function")) return;
+    try {
+      const r = it.return;
+      if (typeof r !== "function") return;
+      const given = apply(r, it, []);
+      new JsPromise((resolve) => {
+        try {
+          apply(promiseThen, given, [resolve, resolve]);
+        } catch {
+          resolve();
+        }
+      });
+    } catch {
+      // What the iterator does as it's told doesn't reach the program.
+    }
+  };
+  for (const x of parsed.slice(0, -1)) {
+    const { name, module: from, js, params, ret } = x;
+    const shown = name.split(".").pop().split("#")[0];
+    // A stream's `next`: the task waits until the iterator gives an item (1), finishes or
+    // has failed (0), or the task is cancelled, which tells the iterator it's done. What
+    // goes wrong is a panic, or for items of `Result<T, JsError>` the stream's last item.
+    if (x.stream === "next") {
+      out[`js:${from}`] ??= { __proto__: null };
+      out[`js:${from}`][name] = hooks.suspending((me, h) => {
+        // However it fails, the iterator is told it's done: it gives nothing more.
+        const failed = (e) => {
+          closeIt(h);
+          if (h.results) {
+            h.err = e;
+            return 1;
+          }
+          hooks.panic(ours.has(e) ? e.message : `\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+        };
+        // What its function threw when it was called, for a stream of results: its one item.
+        if (h.err !== undefined) return hooks.wait(me, new CorePromise((resolve) => resolve(1)), () => closeIt(h), 0);
+        let given;
+        let threw = false;
+        if (h.over) {
+          given = 0;
+        } else {
+          hooks.enter();
+          try {
+            if (h.it === null) {
+              const v = h.iterable;
+              const holds = v !== null && (typeof v === "object" || typeof v === "function");
+              const get = holds ? (v[Symbol.asyncIterator] ?? v[Symbol.iterator]) : undefined;
+              if (typeof get !== "function") {
+                throw wrong(`\`${shown}\` gave ${shapeOf(v)} from JavaScript, where its type says an async iterable`);
+              }
+              h.it = apply(get, v, []);
+              if (h.it === null || (typeof h.it !== "object" && typeof h.it !== "function")) {
+                throw wrong(`\`${shown}\`'s iterable gave ${shapeOf(h.it)} for its iterator`);
+              }
+              h.next = h.it.next;
+            }
+            given = apply(h.next, h.it, []);
+          } catch (e) {
+            given = e;
+            threw = true;
+          } finally {
+            hooks.leave();
+          }
+        }
+        const promise = new JsPromise((resolve, reject) => {
+          if (threw) return reject(given);
+          try {
+            apply(promiseThen, given, [resolve, reject]);
+          } catch {
+            resolve(given);
+          }
+        });
+        const settled = chain(
+          promise,
+          (r) => {
+            if (r === 0 || h.over) return 0;
+            if (r === null || typeof r !== "object") {
+              return failed(wrong(`\`${shown}\`'s iterator gave ${shapeOf(r)} where it gives \`{ value, done }\``));
+            }
+            if (r.done) {
+              h.over = true;
+              streams.delete(h);
+              return 0;
+            }
+            h.item = r.value;
+            return 1;
+          },
+          failed,
+        );
+        return hooks.wait(me, settled, () => closeIt(h), 0);
+      });
+      continue;
+    }
+    // A stream's `take` and `close` are the loader's own; `take`'s item is checked below
+    // as any result is.
+    if (x.stream === "take" || x.stream === "close") {
+      x.own =
+        x.stream === "close"
+          ? (h) => closeIt(h)
+          : (h) => {
+              if (h.err !== undefined) {
+                const e = h.err;
+                h.err = undefined;
+                throw e;
+              }
+              const v = h.item;
+              h.item = undefined;
+              return v;
+            };
+    }
+    // Where the function is: an export of a module handed over, or a global of the host
+    // reached through its own properties, `Math.hypot` from `Math`.
+    let fn, self;
+    if (hasOwn(x, "own")) {
+      fn = x.own;
+      self = undefined;
+    } else if (hasOwn(x, "member")) {
+      // A member of an `extern class` (decision 0085): on the object it is given first, or
+      // on the constructor its class names.
+      const ctor = x.class === "" ? undefined : cx.hosts[name.slice(0, name.lastIndexOf("."))];
+      const kind = x.member;
+      if ((kind === "new" || kind === "static") && typeof ctor !== "function") continue;
+      fn =
+        // `value.As<T>()`: the value handed back, to be checked as a result is.
+        kind === "as"
+          ? (v) => v
+          : kind === "get"
+          ? (object) => object[js]
+          : kind === "set"
+            ? (object, value) => {
+                object[js] = value;
+              }
+            : kind === "new"
+              ? (...args) => construct(ctor, args)
+              : kind === "static"
+                ? (...args) => {
+                    const f = ctor[js];
+                    if (typeof f !== "function") throw new TypeError(`\`${x.class}.${js}\` isn't a function`);
+                    return apply(f, ctor, args);
+                  }
+                : (object, ...args) => {
+                    const f = object[js];
+                    if (typeof f !== "function") throw new TypeError(`the object has no method \`${js}\``);
+                    return apply(f, object, args);
+                  };
+      self = undefined;
+    } else if (from === "") {
+      [fn, self] = global(js);
+      if (typeof fn !== "function") {
+        missing.push(`\`${js}\`, a global this host doesn't have`);
+        continue;
+      }
+    } else {
+      // One of the loader's own, for a program granted what it needs; else the host's.
+      const mine = from.startsWith("cairn:") ? OWN_MODULES[from] : undefined;
+      if (from.startsWith("cairn:") && (mine === undefined || mine === null)) {
+        missing.push(`\`${from}\`, which this loader doesn't have`);
+        continue;
+      }
+      // Not granted: the code that reaches it declares the capability, and a program that
+      // declares one it isn't granted never starts. Code that only sits beside it (a test
+      // of the same file) runs, and the function itself stops whatever does call it.
+      if (mine && mine.needs !== null && !hooks.granted(mine.needs)) {
+        out[`js:${from}`] ??= { __proto__: null };
+        out[`js:${from}`][name] = () =>
+          hooks.panic(`\`${shown}\` needs \`${mine.needs}\`, which this program's host doesn't grant`);
+        continue;
+      }
+      let m;
+      if (!mine) {
+        m = handed(from);
+      } else if (hasOwn(made, from)) {
+        m = made[from];
+      } else {
+        try {
+          m = made[from] = typeof mine.exports === "function" ? mine.exports(hooks) : mine.exports;
+        } catch (e) {
+          // A host that lacks what the module needs (a page, for `cairn:dom`): refused now,
+          // or with `late`, where the module is called.
+          if (!(e instanceof CairnHostError) || !hooks.late) throw e;
+          m = made[from] = e;
+        }
+      }
+      if (m instanceof CairnHostError) {
+        const why = m.message;
+        out[`js:${from}`] ??= { __proto__: null };
+        out[`js:${from}`][name] = () => hooks.panic(why);
+        continue;
+      }
+      if (m === undefined || m === null || (typeof m !== "object" && typeof m !== "function")) {
+        missing.push(`the module \`${from}\``);
+        continue;
+      }
+      fn = hasOwn(m, js) ? m[js] : undefined;
+      self = undefined;
+      if (typeof fn !== "function") {
+        missing.push(`\`${js}\` from the module \`${from}\``);
+        continue;
+      }
+    }
+    const jsResult = ret !== null && typeof ret === "object" && hasOwn(ret, "jsres");
+    const want = jsResult ? ret.jsres : ret;
+    const lends = params.some(lending);
+    out[`js:${from}`] ??= { __proto__: null };
+    // What JavaScript gave, in the plain form, or why it isn't what the type says.
+    const taken = (v) => {
+      let plain;
+      try {
+        plain = fromShape(want, v, cx, "", 0);
+      } catch (e) {
+        if (!(e instanceof WrongShape)) throw e;
+        const at = e.path ? ` at \`${e.path}\`` : "";
+        const said =
+          x.member === "as"
+            ? `\`${shown}()\` found ${e.what}${at}, where its type says \`${e.wanted}\``
+            : `\`${shown}\` gave ${e.what}${at} from JavaScript, where its type says \`${e.wanted}\``;
+        if (jsResult) return [1, ["TypeError", said]];
+        hooks.panic(said);
+      }
+      if (jsResult) return [0, plain];
+      if (want === "bool") return plain ? 1 : 0;
+      return plain;
+    };
+    if (hasOwn(x, "async") && x.async === true) {
+      // An `async extern`: the function's promise is waited for by the task that called
+      // it. With `signal`, the function is handed a signal that the task was cancelled.
+      const zero = want === "long" ? 0n : 0;
+      out[`js:${from}`][name] = hooks.suspending((me, ...args) => {
+        const lease = { live: true, inside: true };
+        for (let i = 0; i < params.length; i++) {
+          args[i] = lends && lending(params[i]) ? lend(params[i], args[i], shown, lease) : toShape(params[i], args[i], cx, true);
+        }
+        const controller = hasOwn(x, "signal") && x.signal === true ? new AbortController() : null;
+        if (controller) defineProperty(args, params.length, { value: controller.signal, writable: true, enumerable: true, configurable: true });
+        let given;
+        let threw = false;
+        hooks.enter();
+        try {
+          given = apply(fn, self, args);
+        } catch (e) {
+          given = e;
+          threw = true;
+        } finally {
+          hooks.leave();
+          lease.inside = false;
+        }
+        if (cx.broken !== undefined) throw cx.broken;
+        // A promise of the loader's own making, waited for through the `then` every
+        // promise is born with. `Promise.resolve` hands a promise back as it is, and
+        // `promise.then(...)` then called whatever `then` the binding had put on it: what
+        // that returned reached the program with none of `taken`'s checks, a string where
+        // its type said `int`. A real promise is listened to through that same first
+        // `then`, whatever it carries now; anything else is settled as `await` would.
+        const promise = new JsPromise((resolve, reject) => {
+          if (threw) return reject(given);
+          try {
+            apply(promiseThen, given, [resolve, reject]);
+          } catch {
+            resolve(given);
+          }
+        });
+        const settled = chain(
+          promise,
+          (v) => {
+            lease.live = false;
+            if (cx.broken !== undefined) throw cx.broken;
+            return taken(v);
+          },
+          (e) => {
+            lease.live = false;
+            if (cx.broken !== undefined) throw cx.broken;
+            if (jsResult) return [1, errorOf(e)];
+            hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+          },
+        );
+        return hooks.wait(
+          me,
+          settled,
+          () => {
+            lease.live = false;
+            controller?.abort();
+          },
+          zero,
+        );
+      });
+      continue;
+    }
+    // A stream's `open` keeps what the function gave, with what its `next` needs.
+    const opens = x.stream === "open";
+    const results = opens && parsed.some((l) => l.name === `${name}#take` && l.ret !== null && typeof l.ret === "object" && hasOwn(l.ret, "jsres"));
+    out[`js:${from}`][name] = (...args) => {
+      const lease = lends ? { live: true, inside: true } : null;
+      for (let i = 0; i < params.length; i++) {
+        args[i] = lease && lending(params[i]) ? lend(params[i], args[i], shown, lease) : toShape(params[i], args[i], cx, true);
+      }
+      const ctl = opens && x.signal === true ? new AbortController() : null;
+      if (ctl) defineProperty(args, params.length, { value: ctl.signal, writable: true, enumerable: true, configurable: true });
+      let v;
+      hooks.enter();
+      try {
+        v = apply(fn, self, args);
+      } catch (e) {
+        if (cx.broken !== undefined) throw cx.broken;
+        if (jsResult) return [1, errorOf(e)];
+        // A stream of results whose function throws as it is called: that is its one item.
+        if (opens && results) {
+          return { __proto__: null, iterable: undefined, it: null, next: null, item: undefined, err: e, over: true, closed: true, ctl: null, results };
+        }
+        hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
+      } finally {
+        hooks.leave();
+        if (lease) lease.live = lease.inside = false;
+      }
+      if (cx.broken !== undefined) throw cx.broken;
+      if (opens) {
+        const h = { __proto__: null, iterable: v, it: null, next: null, item: undefined, err: undefined, over: false, closed: false, ctl, results };
+        streams.add(h);
+        return h;
+      }
+      // An item of the wrong shape is a stream's last, and its iterator is told so, whether
+      // that is an `Err` or a panic.
+      if (x.stream !== "take") return taken(v);
+      let r;
+      try {
+        r = taken(v);
+      } catch (e) {
+        closeIt(args[0]);
+        throw e;
+      }
+      if (jsResult && r[0] === 1) closeIt(args[0]);
+      return r;
+    };
+  }
+  if (missing.length > 0) {
+    const list = missing.length === 1 ? missing[0] : missing.slice(0, -1).join(", ") + " and " + missing.at(-1);
+    throw new CairnHostError(`this program binds ${list}, which its host didn't hand it`);
+  }
+  return out;
+}
+
+// `JsError(Name, Message)` in the plain form, from what JavaScript threw.
+function errorOf(e) {
+  if (e instanceof Error) {
+    const n = e.name;
+    return [typeof n === "string" ? n : "Error", thrown(e)];
+  }
+  return ["Error", thrown(e)];
+}
+
+/** A value from JavaScript that isn't what its type says: where, and what it was. */
+class WrongShape extends Error {
+  constructor(path, what, wanted) {
+    super(what);
+    this.path = path;
+    this.what = what;
+    this.wanted = wanted;
+  }
+}
+
+// How deep a value from JavaScript may go, and how many items a list may hold, before it
+// is refused rather than read (decision 0068): no input stops the program by its size.
+const MAX_DEPTH = 64;
+const MAX_ITEMS = 1_000_000;
+// `Bytes` from JavaScript: as much as the module's buffers may hold.
+const MAX_BYTES = 256 * 1024 * 1024;
+const isArray = Array.isArray;
+const defineProperty = Object.defineProperty;
+// A promise's own `then`, taken before anything can replace it: a promise a binding gives
+// is waited for through this, never through a `then` the binding put on it.
+const JsPromise = Promise;
+const promiseThen = Promise.prototype.then;
+const JsArray = Array;
+const arrayFrom = Array.from;
+
+// `Map`, `Set` and `Uint8Array` as the loader found them (decision 0071). Whether a value
+// is one is asked of the engine (a getter that throws on anything else), never of the
+// value, and its contents are read through these, so neither an own property nor a
+// replaced prototype method changes what Cairn gets.
+const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
+const JsMap = Map;
+const JsSet = Set;
+const mapSize = getter(Map.prototype, "size");
+const setSize = getter(Set.prototype, "size");
+const mapEntries = Map.prototype.entries;
+const setValues = Set.prototype.values;
+const mapSet = Map.prototype.set;
+const setAdd = Set.prototype.add;
+const setHas = Set.prototype.has;
+const mapIterNext = Object.getPrototypeOf(new Map().entries()).next;
+const setIterNext = Object.getPrototypeOf(new Set().values()).next;
+const TypedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
+const typedTag = getter(TypedArrayProto, Symbol.toStringTag);
+// `instanceof` as the language has it, taken before anything can replace it: a class's own
+// `Symbol.hasInstance` can't say yes for it (decision 0085).
+const ordinaryHasInstance = Function.prototype[Symbol.hasInstance];
+const typedLength = getter(TypedArrayProto, "length");
+const typedSet = TypedArrayProto.set;
+const JsUint8Array = Uint8Array;
+const stringify = JSON.stringify;
+
+// How many entries a `Map` (or `Set`, with `size`) holds, or -1 if `v` isn't one.
+function sizeOf(size, v) {
+  try {
+    return apply(size, v, []);
+  } catch {
+    return -1;
+  }
+}
+
+// What a checked key is, as text, so two keys equal in Cairn are equal here: a map
+// whose keys JavaScript can't compare comes as pairs, and a key given twice is refused.
+function keyText(p) {
+  if (isArray(p)) {
+    let out = "[";
+    for (let i = 0; i < p.length; i++) out += (i ? "," : "") + keyText(p[i]);
+    return out + "]";
+  }
+  if (typeof p === "bigint") return `${p}n`;
+  if (typeof p === "string") return apply(stringify, JSON, [p]);
+  return `${p}`;
+}
+
+// A descriptor as the message says the type.
+function said(d, types) {
+  if (typeof d === "string") return d === "bytes" ? "Bytes" : d;
+  if (hasOwn(d, "opt")) return `${said(d.opt, types)}?`;
+  if (hasOwn(d, "list")) return `List<${said(d.list, types)}>`;
+  if (hasOwn(d, "tuple")) return `(${d.tuple.map((x) => said(x, types)).join(", ")})`;
+  if (hasOwn(d, "res")) return `Result<${said(d.res[0], types)}, ${said(d.res[1], types)}>`;
+  if (hasOwn(d, "map")) return `Map<${said(d.map[0], types)}, ${said(d.map[1], types)}>`;
+  if (hasOwn(d, "set")) return `Set<${said(d.set, types)}>`;
+  if (hasOwn(d, "patch")) return `Patch<${said(d.patch, types)}>`;
+  if (hasOwn(d, "rec")) return types[d.rec].name;
+  if (hasOwn(d, "enum")) return types[d.enum].name;
+  if (hasOwn(d, "host")) return types[d.host]?.name ?? d.host;
+  return "?";
+}
+
+// A fresh plain object, its properties defined, not set: a setter on `Object.prototype`
+// can't see them.
+function own(entries) {
+  const o = {};
+  for (let i = 0; i < entries.length; i++) defineProperty(o, entries[i][0], { value: entries[i][1], writable: true, enumerable: true, configurable: true });
+  return o;
+}
+
+// An array of `n` items of its own, each `undefined`, made by definition: a literal, or
+// `Array.from` over a length. Writing an item of it afterwards writes the array's own
+// property, which asks nothing of `Array.prototype`, so a setter someone put there sees
+// no value and swallows none; and it costs a small part of defining each item in turn
+// (decision 0064's benchmark: a quarter of a request's time went on that).
+const BLANKS = { __proto__: null };
+function blank(n) {
+  switch (n) {
+    case 0:
+      return [];
+    case 1:
+      return [undefined];
+    case 2:
+      return [undefined, undefined];
+    case 3:
+      return [undefined, undefined, undefined];
+    case 4:
+      return [undefined, undefined, undefined, undefined];
+    case 5:
+      return [undefined, undefined, undefined, undefined, undefined];
+    case 6:
+      return [undefined, undefined, undefined, undefined, undefined, undefined];
+    case 7:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 8:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 9:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 10:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 11:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 12:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 13:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 14:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 15:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    case 16:
+      return [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined];
+    default:
+      // `Array.from` over a length defines each item through the engine's slowest path:
+      // 0.8 µs for twelve items, where a literal takes 0.02 (measured for decision 0079,
+      // when a served request made several). Up to a size, one such array is kept for
+      // each length and never handed out: `Array(...its items)` makes the next of that
+      // length, by definition as before, in a fifth of the time.
+      if (n > 256) return apply(arrayFrom, JsArray, [{ __proto__: null, length: n }]);
+      return apply(JsArray, undefined, (BLANKS[n] ??= apply(arrayFrom, JsArray, [{ __proto__: null, length: n }])));
+  }
+}
+
+// An array made fresh, each item its own before it is written.
+function fresh(items) {
+  const n = items.length;
+  const out = blank(n);
+  for (let i = 0; i < n; i++) out[i] = items[i];
+  return out;
+}
+
+// An array's length, read once and held to a whole number. A `Proxy` of an array is an
+// array to `isArray` and may say any length it likes: with 2.5, `blank` made two items
+// and the third was written past its end, to whatever setter `Array.prototype` had.
+function lengthOf(v, path, d, types) {
+  const n = v.length;
+  if (typeof n !== "number" || n >>> 0 !== n) throw new WrongShape(path, "an array whose length isn't a whole number", said(d, types));
+  return n;
+}
+
+/**
+ * A value of descriptor `d`, in the plain form the module made, as the shape chapter 7
+ * promises JavaScript: numbers, booleans and strings as themselves, a list or a tuple as
+ * an array, a record as an object with its fields (a `None` left out), an enum case as its
+ * name, or with data as `{ kind, ...fields }`, a `Result` as `{ ok, value }` or
+ * `{ ok, error }`, a map or a set as a `Map` or a `Set` where JavaScript compares its keys
+ * as Cairn does and as an array of pairs or of items where it doesn't, and `Bytes` as a
+ * `Uint8Array`. Always a fresh copy. `cx` holds the types and the instance's hooks.
+ */
+function toShape(d, v, cx, top) {
+  // A host object is the JavaScript object itself (decision 0085).
+  if (typeof d === "object" && hasOwn(d, "host")) return v;
+  if (typeof d === "string") {
+    if (d === "bytes") return cx.bytesOut(v);
+    return d === "bool" && top ? v !== 0 : v;
+  }
+  if (hasOwn(d, "opt")) return v === undefined ? undefined : toShape(d.opt, v, cx, false);
+  // `Keep` is left out, `Clear` is `null`, `Set(x)` is `x` (decision 0072).
+  if (hasOwn(d, "patch")) return v[0] === 0 ? undefined : v[0] === 1 ? null : toShape(d.patch, v[1], cx, false);
+  if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
+    const out = [];
+    for (let i = 0; i < v.length; i++) {
+      const each = hasOwn(d, "list") ? d.list : d.tuple[i];
+      defineProperty(out, i, { value: toShape(each, v[i], cx, false), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  if (hasOwn(d, "res")) {
+    return v[0] === 0
+      ? own([["ok", true], ["value", toShape(d.res[0], v[1], cx, false)]])
+      : own([["ok", false], ["error", toShape(d.res[1], v[1], cx, false)]]);
+  }
+  if (hasOwn(d, "map")) {
+    const keys = v[0];
+    const values = v[1];
+    const keyed = hasOwn(d, "keyed") && d.keyed === true;
+    const out = keyed ? new JsMap() : [];
+    for (let i = 0; i < keys.length; i++) {
+      const k = toShape(d.map[0], keys[i], cx, false);
+      const x = toShape(d.map[1], values[i], cx, false);
+      if (keyed) apply(mapSet, out, [k, x]);
+      else defineProperty(out, i, { value: fresh([k, x]), writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  if (hasOwn(d, "set")) {
+    const keyed = hasOwn(d, "keyed") && d.keyed === true;
+    const out = keyed ? new JsSet() : [];
+    for (let i = 0; i < v.length; i++) {
+      const k = toShape(d.set, v[i], cx, false);
+      if (keyed) apply(setAdd, out, [k]);
+      else defineProperty(out, i, { value: k, writable: true, enumerable: true, configurable: true });
+    }
+    return out;
+  }
+  if (hasOwn(d, "rec")) return own(fieldsOut(cx.types[d.rec].fields, v, 0, cx));
+  if (hasOwn(d, "enum")) {
+    const t = cx.types[d.enum];
+    if (!hasOwn(t, "data")) return t.cases[v];
+    const k = v[0];
+    const entries = fieldsOut(t.data[k] ?? [], v, 1, cx);
+    const all = blank(entries.length + 1);
+    all[0] = ["kind", t.cases[k]];
+    for (let i = 0; i < entries.length; i++) all[i + 1] = entries[i];
+    return own(all);
+  }
+  return v;
+}
+
+// A record's or a case's fields from the plain form, starting at `from`, a `None` left out.
+function fieldsOut(fields, v, from, cx) {
+  // Its items its own before they are written (`blank`), then cut to those kept: written
+  // to an empty array, a field's value went to any setter on `Array.prototype`, which
+  // could keep it from the function it was meant for.
+  const entries = blank(fields.length);
+  let kept = 0;
+  for (let i = 0; i < fields.length; i++) {
+    const name = fields[i][0];
+    const fd = fields[i][1];
+    const x = toShape(fd, v[from + i], cx, false);
+    if (!(x === undefined && typeof fd === "object" && (hasOwn(fd, "opt") || hasOwn(fd, "patch")))) entries[kept++] = [name, x];
+  }
+  entries.length = kept;
+  return entries;
+}
+
+/**
+ * A value from JavaScript, checked against descriptor `d` and copied into the plain form
+ * the module reads. Each property is read once, and only an object's own (decision 0068);
+ * a `Map`, a `Set` or a `Uint8Array` is known by asking the engine, and read with the
+ * built-ins the loader took when it started (decision 0071). Nothing is converted. A value
+ * that doesn't fit throws `WrongShape` with its path.
+ */
+function fromShape(d, v, cx, path, depth) {
+  // A `JsValue` is whatever it is (decision 0085).
+  if (d === "any") return v;
+  const types = cx.types;
+  if (depth > MAX_DEPTH) throw new WrongShape(path, "a value nested too deep", said(d, types));
+  // A host object (decision 0085): an object, never `null` or `undefined`, and an instance
+  // of the constructor its class names, where it names one.
+  if (typeof d === "object" && hasOwn(d, "host")) {
+    if (v === null || (typeof v !== "object" && typeof v !== "function")) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const ctor = cx.hosts?.[d.host];
+    if (typeof ctor === "function" && !apply(ordinaryHasInstance, ctor, [v])) {
+      throw new WrongShape(path, "an object of another class", said(d, types));
+    }
+    return v;
+  }
+  if (typeof d === "string") {
+    if (d === "bytes") {
+      const tag = v !== null && typeof v === "object" ? apply(typedTag, v, []) : undefined;
+      if (tag !== "Uint8Array") throw new WrongShape(path, tag ? `a ${tag}` : shapeOf(v), "Bytes");
+      const n = apply(typedLength, v, []);
+      if (n > MAX_BYTES) throw new WrongShape(path, `${n} bytes`, "Bytes");
+      return cx.bytesIn(v, n);
+    }
+    if (!FITS[d](v)) throw new WrongShape(path, shapeOf(v), d);
+    return v;
+  }
+  if (hasOwn(d, "opt")) return v === undefined || v === null ? undefined : fromShape(d.opt, v, cx, path, depth + 1);
+  // A property left out is `Keep`, `null` is `Clear`, anything else is `Set` (decision 0072).
+  if (hasOwn(d, "patch")) {
+    if (v === undefined) return fresh([0]);
+    if (v === null) return fresh([1]);
+    return fresh([2, fromShape(d.patch, v, cx, path, depth + 1)]);
+  }
+  if (hasOwn(d, "list") || hasOwn(d, "tuple")) {
+    if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const n = lengthOf(v, path, d, types);
+    if (hasOwn(d, "tuple") && n !== d.tuple.length) {
+      throw new WrongShape(path, `an array of ${n}`, said(d, types));
+    }
+    if (n > MAX_ITEMS) throw new WrongShape(path, `an array of ${n} items`, said(d, types));
+    // Its items are its own before they are written (`blank`), and where an item is, is
+    // worked out only for one that doesn't fit: defining each item and naming each place
+    // was 7 µs of every request served, for the dozen strings a request arrives as.
+    const out = blank(n);
+    const each = hasOwn(d, "list") ? d.list : null;
+    let i = 0;
+    try {
+      for (; i < n; i++) out[i] = fromShape(each ?? d.tuple[i], hasOwn(v, i) ? v[i] : undefined, cx, "", depth + 1);
+    } catch (e) {
+      if (e instanceof WrongShape) e.path = `${path}[${i}]${e.path}`;
+      throw e;
+    }
+    return out;
+  }
+  if (hasOwn(d, "res")) {
+    if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const ok = hasOwn(v, "ok") ? v.ok : undefined;
+    if (ok === true) return [0, fromShape(d.res[0], hasOwn(v, "value") ? v.value : undefined, cx, `${path}.value`, depth + 1)];
+    if (ok === false) return [1, fromShape(d.res[1], hasOwn(v, "error") ? v.error : undefined, cx, `${path}.error`, depth + 1)];
+    throw new WrongShape(`${path}.ok`, shapeOf(ok), "bool");
+  }
+  if (hasOwn(d, "map") || hasOwn(d, "set")) {
+    const isMap = hasOwn(d, "map");
+    const kd = isMap ? d.map[0] : d.set;
+    // Every array here has its items before they are written (`blank`), so that none
+    // goes to a setter on `Array.prototype` and comes back as what its getter gives.
+    let keys;
+    let values;
+    if (hasOwn(d, "keyed") && d.keyed === true) {
+      const n = sizeOf(isMap ? mapSize : setSize, v);
+      if (n < 0) throw new WrongShape(path, isArray(v) ? "an array" : shapeOf(v), said(d, types));
+      if (n > MAX_ITEMS) throw new WrongShape(path, `a ${isMap ? "Map" : "Set"} of ${n} entries`, said(d, types));
+      const it = apply(isMap ? mapEntries : setValues, v, []);
+      const next = isMap ? mapIterNext : setIterNext;
+      // Each entry as `[key, value]`, read once.
+      const entries = blank(n);
+      let count = 0;
+      for (let i = 0; i < n; i++) {
+        const step = apply(next, it, []);
+        if (step.done) break;
+        const e = step.value;
+        entries[count++] = isMap ? [e[0], e[1]] : [e, undefined];
+      }
+      keys = blank(count);
+      values = blank(isMap ? count : 0);
+      for (let i = 0; i < count; i++) {
+        const k = entries[i][0];
+        const x = entries[i][1];
+        const shown = typeof k === "string" ? apply(stringify, JSON, [k.length > 40 ? k.slice(0, 40) + "…" : k]) : typeof k === "bigint" ? `${k}n` : `${k}`;
+        keys[i] = fromShape(kd, k, cx, isMap ? `${path}.keys()[${i}]` : `${path}.values()[${i}]`, depth + 1);
+        if (isMap) values[i] = fromShape(d.map[1], x, cx, `${path}.get(${shown})`, depth + 1);
+      }
+    } else {
+      // Keys JavaScript can't compare as Cairn does: pairs, or items, in an array.
+      if (!isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+      const n = lengthOf(v, path, d, types);
+      if (n > MAX_ITEMS) throw new WrongShape(path, `an array of ${n} items`, said(d, types));
+      const seen = new JsSet();
+      keys = blank(n);
+      values = blank(isMap ? n : 0);
+      for (let i = 0; i < n; i++) {
+        const item = hasOwn(v, i) ? v[i] : undefined;
+        let k = item;
+        let x;
+        if (isMap) {
+          if (!isArray(item) || item.length !== 2) throw new WrongShape(`${path}[${i}]`, isArray(item) ? `an array of ${item.length}` : shapeOf(item), `(${said(kd, types)}, ${said(d.map[1], types)})`);
+          k = hasOwn(item, 0) ? item[0] : undefined;
+          x = hasOwn(item, 1) ? item[1] : undefined;
+        }
+        const at = isMap ? `${path}[${i}][0]` : `${path}[${i}]`;
+        const key = fromShape(kd, k, cx, at, depth + 2);
+        const text = keyText(key);
+        if (apply(setHas, seen, [text])) throw new WrongShape(at, "a key it already gave", said(d, types));
+        apply(setAdd, seen, [text]);
+        keys[i] = key;
+        if (isMap) values[i] = fromShape(d.map[1], x, cx, `${path}[${i}][1]`, depth + 2);
+      }
+    }
+    return isMap ? [keys, values] : keys;
+  }
+  if (hasOwn(d, "rec")) {
+    if (v === null || typeof v !== "object" || isArray(v)) throw new WrongShape(path, shapeOf(v), said(d, types));
+    return fieldsIn(types[d.rec].fields, v, cx, path, depth);
+  }
+  if (hasOwn(d, "enum")) {
+    const t = types[d.enum];
+    const cases = t.cases;
+    // With data, a case is `{ kind: "Case", ...fields }`; without, its name.
+    const data = hasOwn(t, "data");
+    if (data && (v === null || typeof v !== "object" || isArray(v))) throw new WrongShape(path, shapeOf(v), said(d, types));
+    const name = data ? (hasOwn(v, "kind") ? v.kind : undefined) : v;
+    let k = -1;
+    for (let i = 0; i < cases.length && typeof name === "string"; i++) if (cases[i] === name) k = i;
+    if (k < 0) {
+      const what = typeof name === "string" ? `"${name.length > 40 ? name.slice(0, 40) + "…" : name}"` : shapeOf(name);
+      throw new WrongShape(data ? `${path}.kind` : path, what, said(d, types));
+    }
+    if (!data) return k;
+    const fields = fieldsIn(t.data[k] ?? [], v, cx, path, depth);
+    const out = blank(fields.length + 1);
+    out[0] = k;
+    for (let i = 0; i < fields.length; i++) out[i + 1] = fields[i];
+    return out;
+  }
+  throw new WrongShape(path, shapeOf(v), said(d, types));
+}
+
+// A record's or a case's fields from an object's own properties, each read once.
+function fieldsIn(fields, v, cx, path, depth) {
+  // Its items its own before they are written, as a list's are: written to an empty
+  // array, a field went to a setter on `Array.prototype` if a binding had put one there,
+  // and the program read back whatever its getter gave, of whatever type.
+  const out = blank(fields.length);
+  let i = 0;
+  try {
+    for (; i < fields.length; i++) {
+      const name = fields[i][0];
+      out[i] = fromShape(fields[i][1], hasOwn(v, name) ? v[name] : undefined, cx, "", depth + 1);
+    }
+  } catch (e) {
+    // Where the field is, for the one that doesn't fit.
+    if (e instanceof WrongShape) e.path = `${path}.${fields[i][0]}${e.path}`;
+    throw e;
+  }
+  return out;
+}
+// @end bindings
+
+export function ungranted(module, granted = []) {
+  return declares(module).filter((c) => !granted.some((g) => covers(g, c)));
 }
 
 // What unwinds a stack of a program that is over: the panic that ended it is reported in
@@ -99,9 +1094,10 @@ const ESCAPES = { "\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t
 /** A string as a Cairn literal, for printing it inside a value (decision 0015). */
 function quoteString(s) {
   // Half a surrogate pair with no partner prints as the escape that writes it (decision
-  // 0042).
+  // 0042). So does every control character, the C1 ones and the line and paragraph
+  // separators included, which a terminal or a log reader would act on (decision 0073).
   const body = s.replace(
-    /[\\"\x00-\x1f\x7f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
+    /[\\"\x00-\x1f\x7f-\x9f\u2028\u2029]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
     (c) => ESCAPES[c] ?? `\\u{${c.charCodeAt(0).toString(16)}}`,
   );
   return '"' + body + '"';
@@ -204,6 +1200,7 @@ const stringMethods = {
 
 // JS String Builtins, written in JavaScript for engines that don't provide them natively.
 const jsString = {
+  __proto__: null,
   concat: (a, b) => a + b,
   equals: (a, b) => (a === b ? 1 : 0),
   compare: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
@@ -212,6 +1209,2756 @@ const jsString = {
   substring: (s, start, end) => s.substring(start, end),
   fromCharCode: (c) => String.fromCharCode(c),
 };
+
+// @region logs: left out of a module with no `cairn.logs` section (`loader_js_for`).
+// Logs (decision 0073). Each `Log` call is an event in the module's `cairn.logs` section:
+// its level, template, attributes and their descriptors, logger and place. `log_on` says
+// whether an event is on, before the program works out anything for it; `log_record` makes
+// the record, an OpenTelemetry log record with the names Datadog, the Collector and Elastic
+// read, and writes it: to the host's own `log`, if it gave one, else drawn for a person on a
+// terminal, as one JSON line on stderr otherwise, or to the console in a browser or a worker.
+// Nothing in a value is read for directives, every control character is escaped, a value is
+// cut past set sizes, and an event logs at most 100 times a second before it is sampled.
+const LEVELS = { __proto__: null, DEBUG: 5, INFO: 9, WARN: 13, ERROR: 17, FATAL: 21 };
+const RESERVED = new Set(["timestamp", "level", "message", "event", "service", "env", "version", "logger", "trace_id", "span_id", "code", "seq", "error", "status", "dd", "cairn"]);
+const MAX_TEXT = 8192;
+const MAX_LIST = 100;
+const MAX_NEST = 8;
+
+function hostEnv(name) {
+  try {
+    if (isNode) return process.env[name];
+    if (HOST === "deno") return Deno.env.get(name);
+  } catch {
+    // Deno without `--allow-env`: as if unset.
+  }
+  return undefined;
+}
+
+// `info,Acme.Billing=debug`: a level for all, and one for a namespace and those inside it;
+// `off` writes nothing.
+function levelsFrom(spec) {
+  const out = { all: LEVELS.INFO, by: [] };
+  for (const part of String(spec ?? "").split(",")) {
+    const [a, b] = part.split("=").map((x) => x.trim());
+    if (!a) continue;
+    const name = (b ?? a).toUpperCase();
+    const level = name === "OFF" ? Infinity : LEVELS[name];
+    if (level === undefined) continue;
+    if (b === undefined) out.all = level;
+    else out.by.push([a, level]);
+  }
+  out.by.sort((x, y) => y[0].length - x[0].length);
+  return out;
+}
+
+// Control characters as their escapes: a value can't start a line or move a cursor.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const escapeControl = (s) => s.replace(CONTROL, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`);
+const jsonLine = (o) => JSON.stringify(o).replace(/[\u007f-\u009f\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+// `CustomerId` as `customer_id`, as the compiler names an attribute.
+const snake = (name) => name.replace(/([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])/g, (_, a, b, c, d) => (a ? `${a}_${b}` : `${c}_${d}`)).toLowerCase();
+
+// A value cut to the limits, and whether anything was; a record's fields named as its
+// attributes are.
+function limited(v, depth, cut) {
+  if (typeof v === "string") {
+    if (v.length <= MAX_TEXT) return v;
+    cut.any = true;
+    return v.slice(0, MAX_TEXT) + "…";
+  }
+  if (v === null || typeof v !== "object") return v;
+  if (depth >= MAX_NEST) {
+    cut.any = true;
+    return "…";
+  }
+  if (v instanceof Map) v = [...v];
+  if (v instanceof Set) v = [...v];
+  if (Array.isArray(v)) {
+    const out = [];
+    for (let i = 0; i < v.length && i < MAX_LIST; i++) out[i] = limited(v[i], depth + 1, cut);
+    if (v.length > MAX_LIST) cut.any = true;
+    return out;
+  }
+  if (v instanceof Uint8Array) return `Bytes(${v.length})`;
+  const out = {};
+  for (const k of Object.keys(v)) define(out, k === "kind" ? k : snake(k), limited(v[k], depth + 1, cut));
+  return out;
+}
+
+// `o[k] = v` by definition, so that a name such as `__proto__` is a property like any
+// other: by assignment it is the object's prototype, and a record's attribute called
+// `__proto__.x` was written onto `Object.prototype`, for every object of the host's.
+function define(o, k, v) {
+  defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+}
+
+// `order.id` into `{ order: { id } }`, beside what is already there.
+function put(record, dotted, value) {
+  const parts = dotted.split(".");
+  let at = record;
+  for (let i = 0; i < parts.length - 1; i++) {
+    // Only what the record holds as its own is gone into: never what it inherits.
+    let inner = hasOwn(at, parts[i]) ? at[parts[i]] : null;
+    if (inner === null || typeof inner !== "object" || Array.isArray(inner)) define(at, parts[i], (inner = {}));
+    at = inner;
+  }
+  define(at, parts[parts.length - 1], value);
+}
+
+function drawn(r, color) {
+  const paint = (code, s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
+  const level = r.level.padEnd(5);
+  const shade = { DEBUG: "90", INFO: "36", WARN: "33", ERROR: "31", FATAL: "35" }[r.level] ?? "0";
+  const attrs = [];
+  const walk = (o, prefix) => {
+    for (const [k, v] of Object.entries(o)) {
+      if (prefix === "" && (RESERVED.has(k) && k !== "attributes")) continue;
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) walk(v, `${prefix}${k}.`);
+      else attrs.push(`${prefix}${k}=${escapeControl(typeof v === "string" ? v : JSON.stringify(v))}`);
+    }
+  };
+  walk(r, "");
+  const time = r.timestamp.slice(11, 23);
+  const err = r.error ? `  ${paint("31", `${r.error.kind}: ${escapeControl(r.error.message)}`)}` : "";
+  const where = r.code?.file?.path ? paint("90", `  (${r.code.file.path}:${r.code.line.number})`) : "";
+  return `${paint("90", time)} ${paint(shade, level)} ${r.logger.name}  ${escapeControl(r.message)}${attrs.length ? "  " + attrs.join("  ") : ""}${err}${where}`;
+}
+
+function makeLogs(module, options) {
+  const lines = sectionLines(module, "cairn.logs").map((l) => JSON.parse(l));
+  // A module that never logs has no section, and the host may still write records of its
+  // own for it (`emit`).
+  const events = lines.slice(0, -1);
+  const head = lines.at(-1) ?? { __proto__: null };
+  const cx = { __proto__: null, types: head.types ?? {}, bytesOut: () => new Uint8Array(0), bytesIn: () => undefined };
+  const levels = levelsFrom(options.logLevel ?? hostEnv("CAIRN_LOG"));
+  const threshold = (logger) => {
+    for (const [ns, level] of levels.by) if (logger === ns || logger.startsWith(ns + ".")) return level;
+    return levels.all;
+  };
+  const sink = typeof options.log === "function" ? options.log : null;
+  const fd = hostEnv("CAIRN_LOG_STREAM") === "stdout" ? 1 : 2;
+  const terminal = (() => {
+    try {
+      if (isNode) return !!(fd === 1 ? process.stdout : process.stderr).isTTY;
+      if (HOST === "deno") return (fd === 1 ? Deno.stdout : Deno.stderr).isTerminal();
+    } catch {}
+    return false;
+  })();
+  // Datadog's unified service tags: the package's name and version unless the host's
+  // environment says otherwise.
+  const service = {
+    service: hostEnv("CAIRN_SERVICE") ?? hostEnv("DD_SERVICE") ?? (typeof head.service === "string" ? head.service : undefined),
+    env: hostEnv("CAIRN_ENV") ?? hostEnv("DD_ENV"),
+    version: hostEnv("DD_VERSION") ?? (typeof head.version === "string" ? head.version : undefined),
+  };
+  const bytes = HOST === "deno" ? new TextEncoder() : null;
+  const write = (line) => {
+    if (isNode) (fd === 1 ? process.stdout : process.stderr).write(line + "\n");
+    else if (HOST === "deno") {
+      const b = bytes.encode(line + "\n");
+      const out = fd === 1 ? Deno.stdout : Deno.stderr;
+      for (let at = 0; at < b.length; ) at += out.writeSync(b.subarray(at));
+    }
+  };
+  let seq = 0;
+  const counts = new Map();
+  let second = 0;
+  const send = (record) => {
+    if (sink) return sink(record);
+    if (isNode || HOST === "deno") return write(terminal ? drawn(record, true) : jsonLine(record));
+    const method = { DEBUG: "debug", INFO: "info", WARN: "warn" }[record.level] ?? "error";
+    console[method](record);
+  };
+  // `imports` is what the program calls; `emit` is the host's own.
+  const imports = {
+    log_on(k) {
+      const e = events[k];
+      if (!e || LEVELS[e.level] < threshold(e.logger)) return 0;
+      // At most 100 a second for each event, then one in a hundred; a warning or worse,
+      // always.
+      if (LEVELS[e.level] >= LEVELS.WARN) return 1;
+      const now = Date.now();
+      if (now - second >= 1000) {
+        second = now;
+        counts.clear();
+      }
+      const n = (counts.get(k) ?? 0) + 1;
+      counts.set(k, n);
+      return n <= 100 || n % 100 === 0 ? 1 : 0;
+    },
+    log_record(k, message, values, error) {
+      const e = events[k];
+      const cut = { any: false };
+      const record = { timestamp: new Date().toISOString(), level: e.level, message: limited(message, 0, cut), event: e.event };
+      for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
+      record.logger = { name: e.logger };
+      for (let i = 0; i < e.attrs.length; i++) {
+        const [name, d] = e.attrs[i];
+        const value = limited(toShape(d, values[i], cx, false), 0, cut);
+        put(record, RESERVED.has(name.split(".")[0]) ? `attributes.${name}` : name, value);
+      }
+      // `error.kind` is a record's type, an enum's case, or `Error` for a string;
+      // `error.message` is the value as Cairn prints it.
+      if (e.error !== null && error !== undefined) {
+        const [text, plain] = error;
+        const d = e.error;
+        let kind = "Error";
+        if (d !== null && typeof d === "object" && hasOwn(d, "rec")) kind = String(d.rec).replace(/<.*$/, "").split(".").at(-1);
+        else if (d !== null && typeof d === "object" && hasOwn(d, "enum")) {
+          const v = toShape(d, plain, cx, false);
+          kind = typeof v === "string" ? v : typeof v?.kind === "string" ? v.kind : kind;
+        }
+        record.error = { kind, message: limited(text, 0, cut) };
+      }
+      if (e.file) record.code = { file: { path: e.file }, line: { number: e.line } };
+      record.seq = ++seq;
+      if (cut.any) record.cairn = { truncated: true };
+      send(record);
+    },
+  };
+  return {
+    imports,
+    // A record the host writes itself, as the program's own are written: the line for
+    // each request served (decision 0073). `attrs` is dotted names and plain values.
+    emit(level, logger, event, message, attrs) {
+      if (LEVELS[level] < threshold(logger)) return;
+      const record = { timestamp: new Date().toISOString(), level, message, event };
+      for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
+      record.logger = { name: logger };
+      for (const [name, value] of attrs) put(record, name, value);
+      record.seq = ++seq;
+      send(record);
+    },
+  };
+}
+// @end logs
+
+// @region http: left out of a module that binds none of `cairn:http` (`loader_js_for`).
+// What `Std.Http` is written over (decision 0078): one request, sent with the host's
+// `fetch`. Every request has a time limit and a size limit; redirects are followed here,
+// one hop at a time and at most `maxRedirects`, so that each hop can be held to what the
+// program may reach, never from `https` to `http`, and without a caller's credentials once
+// the origin changes. A failure is an `Error` whose `name` is the `HttpError` case.
+// A page's script can't see a redirect, so in a browser the browser follows them.
+const HTTP_TEXT = /^(text\/|application\/([a-z0-9.-]+\+)?(json|xml)\b|application\/(javascript|x-www-form-urlencoded)\b)/i;
+const HTTP_METHOD = /^[A-Za-z]+$/;
+
+const httpFail = (name, message) => {
+  const e = new Error(message);
+  e.name = name;
+  return e;
+};
+
+// Sends a request and follows its redirects to the response that isn't one, with the rules
+// above, and gives it with what aborts it. `timeoutMs` runs from the start until `settle`.
+async function httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal) {
+  // A body sent as bytes goes as they are (decision 0082).
+  if (raw !== undefined) body = raw;
+  const fail = httpFail;
+  if (!HTTP_METHOD.test(method)) throw fail("Refused", `\`${method}\` isn't an HTTP method`);
+  let at;
+  try {
+    at = new URL(url);
+  } catch {
+    throw fail("Refused", "that isn't a URL");
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Number(timeoutMs));
+  if (signal.aborted) controller.abort();
+  else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  let headerNames = names;
+  let headerValues = values;
+  try {
+    for (let hop = 0; ; hop++) {
+      if (at.protocol !== "http:" && at.protocol !== "https:") throw fail("Refused", `only http and https are requested, not \`${at.protocol}\``);
+      const headers = new Headers();
+      try {
+        for (let i = 0; i < headerNames.length; i++) headers.append(headerNames[i], headerValues[i]);
+        if (body !== undefined && contentType !== "" && !headers.has("content-type")) headers.set("content-type", contentType);
+      } catch {
+        throw fail("Refused", "a header's name or value isn't one HTTP allows");
+      }
+      let response;
+      try {
+        response = await fetch(at, { method, headers, body, redirect: "manual", signal: controller.signal });
+        if (response.type === "opaqueredirect") response = await fetch(at, { method, headers, body, signal: controller.signal });
+      } catch (e) {
+        if (timedOut) throw fail("TimedOut", "");
+        throw fail("Unreachable", e instanceof Error && typeof e.message === "string" ? e.message : "the request failed");
+      }
+      const to = response.status >= 300 && response.status < 400 && response.status !== 304 ? response.headers.get("location") : null;
+      if (to !== null) {
+        if (hop >= maxRedirects) throw fail("TooManyRedirects", "");
+        let next;
+        try {
+          next = new URL(to, at);
+        } catch {
+          throw fail("Unreachable", "a redirect to something that isn't a URL");
+        }
+        if (at.protocol === "https:" && next.protocol === "http:") throw fail("Refused", "a redirect from https to http");
+        // As `fetch` itself does: a `303`, and a `301` or `302` of a `POST`, go on as a `GET`.
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && method.toUpperCase() === "POST")) {
+          method = "GET";
+          body = undefined;
+        }
+        if (next.origin !== at.origin) {
+          const keptNames = [];
+          const keptValues = [];
+          for (let i = 0; i < headerNames.length; i++) {
+            if (/^(authorization|cookie|proxy-authorization)$/i.test(headerNames[i])) continue;
+            keptNames.push(headerNames[i]);
+            keptValues.push(headerValues[i]);
+          }
+          headerNames = keptNames;
+          headerValues = keptValues;
+        }
+        try {
+          await response.body?.cancel();
+        } catch {}
+        at = next;
+        continue;
+      }
+      return { response, controller, timedOut: () => timedOut, settle: () => clearTimeout(timer) };
+    }
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
+}
+
+// A response's status and headers, as two lists.
+function httpHeaders(response) {
+  const names = [];
+  const values = [];
+  response.headers.forEach((value, name) => {
+    names.push(name);
+    values.push(value);
+  });
+  return { names, values };
+}
+
+async function httpSend(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+  const fail = httpFail;
+  const { response, controller, timedOut, settle } = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal);
+  try {
+    // The body, up to the limit and no further.
+    const limit = Number(maxBytes);
+    const chunks = [];
+    let total = 0;
+    try {
+      const reader = response.body?.getReader();
+      for (; reader; ) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > limit) {
+          controller.abort();
+          throw fail("TooLarge", "");
+        }
+        chunks.push(value);
+      }
+    } catch (e) {
+      if (e instanceof Error && e.name === "TooLarge") throw e;
+      if (timedOut()) throw fail("TimedOut", "");
+      throw fail("Unreachable", "the response ended early");
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      bytes.set(c, offset);
+      offset += c.length;
+    }
+    const head = httpHeaders(response);
+    // Text when it says it is, or says nothing, and is UTF-8; anything else stays bytes,
+    // which `Text()` reads forgivingly and `Bytes()` gives as they are (decision 0082).
+    const type = response.headers.get("content-type");
+    let text = null;
+    if (type === null || HTTP_TEXT.test(type.trim())) {
+      try {
+        text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      } catch {}
+    }
+    return { Code: response.status, HeaderNames: head.names, HeaderValues: head.values, Content: text ?? "", Raw: text === null ? bytes : undefined };
+  } finally {
+    settle();
+  }
+}
+
+// Streamed answers read as they arrive (decision 0083). `Http.Stream` is given its answer's
+// head and a number; its body is read here a piece at a time, as bytes or as text, by
+// whichever is asked first, the other finding it ended. Each read waits at most `idle`.
+// What reads it holds it (`hold`), from its start until it ends however it ends, a loop
+// left at a `yield` among them: then the request is ended. An answer nobody has started
+// to read within `idle` is ended too.
+const HTTP_STREAMS = new Map();
+let httpStreamCount = 0;
+const httpClose = (id) => {
+  const s = HTTP_STREAMS.get(id);
+  if (!s) return;
+  HTTP_STREAMS.delete(id);
+  s.ended = true;
+  clearTimeout(s.unread);
+  s.reached.controller.abort();
+};
+
+async function httpStream(method, url, names, values, body, raw, contentType, timeoutMs, idleMs, maxRedirects, signal) {
+  const reached = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal);
+  // The head has come: from here the limit is on each wait for more.
+  reached.settle();
+  const id = `${++httpStreamCount}`;
+  const unread = setTimeout(() => httpClose(id), Number(idleMs));
+  HTTP_STREAMS.set(id, { reached, reader: reached.response.body?.getReader() ?? null, mode: null, idle: Number(idleMs), decoder: null, ended: false, unread });
+  const head = httpHeaders(reached.response);
+  return [`${reached.response.status}`, id, ...head.names.flatMap((name, i) => [name, head.values[i]])];
+}
+
+async function httpRead(id, text, signal) {
+  const s = HTTP_STREAMS.get(id);
+  const mode = text ? "text" : "bytes";
+  if (!s) return undefined;
+  clearTimeout(s.unread);
+  s.mode ??= mode;
+  if (s.mode !== mode || s.reader === null || s.ended) return undefined;
+  const stop = () => httpClose(id);
+  if (signal.aborted) return stop();
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    for (;;) {
+      let timer;
+      let idled = false;
+      const idle = new Promise((resolve) => (timer = setTimeout(() => resolve((idled = true)), s.idle)));
+      let got;
+      try {
+        got = await Promise.race([s.reader.read(), idle]);
+      } catch {
+        stop();
+        throw httpFail("Unreachable", "the response ended early");
+      } finally {
+        clearTimeout(timer);
+      }
+      if (idled) {
+        stop();
+        throw httpFail("TimedOut", "");
+      }
+      if (got.done) {
+        s.ended = true;
+        HTTP_STREAMS.delete(id);
+        clearTimeout(s.unread);
+        if (!text || s.decoder === null) return undefined;
+        let rest;
+        try {
+          rest = s.decoder.decode();
+        } catch {
+          throw httpFail("Decode", "");
+        }
+        return rest === "" ? undefined : rest;
+      }
+      if (got.value.length === 0) continue;
+      if (!text) return got.value;
+      s.decoder ??= new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      let piece;
+      try {
+        piece = s.decoder.decode(got.value, { stream: true });
+      } catch {
+        stop();
+        throw httpFail("Decode", "");
+      }
+      if (piece !== "") return piece;
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+const OWN_HTTP = {
+  __proto__: null,
+  needs: "Net",
+  exports: {
+    __proto__: null,
+    send: httpSend,
+    stream: httpStream,
+    chunk: (id, signal) => httpRead(id, false, signal),
+    hold: (id, signal) =>
+      new Promise(() => {
+        clearTimeout(HTTP_STREAMS.get(id)?.unread);
+        signal.addEventListener("abort", () => httpClose(id), { once: true });
+      }),
+    text: (id, signal) => httpRead(id, true, signal),
+  },
+};
+// @end http
+
+// @region serve: left out of a module that binds none of `cairn:serve` (`loader_js_for`).
+// `Http.Serve` (decisions 0072 and 0078). A program serves by running up to its
+// `Http.Serve`, which asks here for one request at a time and answers it. Each request in
+// flight has an instance of the program to itself, so a panic ends its own request and no
+// other: the instances come from a pool, a request that finds none free waits in a
+// bounded queue, and past the queue it is told to come back. What a request must be
+// before a handler sees it is checked here, and so is what goes out with a response.
+// Cloudflare's worker runtime, which says it is Node where it stands in for Node.
+const IN_WORKERD = typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
+// The pool's and the queue's sizes, from decision 0064's benchmark (bench/serve/README.md).
+// An instance is a place for one request in flight, made when it is first needed and kept:
+// about 110 KB at rest and 0.6 ms to make, measured, so a full pool of 256 adds some
+// 30 MB, and a process with all 256 in flight held about 160 MB. A queue as long as the
+// pool makes a request that waits for a place wait about as long again as one takes;
+// behind a pool of 16, a queue of 256 had them waiting sixteen times that.
+// A streamed answer (decision 0083): a reader that takes nothing for `stall` milliseconds is
+// given up on, and events get a comment line after `quiet` milliseconds of nothing sent.
+// A stop lets the requests in flight finish for `drain` milliseconds (decision 0084).
+const SERVE_DEFAULTS = { __proto__: null, instances: 256, queue: 256, maxBody: 1048576, maxHeaders: 100, stall: 30000, quiet: 15000, drain: 10000 };
+
+// Where a streamed answer's items go, on Node's own server: an item is taken when Node has
+// it below its buffer's mark, or when the buffer has drained; `false` once the reader has
+// gone. `ping` sends what isn't an item (an events comment line), and asks nothing back.
+function nodeSink(res) {
+  return {
+    write: (bytes) =>
+      new Promise((resolve) => {
+        if (res.destroyed || res.writableEnded) return resolve(false);
+        if (res.write(bytes)) return resolve(true);
+        const drained = () => {
+          res.off("close", closed);
+          resolve(true);
+        };
+        const closed = () => {
+          res.off("drain", drained);
+          resolve(false);
+        };
+        res.once("drain", drained);
+        res.once("close", closed);
+      }),
+    ping: (bytes) => {
+      if (!res.destroyed && !res.writableEnded) res.write(bytes);
+    },
+    end: () => res.end(),
+    // Cut, never ended: a reader of an answer that failed halfway sees a failure, not a
+    // short answer that looks whole.
+    abort: () => res.destroy(),
+  };
+}
+
+// The same for a host that wants a `Response` (Deno, Bun, a worker): a body that is
+// pulled, so an item is taken when the reader asks for the next.
+function webSink() {
+  let controller;
+  let taken = null;
+  let cancelled = false;
+  const sink = {
+    left: null,
+    body: new ReadableStream(
+      {
+        start(c) {
+          controller = c;
+        },
+        pull() {
+          const t = taken;
+          taken = null;
+          t?.(true);
+        },
+        cancel() {
+          cancelled = true;
+          const t = taken;
+          taken = null;
+          t?.(false);
+          sink.left?.();
+        },
+      },
+      { highWaterMark: 0 },
+    ),
+    write: (bytes) => {
+      if (cancelled) return Promise.resolve(false);
+      controller.enqueue(bytes);
+      return new Promise((resolve) => (taken = resolve));
+    },
+    ping: (bytes) => {
+      if (!cancelled) controller.enqueue(bytes);
+    },
+    end: () => {
+      if (cancelled) return;
+      try {
+        controller.close();
+      } catch {}
+    },
+    abort: () => {
+      if (cancelled) return;
+      cancelled = true;
+      try {
+        // A short reason and no stack: the host prints it, and the log record has the rest.
+        controller.error("a streamed answer was cut off: its log record says why");
+      } catch {}
+    },
+  };
+  return sink;
+}
+
+// A sink for a streamed answer that has no body (`HEAD`, `204`): nothing is sent.
+const NO_BODY = { __proto__: null, write: () => Promise.resolve(false), ping() {}, end() {}, abort() {}, left: null };
+// A request body sent as text, which must be UTF-8 or it is refused before the handler:
+// any `text/` type, JSON, and a URL-encoded form, or no type at all. Anything else comes to
+// the handler as bytes (decision 0082), a `multipart/form-data` body among them.
+const SERVE_TEXT = /^(text\/[^;]*|application\/(json|x-www-form-urlencoded)|application\/[a-z0-9.!#$&^_-]+\+json)$/;
+const sentAsText = (type) => {
+  const media = type.split(";")[0].trim().toLowerCase();
+  return media === "" || SERVE_TEXT.test(media);
+};
+// What a browser sends from another site without asking first (a "simple" request).
+const SIMPLE_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"]);
+// Headers a browser or a proxy writes itself. None says a request was written on purpose.
+const NOT_ON_PURPOSE = new Set([
+  "accept", "accept-charset", "accept-encoding", "accept-language", "cache-control", "connection", "content-language",
+  "content-length", "content-type", "cookie", "date", "dnt", "expect", "forwarded", "host", "keep-alive", "origin",
+  "pragma", "priority", "range", "referer", "te", "trailer", "transfer-encoding", "true-client-ip", "upgrade",
+  "upgrade-insecure-requests", "user-agent", "via", "traceparent", "tracestate",
+]);
+const NOT_ON_PURPOSE_STARTS = ["sec-", "proxy-", "x-forwarded-", "x-real-", "x-request-", "x-amz", "x-envoy-", "x-cloud-", "x-vercel-", "cf-", "cdn-", "fly-"];
+// What the host writes on a response itself, whatever the handler set.
+const HOSTS_OWN = new Set(["cache-control", "connection", "content-length", "keep-alive", "transfer-encoding", "vary"]);
+// A header's name is a token (RFC 9110): letters, digits and `!#$%&'*+-.^_|~` with the
+// backtick, written here by their numbers so that no line of this file opens a string.
+const HEADER_NAME = /^[!#$%&\x27*+\-.^_\x60|~0-9A-Za-z]+$/;
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
+// Whether a request that changes something was written on purpose (decision 0072). A
+// page on another site can make a visitor's browser send a `POST` with the visitor's
+// cookies, unasked, as long as it looks like a form: no header of the page's own, and no
+// `Content-Type` or a form's. Anything else a browser asks about first (a preflight),
+// which a program that doesn't answer one refuses. So such a `POST` is refused here.
+function onPurpose(method, headers) {
+  if (method !== "POST") return true;
+  let type = "";
+  for (const [name, value] of headers) {
+    if (name === "content-type") type = value.split(";")[0].trim().toLowerCase();
+    // A browser sends `Basic` credentials it remembers, as it sends cookies.
+    else if (name === "authorization") {
+      if (!/^basic\s/i.test(value)) return true;
+    } else if (!NOT_ON_PURPOSE.has(name) && !NOT_ON_PURPOSE_STARTS.some((start) => name.startsWith(start))) return true;
+  }
+  return type !== "" && !SIMPLE_TYPES.has(type);
+}
+
+function loopback(hostname) {
+  return hostname === "localhost" || hostname === "::1" || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
+}
+
+// Listens on this host: `answer` takes a request's method, path, headers (lower-case
+// names, each once), how many header lines there were and a way to read the body up to a
+// size, and gives `{ status, headers, body }`.
+async function serveListen(hostname, port, answer, web) {
+  if (HOST === "deno") {
+    const server = Deno.serve({ hostname, port, onListen() {} }, web);
+    // Deno's shutdown takes no new connection and lets those answering finish.
+    return { port: server.addr.port, close: () => server.shutdown(), closeAll() {} };
+  }
+  if (HOST === "bun") {
+    const server = Bun.serve({ hostname, port, fetch: web });
+    // Bun's `stop()` lets those answering finish; `stop(true)` ends them.
+    return { port: server.port, close: () => server.stop(), closeAll: () => void setTimeout(() => server.stop(true), 250).unref?.() };
+  }
+  if (!isNode) throw new CairnHostError("this host can't listen for requests: it serves by calling `serve.handle(request)`");
+  const http = await import("node:http");
+  const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  // The body's bytes as text, or a throw for bytes that aren't UTF-8. Node's own check and
+  // its own decoding take two thirds of what the decoder does, and a body nearly always
+  // comes as one piece, which needs no joining.
+  const { isUtf8 } = await import("node:buffer");
+  const text = (chunks) => {
+    const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+    if (typeof isUtf8 !== "function") return strict.decode(bytes);
+    if (!isUtf8(bytes)) throw new TypeError("not UTF-8");
+    return bytes.toString("utf8");
+  };
+  const server = http.createServer((req, res) => {
+    const headers = [];
+    for (const name in req.headers) {
+      const value = req.headers[name];
+      headers.push([name, Array.isArray(value) ? value.join(", ") : value]);
+    }
+    // A body past the limit is refused as soon as that is known, and what is still
+    // arriving is dropped as it comes, so the caller can read the refusal; one that keeps
+    // coming loses its connection.
+    const read = (max, asBytes) =>
+      new Promise((resolve) => {
+        const chunks = [];
+        let size = 0;
+        if (Number(req.headers["content-length"]) > max) resolve(null);
+        req.on("data", (chunk) => {
+          size += chunk.length;
+          if (size > max) {
+            chunks.length = 0;
+            resolve(null);
+            if (size > 8 * max) req.socket.destroy();
+          } else chunks.push(chunk);
+        });
+        req.on("end", () => {
+          if (asBytes) return resolve(chunks.length === 1 ? chunks[0] : Buffer.concat(chunks));
+          try {
+            resolve(text(chunks));
+          } catch {
+            resolve(undefined);
+          }
+        });
+        req.on("error", () => resolve(undefined));
+      });
+    answer(req.method, req.url, headers, req.rawHeaders.length >> 1, read, true).then((a) => {
+      const flat = [];
+      for (const [name, value] of a.headers) flat.push(name, value);
+      res.writeHead(a.status, flat);
+      if (a.stream) {
+        if (a.bodiless) {
+          res.end();
+          a.stream.attach({ ...NO_BODY });
+          return;
+        }
+        // Sent at once, so the reader has the head before the first item.
+        res.flushHeaders();
+        const sink = nodeSink(res);
+        res.on("close", () => {
+          if (!res.writableFinished) sink.left?.();
+        });
+        a.stream.attach(sink);
+        // A reader who left while the handler was still working gave its `close` before
+        // anyone listened for it.
+        if (res.destroyed || res.socket?.destroyed) sink.left?.();
+        return;
+      }
+      res.end(req.method === "HEAD" ? undefined : a.body);
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, hostname, resolve);
+  });
+  return {
+    port: server.address().port,
+    // No new connection is taken, and one with nothing in flight is closed; those
+    // answering are let finish (decision 0084). When the stop is over, what is left has a
+    // moment to carry its answer away.
+    close: () => {
+      server.close();
+      server.closeIdleConnections?.();
+    },
+    closeAll: () => {
+      // The last answer may still be on its way out: its connection is idle a turn later.
+      setImmediate(() => server.closeIdleConnections?.());
+      setTimeout(() => server.closeAllConnections?.(), 250).unref?.();
+    },
+  };
+}
+
+// One server for a program, shared by every instance of it. `spawn` makes one more
+// instance and runs it; `emit` writes a log record.
+function makeServer(options, spawn, emit) {
+  const config = options.serve !== null && typeof options.serve === "object" ? options.serve : { __proto__: null };
+  const sized = (name) => (Number.isInteger(config[name]) && config[name] > 0 ? config[name] : SERVE_DEFAULTS[name]);
+  const maxInstances = sized("instances");
+  const maxQueue = sized("queue");
+  const maxBody = sized("maxBody");
+  const maxHeaders = sized("maxHeaders");
+  const stallMs = sized("stall");
+  const quietMs = sized("quiet");
+  const drainMs = sized("drain");
+  const encoder = new TextEncoder();
+  // A worker (Cloudflare's, a browser's) ends what one request started when that request
+  // is over, and won't let another request wake it: an instance left waiting there for
+  // its next request would never answer it. So in a worker each request has an instance
+  // made for it: after its one request its `Http.Serve` returns, the rest of the program
+  // runs, and the answer goes out when it has finished, so nothing of it outlives the
+  // request. (An instance left paused is never freed.) Anywhere else an instance answers
+  // one request after another. `serve.fresh` says which, where the host knows better.
+  const fresh = typeof config.fresh === "boolean" ? config.fresh : HOST === "web" || IN_WORKERD;
+  const seats = new Set();
+  // Instances waiting for a request, and requests waiting for an instance.
+  const idle = [];
+  const queue = [];
+  let count = 0;
+  let stopped = false;
+  let failure = null;
+  let listener = null;
+  let opening = false;
+  // Instances the server is starting: those not made yet, and (`soon`) those made or not
+  // that haven't asked for their first request. And how many in a row ended without ever
+  // asking: a program that can't reach its `Http.Serve` isn't started again for every
+  // request.
+  let unmade = 0;
+  let unasked = 0;
+  let barren = 0;
+  const soon = () => unmade + unasked;
+  let finish;
+  const finished = new Promise((resolve) => (finish = resolve));
+  let heard;
+  const listening = new Promise((resolve) => (heard = resolve));
+  // Under which a panic is logged, and which its response carries: nothing else of it.
+  const stamp = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+  const plain = (status, error, why, extra = []) => ({
+    status,
+    headers: [["content-type", "application/json"], ["cache-control", "no-store"], ...extra],
+    body: JSON.stringify(why === undefined ? { error } : { error, why }),
+  });
+  // What went wrong inside is in the log, under the id this carries, and nowhere else.
+  const internal = (id) => ({
+    status: 500,
+    headers: [["content-type", "application/json"], ["cache-control", "no-store"], ["x-request-id", id]],
+    body: JSON.stringify({ error: "internal", requestId: id }),
+  });
+
+  // A handler's answer as it goes out (chapter 7): `no-store` unless it was declared
+  // public and the handler asked for nothing that says who is calling, and `Vary` from
+  // the headers the handler asked for.
+  const made = (a, id) => {
+    let status = a.status;
+    if (!Number.isInteger(status) || status < 200 || status > 599) {
+      emit("ERROR", "Std.Http", "http.response.refused", `a handler answered with the status ${status}, which isn't one`, [["http.request.id", id]]);
+      return { ...internal(id), refused: true };
+    }
+    const events = a.stream?.kind === "events";
+    const headers = [];
+    let type = a.contentType;
+    for (let i = 0; i < a.names.length; i++) {
+      const name = a.names[i].toLowerCase();
+      // A name or a value that would start another header or another response is dropped.
+      if (!HEADER_NAME.test(name) || !HEADER_VALUE.test(a.values[i]) || HOSTS_OWN.has(name)) continue;
+      if (name === "content-type") type = a.values[i];
+      else headers.push([name, a.values[i]]);
+    }
+    const bodiless = status === 204 || status === 205 || status === 304;
+    if (type !== "" && !bodiless && HEADER_VALUE.test(type)) headers.push(["content-type", type]);
+    const personal = a.seen.includes("authorization") || a.seen.includes("cookie");
+    if (a.maxAge >= 0 && personal) {
+      emit("WARN", "Std.Http", "http.response.not_public", "a response declared `Public` was sent `no-store`: its handler asked for `Authorization` or `Cookie`", [["http.request.id", id]]);
+    }
+    headers.push(["cache-control", a.maxAge >= 0 && !personal && !events ? `public, max-age=${Math.floor(a.maxAge)}` : "no-store"]);
+    // The commonest proxy holds a response back until it has all of it, unless told.
+    if (events) headers.push(["x-accel-buffering", "no"]);
+    const vary = a.seen.filter((name) => HEADER_NAME.test(name) && name !== "host").sort();
+    if (vary.length > 0) headers.push(["vary", vary.join(", ")]);
+    return { status, headers, body: bodiless ? "" : a.content };
+  };
+
+  // Starts as many instances as there are requests waiting, up to the pool's size.
+  const grow = () => {
+    while (!stopped && soon() < queue.length && seats.size + unmade < maxInstances) {
+      if (barren >= 3) {
+        // The program ends, or panics, before it serves: nothing will ever take these.
+        for (const job of queue.splice(0)) job.resolve({ gone: true });
+        return;
+      }
+      // An instance the host made and never ran (an edge worker's first) before a new one.
+      const unrun = [...seats].find((seat) => !seat.entered && !seat.awaited && seat.enter);
+      let run;
+      if (unrun) {
+        unrun.awaited = true;
+        unasked++;
+        run = unrun.enter();
+      } else {
+        unmade++;
+        const asked = { __proto__: null, seat: null };
+        run = spawn(asked).then(
+          (made) => made.call("main"),
+          (error) => {
+            // It couldn't be made at all (the host is out of memory, say): the requests
+            // counting on it are counted again.
+            if (asked.seat) asked.seat.died(error);
+            else {
+              unmade = Math.max(0, unmade - 1);
+              barren++;
+            }
+            emit("ERROR", "Std.Http", "http.instance.failed", String(error?.message ?? error), [["error.kind", "Host"]]);
+            grow();
+          },
+        );
+      }
+      // How it ends is the instance's own to say (`closed`, `died`).
+      Promise.resolve(run).catch(() => {});
+    }
+  };
+
+  // A request's record is written when its answer has gone, where the loader is the one
+  // listening and so knows it has: writing it first kept every caller waiting 17 µs for
+  // a line it never sees (decision 0079's benchmark). A host that calls `serve.handle`
+  // has the record by the time it has the answer, as before, and so does a server that
+  // is stopping, which may not be there afterwards.
+  const unwritten = [];
+  const written = () => {
+    // Each is tried: a sink that throws on one loses that one, not the rest. The first
+    // thing thrown is thrown on, as it was when a record was written in its request.
+    let failed = null;
+    for (const record of unwritten.splice(0)) {
+      try {
+        emit(...record);
+      } catch (e) {
+        failed ??= { thrown: e };
+      }
+    }
+    if (failed) throw failed.thrown;
+  };
+  const record = (after, ...given) => {
+    if (!after || stopped || typeof setImmediate !== "function") return emit(...given);
+    unwritten.push(given);
+    if (unwritten.length === 1) setImmediate(written);
+  };
+
+  const answer = async (method, url, headers, lines, read, listened = false) => {
+    const began = performance.now();
+    const id = `${stamp}-${++count}`;
+    method = String(method).toUpperCase();
+    const path = url.split("?")[0].split("#")[0];
+    const done = (a, more = []) => {
+      const ms = Math.round((performance.now() - began) * 1000) / 1000;
+      record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, [
+        ["http.request.method", method],
+        ["url.path", path],
+        ["http.response.status_code", a.status],
+        ["duration_ms", ms],
+        ["http.request.id", id],
+        ...more,
+      ]);
+      return a;
+    };
+    if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    if (lines > maxHeaders) return done(plain(431, "refused", `more than ${maxHeaders} headers`));
+    if (!onPurpose(method, headers)) {
+      return done(plain(403, "refused", "a `POST` a page on another site could send unasked: send it as `application/json`"));
+    }
+    let content = "";
+    let raw;
+    if (method !== "GET" && method !== "HEAD") {
+      let sent = "";
+      for (const [name, value] of headers) if (name === "content-type") sent = value;
+      // Bytes, unless it was sent as text (decision 0082).
+      const asBytes = !sentAsText(sent);
+      const got = await read(maxBody, asBytes);
+      if (got === null) return done(plain(413, "refused", `a body of more than ${maxBody} bytes`));
+      if (got === undefined) return done(plain(400, "refused", asBytes ? "a body that didn't arrive whole" : "a body sent as text that isn't UTF-8"));
+      if (asBytes) raw = got;
+      else content = got;
+      // Stopped while the body was arriving: no instance is coming for it, and left in
+      // the queue it was never answered and never logged.
+      if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    }
+    let type = "";
+    const flat = [raw === undefined ? "1" : "2", id, method, url, content, ""];
+    for (const [name, value] of headers) {
+      if (name === "content-type") type = value;
+      flat.push(name, value);
+    }
+    flat[5] = type;
+    const a = await new Promise((resolve) => {
+      const job = { id, flat, raw, method, resolve, stream: null };
+      const waiting = idle.shift();
+      if (waiting) return waiting.give(job);
+      // The queue's bound is on requests no instance is coming for: one being started,
+      // and one that could still be, each takes a request of its own.
+      const coming = soon() + Math.max(0, maxInstances - seats.size - unmade);
+      if (queue.length >= maxQueue + coming) return resolve({ full: true });
+      queue.push(job);
+      grow();
+    });
+    if (a.full) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
+    if (a.gone) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    if (a.panic !== undefined) {
+      panicked(id, a.panic);
+      return done(internal(id));
+    }
+    // A streamed answer: its head now, and its record when its stream is over, saying how
+    // it ended and how much was sent (decision 0083).
+    if (a.stream) {
+      const head = made(a, id);
+      if (head.refused) {
+        a.stream.abort("refused");
+        return done(head);
+      }
+      a.stream.finish = (how, sent) => done(head, [["http.response.body.size", sent], ["cairn.stream.end", how]]);
+      return { ...head, stream: a.stream, bodiless: a.bodiless };
+    }
+    return done(made(a, id));
+  };
+
+  // A response never carries what a panic said or where it was: the log does, under the
+  // id the response carries.
+  const panicked = (id, error) => {
+    const panic = asPanic(error);
+    const frames = panic ? cairnFrames(panic) : [];
+    emit("ERROR", "Std.Http", "http.request.panic", panic ? panic.message : String(error?.message ?? error), [
+      ["http.request.id", id],
+      ["error.kind", "Panic"],
+      ["code.stacktrace", frames.join("\n")],
+    ]);
+  };
+
+  // A streamed answer (decision 0083), between the instance that hands its items over and
+  // the listener that sends them. An item is taken when the reader has taken the last; a
+  // reader that takes nothing for `stall` is given up on, which cuts the connection; and
+  // events get a comment line when nothing has been sent for `quiet`, so that a proxy
+  // doesn't take a model that is thinking for a connection that is dead.
+  const makePipe = (kind) => {
+    let sink = null;
+    let attached;
+    const ready = new Promise((resolve) => (attached = resolve));
+    // Why the reader went ("left" or "stalled"), and how the stream ended, once it has.
+    let gone = null;
+    let over = null;
+    let sent = 0;
+    let quiet = null;
+    const watchers = [];
+    const hush = () => {
+      if (quiet !== null) clearTimeout(quiet);
+      quiet = null;
+    };
+    const listen = () => {
+      hush();
+      if (kind !== "events" || gone !== null || over !== null) return;
+      quiet = setTimeout(() => {
+        quiet = null;
+        if (gone !== null || over !== null) return;
+        sink.ping(encoder.encode(": \n\n"));
+        listen();
+      }, quietMs);
+    };
+    const leave = (why) => {
+      if (gone !== null || over !== null) return;
+      gone = why;
+      hush();
+      for (const w of watchers.splice(0)) w(why === "stalled" ? 2 : 1);
+    };
+    const pipe = {
+      __proto__: null,
+      kind,
+      finish: null,
+      attach: (s) => {
+        sink = s;
+        s.left = () => leave("left");
+        attached();
+        listen();
+      },
+      left: () => leave("left"),
+      write: async (piece) => {
+        await ready;
+        if (gone !== null || over !== null) return false;
+        const bytes = typeof piece === "string" ? encoder.encode(piece) : piece;
+        if (bytes.length === 0) return true;
+        sent += bytes.length;
+        hush();
+        let timer;
+        const stalled = new Promise((resolve) => (timer = setTimeout(() => resolve("stalled"), stallMs)));
+        const took = await Promise.race([sink.write(bytes), stalled]);
+        clearTimeout(timer);
+        if (took === "stalled") {
+          leave("stalled");
+          sink.abort();
+          return false;
+        }
+        if (!took) {
+          leave("left");
+          return false;
+        }
+        listen();
+        return gone === null;
+      },
+      gone: (signal) =>
+        new Promise((resolve) => {
+          if (gone !== null) return resolve(gone === "stalled" ? 2 : 1);
+          watchers.push(resolve);
+          signal?.addEventListener(
+            "abort",
+            () => {
+              const at = watchers.indexOf(resolve);
+              if (at >= 0) watchers.splice(at, 1);
+            },
+            { once: true },
+          );
+        }),
+      // The instance says it has finished: 0, the stream ended; 1 or 2, the reader went;
+      // 3, it was never started (a `HEAD`, or a status with no body).
+      end: async (how) => {
+        if (over !== null) return;
+        over = gone ?? (how === 3 ? "empty" : "finished");
+        hush();
+        await ready;
+        if (gone !== null) sink.abort();
+        else sink.end();
+        pipe.finish?.(over, sent);
+      },
+      // A panic, or the server stopping: the connection is cut.
+      abort: async (why) => {
+        if (over !== null) return;
+        over = why;
+        hush();
+        for (const w of watchers.splice(0)) w(1);
+        await ready;
+        sink.abort();
+        pipe.finish?.(over, sent);
+      },
+    };
+    return pipe;
+  };
+
+  // The same, for a host that hands over a `Request` and wants a `Response`: Deno, Bun,
+  // and an edge worker, whose `fetch` is `serve.handle`.
+  const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const web = async (request) => {
+    const headers = [];
+    for (const [name, value] of request.headers) headers.push([name.toLowerCase(), value]);
+    const full = request.url;
+    const from = full.indexOf("/", full.indexOf("://") + 3);
+    const read = async (max, asBytes) => {
+      if (!request.body) return Number(request.headers.get("content-length")) > max ? null : asBytes ? new Uint8Array(0) : "";
+      const reader = request.body.getReader();
+      // Too large: the rest is read and dropped, within reason, so that a client still
+      // sending it can read the answer. Past that the host ends it.
+      const drop = async (size) => {
+        try {
+          while (size <= max * 8) {
+            const { done, value } = await reader.read();
+            if (done) return null;
+            size += value.length;
+          }
+          await reader.cancel();
+        } catch {
+          // The client went away.
+        }
+        return null;
+      };
+      if (Number(request.headers.get("content-length")) > max) return drop(0);
+      const chunks = [];
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > max) return drop(size);
+        chunks.push(value);
+      }
+      const all = new Uint8Array(size);
+      let at = 0;
+      for (const chunk of chunks) {
+        all.set(chunk, at);
+        at += chunk.length;
+      }
+      if (asBytes) return all;
+      try {
+        return strict.decode(all);
+      } catch {
+        return undefined;
+      }
+    };
+    const a = await answer(request.method, from < 0 ? "/" : full.slice(from), headers, headers.length, read);
+    if (a.stream) {
+      if (a.bodiless) {
+        a.stream.attach({ ...NO_BODY });
+        return new Response(null, { status: a.status, headers: a.headers });
+      }
+      const sink = webSink();
+      a.stream.attach(sink);
+      return new Response(sink.body, { status: a.status, headers: a.headers });
+    }
+    const bodiless = request.method === "HEAD" || a.status === 204 || a.status === 205 || a.status === 304;
+    // No body at all for an empty one, or the host says what type the nothing is.
+    return new Response(bodiless || a.body === "" ? null : a.body, { status: a.status, headers: a.headers });
+  };
+
+  // Where the host's configuration says, on this machine unless it names another address
+  // (decision 0072); `listen: false` for a host that calls `serve.handle` itself.
+  const open = async () => {
+    if (opening || config.listen === false || !(isNode || HOST === "deno")) return;
+    opening = true;
+    const given = typeof config.listen === "string" ? config.listen : (hostEnv("CAIRN_LISTEN") ?? "");
+    const at = given.lastIndexOf(":");
+    const hostname = (at > 0 ? given.slice(0, at) : given.includes(".") || given === "localhost" ? given : "") || "127.0.0.1";
+    const port = Number(at >= 0 ? given.slice(at + 1) : given === "" || hostname === given ? (hostEnv("PORT") ?? 8080) : given);
+    try {
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new CairnHostError(`\`${given}\` isn't an address to listen on: write \`127.0.0.1:8080\``);
+      if (!loopback(hostname)) {
+        throw new CairnHostError(
+          `listening on \`${hostname}\` would serve beyond this machine, which needs TLS or a layer that authenticates in front (decision 0072), and this loader can't yet be told there is one: listen on 127.0.0.1 behind it`,
+        );
+      }
+      listener = await serveListen(hostname, port, answer, web);
+      if (stopped) return listener.close();
+      emit("INFO", "Std.Http", "http.listening", `listening on http://${hostname}:${listener.port}`, [
+        ["server.address", hostname],
+        ["server.port", listener.port],
+      ]);
+      heard({ hostname, port: listener.port });
+    } catch (error) {
+      failure = error instanceof CairnHostError ? error : new CairnHostError(`can't listen on ${hostname}:${port}: ${error?.message ?? error}`);
+      stop();
+    }
+  };
+
+  // A stop takes no new request, answers those waiting for an instance with a `503`, and
+  // lets the requests in flight finish, each instance's `Http.Serve` returning once its
+  // own has (decision 0084). What is still in flight after `drain` is cut off: a `503`
+  // for an answer not yet given, a streamed answer cut, and the instance's tasks
+  // cancelled where they wait. The server is finished when the last is over.
+  let draining = null;
+  let over = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    listener?.close();
+    for (const waiting of idle.splice(0)) waiting.end();
+    for (const job of queue.splice(0)) job.resolve({ gone: true });
+    heard(null);
+    draining = setTimeout(cutOff, drainMs);
+    drained();
+  };
+  const cutOff = () => {
+    for (const seat of seats) {
+      const job = seat.current;
+      if (!job) continue;
+      seat.current = null;
+      if (job.stream) job.stream.abort("stopped");
+      else job.resolve({ gone: true });
+      seat.cancel?.();
+    }
+    end();
+  };
+  // Whether a stop's last request in flight is over: then the server is.
+  const drained = () => {
+    if (!stopped || over) return;
+    for (const seat of seats) if (seat.current) return;
+    end();
+  };
+  const end = () => {
+    if (over) return;
+    over = true;
+    clearTimeout(draining);
+    listener?.closeAll?.();
+    // A sink that throws must not keep the server from finishing: `stopped` is set, so
+    // a second `stop` would do nothing, and whoever waits for `finished` would wait on.
+    try {
+      written();
+    } finally {
+      finish();
+    }
+  };
+
+  // An instance's place: what `cairn:serve` is to it.
+  const seat = (asked) => {
+    // `awaited`: the server started it, and counts on it asking for a request.
+    const mine = { __proto__: null, current: null, held: null, entered: false, asked: false, awaited: false, given: false, enter: null, cancel: null };
+    // An instance the server asked for, which says so with what it was asked with.
+    if (asked) {
+      asked.seat = mine;
+      unmade = Math.max(0, unmade - 1);
+      unasked++;
+      mine.awaited = true;
+    }
+    seats.add(mine);
+    const settle = () => {
+      if (mine.awaited) {
+        mine.awaited = false;
+        unasked = Math.max(0, unasked - 1);
+      }
+    };
+    const leave = () => {
+      seats.delete(mine);
+      const at = idle.findIndex((waiting) => waiting.seat === mine);
+      if (at >= 0) idle.splice(at, 1);
+      settle();
+      if (!mine.asked) {
+        mine.asked = true;
+        barren++;
+      }
+    };
+    // The answer of an instance made for one request, kept until the instance was over.
+    const sent = () => {
+      const held = mine.held;
+      mine.held = null;
+      if (held) held.job.resolve(held.answer);
+    };
+    mine.exports = {
+      // The next request, as a list: whether there is one, its id, method, URL, body and
+      // content type, then each header's name and value.
+      next: (signal) =>
+        new Promise((resolve, reject) => {
+          if (!mine.asked) {
+            mine.asked = true;
+            mine.entered = true;
+            settle();
+            barren = 0;
+            open();
+          }
+          // A request left unanswered (its handler was never reached) is answered now.
+          const left = mine.current;
+          mine.current = null;
+          if (left?.stream) left.stream.abort("left");
+          else if (left) left.resolve({ gone: true });
+          if (stopped) return resolve(["0"]);
+          // It has answered the request it was made for: serving is over for it.
+          if (fresh && mine.given) return resolve(["0"]);
+          const give = (job) => {
+            mine.given = true;
+            mine.current = job;
+            resolve(job.flat);
+          };
+          const job = queue.shift();
+          if (job) return give(job);
+          const waiting = { seat: mine, give, end: () => resolve(["0"]) };
+          idle.push(waiting);
+          signal?.addEventListener("abort", () => {
+            const at = idle.indexOf(waiting);
+            if (at >= 0) idle.splice(at, 1);
+            reject(new Error("cancelled"));
+          });
+        }),
+      // A streamed answer (decision 0083): its head, which goes out at once; its items, each
+      // taken when the reader has taken the last; a wait that ends when the reader goes;
+      // and its end. The request stays this instance's until then.
+      head: (id, status, names, values, contentType, maxAge, seen, kind) => {
+        const job = mine.current;
+        if (!job || job.id !== id || job.stream) return false;
+        const bodiless = job.method === "HEAD" || status === 204 || status === 205 || status === 304;
+        job.stream = makePipe(String(kind));
+        job.resolve({ status, names, values, content: "", contentType, maxAge: Number(maxAge), seen, stream: job.stream, bodiless });
+        return !bodiless;
+      },
+      chunk: (id, bytes) => {
+        const job = mine.current;
+        return job && job.id === id && job.stream ? job.stream.write(bytes) : Promise.resolve(false);
+      },
+      text: (id, piece) => {
+        const job = mine.current;
+        return job && job.id === id && job.stream ? job.stream.write(String(piece)) : Promise.resolve(false);
+      },
+      gone: (id, signal) => {
+        const job = mine.current;
+        return job && job.id === id && job.stream ? job.stream.gone(signal) : Promise.resolve(1);
+      },
+      end: (id, how) => {
+        const job = mine.current;
+        if (!job || job.id !== id || !job.stream) return;
+        mine.current = null;
+        job.stream.end(Number(how));
+        drained();
+      },
+      // The bytes of the request being answered, when it said `2` (decision 0082).
+      bytes: (id) => {
+        const job = mine.current;
+        return job && job.id === id && job.raw !== undefined ? job.raw : new Uint8Array(0);
+      },
+      respond: (id, status, names, values, content, raw, contentType, maxAge, seen) => {
+        const job = mine.current;
+        if (!job || job.id !== id) return;
+        mine.current = null;
+        // An answer of bytes goes out as they are.
+        const answer = { status, names, values, content: raw ?? content, contentType, maxAge: Number(maxAge), seen };
+        // An instance made for this request: its answer goes out when it has finished.
+        if (fresh) mine.held = { job, answer };
+        else job.resolve(answer);
+        drained();
+      },
+    };
+    // The instance panicked: its request is answered with a `500`, and it is replaced when
+    // a request next needs one.
+    mine.died = (error) => {
+      const job = mine.current;
+      mine.current = null;
+      const served = mine.asked;
+      leave();
+      sent();
+      if (job?.stream) {
+        panicked(job.id, error);
+        job.stream.abort("panic");
+      } else if (job) job.resolve({ panic: error });
+      else if (served && !stopped) {
+        const panic = asPanic(error);
+        emit("ERROR", "Std.Http", "http.instance.panic", panic ? panic.message : String(error?.message ?? error), [["error.kind", "Panic"]]);
+      }
+      drained();
+      grow();
+    };
+    // The instance's program finished.
+    mine.closed = () => {
+      const job = mine.current;
+      mine.current = null;
+      leave();
+      sent();
+      if (job?.stream) job.stream.abort("left");
+      else if (job) job.resolve({ gone: true });
+      drained();
+      grow();
+    };
+    return mine;
+  };
+
+  return {
+    seat,
+    front: {
+      // `export default { fetch: serve.handle }` is an edge worker.
+      handle: web,
+      stop,
+      finished,
+      listening,
+      get serving() {
+        return count > 0 || listener !== null || [...seats].some((s) => s.asked);
+      },
+      get failure() {
+        return failure;
+      },
+    },
+  };
+}
+
+// A program that serves, started from a command line (`run`): an interrupt stops it, and
+// so does the going of `cairn run`, which can't hand on a signal sent to it alone (a
+// `kill`, where a terminal's Ctrl-C reaches both) and so says who it is. One instance
+// ending, by a panic or because it was stopped, doesn't end the others: the server is
+// over when it says so, and what this gives back waits for that and is the exit code.
+function commandServes(serving, watch, finish) {
+  const stop = () => serving.stop();
+  if (HOST === "deno") {
+    for (const signal of ["SIGINT", "SIGTERM"]) {
+      try {
+        Deno.addSignalListener(signal, stop);
+      } catch {
+        // A host that has no such signal.
+      }
+    }
+  } else if (watch) {
+    // The first stops the server. The same twice within a second is one, delivered twice:
+    // a terminal's Ctrl-C reaches the program, and `cairn run` hands it on as well. One
+    // after that ends the program at once, as an interrupt does by default.
+    let first = 0;
+    const signalled = (signal) => {
+      const now = Date.now();
+      if (first === 0) {
+        first = now;
+        stop();
+      } else if (now - first >= 1000) {
+        process.off("SIGINT", signalled);
+        process.off("SIGTERM", signalled);
+        process.kill(process.pid, signal);
+      }
+    };
+    process.on("SIGINT", signalled);
+    process.on("SIGTERM", signalled);
+  }
+  const parent = Number(hostEnv("CAIRN_RUN_PARENT") ?? 0);
+  if (parent > 0 && watch) {
+    const timer = setInterval(() => {
+      if (process.ppid === parent) return;
+      clearInterval(timer);
+      stop();
+    }, 500);
+    timer.unref?.();
+  }
+  return async () => {
+    await serving.finished;
+    finish();
+    if (serving.failure) console.error("error: " + serving.failure.message);
+    return serving.failure ? 2 : 0;
+  };
+}
+
+const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.serve() };
+// @end serve
+
+// @region crypto: left out of a module that binds none of `cairn:crypto` (`loader_js_for`).
+// `Std.Crypto`'s part that holds no key (decisions 0036, 0075 and 0085), over the host's Web
+// Cryptography. Bytes come in as copies and go back as new arrays. A host without an
+// algorithm says so, never answering `false` for it.
+// The host's functions as the loader found them, so that what a binding's JavaScript puts
+// on `SubtleCrypto.prototype` later answers nothing here.
+const SUBTLE = (() => {
+  const s = globalThis.crypto?.subtle;
+  if (!s) return null;
+  const take = (name) => {
+    const f = s[name];
+    return (...args) => apply(f, s, args);
+  };
+  return { __proto__: null, digest: take("digest"), sign: take("sign"), verify: take("verify"), importKey: take("importKey"), generateKey: take("generateKey") };
+})();
+const subtleOf = () => {
+  if (!SUBTLE) throw new Error("this host has no Web Cryptography (`crypto.subtle`): in a browser, a page served over HTTPS has it");
+  return SUBTLE;
+};
+const unsupported = (e, what) => {
+  if (e?.name === "NotSupportedError") throw new Error(`this host's Web Cryptography has no ${what}`);
+};
+const cryptoDigest = async (bits, data) => new Uint8Array(await subtleOf().digest(bits === 512 ? "SHA-512" : "SHA-256", data));
+// Each side's HMAC under a key made for this one call, compared: how long it takes says
+// nothing about where `a` and `b` differ (decision 0036).
+const cryptoEqual = async (a, b) => {
+  const subtle = subtleOf();
+  const key = await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const x = new Uint8Array(await subtle.sign("HMAC", key, a));
+  const y = new Uint8Array(await subtle.sign("HMAC", key, b));
+  let differ = 0;
+  for (let i = 0; i < x.length; i++) differ |= x[i] ^ y[i];
+  return differ === 0;
+};
+// An ECDSA signature in DER, `SEQUENCE { INTEGER r, INTEGER s }`, as the 64 bytes of `r`
+// then `s` that Web Crypto checks; anything else is `null`. Read strictly, as DER is one
+// encoding of a value and no other: a length in its short form (a P-256 signature is never
+// 128 bytes), and each integer positive and with no zero byte it doesn't need.
+const rawSignature = (der) => {
+  if (der.length === 64) return der;
+  if (der.length < 8 || der.length > 72 || der[0] !== 0x30 || der[1] !== der.length - 2) return null;
+  let at = 2;
+  const out = new Uint8Array(64);
+  for (let k = 0; k < 2; k++) {
+    if (der[at] !== 0x02) return null;
+    let n = der[at + 1];
+    at += 2;
+    if (!(n >= 1 && n <= 33) || at + n > der.length) return null;
+    if (der[at] & 0x80) return null;
+    if (der[at] === 0) {
+      if (n === 1 || !(der[at + 1] & 0x80)) {
+        // A zero by itself is the number zero, which no signature holds; any other
+        // leading zero must be there to keep the number positive.
+        return null;
+      }
+      at++;
+      n--;
+    }
+    if (n > 32) return null;
+    out.set(der.subarray(at, at + n), k * 32 + 32 - n);
+    at += n;
+  }
+  return at === der.length ? out : null;
+};
+// Whether the host's Ed25519 gives right answers, asked once with two of RFC 8032's own
+// tests (a message of no bytes and one of one byte): an implementation that answers `false`
+// for a good signature would have a program call it forged. One that fails the first only
+// can't be trusted with an empty message; one that fails the second, with none.
+const hex = (s) => Uint8Array.from(s.match(/../g), (b) => parseInt(b, 16));
+const ED_TESTS = [
+  ["d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "", "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"],
+  ["3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72", "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"],
+];
+let edChecked = null;
+const edTrusted = () =>
+  (edChecked ??= (async () => {
+    const subtle = subtleOf();
+    const answers = [];
+    for (const [k, m, s] of ED_TESTS) {
+      try {
+        const key = await subtle.importKey("raw", hex(k), { name: "Ed25519" }, false, ["verify"]);
+        answers.push(await subtle.verify("Ed25519", key, hex(s), m === "" ? new Uint8Array(0) : hex(m)));
+      } catch (e) {
+        unsupported(e, "Ed25519");
+        answers.push(false);
+      }
+    }
+    return { any: answers[1], empty: answers[0] && answers[1] };
+  })());
+const cryptoVerify = async (algorithm, key, message, signature) => {
+  const subtle = subtleOf();
+  const ed = algorithm === 1;
+  if (ed) {
+    const trusted = await edTrusted();
+    if (!trusted.any) throw new Error("this host's Ed25519 answers `false` for RFC 8032's own good signatures, so it can't be asked");
+    if (!trusted.empty && message.length === 0) {
+      throw new Error("this host's Ed25519 answers `false` for RFC 8032's good signature on an empty message, so it can't be asked about one");
+    }
+  }
+  const params = ed ? { name: "Ed25519" } : { name: "ECDSA", namedCurve: "P-256" };
+  if (ed && (key.length !== 32 || signature.length !== 64)) return false;
+  const raw = ed ? signature : rawSignature(signature);
+  if (raw === null) return false;
+  let imported;
+  try {
+    imported = await subtle.importKey("raw", key, params, false, ["verify"]);
+  } catch (e) {
+    unsupported(e, ed ? "Ed25519" : "ECDSA on P-256");
+    return false;
+  }
+  try {
+    return await subtle.verify(ed ? "Ed25519" : { name: "ECDSA", hash: "SHA-256" }, imported, raw, message);
+  } catch (e) {
+    unsupported(e, ed ? "Ed25519" : "ECDSA on P-256");
+    return false;
+  }
+};
+// A coordinate of a key: 32 bytes as base64url, 43 characters, the last carrying no bits
+// that are no part of them (one spelling for one key).
+const b64url = (s, what) => {
+  if (typeof s !== "string" || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(s)) throw new Error(`its \`${what}\` isn't 32 bytes as base64url`);
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=");
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+// A COSE key's CBOR (RFC 8949): the items a key is written with, and no deeper than a key is.
+const cbor = (bytes) => {
+  let at = 0;
+  const need = (n) => {
+    if (at + n > bytes.length) throw new Error("it ends in the middle of a CBOR item");
+  };
+  const item = (depth) => {
+    if (depth > 4) throw new Error("its CBOR is nested deeper than a key is");
+    need(1);
+    const first = bytes[at++];
+    const major = first >> 5;
+    let n = first & 31;
+    // A number is written in the fewest bytes that hold it, as a COSE key's must be.
+    const short = () => {
+      throw new Error("its CBOR writes a number in more bytes than it needs");
+    };
+    if (n === 24) (need(1), (n = bytes[at++]), n < 24 && short());
+    else if (n === 25) (need(2), (n = (bytes[at] << 8) | bytes[at + 1]), (at += 2), n < 256 && short());
+    else if (n === 26) (need(4), (n = ((bytes[at] << 24) >>> 0) + ((bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3])), (at += 4), n < 65536 && short());
+    else if (n > 23) throw new Error("its CBOR has an item a key doesn't use");
+    if (major === 0) return n;
+    if (major === 1) return -1 - n;
+    if (major === 2 || major === 3) {
+      need(n);
+      const piece = bytes.slice(at, (at += n));
+      return major === 2 ? piece : new TextDecoder("utf-8", { fatal: true }).decode(piece);
+    }
+    if (major === 4) {
+      if (n > 64) throw new Error("its CBOR has a list longer than a key holds");
+      return Array.from({ length: n }, () => item(depth + 1));
+    }
+    if (major === 5) {
+      if (n > 64) throw new Error("its CBOR map is larger than a key is");
+      const map = new Map();
+      for (let i = 0; i < n; i++) {
+        const k = item(depth + 1);
+        // Two of one label, and two readers could take the key for two different keys.
+        if (map.has(k)) throw new Error(`its CBOR map has the label ${typeof k === "number" ? k : "it uses"} twice`);
+        map.set(k, item(depth + 1));
+      }
+      return map;
+    }
+    if (major === 7 && n >= 20 && n <= 22) return n === 21 ? true : n === 20 ? false : null;
+    throw new Error("its CBOR has an item a key doesn't use");
+  };
+  const v = item(0);
+  if (at !== bytes.length) throw new Error("it has more after its CBOR item");
+  return v;
+};
+// A P-256 public key from a JWK (1) or a COSE key (2), as its uncompressed point, checked to
+// be on the curve. A private key is refused: this is for checking, and its secret has no
+// business here.
+const cryptoImport = async (format, key) => {
+  let x, y;
+  if (format === 1) {
+    let jwk;
+    try {
+      jwk = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(key));
+    } catch {
+      throw new Error("it isn't JSON");
+    }
+    if (jwk === null || typeof jwk !== "object" || Array.isArray(jwk)) throw new Error("it isn't a JSON object");
+    if (jwk.kty !== "EC") throw new Error("its `kty` isn't `EC`");
+    if (jwk.crv !== "P-256") throw new Error("its `crv` isn't `P-256`");
+    if (Object.hasOwn(jwk, "d")) throw new Error("it is a private key, which this doesn't take");
+    // A key that says what it is for is taken only for this: checking an ES256 signature.
+    if (Object.hasOwn(jwk, "alg") && jwk.alg !== "ES256") throw new Error("its `alg` isn't `ES256`");
+    if (Object.hasOwn(jwk, "use") && jwk.use !== "sig") throw new Error("its `use` isn't `sig`");
+    if (Object.hasOwn(jwk, "key_ops") && !(Array.isArray(jwk.key_ops) && jwk.key_ops.includes("verify"))) throw new Error("its `key_ops` doesn't have `verify`");
+    x = b64url(jwk.x, "x");
+    y = b64url(jwk.y, "y");
+  } else {
+    const map = cbor(key);
+    if (!(map instanceof Map)) throw new Error("it isn't a CBOR map");
+    if (map.get(1) !== 2) throw new Error("its `kty` (1) isn't 2, an elliptic curve");
+    if (map.get(-1) !== 1) throw new Error("its `crv` (-1) isn't 1, P-256");
+    if (map.has(3) && map.get(3) !== -7) throw new Error("its `alg` (3) isn't -7, ES256");
+    if (map.has(-4)) throw new Error("it is a private key, which this doesn't take");
+    if (map.has(4) && !(Array.isArray(map.get(4)) && map.get(4).includes(2))) throw new Error("its `key_ops` (4) doesn't have 2, verify");
+    x = map.get(-2);
+    y = map.get(-3);
+    if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array)) throw new Error("its `x` (-2) and `y` (-3) aren't bytes");
+  }
+  if (x.length !== 32 || y.length !== 32) throw new Error("its `x` and `y` aren't 32 bytes each");
+  const point = new Uint8Array(65);
+  point[0] = 4;
+  point.set(x, 1);
+  point.set(y, 33);
+  try {
+    await subtleOf().importKey("raw", point, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  } catch (e) {
+    unsupported(e, "ECDSA on P-256");
+    throw new Error("its point isn't on P-256");
+  }
+  return point;
+};
+const OWN_CRYPTO = {
+  __proto__: null,
+  needs: null,
+  exports: { __proto__: null, digest: cryptoDigest, equal: cryptoEqual, verify: cryptoVerify, import: cryptoImport },
+};
+// @end crypto
+
+// @region dom: left out of a module that binds none of `cairn:dom` (`loader_js_for`).
+// `Std.Dom`, the page kit (decision 0085): text is never markup, nothing set runs text as
+// code, and events arrive as streams. A page only: anywhere else the program is refused
+// before it starts.
+//
+// What it guards against is the text a program puts on the page, a user's or a model's, and
+// a program that was granted `Dom` and nothing more. So: no `script` element is ever written
+// to, whoever made it (one the page holds as data would run once given a type and a text);
+// an address is one of a few schemes, never `javascript:` or a `data:` page; nothing is set
+// that redirects the page's own requests (`base`, a `meta` refresh) or that runs its value
+// (`on...`, `srcdoc`); and the page's methods are the ones taken here, from the prototypes,
+// so an element named `body` or `querySelector` changes nothing the kit does.
+const domWarned = new Set();
+const domWarn = (message) => {
+  if (domWarned.has(message)) return;
+  domWarned.add(message);
+  console.warn(`Std.Dom: ${message}`);
+};
+const DOM_ADDRESSES = new Set(["href", "src", "action", "formaction", "data", "poster", "cite", "background", "xlink:href", "ping", "manifest", "codebase", "lowsrc", "dynsrc", "longdesc", "usemap"]);
+const DOM_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
+const DOM_PICTURE = /^data:image\/(?:png|jpeg|gif|webp|avif)[;,]/i;
+const DOM_ANIMATED = new Set(["animate", "set", "animatetransform", "animatemotion"]);
+const DOM_ANIMATES = new Set(["attributename", "to", "from", "values", "by", "href", "xlink:href"]);
+// The scheme of an address that isn't one a page may be sent to, or null. Read as a browser
+// reads it: the spaces and control characters it starts with dropped, and tabs and line
+// breaks taken out wherever they are.
+const domScheme = (value) => {
+  const read = value.replace(/^[\u0000- ]+/, "").replace(/[\t\n\r]/g, "");
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(read);
+  if (scheme === null) return null;
+  const s = scheme[1].toLowerCase();
+  return DOM_SCHEMES.has(s) || DOM_PICTURE.test(read) ? null : s;
+};
+// An element's events, as an async iterable: listening starts at the first `next()` and
+// stops at `return()`; up to 256 wait, and past that the oldest goes, with one warning a
+// stream.
+const domEvents = (dom, target, type, made) => ({
+  [Symbol.asyncIterator]() {
+    const queue = [];
+    let waiting = null;
+    let listening = false;
+    let done = false;
+    let dropped = false;
+    const listener = (event) => {
+      const item = made(event);
+      if (item === undefined) return;
+      if (waiting) {
+        const w = waiting;
+        waiting = null;
+        return w({ value: item, done: false });
+      }
+      if (queue.length === 256) {
+        queue.shift();
+        if (!dropped) {
+          dropped = true;
+          console.warn(`Std.Dom: more than 256 \`${type}\` events waited for a loop, and the oldest were dropped`);
+        }
+      }
+      queue.push(item);
+    };
+    return {
+      next() {
+        if (done) return Promise.resolve({ value: undefined, done: true });
+        if (!listening) {
+          listening = true;
+          apply(dom.listen, target, [type, listener]);
+        }
+        if (queue.length > 0) return Promise.resolve({ value: queue.shift(), done: false });
+        return new Promise((resolve) => (waiting = resolve));
+      },
+      return() {
+        done = true;
+        if (listening) apply(dom.unlisten, target, [type, listener]);
+        queue.length = 0;
+        if (waiting) {
+          const w = waiting;
+          waiting = null;
+          w({ value: undefined, done: true });
+        }
+        return Promise.resolve({ value: undefined, done: true });
+      },
+    };
+  },
+});
+const OWN_DOM = {
+  __proto__: null,
+  needs: "Dom",
+  exports: () => {
+    if (typeof document === "undefined" || typeof Document !== "function" || typeof Element !== "function") {
+      throw new CairnHostError("this program uses `Std.Dom`, which runs in a browser page, and this host has no page");
+    }
+    // The page's own methods, from the prototypes: an element can shadow any of them on
+    // the document or on a form by its `name` (`<img name="body">`, `<input name="append">`).
+    const got = (proto, name) => Object.getOwnPropertyDescriptor(proto, name)?.get;
+    const set = (proto, name) => Object.getOwnPropertyDescriptor(proto, name)?.set;
+    const D = Document.prototype;
+    const E = Element.prototype;
+    const N = Node.prototype;
+    const dom = {
+      __proto__: null,
+      listen: EventTarget.prototype.addEventListener,
+      unlisten: EventTarget.prototype.removeEventListener,
+    };
+    const body = got(D, "body");
+    const local = got(E, "localName");
+    const classes = got(E, "classList");
+    const text = got(N, "textContent");
+    const setText = set(N, "textContent");
+    const prevent = Event.prototype.preventDefault;
+    const tokens = DOMTokenList.prototype;
+    const fields = [HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement];
+    const valueOf = (e, which) => {
+      for (const C of fields) if (e instanceof C) return which(C.prototype, "value");
+      return undefined;
+    };
+    const named = (e) => String(apply(local, e, [])).toLowerCase();
+    const has = (e, name) => apply(E.hasAttribute, e, [name]);
+    // Bad input to the kit, a selector or a class name that isn't one, is refused with a
+    // warning and a harmless answer (decision 0041): text from a user never ends the program.
+    const safe = (what, otherwise, f) => {
+      try {
+        return f();
+      } catch {
+        // Said in the kit's words: each browser words its own differently.
+        domWarn(`${what} was refused by the page, as it would be in JavaScript: nothing done`);
+        return otherwise;
+      }
+    };
+    // Why `name` can't be set on `e`, or taken off it, or null.
+    const refuses = (e, name, value) => {
+      const n = name.toLowerCase();
+      const tag = named(e);
+      if (tag === "script") return `a \`script\` is never written to, so its \`${name}\` is left as it is`;
+      if (tag === "base") return `a \`base\` would send the page's own addresses somewhere else, so its \`${name}\` is left as it is`;
+      if (n === "sandbox") return "a frame's `sandbox` is the page's to set";
+      if (value === null) return null;
+      if (n.startsWith("on")) return `\`${name}\` would run its value as code`;
+      if (n === "srcdoc") return "`srcdoc` would put a page of markup in a frame";
+      if (n === "http-equiv") return "`http-equiv` would have the page obey its value: a refresh sends it elsewhere";
+      if (tag === "meta" && n === "content" && has(e, "http-equiv")) return "this `meta` is one the page obeys, so its `content` is left as it is";
+      if (DOM_ANIMATED.has(tag) && DOM_ANIMATES.has(n)) return `an animation's \`${name}\` could set an address that runs`;
+      if (DOM_ADDRESSES.has(n)) {
+        const scheme = domScheme(value);
+        if (scheme !== null) return `a \`${scheme}:\` address in \`${name}\` isn't one this kit sets (it sets \`http\`, \`https\`, \`mailto\`, \`tel\`, a picture as \`data:\`, and addresses on this site)`;
+      }
+      return null;
+    };
+    const written = (e, what) => {
+      if (named(e) !== "script") return true;
+      domWarn(`a \`script\` is never written to: ${what} did nothing`);
+      return false;
+    };
+    const held = (event) => ({ Shift: event.shiftKey === true, Ctrl: event.ctrlKey === true, Alt: event.altKey === true, Meta: event.metaKey === true });
+    const tagOk = /^[A-Za-z][A-Za-z0-9-]*$/;
+    return {
+      __proto__: null,
+      find: (within, selector) => safe(`\`Find("${selector}")\``, undefined, () => apply(within ? E.querySelector : D.querySelector, within ?? document, [selector]) ?? undefined),
+      findAll: (within, selector) => safe(`\`FindAll("${selector}")\``, [], () => Array.from(apply(within ? E.querySelectorAll : D.querySelectorAll, within ?? document, [selector]))),
+      create: (tag) => {
+        const lower = tag.toLowerCase();
+        if (!tagOk.test(tag) || lower === "base") {
+          domWarn(lower === "base" ? "`Create(\"base\")` would send the page's own addresses somewhere else: a `span` stands in" : `\`${tag}\` isn't the name of an element: a \`span\` stands in`);
+          return apply(D.createElement, document, ["span"]);
+        }
+        const e = apply(D.createElement, document, [tag]);
+        if (lower === "script") {
+          apply(E.setAttribute, e, ["type", "text/plain"]);
+          domWarn('`Create("script")` makes a script that never runs');
+        }
+        return e;
+      },
+      body: () => apply(body, document, []),
+      text: (e) => safe("`Text()`", "", () => apply(text, e, []) ?? ""),
+      setText: (e, value) =>
+        safe("`SetText`", undefined, () => {
+          if (written(e, "`SetText`")) apply(setText, e, [value]);
+        }),
+      value: (e) =>
+        safe("`Value()`", "", () => {
+          const get = valueOf(e, got);
+          const v = get ? apply(get, e, []) : "";
+          return typeof v === "string" ? v : "";
+        }),
+      setValue: (e, value) =>
+        safe("`SetValue`", undefined, () => {
+          const put = valueOf(e, set);
+          if (put) apply(put, e, [value]);
+        }),
+      attribute: (e, name) => safe("`Attribute`", undefined, () => apply(E.getAttribute, e, [name]) ?? undefined),
+      setAttribute: (e, name, value) =>
+        safe(`\`SetAttribute("${name}", ...)\``, undefined, () => {
+          const why = refuses(e, name, value);
+          if (why !== null) return domWarn(`${why}: not set`);
+          apply(E.setAttribute, e, [name, value]);
+        }),
+      removeAttribute: (e, name) =>
+        safe("`RemoveAttribute`", undefined, () => {
+          const why = refuses(e, name, null);
+          if (why !== null) return domWarn(`${why}: not removed`);
+          apply(E.removeAttribute, e, [name]);
+        }),
+      classes: (e) => safe("`Classes()`", [], () => Array.from(apply(classes, e, []))),
+      klass: (e, name, add) => safe(`\`${add ? "AddClass" : "RemoveClass"}("${name}")\``, undefined, () => void apply(add ? tokens.add : tokens.remove, apply(classes, e, []), [name])),
+      append: (e, child) =>
+        safe("`Append`", undefined, () => {
+          if (written(e, "`Append`")) apply(E.append, e, [child]);
+        }),
+      remove: (e) => safe("`Remove()`", undefined, () => apply(E.remove, e, [])),
+      clear: (e) =>
+        safe("`Clear()`", undefined, () => {
+          if (written(e, "`Clear()`")) apply(E.replaceChildren, e, []);
+        }),
+      focus: (e) => safe("`Focus()`", undefined, () => (e instanceof HTMLElement ? apply(HTMLElement.prototype.focus, e, []) : undefined)),
+      scroll: (e) => safe("`ScrollIntoView()`", undefined, () => apply(E.scrollIntoView, e, [{ block: "nearest" }])),
+      clicks: (e) => domEvents(dom, e, "click", (event) => ({ X: event.clientX ?? 0, Y: event.clientY ?? 0, ...held(event) })),
+      inputs: (e) =>
+        domEvents(dom, e, "input", () => {
+          const get = valueOf(e, got);
+          const v = get ? apply(get, e, []) : "";
+          return typeof v === "string" ? v : "";
+        }),
+      submits: (e) =>
+        domEvents(dom, e, "submit", (event) => {
+          apply(prevent, event, []);
+          const names = [];
+          const values = [];
+          if (e instanceof HTMLFormElement) {
+            for (const [n, v] of new FormData(e)) {
+              if (typeof v !== "string") continue;
+              names.push(n);
+              values.push(v);
+            }
+          }
+          return { Names: names, Values: values };
+        }),
+      keys: (e, keys, preventDefault) =>
+        domEvents(dom, e, "keydown", (event) => {
+          if (!keys.includes(event.key)) return undefined;
+          if (preventDefault) apply(prevent, event, []);
+          return { Key: event.key, ...held(event) };
+        }),
+    };
+  },
+};
+// @end dom
+
+// The loader's own modules, which the standard library's namespaces bind (decision 0078):
+// each is handed over only to a program granted the capability it needs, if it needs one.
+const OWN_MODULES = { __proto__: null, "cairn:http": OWN_HTTP, "cairn:serve": OWN_SERVE, "cairn:crypto": OWN_CRYPTO, "cairn:dom": OWN_DOM };
+
+// @region json: left out of a module that reads and writes no JSON (`loader_js_for`).
+// JSON (decision 0078), read and written by the same descriptors values cross to JavaScript
+// by, in the plain form. A field's third entry is its name in JSON: its `[Name]`, or its
+// own in camelCase. Reading is done by this reader, not `JSON.parse`, which can't see a key
+// given twice, has no limit on depth, and loses a `long` past 2^53. A server reads exactly
+// (`strict`); a client matches a property to a field whatever its case, `_` or `-`.
+const JSON_DEPTH = 32;
+
+// An object as it was written: its keys in order, one given twice kept twice.
+class JsonObject {
+  constructor(keys, values) {
+    this.keys = keys;
+    this.values = values;
+  }
+}
+
+// A number as JSON writes one, from where the reader stands.
+const JSON_NUMBER = /-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/y;
+// The stretch of a string with nothing to work out: no quote, backslash or control character.
+// Asked from where a reader stands, its `lastIndex` is where the stretch ends.
+const JSON_PLAIN = /[^"\\\x00-\x1f]*/y;
+// What may follow a backslash in a string, but for `u`.
+const JSON_ESCAPES = { __proto__: null, '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+// A list with room for twice as many, its items its own (`blank`).
+function grown(list) {
+  const out = blank(list.length * 2);
+  for (let i = 0; i < list.length; i++) out[i] = list[i];
+  return out;
+}
+
+/** What a text is as JSON, or throws `WrongShape` saying where it stops being JSON. */
+function jsonParse(text) {
+  let at = 0;
+  const n = text.length;
+  const where = () => {
+    let line = 1;
+    let col = 1;
+    for (let i = 0; i < at && i < n; i++) {
+      if (text[i] === "\n") {
+        line++;
+        col = 1;
+      } else col++;
+    }
+    return `${line}:${col}`;
+  };
+  const bad = (what) => {
+    throw new WrongShape("$", `${what} at ${where()}`, "JSON");
+  };
+  // Past the end a character's code is `NaN`, which is no space, quote or bracket.
+  const space = () => {
+    for (;;) {
+      const c = text.charCodeAt(at);
+      if (c !== 32 && c !== 10 && c !== 9 && c !== 13) return;
+      at++;
+    }
+  };
+  // A string is cut out of the text whole, and in pieces only around its escapes: built a
+  // character at a time, it was a third of a request's time (decision 0064's benchmark).
+  const string = () => {
+    at++;
+    let from = at;
+    let out = "";
+    for (;;) {
+      JSON_PLAIN.lastIndex = at;
+      JSON_PLAIN.test(text);
+      at = JSON_PLAIN.lastIndex;
+      if (at >= n) bad("a string that doesn't end");
+      const c = text.charCodeAt(at++);
+      if (c === 34) return out === "" ? text.slice(from, at - 1) : out + text.slice(from, at - 1);
+      if (c < 32) bad("a control character in a string");
+      out += text.slice(from, at - 1);
+      const e = text[at++];
+      if (e === "u") {
+        const hex = text.slice(at, at + 4);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) bad("a `\\u` without four hex digits");
+        out += String.fromCharCode(parseInt(hex, 16));
+        at += 4;
+      } else {
+        const plain = e === undefined ? undefined : JSON_ESCAPES[e];
+        if (plain === undefined) bad("an escape JSON doesn't have");
+        out += plain;
+      }
+      from = at;
+    }
+  };
+  const number = () => {
+    JSON_NUMBER.lastIndex = at;
+    let m = JSON_NUMBER.exec(text);
+    // No number is read past 400 characters: what is left of one stops the reading.
+    if (m !== null && m[0].length > 400) m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(at, at + 400));
+    if (!m) bad("something that isn't a value");
+    at += m[0].length;
+    // A whole number too large for a `double` to hold exactly is kept exactly.
+    if (m[2] === undefined && m[3] === undefined && m[0].length > 15) {
+      const big = BigInt(m[0]);
+      if (big > 9007199254740991n || big < -9007199254740991n) return big;
+    }
+    return Number(m[0]);
+  };
+  const value = (depth) => {
+    if (depth > JSON_DEPTH) bad(`a value nested more than ${JSON_DEPTH} deep`);
+    space();
+    const c = text.charCodeAt(at);
+    if (c === 123) {
+      at++;
+      space();
+      if (text.charCodeAt(at) === 125) {
+        at++;
+        return new JsonObject([], []);
+      }
+      let keys = blank(8);
+      let values = blank(8);
+      let count = 0;
+      for (;;) {
+        space();
+        if (text.charCodeAt(at) !== 34) bad("something that isn't a property's name");
+        const key = string();
+        space();
+        if (text[at++] !== ":") bad("a property with no `:`");
+        const held = value(depth + 1);
+        if (count === keys.length) {
+          keys = grown(keys);
+          values = grown(values);
+        }
+        keys[count] = key;
+        values[count] = held;
+        count++;
+        space();
+        const next = text[at++];
+        if (next === "}") {
+          keys.length = count;
+          values.length = count;
+          return new JsonObject(keys, values);
+        }
+        if (next !== ",") bad("an object that doesn't end");
+      }
+    }
+    if (c === 91) {
+      at++;
+      space();
+      if (text.charCodeAt(at) === 93) {
+        at++;
+        return [];
+      }
+      let out = blank(8);
+      let count = 0;
+      for (;;) {
+        const held = value(depth + 1);
+        if (count === out.length) out = grown(out);
+        out[count++] = held;
+        space();
+        const next = text[at++];
+        if (next === "]") {
+          out.length = count;
+          return out;
+        }
+        if (next !== ",") bad("an array that doesn't end");
+        if (count > MAX_ITEMS) bad("an array too long to read");
+      }
+    }
+    if (c === 34) return string();
+    if (text.startsWith("true", at)) return (at += 4), true;
+    if (text.startsWith("false", at)) return (at += 5), false;
+    if (text.startsWith("null", at)) return (at += 4), null;
+    if (at >= n) bad("the end of the text");
+    return number();
+  };
+  const out = value(0);
+  space();
+  if (at < n) bad("more text after the value");
+  return out;
+}
+
+// What the quick reader throws at anything it leaves to the long way. Nothing else sees it.
+const JSON_SLOW = { __proto__: null };
+
+// What the quick reader does with a descriptor, worked out the first time it meets one and
+// kept on it under a symbol, which nothing that reads a descriptor's own names sees.
+const JSON_PLAN = Symbol("plan");
+const PLAN_OPT = 1;
+const PLAN_PATCH = 2;
+const PLAN_LIST = 3;
+const PLAN_REC = 4;
+const PLAN_OTHER = 5;
+
+function jsonPlan(d, types) {
+  let plan = { __proto__: null, kind: PLAN_OTHER, inner: null, fields: null, names: null };
+  if (hasOwn(d, "opt")) plan = { __proto__: null, kind: PLAN_OPT, inner: d.opt, fields: null, names: null };
+  else if (hasOwn(d, "patch")) plan = { __proto__: null, kind: PLAN_PATCH, inner: d.patch, fields: null, names: null };
+  else if (hasOwn(d, "list")) plan = { __proto__: null, kind: PLAN_LIST, inner: d.list, fields: null, names: null };
+  else if (hasOwn(d, "rec")) {
+    // Each field's name as JSON text writes one that needs no escape, the quotes included.
+    // A record with a name that would need one is left to the long way.
+    const fields = types[d.rec].fields;
+    const names = blank(fields.length);
+    let plainNames = true;
+    for (let i = 0; i < fields.length; i++) {
+      const wire = fields[i][2];
+      if (!/^[\x20\x21\x23-\x5b\x5d-\x7e]*$/.test(wire)) plainNames = false;
+      names[i] = `"${wire}"`;
+    }
+    if (plainNames) plan = { __proto__: null, kind: PLAN_REC, inner: null, fields, names };
+  }
+  d[JSON_PLAN] = plan;
+  return plan;
+}
+
+/**
+ * `text` read as descriptor `top` in one pass, into the plain form, for the text nearly
+ * every caller sends: a record's properties in its fields' order, each of the kind its
+ * field wants. It builds no tree of what the text holds and walks nothing twice, which
+ * was a fifth of what a request to the benchmark's server allocated (decision 0079).
+ *
+ * It reads nothing the long way wouldn't read the same. Anything else, it gives up on
+ * (`JSON_SLOW`, or the `WrongShape` of a value that doesn't fit): a property out of order,
+ * unknown or given twice, a name written with an escape, a tuple, a set, a map, a
+ * `Result`, an enum with data, and a text that isn't JSON. `json_read` then reads the text
+ * again the long way, which reads those and says where a wrong one is wrong. A change to
+ * what `jsonParse` or `jsonIn` accept is a change here, and `tests/host/json-quick` holds
+ * the two to one answer.
+ */
+function jsonQuick(text, top, cx, strict) {
+  let at = 0;
+  const n = text.length;
+  const types = cx.types;
+  // Whether `word` is what the text holds from where the reader stands: a short word, so
+  // a character at a time, which the engine compiles to less than a call.
+  const here = (word) => {
+    for (let i = 0; i < word.length; i++) if (text.charCodeAt(at + i) !== word.charCodeAt(i)) return false;
+    return true;
+  };
+  const slow = () => {
+    throw JSON_SLOW;
+  };
+  const space = () => {
+    for (;;) {
+      const c = text.charCodeAt(at);
+      if (c !== 32 && c !== 10 && c !== 9 && c !== 13) return;
+      at++;
+    }
+  };
+  // A string and a number, as `jsonParse` reads each.
+  const string = () => {
+    at++;
+    let from = at;
+    let out = "";
+    for (;;) {
+      JSON_PLAIN.lastIndex = at;
+      JSON_PLAIN.test(text);
+      at = JSON_PLAIN.lastIndex;
+      if (at >= n) slow();
+      const c = text.charCodeAt(at++);
+      if (c === 34) return out === "" ? text.slice(from, at - 1) : out + text.slice(from, at - 1);
+      if (c < 32) slow();
+      out += text.slice(from, at - 1);
+      const e = text[at++];
+      if (e === "u") {
+        const hex = text.slice(at, at + 4);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) slow();
+        out += String.fromCharCode(parseInt(hex, 16));
+        at += 4;
+      } else {
+        const plain = e === undefined ? undefined : JSON_ESCAPES[e];
+        if (plain === undefined) slow();
+        out += plain;
+      }
+      from = at;
+    }
+  };
+  const number = () => {
+    JSON_NUMBER.lastIndex = at;
+    const m = JSON_NUMBER.exec(text);
+    if (m === null || m[0].length > 400) slow();
+    at += m[0].length;
+    if (m[2] === undefined && m[3] === undefined && m[0].length > 15) {
+      const big = BigInt(m[0]);
+      if (big > 9007199254740991n || big < -9007199254740991n) return big;
+    }
+    return Number(m[0]);
+  };
+  // A value that is no object and no array.
+  const scalar = () => {
+    const c = text.charCodeAt(at);
+    if (c === 34) return string();
+    if (c === 116 && here("true")) return (at += 4), true;
+    if (c === 102 && here("false")) return (at += 5), false;
+    if (c === 110 && here("null")) return (at += 4), null;
+    if (c === 123 || c === 91 || at >= n) slow();
+    return number();
+  };
+  // `depth` is how deep in the text, as `jsonParse` counts it.
+  const value = (d, depth) => {
+    if (depth > JSON_DEPTH) slow();
+    space();
+    if (typeof d === "string") return jsonIn(d, scalar(), cx, null, depth, strict);
+    const plan = d[JSON_PLAN] ?? jsonPlan(d, types);
+    const c = text.charCodeAt(at);
+    switch (plan.kind) {
+      case PLAN_REC: {
+        if (c !== 123) slow();
+        at++;
+        const fields = plan.fields;
+        const names = plan.names;
+        const count = fields.length;
+        const out = blank(count);
+        space();
+        let i = 0;
+        let more = text.charCodeAt(at) !== 125;
+        if (!more) at++;
+        while (more) {
+          // The property here is the next field's, or that field was left out (a `None`,
+          // a `Keep`) and it is a later one's. A reader that isn't strict looks for a
+          // field left out under its other spellings, which this doesn't, so for it no
+          // field may be left out.
+          for (;;) {
+            if (i === count) slow();
+            if (here(names[i])) break;
+            if (!strict) slow();
+            out[i] = jsonIn(fields[i][1], undefined, cx, null, depth + 1, strict);
+            i++;
+          }
+          at += names[i].length;
+          space();
+          if (text.charCodeAt(at++) !== 58) slow();
+          out[i] = value(fields[i][1], depth + 1);
+          i++;
+          space();
+          const next = text.charCodeAt(at++);
+          if (next === 125) more = false;
+          else if (next !== 44) slow();
+          else space();
+        }
+        for (; i < count; i++) {
+          if (!strict) slow();
+          out[i] = jsonIn(fields[i][1], undefined, cx, null, depth + 1, strict);
+        }
+        return out;
+      }
+      case PLAN_LIST: {
+        if (c !== 91) slow();
+        at++;
+        space();
+        if (text.charCodeAt(at) === 93) return at++, [];
+        let out = blank(8);
+        let count = 0;
+        for (;;) {
+          const held = value(plan.inner, depth + 1);
+          if (count === out.length) out = grown(out);
+          out[count++] = held;
+          space();
+          const next = text.charCodeAt(at++);
+          if (next === 93) {
+            out.length = count;
+            return out;
+          }
+          if (next !== 44 || count >= MAX_ITEMS) slow();
+        }
+      }
+      case PLAN_OPT:
+        if (c === 110 && here("null")) return (at += 4), undefined;
+        return value(plan.inner, depth);
+      case PLAN_PATCH:
+        if (c === 110 && here("null")) return (at += 4), [1];
+        return [2, value(plan.inner, depth)];
+    }
+    // An enum with no data is its case's name. The rest are read the long way.
+    return jsonIn(d, scalar(), cx, null, depth, strict);
+  };
+  const out = value(top, 0);
+  space();
+  if (at < n) slow();
+  return out;
+}
+
+// What a JSON value is, for a message.
+function jsonKind(v) {
+  if (v === null) return "`null`";
+  if (v instanceof JsonObject) return "an object";
+  if (isArray(v)) return "an array";
+  if (typeof v === "string") return "a string";
+  if (typeof v === "bigint") return `\`${v}\``;
+  // A number that reading changed is said to be that: the digits it has now aren't the
+  // ones that were written.
+  if (typeof v === "number" && v - v !== 0) return "a number too large for a `double`";
+  if (typeof v === "number" && isInteger(v) && !isSafeInteger(v)) return "a whole number past 2^53 written with a fraction or an exponent";
+  return `\`${v}\``;
+}
+
+const isSafeInteger = Number.isSafeInteger;
+// A name with its case, `_` and `-` set aside.
+const looseName = (s) => s.replace(/[_-]/g, "").toLowerCase();
+
+// The name in `names` that `key` is most likely a slip for, if one is close: the number
+// of changes between them is small beside their length.
+function nearestName(key, names) {
+  // A name far longer than any field's is near none of them, and the search costs its
+  // length times theirs: one unknown name of a megabyte held a server for 1.3 seconds.
+  if (key.length > 64) return null;
+  const k = looseName(key);
+  let best = null;
+  let fewest = Math.max(1, Math.floor(k.length / 3)) + 1;
+  for (const name of names) {
+    const m = looseName(name);
+    let row = [];
+    for (let j = 0; j <= m.length; j++) row[j] = j;
+    for (let i = 1; i <= k.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= m.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (k[i - 1] === m[j - 1] ? 0 : 1));
+      row = next;
+    }
+    if (row[m.length] < fewest) {
+      fewest = row[m.length];
+      best = name;
+    }
+  }
+  return best;
+}
+
+// Where a value is, for a message. A first reading keeps no place (`null`): one that
+// fails is read again with them (`json_read`), so that a reading that succeeds, which
+// nearly every one does, builds no text it then throws away.
+const under = (path, key) => (path === null ? null : `${path}.${key}`);
+const nth = (path, i) => (path === null ? null : `${path}[${i}]`);
+
+function jsonWrong(d, v, cx, path) {
+  throw new WrongShape(path, v === undefined ? "nothing" : jsonKind(v), said(d, cx.types));
+}
+
+// An object's properties for `fields` (each `[name, descriptor, name in JSON]`), into the
+// plain form: a property for each field, none given twice, none unknown when `strict`.
+function jsonFields(fields, v, cx, path, depth, strict, shown, skip) {
+  const n = fields.length;
+  const keys = v.keys;
+  const out = blank(n);
+  // Most often each property is its field's, in the fields' order. Then none is given
+  // twice and none is unknown (no two fields have one name), and there is nothing to find.
+  let inOrder = keys.length === n;
+  for (let i = 0; inOrder && i < n; i++) inOrder = keys[i] === fields[i][2];
+  if (inOrder) {
+    for (let i = 0; i < n; i++) out[i] = jsonIn(fields[i][1], v.values[i], cx, under(path, keys[i]), depth + 1, strict);
+    return out;
+  }
+  // Which property is each field's, first: an unknown one is said before a missing one,
+  // since a slip in a name is both.
+  const at = blank(n);
+  const used = blank(keys.length);
+  for (let i = 0; i < n; i++) {
+    const wire = fields[i][2];
+    let found = -1;
+    for (let k = 0; k < keys.length; k++) {
+      if (keys[k] !== wire) continue;
+      if (found >= 0) throw new WrongShape(under(path, wire), "it twice", `one \`${wire}\``);
+      found = k;
+    }
+    if (found < 0 && !strict) {
+      const loose = looseName(wire);
+      for (let k = 0; k < keys.length; k++) {
+        if (looseName(keys[k]) !== loose) continue;
+        if (found >= 0) throw new WrongShape(under(path, wire), `both \`${keys[found]}\` and \`${keys[k]}\``, `one \`${wire}\``);
+        found = k;
+      }
+    }
+    if (found >= 0) used[found] = true;
+    at[i] = found;
+  }
+  if (strict) {
+    for (let k = 0; k < keys.length; k++) {
+      if (used[k] || keys[k] === skip) continue;
+      const nearest = nearestName(keys[k], fields.map((f) => f[2]));
+      const near = nearest === null ? "" : `; the nearest is \`${nearest}\``;
+      const named = keys[k].length > 40 ? keys[k].slice(0, 40) + "…" : keys[k];
+      throw new WrongShape(under(path, named), "a property it doesn't have", `a property of ${shown}${near}`);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    // A property left out: `None`, or `Keep`; anything else is missing.
+    out[i] = at[i] < 0 ? jsonIn(fields[i][1], undefined, cx, under(path, fields[i][2]), depth + 1, strict) : jsonIn(fields[i][1], v.values[at[i]], cx, under(path, keys[at[i]]), depth + 1, strict);
+  }
+  return out;
+}
+
+/**
+ * A JSON value into the plain form of descriptor `d`, or throws `WrongShape`. Every array
+ * it makes has its items as its own before they are written (`blank`, or a literal).
+ */
+function jsonIn(d, v, cx, path, depth, strict) {
+  const types = cx.types;
+  if (typeof d === "string") {
+    if (d === "long") {
+      // A whole number written plainly is read exactly, however large (`BigInt`). One
+      // written with a fraction or an exponent has been through a `double`: past 2^53
+      // that has lost digits already, so it is refused, where it used to be taken wrong.
+      const big = typeof v === "bigint" ? v : typeof v === "number" && isSafeInteger(v) ? BigInt(v) : jsonWrong(d, v, cx, path);
+      return asIntN(64, big) === big ? big : jsonWrong(d, v, cx, path);
+    }
+    if (d === "double" || d === "float") {
+      // `1e400` is no `double`: read as infinity, it would be written back as `null`.
+      const x = typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : jsonWrong(d, v, cx, path);
+      return x - x === 0 ? x : jsonWrong(d, v, cx, path);
+    }
+    if (d === "void") return undefined;
+    if (d === "bytes" || typeof v === "bigint" || !FITS[d](v)) jsonWrong(d, v, cx, path);
+    return v;
+  }
+  if (hasOwn(d, "opt")) return v === undefined || v === null ? undefined : jsonIn(d.opt, v, cx, path, depth, strict);
+  if (hasOwn(d, "patch")) {
+    if (v === undefined) return [0];
+    if (v === null) return [1];
+    return [2, jsonIn(d.patch, v, cx, path, depth, strict)];
+  }
+  if (hasOwn(d, "list") || hasOwn(d, "tuple") || hasOwn(d, "set")) {
+    if (!isArray(v)) jsonWrong(d, v, cx, path);
+    if (hasOwn(d, "tuple") && v.length !== d.tuple.length) throw new WrongShape(path, `an array of ${v.length}`, said(d, types));
+    const out = blank(v.length);
+    const seen = hasOwn(d, "set") ? new JsSet() : null;
+    const one = hasOwn(d, "list") ? d.list : hasOwn(d, "set") ? d.set : null;
+    for (let i = 0; i < v.length; i++) {
+      const item = jsonIn(one ?? d.tuple[i], v[i], cx, nth(path, i), depth + 1, strict);
+      if (seen) {
+        const text = keyText(item);
+        if (apply(setHas, seen, [text])) throw new WrongShape(nth(path, i), "an item it already gave", said(d, types));
+        apply(setAdd, seen, [text]);
+      }
+      out[i] = item;
+    }
+    return out;
+  }
+  if (hasOwn(d, "res")) {
+    if (!(v instanceof JsonObject)) jsonWrong(d, v, cx, path);
+    const get = (name) => {
+      let found;
+      for (let k = 0; k < v.keys.length; k++) {
+        if (v.keys[k] !== name) continue;
+        if (found !== undefined) throw new WrongShape(under(path, name), "it twice", `one \`${name}\``);
+        found = v.values[k];
+      }
+      return found;
+    };
+    const ok = get("ok");
+    if (ok === true) return [0, jsonIn(d.res[0], get("value"), cx, under(path, "value"), depth + 1, strict)];
+    if (ok === false) return [1, jsonIn(d.res[1], get("error"), cx, under(path, "error"), depth + 1, strict)];
+    throw new WrongShape(under(path, "ok"), ok === undefined ? "nothing" : jsonKind(ok), "bool");
+  }
+  if (hasOwn(d, "map")) {
+    // Keyed by strings, an object; by anything else, an array of pairs.
+    const object = d.map[0] === "string";
+    if (object ? !(v instanceof JsonObject) : !isArray(v)) jsonWrong(d, v, cx, path);
+    const n = object ? v.keys.length : v.length;
+    const keys = blank(n);
+    const values = blank(n);
+    const seen = new JsSet();
+    for (let i = 0; i < n; i++) {
+      let key;
+      let item;
+      let at;
+      if (object) {
+        key = v.keys[i];
+        item = v.values[i];
+        at = under(path, key);
+      } else {
+        const pair = v[i];
+        if (!isArray(pair) || pair.length !== 2) throw new WrongShape(nth(path, i), jsonKind(pair), `(${said(d.map[0], types)}, ${said(d.map[1], types)})`);
+        key = jsonIn(d.map[0], pair[0], cx, nth(nth(path, i), 0), depth + 2, strict);
+        item = pair[1];
+        at = nth(nth(path, i), 1);
+      }
+      const text = keyText(key);
+      if (apply(setHas, seen, [text])) throw new WrongShape(object ? at : nth(nth(path, i), 0), "a key it already gave", said(d, types));
+      apply(setAdd, seen, [text]);
+      keys[i] = key;
+      values[i] = jsonIn(d.map[1], item, cx, at, depth + 1, strict);
+    }
+    return [keys, values];
+  }
+  if (hasOwn(d, "rec")) {
+    if (!(v instanceof JsonObject)) jsonWrong(d, v, cx, path);
+    const t = types[d.rec];
+    return jsonFields(t.fields, v, cx, path, depth, strict, t.name, null);
+  }
+  if (hasOwn(d, "enum")) {
+    const t = types[d.enum];
+    const data = hasOwn(t, "data");
+    if (data && !(v instanceof JsonObject)) jsonWrong(d, v, cx, path);
+    let name = v;
+    if (data) {
+      name = undefined;
+      for (let k = 0; k < v.keys.length; k++) {
+        if (v.keys[k] !== "kind") continue;
+        if (name !== undefined) throw new WrongShape(under(path, "kind"), "it twice", "one `kind`");
+        name = v.values[k];
+      }
+    }
+    let k = -1;
+    for (let i = 0; i < t.cases.length && typeof name === "string"; i++) if (t.cases[i] === name) k = i;
+    if (k < 0) {
+      const what = typeof name === "string" ? `"${name.length > 40 ? name.slice(0, 40) + "…" : name}"` : name === undefined ? "nothing" : jsonKind(name);
+      throw new WrongShape(data ? under(path, "kind") : path, what, `one of ${t.name}'s cases`);
+    }
+    if (!data) return k;
+    const fields = jsonFields(t.data[k] ?? [], v, cx, path, depth, strict, `${t.name}.${t.cases[k]}`, "kind");
+    const out = blank(fields.length + 1);
+    out[0] = k;
+    for (let i = 0; i < fields.length; i++) out[i + 1] = fields[i];
+    return out;
+  }
+  return jsonWrong(d, v, cx, path);
+}
+
+/** The plain form of descriptor `d`, written as JSON text. `undefined` for a `None`. */
+function jsonOut(d, v, cx) {
+  const types = cx.types;
+  const text = (s) => apply(stringify, JSON, [s]);
+  if (typeof d === "string") {
+    if (d === "string") return text(v);
+    if (d === "bool") return v ? "true" : "false";
+    if (d === "long") return `${v}`;
+    if (d === "void") return "null";
+    // JSON has no number for these, and JavaScript writes them so.
+    return Number.isFinite(v) ? `${v}` : "null";
+  }
+  if (hasOwn(d, "opt")) return v === undefined ? undefined : jsonOut(d.opt, v, cx);
+  if (hasOwn(d, "patch")) return v[0] === 0 ? undefined : v[0] === 1 ? "null" : jsonOut(d.patch, v[1], cx);
+  if (hasOwn(d, "list") || hasOwn(d, "tuple") || hasOwn(d, "set")) {
+    let out = "[";
+    for (let i = 0; i < v.length; i++) {
+      const each = hasOwn(d, "list") ? d.list : hasOwn(d, "set") ? d.set : d.tuple[i];
+      out += (i ? "," : "") + (jsonOut(each, v[i], cx) ?? "null");
+    }
+    return out + "]";
+  }
+  if (hasOwn(d, "res")) {
+    return v[0] === 0
+      ? `{"ok":true,"value":${jsonOut(d.res[0], v[1], cx) ?? "null"}}`
+      : `{"ok":false,"error":${jsonOut(d.res[1], v[1], cx) ?? "null"}}`;
+  }
+  if (hasOwn(d, "map")) {
+    const object = d.map[0] === "string";
+    let out = object ? "{" : "[";
+    for (let i = 0; i < v[0].length; i++) {
+      const x = jsonOut(d.map[1], v[1][i], cx) ?? "null";
+      out += (i ? "," : "") + (object ? `${text(v[0][i])}:${x}` : `[${jsonOut(d.map[0], v[0][i], cx) ?? "null"},${x}]`);
+    }
+    return out + (object ? "}" : "]");
+  }
+  const fieldsOf = (fields, from, first) => {
+    let out = first;
+    for (let i = 0; i < fields.length; i++) {
+      const x = jsonOut(fields[i][1], v[from + i], cx);
+      // A `None` and a `Keep` are left out.
+      if (x !== undefined) out += (out === "" ? "" : ",") + `${text(fields[i][2])}:${x}`;
+    }
+    return `{${out}}`;
+  };
+  if (hasOwn(d, "rec")) return fieldsOf(types[d.rec].fields, 0, "");
+  if (hasOwn(d, "enum")) {
+    const t = types[d.enum];
+    if (!hasOwn(t, "data")) return text(t.cases[v]);
+    return fieldsOf(t.data[v[0]] ?? [], 1, `"kind":${text(t.cases[v[0]])}`);
+  }
+  return "null";
+}
+
+// The module's JSON descriptors (`cairn.json`): one a line, then the types they name.
+function makeJson(module) {
+  let table = null;
+  const load = () => {
+    if (table === null) {
+      const lines = sectionLines(module, "cairn.json").map((l) => JSON.parse(l));
+      table = { descs: lines.slice(0, -1), cx: { __proto__: null, types: lines.at(-1)?.types ?? {} } };
+    }
+    return table;
+  };
+  return {
+    json_write: (plain, k) => {
+      const t = load();
+      return jsonOut(t.descs[k], plain, t.cx) ?? "null";
+    },
+    // `Result<T, JsonError>` in the plain form: the value, or where and why it isn't one.
+    json_read: (text, k, strict) => {
+      const t = load();
+      try {
+        return [0, jsonQuick(text, t.descs[k], t.cx, strict !== 0)];
+      } catch (e) {
+        // Not what the quick reader reads: the long way reads it, or says why it isn't one.
+        if (e !== JSON_SLOW && !(e instanceof WrongShape)) throw e;
+      }
+      try {
+        const read = jsonParse(text);
+        try {
+          return [0, jsonIn(t.descs[k], read, t.cx, null, 0, strict !== 0)];
+        } catch (e) {
+          if (!(e instanceof WrongShape)) throw e;
+          // It isn't one. Read again, keeping where each value is, to say where.
+          return [0, jsonIn(t.descs[k], read, t.cx, "$", 0, strict !== 0)];
+        }
+      } catch (e) {
+        if (!(e instanceof WrongShape)) throw e;
+        return [1, [e.path, e.wanted, e.what]];
+      }
+    },
+  };
+}
+// @end json
+
+// @region host: left out of a module that calls none of these (`loader_js_for`).
+// The loader's own functions that the standard library's namespaces call as `Host.X`
+// (decision 0077): the wall clock and the clock that never goes backwards, in nanoseconds,
+// and numbers from the host's cryptographic generator. With `clock: "virtual"`, which
+// `cairn test` passes, the clock starts at 2026-01-01T00:00:00Z and moves only when every task waits:
+// a sleep is a timer the loader fires, earliest first, once nothing else can run. With
+// `seed`, numbers come from a seeded generator, the same on every run.
+function makeHost(options, memory) {
+  const virtual = options.clock === "virtual";
+  let wall = 1767225600000n * 1000000n;
+  let mono = 0n;
+  const timers = [];
+  let ticking = false;
+  const tick = () => {
+    ticking = false;
+    timers.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    const next = timers.shift();
+    if (!next) return;
+    wall += next.at - mono;
+    mono = next.at;
+    next.fire();
+    if (timers.length && !ticking) {
+      ticking = true;
+      setTimeout(tick, 0);
+    }
+  };
+  const nowNanos = virtual ? () => wall : () => BigInt(Date.now()) * 1000000n;
+  const start = typeof performance === "object" ? performance.now() : Date.now();
+  const elapsed = () => (typeof performance === "object" ? performance.now() : Date.now()) - start;
+  const monotonicNanos = virtual ? () => mono : () => BigInt(Math.round(elapsed() * 1e6));
+  // A promise that settles after `nanos`, and a way to settle it sooner (when cancelled).
+  const timer = (nanos) => {
+    let fire;
+    const done = new Promise((resolve) => (fire = resolve));
+    if (virtual) {
+      const entry = { at: mono + (nanos > 0n ? nanos : 0n), fire };
+      timers.push(entry);
+      if (!ticking) {
+        ticking = true;
+        setTimeout(tick, 0);
+      }
+      return { done, stop: () => { const i = timers.indexOf(entry); if (i >= 0) timers.splice(i, 1); fire(); } };
+    }
+    let left = Number(nanos > 0n ? nanos : 0n) / 1e6;
+    let handle;
+    const wait = () => {
+      const step = Math.min(left, 2147483647);
+      left -= step;
+      handle = setTimeout(() => (left > 0 ? wait() : fire()), step);
+    };
+    wait();
+    return { done, stop: () => { clearTimeout(handle); fire(); } };
+  };
+  // 32 random bits: the host's generator, or a seeded sfc32.
+  let bits;
+  if (options.seed !== undefined) {
+    let s = Number(options.seed) >>> 0;
+    const mix = () => {
+      s = (s + 0x9e3779b9) >>> 0;
+      let z = s;
+      z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0;
+      z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+      return (z ^ (z >>> 16)) >>> 0;
+    };
+    let a = mix(), b = mix(), c = mix(), d = mix();
+    bits = () => {
+      const t = (((a + b) >>> 0) + d) >>> 0;
+      d = (d + 1) >>> 0;
+      a = b ^ (b >>> 9);
+      b = (c + (c << 3)) >>> 0;
+      c = ((c << 21) | (c >>> 11)) >>> 0;
+      c = (c + t) >>> 0;
+      return t;
+    };
+  } else {
+    const pool = new Uint32Array(64);
+    let used = pool.length;
+    bits = () => {
+      if (used === pool.length) {
+        globalThis.crypto.getRandomValues(pool);
+        used = 0;
+      }
+      return pool[used++];
+    };
+  }
+  // Uniform in [min, max), by rejection, so no number is likelier than another.
+  const randomInt = (min, max) => {
+    const range = max - min;
+    if (range <= 0) return min;
+    const limit = Math.floor(4294967296 / range) * range;
+    let x;
+    do x = bits(); while (x >= limit);
+    return min + (x % range);
+  };
+  const randomDouble = () => ((bits() >>> 5) * 67108864 + (bits() >>> 6)) / 9007199254740992;
+  // Bytes as text, each sequence that isn't UTF-8 read as U+FFFD, as a browser's `text()`
+  // reads a body (decision 0082): a body sent as bytes, read with `Text()`.
+  const forgiving = new TextDecoder("utf-8", { ignoreBOM: true });
+  const textLossy = (ptr, length) => {
+    const bytes = new Uint8Array(memory().buffer, ptr >>> 0, length);
+    // Not every engine decodes straight from a buffer that can grow.
+    return forgiving.decode(bytes.buffer.resizable ? bytes.slice() : bytes);
+  };
+  return {
+    timer,
+    imports: {
+      host_now_nanos: nowNanos,
+      host_monotonic_nanos: monotonicNanos,
+      host_random_int: randomInt,
+      host_random_double: randomDouble,
+      host_text_lossy: textLossy,
+    },
+  };
+}
+// @end host
 
 function makeOutput() {
   if (isNode) {
@@ -262,7 +4009,13 @@ async function readModule() {
  * which runs one of the exports by name and resolves to what it gives: use it for anything
  * that may wait (`call("main")`), since a program that waits has to be entered through it.
  */
-export async function instantiate(options = {}) {
+export async function instantiate(given = {}) {
+  // Only what the caller passed counts, never what an object inherits: a polluted
+  // `Object.prototype.grant` must not grant anything (decision 0068).
+  const options = Object.create(null);
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late"]) {
+    if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
+  }
   // `options.module` is the module already compiled: an edge worker imports it, since a
   // worker may not compile WebAssembly from bytes. `options.bytes` is a module the caller
   // already holds (the playground compiles one in the browser); otherwise it's the .wasm
@@ -293,24 +4046,103 @@ export async function instantiate(options = {}) {
         "it was built by a newer compiler than the loader beside it",
     );
   }
+  // Nothing is granted unless the host says so (decision 0063): `options.grant` lists the
+  // capabilities it gives this program. One the program declares and the host doesn't
+  // grant stops it here, before any of it runs.
+  const granted = Array.isArray(options.grant) ? options.grant.filter((g) => typeof g === "string") : [];
+  const missing = ungranted(module, granted);
+  if (missing.length > 0) {
+    const names = missing.map((c) => `\`${c}\``);
+    const list = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names.at(-1);
+    throw new CairnHostError(`this program uses ${list}, which its host doesn't grant`, missing);
+  }
+  // What the program's `extern`s bind, from the modules the host handed over (decision
+  // 0069). While one of them is running, the program can't be entered again.
+  let inJs = 0;
+  const enders = [];
+  // Set once the tasks exist, below: how an `async extern`'s task waits.
+  let waitForExtern = null;
+  const logs = makeLogs(module, options);
+  // A program that serves (decision 0078): the server every instance of it shares, which
+  // the first instance makes and hands to each one it starts, and this instance's place
+  // in it.
+  let server = null;
+  let seat = null;
+  const serve = () => {
+    if (!server) {
+      const again = (asked) => instantiate({ ...options, module, serving: server, seated: asked });
+      server = options.serving ?? makeServer(options, again, (...record) => logs.emit?.(...record));
+      seat = server.seat(options.serving ? options.seated : undefined);
+      seat.enter = () => call("main");
+      seat.cancel = () => {
+        for (const task of tasks.values()) cancel(task);
+      };
+    }
+    return seat.exports;
+  };
+  const bound = bindExterns(module, options.modules, {
+    serve,
+    suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
+    granted: (capability) => granted.some((g) => covers(g, capability)),
+    wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
+    panic: (message) => {
+      throw new CairnPanic(message, { module });
+    },
+    enter: () => inJs++,
+    leave: () => inJs--,
+    // The way into a function value lent to JavaScript, and the end of the instance when
+    // one panics outside a binding's call (decision 0085).
+    lent: (name) => wasm[name],
+    broke: (error) => end(error),
+    over: () => over,
+    // What to do when the program ends, however it ends.
+    atEnd: (f) => enders.push(f),
+    // A host that lacks what a module of the loader's own needs is refused where the
+    // module is called, not when the program loads (`cairn test`, where most of a file's
+    // tests never touch it).
+    late: options.late === true,
+    // A copy each way, never a view of the module's memory (decision 0068). Neither
+    // calls anything a binding could have replaced.
+    bytesOut: (b) => {
+      const ptr = wasm["cairn.buffer_ptr"](b) >>> 0;
+      const n = wasm["cairn.buffer_len"](b);
+      const out = new JsUint8Array(n);
+      apply(typedSet, out, [new JsUint8Array(memoryBuffer(wasm), ptr, n)]);
+      return out;
+    },
+    bytesIn: (src, n) => {
+      const b = wasm["cairn.bytes_new"](n);
+      const ptr = wasm["cairn.buffer_ptr"](b) >>> 0;
+      apply(typedSet, new JsUint8Array(memoryBuffer(wasm), ptr, n), [src]);
+      return b;
+    },
+  });
   // A string constant is imported under its own text (`importedStringConstants`): an
   // engine with the built-ins supplies it; for the others, each name is its own value.
   // Asked for by name, not listed with `WebAssembly.Module.imports`, which Safari can't do
   // for every module.
-  const strings = new Proxy({}, { get: (_, name) => (typeof name === "string" ? name : undefined) });
+  const strings = new Proxy(Object.create(null), { get: (_, name) => (typeof name === "string" ? name : undefined) });
   // `options.output` ({ print, write, flush }) takes what the program prints, in place of
   // stdout or the console: `cairn test` uses it to keep each test's output with the test.
   const output = options.output ?? makeOutput();
   // The instance's exports, once there is one: the functions below need its memory.
   let wasm = {};
   const utf8 = new TextEncoder();
+  // The bytes of the text last counted, and that text (`utf8_length`).
+  let encoded = null;
+  let encodedOf = "";
   // Strict, and a byte-order mark is a character like any other, so text survives the trip.
   const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const registry =
     typeof FinalizationRegistry === "function"
       ? new FinalizationRegistry(({ ptr, bytes }) => wasm["cairn.release"]?.(ptr, bytes))
       : null;
+  // The clock and the generator the standard library's namespaces read (decision 0077).
+  const hostClock = makeHost(options, () => wasm.memory);
+  // No prototype on what the module imports from: an import the loader doesn't define
+  // must not be found on a polluted `Object.prototype`.
   const cairn = {
+    __proto__: null,
     print: (s) => output.print(s),
     write: (s) => output.write(s),
     panic: (message) => {
@@ -319,6 +4151,28 @@ export async function instantiate(options = {}) {
     trap: (code) => {
       throw new CairnPanic(TRAPS[code] ?? `a bug in the compiler: trap ${code}`, { module });
     },
+    // The plain form an `extern`'s values travel in (decision 0069): arrays the loader
+    // makes and reads, their items defined rather than set.
+    js_array: () => [],
+    ...logs.imports,
+    ...hostClock.imports,
+    ...makeJson(module),
+    js_same: (a, b) => (a === b ? 1 : 0),
+    js_push: (a, v) => {
+      defineProperty(a, a.length, { value: v, writable: true, enumerable: true, configurable: true });
+    },
+    js_at: (a, i) => a[i],
+    js_len: (a) => a.length,
+    js_is_undefined: (v) => (v === undefined ? 1 : 0),
+    js_undefined: () => undefined,
+    js_from_i32: (n) => n,
+    js_from_i64: (n) => n,
+    js_from_f64: (n) => n,
+    js_from_bool: (b) => b !== 0,
+    js_to_i32: (v) => v,
+    js_to_i64: (v) => v,
+    js_to_f64: (v) => v,
+    js_to_bool: (v) => (v ? 1 : 0),
     int_to_string: (n) => String(n),
     long_to_string: (n) => String(n),
     float_to_string: floatToString,
@@ -331,7 +4185,8 @@ export async function instantiate(options = {}) {
     parse_ok: (s, kind) => {
       // A number too big for a `double` doesn't fit the type, so it isn't one.
       if (kind === 2) {
-        const ok = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s) && Number.isFinite(Number(s));
+        // Written so it can't backtrack: a long run of digits takes linear time (decision 0068).
+        const ok = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s) && Number.isFinite(Number(s));
         return ok ? 1 : 0;
       }
       if (!/^[+-]?\d+$/.test(s)) return 0;
@@ -372,10 +4227,25 @@ export async function instantiate(options = {}) {
       options.buffers?.delete(buffer);
       registry?.unregister(buffer);
     },
-    utf8_length: (s) => utf8.encode(s).length,
+    // A buffer the standard library holds inside a value of its own (`Host.Kept`): a test
+    // can't reach it to free it, so it isn't counted against one. The collector has it.
+    kept: (buffer) => {
+      options.buffers?.delete(buffer);
+    },
+    // `ToBytes` asks a text's length and then writes it. The bytes made to count are kept
+    // for the writing, which always follows, so the text is encoded once.
+    utf8_length: (s) => {
+      encoded = utf8.encode(s);
+      encodedOf = s;
+      return encoded.length;
+    },
+    // `text.ToBytes().Count`: the length alone, and nothing kept.
+    utf8_count: (s) => utf8.encode(s).length,
     utf8_write: (s, ptr) => {
       // (A plain buffer here: `encodeInto` doesn't take a resizable one in every engine.)
-      const bytes = utf8.encode(s);
+      const bytes = encoded !== null && encodedOf === s ? encoded : utf8.encode(s);
+      encoded = null;
+      encodedOf = "";
       new Uint8Array(wasm.memory.buffer, ptr >>> 0, bytes.length).set(bytes);
     },
     utf8_read: (ptr, length) => {
@@ -409,8 +4279,20 @@ export async function instantiate(options = {}) {
   const died = new Promise((_, reject) => (fail = reject));
   died.catch(() => {});
   const end = (error) => {
+    const was = over;
     over = true;
+    if (!was) {
+      for (const f of enders) {
+        try {
+          f();
+        } catch {
+          // What a host's clean-up throws doesn't change how the program ended.
+        }
+      }
+    }
     if (error !== ENDED) fail(error);
+    // One of a server's instances: its request is answered, and it is replaced.
+    if (error !== ENDED) seat?.died(error);
   };
   const entries = new Map();
   const entry = (name) => {
@@ -435,13 +4317,83 @@ export async function instantiate(options = {}) {
   // paused. One that did neither panicked, and that is known here, before the code that
   // started it runs another line.
   let left;
+  // A function written straight onto a property (`task.wake = () => ...`) is one V8
+  // allocates in the old generation, taking it for a method that will live as long as its
+  // object. One made for a single wait is garbage there until a full collection, and
+  // keeps what it closes over beside it: a program that awaited in a loop grew by 150
+  // bytes an await, and a server by 18 MB, with the young generation grown to its limit
+  // by what looked like survivors. Handed through this it is allocated young, like any
+  // other function. (`tests/host/brief-waits` counts what five kinds of wait leave there:
+  // a binding's promise, a stream's items, and three kinds of function value.)
+  const brief = (f) => f;
   const pause = (promise) => {
     left = "waiting";
     // Never settled once the program is over: the stack that waits is dropped where it
     // stands.
-    return new Promise((resolve) => promise.then((value) => over || resolve(value), () => {}));
+    return new CorePromise((resolve) => apply(coreThen, promise, [(value) => over || resolve(value), () => {}]));
   };
   cairn.task_state = (me) => (tasks.get(me)?.cancelled ? 1 : 0);
+  // An `async extern`'s task waits for its promise (decision 0078). A cancelled task stops
+  // waiting at once and the function is told through its signal, if it takes one: the
+  // Cairn side has stopped, whatever JavaScript goes on to do. What the promise is rejected
+  // with here is a panic, which ends the program.
+  waitForExtern = (me, settled, abort, zero) => {
+    const self = tasks.get(me);
+    let woken;
+    const cancelled = new CorePromise((resolve) => (woken = resolve));
+    if (self) {
+      self.wake = brief(() => {
+        abort();
+        woken(zero);
+      });
+    }
+    return pause(
+      chain(
+        first(settled, cancelled),
+        (value) => {
+          if (self) self.wake = null;
+          return value;
+        },
+        (error) => {
+          if (self) self.wake = null;
+          end(error);
+          return zero;
+        },
+      ),
+    );
+  };
+  // @region host-wait: left out with the host region (`loader_js_for`).
+  // `await Time.Sleep(d)` (decision 0077): a pause that ends after `nanos`, or at once when
+  // its task is cancelled.
+  const hostSleep = (me, nanos) => {
+    const self = tasks.get(me);
+    const t = hostClock.timer(nanos);
+    if (self) self.wake = brief(() => t.stop());
+    return pause(t.done.finally(() => {
+      if (self) self.wake = null;
+    }));
+  };
+  // `await task.WithTimeout(limit)` (decision 0077): whether the task finishes before the
+  // timer does; if not, the task is cancelled. A cancelled waiter stops at once.
+  const hostFinishes = (me, task, nanos) => {
+    const self = tasks.get(me);
+    const t = hostClock.timer(nanos);
+    if (self) self.wake = brief(() => t.stop());
+    return pause(
+      Promise.race([task.done.then(() => 1, () => 1), t.done.then(() => 0)]).then((finished) => {
+        if (finished) t.stop();
+        else cancel(task);
+        return finished;
+      }).finally(() => {
+        if (self) self.wake = null;
+      }),
+    );
+  };
+  cairn.host_finishes = waiting ? new WebAssembly.Suspending(hostFinishes) : () => 1;
+  // A module that sleeps says it waits (`cairn.needs`), so a host that can't wait refuses it
+  // before it starts: without waiting, these are never called.
+  cairn.host_sleep = waiting ? new WebAssembly.Suspending(hostSleep) : () => {};
+  // @end host-wait
   cairn.owner_open = () => {
     owners.set(nextOwner, new Set());
     return nextOwner++;
@@ -512,7 +4464,7 @@ export async function instantiate(options = {}) {
       const self = tasks.get(me);
       return pause(
         new Promise((resolve) => {
-          if (self) self.wake = () => resolve(null);
+          if (self) self.wake = brief(() => resolve(null));
           task.done.then(() => {
             // Awaiting a task that was cancelled cancels the one that awaits.
             if (task.cancelled && self) self.cancelled = true;
@@ -553,7 +4505,7 @@ export async function instantiate(options = {}) {
           if (group.told === group.tasks.length) return resolve(-1);
           group.notify = take;
         };
-        if (self) self.wake = () => resolve(-1);
+        if (self) self.wake = brief(() => resolve(-1));
         take();
       }).finally(() => {
         group.notify = null;
@@ -617,10 +4569,10 @@ export async function instantiate(options = {}) {
       }
       if (stream.pending.length > 0) return finish(stream.pending.shift());
       if (stream.finished) return finish(null);
-      stream.give = (item) => {
+      stream.give = brief((item) => {
         stream.give = null;
         finish(item);
-      };
+      });
       if (stream.producer) return stream.resume?.();
       // Its first item: the producer starts, as a task of the stream's owner. One that
       // neither yields, finishes nor pauses has panicked, and the code that asked doesn't
@@ -644,22 +4596,22 @@ export async function instantiate(options = {}) {
     };
     if (self) {
       // Cancelled while it waits: it stops waiting; an item meant for it goes to the next.
-      self.wake = () => {
+      self.wake = brief(() => {
         if (done) return;
         const queued = stream.queue.indexOf(ask);
         if (queued >= 0) stream.queue.splice(queued, 1);
         else if (stream.give) {
-          stream.give = (item) => {
+          stream.give = brief((item) => {
             stream.give = null;
             if (item !== null) stream.pending.push(item);
             const next = stream.queue.shift();
             if (next) next();
             else stream.asking = false;
-          };
+          });
         }
         done = true;
         settle(null);
-      };
+      });
     }
     if (over) throw ENDED;
     if (stream.asking) stream.queue.push(ask);
@@ -679,11 +4631,11 @@ export async function instantiate(options = {}) {
     return pause(
       new Promise((resolve) => {
         if (!stream) return resolve();
-        stream.resume = () => {
+        stream.resume = brief(() => {
           stream.resume = null;
           resolve();
-        };
-        producer.wake = () => resolve();
+        });
+        producer.wake = brief(() => resolve());
         stream.give?.(item);
       }).finally(() => {
         if (producer) producer.wake = null;
@@ -702,20 +4654,35 @@ export async function instantiate(options = {}) {
   cairn.stream_close = waiting ? new WebAssembly.Suspending(streamClose) : streamClose;
   cairn.group_cancel = waiting ? new WebAssembly.Suspending(groupCancel) : groupCancel;
   const instance = await WebAssembly.instantiate(module, {
+    __proto__: null,
+    ...bound,
     cairn,
     "wasm:js-string": jsString,
     "'": strings,
   });
   wasm = instance.exports;
   const call = async (name, ...args) => {
+    if (inJs > 0) {
+      throw new CairnHostError("this program can't be entered while it is calling JavaScript");
+    }
     if (over) {
       throw new CairnHostError("this instance of the program has panicked; make a new one");
     }
-    if (!waiting) return wasm[name](...args);
+    // A program that can't wait runs to its end here; a panic in it is the instance's end,
+    // as it is for one that waits.
+    if (!waiting) {
+      try {
+        return wasm[name](...args);
+      } catch (error) {
+        end(error);
+        throw error;
+      }
+    }
     // A root of its own: the code it runs belongs to it until it starts a task.
     const id = nextTask++;
     const root = { id, cancelled: false, finished: false, wake: null };
     tasks.set(id, root);
+    if (name === "main" && seat) seat.entered = true;
     const fresh = [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0], ["cairn.task.started", 0]];
     for (const [name, value] of fresh) {
       if (wasm[name]) wasm[name].value = value;
@@ -731,9 +4698,12 @@ export async function instantiate(options = {}) {
       return died;
     } finally {
       tasks.delete(id);
+      if (name === "main") seat?.closed();
     }
   };
-  return { exports: instance.exports, output, module, call, waits: waiting };
+  // `serve`, for a program that serves: `handle(request)` answers one, which is all an
+  // edge worker's `fetch` is; `stop()` ends it; `listening` says where, once it listens.
+  return { exports: instance.exports, output, module, call, waits: waiting, serve: server?.front };
 }
 
 const VIEWS = [Uint8Array, Int32Array, BigInt64Array, Float32Array, Float64Array];
@@ -949,12 +4919,37 @@ export function cairnFrames(error, module = error.module ?? compiled) {
  * code: `Main`'s result if it returns an `int`, 101 after a panic, otherwise 0.
  */
 export async function run() {
+  // Started from a command line, whoever typed the command is the host: `--grant Net`
+  // (more than once, or `--grant Net,Db.Read`) grants a capability (decision 0063).
+  const args = HOST === "deno" ? Deno.args : typeof process !== "undefined" ? process.argv.slice(2) : [];
+  const grant = [];
+  // `--module shapes=file:///.../shapes.mjs`: a JavaScript module the command hands the
+  // program, by the name its bindings use (decision 0063). `cairn run` passes these.
+  const modules = new Map();
+  let listen;
+  for (let i = 0; i < args.length; i++) {
+    const list = args[i] === "--grant" ? args[++i] : args[i].startsWith("--grant=") ? args[i].slice(8) : null;
+    if (list) grant.push(...list.split(",").map((c) => c.trim()).filter(Boolean));
+    // `--listen 127.0.0.1:8080`: where a program that serves listens (decision 0072).
+    if (args[i] === "--listen" || args[i]?.startsWith("--listen=")) {
+      listen = args[i] === "--listen" ? args[++i] : args[i].slice(9);
+      continue;
+    }
+    const given = args[i] === "--module" ? args[++i] : args[i]?.startsWith("--module=") ? args[i].slice(9) : null;
+    if (given) {
+      const at = given.indexOf("=");
+      if (at > 0) modules.set(given.slice(0, at), await import(given.slice(at + 1)));
+    }
+  }
   let made;
   try {
-    made = await instantiate();
+    made = await instantiate({ grant, modules, serve: listen === undefined ? undefined : { listen } });
   } catch (error) {
     if (!(error instanceof CairnHostError)) throw error;
     console.error("error: " + error.message);
+    if (error.missing.length > 0) {
+      console.error(`help: grant ${error.missing.length === 1 ? "it" : "them"} with \`--grant ${error.missing.join(",")}\``);
+    }
     return 2;
   }
   const { exports, output, call } = made;
@@ -976,12 +4971,24 @@ export async function run() {
   };
   const watch = typeof process !== "undefined" && typeof process.once === "function";
   if (watch) process.once("beforeExit", stuck);
+  // A program that serves does so until it is told to stop. One instance of it ending, by
+  // a panic or because it was stopped, doesn't end the others: the server is over when it
+  // says so.
+  const serving = made.serve;
+  const served = serving
+    ? commandServes(serving, watch, () => {
+        finished = true;
+        output.flush();
+      })
+    : null;
   try {
     const result = await call("main");
+    if (serving?.serving) return await served();
     finished = true;
     output.flush();
     return typeof result === "number" ? result : 0;
   } catch (error) {
+    if (serving?.serving) return await served();
     finished = true;
     output.flush();
     if (error instanceof CancelledError) {

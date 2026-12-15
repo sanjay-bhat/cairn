@@ -1,0 +1,7 @@
+using Std.Json;
+// Written in full or short, a standard namespace's name needs the file to open it
+// (decisions 0077 and 0081).
+record Order(string Sku);
+
+let text = Std.Json.Json.Write(Order("pen"));
+Console.Print(text);

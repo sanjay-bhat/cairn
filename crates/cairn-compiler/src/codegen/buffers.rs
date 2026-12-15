@@ -51,6 +51,8 @@ pub(super) enum BufFn {
     FromText,
     /// `(Bytes) -> string?`: `None` if the bytes aren't UTF-8.
     ToText,
+    /// `(Bytes) -> string`: what isn't UTF-8 read as U+FFFD (`Host.TextLossy`).
+    ToTextLossy,
     // For the host: where a buffer is, how long, and of what.
     Ptr,
     Len,
@@ -690,6 +692,14 @@ impl Gen<'_> {
                 g.emit(I::End);
                 (vec![bv], vec![ovt])
             }
+            BufFn::ToTextLossy => {
+                g.nparams = 1;
+                g.field(b, 0, PTR);
+                g.field(b, 0, LEN);
+                g.import(Import::HostTextLossy);
+                let s = g.m.valtype_of(&Ty::Str).ok()??;
+                (vec![bv], vec![s])
+            }
             BufFn::Ptr | BufFn::Len | BufFn::Kind => {
                 g.nparams = 1;
                 g.field(
@@ -914,6 +924,29 @@ impl FnGen<'_, '_> {
     }
 
     /// `buffer.Count` and `buffer.IsEmpty`.
+    /// A local for a buffer made in the middle of an expression (`text.ToBytes()[0]`,
+    /// `bytes[2..6].ToText()`), which nothing else can reach, so it is freed as soon as it
+    /// has been read. Left to the collector it holds its block of the module's memory until
+    /// the collector next runs, and the memory grows meanwhile and never shrinks.
+    /// A panic on the way leaves it to the collector, as it does a `let`'s.
+    fn temporary(&mut self, base: &Expr, b: u32) -> Option<u32> {
+        self.makes_buffer(base).then(|| self.new_local(ref_to(b)))
+    }
+
+    /// The buffer is on the stack: keeps it for `done_with`.
+    fn keep(&mut self, temp: Option<u32>) {
+        if let Some(local) = temp {
+            self.emit(I::LocalTee(local));
+        }
+    }
+
+    fn done_with(&mut self, temp: Option<u32>) {
+        if let Some(local) = temp {
+            self.emit(I::LocalGet(local));
+            self.buf_fn(BufFn::Free, &Ty::Void);
+        }
+    }
+
     pub(super) fn buffer_property(&mut self, base: &Expr, bt: &Ty, name: &Ident) -> R<Ty> {
         let (b, _) = self.buffer_parts(bt, base.span)?;
         let is_empty = match name.name.as_str() {
@@ -921,13 +954,39 @@ impl FnGen<'_, '_> {
             "IsEmpty" => true,
             other => return self.unsupported(&format!("`Buffer.{other}`"), 2, name.span),
         };
+        // `text.ToBytes().Count` is how long the text is in UTF-8, which the host says
+        // with no buffer made. The buffer would be one nothing else can reach, with no
+        // block to end at, so it was left to the collector, which is slow to give its
+        // memory back: a quarter of a large request's time in decision 0064's benchmark.
+        if let ExprKind::Call { callee, args } = &base.kind {
+            if let ExprKind::Field {
+                base: text,
+                name: method,
+            } = &callee.kind
+            {
+                if method.name == "ToBytes" && args.is_empty() && self.ty(text) == Ty::Str {
+                    if self.expr_as(text, &Ty::Str)? == Ty::Never {
+                        return Ok(Ty::Never);
+                    }
+                    self.import(Import::Utf8Count);
+                    if is_empty {
+                        self.emit(I::I32Eqz);
+                        return Ok(Ty::Bool);
+                    }
+                    return Ok(Ty::Int);
+                }
+            }
+        }
+        let temp = self.temporary(base, b);
         if self.expr_as(base, bt)? == Ty::Never {
             return Ok(Ty::Never);
         }
+        self.keep(temp);
         self.emit(I::StructGet {
             struct_type_index: b,
             field_index: LEN,
         });
+        self.done_with(temp);
         if is_empty {
             self.emit(I::I32Eqz);
             return Ok(Ty::Bool);
@@ -959,21 +1018,35 @@ impl FnGen<'_, '_> {
             return Err(());
         }
         self.valtype(&ret, span)?;
+        // What these hand back is a copy, so a buffer made only to be read by one is done
+        // with after the call.
+        let temp = match f {
+            BufFn::ToList | BufFn::ToText => self.temporary(base, b),
+            _ => None,
+        };
         if self.expr_as(base, bt)? == Ty::Never {
             return Ok(Ty::Never);
         }
+        self.keep(temp);
+        let mut from = None;
         for (a, p) in args.iter().zip(&params) {
             if self.expr_as(&a.value, p)? == Ty::Never {
                 return Ok(Ty::Never);
             }
+            // `into.CopyFrom(text.ToBytes())`.
+            if matches!(f, BufFn::CopyFrom) {
+                from = self.temporary(&a.value, b);
+                self.keep(from);
+            }
         }
-        let _ = b;
         // `Free` is the same code for every element type.
         let key_ty = match f {
             BufFn::Free => Ty::Void,
             _ => bt.clone(),
         };
         self.buf_fn(f, &key_ty);
+        self.done_with(temp);
+        self.done_with(from);
         Ok(ret)
     }
 
@@ -988,6 +1061,10 @@ impl FnGen<'_, '_> {
             return Ok(Ty::Never);
         }
         self.buf_fn(BufFn::Slice, bt);
+        // A slice is a copy, so a buffer made only to be cut from is done with.
+        if self.makes_buffer(base) {
+            self.done_with(Some(buf));
+        }
         Ok(bt.clone())
     }
 
@@ -1026,6 +1103,9 @@ impl FnGen<'_, '_> {
         }
         let (b, e, buf, i) = self.buffer_place(base, index)?;
         self.buffer_get(b, buf, i, &e);
+        if self.makes_buffer(base) {
+            self.done_with(Some(buf));
+        }
         Ok(e)
     }
 
@@ -1062,6 +1142,9 @@ impl FnGen<'_, '_> {
         self.emit(I::Else);
         self.none(&opt);
         self.emit(I::End);
+        if self.makes_buffer(base) {
+            self.done_with(Some(buf));
+        }
         Ok(opt)
     }
 
@@ -1102,6 +1185,13 @@ impl FnGen<'_, '_> {
         }
         let buf = self.new_local(ref_to(b));
         self.emit(I::LocalSet(buf));
+        // `foreach (b in text.ToBytes())`: the loop is all that reads it, so it is freed
+        // when the loop ends, and by a `return` or an outer loop's `break` on its way out.
+        let temp = self.makes_buffer(iter);
+        if temp {
+            self.scoped
+                .push((buf, self.scopes.len(), self.labels.len()));
+        }
         let i = self.new_local(ValType::I32);
         self.emit(I::I32Const(0));
         self.emit(I::LocalSet(i));
@@ -1126,6 +1216,7 @@ impl FnGen<'_, '_> {
             self.expr_as(body, &Ty::Void)
         });
         self.scopes.pop();
+        self.scoped.retain(|s| s.0 != buf);
         r?;
         self.labels.pop();
         self.emit(I::End);
@@ -1135,6 +1226,9 @@ impl FnGen<'_, '_> {
         self.emit(I::End);
         self.labels.pop();
         self.emit(I::End);
+        if temp {
+            self.done_with(Some(buf));
+        }
         Ok(())
     }
 }

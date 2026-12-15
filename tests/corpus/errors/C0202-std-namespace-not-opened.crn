@@ -1,0 +1,7 @@
+// A type of a standard namespace written in Cairn (`Std.Time`, `Std.Random`) is a name only
+// in a file that opens it, as any namespace's is: without `using Std.Time;`, `Time` is
+// unknown, and the fix that adds the line is certain (decision 0077).
+uses Clock;
+
+let now = Time.Now();
+Console.Print(now);

@@ -1,0 +1,17 @@
+// A function passed where one that gives a task is wanted stands for it only when what it
+// gives fits (decision 0078): a lambda that gives the wrong thing is told so at its value,
+// and a function of the wrong shape is reported as the function it is.
+record Request(string Path);
+record Response(int Status);
+
+async int Serve(Func<Request, Task<Response>> handler) {
+    let r = await handler(Request("/"));
+    return r.Status;
+}
+
+int Wrong(Request r) => 5;
+Response TwoArgs(Request r, int n) => Response(n);
+
+Console.Print(await Serve((r) => 5));
+Console.Print(await Serve(Wrong));
+Console.Print(await Serve(TwoArgs));

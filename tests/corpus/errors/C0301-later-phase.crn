@@ -1,6 +1,7 @@
-// The standard library's `Duration` type-checks now but compiles in a later phase. Only
+// The standard library's `Schema` type-checks now but compiles in a later phase. Only
 // that is reported: the lines after it still compile, and uses of `xs` stay quiet.
-let xs = Duration.Seconds(4);
+// (`Duration` was this program's example until `Std.Time` was built, decision 0077.)
+let xs = Schema.Of(4);
 int F() => 1;
 let (q, r) = (F(), 2);
 var (x, y) = (1, 2);

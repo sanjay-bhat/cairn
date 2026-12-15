@@ -1,0 +1,9 @@
+using Acme.Stock;
+
+// A test is given `Db`, so it reads and writes without asking.
+test "a shelf starts empty" {
+    let store = Open();
+    store.Take("pen", 2);
+    Assert.Equal(store.Count("pen"), -2);
+    Assert.Equal(Sum(["pen"], item => store.Count(item)), -2);
+}

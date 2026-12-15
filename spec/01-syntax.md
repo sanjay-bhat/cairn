@@ -104,28 +104,48 @@ extend Shape : HasArea {
 public T Max<T>(T a, T b) where T : Comparable<T> => if (a.CompareTo(b) >= 0) a else b;
 ```
 
-**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`.
+**Construction has no `new`.** Records, classes and enum cases are built by calling them: `Point(1.0, 2.0)`, `Point(X: 1.0, Y: 2.0)`, `Shape.Circle(2.0)`. A copy with changes uses `with`: `p with { X = 0.0 }`. Inside a type's members, a field or property named after its own type (`record Line(Product Product, int Qty)`, as C# code often has it) holds no function, so calling that name builds the type: `Product("pen", 2)`, while `Product.Name` reads the field.
 
 **Visibility:** declarations are visible within their package by default. `public` exports them from the package.
 
+**`extend` adds members to any type.** For a type the program declares, the block's methods, properties and interfaces are the type's own, as if written in its declaration. For one it doesn't declare (`extend int`, `extend string`, `extend List<int>`, `extend int?`, a tuple), the block adds its methods and properties to exactly the type written (decision 0062):
+
+```cairn
+extend int {
+    int Twice() => this * 2;
+    bool IsBig => this > 100;
+    static int Zero() => 0;
+}
+
+Console.Print(3.Twice());      // 6
+Console.Print(500.IsBig);      // true
+Console.Print(int.Zero());     // 0
+```
+
+Such a block adds and never replaces: a member the language already gives the type (`ToString`, a list's `Count`) can't be declared in it (C0211). `extend List<int>` says nothing about `List<string>`, and a block has no type parameters of its own. Inside it, another of its members is reached through `this` (`this.Twice()`). Its interfaces (`extend int : Display`) aren't implemented for the type yet. Its methods declare what they use like any others (chapter 3).
+
 ### Deprecated
 
+<!-- unchecked: a fragment: `use:` names `TotalWithTax`, declared elsewhere -->
 ```cairn
 /// What the customer pays.
 [Deprecated("Totals now include tax.", use: "TotalWithTax")]
 public Money Total(Order order) => Subtotal(order);
 ```
 
-`[Deprecated]` marks a function, a method, a type, a field or a property as on its way out (decision 0055). Every use of it is warning C0253, with the message if there is one. Uses inside a declaration that is itself marked, and in its own doc comment, aren't warned about: code on its way out may use what goes with it.
+`[Deprecated]` marks a function, a method, a type, a field or a property as on its way out (decision 0055), and so can a record's positional field, a parameter and an enum case, which are what crosses the wire ([decision 0072](../docs/decisions/0072-serving-state-and-caches.md)). A parameter's uses are the calls that pass it, by name or in its place; its `use:` names the parameter to pass instead, and is said, not fixed. Every use of it is warning C0253, with the message if there is one. Uses inside a declaration that is itself marked, and in its own doc comment, aren't warned about: code on its way out may use what goes with it.
 
 - **`use:` names what replaces it:** a declaration beside it, in the same namespace for a function or a type, or a member of the same type for a member. Each warning then has a fix that writes the new name in place of the old. The fix is certain, so `cairn fix` applies it, only when switching can't change what the call means: the same parameter types and names with no defaults, the same result, type parameters and capabilities, no less visible, and nothing else by that name declared in the caller's file. Otherwise it is a guess. A `use:` that names nothing beside it is error C0254.
-- **The arguments are literals:** an optional message, then `use:`, both strings written out. Anything else, or `[Deprecated]` on a parameter, a constructor, a test or a case, is C0254.
+- **The arguments are literals:** an optional message, then `use:`, both strings written out. Anything else, or `[Deprecated]` on a constructor, a test or an evaluation, is C0254.
 - **It is always a warning.** The next step is removing the declaration.
 - **C#'s `[Obsolete]`, and `[deprecated]`, are C0255**, with a certain fix to `[Deprecated]`.
 - A module's interface (chapter 6) shows the attribute whole, message and `use:` included.
 
+**An attribute Cairn doesn't know is an error**, C0292, with the nearest known name as the fix ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)): a misspelt `[MaxLenght(3)]` would otherwise leave a schema with no limit. The attributes are `[Allow]`, `[Pass]` and `[Replay]` (tests and evals), `[Tool]`, `[Range]`, `[MaxLength]`, `[Pattern]` and `[Example]` (tools and schemas, chapter 5), `[Durable]` (chapter 3), `[Js]` (bindings, chapter 7), `[Deprecated]` and `[MustUse]`.
+
 ## Statements
 
+<!-- unchecked: a fragment: assumes `DivRem` -->
 ```cairn
 let total = 0;          // immutable binding
 let (q, r) = DivRem(17, 5);   // tuple destructuring
@@ -146,6 +166,10 @@ foreach (i in 0..=n) { ... }    // 0 to n
 break; continue; return value;
 ```
 
+**Each turn of a `for` loop has its own variable** ([decision 0068](../docs/decisions/0068-lessons-from-javascript-and-python-security.md)), as in Go and JavaScript's `for (let ...)`: a lambda made in one turn keeps that turn's value, and the next turn starts from a copy of it before the step runs. A change the body makes to it still reaches the step. `foreach` already gives each turn its own.
+
+**A default argument is worked out at each call**, in the function called: `List<int> acc = []` is a new list every time (decision 0068).
+
 `++` and `--` are statements, not expressions: `i++` can't appear inside another expression.
 
 `break` and `continue` leave the innermost loop around them, and only from its body: not from a loop's condition, step or range, where it would be unclear which loop they mean (as in Rust).
@@ -156,6 +180,7 @@ A statement that starts with `match`, `if`, `while`, `for`, `foreach` or `{` end
 
 A block `{ ... }` is an expression: its value is its last expression, written without a semicolon.
 
+<!-- unchecked: a fragment: assumes `score` -->
 ```cairn
 // if is an expression. There is no ?: operator (see below).
 let label = if (score > 0.5) "positive" else "negative";
@@ -204,6 +229,8 @@ let value = Parse(text)?;                  // return early on Err or None
 let path = todo("find the shortest path");
 ```
 
+**Evaluation goes left to right** ([decision 0066](../docs/decisions/0066-ideas-from-cpp.md)). An operator's left operand runs before its right; a call's arguments run in the order written, and a member call's receiver before them; in `a[i] = f()`, `a` and `i` run before `f()`; and in `x += f()`, `x` is read before `f()` runs, so a change `f()` makes to `x` is overwritten. `&&`, `||`, `??` and `?.` skip their right side as their meaning says. Constants worked out while compiling, replay and the fuzzer rely on this order.
+
 ### Operators, highest precedence first
 
 | Operators | Notes |
@@ -212,7 +239,7 @@ let path = todo("find the shortest path");
 | `x is P` | Pattern test; binds the pattern's variables where the test is known true |
 | `!x` `-x` `await x` | Prefix. `await f()?` means `(await f())?`: the `?` applies to the awaited value |
 | `*` `/` `%` | |
-| `+` `-` | `+` also joins strings |
+| `+` `-` | `+` also joins two strings; a string and anything else is C0290 (chapter 2) |
 | `..` `..=` | Ranges |
 | `<` `>` `<=` `>=` | |
 | `==` `!=` | Value equality for records, enums and strings; identity for classes |
@@ -232,7 +259,7 @@ using       = "using" path ";" ;
 fileUses    = "uses" capList ";" ;
 item        = { attribute } [ "public" ] [ "static" ] ( function | record | class | enum | interface | extend | extern | test | eval ) ;
 extern      = [ "async" ] "extern" type ident "(" [ params ] ")" [ usesClause ] ";"   (* the clause is required outside the standard library *)
-            | "extern" "class" ident ";" ;                (* chapter 7; `async extern` and `extern class` from Phase 4 *)
+            | "extern" "class" ident "{" { { attribute } [ "static" ] extern } "}" ;   (* chapter 7; a host object and its members, decision 0085 *)
 attribute   = "[" path [ "(" args ")" ] "]" ;
 
 function    = [ "async" ] type ident [ typeParams ] "(" [ params ] ")" [ usesClause ] [ whereClause ]

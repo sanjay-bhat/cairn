@@ -1,0 +1,102 @@
+// `Std.Json` (decision 0078): values written as JSON and read back. A field is its name in
+// camelCase or its `[Name]`; a `None` is left out; a `long` keeps every digit; a map keyed
+// by strings is an object and any other an array of pairs. Reading is exact unless
+// `strict: false`, when a client's spelling of a name is forgiven and what the type doesn't
+// have is passed over. Every failure says where, what was wanted and what was found.
+using Std.Json;
+
+enum Status { Open, Shipped }
+
+enum Payment {
+    Card(string Last4, int ExpiryYear),
+    Invoice,
+}
+
+record Line(string Sku, int Qty, long PriceCents);
+
+record Order(
+    string Id,
+    [Name("customer_ref")] string CustomerId,
+    List<Line> Lines,
+    Status Status,
+    Payment Payment,
+    string? Coupon,
+    Map<string, double> Weights,
+    Map<int, string> Notes,
+    Set<string> Tags,
+    (int, string) Slot,
+    Result<int, string> Stock,
+    bool Gift);
+
+record Change(string Id, Patch<string> Coupon, Patch<int> Qty);
+
+record Naming(int ID, string HTTPStatus, string XMLHttpRequest, double X, string full_name);
+
+let order = Order(
+    "A-1",
+    "c-9",
+    [Line("pen", 2, 150L), Line("ink \"blue\"\n", 1, 9000000000000000001L)],
+    Status.Shipped,
+    Payment.Card("4242", 2030),
+    None,
+    ["a": 1.5, "b": -2.0],
+    [3: "three"],
+    Set<string>(),
+    (7, "x"),
+    Err("none left"),
+    true);
+let text = Json.Write(order);
+Console.Print(text);
+Console.Print(Json.Read<Order>(text) == Ok(order));
+
+// How names are written.
+Console.Print(Json.Write(Naming(1, "ok", "x", 0.5, "n")));
+// What JSON has no number for.
+Console.Print(Json.Write([1.0 / 0.0, 2.5]));
+// `Patch`: left out, `null`, a value.
+Console.Print(Json.Write(Change("A-1", Patch.Keep, Patch.Set(3))));
+Console.Print(Json.Read<Change>("{\"id\": \"A-1\", \"coupon\": null, \"qty\": 4}"));
+// A top-level `None`, and options inside a list.
+let nothing: int? = None;
+Console.Print(Json.Write(nothing));
+Console.Print(Json.Read<List<int?>>("[1, null, 3]"));
+Console.Print(Json.Read<double>("1e3"));
+Console.Print(Json.Read<string>("\"caf\\u00e9 \\ud83d\\ude00 \\/\""));
+
+// A server's reading is exact.
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"qty\": 2, \"priceCents\": 5, \"qtty\": 1}"));
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"qty\": 2, \"priceCents\": 5, \"colour\": \"red\"}"));
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"Qty\": 2, \"priceCents\": 5}"));
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"qty\": 2, \"qty\": 3, \"priceCents\": 5}"));
+// A client's is forgiving of spelling, and of what it doesn't know.
+Console.Print(Json.Read<Line>("{\"SKU\": \"pen\", \"Qty\": 2, \"price_cents\": 5, \"colour\": \"red\"}", strict: false));
+// The exact name wins; two that would do, with none exact, is an error.
+Console.Print(Json.Read<Line>("{\"sku\": \"a\", \"SKU\": \"b\", \"qty\": 1, \"priceCents\": 1}", strict: false));
+Console.Print(Json.Read<Line>("{\"Sku\": \"a\", \"SKU\": \"b\", \"qty\": 1, \"priceCents\": 1}", strict: false));
+
+// What isn't the value wanted.
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"qty\": \"two\", \"priceCents\": 5}"));
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"qty\": 2.5, \"priceCents\": 5}"));
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"qty\": 3000000000, \"priceCents\": 5}"));
+Console.Print(Json.Read<Line>("{\"sku\": \"pen\", \"priceCents\": 5}"));
+Console.Print(Json.Read<List<Line>>("[{\"sku\": \"pen\", \"qty\": 1, \"priceCents\": 5}, 7]"));
+Console.Print(Json.Read<Status>("\"Lost\""));
+Console.Print(Json.Read<Payment>("{\"kind\": \"Card\", \"last4\": \"4242\"}"));
+Console.Print(Json.Read<Payment>("{\"last4\": \"4242\"}"));
+Console.Print(Json.Read<Payment>("{\"kind\": \"Invoice\"}"));
+Console.Print(Json.Read<Set<int>>("[1, 2, 1]"));
+Console.Print(Json.Read<Map<string, int>>("{\"a\": 1, \"a\": 2}"));
+Console.Print(Json.Read<(int, string)>("[1]"));
+
+// What isn't JSON at all.
+Console.Print(Json.Read<int>(""));
+Console.Print(Json.Read<int>("1 2"));
+Console.Print(Json.Read<List<int>>("[1, 2"));
+Console.Print(Json.Read<string>("'single'"));
+Console.Print(Json.Read<string>("\"line\nbreak\""));
+Console.Print(Json.Read<int>("01"));
+var deep = "1";
+for (var i = 0; i < 40; i++) {
+    deep = "[" + deep + "]";
+}
+Console.Print(Json.Read<int>(deep));

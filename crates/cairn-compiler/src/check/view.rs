@@ -51,7 +51,7 @@ impl Local<'_> {
             Ty::Buffer(a) => Ty::Buffer(b(a)),
             Ty::Tuple(ts) => Ty::Tuple(all(ts)),
             Ty::Task(a) => Ty::Task(b(a)),
-            Ty::Func(ps, r) => Ty::Func(all(ps), b(r)),
+            Ty::Func(ps, r, c) => Ty::Func(all(ps), b(r), c.clone()),
             Ty::Named(n, args) => Ty::Named(self.name(n), all(args)),
             Ty::Opaque(n, args) => Ty::Opaque(n.clone(), all(args)),
             Ty::TypeName(n) => Ty::TypeName(self.name(n)),
@@ -87,6 +87,7 @@ impl Local<'_> {
                 .iter()
                 .map(|(g, ts)| (g.clone(), ts.iter().map(|t| self.ty(t)).collect()))
                 .collect(),
+            uses: f.uses.clone(),
             span: self.span(f.span),
         }
     }
@@ -161,6 +162,16 @@ impl Local<'_> {
                 .values()
                 .map(|f| (self.name(&f.name), self.sig(f, true)))
                 .collect(),
+            externs: syms
+                .externs
+                .iter()
+                .map(|(n, x)| (self.name(n), x.clone()))
+                .collect(),
+            hosts: syms
+                .hosts
+                .iter()
+                .map(|(n, h)| (self.name(n), h.clone()))
+                .collect(),
             consts: syms
                 .consts
                 .values()
@@ -172,7 +183,37 @@ impl Local<'_> {
                     (c.name.clone(), c)
                 })
                 .collect(),
-            std_extended: syms.std_extended,
+            std_ext: syms
+                .std_ext
+                .iter()
+                .map(|(t, d)| {
+                    let mut def = self.def(d);
+                    def.name = d.name.clone();
+                    (self.ty(t), def)
+                })
+                .collect(),
+            std_ext_at: syms
+                .std_ext_at
+                .iter()
+                .map(|(s, i)| (self.span(*s), *i))
+                .collect(),
+            wire: syms
+                .wire
+                .iter()
+                .map(|(k, v)| {
+                    // `Type.Field` or `Type.Case.Field`: the type as this file names it.
+                    let (owner, rest) = k.split_at(k.find('.').unwrap_or(k.len()));
+                    let full = syms
+                        .types
+                        .keys()
+                        .filter(|t| k.starts_with(&format!("{t}.")))
+                        .max_by_key(|t| t.len());
+                    match full {
+                        Some(t) => (format!("{}{}", self.name(t), &k[t.len()..]), v.clone()),
+                        None => (format!("{owner}{rest}"), v.clone()),
+                    }
+                })
+                .collect(),
         };
         let t = &analysis.types;
         let types = Types(
@@ -181,6 +222,8 @@ impl Local<'_> {
                 .map(|(k, v)| (key(k), v.iter().map(|t| self.ty(t)).collect()))
                 .collect(),
             t.2.iter().map(key).collect(),
+            t.3.iter().map(|(k, v)| (key(k), self.ty(v))).collect(),
+            t.4.iter().map(key).collect(),
         );
         let l = &analysis.locals;
         let locals = Locals {

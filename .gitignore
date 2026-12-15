@@ -8,3 +8,4 @@ node_modules/
 
 # Output of `cairn build` next to the examples (the .wasm files are ignored above)
 examples/*.mjs
+__pycache__/

@@ -17,6 +17,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research K: breadcrumbs](2026-12-11-breadcrumbs.md) | A breadcrumbs feature like Angular's, or one from a framework or language that does it better, or Cairn's own equivalent of it? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted three of five proposals and deferred two) |
 | [Research L: zero-knowledge proofs](2026-12-11-zero-knowledge.md) | Zero-knowledge proofs seem novel: can Cairn use them in any capacity? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted six of seven proposals and deferred one) |
 | [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, and [decision 0079](../decisions/0079-the-servers-bars-by-host.md) adopted five of the other six and deferred one) |
+| [Research N: the npm package](2026-12-15-npm-package.md) | How can the `cairn-lang` npm package be improved further, against what comparable packages do and what went wrong for them? (asked 15 December 2026, after milestone 7's steps 1 to 7 were built; to validate) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
 
@@ -318,3 +319,25 @@ The report ran nothing, so every figure in it for Cairn is an estimate. M-1 was 
 | M-5 | Trim the instance: linear memory only for a module that uses buffers, the loader's closures shared between instances | Phase 4 | Deferred ([0079](../decisions/0079-the-servers-bars-by-host.md)) until a program runs hundreds of requests in flight: it is not the cause of the benchmark's number |
 | M-6 | A native host on Wasmtime, as a time-boxed spike: 10 to 20 MB estimated, strings and every host function to be written again | Phase 4 | Adopted as a spike only, Phase 4, after milestone 6 ([0079](../decisions/0079-the-servers-bars-by-host.md)): the benchmark's service, one endpoint, measured before any native host is promised or built. Its target is the slowest 1% within 1.5× Rust's and peak memory within twice Rust's |
 | M-7 | Restate the memory bar by kind of host: on a JavaScript engine, no heavier than the same service in TypeScript | Phase 4 | Adopted ([0079](../decisions/0079-the-servers-bars-by-host.md)): on a JavaScript engine, the slowest 1% within 1.25× the same service in TypeScript on the same host and peak memory no more; the bar against Rust becomes the native host's target. Since 14 December 2026 the TypeScript is the one compiled to JavaScript first ([0080](../decisions/0080-the-typescript-the-bar-is-against.md)) |
+
+## Report N: the npm package
+
+Asked on 15 December 2026, after milestone 7's npm steps 1 to 7. The agent read and measured, and changed nothing. Its note that `cairn test` failed in the working tree was the crossing work in progress (a helper named like one in the logs region), fixed before anything was committed.
+
+| Id | Proposal | Validate by | Status |
+|---|---|---|---|
+| N-1 | Publishing locked to `main`: a GitHub environment only `main` may deploy to, named in npm's trusted-publisher setup, and staged, stage-only publishing approved with 2FA | Phase 4 | To validate |
+| N-2 | A clean release `compiler.wasm`: `CAIRN_VERSION` set by `build-npm.mjs` (else `--version` says 0.0.0 and `cairn new` pins `"*"`), the builder's paths remapped out of it, the toolchain pinned, its hash in `SHA256SUMS` | Phase 4 | To validate |
+| N-3 | Windows: six path checks in `cli.mjs` and `vite.mjs` that compare against `/`, one `within` helper, and Windows in CI's npm job | Phase 4 | To validate |
+| N-4 | Types for `cairn-lang/vite` and `cairn-lang/compiler`, `loadCompiler()` reading a `file:` URL in Node, and the compiler's request protocol marked unstable or kept out of the public API | Phase 4 | To validate |
+| N-5 | The licence texts and the crates inside the wasm, with their licences, in the tarball | Phase 4 | To validate |
+| N-6 | One program per project in the plugin: two imports of one project gave two builds and two instances | Phase 4 | To validate |
+| N-7 | The plugin's errors with `id`, `loc` and `frame` for Vite's overlay; new `.crn` files watched by their folders; hook filters | Phase 4 | To validate |
+| N-8 | A panic inside the compiler keeps its message and place, through a panic hook writing to the reply slot | Phase 4 | To validate |
+| N-9 | `--version` says it is the npm build; a Node 22 and Wasm GC check first; the README on pinning, no telemetry or network, Deno and Bun; an `.npmrc` with `ignore-scripts=true` in the starter | Phase 4 | To validate |
+| N-10 | Pinned npm modules: a clear message for workspaces and for pnpm, Yarn and Bun locks now, npm workspaces supported later | Phase 4 | To validate |
+| N-11 | An opt-level and `wasm-opt` experiment for the npm compiler, run in CI; `compileStreaming` in browsers | Phase 4 | To validate |
+| N-12 | Vitest and dev-server reload tests; `this.environment` in place of `ssr`; the dev server's maps pruned | Phase 4 | To validate |
+| N-13 | The `.wasm` as a module import for runtimes that can't compile bytes (workerd behind Cloudflare's Vite plugin) | Phase 4 | To validate |
+| N-14 | A compiler database kept between requests in `cairn-wasm`, for watch and dev rebuilds | Phase 4 | To validate |
+| N-15 | `cargo auditable` and an SBOM; a job that rebuilds the published tag and compares the hash | Phase 4 | To validate |

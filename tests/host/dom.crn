@@ -44,6 +44,32 @@ async void Main() uses Dom {
     body.Append(script);
     Console.Print(script.Attribute("type"));
 
+    // A script the page already holds, as data, is never written to: given a type that
+    // runs and a text, it would run them.
+    match Dom.Find("#data") {
+        Some(data) => {
+            data.SetAttribute("type", "text/javascript");
+            data.SetText("window.ran = 5");
+            data.RemoveAttribute("type");
+            Console.Print(data.Attribute("type"));
+        }
+        None => Console.Print("no data block"),
+    }
+    // Nothing that sends the page's own addresses elsewhere, or sends the page away.
+    let base = Dom.Create("base");
+    base.SetAttribute("href", "https://elsewhere.example/");
+    body.Append(base);
+    let meta = Dom.Create("meta");
+    meta.SetAttribute("http-equiv", "refresh");
+    Console.Print(meta.Attribute("http-equiv"));
+    let picture = Dom.Create("img");
+    picture.SetAttribute("src", "data:text/html,<script>parent.ran = 6</script>");
+    Console.Print(picture.Attribute("src"));
+    picture.SetAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+    Console.Print(picture.Attribute("src") is Some(_));
+    // Bad input from a user is refused with a warning, not the end of the program.
+    Console.Print(Dom.FindAll("li[").Count);
+    item.AddClass("two words");
     item.AddClass("mine");
     item.AddClass("new");
     item.RemoveClass("new");

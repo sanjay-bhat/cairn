@@ -25,6 +25,18 @@ fn map_parts_of(t: &Ty) -> (Ty, Option<Ty>) {
     }
 }
 
+/// A type's key in the table of descriptions: its full name, and its arguments' in full.
+fn full_key(t: &Ty) -> String {
+    match t {
+        Ty::Named(n, args) if args.is_empty() => n.clone(),
+        Ty::Named(n, args) => {
+            let args: Vec<String> = args.iter().map(full_key).collect();
+            format!("{n}<{}>", args.join(", "))
+        }
+        _ => format!("{t:?}"),
+    }
+}
+
 /// A type as a message about a value names it: without its namespace, `Box<Item>`.
 fn short(t: &Ty) -> String {
     match t {
@@ -111,7 +123,9 @@ impl Gen<'_> {
                 format!("{{\"patch\":{}}}", self.js_desc(&args[0], types)?)
             }
             // A `JsValue` is any value at all, unchecked (decision 0085).
-            Ty::Named(n, a) if n == crate::check::symbols::JS_VALUE && a.is_empty() => {
+            Ty::Named(n, a)
+                if n == crate::check::symbols::JS_VALUE && a.is_empty() && self.is_host(t) =>
+            {
                 "\"any\"".into()
             }
             // A host object crosses as itself, checked to be an object, and an instance of the
@@ -139,7 +153,10 @@ impl Gen<'_> {
                     return Err(t.clone());
                 };
                 // A generic type is described once for each set of arguments: `Box<int>`.
-                let name = t.to_string();
+                // By its full name: a type prints without its namespace, and two files of a
+                // project may each have a `Cfg`, which shared one description, so a value
+                // of one was checked as the other (found by the review of 15 December 2026).
+                let name = full_key(t);
                 let key = json_str(&name);
                 let shown = json_str(&short(t));
                 match def.kind {

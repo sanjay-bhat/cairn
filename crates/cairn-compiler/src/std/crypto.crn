@@ -40,14 +40,14 @@ public record PublicKey(Bytes Raw) {
 public opaque record P256PublicKey(Bytes Point) {
     /// A key written as a JSON Web Key: `{"kty":"EC","crv":"P-256","x":...,"y":...}`.
     public static async Result<P256PublicKey, CryptoError> ImportJwk(Bytes jwk) => match await HostCryptoImport(1, jwk) {
-        Ok(point) => Ok(P256PublicKey(point)),
+        Ok(point) => Ok(P256PublicKey(Host.Kept(point))),
         Err(e) => Err(CryptoError.BadKey(e.Message)),
     };
 
     /// A key written as a COSE key (RFC 9053), as WebAuthn hands one over: a CBOR map with
     /// `kty` 2, `crv` 1, and its `x` and `y`.
     public static async Result<P256PublicKey, CryptoError> ImportCose(Bytes cose) => match await HostCryptoImport(2, cose) {
-        Ok(point) => Ok(P256PublicKey(point)),
+        Ok(point) => Ok(P256PublicKey(Host.Kept(point))),
         Err(e) => Err(CryptoError.BadKey(e.Message)),
     };
 
@@ -55,8 +55,15 @@ public opaque record P256PublicKey(Bytes Point) {
     /// bytes) or DER, as WebAuthn sends it.
     public async bool Verify(Bytes message, Bytes signature) => await HostCryptoVerify(2, Point, message, signature);
 
-    /// The key as the curve's uncompressed point: `0x04`, then `x` and `y`.
-    public Bytes Raw => Point;
+    /// The key as the curve's uncompressed point: `0x04`, then `x` and `y`. A copy, the
+    /// caller's own: writing to it changes nothing of the key.
+    public Bytes Raw => P256PublicKey.Copy(Point);
+
+    private static Bytes Copy(Bytes bytes) {
+        let out = Bytes(bytes.Count);
+        out.CopyFrom(bytes);
+        return out;
+    }
 }
 
 [Js("digest", module: "cairn:crypto")]

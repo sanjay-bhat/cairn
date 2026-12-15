@@ -746,7 +746,7 @@ fn a_function_is_lent_to_javascript_for_one_call() {
          Err(JsError(Name: \"TypeError\", Message: \"the function handed to `Keep` was called after that call was over\"))\n\
          Err(JsError(Name: \"TypeError\", Message: \"the function handed to `Wrong` was given a string as argument 1, where its type says `int`\"))\n\
          ended: divide by zero\n\
-         again: divide by zero\n",
+         again: this instance of the program has panicked; make a new one\n",
         "{said}"
     );
 }

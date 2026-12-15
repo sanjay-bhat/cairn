@@ -1,6 +1,6 @@
 # 0085: The bindings' fourth cut: borrowed functions, host objects, untyped values, host streams, and a page kit
 
-- Status: accepted (v0), designed and not yet built; it settles what [0048](0048-uses-checked-and-the-first-bindings.md) left for `extern`'s last cut, and amends how 0048 wrote an `extern class`'s members
+- Status: accepted (v0); built 14 and 15 December 2026 (what was built differently is under "As built", at the end); it settles what [0048](0048-uses-checked-and-the-first-bindings.md) left for `extern`'s last cut, and amends how 0048 wrote an `extern class`'s members
 - Date: 2026-12-14
 
 ## Context
@@ -138,3 +138,35 @@ Built with this cut as `docs/stdlib.md` lists it (decisions 0036 and 0075): `Cry
 - **A decision made from an event's own data, beyond its key**, while the browser delivers it.
 - **The canvas, animation frames and `Std.Time`'s ticks**, which chapter 7 pairs with the page.
 - **Raw HTML through a type that says it was made safe**: with the framework, if at all.
+
+## As built
+
+Built 14 and 15 December 2026, and reviewed by three independent agents on 15 December. What
+differs from the record above, or settles what it left to the build:
+
+- **What reads the page is a method**: `element.Text()`, `Value()`, `Classes()` and
+  `Dom.Body()`, where the table writes properties. A property can't say what it uses.
+- **No `script` element is written to**, whoever made it: the review found that a data block
+  the page holds (`<script type="application/json">`), given a type that runs and a text,
+  ran them. `SetText`, `Append` and `Clear` do nothing on one, and its `type` and `src` are
+  left as they are.
+- **An address is one of a few schemes**: `http`, `https`, `mailto`, `tel`, a picture as
+  `data:`, or one on the page's own site. Refusing `javascript:` alone let a frame run a
+  `data:` page. `Create("base")` gives a `span`, and `http-equiv` isn't set: each sent the
+  page's own addresses, or the page itself, elsewhere.
+- **Bad input to the kit is refused with a warning**, not a panic: a selector that isn't
+  one, a class name with a space. Each refusal's warning is logged once; an overflowing
+  stream's, once a stream.
+- **A stream from the host calls its JavaScript when it is first asked for an item**, not
+  when it is made: one that is never read runs nothing, as chapter 4 has it. It is told
+  it's done however it ends: left, cancelled, a wrong item, an exception, or the program's
+  end, which takes a page's listeners off with it.
+- **A binding has no type parameters** (C0274), and an `extern` member is written in its
+  `extern class` and nowhere else (C0277). `static` comes before `extern`: the example under
+  "A host object" writes `extern static`, which doesn't parse.
+- **A `public` function that takes a host object isn't exported**: an export is called with
+  whatever the host passes, which nothing checks.
+- **A panic ends the instance whether the program waits or not**, and a lent function
+  called after it throws.
+- **Still refused by name** (C0301): a function that waits, lent to an `async extern`.
+

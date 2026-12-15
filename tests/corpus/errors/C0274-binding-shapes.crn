@@ -1,0 +1,20 @@
+// What a binding's types are held to (decision 0085): no type parameters, since JavaScript
+// is told how each value crosses when the program is built; a stream only as an `async
+// extern`'s own result, and of something; and the same for an `extern class`'s members.
+uses Ffi;
+
+[Js("id", module: "m")]
+extern T Same<T>(T x) uses Ffi;
+
+[Js("pings", module: "m")]
+async extern Stream<void> Pings() uses Ffi;
+
+[Js("ticks", module: "m")]
+extern Stream<int> Ticks() uses Ffi;
+
+[Js("Image", module: "m")]
+extern class Picture {
+    async extern Stream<int> Frames() uses Ffi;
+}
+
+Console.Print("unreached");

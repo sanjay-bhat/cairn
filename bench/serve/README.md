@@ -22,14 +22,14 @@ One endpoint of the kind an AI app has. `POST /ask` takes a user, a question and
 | [rust/](rust/) | Rust as a Rust service is deployed: axum on tokio's multi-thread runtime, serde, built natively. A crate of its own, outside the workspace |
 | [load.rs](load.rs) | The load, standard library only, built with `rustc` |
 
-Before anything is timed, each version is sent the same 16 requests (64 to 2,497 bytes: no conversation, up to 24 turns of one), a request with an unknown property, one that isn't JSON, a path that doesn't exist and `GET /health`. The answers have to be the same, byte for byte where there is a body, or the run stops.
+Before anything is timed, each version is sent the same 16 requests (64 to 2,497 bytes, the largest 2,489 characters, which is what the record's `largest` counts: no conversation, up to 24 turns of one), a request with an unknown property, one that isn't JSON, a path that doesn't exist and `GET /health`. The answers have to be the same, byte for byte where there is a body, or the run stops.
 
 ## The load
 
 Decision 0064 left its shape to be settled when it was built. It is:
 
 - **500 requests a second, on a timetable**, over 32 connections kept open, for 20 seconds after 5 of warm-up. Request *n* is due at *n*/500 seconds whatever became of the ones before it, and its time is counted from when it was due. A server that stalls is charged for every request that should have gone out meanwhile; a loop that waits for each answer before sending the next would hide the stall.
-- **A rate every version sustains with room to spare**: about a tenth of what the slowest of them can do now (a sixth when the load was settled), so one request is in flight at a time, nearly always. What is measured is how long an answer takes at a light load, not how long a queue is, and not how any of them behaves near its limit.
+- **A rate every version sustains with room to spare**: about a ninth of what the slowest of them can do now (a sixth when the load was settled), so one request is in flight at a time, nearly always. What is measured is how long an answer takes at a light load, not how long a queue is, and not how any of them behaves near its limit.
 - **Five rounds, taking turns**, each version started afresh for each round, and who goes first moving on by one. The time reported is the middle round's; the memory is the most any round held; the slowest request is the slowest of all five.
 - **Memory** is the resident set of the server's process, read ten times a second.
 - **Capacity** is measured apart: every connection sends as soon as it has its answer, for 4 seconds.
@@ -52,7 +52,7 @@ Decision 0064 left its shape to be settled when it was built. It is:
 | *Cairn, uncapped (12 December, second)* | *0.55 ms* | *0.70 ms* | *4.42 ms* | *197 MB* | *53 MB* | *25%* | *3,562 a second* |
 | *Cairn, 12 December, first* | *0.57 ms* | *0.81 ms* | *3.82 ms* | *204 MB* | *53 MB* | *27%* | *3,120 a second* |
 
-This run was noisier than the one before it, and says so. Three rounds were run again because the machine held up the load's own thread (Cairn's twice, compiled TypeScript's once), and the first two rounds were slow for every version: in the first, the 99% mark was 0.67 ms for Cairn, 0.67 for compiled TypeScript and 0.56 for TypeScript from its source. The last three rounds agree: Cairn 0.58 to 0.59 ms, both TypeScripts 0.48 to 0.49, Rust 0.35 to 0.36, and the figure reported is the middle of all five. Cairn's 0.59 was 0.57 the day before (0.57 in four rounds and 0.58 in one); whether the difference is the review's fixes, some of which sit on the path of a request's log record, or the machine, was not established. Memory doesn't wander: Cairn peaked at 82 to 84 MB in every round, compiled TypeScript at 66 to 67, TypeScript from its source at 91 to 93. Cairn's slowest request in a round is still one pause, 0.7 to 3.7 ms, and was not looked into.
+This run was noisier than the one before it, and says so. Five rounds were run again because the machine held up the load's own thread, seven times in all (three of Cairn's once each, one of compiled TypeScript's once, and one of TypeScript from its source three times), and the first two rounds were slow for every version: in the first, the 99% mark was 0.67 ms for Cairn, 0.67 for compiled TypeScript and 0.56 for TypeScript from its source. The last three rounds agree: Cairn 0.58 to 0.59 ms, both TypeScripts 0.48 to 0.49, Rust 0.35 to 0.36, and the figure reported is the middle of all five. Cairn's 0.59 was 0.57 the day before (0.57 in four rounds and 0.58 in one); whether the difference is the review's fixes, some of which sit on the path of a request's log record, or the machine, was not established. Memory doesn't wander: Cairn peaked at 82 to 84 MB in every round, compiled TypeScript at 66 to 67, TypeScript from its source at 91 to 93. Cairn's slowest request in a round is still one pause, 0.7 to 3.7 ms, and was not looked into.
 
 The slowest 1% at this load falls among the requests that carry the largest body (one in sixteen), and past it the versions are closer than the bar suggests: the slowest 0.1% was 0.82 ms for Cairn, 0.77 for compiled TypeScript, 0.57 from source and 0.40 for Rust.
 
@@ -214,5 +214,5 @@ A host says otherwise with `serve: { instances, queue }`.
 - **Errors under load**, a cold start, TLS, a streamed answer, and a container's memory limit on Linux.
 - **The current build with Low Power Mode off, or uncapped, or with a log that goes somewhere.** Those figures above are from the builds they name.
 - **The launcher.** The benchmark starts `node` on the built program with the flag `cairn run` passes; the `cairn` process that would stand in front of it is not counted, and was not measured.
-- **Rounds that were run again.** A round the machine interfered with is repeated and its numbers are not kept, so the record can't show how often that happened.
+- **Rounds that were run again.** A round the machine interfered with is repeated and its numbers are not kept; the record says how many times each round was (`runAgain`), and nothing of what the discarded runs measured.
 - **A shared machine.** CI runs `--quick` to see that the three agree and the pieces work, and judges no time: the slowest 1% there says more about the neighbours.

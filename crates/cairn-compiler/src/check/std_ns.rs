@@ -130,6 +130,15 @@ pub fn host(name: &str) -> Option<(Vec<Ty>, Ty, &'static str, bool)> {
         ),
         // Bytes as text, what isn't UTF-8 read as U+FFFD (decision 0082). It uses nothing.
         "TextLossy" => (vec![Ty::Buffer(Box::new(Ty::Byte))], Ty::Str, "", false),
+        // A buffer the library keeps inside a value of its own, a response's bytes: the
+        // same buffer, no longer counted against a test, which can't free what it can't
+        // reach. The collector releases it, as it does any buffer left to it.
+        "Kept" => (
+            vec![Ty::Buffer(Box::new(Ty::Byte))],
+            Ty::Buffer(Box::new(Ty::Byte)),
+            "",
+            false,
+        ),
         _ => return None,
     })
 }
@@ -145,6 +154,7 @@ pub const HOST: &[&str] = &[
     "JsonWrite",
     "JsonRead",
     "TextLossy",
+    "Kept",
 ];
 
 /// Whether `span` is in one of the namespaces' files.

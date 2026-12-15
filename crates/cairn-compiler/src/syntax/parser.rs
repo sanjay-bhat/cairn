@@ -921,7 +921,23 @@ impl<'a> Parser<'a> {
                 kind
             }
             TokenKind::Kw(Kw::Extern) => {
-                self.bump();
+                let at = self.bump().span;
+                // `extern static Picture Load(...)`: the order decision 0085's own example
+                // had. A member is `static extern`, as a function is `static async`.
+                if *self.peek() == TokenKind::Kw(Kw::Static) {
+                    let s = self.bump().span;
+                    self.diags.push(
+                        Diagnostic::error("C0110", "`static` comes before `extern`", s)
+                            .with_label("write `static extern`")
+                            .with_certain_fix(
+                                "write `static extern`",
+                                vec![Edit {
+                                    span: Span::new(at.start as usize, s.end as usize),
+                                    replacement: "static extern".into(),
+                                }],
+                            ),
+                    );
+                }
                 let ret = self.ty()?;
                 let name = self.ident()?;
                 let f = self.fn_rest(is_async, ret, name, true)?;

@@ -111,14 +111,27 @@ const domBuild = () => {
   execFileSync(cairn, ["build", resolve("tests/host/dom.crn"), "-o", join(dir, "dom.wasm")], { stdio: "pipe" });
   domBuilt = true;
 };
+// The page's listeners are counted from before the program loads, which is when the kit
+// takes its own way of adding them, and every warning it logs is printed with the output.
 const pageHarness = (name, grant) => `
   const lines = [];
   const output = { print: (s) => lines.push(s + "\\n"), write: (s) => lines.push(s), flush() {} };
+  const warn = console.warn;
+  console.warn = (...said) => lines.push("warning: " + said.join(" ") + "\\n");
+  let listening = 0;
+  const add = EventTarget.prototype.addEventListener;
+  const drop = EventTarget.prototype.removeEventListener;
+  EventTarget.prototype.addEventListener = function (...a) { listening++; return add.apply(this, a); };
+  EventTarget.prototype.removeEventListener = function (...a) { listening--; return drop.apply(this, a); };
   const { instantiate } = await import("./${name}.mjs");
   const { call } = await instantiate({ output, grant: ${JSON.stringify(grant)} });
   const main = call("main");
   main.catch(() => {});
   ${DRIVER}
+  lines.push("listeners left: " + listening + "\\n");
+  EventTarget.prototype.addEventListener = add;
+  EventTarget.prototype.removeEventListener = drop;
+  console.warn = warn;
   return lines.join("");`;
 
 // A program that serves (decision 0078): `tests/host/serve.crn`, sent the requests of
@@ -131,7 +144,7 @@ let serveBuilt = false;
 const serveBuild = () => {
   if (serveBuilt) return;
   execFileSync(cairn, ["build", resolve("tests/host/serve.crn"), "-o", join(dir, "serve.wasm")], { stdio: "pipe" });
-  for (const file of ["serve-requests.mjs", "serve-outside.mjs"]) copyFileSync(resolve("tests/host", file), join(dir, file));
+  for (const file of ["serve-requests.mjs", "serve-outside.mjs", "serve-streams.mjs"]) copyFileSync(resolve("tests/host", file), join(dir, file));
   serveBuilt = true;
 };
 // Where what a host said parts from what it should have, or null.
@@ -151,10 +164,17 @@ async function freePort() {
   await new Promise((ok) => s.close(ok));
   return port;
 }
+// The streamed answers and the stop (decisions 0083 and 0084), held in the host's own
+// process by `serve-streams.mjs`: what `crates/cairn/tests/http_serve.rs` records from Node.
+const STREAMED = readFileSync(resolve("tests/host/serve-streams.txt"), "utf8");
 const listens = (cmd, argv = []) => async () => {
   serveBuild();
   const r = await run(process.execPath, ["serve-outside.mjs", "--", cmd, ...argv, "serve.mjs", "--grant", "Serve,Clock", "--listen", "127.0.0.1:0"]);
-  return parts(r.out + r.err, SERVED);
+  const outside = parts(r.out + r.err, SERVED);
+  if (outside) return outside;
+  const s = await run(cmd, [...argv, "serve-streams.mjs"]);
+  const streamed = parts(s.out, STREAMED);
+  return streamed ? `streamed answers: ${streamed}` : null;
 };
 // A worker's way: nothing listens, and each `fetch` is handed to `serve.handle`.
 const handed = async () => {
@@ -216,7 +236,9 @@ async function serve() {
     res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
     res.end(readFileSync(file));
   });
-  writeFileSync(join(dir, "index.html"), "<!doctype html><title>cairn</title>");
+  // A page holding a block of data as a script, as pages do (JSON for a framework to read):
+  // the page kit must never make it run (`tests/host/dom.crn`).
+  writeFileSync(join(dir, "index.html"), '<!doctype html><title>cairn</title><script type="application/json" id="data">{}</script>');
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 }

@@ -684,7 +684,13 @@ fn declaration(out: &mut String, depth: usize, item: &Item, public_only: bool, h
         }
         ItemKind::Extern(f) => {
             doc_lines(out, depth, &item.doc);
-            dline(out, depth, &format!("{p}extern {};", written_sig(f)));
+            // Written as the language writes it: `async extern`, never `extern async`.
+            let sig = written_sig(f);
+            let line = match sig.strip_prefix("async ") {
+                Some(rest) => format!("{p}async extern {rest};"),
+                None => format!("{p}extern {sig};"),
+            };
+            dline(out, depth, &line);
         }
         ItemKind::Record(r) => {
             doc_lines(out, depth, &item.doc);

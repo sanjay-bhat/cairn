@@ -92,6 +92,39 @@ function covers(granted, capability) {
 // What the loader relies on, taken now, before any other code can replace it (decision
 // 0068): a binding's checks must mean what they say whatever a module does afterwards.
 const apply = Reflect.apply;
+const construct = Reflect.construct;
+// Promises as the loader found them. What a binding's JavaScript does to `Promise` later, a
+// replaced `then` or a species of its own, must not decide what a task is woken with: a
+// promise is listened to through this `then`, and every promise that carries a value to the
+// program is made here, with `new`, never derived by `then` or `race` (which ask the
+// promise's constructor for its species).
+const CorePromise = Promise;
+const coreThen = Promise.prototype.then;
+const chain = (p, ok, err) =>
+  new CorePromise((resolve, reject) => {
+    apply(coreThen, p, [
+      (v) => {
+        try {
+          resolve(ok(v));
+        } catch (e) {
+          reject(e);
+        }
+      },
+      (e) => {
+        try {
+          resolve(err(e));
+        } catch (e2) {
+          reject(e2);
+        }
+      },
+    ]);
+  });
+// Whichever of two of the loader's own promises settles first.
+const first = (a, b) =>
+  new CorePromise((resolve, reject) => {
+    apply(coreThen, a, [resolve, reject]);
+    apply(coreThen, b, [resolve, reject]);
+  });
 const hasOwn = Object.hasOwn;
 const isInteger = Number.isInteger;
 const asIntN = BigInt.asIntN;
@@ -158,6 +191,8 @@ export function bindExterns(module, modules, hooks) {
     return undefined;
   };
   const missing = [];
+  // Each of the loader's own modules, made once for the program.
+  const made = { __proto__: null };
   // A function handed over for the length of one call (decision 0085). What JavaScript
   // passes it is checked as any value coming in, before any of it runs; what it gives is
   // copied out; once the call is over it throws. A panic in it is the program's: kept in
@@ -167,8 +202,13 @@ export function bindExterns(module, modules, hooks) {
     const into = hooks.lent(d.fn);
     return function () {
       if (cx.broken !== undefined) throw cx.broken;
+      // A program that has panicked takes no call, a lent function's included.
+      if (hooks.over()) throw new CairnHostError("this instance of the program has panicked; make a new one");
       if (!lease.live) throw new TypeError(`the function handed to \`${shown}\` was called after that call was over`);
-      const args = [value];
+      // Its own items, written where they stand: nothing on `Array.prototype` sees a
+      // checked argument or stands in for one.
+      const args = blank(d.params.length + 1);
+      args[0] = value;
       for (let i = 0; i < d.params.length; i++) {
         let plain;
         try {
@@ -178,7 +218,7 @@ export function bindExterns(module, modules, hooks) {
           const at = e.path ? ` at \`${e.path}\`` : "";
           throw new TypeError(`the function handed to \`${shown}\` was given ${e.what}${at} as argument ${i + 1}, where its type says \`${e.wanted}\``);
         }
-        args.push(d.params[i] === "bool" ? (plain ? 1 : 0) : plain);
+        args[i + 1] = d.params[i] === "bool" ? (plain ? 1 : 0) : plain;
       }
       let out;
       try {
@@ -230,9 +270,16 @@ export function bindExterns(module, modules, hooks) {
     ours.add(e);
     return e;
   };
+  // The streams still open, each told it's done when the program ends, however it ends: a
+  // page's listeners come off with the program that asked for them.
+  const streams = new Set();
+  hooks.atEnd(() => {
+    for (const h of [...streams]) closeIt(h);
+  });
   const closeIt = (h) => {
     if (h.closed) return;
     h.closed = h.over = true;
+    streams.delete(h);
     h.ctl?.abort();
     const it = h.it;
     if (it === null || (typeof it !== "object" && typeof it !== "function")) return;
@@ -260,14 +307,17 @@ export function bindExterns(module, modules, hooks) {
     if (x.stream === "next") {
       out[`js:${from}`] ??= { __proto__: null };
       out[`js:${from}`][name] = hooks.suspending((me, h) => {
+        // However it fails, the iterator is told it's done: it gives nothing more.
         const failed = (e) => {
-          h.over = true;
+          closeIt(h);
           if (h.results) {
             h.err = e;
             return 1;
           }
           hooks.panic(ours.has(e) ? e.message : `\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
         };
+        // What its function threw when it was called, for a stream of results: its one item.
+        if (h.err !== undefined) return hooks.wait(me, new CorePromise((resolve) => resolve(1)), () => closeIt(h), 0);
         let given;
         let threw = false;
         if (h.over) {
@@ -304,7 +354,8 @@ export function bindExterns(module, modules, hooks) {
             resolve(given);
           }
         });
-        const settled = apply(promiseThen, promise, [
+        const settled = chain(
+          promise,
           (r) => {
             if (r === 0 || h.over) return 0;
             if (r === null || typeof r !== "object") {
@@ -312,13 +363,14 @@ export function bindExterns(module, modules, hooks) {
             }
             if (r.done) {
               h.over = true;
+              streams.delete(h);
               return 0;
             }
             h.item = r.value;
             return 1;
           },
           failed,
-        ]);
+        );
         return hooks.wait(me, settled, () => closeIt(h), 0);
       });
       continue;
@@ -363,7 +415,7 @@ export function bindExterns(module, modules, hooks) {
                 object[js] = value;
               }
             : kind === "new"
-              ? (...args) => new ctor(...args)
+              ? (...args) => construct(ctor, args)
               : kind === "static"
                 ? (...args) => {
                     const f = ctor[js];
@@ -398,7 +450,27 @@ export function bindExterns(module, modules, hooks) {
           hooks.panic(`\`${shown}\` needs \`${mine.needs}\`, which this program's host doesn't grant`);
         continue;
       }
-      const m = mine ? (typeof mine.exports === "function" ? mine.exports(hooks) : mine.exports) : handed(from);
+      let m;
+      if (!mine) {
+        m = handed(from);
+      } else if (hasOwn(made, from)) {
+        m = made[from];
+      } else {
+        try {
+          m = made[from] = typeof mine.exports === "function" ? mine.exports(hooks) : mine.exports;
+        } catch (e) {
+          // A host that lacks what the module needs (a page, for `cairn:dom`): refused now,
+          // or with `late`, where the module is called.
+          if (!(e instanceof CairnHostError) || !hooks.late) throw e;
+          m = made[from] = e;
+        }
+      }
+      if (m instanceof CairnHostError) {
+        const why = m.message;
+        out[`js:${from}`] ??= { __proto__: null };
+        out[`js:${from}`][name] = () => hooks.panic(why);
+        continue;
+      }
       if (m === undefined || m === null || (typeof m !== "object" && typeof m !== "function")) {
         missing.push(`the module \`${from}\``);
         continue;
@@ -443,7 +515,7 @@ export function bindExterns(module, modules, hooks) {
           args[i] = lends && lending(params[i]) ? lend(params[i], args[i], shown, lease) : toShape(params[i], args[i], cx, true);
         }
         const controller = hasOwn(x, "signal") && x.signal === true ? new AbortController() : null;
-        if (controller) args[params.length] = controller.signal;
+        if (controller) defineProperty(args, params.length, { value: controller.signal, writable: true, enumerable: true, configurable: true });
         let given;
         let threw = false;
         hooks.enter();
@@ -471,7 +543,8 @@ export function bindExterns(module, modules, hooks) {
             resolve(given);
           }
         });
-        const settled = apply(promiseThen, promise, [
+        const settled = chain(
+          promise,
           (v) => {
             lease.live = false;
             if (cx.broken !== undefined) throw cx.broken;
@@ -483,7 +556,7 @@ export function bindExterns(module, modules, hooks) {
             if (jsResult) return [1, errorOf(e)];
             hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
           },
-        ]);
+        );
         return hooks.wait(
           me,
           settled,
@@ -505,7 +578,7 @@ export function bindExterns(module, modules, hooks) {
         args[i] = lease && lending(params[i]) ? lend(params[i], args[i], shown, lease) : toShape(params[i], args[i], cx, true);
       }
       const ctl = opens && x.signal === true ? new AbortController() : null;
-      if (ctl) args[params.length] = ctl.signal;
+      if (ctl) defineProperty(args, params.length, { value: ctl.signal, writable: true, enumerable: true, configurable: true });
       let v;
       hooks.enter();
       try {
@@ -513,6 +586,10 @@ export function bindExterns(module, modules, hooks) {
       } catch (e) {
         if (cx.broken !== undefined) throw cx.broken;
         if (jsResult) return [1, errorOf(e)];
+        // A stream of results whose function throws as it is called: that is its one item.
+        if (opens && results) {
+          return { __proto__: null, iterable: undefined, it: null, next: null, item: undefined, err: e, over: true, closed: true, ctl: null, results };
+        }
         hooks.panic(`\`${shown}\`'s JavaScript threw: ${thrown(e)}`);
       } finally {
         hooks.leave();
@@ -520,11 +597,21 @@ export function bindExterns(module, modules, hooks) {
       }
       if (cx.broken !== undefined) throw cx.broken;
       if (opens) {
-        return { __proto__: null, iterable: v, it: null, next: null, item: undefined, err: undefined, over: false, closed: false, ctl, results };
+        const h = { __proto__: null, iterable: v, it: null, next: null, item: undefined, err: undefined, over: false, closed: false, ctl, results };
+        streams.add(h);
+        return h;
       }
-      const r = taken(v);
-      // An item of the wrong shape is a stream's last.
-      if (x.stream === "take" && jsResult && r[0] === 1) args[0].over = true;
+      // An item of the wrong shape is a stream's last, and its iterator is told so, whether
+      // that is an `Err` or a panic.
+      if (x.stream !== "take") return taken(v);
+      let r;
+      try {
+        r = taken(v);
+      } catch (e) {
+        closeIt(args[0]);
+        throw e;
+      }
+      if (jsResult && r[0] === 1) closeIt(args[0]);
       return r;
     };
   }
@@ -1772,7 +1859,7 @@ async function serveListen(hostname, port, answer, web) {
   if (HOST === "bun") {
     const server = Bun.serve({ hostname, port, fetch: web });
     // Bun's `stop()` lets those answering finish; `stop(true)` ends them.
-    return { port: server.port, close: () => server.stop(), closeAll: () => server.stop(true) };
+    return { port: server.port, close: () => server.stop(), closeAll: () => void setTimeout(() => server.stop(true), 250).unref?.() };
   }
   if (!isNode) throw new CairnHostError("this host can't listen for requests: it serves by calling `serve.handle(request)`");
   const http = await import("node:http");
@@ -1836,6 +1923,9 @@ async function serveListen(hostname, port, answer, web) {
           if (!res.writableFinished) sink.left?.();
         });
         a.stream.attach(sink);
+        // A reader who left while the handler was still working gave its `close` before
+        // anyone listened for it.
+        if (res.destroyed || res.socket?.destroyed) sink.left?.();
         return;
       }
       res.end(req.method === "HEAD" ? undefined : a.body);
@@ -2576,10 +2666,20 @@ const OWN_SERVE = { __proto__: null, needs: "Serve", exports: (hooks) => hooks.s
 // `Std.Crypto`'s part that holds no key (decisions 0036, 0075 and 0085), over the host's Web
 // Cryptography. Bytes come in as copies and go back as new arrays. A host without an
 // algorithm says so, never answering `false` for it.
+// The host's functions as the loader found them, so that what a binding's JavaScript puts
+// on `SubtleCrypto.prototype` later answers nothing here.
+const SUBTLE = (() => {
+  const s = globalThis.crypto?.subtle;
+  if (!s) return null;
+  const take = (name) => {
+    const f = s[name];
+    return (...args) => apply(f, s, args);
+  };
+  return { __proto__: null, digest: take("digest"), sign: take("sign"), verify: take("verify"), importKey: take("importKey"), generateKey: take("generateKey") };
+})();
 const subtleOf = () => {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new Error("this host has no Web Cryptography (`crypto.subtle`): in a browser, a page served over HTTPS has it");
-  return subtle;
+  if (!SUBTLE) throw new Error("this host has no Web Cryptography (`crypto.subtle`): in a browser, a page served over HTTPS has it");
+  return SUBTLE;
 };
 const unsupported = (e, what) => {
   if (e?.name === "NotSupportedError") throw new Error(`this host's Web Cryptography has no ${what}`);
@@ -2590,30 +2690,36 @@ const cryptoDigest = async (bits, data) => new Uint8Array(await subtleOf().diges
 const cryptoEqual = async (a, b) => {
   const subtle = subtleOf();
   const key = await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const [x, y] = (await Promise.all([subtle.sign("HMAC", key, a), subtle.sign("HMAC", key, b)])).map((m) => new Uint8Array(m));
+  const x = new Uint8Array(await subtle.sign("HMAC", key, a));
+  const y = new Uint8Array(await subtle.sign("HMAC", key, b));
   let differ = 0;
   for (let i = 0; i < x.length; i++) differ |= x[i] ^ y[i];
   return differ === 0;
 };
 // An ECDSA signature in DER, `SEQUENCE { INTEGER r, INTEGER s }`, as the 64 bytes of `r`
-// then `s` that Web Crypto checks; anything else is `null`.
+// then `s` that Web Crypto checks; anything else is `null`. Read strictly, as DER is one
+// encoding of a value and no other: a length in its short form (a P-256 signature is never
+// 128 bytes), and each integer positive and with no zero byte it doesn't need.
 const rawSignature = (der) => {
   if (der.length === 64) return der;
-  let at = 0;
-  const byte = () => (at < der.length ? der[at++] : -1);
-  const length = () => {
-    const n = byte();
-    if (n < 0x80) return n;
-    if (n !== 0x81) return -1;
-    return byte();
-  };
-  if (byte() !== 0x30 || length() !== der.length - at) return null;
+  if (der.length < 8 || der.length > 72 || der[0] !== 0x30 || der[1] !== der.length - 2) return null;
+  let at = 2;
   const out = new Uint8Array(64);
   for (let k = 0; k < 2; k++) {
-    if (byte() !== 0x02) return null;
-    let n = length();
-    if (n < 1 || at + n > der.length) return null;
-    while (n > 32 && der[at] === 0) (at++, n--);
+    if (der[at] !== 0x02) return null;
+    let n = der[at + 1];
+    at += 2;
+    if (!(n >= 1 && n <= 33) || at + n > der.length) return null;
+    if (der[at] & 0x80) return null;
+    if (der[at] === 0) {
+      if (n === 1 || !(der[at + 1] & 0x80)) {
+        // A zero by itself is the number zero, which no signature holds; any other
+        // leading zero must be there to keep the number positive.
+        return null;
+      }
+      at++;
+      n--;
+    }
     if (n > 32) return null;
     out.set(der.subarray(at, at + n), k * 32 + 32 - n);
     at += n;
@@ -2641,9 +2747,11 @@ const cryptoVerify = async (algorithm, key, message, signature) => {
     return false;
   }
 };
+// A coordinate of a key: 32 bytes as base64url, 43 characters, the last carrying no bits
+// that are no part of them (one spelling for one key).
 const b64url = (s, what) => {
-  if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s)) throw new Error(`its \`${what}\` isn't base64url`);
-  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+  if (typeof s !== "string" || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(s)) throw new Error(`its \`${what}\` isn't 32 bytes as base64url`);
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=");
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 };
 // A COSE key's CBOR (RFC 8949): the items a key is written with, and no deeper than a key is.
@@ -2658,9 +2766,13 @@ const cbor = (bytes) => {
     const first = bytes[at++];
     const major = first >> 5;
     let n = first & 31;
-    if (n === 24) (need(1), (n = bytes[at++]));
-    else if (n === 25) (need(2), (n = (bytes[at] << 8) | bytes[at + 1]), (at += 2));
-    else if (n === 26) (need(4), (n = ((bytes[at] << 24) >>> 0) + ((bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3])), (at += 4));
+    // A number is written in the fewest bytes that hold it, as a COSE key's must be.
+    const short = () => {
+      throw new Error("its CBOR writes a number in more bytes than it needs");
+    };
+    if (n === 24) (need(1), (n = bytes[at++]), n < 24 && short());
+    else if (n === 25) (need(2), (n = (bytes[at] << 8) | bytes[at + 1]), (at += 2), n < 256 && short());
+    else if (n === 26) (need(4), (n = ((bytes[at] << 24) >>> 0) + ((bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3])), (at += 4), n < 65536 && short());
     else if (n > 23) throw new Error("its CBOR has an item a key doesn't use");
     if (major === 0) return n;
     if (major === 1) return -1 - n;
@@ -2669,11 +2781,19 @@ const cbor = (bytes) => {
       const piece = bytes.slice(at, (at += n));
       return major === 2 ? piece : new TextDecoder("utf-8", { fatal: true }).decode(piece);
     }
-    if (major === 4) return Array.from({ length: Math.min(n, 64) }, () => item(depth + 1));
+    if (major === 4) {
+      if (n > 64) throw new Error("its CBOR has a list longer than a key holds");
+      return Array.from({ length: n }, () => item(depth + 1));
+    }
     if (major === 5) {
       if (n > 64) throw new Error("its CBOR map is larger than a key is");
       const map = new Map();
-      for (let i = 0; i < n; i++) map.set(item(depth + 1), item(depth + 1));
+      for (let i = 0; i < n; i++) {
+        const k = item(depth + 1);
+        // Two of one label, and two readers could take the key for two different keys.
+        if (map.has(k)) throw new Error(`its CBOR map has the label ${typeof k === "number" ? k : "it uses"} twice`);
+        map.set(k, item(depth + 1));
+      }
       return map;
     }
     if (major === 7 && n >= 20 && n <= 22) return n === 21 ? true : n === 20 ? false : null;
@@ -2699,6 +2819,10 @@ const cryptoImport = async (format, key) => {
     if (jwk.kty !== "EC") throw new Error("its `kty` isn't `EC`");
     if (jwk.crv !== "P-256") throw new Error("its `crv` isn't `P-256`");
     if (Object.hasOwn(jwk, "d")) throw new Error("it is a private key, which this doesn't take");
+    // A key that says what it is for is taken only for this: checking an ES256 signature.
+    if (Object.hasOwn(jwk, "alg") && jwk.alg !== "ES256") throw new Error("its `alg` isn't `ES256`");
+    if (Object.hasOwn(jwk, "use") && jwk.use !== "sig") throw new Error("its `use` isn't `sig`");
+    if (Object.hasOwn(jwk, "key_ops") && !(Array.isArray(jwk.key_ops) && jwk.key_ops.includes("verify"))) throw new Error("its `key_ops` doesn't have `verify`");
     x = b64url(jwk.x, "x");
     y = b64url(jwk.y, "y");
   } else {
@@ -2708,6 +2832,7 @@ const cryptoImport = async (format, key) => {
     if (map.get(-1) !== 1) throw new Error("its `crv` (-1) isn't 1, P-256");
     if (map.has(3) && map.get(3) !== -7) throw new Error("its `alg` (3) isn't -7, ES256");
     if (map.has(-4)) throw new Error("it is a private key, which this doesn't take");
+    if (map.has(4) && !(Array.isArray(map.get(4)) && map.get(4).includes(2))) throw new Error("its `key_ops` (4) doesn't have 2, verify");
     x = map.get(-2);
     y = map.get(-3);
     if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array)) throw new Error("its `x` (-2) and `y` (-3) aren't bytes");
@@ -2736,32 +2861,39 @@ const OWN_CRYPTO = {
 // `Std.Dom`, the page kit (decision 0085): text is never markup, nothing set runs text as
 // code, and events arrive as streams. A page only: anywhere else the program is refused
 // before it starts.
+//
+// What it guards against is the text a program puts on the page, a user's or a model's, and
+// a program that was granted `Dom` and nothing more. So: no `script` element is ever written
+// to, whoever made it (one the page holds as data would run once given a type and a text);
+// an address is one of a few schemes, never `javascript:` or a `data:` page; nothing is set
+// that redirects the page's own requests (`base`, a `meta` refresh) or that runs its value
+// (`on...`, `srcdoc`); and the page's methods are the ones taken here, from the prototypes,
+// so an element named `body` or `querySelector` changes nothing the kit does.
 const domWarned = new Set();
 const domWarn = (message) => {
   if (domWarned.has(message)) return;
   domWarned.add(message);
   console.warn(`Std.Dom: ${message}`);
 };
-// What can't be set on an element: an attribute that runs its text (`on...`), a frame's
-// whole document, an address that runs (`javascript:`), and a script's `type` or `src`,
-// since `Create("script")` makes one that never runs.
-const DOM_ADDRESSES = new Set(["href", "src", "action", "formaction", "data", "poster", "cite", "background", "xlink:href", "ping", "manifest", "codebase", "lowsrc", "dynsrc"]);
-const domInert = new WeakSet();
-const domRefuses = (e, name, value) => {
-  const n = name.toLowerCase();
-  if (n.startsWith("on")) return `\`${name}\` would run its value as code`;
-  if (n === "srcdoc") return "`srcdoc` would put a page of markup in a frame";
-  if (domInert.has(e) && (n === "type" || n === "src")) return `a script made by \`Create("script")\` never runs, so its \`${name}\` isn't set`;
-  // Browsers drop the control characters and spaces an address starts with, and tabs and
-  // line breaks anywhere in its scheme, before they read it.
-  if (DOM_ADDRESSES.has(n) && /^javascript:/i.test(value.replace(/^[\u0000- ]+/, "").replace(/[\t\n\r]/g, ""))) {
-    return `a \`javascript:\` address in \`${name}\` would run as code`;
-  }
-  return null;
+const DOM_ADDRESSES = new Set(["href", "src", "action", "formaction", "data", "poster", "cite", "background", "xlink:href", "ping", "manifest", "codebase", "lowsrc", "dynsrc", "longdesc", "usemap"]);
+const DOM_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
+const DOM_PICTURE = /^data:image\/(?:png|jpeg|gif|webp|avif)[;,]/i;
+const DOM_ANIMATED = new Set(["animate", "set", "animatetransform", "animatemotion"]);
+const DOM_ANIMATES = new Set(["attributename", "to", "from", "values", "by", "href", "xlink:href"]);
+// The scheme of an address that isn't one a page may be sent to, or null. Read as a browser
+// reads it: the spaces and control characters it starts with dropped, and tabs and line
+// breaks taken out wherever they are.
+const domScheme = (value) => {
+  const read = value.replace(/^[\u0000- ]+/, "").replace(/[\t\n\r]/g, "");
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(read);
+  if (scheme === null) return null;
+  const s = scheme[1].toLowerCase();
+  return DOM_SCHEMES.has(s) || DOM_PICTURE.test(read) ? null : s;
 };
 // An element's events, as an async iterable: listening starts at the first `next()` and
-// stops at `return()`; up to 256 wait, and past that the oldest goes, with one warning.
-const domEvents = (target, type, made) => ({
+// stops at `return()`; up to 256 wait, and past that the oldest goes, with one warning a
+// stream.
+const domEvents = (dom, target, type, made) => ({
   [Symbol.asyncIterator]() {
     const queue = [];
     let waiting = null;
@@ -2780,7 +2912,7 @@ const domEvents = (target, type, made) => ({
         queue.shift();
         if (!dropped) {
           dropped = true;
-          domWarn(`more than 256 \`${type}\` events waited for a loop, and the oldest were dropped`);
+          console.warn(`Std.Dom: more than 256 \`${type}\` events waited for a loop, and the oldest were dropped`);
         }
       }
       queue.push(item);
@@ -2790,14 +2922,14 @@ const domEvents = (target, type, made) => ({
         if (done) return Promise.resolve({ value: undefined, done: true });
         if (!listening) {
           listening = true;
-          target.addEventListener(type, listener);
+          apply(dom.listen, target, [type, listener]);
         }
         if (queue.length > 0) return Promise.resolve({ value: queue.shift(), done: false });
         return new Promise((resolve) => (waiting = resolve));
       },
       return() {
         done = true;
-        if (listening) target.removeEventListener(type, listener);
+        if (listening) apply(dom.unlisten, target, [type, listener]);
         queue.length = 0;
         if (waiting) {
           const w = waiting;
@@ -2809,65 +2941,149 @@ const domEvents = (target, type, made) => ({
     };
   },
 });
-const held = (event) => ({ Shift: event.shiftKey === true, Ctrl: event.ctrlKey === true, Alt: event.altKey === true, Meta: event.metaKey === true });
 const OWN_DOM = {
   __proto__: null,
   needs: "Dom",
   exports: () => {
-    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+    if (typeof document === "undefined" || typeof Document !== "function" || typeof Element !== "function") {
       throw new CairnHostError("this program uses `Std.Dom`, which runs in a browser page, and this host has no page");
     }
+    // The page's own methods, from the prototypes: an element can shadow any of them on
+    // the document or on a form by its `name` (`<img name="body">`, `<input name="append">`).
+    const got = (proto, name) => Object.getOwnPropertyDescriptor(proto, name)?.get;
+    const set = (proto, name) => Object.getOwnPropertyDescriptor(proto, name)?.set;
+    const D = Document.prototype;
+    const E = Element.prototype;
+    const N = Node.prototype;
+    const dom = {
+      __proto__: null,
+      listen: EventTarget.prototype.addEventListener,
+      unlisten: EventTarget.prototype.removeEventListener,
+    };
+    const body = got(D, "body");
+    const local = got(E, "localName");
+    const classes = got(E, "classList");
+    const text = got(N, "textContent");
+    const setText = set(N, "textContent");
+    const prevent = Event.prototype.preventDefault;
+    const tokens = DOMTokenList.prototype;
+    const fields = [HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement];
+    const valueOf = (e, which) => {
+      for (const C of fields) if (e instanceof C) return which(C.prototype, "value");
+      return undefined;
+    };
+    const named = (e) => String(apply(local, e, [])).toLowerCase();
+    const has = (e, name) => apply(E.hasAttribute, e, [name]);
+    // Bad input to the kit, a selector or a class name that isn't one, is refused with a
+    // warning and a harmless answer (decision 0041): text from a user never ends the program.
+    const safe = (what, otherwise, f) => {
+      try {
+        return f();
+      } catch {
+        // Said in the kit's words: each browser words its own differently.
+        domWarn(`${what} was refused by the page, as it would be in JavaScript: nothing done`);
+        return otherwise;
+      }
+    };
+    // Why `name` can't be set on `e`, or taken off it, or null.
+    const refuses = (e, name, value) => {
+      const n = name.toLowerCase();
+      const tag = named(e);
+      if (tag === "script") return `a \`script\` is never written to, so its \`${name}\` is left as it is`;
+      if (tag === "base") return `a \`base\` would send the page's own addresses somewhere else, so its \`${name}\` is left as it is`;
+      if (n === "sandbox") return "a frame's `sandbox` is the page's to set";
+      if (value === null) return null;
+      if (n.startsWith("on")) return `\`${name}\` would run its value as code`;
+      if (n === "srcdoc") return "`srcdoc` would put a page of markup in a frame";
+      if (n === "http-equiv") return "`http-equiv` would have the page obey its value: a refresh sends it elsewhere";
+      if (tag === "meta" && n === "content" && has(e, "http-equiv")) return "this `meta` is one the page obeys, so its `content` is left as it is";
+      if (DOM_ANIMATED.has(tag) && DOM_ANIMATES.has(n)) return `an animation's \`${name}\` could set an address that runs`;
+      if (DOM_ADDRESSES.has(n)) {
+        const scheme = domScheme(value);
+        if (scheme !== null) return `a \`${scheme}:\` address in \`${name}\` isn't one this kit sets (it sets \`http\`, \`https\`, \`mailto\`, \`tel\`, a picture as \`data:\`, and addresses on this site)`;
+      }
+      return null;
+    };
+    const written = (e, what) => {
+      if (named(e) !== "script") return true;
+      domWarn(`a \`script\` is never written to: ${what} did nothing`);
+      return false;
+    };
+    const held = (event) => ({ Shift: event.shiftKey === true, Ctrl: event.ctrlKey === true, Alt: event.altKey === true, Meta: event.metaKey === true });
     const tagOk = /^[A-Za-z][A-Za-z0-9-]*$/;
     return {
       __proto__: null,
-      find: (within, selector) => (within ?? document).querySelector(selector) ?? undefined,
-      findAll: (within, selector) => Array.from((within ?? document).querySelectorAll(selector)),
+      find: (within, selector) => safe(`\`Find("${selector}")\``, undefined, () => apply(within ? E.querySelector : D.querySelector, within ?? document, [selector]) ?? undefined),
+      findAll: (within, selector) => safe(`\`FindAll("${selector}")\``, [], () => Array.from(apply(within ? E.querySelectorAll : D.querySelectorAll, within ?? document, [selector]))),
       create: (tag) => {
-        if (!tagOk.test(tag)) throw new TypeError(`\`${tag}\` isn't the name of an element`);
-        const e = document.createElement(tag);
-        if (tag.toLowerCase() === "script") {
-          e.setAttribute("type", "text/plain");
-          domInert.add(e);
+        const lower = tag.toLowerCase();
+        if (!tagOk.test(tag) || lower === "base") {
+          domWarn(lower === "base" ? "`Create(\"base\")` would send the page's own addresses somewhere else: a `span` stands in" : `\`${tag}\` isn't the name of an element: a \`span\` stands in`);
+          return apply(D.createElement, document, ["span"]);
+        }
+        const e = apply(D.createElement, document, [tag]);
+        if (lower === "script") {
+          apply(E.setAttribute, e, ["type", "text/plain"]);
           domWarn('`Create("script")` makes a script that never runs');
         }
         return e;
       },
-      body: () => document.body,
-      text: (e) => e.textContent ?? "",
-      setText: (e, text) => {
-        e.textContent = text;
-      },
-      value: (e) => (typeof e.value === "string" ? e.value : ""),
-      setValue: (e, text) => {
-        if ("value" in e) e.value = text;
-      },
-      attribute: (e, name) => e.getAttribute(name) ?? undefined,
-      setAttribute: (e, name, value) => {
-        const why = domRefuses(e, name, value);
-        if (why !== null) return domWarn(`${why}: not set`);
-        e.setAttribute(name, value);
-      },
-      removeAttribute: (e, name) => {
-        if (domInert.has(e) && name.toLowerCase() === "type") return;
-        e.removeAttribute(name);
-      },
-      classes: (e) => Array.from(e.classList),
-      klass: (e, name, add) => (add ? e.classList.add(name) : e.classList.remove(name)),
-      append: (e, child) => {
-        e.append(child);
-      },
-      remove: (e) => e.remove(),
-      clear: (e) => e.replaceChildren(),
-      focus: (e) => e.focus?.(),
-      scroll: (e) => e.scrollIntoView?.({ block: "nearest" }),
-      clicks: (e) => domEvents(e, "click", (event) => ({ X: event.clientX ?? 0, Y: event.clientY ?? 0, ...held(event) })),
-      inputs: (e) => domEvents(e, "input", () => (typeof e.value === "string" ? e.value : "")),
+      body: () => apply(body, document, []),
+      text: (e) => safe("`Text()`", "", () => apply(text, e, []) ?? ""),
+      setText: (e, value) =>
+        safe("`SetText`", undefined, () => {
+          if (written(e, "`SetText`")) apply(setText, e, [value]);
+        }),
+      value: (e) =>
+        safe("`Value()`", "", () => {
+          const get = valueOf(e, got);
+          const v = get ? apply(get, e, []) : "";
+          return typeof v === "string" ? v : "";
+        }),
+      setValue: (e, value) =>
+        safe("`SetValue`", undefined, () => {
+          const put = valueOf(e, set);
+          if (put) apply(put, e, [value]);
+        }),
+      attribute: (e, name) => safe("`Attribute`", undefined, () => apply(E.getAttribute, e, [name]) ?? undefined),
+      setAttribute: (e, name, value) =>
+        safe(`\`SetAttribute("${name}", ...)\``, undefined, () => {
+          const why = refuses(e, name, value);
+          if (why !== null) return domWarn(`${why}: not set`);
+          apply(E.setAttribute, e, [name, value]);
+        }),
+      removeAttribute: (e, name) =>
+        safe("`RemoveAttribute`", undefined, () => {
+          const why = refuses(e, name, null);
+          if (why !== null) return domWarn(`${why}: not removed`);
+          apply(E.removeAttribute, e, [name]);
+        }),
+      classes: (e) => safe("`Classes()`", [], () => Array.from(apply(classes, e, []))),
+      klass: (e, name, add) => safe(`\`${add ? "AddClass" : "RemoveClass"}("${name}")\``, undefined, () => void apply(add ? tokens.add : tokens.remove, apply(classes, e, []), [name])),
+      append: (e, child) =>
+        safe("`Append`", undefined, () => {
+          if (written(e, "`Append`")) apply(E.append, e, [child]);
+        }),
+      remove: (e) => safe("`Remove()`", undefined, () => apply(E.remove, e, [])),
+      clear: (e) =>
+        safe("`Clear()`", undefined, () => {
+          if (written(e, "`Clear()`")) apply(E.replaceChildren, e, []);
+        }),
+      focus: (e) => safe("`Focus()`", undefined, () => (e instanceof HTMLElement ? apply(HTMLElement.prototype.focus, e, []) : undefined)),
+      scroll: (e) => safe("`ScrollIntoView()`", undefined, () => apply(E.scrollIntoView, e, [{ block: "nearest" }])),
+      clicks: (e) => domEvents(dom, e, "click", (event) => ({ X: event.clientX ?? 0, Y: event.clientY ?? 0, ...held(event) })),
+      inputs: (e) =>
+        domEvents(dom, e, "input", () => {
+          const get = valueOf(e, got);
+          const v = get ? apply(get, e, []) : "";
+          return typeof v === "string" ? v : "";
+        }),
       submits: (e) =>
-        domEvents(e, "submit", (event) => {
-          event.preventDefault();
+        domEvents(dom, e, "submit", (event) => {
+          apply(prevent, event, []);
           const names = [];
           const values = [];
-          if (typeof FormData === "function" && e instanceof HTMLFormElement) {
+          if (e instanceof HTMLFormElement) {
             for (const [n, v] of new FormData(e)) {
               if (typeof v !== "string") continue;
               names.push(n);
@@ -2877,9 +3093,9 @@ const OWN_DOM = {
           return { Names: names, Values: values };
         }),
       keys: (e, keys, preventDefault) =>
-        domEvents(e, "keydown", (event) => {
+        domEvents(dom, e, "keydown", (event) => {
           if (!keys.includes(event.key)) return undefined;
-          if (preventDefault) event.preventDefault();
+          if (preventDefault) apply(prevent, event, []);
           return { Key: event.key, ...held(event) };
         }),
     };
@@ -3765,7 +3981,7 @@ export async function instantiate(given = {}) {
   // Only what the caller passed counts, never what an object inherits: a polluted
   // `Object.prototype.grant` must not grant anything (decision 0068).
   const options = Object.create(null);
-  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated"]) {
+  for (const key of ["module", "bytes", "grant", "output", "buffers", "modules", "log", "logLevel", "clock", "seed", "serve", "serving", "seated", "late"]) {
     if (given !== null && typeof given === "object" && Object.hasOwn(given, key)) options[key] = given[key];
   }
   // `options.module` is the module already compiled: an edge worker imports it, since a
@@ -3811,6 +4027,7 @@ export async function instantiate(given = {}) {
   // What the program's `extern`s bind, from the modules the host handed over (decision
   // 0069). While one of them is running, the program can't be entered again.
   let inJs = 0;
+  const enders = [];
   // Set once the tasks exist, below: how an `async extern`'s task waits.
   let waitForExtern = null;
   const logs = makeLogs(module, options);
@@ -3845,6 +4062,13 @@ export async function instantiate(given = {}) {
     // one panics outside a binding's call (decision 0085).
     lent: (name) => wasm[name],
     broke: (error) => end(error),
+    over: () => over,
+    // What to do when the program ends, however it ends.
+    atEnd: (f) => enders.push(f),
+    // A host that lacks what a module of the loader's own needs is refused where the
+    // module is called, not when the program loads (`cairn test`, where most of a file's
+    // tests never touch it).
+    late: options.late === true,
     // A copy each way, never a view of the module's memory (decision 0068). Neither
     // calls anything a binding could have replaced.
     bytesOut: (b) => {
@@ -3971,6 +4195,11 @@ export async function instantiate(given = {}) {
       options.buffers?.delete(buffer);
       registry?.unregister(buffer);
     },
+    // A buffer the standard library holds inside a value of its own (`Host.Kept`): a test
+    // can't reach it to free it, so it isn't counted against one. The collector has it.
+    kept: (buffer) => {
+      options.buffers?.delete(buffer);
+    },
     // `ToBytes` asks a text's length and then writes it. The bytes made to count are kept
     // for the writing, which always follows, so the text is encoded once.
     utf8_length: (s) => {
@@ -4018,7 +4247,17 @@ export async function instantiate(given = {}) {
   const died = new Promise((_, reject) => (fail = reject));
   died.catch(() => {});
   const end = (error) => {
+    const was = over;
     over = true;
+    if (!was) {
+      for (const f of enders) {
+        try {
+          f();
+        } catch {
+          // What a host's clean-up throws doesn't change how the program ended.
+        }
+      }
+    }
     if (error !== ENDED) fail(error);
     // One of a server's instances: its request is answered, and it is replaced.
     if (error !== ENDED) seat?.died(error);
@@ -4059,7 +4298,7 @@ export async function instantiate(given = {}) {
     left = "waiting";
     // Never settled once the program is over: the stack that waits is dropped where it
     // stands.
-    return new Promise((resolve) => promise.then((value) => over || resolve(value), () => {}));
+    return new CorePromise((resolve) => apply(coreThen, promise, [(value) => over || resolve(value), () => {}]));
   };
   cairn.task_state = (me) => (tasks.get(me)?.cancelled ? 1 : 0);
   // An `async extern`'s task waits for its promise (decision 0078). A cancelled task stops
@@ -4069,7 +4308,7 @@ export async function instantiate(given = {}) {
   waitForExtern = (me, settled, abort, zero) => {
     const self = tasks.get(me);
     let woken;
-    const cancelled = new Promise((resolve) => (woken = resolve));
+    const cancelled = new CorePromise((resolve) => (woken = resolve));
     if (self) {
       self.wake = brief(() => {
         abort();
@@ -4077,7 +4316,8 @@ export async function instantiate(given = {}) {
       });
     }
     return pause(
-      Promise.race([settled, cancelled]).then(
+      chain(
+        first(settled, cancelled),
         (value) => {
           if (self) self.wake = null;
           return value;
@@ -4396,7 +4636,16 @@ export async function instantiate(given = {}) {
     if (over) {
       throw new CairnHostError("this instance of the program has panicked; make a new one");
     }
-    if (!waiting) return wasm[name](...args);
+    // A program that can't wait runs to its end here; a panic in it is the instance's end,
+    // as it is for one that waits.
+    if (!waiting) {
+      try {
+        return wasm[name](...args);
+      } catch (error) {
+        end(error);
+        throw error;
+      }
+    }
     // A root of its own: the code it runs belongs to it until it starts a task.
     const id = nextTask++;
     const root = { id, cancelled: false, finished: false, wake: null };

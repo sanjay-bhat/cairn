@@ -44,9 +44,15 @@ error[C0204]: `JsValue` values can't be compared
 16 | Console.Print(v == v);
    |               ^^^^^^ a `JsValue` has no `==`: turn it into a Cairn value with `As<T>()` first
 
-error[C0204]: a `JsValue` can't be printed
-  --> errors/C0278-js-value.crn:17:18
+error[C0204]: `JsValue` values can't be compared, so a list of them can't be searched
+  --> errors/C0278-js-value.crn:17:19
    |
-17 | Console.Print($"{v}");
+17 | Console.Print([v].Contains(v));
+   |                   ^^^^^^^^ a `JsValue` has no `==`: turn it into a Cairn value with `As<T>()` first
+
+error[C0204]: a `JsValue` can't be printed
+  --> errors/C0278-js-value.crn:18:18
+   |
+18 | Console.Print($"{v}");
    |                  ^ turn it into a Cairn value with `As<T>()`, and print that
 

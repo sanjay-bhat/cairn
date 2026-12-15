@@ -1325,7 +1325,9 @@ fn members(
     for m in items {
         if m.private {
             let at = match &m.kind {
-                ItemKind::Function(f) => Some((f.name.name.as_str(), f.name.span)),
+                ItemKind::Function(f) | ItemKind::Extern(f) => {
+                    Some((f.name.name.as_str(), f.name.span))
+                }
                 ItemKind::Field(fd) => Some((fd.name.name.as_str(), fd.name.span)),
                 ItemKind::Property(p) => Some((p.name.name.as_str(), p.name.span)),
                 ItemKind::Constructor(c) => Some((PRIVATE_CTOR, c.name.span)),

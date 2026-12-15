@@ -1164,19 +1164,32 @@ impl Gen<'_> {
                 .position(|x| x.name == name)
                 .map(|k| FuncKey::Extern(k as u32))
         };
+        let open = at(self, key.to_string())?;
+        let FuncKey::Extern(opens) = open else {
+            return None;
+        };
+        let params = self.externs[opens as usize].sig.0.clone();
         let next = at(self, format!("{key}#next"))?;
         let take = at(self, format!("{key}#take"))?;
         let close = at(self, format!("{key}#close"))?;
         let mut g = FnGen::new(self, Ty::Void, false);
-        g.nparams = 1;
+        g.nparams = params.len() as u32;
         g.open_owner(false);
         let boxed = g.m.box_type(item).ok()?;
         let raw = super::crosses_as_itself(item) || g.m.is_host(item);
         let task = g.task_global(TASK);
+        // The call itself, made when the stream is first asked for an item: a stream that
+        // is made and never read runs nothing of the JavaScript (chapter 4).
+        let h = g.new_local(ValType::EXTERNREF);
+        for k in 0..params.len() {
+            g.emit(I::LocalGet(k as u32));
+        }
+        g.call(open);
+        g.emit(I::LocalSet(h));
         g.emit(I::Block(BlockType::Empty));
         g.emit(I::Loop(BlockType::Empty));
         g.task_id();
-        g.emit(I::LocalGet(0));
+        g.emit(I::LocalGet(h));
         g.pause_call(next);
         let ready = g.new_local(ValType::I32);
         g.emit(I::LocalSet(ready));
@@ -1184,7 +1197,7 @@ impl Gen<'_> {
         g.emit(I::LocalGet(ready));
         g.emit(I::I32Eqz);
         g.emit(I::BrIf(1));
-        g.emit(I::LocalGet(0));
+        g.emit(I::LocalGet(h));
         g.call(take);
         if !raw {
             g.plain_in(item);
@@ -1195,7 +1208,7 @@ impl Gen<'_> {
         g.emit(I::GlobalGet(task));
         g.import(Import::TaskState);
         g.emit(I::If(BlockType::Empty));
-        g.emit(I::LocalGet(0));
+        g.emit(I::LocalGet(h));
         g.call(close);
         g.emit(I::End);
         g.cancelled_check();
@@ -1204,9 +1217,6 @@ impl Gen<'_> {
         g.emit(I::End);
         g.close_owner();
         g.emit(I::End);
-        Some(g.finish(
-            (vec![ValType::EXTERNREF], Vec::new()),
-            format!("{key}.stream"),
-        ))
+        Some(g.finish((params, Vec::new()), format!("{key}.stream")))
     }
 }

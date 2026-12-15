@@ -221,7 +221,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 | `Std.Http` | Requests over the host's `fetch` (`Net`); `Http.Serve` (`Serve`) ([decision 0048](decisions/0048-uses-checked-and-the-first-bindings.md)) | Phase 4, milestone 6 ([below](#stdhttps-names)) |
 | `Std.Time` | The time now, a clock that never goes backwards, `Sleep`, `WithTimeout` (`Clock`); ticks with `Std.Dom` | built ([below](#stdtimes-names)) |
 | `Std.Random` | Numbers and bytes from the host's cryptographic generator (`Random`) | built ([below](#stdrandoms-names)) |
-| `Std.Dom` | A page kit, in a browser (`Dom`): finding and making elements, text, values, attributes, classes, and events as streams; text and never markup ([decision 0085](decisions/0085-bindings-fourth-cut.md), [below](#stddoms-names)). The canvas later | Phase 4, milestone 6 |
+| `Std.Dom` | A page kit, in a browser (`Dom`): finding and making elements, text, values, attributes, classes, and events as streams; text and never markup ([decision 0085](decisions/0085-bindings-fourth-cut.md), [below](#stddoms-names)). The canvas later | built |
 | `Std.Crypto` | Below | built (no key); Phase 5 (keys) |
 | `Std.Json` | Typed values to and from JSON text: `Json.Write(value)`, `Json.Read<T>(text, strict:)`, `JsonError(Path, Wanted, Found)` ([decision 0078](decisions/0078-http-requests-and-serving.md)) | built |
 | `Std.Ai` | `Llm`, schemas, tools, agents, evals ([chapter 5](../spec/05-ai.md)) (`Llm`), and `agent.Steps`, what a run did as names and numbers ([decision 0075](decisions/0075-crash-trails-receipts-and-checked-proofs.md)) | Phase 6 |
@@ -230,7 +230,7 @@ What is above needs no `using`. The rest of the standard library is in namespace
 
 There is no `Std.Collections`: lists, maps, sets and deques need no `using`. Today a `using` of any name under `Std` is accepted without being checked; from milestone 6, when the namespaces above exist, one that isn't on this list is an error.
 
-`Std.Time`, `Std.Random`, `Std.Json` and `Std.Http` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
+`Std.Time`, `Std.Random`, `Std.Json`, `Std.Http`, `Std.Crypto` and `Std.Dom` are written in Cairn and carried in the compiler ([decision 0077](decisions/0077-time-and-randomness.md)): a file that opens one sees its types, and one that doesn't is told which `using` to add (C0202). In `cairn test` the clock is virtual (it starts at 2026-01-01T00:00:00Z and moves only when every task waits) and the generator is seeded.
 
 ### Std.Http's names
 

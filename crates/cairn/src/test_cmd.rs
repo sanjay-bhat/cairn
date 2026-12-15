@@ -77,7 +77,7 @@ for (const [setup, name, needs] of tests) {
     };
     // A virtual clock and a seeded generator (decision 0077): a test of a 30-second timeout
     // runs at once, and gets the same times and numbers on every run.
-    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__ });
+    const { exports, call } = await instantiate({ output, buffers, log, clock: "virtual", seed: 1, grant: __GRANT__, late: true });
     if (setup !== null && exports[setup]) await call(setup);
     // What the file's own `let`s made is theirs, not the test's.
     buffers.clear();

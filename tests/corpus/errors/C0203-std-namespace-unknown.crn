@@ -1,0 +1,10 @@
+// A standard namespace written in full holds what it declares and nothing else (decision
+// 0081): a name it doesn't have is an error where it is written, with the one it may have
+// meant; and the namespace by itself is no value.
+using Std.Json;
+using Std.Time;
+
+let a = Std.Json.Jsno.Write(1);
+let b = Std.Time.Json.Write(1);
+let c = Std.Json;
+Console.Print("unreached");

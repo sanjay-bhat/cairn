@@ -718,6 +718,9 @@ struct FnCtx {
     /// handler's own: how many scopes there were where the call is written. A name from
     /// one of those is from outside the handler, and outlives each request.
     serving: Option<usize>,
+    /// Checking the members of an `extern class`, the one place an `extern` member is
+    /// written (decision 0085).
+    in_host_class: bool,
     /// Checking a field's initialiser, where the object isn't built yet.
     in_init: bool,
     /// `await` may be written here: an `async` function, the entry file's statements, a
@@ -1148,7 +1151,7 @@ impl Checker<'_> {
                 "a stream".to_string(),
                 format!("loop over it with `await foreach`, and {how} each item"),
             ),
-            Ty::Named(n, _) if n == symbols::JS_VALUE => (
+            Ty::Named(n, _) if n == symbols::JS_VALUE && self.syms.hosts.contains_key(n) => (
                 "a `JsValue`".to_string(),
                 format!("turn it into a Cairn value with `As<T>()`, and {how} that"),
             ),
@@ -1179,7 +1182,9 @@ impl Checker<'_> {
             Ty::Func(..) => Some("a function"),
             Ty::Task(_) => Some("a task"),
             Ty::Stream(_) => Some("a stream"),
-            Ty::Named(n, _) if n == symbols::JS_VALUE => Some("a `JsValue`"),
+            Ty::Named(n, _) if n == symbols::JS_VALUE && self.syms.hosts.contains_key(n) => {
+                Some("a `JsValue`")
+            }
             _ => None,
         };
         for p in t.parts() {
@@ -1231,13 +1236,94 @@ impl Checker<'_> {
         if matches!(t, Ty::Void | Ty::Func(..) | Ty::Task(_) | Ty::Stream(_)) {
             return Some(no_equality(t).to_string());
         }
-        if matches!(t, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+        if self.is_js_value(t) {
             return Some(
                 "a `JsValue` has no `==`: turn it into a Cairn value with `As<T>()` first".into(),
             );
         }
         self.holds_unprintable(t, false, &mut Vec::new())
             .map(|inner| format!("it holds {inner}, which has no `==`"))
+    }
+
+    /// Whether `t` is the language's `JsValue`, and not a type of the program's own that
+    /// has the name: the language's is a host object, and a program's is whatever it says.
+    fn is_js_value(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Named(n, _) if n == symbols::JS_VALUE && self.syms.hosts.contains_key(n))
+    }
+
+    /// An `extern` member written anywhere but in an `extern class`'s own body.
+    fn extern_misplaced(&mut self, f: &FnDecl) {
+        self.err(
+            Diagnostic::error("C0277", format!("`{}` is an `extern` member outside an `extern class`", f.name.name), f.name.span)
+                .with_label("an `extern` member")
+                .with_note("a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)"),
+        );
+    }
+
+    /// What every binding's types are held to, a top-level `extern`'s and a member's
+    /// alike: no type parameters, since JavaScript is told each type as it is; a function
+    /// lent to a binding that doesn't wait can't wait itself; the parameters go out and the
+    /// result comes in, an `async extern`'s stream an item at a time (decision 0085).
+    fn binding_types(&mut self, f: &FnDecl, sig: &FnSig, shown: &str, member: bool) {
+        if let Some(g) = f.generics.first() {
+            self.err(
+                Diagnostic::error("C0274", format!("`{shown}` has a type parameter, and a binding has none"), g.name.span)
+                    .with_label("a type parameter on an `extern`")
+                    .with_note("JavaScript is told how each value crosses when the program is built, one way for each binding: write a binding for each type, or take a `JsValue` and turn it into the type with `As<T>()`"),
+            );
+            return;
+        }
+        if !f.is_async {
+            for (p, ast) in sig.params.iter().zip(&f.params) {
+                if let Ty::Func(_, r, _) = &p.ty {
+                    if matches!(&**r, Ty::Task(_)) {
+                        self.err(
+                            Diagnostic::error("C0274", format!("a function lent to `{shown}` can't wait: the binding doesn't"), ast.ty.as_ref().map_or(ast.name.span, |t| t.span))
+                                .with_label("a function that gives a task")
+                                .with_note("nothing can pause the JavaScript between the program and a function it calls: lend one that doesn't wait, or make the binding an `async extern`"),
+                        );
+                    }
+                }
+            }
+        }
+        let caps = ty::Caps::of(sig.uses.iter().cloned());
+        let mut seen = std::collections::HashSet::new();
+        for (p, ast) in sig.params.iter().zip(&f.params) {
+            if let Some(why) = self.param_crosses(&p.ty, &caps, &mut seen) {
+                self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
+            }
+        }
+        // A stream is an `async extern`'s own result and nothing else, and has items.
+        let given = match &sig.ret {
+            Ty::Stream(item) => {
+                let why = if member {
+                    Some("a member of an `extern class` doesn't give a stream yet: bind a function of a module that takes the object and gives the stream")
+                } else if !f.is_async {
+                    Some("a stream comes from an `async extern`, whose JavaScript gives an async iterable: write `async extern`")
+                } else if **item == Ty::Void {
+                    Some("a stream of `void` has no items to cross")
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    self.err(
+                        Diagnostic::error(
+                            "C0274",
+                            format!("`{shown}` can't give a `{}`", sig.ret),
+                            f.ret.span,
+                        )
+                        .with_label("can't cross to JavaScript")
+                        .with_note(why),
+                    );
+                    return;
+                }
+                &**item
+            }
+            r => r,
+        };
+        if let Some(why) = self.crosses(given, true, &caps, &mut seen) {
+            self.extern_type_error(&why, f.ret.span);
+        }
     }
 
     /// A call on a `JsValue` (decision 0085): `value.As<T>()` turns it into a `T` with the
@@ -1275,7 +1361,7 @@ impl Checker<'_> {
         if let Some(why) = self.crosses(t, true, &caps, &mut std::collections::HashSet::new()) {
             self.extern_type_error(&why, span);
         }
-        if matches!(t, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+        if self.is_js_value(t) {
             self.err(
                 Diagnostic::error(
                     "C0278",
@@ -2452,10 +2538,16 @@ impl Checker<'_> {
 
     /// A top-level function, by its full name or by the name this file calls it.
     fn func(&self, name: &str) -> Option<&FnSig> {
-        self.syms.funcs.get(name).or_else(|| {
+        let found = self.syms.funcs.get(name).or_else(|| {
             let names = self.names?;
             self.syms.funcs.get(names.full(name, Span::at(self.base)))
-        })
+        })?;
+        // A standard namespace's own functions, the bindings its types are written over,
+        // are its own: a program that opens the namespace gets its types, not these.
+        if std_ns::is_std(found.span) && !std_ns::is_std(Span::at(self.base)) {
+            return None;
+        }
+        Some(found)
     }
 
     fn push(&mut self) {
@@ -2944,10 +3036,12 @@ impl Checker<'_> {
             }
             ItemKind::Class(c) => {
                 self.missing_interface_methods(&c.name.name, c.name.span);
-                self.host_class_shape(c);
+                self.host_class_shape(item, c);
+                self.ctx.in_host_class = c.is_extern;
                 for m in &c.members {
                     self.item(m, Some(&c.name.name));
                 }
+                self.ctx.in_host_class = false;
                 if let Some(def) = self.def(&c.name.name).cloned() {
                     fields::check_class(c, &def, &self.resolved, &mut self.diags);
                 }
@@ -2994,6 +3088,9 @@ impl Checker<'_> {
                     r.resolve(&x.target, &[], &mut Vec::new())
                 };
                 for m in &x.members {
+                    if let ItemKind::Extern(f) = &m.kind {
+                        self.extern_misplaced(f);
+                    }
                     if let ItemKind::Function(f) = &m.kind {
                         let mut d = Vec::new();
                         let sig = {
@@ -3139,8 +3236,12 @@ impl Checker<'_> {
                 self.tests_needed.extend(needed.0);
                 self.tests_unsure |= needed.1 || self.hole_within(item.span);
             }
+            // A member binding is written in the body of its `extern class`, and nowhere
+            // else: not in a record, an enum, an interface, a class of the program's own or
+            // an `extend` block, none of which the code generator binds (C0277).
             ItemKind::Extern(f) => match owner {
-                Some(o) => self.extern_member(item, f, o),
+                Some(o) if self.ctx.in_host_class => self.extern_member(item, f, o),
+                Some(_) => self.extern_misplaced(f),
                 None => self.extern_decl(item, f),
             },
         }
@@ -3926,64 +4027,23 @@ impl Checker<'_> {
                 );
             }
         }
-        // A function lent to a binding that doesn't wait can't wait itself: nothing can
-        // pause the JavaScript between the program and it (decision 0085).
-        if !f.is_async {
-            for (p, ast) in sig.params.iter().zip(&f.params) {
-                if let Ty::Func(_, r, _) = &p.ty {
-                    if matches!(&**r, Ty::Task(_)) {
-                        self.err(
-                            Diagnostic::error("C0274", format!("a function lent to `extern {}` can't wait: the binding doesn't", name.name), ast.ty.as_ref().map_or(ast.name.span, |t| t.span))
-                                .with_label("a function that gives a task")
-                                .with_note("nothing can pause the JavaScript between the program and a function it calls: lend one that doesn't wait, or make the binding an `async extern`"),
-                        );
-                    }
-                }
-            }
-        }
-        // What crosses: the parameters go out, the result comes in.
-        let caps = ty::Caps::of(sig.uses.iter().cloned());
-        let mut seen = std::collections::HashSet::new();
-        for (p, ast) in sig.params.iter().zip(&f.params) {
-            if let Some(why) = self.param_crosses(&p.ty, &caps, &mut seen) {
-                self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
-            }
-        }
-        // An `async extern`'s result is what its promise settles to, or for a stream each
-        // item its async iterable yields (decision 0085).
-        let given = match &sig.ret {
-            Ty::Stream(item) if f.is_async => &**item,
-            r => r,
-        };
-        if let Some(why) = self.crosses(given, true, &caps, &mut seen) {
-            self.extern_type_error(&why, f.ret.span);
-        }
+        self.binding_types(f, &sig, &format!("extern {}", name.name), false);
     }
 
     /// An `extern class` holds `extern` members and nothing else, and has no type
     /// parameters and no interfaces; an `extern` member belongs in one (decision 0085).
-    fn host_class_shape(&mut self, c: &ClassDecl) {
+    fn host_class_shape(&mut self, item: &Item, c: &ClassDecl) {
         let wrong = |what: String, label: &str, span: Span| {
             Diagnostic::error("C0277", what, span)
                 .with_label(label.to_string())
                 .with_note("an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)")
         };
         if !c.is_extern {
-            for m in &c.members {
-                if let ItemKind::Extern(f) = &m.kind {
-                    let d = wrong(
-                        format!(
-                            "`{}` is an `extern` member of a class that isn't `extern`",
-                            f.name.name
-                        ),
-                        "an `extern` member",
-                        f.name.span,
-                    );
-                    self.err(d);
-                }
-            }
             return;
         }
+        // What is wrong with the class's own `[Js(...)]` (the symbols read it without a
+        // word, and a class whose attribute was wrong then named no constructor).
+        externs::read_host(&item.attrs, &mut self.diags);
         if let Some(g) = c.generics.first() {
             let d = wrong(
                 format!("`extern class {}` has no type parameters", c.name.name),
@@ -4092,16 +4152,7 @@ impl Checker<'_> {
             );
             self.err(d);
         }
-        let caps = ty::Caps::of(sig.uses.iter().cloned());
-        let mut seen = std::collections::HashSet::new();
-        for (p, ast) in sig.params.iter().zip(&f.params) {
-            if let Some(why) = self.param_crosses(&p.ty, &caps, &mut seen) {
-                self.extern_type_error(&why, ast.ty.as_ref().map_or(ast.name.span, |t| t.span));
-            }
-        }
-        if let Some(why) = self.crosses(&sig.ret, true, &caps, &mut seen) {
-            self.extern_type_error(&why, f.ret.span);
-        }
+        self.binding_types(f, &sig, &format!("{shown}.{}", name.name), true);
     }
 
     fn extern_type_error(&mut self, why: &(String, &'static str), span: Span) {
@@ -4780,6 +4831,55 @@ impl Checker<'_> {
                         return Ty::Unknown;
                     }
                     return Ty::TypeName(type_name);
+                }
+                // `Std.Json.Nope`, and `Std.Json` by itself where a value goes: a namespace
+                // the language has, and nothing of it. Each used to check as an unknown
+                // member, without a word, and then fail to build (decision 0081's hole,
+                // left open for a name the namespace doesn't have).
+                if !self.shadowed("Std") {
+                    let std_ns_of = |e: &Expr| match &e.kind {
+                        ExprKind::Field { base, name } if matches!(&base.kind, ExprKind::Name(id) if id.name == "Std") =>
+                        {
+                            let path = format!("Std.{}", name.name);
+                            std_ns::NAMESPACES.iter().find(|ns| ns.path == path)
+                        }
+                        _ => None,
+                    };
+                    if let Some(ns) = std_ns_of(base) {
+                        let mut d = Diagnostic::error(
+                            "C0203",
+                            format!("`{}` has no `{}`", ns.path, name.name),
+                            name.span,
+                        )
+                        .with_label(format!("not in `{}`", ns.path));
+                        if let Some(near) = symbols::suggest(&name.name, ns.names.iter().copied()) {
+                            d = d.with_note(format!("did you mean `{near}`?"));
+                        } else if let Some(other) = std_ns::declaring(&name.name) {
+                            d = d.with_note(format!("`{}` is in `{}`", name.name, other.path));
+                        }
+                        self.err(d);
+                        return Ty::Unknown;
+                    }
+                    if let Some(ns) = std_ns_of(e) {
+                        self.err(
+                            Diagnostic::error(
+                                "C0207",
+                                format!("`{}` is a namespace, not a value", ns.path),
+                                e.span,
+                            )
+                            .with_label("a namespace")
+                            .with_note(format!(
+                                "open it with `using {};` and name what it holds: {}",
+                                ns.path,
+                                ns.names
+                                    .iter()
+                                    .map(|n| format!("`{n}`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )),
+                        );
+                        return Ty::Unknown;
+                    }
                 }
                 if let Some(full) = self.written_in_full(e) {
                     if let Some(c) = self.syms.consts.get(&full) {
@@ -6048,7 +6148,7 @@ impl Checker<'_> {
     /// The type of `base.name` (not called).
     fn member(&mut self, base: &Ty, name: &Ident) -> Ty {
         // A `JsValue` isn't read by property (decision 0085).
-        if matches!(base, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+        if self.is_js_value(base) {
             self.err(
                 Diagnostic::error("C0278", format!("a `JsValue` has no member `{}`", name.name), name.span)
                     .with_label("a `JsValue` is held, passed back and turned into a Cairn type, and that's all")
@@ -7849,7 +7949,7 @@ impl Checker<'_> {
                         return Ty::Unknown;
                     }
                     let bt = self.receiver(inner);
-                    if matches!(&bt, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+                    if self.is_js_value(&bt) {
                         return self.js_value_call(name, Some(&tys), args, span);
                     }
                     if let Some(sig) = self.ext_method(&bt, &name.name) {
@@ -8610,7 +8710,7 @@ impl Checker<'_> {
                 return result;
             }
         }
-        if matches!(&bt, Ty::Named(n, _) if n == symbols::JS_VALUE) {
+        if self.is_js_value(&bt) {
             return self.js_value_call(name, None, args, span);
         }
         if let Ty::Named(tn, _) | Ty::TypeName(tn) = &bt {
@@ -8822,6 +8922,16 @@ impl Checker<'_> {
                     let at = self.value(&args[0].value, Some(&stdlib::range()));
                     self.expect_int_range(args[0].value.span, &at);
                     return bt;
+                }
+                // `Contains` and `IndexOf` compare items with `==`, so they ask of the item
+                // type what `==` does: a list of `JsValue`s was searched by identity.
+                if let (Ty::List(e), "Contains" | "IndexOf") = (&bt, name.name.as_str()) {
+                    if let Some(why) = self.uncomparable(e) {
+                        self.err(
+                            Diagnostic::error("C0204", format!("`{e}` values can't be compared, so a list of them can't be searched"), name.span)
+                                .with_label(why),
+                        );
+                    }
                 }
                 let method = stdlib::member(&bt, &name.name)
                     .or_else(|| stdlib::option_method(&bt, &name.name));
@@ -9996,6 +10106,27 @@ impl Checker<'_> {
                     );
                     return Pat::Partial;
                 }
+                // And so are `Some`, `Ok` and `Err`: `result is Some` was a binding that
+                // always matched, true for an `Err` (found by the review of 15 December 2026).
+                if matches!(id.name.as_str(), "Some" | "Ok" | "Err") && !ty.is_vague() {
+                    let of = if id.name == "Some" {
+                        "an Option"
+                    } else {
+                        "a Result"
+                    };
+                    self.err(
+                        Diagnostic::error(
+                            "C0204",
+                            format!("this pattern can't match a value of type `{ty}`"),
+                            id.span,
+                        )
+                        .with_label(format!(
+                            "`{}` is a case of {of}, and this isn't one",
+                            id.name
+                        )),
+                    );
+                    return Pat::Partial;
+                }
                 // A capitalised name that isn't a case is almost always a misspelled case.
                 if let Ty::Named(n, _) = ty {
                     if let Some(def) = self.def(n).filter(|d| d.kind == DefKind::Enum).cloned() {
@@ -10133,7 +10264,11 @@ impl Checker<'_> {
         let mut parts = &path.segments[..];
         if segs.len() > 2 && segs[0] == "Std" {
             let ns = format!("Std.{}", segs[1]);
-            let known = std_ns::NAMESPACES.iter().any(|n| n.path == ns);
+            // The namespace has to be the one that declares the type: `Std.Time.Order` was
+            // taken for the program's own `Order`.
+            let known = std_ns::NAMESPACES
+                .iter()
+                .any(|n| n.path == ns && n.names.contains(&segs[2]));
             if known && self.def(segs[2]).is_some() {
                 segs.drain(..2);
                 parts = &parts[2..];

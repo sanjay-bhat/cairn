@@ -1,0 +1,15 @@
+warning[C0266]: this file declares Ffi, and none of its statements, tests or evals uses it
+  --> errors/C0110-static-before-extern.crn:3:6
+   |
+ 3 | uses Ffi;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Ffi
+
+error[C0110]: `static` comes before `extern`
+  --> errors/C0110-static-before-extern.crn:7:12
+   |
+ 7 |     extern static Picture Load(Bytes data) uses Ffi;
+   |            ^^^^^^ write `static extern`
+help: write `static extern`
+

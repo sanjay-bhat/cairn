@@ -60,6 +60,9 @@ pub(super) enum Import {
     Track,
     /// `(buffer)`: it was freed by hand; forget it.
     Untrack,
+    /// `(buffer)`: a buffer the standard library holds inside a value of its own, which a
+    /// test isn't asked to free (`Host.Kept`).
+    Kept,
     Utf8Length,
     /// `(string) -> bytes`: how long it is in UTF-8, when nothing is written after
     /// (`text.ToBytes().Count`). `Utf8Length` keeps what it encoded for the write.
@@ -229,6 +232,7 @@ impl Import {
             Import::ParseDouble => ("cairn", "parse_double"),
             Import::Track => ("cairn", "track"),
             Import::Untrack => ("cairn", "untrack"),
+            Import::Kept => ("cairn", "kept"),
             Import::Utf8Length => ("cairn", "utf8_length"),
             Import::Utf8Count => ("cairn", "utf8_count"),
             Import::Utf8Write => ("cairn", "utf8_write"),
@@ -401,7 +405,7 @@ impl Import {
                 vec![ValType::Ref(RefType::EQREF), ValType::I32, ValType::I32],
                 vec![],
             ),
-            Import::Untrack => (vec![ValType::Ref(RefType::EQREF)], vec![]),
+            Import::Untrack | Import::Kept => (vec![ValType::Ref(RefType::EQREF)], vec![]),
             Import::Utf8Length | Import::Utf8Count => (vec![s], vec![ValType::I32]),
             Import::Utf8Write => (vec![s, ValType::I32], vec![]),
             Import::Utf8Read | Import::HostTextLossy => (vec![ValType::I32, ValType::I32], vec![s]),
@@ -896,7 +900,7 @@ mod loader_tests {
         assert!(!has(&requesting, "cryptoDigest"));
         assert!(has(&with(&bare, &[digest]), "cryptoDigest"));
         let find = "{\"name\":\"Find\",\"module\":\"cairn:dom\",\"js\":\"find\",\"params\":[],\"ret\":\"void\"}";
-        assert!(!has(&requesting, "domRefuses") && has(&with(&bare, &[find]), "domRefuses"));
+        assert!(!has(&requesting, "DOM_SCHEMES") && has(&with(&bare, &[find]), "DOM_SCHEMES"));
         assert_eq!(with(&all, &[send, next, digest, find]), full);
         // The markers are where `without_region` looks for them, each once.
         for name in [

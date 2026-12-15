@@ -40,10 +40,10 @@ error[C0277]: `extern class Canvas` has only `extern` members, and `Twice` is a 
    |         ^^^^^ a method with a body
    = note: an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)
 
-error[C0277]: `Nope` is an `extern` member of a class that isn't `extern`
+error[C0277]: `Nope` is an `extern` member outside an `extern class`
   --> errors/C0277-extern-class-shape.crn:16:17
    |
 16 |     extern void Nope() uses Ffi;
    |                 ^^^^ an `extern` member
-   = note: an `extern class` is a handle on a JavaScript object: its members are `extern` bindings to that object's methods and properties, and it holds nothing of its own (decision 0085)
+   = note: a member binding is written in the body of its `extern class`. To bind more of a class that isn't yours, such as `Std.Dom`'s `Element`, write an `extern` function of a module that takes the object (decision 0085)
 

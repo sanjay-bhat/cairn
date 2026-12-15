@@ -4300,3 +4300,53 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   beside it is not known from one busy run; it is to be measured again, quiet, before the
   memory work the maintainer put off to Phase 8.
 
+## 2026-12-15: the milestone's review, and what it found
+
+- **Attempt.** Three fresh agents, read-only and with no account of the work, reviewed
+  everything since the last review (decisions 0080 to 0085): one the loader and its
+  security, one the compiler, one whether the docs and tests say what the code does. They
+  were stopped once at the maintainer's word and resumed where they were.
+- **The worst.** A program granted `Dom` and nothing else could run JavaScript of its own
+  choosing in the page: a block of data the page held as a script, given a type and a text
+  by the kit, ran them. The kit's guard covered only the scripts it made itself. Now no
+  `script` element is written to, whoever made it. Close behind: `Create("base")`, which
+  sent the page's own scripts to another site; a frame with a `data:` page; a `meta`
+  refresh; and the kit's own `document.body` and `querySelector`, which an element named
+  `body` or a form named `querySelector` stood in for. Addresses are now a few schemes by
+  name, `base` and `http-equiv` are refused, and the page's methods are taken from the
+  prototypes. Bad input to the kit (a selector that isn't one) is a warning, not a panic.
+- **The loader.** A lent function still entered a program that had panicked. Its checked
+  arguments went through `Array.prototype`, and `new:` through a replaced iterator. A
+  binding's JavaScript that replaced `Promise.prototype.then`, the species, or
+  `SubtleCrypto.prototype.verify` decided what the program got: a bad signature read as
+  good. A host stream wasn't told it was done after a wrong item or a panic, so a dead page
+  program kept the form from being sent. Each is fixed: arrays made with `blank`, promises
+  made by the loader's own `chain` and `first`, the host's cryptography taken at load, and
+  every open stream closed at the program's end. The DER, CBOR and JWK readers are strict
+  now (one encoding for one value, no label twice, a key that says it is for something else
+  refused). A reader who left before a streamed answer's head went out is now noticed.
+- **The compiler.** A generic `extern` kept only its first instantiation: invalid
+  WebAssembly, or a value of the wrong type with no check. `As<T>()` was keyed by the
+  type's printed name, so two files' `Cfg`s shared one check, and a value that fitted one
+  crashed the other: the descriptions are keyed by full name. An `extern` member was taken
+  anywhere (an `extend` block, a record, an interface) and then failed to build. A program
+  of two host classes from two modules couldn't run. A program's own type called `JsValue`
+  lost its members. `Stream<void>`, a class's module missing from `cairn.toml`, a `private`
+  member called from another file, an export that took a host object unchecked, a stream
+  that called its JavaScript before anyone read it, `Std.Json.Nope`, `r is Some` true for
+  an `Err`, and the standard library's own bindings callable by any program: each fixed,
+  with a corpus program for each new error.
+- **The docs and tests.** A `cairn test` couldn't pass once it touched `Response.Bytes`:
+  the library's own copies counted against the test, which couldn't free them
+  (`Host.Kept`). A panic in a program that never waits didn't end its instance, which the
+  spec said it did (the journal had owned up to this, the spec hadn't): it does now. The
+  streaming and stop tests ran on Node only, though the pages said four hosts; they run on
+  Deno and Bun now too, and on Bun a request that outlasted the stop's limit was dropped
+  instead of answered `503`: Bun's own `stop(true)` comes a moment after the rest, as
+  Node's does. And a dozen stale or wrong lines, corrected.
+- **Left, said here.** A program's own type with a name a standard namespace declares
+  (`Submit` beside `using Std.Dom;`) still hides the namespace, and the fix offered adds a
+  `using` the file has; that is older than this work and is its own change. A generic
+  function compares or prints a `JsValue` (by identity and by its type's name, so nothing
+  of it leaks). `Std.Time.Json.Write` gets a `Clock` error beside the real one.
+

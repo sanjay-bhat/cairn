@@ -137,8 +137,8 @@ log record is written when the stream ends, and says how it ended.
 ## 10. Not built in this release
 
 - Serving on an address off this machine (section 7).
-- Forms, and anti-forgery tokens for them: a request body is JSON.
-- Streamed request bodies. (Bodies of bytes are built, a request's body text or bytes by its `Content-Type`, [decision 0082](decisions/0082-bodies-of-bytes.md); and so are streamed answers, below.)
+- Forms, and anti-forgery tokens for them: a request's body is read as JSON, as text or as bytes, and never as a form.
+- Streamed request bodies. (Bodies of bytes are built, a request's body text or bytes by its `Content-Type`, [decision 0082](decisions/0082-bodies-of-bytes.md); and so are streamed answers, section 9.)
 - Reusing a connection after a call of yours was cancelled.
 
 ## 11. What to expect of it

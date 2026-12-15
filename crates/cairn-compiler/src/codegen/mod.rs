@@ -298,13 +298,22 @@ pub fn extern_modules(wasm: &[u8]) -> Vec<String> {
 
 pub(crate) fn extern_modules_all(wasm: &[u8]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for line in externs_lines(wasm) {
-        let Some(at) = line.find("\"module\":\"") else {
-            continue;
-        };
+    // Every module a line names: a binding's own, a member's class's (`classModule`), and on
+    // the last line each `extern class`'s. (A quote inside a name is written `\"`, so the
+    // text looked for is never part of one.)
+    let lines = externs_lines(wasm);
+    let found = lines.iter().flat_map(|line| {
+        ["\"module\":\"", "\"classModule\":\""]
+            .into_iter()
+            .flat_map(move |key| {
+                line.match_indices(key)
+                    .map(move |(at, _)| &line[at + key.len()..])
+            })
+    });
+    for rest in found {
         // A JSON string, as `externs::json_str` wrote it.
         let mut name = String::new();
-        let mut chars = line[at + 10..].chars();
+        let mut chars = rest.chars();
         while let Some(c) = chars.next() {
             match c {
                 '"' => break,
@@ -1346,7 +1355,16 @@ impl<'a> Gen<'a> {
                 && self.file_of(f.decl.name.span.start) != self.file_of(self.entry_at.start);
             // An `async` function isn't offered to the host until it can be handed a
             // promise for it (milestone 6).
-            let exported = f.public && name != ENTRY && !test_file && !f.decl.is_async;
+            // Nor is one that takes a host object (decision 0085): an export is called with
+            // what the host passes and nothing checks it on the way in, where a binding's
+            // result is checked, so `null` or any object stood where a `Picture` was promised
+            // (found by the review of 15 December 2026). A `JsValue` is any value already.
+            let takes_host = f.params.iter().any(|p| {
+                self.is_host(p)
+                    && !matches!(p, Ty::Named(n, _) if n == crate::check::symbols::JS_VALUE)
+            });
+            let exported =
+                f.public && name != ENTRY && !test_file && !f.decl.is_async && !takes_host;
             if exported {
                 if let Some(&v) = self.func_ids.get(&key) {
                     if self.bodies.contains_key(&key) {
@@ -2099,6 +2117,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             })
             .collect();
         let any = "\"any\"".to_string();
+        let handed = import_params.clone();
         let parts: [StreamPart; 4] = [
             (
                 key.to_string(),
@@ -2140,7 +2159,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 "close",
             ),
         ];
-        let mut open = 0;
         for (name, ps, r, sig, is_async, kind) in parts {
             if !self.m.externs.iter().any(|x| x.name == name) {
                 self.m.externs.push(ExternImport {
@@ -2154,14 +2172,6 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     stream: Some(kind),
                 });
             }
-            if kind == "open" {
-                open = self
-                    .m
-                    .externs
-                    .iter()
-                    .position(|x| x.name == name)
-                    .unwrap_or(0);
-            }
         }
         for (i, t) in params.iter().enumerate() {
             self.emit(Instruction::LocalGet(i as u32));
@@ -2172,12 +2182,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.plain_out(t);
             }
         }
-        self.call(FuncKey::Extern(open as u32));
+        // Nothing of the JavaScript runs yet: a stream that is made and never read calls
+        // nothing and has nothing to be told (chapter 4). Its producer's first step is the
+        // call, with the arguments as they were handed over here.
         let body = self
             .m
             .member_key(objects::Member::HostStream(key.to_string(), item.clone()));
         self.m.func(body);
-        self.make_stream(body, &[ValType::EXTERNREF], item, span)?;
+        self.make_stream(body, &handed, item, span)?;
         self.code.push(Instruction::End);
         Ok((param_types.to_vec(), vec![ValType::EXTERNREF]))
     }
@@ -2202,10 +2214,30 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 )
             }
         };
-        let key = format!("JsValue.As<{ok}>");
-        let k = match self.m.externs.iter().position(|x| x.name == key) {
+        // One import for each type it is turned into. Two types may print alike, a `Cfg`
+        // in each of two files: the descriptor says which, and the second has a name of
+        // its own (what follows `#` is no part of what a message shows).
+        let ret = format!("{{\"jsres\":{desc}}}");
+        let shown = format!("JsValue.As<{ok}>");
+        let k = match self
+            .m
+            .externs
+            .iter()
+            .position(|x| x.binds.member == Some("as") && x.ret == ret)
+        {
             Some(k) => k,
             None => {
+                let taken = self
+                    .m
+                    .externs
+                    .iter()
+                    .filter(|x| x.name.split('#').next() == Some(shown.as_str()))
+                    .count();
+                let key = if taken == 0 {
+                    shown
+                } else {
+                    format!("{shown}#{taken}")
+                };
                 self.m.externs.push(ExternImport {
                     name: key,
                     binds: crate::check::externs::Extern {
@@ -2216,7 +2248,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     },
                     host: Some(Default::default()),
                     params: vec!["\"any\"".into()],
-                    ret: format!("{{\"jsres\":{desc}}}"),
+                    ret,
                     sig: (vec![ValType::EXTERNREF], vec![ValType::EXTERNREF]),
                     is_async: false,
                     stream: None,
@@ -4217,6 +4249,20 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if name == "JsonWrite" || name == "JsonRead" {
             return self.host_json(name == "JsonRead", args, &ret, span);
         }
+        // A buffer the library keeps: the loader forgets it for a test's count, and it is
+        // handed back as it was.
+        if name == "Kept" {
+            let bytes = Ty::Buffer(Box::new(Ty::Byte));
+            if self.expr_as(&args[0].value, &bytes)? == Ty::Never {
+                return Ok(Ty::Never);
+            }
+            let vt = self.valtype(&bytes, span)?.ok_or(())?;
+            let held = self.new_local(vt);
+            self.emit(Instruction::LocalTee(held));
+            self.import(Import::Kept);
+            self.emit(Instruction::LocalGet(held));
+            return Ok(bytes);
+        }
         // Bytes as text, forgiving (decision 0082): the buffer's place and length go over.
         if name == "TextLossy" {
             let bytes = Ty::Buffer(Box::new(Ty::Byte));
@@ -4290,6 +4336,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let on = self.ty(value);
                 if name.name == "As"
                     && matches!(&on, Ty::Named(n, _) if n == crate::check::symbols::JS_VALUE)
+                    && self.m.is_host(&on)
                 {
                     let made = self.ty_at(span);
                     return self.js_as(value, &made, span);

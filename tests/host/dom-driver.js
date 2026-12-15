@@ -16,9 +16,7 @@ const form = await (async () => {
 const field = form.querySelector("input");
 const button = form.querySelector("button");
 button.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
-// A second click after the loop was left reaches no listener: nothing is printed for it.
 await until("listening for inputs");
-button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 field.value = "start";
 field.dispatchEvent(new Event("input", { bubbles: true }));
 await sleep(30);
@@ -40,4 +38,6 @@ const passed = !press("a");
 const kept = press("Enter");
 press("Escape");
 await main;
-lines.push(`driver: "a" passed ${passed}, "Enter" kept ${kept}, still on the page ${location.pathname.endsWith("index.html")}, nothing ran ${window.ran === undefined}\n`);
+// Every listener a loop added comes off when the loop is left: the harness counts them, and
+// says how many are left once the program has ended.
+lines.push(`driver: "a" passed ${passed}, "Enter" kept ${kept}, still on the page ${location.pathname.endsWith("index.html")}, nothing ran ${window.ran === undefined}, the page's addresses its own ${document.baseURI === location.href}\n`);

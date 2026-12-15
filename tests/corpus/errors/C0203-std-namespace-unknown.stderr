@@ -1,0 +1,28 @@
+error[C0203]: `Std.Json` has no `Jsno`
+  --> errors/C0203-std-namespace-unknown.crn:7:18
+   |
+ 7 | let a = Std.Json.Jsno.Write(1);
+   |                  ^^^^ not in `Std.Json`
+   = note: did you mean `Json`?
+
+error[C0261]: this file's statements call `Std.Time.Json.Write`, which uses Clock
+  --> errors/C0203-std-namespace-unknown.crn:8:9
+   |
+ 8 | let b = Std.Time.Json.Write(1);
+   |         ^^^^^^^^^^^^^^^^^^^^^^ uses Clock
+help: add `uses Clock;` at the top of the file
+
+error[C0203]: `Std.Time` has no `Json`
+  --> errors/C0203-std-namespace-unknown.crn:8:18
+   |
+ 8 | let b = Std.Time.Json.Write(1);
+   |                  ^^^^ not in `Std.Time`
+   = note: `Json` is in `Std.Json`
+
+error[C0207]: `Std.Json` is a namespace, not a value
+  --> errors/C0203-std-namespace-unknown.crn:9:9
+   |
+ 9 | let c = Std.Json;
+   |         ^^^^^^^^ a namespace
+   = note: open it with `using Std.Json;` and name what it holds: `Json`, `JsonError`
+

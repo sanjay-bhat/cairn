@@ -1,0 +1,36 @@
+warning[C0266]: this file declares Ffi, and none of its statements, tests or evals uses it
+  --> errors/C0274-binding-shapes.crn:4:6
+   |
+ 4 | uses Ffi;
+   |      ^^^ not used
+   = note: the `uses` line is for the file's own statements; a function declares what it uses in its own clause
+help: remove Ffi
+
+error[C0274]: `extern Same` has a type parameter, and a binding has none
+  --> errors/C0274-binding-shapes.crn:7:15
+   |
+ 7 | extern T Same<T>(T x) uses Ffi;
+   |               ^ a type parameter on an `extern`
+   = note: JavaScript is told how each value crosses when the program is built, one way for each binding: write a binding for each type, or take a `JsValue` and turn it into the type with `As<T>()`
+
+error[C0274]: `extern Pings` can't give a `Stream<void>`
+  --> errors/C0274-binding-shapes.crn:10:14
+   |
+10 | async extern Stream<void> Pings() uses Ffi;
+   |              ^^^^^^^^^^^^ can't cross to JavaScript
+   = note: a stream of `void` has no items to cross
+
+error[C0274]: `extern Ticks` can't give a `Stream<int>`
+  --> errors/C0274-binding-shapes.crn:13:8
+   |
+13 | extern Stream<int> Ticks() uses Ffi;
+   |        ^^^^^^^^^^^ can't cross to JavaScript
+   = note: a stream comes from an `async extern`, whose JavaScript gives an async iterable: write `async extern`
+
+error[C0274]: `Picture.Frames` can't give a `Stream<int>`
+  --> errors/C0274-binding-shapes.crn:17:18
+   |
+17 |     async extern Stream<int> Frames() uses Ffi;
+   |                  ^^^^^^^^^^^ can't cross to JavaScript
+   = note: a member of an `extern class` doesn't give a stream yet: bind a function of a module that takes the object and gives the stream
+

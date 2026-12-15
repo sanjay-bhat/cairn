@@ -43,7 +43,7 @@ public opaque record Body(string Content, string ContentType, Bytes? Raw) {
 
     /// Bytes, sent as `application/octet-stream` unless `contentType` says otherwise. They
     /// are copied: the buffer given stays the caller's, to change or free.
-    public static Body Bytes(Bytes bytes, string contentType = "application/octet-stream") => Body("", contentType, Some(Body.Copy(bytes)));
+    public static Body Bytes(Bytes bytes, string contentType = "application/octet-stream") => Body("", contentType, Some(Host.Kept(Body.Copy(bytes))));
 
     /// The body as text: text as it was sent, and bytes with U+FFFD for each sequence that
     /// isn't UTF-8, as a browser's `text()` reads them.
@@ -228,7 +228,7 @@ public opaque record Response(int Code, List<string> HeaderNames, List<string> H
 
     /// Bytes, as `application/octet-stream` unless `contentType` says otherwise, with
     /// status 200 (decision 0082). They are copied: the buffer given stays the handler's.
-    public static Response Bytes(Bytes bytes, string contentType = "application/octet-stream") => Response(200, [], [], "", contentType, -1L, Some(Body.Copy(bytes)), None, None, "");
+    public static Response Bytes(Bytes bytes, string contentType = "application/octet-stream") => Response(200, [], [], "", contentType, -1L, Some(Host.Kept(Body.Copy(bytes))), None, None, "");
 
     /// An answer sent as it is made (decision 0083): each item of `bytes` as it comes, the
     /// host asking for the next when the reader has taken the last. A reader who leaves
@@ -560,9 +560,10 @@ public opaque record HttpStream(int Code, List<string> HeaderNames, List<string>
             if (total > 10485760) {
                 return Err(HttpError.TooLarge(10485760L));
             }
-            parts.Add(part);
+            // The pieces and what they are joined into are this answer's own.
+            parts.Add(Host.Kept(part));
         }
-        let all = Buffer<byte>(total);
+        let all = Host.Kept(Buffer<byte>(total));
         var at = 0;
         foreach (part in parts) {
             for (var i = 0; i < part.Count; i++) {

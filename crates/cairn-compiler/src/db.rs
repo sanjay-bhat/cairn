@@ -652,13 +652,23 @@ impl Database {
         let mut out = Vec::new();
         for d in &file.decls {
             let TopDecl::Item(item) = d else { continue };
-            let ItemKind::Extern(f) = &item.kind else {
-                continue;
+            // A binding's module, or the module an `extern class` takes its constructor
+            // from (decision 0085), which its members are found through.
+            let (name, m) = match &item.kind {
+                ItemKind::Extern(f) => {
+                    let Some(x) = crate::check::externs::read(&item.attrs, f, &mut Vec::new())
+                    else {
+                        continue;
+                    };
+                    (&f.name, x.module)
+                }
+                ItemKind::Class(c) if c.is_extern => (
+                    &c.name,
+                    crate::check::externs::read_host(&item.attrs, &mut Vec::new()).module,
+                ),
+                _ => continue,
             };
-            let Some(x) = crate::check::externs::read(&item.attrs, f, &mut Vec::new()) else {
-                continue;
-            };
-            let Some(m) = x.module else { continue };
+            let Some(m) = m else { continue };
             if listed.contains(&m) {
                 continue;
             }
@@ -666,11 +676,11 @@ impl Database {
                 .attrs
                 .iter()
                 .find(|a| a.path.to_string() == "Js")
-                .map_or(f.name.span, |a| a.span);
+                .map_or(name.span, |a| a.span);
             out.push(
                 Diagnostic::error(
                     "C0276",
-                    format!("`{}` binds the JavaScript module `{m}`, which `cairn.toml` doesn't list", f.name.name.rsplit('.').next().unwrap_or(&f.name.name)),
+                    format!("`{}` binds the JavaScript module `{m}`, which `cairn.toml` doesn't list", name.name.rsplit('.').next().unwrap_or(&name.name)),
                     at,
                 )
                 .with_label("not in `[modules]`")

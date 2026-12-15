@@ -9,10 +9,13 @@
   },
   "exports": {
     "./compiler": "./compiler.mjs",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./vite": "./vite.mjs"
   },
   "files": [
     "cli.mjs",
+    "project.mjs",
+    "vite.mjs",
     "compiler.mjs",
     "compiler.wasm",
     "README.md"

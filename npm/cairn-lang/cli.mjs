@@ -12,6 +12,7 @@ import { constants, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
+import { project, projectAbove } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -23,39 +24,6 @@ const shown = (p) => relative(process.cwd(), p).split("\\").join("/") || ".";
 let compiler;
 const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(here, "compiler.wasm"))));
 
-// The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a
-// folder that holds a `.git`, as the native command looks.
-function projectAbove(start) {
-  let dir = resolve(start);
-  if (existsSync(dir) && !statSync(dir).isDirectory()) dir = dirname(dir);
-  for (;;) {
-    if (existsSync(join(dir, "cairn.toml"))) return dir;
-    if (existsSync(join(dir, ".git"))) return null;
-    const up = dirname(dir);
-    if (up === dir) return null;
-    dir = up;
-  }
-}
-
-// Every `.crn` file under `dir`, with the folders between: no hidden names, no links (one
-// could lead out of the project), and no folder that is a project of its own.
-function walk(dir, folders = [], found = []) {
-  if (!existsSync(dir)) return found;
-  for (const name of readdirSync(dir).sort()) {
-    if (name.startsWith(".")) continue;
-    const path = join(dir, name);
-    const info = lstatSync(path);
-    if (info.isSymbolicLink()) continue;
-    if (info.isDirectory()) {
-      if (existsSync(join(path, "cairn.toml"))) continue;
-      walk(path, [...folders, name], found);
-    } else if (name.endsWith(".crn")) {
-      found.push({ folders, path });
-    }
-  }
-  return found;
-}
-
 // The program a path names, as a request: a project's files, or one file.
 function program(target) {
   const root = projectAbove(target);
@@ -65,24 +33,6 @@ function program(target) {
     return { request: { file: { path: target, text: readFileSync(target, "utf8") } }, root: null };
   }
   return { request: { project: project(root, shown) }, root };
-}
-
-// A project as the compiler is given it: its manifest and every file of it, each path as
-// `show` writes it.
-function project(root, show) {
-  for (const top of ["src", "tests"]) {
-    if (existsSync(join(root, top)) && lstatSync(join(root, top)).isSymbolicLink()) {
-      throw new Error(`${show(join(root, "cairn.toml"))}: \`${top}\` is a link, and a project's files have to be inside its own folder`);
-    }
-  }
-  const files = [];
-  for (const [top, test] of [["src", false], ["tests", true]]) {
-    for (const f of walk(join(root, top))) {
-      files.push({ folders: f.folders, path: show(f.path), folder: show(dirname(f.path)), test, text: readFileSync(f.path, "utf8") });
-    }
-  }
-  const manifest = readFileSync(join(root, "cairn.toml"), "utf8");
-  return { manifest, shown: show(join(root, "cairn.toml")), files };
 }
 
 // The most files one `cairn test` collects, as the native command counts them.

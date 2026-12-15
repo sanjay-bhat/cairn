@@ -4491,3 +4491,24 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   yet; in an `await foreach` it was an internal error.
 - **Decided.** `Task()` is refused as a type, C0207, with a note saying where a task comes
   from; `tests/corpus/errors/C0207-task-called.crn`.
+
+## 2026-12-15: milestone 7, step 4: the plugin for Vite and Rollup
+
+- **Decided.** Sanjay chose that the plugin counts only its configuration's `grant`, not a
+  project's `[run]` table, and said yes to pinning Vite 8.4.4 and Rollup 4.71.1 to test it.
+- **Attempt.** One plugin for both bundlers, `cairn-lang/vite`, using the package's
+  compiler. Naming the chain of calls behind a capability the build doesn't grant needed
+  `cairn why`'s reader, which moved from the command line into the compiler (`reach.rs`).
+- **What happened.** Rollup's build ran the program twice and failed to find the module:
+  the loader runs itself when its file is the script Node was started with, and in a
+  bundle its file is the bundle. The plugin now asks for a loader that never runs itself.
+  Rollup's watch saw no change to a lone `.crn` file, which a plugin's `load` doesn't make
+  a watched file by itself. Vite's server build emits no assets and wrote the module's
+  address from the site's root, so anything run on a server gets the bytes in its code.
+  Vite's dev server turned `new URL("/@cairn/...", import.meta.url)` into a file path, so
+  the address goes through a name. Then every way gave the same answers: Rollup (and its
+  watch, after a change), Vite for a server and for a page in Chromium, and Vite's dev
+  server in Node and in Chromium.
+- **Not yet.** A file added to a watched project is seen only once something already
+  watched changes.
+

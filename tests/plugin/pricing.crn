@@ -1,0 +1,13 @@
+// Imported by a bundler through `cairn-lang/vite` (decision 0049): its `public` functions
+// are the module's exports.
+record Line(string Name, int Cents, int Qty);
+
+public int Total(List<Line> lines) {
+    var sum = 0;
+    foreach (l in lines) {
+        sum += l.Cents * l.Qty;
+    }
+    return sum;
+}
+
+public string Hello(string name) => $"hello, {name}";

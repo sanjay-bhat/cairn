@@ -1,0 +1,1 @@
+public string Format(int cents) => $"${cents / 100}.{cents % 100}";

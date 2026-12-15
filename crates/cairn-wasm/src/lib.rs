@@ -276,7 +276,26 @@ pub fn request(input: &str) -> Reply {
             wasm: Vec::new(),
         },
         _ => {
-            let loader = codegen::loader_js_for(&format!("{stem}.wasm"), &wasm);
+            let mut loader = codegen::loader_js_for(&format!("{stem}.wasm"), &wasm);
+            // In a bundle the loader's own file is the bundle, which is the script Node was
+            // started with: the loader would take itself for the program and run it again.
+            // The plugin's loader is only ever imported.
+            if req.get("bundle").as_bool() == Some(true) {
+                const MAIN: &str = "if (await isMainModule()) {";
+                if !loader.contains(MAIN) {
+                    return fail(
+                        "error: internal: the loader no longer says when it runs itself\n".into(),
+                    );
+                }
+                loader = loader.replacen(MAIN, "if (false) {", 1);
+                // `run`'s import of a module named on the command line, which a bundler
+                // would try to follow: never reached here, and marked so for Vite.
+                loader = loader.replacen(
+                    "await import(given.slice(at + 1))",
+                    "await import(/* @vite-ignore */ given.slice(at + 1))",
+                    1,
+                );
+            }
             // What the program uses and the modules it binds, for `run` to refuse a run that
             // doesn't grant or hand them over, as the native command does, before it starts.
             let quoted =
@@ -291,6 +310,53 @@ pub fn request(input: &str) -> Reply {
                 &source,
                 cairn_compiler::dts::Shape::Loader,
             );
+            // For the bundler plugin (decision 0049): the names it exports, each function
+            // of the root namespace and each namespace below it, as `instantiate()` gives
+            // them; and, given what its configuration grants, why it refuses the program.
+            let mut top: Vec<String> = Vec::new();
+            for line in codegen::exports_lines(&wasm) {
+                let Ok(f) = json::parse(&line) else { continue };
+                if let Some(first) = f.get("name").as_str().and_then(|n| n.split('.').next()) {
+                    if !top.iter().any(|t| t == first) {
+                        top.push(first.to_string());
+                    }
+                }
+            }
+            granted.push_str(&format!(",\"exports\":[{}]", quoted(top)));
+            if let Value::Arr(given) = req.get("grant") {
+                let given: Vec<String> = given
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect();
+                // A project's tests aren't in the bundle: what they use isn't asked of it.
+                let own: Vec<String> = match db.layout() {
+                    Some(l) => l
+                        .members
+                        .iter()
+                        .filter(|m| m.role != cairn_compiler::project::Role::Test)
+                        .map(|m| m.path.clone())
+                        .collect(),
+                    None => paths.clone(),
+                };
+                let how = |missing: &[String]| {
+                    let all: Vec<String> =
+                        given.iter().chain(missing).map(|c| json_str(c)).collect();
+                    format!(
+                        "grant it in the plugin's configuration: `cairn({{ grant: [{}] }})`",
+                        all.join(", ")
+                    )
+                };
+                if let Some(why) = cairn_compiler::reach::refused(
+                    &db,
+                    &own,
+                    &codegen::declared_uses(&wasm),
+                    &given,
+                    &how,
+                ) {
+                    granted.push_str(&format!(",\"refused\":{}", json_str(&why)));
+                }
+            }
             Reply {
                 json: format!(
                     "{{\"ok\":true,\"stderr\":{},\"name\":{},\"runs\":{},\"loader\":{},\"types\":{}{granted}}}",

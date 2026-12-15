@@ -21,6 +21,24 @@ npx cairn-lang test                  # every test of the project, each on a fres
   `const { functions } = await instantiate()` is typed, and each function checks what it is
   given as it is copied in.
 
+## In a bundler
+
+```js
+// vite.config.js (or rollup.config.js)
+import cairn from "cairn-lang/vite";
+export default { plugins: [cairn({ grant: ["Net"], modules: ["canvas-confetti"] })] };
+```
+
+```ts
+import { Price } from "./pricing.crn"; // ready when the import finishes
+```
+
+Importing a `.crn` file builds its project (or the file alone) and gives its `public`
+functions. What the program may do is granted there and nowhere else: a program that uses a
+capability the configuration doesn't grant, or binds a module it doesn't list, fails the
+build, naming every chain of calls that needs it. `cairn types pricing.crn` writes the
+`pricing.crn.d.ts` TypeScript reads the import's types from.
+
 Not in the package: `cairn lsp`, `cairn mcp` and `--release`, which
 optimises with wasm-opt. The native `cairn`, from the
 [releases](https://github.com/sanjay-bhat/cairn/releases), has them.

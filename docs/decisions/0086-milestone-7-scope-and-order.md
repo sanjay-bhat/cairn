@@ -108,4 +108,23 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   project is built twice at most. `scripts/test-npm.mjs` holds the report to the native
   one, but for the times, on every file and project of the corpus with tests, the
   examples, a failing test, one that never ends, a missing file and every option.
+- **Step 4, the plugin**, built 15 December 2026: `cairn-lang/vite`, one plugin for Vite and
+  Rollup. Sanjay chose that only the configuration's `grant` counts, not a project's `[run]`
+  table, so what a bundle may do is read in one place. Importing a `.crn` file builds its
+  program with the package's compiler and gives its `public` functions as the module's
+  exports, after `await instantiate()` with the configuration's grants and modules. A
+  build that doesn't grant what the program uses fails with every declaration of each
+  capability and the chains of calls to it, read by the code `cairn why` uses, which moved
+  into the compiler (`reach.rs`) for it. A project's module is imported from where its
+  `cairn.toml` says, anything else by name for the bundler to resolve. The module's bytes
+  are a file of the output in a build for a page, handed out from memory by Vite's dev
+  server, and written into the code for anything run on a server, since a server build
+  emits no files. Two things only a bundle shows: the loader took the bundle for the script
+  Node ran and ran the program a second time, so the plugin's loader never runs itself;
+  and Vite takes `new URL("...", import.meta.url)` with a string in it for a file of the
+  project. Vite 8.4.4 and Rollup 4.71.1 are pinned in `tests/hosts` (Sanjay's yes), and
+  `scripts/test-plugin.mjs` builds the fixtures in `tests/plugin` with Rollup (and its
+  watch), Vite for a server and for a page, and Vite's dev server, loaded in Node and in
+  Chromium. Not done: a file added to a project while a build watches it isn't seen until
+  something it already watches changes.
 

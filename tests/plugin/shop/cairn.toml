@@ -1,0 +1,6 @@
+[package]
+name = "shop"
+version = "0.1.0"
+
+[modules]
+"burst" = "./js/burst.mjs"

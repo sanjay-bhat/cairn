@@ -1,0 +1,5 @@
+// Binds a module `cairn.toml` says is a file of the project.
+[Js("Burst", module: "burst")]
+extern int Burst(int n) uses Ffi;
+
+public int Quintuple(int n) uses Ffi => Burst(n);

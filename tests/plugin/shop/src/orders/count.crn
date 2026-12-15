@@ -1,0 +1,1 @@
+public int Count(List<int> items) => items.Count;

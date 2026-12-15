@@ -123,6 +123,10 @@ jobs:
           rustup target add wasm32-unknown-unknown
           node scripts/build-npm.mjs
           node scripts/test-npm.mjs --cairn target/debug/cairn
+      # Its plugin, in the pinned Rollup and Vite, and a Vite page in Chromium.
+      - name: The plugin builds in Rollup and Vite
+        if: matrix.hosts != 'node' && matrix.hosts != 'safari'
+        run: node scripts/test-plugin.mjs
       - name: Let WebDriver drive Safari
         if: matrix.hosts == 'safari'
         run: sudo safaridriver --enable

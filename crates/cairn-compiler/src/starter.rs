@@ -48,6 +48,9 @@ const EDGE: &[(&str, &str)] = &[
 /// The starters, by the name `cairn new` takes, and what each one is.
 pub const KINDS: &[(&str, &str)] = &[("edge", "an edge worker, for Cloudflare Workers")];
 
+/// Where Cairn's releases are, each with the npm package as a file.
+pub const RELEASES: &str = "https://github.com/sanjay-bhat/cairn/releases";
+
 /// What the template calls itself, which the project's name replaces.
 const PLACEHOLDER: &str = "edge-starter";
 
@@ -84,10 +87,13 @@ pub fn starter(kind: &str, name: &str, version: &str) -> Result<Vec<(String, Str
     let manifest = EDGE[0].1.replace(PLACEHOLDER, name);
     crate::manifest::manifest(&manifest)
         .map_err(|why| format!("`{name}` can't name the project: {why}"))?;
+    // The package this compiler's release carries, from the release itself: npm installs a
+    // file at an address, held to its checksum in the lock, and nothing is on npm's
+    // registry until Phase 8 (decision 0086). A build of no release asks for any.
     let asked = if version.is_empty() || version == "0.0.0" {
-        "*"
+        "*".to_string()
     } else {
-        version
+        format!("{RELEASES}/download/v{version}/cairn-lang-{version}.tgz")
     };
     Ok(files
         .iter()
@@ -135,7 +141,9 @@ mod tests {
         assert!(text("cairn.toml").contains("name = \"shop\""));
         assert!(text("worker.mjs").contains("import compiled from \"./shop.wasm\";"));
         assert!(text("wrangler.toml").starts_with("name = \"shop\"\n"));
-        assert!(text("package.json").contains("\"cairn-lang\": \"0.0.90\""));
+        assert!(text("package.json").contains(
+            "\"cairn-lang\": \"https://github.com/sanjay-bhat/cairn/releases/download/v0.0.90/cairn-lang-0.0.90.tgz\""
+        ));
         assert!(starter("edge", "shop", "0.0.0")
             .unwrap()
             .iter()

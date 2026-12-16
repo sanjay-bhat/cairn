@@ -43,6 +43,11 @@ const COMMANDS: &[(&str, &str, u8)] = &[
         "Make a project from a starter (`cairn new edge my-worker`)",
         4,
     ),
+    (
+        "audit",
+        "Check pinned npm packages against npm's advisories (from npm)",
+        4,
+    ),
     ("test", "Run test blocks", 3),
     ("lsp", "Run the language server, for editors", 3),
     ("mcp", "Run the MCP server, for coding agents", 3),
@@ -57,7 +62,7 @@ const COMMANDS: &[(&str, &str, u8)] = &[
 
 /// Commands that work today.
 const AVAILABLE: &[&str] = &[
-    "check", "build", "run", "test", "fmt", "fix", "why", "new", "lsp", "mcp",
+    "check", "build", "run", "test", "fmt", "fix", "why", "new", "audit", "lsp", "mcp",
 ];
 
 /// What a command printed and how it ended, so tests can check it without a process.
@@ -125,6 +130,13 @@ fn run(args: &[String]) -> Outcome {
         Some("fix") => fix_command(&args[1..]),
         Some("why") => why::why_command(&args[1..]),
         Some("new") => new_command(&args[1..]),
+        // It asks npm's registry, and this command makes no network request of its own (Rust's
+        // standard library has no HTTPS): the npm command does it.
+        Some("audit") => Outcome {
+            stderr: "error: `cairn audit` asks npm's registry about the npm packages `cairn.toml` pins, and this command reaches no network: run `npx cairn audit` where `cairn-lang`, from a release, is installed\n".into(),
+            code: Some(2),
+            ..Outcome::default()
+        },
         Some("types") => types_command(&args[1..]),
         // Run from `main`, which hands it the real input and output; here there's only
         // what to say when it's asked for with something extra.
@@ -251,7 +263,7 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
 
 /// `cairn new <starter> <folder>`: a project from one of the starters (decisions 0049 and
 /// 0086), named for its folder, which has to be new or empty. The files are the compiler's
-/// (`starter.rs`), so `npx cairn-lang new` writes the same ones.
+/// (`starter.rs`), so the npm command's `new` writes the same ones.
 fn new_command(args: &[String]) -> Outcome {
     let usage = "error: `cairn new` takes a starter and a folder, like `cairn new edge my-worker`";
     let (kind, folder) = match args {

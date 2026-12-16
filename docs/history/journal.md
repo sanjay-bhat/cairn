@@ -4622,3 +4622,20 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   and the package's README says to run it in CI on a schedule.
 - **Still open.** A version already bad when pinned, before any advisory names it: a
   waiting period, provenance and review reduce that, which decision 0068 gives `cairn add`.
+
+## 2026-12-16: `cairn audit`, and npm's registry left for Phase 8
+
+- **Decided.** Sanjay agreed that publishing on npm's registry waits for Phase 8, and chose
+  the middle way's adjusted form: the package as a file of each GitHub release, which npm
+  installs from its address and holds to its checksum, the name held by a placeholder he
+  publishes himself. The first form, pointing the starter at the native command, would have
+  left the plugin and the shared-rules example with no way in, since both need the package.
+- **Built.** `cairn audit`, which checks what the pins bring against npm's advisories and
+  refuses a pin younger than seven days. Asked one version at a time, the registry's bulk
+  endpoint answers only that version's advisories (found by asking it about lodash, before
+  writing anything), so the command matches no version ranges itself. Its test serves a
+  stand-in registry. The dependency walk the pin check did moved into one helper
+  (`manifest::tree`) both share.
+- **Caught.** An edit to the native command didn't apply, silently, since `cargo fmt` had
+  split the line it looked for; the first try of `cairn audit` said "unknown command".
+

@@ -8,7 +8,8 @@
 //
 //   node scripts/build-npm.mjs && node scripts/test-npm.mjs [--cairn target/release/cairn]
 
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -123,6 +124,64 @@ try {
     same(`check, a pinned npm package, ${name}`, native(["check"], a), ours(["check"], b));
     same(`run, a pinned npm package, ${name}`, native(["run", "src/main.crn"], a), ours(["run", "src/main.crn"], b));
     if (existsSync(join(b, "node_modules/.cairn"))) bad.push(`run, a pinned npm package, ${name}: npm left node_modules/.cairn`);
+  }
+
+  // `cairn audit` (decision 0068), against a stand-in for npm's registry, so the test never
+  // depends on the real one: advisories by name and version, and each version's publish
+  // time and provenance, as the registry answers them.
+  {
+    const dir = pinned(join(work, "audited"));
+    let registry = { advisories: {}, time: new Date(Date.now() - 30 * 86_400_000).toISOString(), provenance: true };
+    const server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const send = (body, status = 200) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+      if (req.method === "POST" && req.url === "/-/npm/v1/security/advisories/bulk") {
+        const asked = JSON.parse(Buffer.concat(chunks).toString());
+        return send(Object.fromEntries(Object.keys(asked).filter((n) => registry.advisories[n]).map((n) => [n, registry.advisories[n]])));
+      }
+      if (req.url === "/fake-burst") {
+        return send({ time: { "1.2.3": registry.time }, versions: { "1.2.3": { dist: registry.provenance ? { attestations: { provenance: { predicateType: "https://slsa.dev/provenance/v1" } } } : {} } } });
+      }
+      send({ error: "not found" }, 404);
+    });
+    await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+    const run = (args, env = {}) =>
+      new Promise((done) => {
+        execFile(process.execPath, [npm, "audit", ...args], { cwd: dir, env: { ...process.env, CAIRN_NPM_REGISTRY: `http://127.0.0.1:${server.address().port}`, ...env } }, (e, stdout, stderr) =>
+          done({ code: e ? e.code : 0, said: stdout + stderr }),
+        );
+      });
+    const audit = async (what, args, code, ...parts) => {
+      const r = await run(args);
+      const missing = parts.filter((p) => !r.said.includes(p));
+      if (r.code !== code || missing.length) bad.push(`audit, ${what}: exit ${r.code}, wanted ${code}; missing ${JSON.stringify(missing)}\n    it said: ${r.said.trim()}`);
+    };
+    try {
+      await audit("a clean, old pin", [], 0, "1 package checked (1 pinned, 0 they need): no advisories, and every pin is 7 days old or more.");
+      registry.advisories = { "fake-burst": [{ id: 1, severity: "high", title: "Code runs from a crafted input", url: "https://example.test/1" }] };
+      await audit("a high advisory", [], 1, "fake-burst 1.2.3 (pinned as `burst`): high: Code runs from a crafted input (https://example.test/1)", "1 to deal with");
+      registry.advisories = { "fake-burst": [{ id: 2, severity: "moderate", title: "Slow on long input" }] };
+      await audit("a moderate advisory", [], 0, "moderate: Slow on long input", "1 advisory, none high or critical");
+      registry.advisories = {};
+      registry.time = new Date(Date.now() - 2 * 86_400_000 - 3_600_000).toISOString();
+      await audit("a pin too young", [], 1, "published 2 days ago, younger than the 7 days a pin waits");
+      await audit("a pin too young, with a shorter wait", ["--wait", "1"], 0, "every pin is 1 days old or more");
+      registry.time = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      registry.provenance = false;
+      await audit("a pin without provenance", [], 0, "no provenance: npm can't say it was built from its public source");
+      registry.provenance = true;
+      const down = await new Promise((done) =>
+        execFile(process.execPath, [npm, "audit"], { cwd: dir, env: { ...process.env, CAIRN_NPM_REGISTRY: "http://127.0.0.1:9" } }, (e, stdout, stderr) => done({ code: e ? e.code : 0, said: stdout + stderr })),
+      );
+      if (down.code !== 2 || !down.said.includes("couldn't ask npm's registry")) bad.push(`audit, the registry down: ${down.code} ${down.said.trim()}`);
+      const none = ours(["audit"], join(root, "examples/12-shop"));
+      if (none.status !== 0 || !none.stdout.includes("No npm package is pinned")) bad.push(`audit, no pins: ${none.status} ${none.stdout}${none.stderr}`);
+      const nat = native(["audit"], dir);
+      if (nat.status !== 2 || !nat.stderr.includes("npx cairn audit")) bad.push(`audit, native: ${nat.status} ${nat.stderr}`);
+    } finally {
+      server.close();
+    }
   }
 
   // Under Node's permission model, reading only its own folder: it checks a file there, and

@@ -1,0 +1,15 @@
+{
+  "name": "cairn-lang",
+  "version": "0.0.0",
+  "description": "A placeholder for the Cairn compiler, which is published here from v0.1. Until then, install it from Cairn's GitHub releases.",
+  "license": "MIT OR Apache-2.0",
+  "files": [
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sanjay-bhat/cairn.git",
+    "directory": "npm/reserve"
+  },
+  "homepage": "https://cairnlang.ing"
+}

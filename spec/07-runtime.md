@@ -254,7 +254,7 @@ import { Price, type Order } from "./pricing.crn";
 const total = Price({ Items: items, Coupon: undefined });
 ```
 
-- **`cairn-lang` on npm** carries the compiler as WebAssembly: no dependencies, no install script, and no file access of the compiler's own (the small JavaScript wrapper reads the project's folder and hands it text). `npx cairn-lang check`.
+- **`cairn-lang`, for npm,** carries the compiler as WebAssembly: no dependencies, no install script, and no file access of the compiler's own (the small JavaScript wrapper reads the project's folder and hands it text). Until v0.1 it is a file of each GitHub release, `cairn-lang-<version>.tgz`, in the release's checksums, which npm installs from its address; npm's registry holds only a placeholder for the name, and the package is published there from Phase 8 (decision 0086). Installed, `npx cairn check`.
 - **`cairn build` writes a `.d.ts`** beside the module and the loader, for the `public` functions the host sees (chapter 6) and the types they mention. `cairn types` writes one beside a source file, and `cairn types --check` fails when it is out of date. A plugin for Vite and Rollup (`cairn-lang/vite`) builds a `.crn` file's project when it is imported.
 - **Capabilities and modules are granted in the build's configuration**, `cairn({ grant: ["Net"], modules: ["canvas-confetti"] })`. A file that uses a capability that isn't granted, or an `extern` that names a module that isn't listed, fails the build.
 - The module is ready when the import finishes, which rests on `await` at the top of an ES module; a project that can't use that calls the loader's `instantiate()` itself.

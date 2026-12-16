@@ -10,7 +10,6 @@
     "build": "vite build"
   },
   "devDependencies": {
-    "cairn-lang": "*",
     "vite": "8.4.4"
   }
 }

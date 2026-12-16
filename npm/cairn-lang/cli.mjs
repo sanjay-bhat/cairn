@@ -126,6 +126,7 @@ cairn run [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <a
 cairn fmt [--check] <file.crn>...
 cairn types [--check] <file.crn>
 cairn new <starter> <folder>
+cairn audit [--wait <days>] [project folder]
 cairn test [--format text|json] [--timeout <seconds>] [--no-doc-tests] [--grant <capability>]... [file.crn or folder]...
 
 \`cairn lsp\`, \`cairn mcp\` and \`--release\` are the native command's: ${RELEASES}
@@ -384,6 +385,98 @@ const commands = {
     }
     out(reply.stdout);
     return reply.success ? 0 : 1;
+  },
+
+  // `cairn audit [--wait <days>] [folder]`: the npm packages `cairn.toml` pins, and every
+  // package they need, asked of npm's registry (decision 0068): the advisories against each
+  // version, and how long ago each pinned version was published. A pin younger than the
+  // wait (7 days unless said) fails, since most poisoned versions are found and pulled
+  // within days; so does a high or critical advisory. The one command that goes online,
+  // and only when it is run: `CAIRN_NPM_REGISTRY` names another registry.
+  async audit(args) {
+    let wait = 7;
+    let target = ".";
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "--wait") {
+        const n = Number(args[++i]);
+        if (!(n >= 0 && n <= 365)) {
+          err(`error: \`--wait\` takes a number of days, like \`--wait 7\`, not \`${args[i] ?? ""}\`\n`);
+          return 2;
+        }
+        wait = n;
+      } else if (args[i].startsWith("-")) {
+        err(`error: unknown option \`${args[i]}\`. Usage: cairn audit [--wait <days>] [project folder]\n`);
+        return 2;
+      } else target = args[i];
+    }
+    const root = projectAbove(target);
+    if (!root) {
+      err(`error: there is no \`cairn.toml\` in or above ${target}: \`cairn audit\` reads a project's pinned npm packages\n`);
+      return 2;
+    }
+    const c = await compile();
+    const manifest = readFileSync(join(root, "cairn.toml"), "utf8");
+    const reply = await c.request({
+      command: "pins",
+      audit: true,
+      project: { manifest, shown: shown(join(root, "cairn.toml")), ...(await installed(root, manifest, c)) },
+    });
+    if (!reply.ok) {
+      err(reply.stderr);
+      return 1;
+    }
+    if (!reply.tree || reply.tree.length === 0) {
+      out("No npm package is pinned in cairn.toml: there is nothing to audit.\n");
+      return 0;
+    }
+    const registry = (process.env.CAIRN_NPM_REGISTRY ?? "https://registry.npmjs.org").replace(/\/$/, "");
+    const tree = reply.tree.map(([name, version, key, pinned]) => ({ name, version, key, pinned }));
+    const ask = async (url, body) => {
+      const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { Accept: "application/json" } });
+      if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+      return r.json();
+    };
+    const findings = [];
+    try {
+      // The advisories: one version of each name to a request, since the registry answers
+      // with every advisory that touches any version it is given.
+      const rounds = [];
+      for (const p of tree) {
+        let round = rounds.find((r) => !Object.hasOwn(r, p.name));
+        if (!round) rounds.push((round = {}));
+        round[p.name] = [p.version];
+      }
+      for (const round of rounds) {
+        const said = await ask(`${registry}/-/npm/v1/security/advisories/bulk`, round);
+        for (const [name, list] of Object.entries(said)) {
+          const p = tree.find((x) => x.name === name && x.version === round[name][0]);
+          for (const a of list ?? []) findings.push({ p, severity: String(a.severity), text: `${a.severity}: ${a.title}${a.url ? ` (${a.url})` : ""}` });
+        }
+      }
+      // The pins themselves: how long ago each version was published, and whether npm
+      // can say it was built from its source (provenance).
+      for (const p of tree.filter((x) => x.pinned)) {
+        const doc = await ask(`${registry}/${p.name.replace("/", "%2f")}`);
+        const when = Date.parse(doc?.time?.[p.version] ?? "");
+        const days = (Date.now() - when) / 86_400_000;
+        if (!(days >= 0)) findings.push({ p, severity: "high", text: `the registry has no ${p.version} of it` });
+        else if (days < wait) findings.push({ p, severity: "young", text: `published ${days < 1 ? "today" : `${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"} ago`}, younger than the ${wait} days a pin waits; wait, or say \`--wait ${Math.floor(days)}\` after reading what changed` });
+        if (!doc?.versions?.[p.version]?.dist?.attestations?.provenance) findings.push({ p, severity: "note", text: "no provenance: npm can't say it was built from its public source" });
+      }
+    } catch (e) {
+      err(`error: couldn't ask npm's registry (${e.message}${e.cause ? `: ${e.cause.message ?? e.cause}` : ""}): \`cairn audit\` needs the network\n`);
+      return 2;
+    }
+    const who = (p) => `${p.name} ${p.version} (${p.pinned ? `pinned as \`${p.key}\`` : `needed by \`${p.key}\``})`;
+    for (const f of findings) out(`${who(f.p)}: ${f.text}\n`);
+    const failing = findings.filter((f) => f.severity === "high" || f.severity === "critical" || f.severity === "young");
+    const pinnedCount = tree.filter((p) => p.pinned).length;
+    const counted = `${tree.length} package${tree.length === 1 ? "" : "s"} checked (${pinnedCount} pinned, ${tree.length - pinnedCount} they need)`;
+    const advisories = findings.filter((f) => !["young", "note"].includes(f.severity)).length;
+    out(failing.length === 0
+      ? `${counted}: ${advisories === 0 ? "no advisories" : `${advisories} advisor${advisories === 1 ? "y" : "ies"}, none high or critical`}, and every pin is ${wait} days old or more.\n`
+      : `${counted}: ${failing.length} to deal with (a high or critical advisory, or a pin younger than the wait).\n`);
+    return failing.length === 0 ? 0 : 1;
   },
 
   // `cairn new <starter> <folder>`: the files are the compiler's, as the native command's.

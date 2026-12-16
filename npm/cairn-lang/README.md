@@ -4,17 +4,26 @@ The [Cairn](https://cairnlang.ing) compiler as WebAssembly, for npm: check, buil
 and type Cairn programs with Node 22 or later.
 
 ```sh
-npx cairn-lang check src/main.crn
-npx cairn-lang build pricing.crn     # pricing.wasm, pricing.mjs and pricing.d.mts
-npx cairn-lang run --grant Net app.crn
-npx cairn-lang types pricing.crn     # pricing.crn.d.ts, for a bundler's import
-npx cairn-lang test                  # every test of the project, each on a fresh instance
-npx cairn-lang new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
+npx cairn check src/main.crn
+npx cairn build pricing.crn     # pricing.wasm, pricing.mjs and pricing.d.mts
+npx cairn run --grant Net app.crn
+npx cairn types pricing.crn     # pricing.crn.d.ts, for a bundler's import
+npx cairn test                  # every test of the project, each on a fresh instance
+npx cairn new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
 ```
 
-In a project, pin the version it was tested with, `npm install --save-dev --save-exact
-cairn-lang`, and run it as `npx cairn` from there; on its own, `npx cairn-lang@0.x.y`. (The
-package called `cairn` on npm is someone else's.)
+**Until v0.1 it isn't on npm's registry**: each of Cairn's
+[GitHub releases](https://github.com/sanjay-bhat/cairn/releases) carries it as
+`cairn-lang-<version>.tgz`, listed in the release's `SHA256SUMS` and its signed statement of
+where it was built. Install that file into a project, and run it as `npx cairn` from there:
+
+```sh
+npm install --save-dev --ignore-scripts https://github.com/sanjay-bhat/cairn/releases/download/v0.0.X/cairn-lang-0.0.X.tgz
+```
+
+npm records the file's checksum in `package-lock.json`, so the next install is held to it. (The
+`cairn-lang` on npm's registry is a placeholder holding the name; the one called `cairn` is
+someone else's.)
 
 - **No dependencies, and nothing runs when it is installed.** The package is one WebAssembly
   file, the compiler the playground runs, and the small JavaScript that runs it.
@@ -59,6 +68,12 @@ The version and integrity are what `package-lock.json` records. `check`, `run` a
 plugin refuse a project whose lock or `node_modules` disagree with the pin, or where the
 package or anything it needs runs a script when installed: install with
 `npm ci --ignore-scripts`.
+
+`npx cairn audit` asks npm's registry about every package your pins bring: the advisories
+against each version (a high or critical one fails it) and how old each pinned version is
+(one younger than seven days fails it, since most poisoned versions are found and pulled
+within days; `--wait <days>` changes that). It is the one command that goes online, and only
+when you run it.
 
 A pin keeps a version from changing under you; it can't tell you the version you pinned
 has since been found vulnerable or malicious. Run `npm audit --audit-level=high` in CI, on

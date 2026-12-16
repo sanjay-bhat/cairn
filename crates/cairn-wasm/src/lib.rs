@@ -156,20 +156,52 @@ pub fn request(input: &str) -> Reply {
     // The npm packages a project's `[modules]` pins, for the JavaScript to read what npm
     // installed of each before it asks again with `pins: true` (decision 0068).
     if command == "pins" {
-        let text = req.get("project").get("manifest").as_str().unwrap_or("");
-        let names: Vec<String> = match cairn_compiler::manifest::manifest(text) {
-            Ok(m) => m
-                .modules
-                .iter()
-                .filter_map(|(_, s)| match s {
-                    cairn_compiler::manifest::Source::Npm(p) => Some(json_str(&p.npm)),
-                    cairn_compiler::manifest::Source::File(_) => None,
-                })
-                .collect(),
-            Err(_) => Vec::new(),
+        let p = req.get("project");
+        let text = p.get("manifest").as_str().unwrap_or("");
+        let manifest = match cairn_compiler::manifest::manifest(text) {
+            Ok(m) => m,
+            Err(why) => {
+                let shown = p.get("shown").as_str().unwrap_or("cairn.toml");
+                return fail(format!("error: {shown}: {why}\n"));
+            }
         };
+        let names: Vec<String> = manifest
+            .modules
+            .iter()
+            .filter_map(|(_, s)| match s {
+                cairn_compiler::manifest::Source::Npm(p) => Some(json_str(&p.npm)),
+                cairn_compiler::manifest::Source::File(_) => None,
+            })
+            .collect();
+        // `cairn audit`: what npm installed held to the pins first, then every package the
+        // pins bring, from the lock, for the JavaScript to ask npm's registry about.
+        let mut tree = String::new();
+        if req.get("audit").as_bool() == Some(true) && !names.is_empty() {
+            let lock = p.get("lock").as_str();
+            let installed = |npm: &str| p.get("installed").get(npm).as_str().map(str::to_string);
+            let elsewhere = p.get("elsewhere").as_str();
+            if let Err(why) =
+                cairn_compiler::manifest::check_pins(&manifest.modules, lock, &installed, elsewhere)
+            {
+                return fail(format!("error: {why}\n"));
+            }
+            let all: Vec<String> =
+                cairn_compiler::manifest::pinned_tree(&manifest.modules, lock.unwrap_or(""))
+                    .iter()
+                    .map(|a| {
+                        format!(
+                            "[{},{},{},{}]",
+                            json_str(&a.name),
+                            json_str(&a.version),
+                            json_str(&a.key),
+                            a.pinned
+                        )
+                    })
+                    .collect();
+            tree = format!(",\"tree\":[{}]", all.join(","));
+        }
         return Reply {
-            json: format!("{{\"ok\":true,\"npm\":[{}]}}", names.join(",")),
+            json: format!("{{\"ok\":true,\"npm\":[{}]{tree}}}", names.join(",")),
             wasm: Vec::new(),
         };
     }

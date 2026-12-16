@@ -290,19 +290,12 @@ pub fn check_pins(
             }
             Some(_) => {}
         }
-        // The module and everything it needs, found as Node finds them: a package's own
-        // `node_modules` first, then each folder above.
-        let mut seen: Vec<String> = Vec::new();
-        let mut todo = vec![at.clone()];
-        while let Some(place) = todo.pop() {
-            if seen.contains(&place) {
-                continue;
-            }
-            let e = packages.get(&place);
-            let name = place
-                .rsplit_once("node_modules/")
-                .map_or(place.as_str(), |(_, n)| n);
-            if e.get("hasInstallScript").as_bool() == Some(true) {
+        // The module and everything it needs: none may run a script when installed.
+        for place in tree(packages, &at) {
+            if packages.get(&place).get("hasInstallScript").as_bool() == Some(true) {
+                let name = place
+                    .rsplit_once("node_modules/")
+                    .map_or(place.as_str(), |(_, n)| n);
                 let whose = if place == at {
                     p.npm.clone()
                 } else {
@@ -311,31 +304,6 @@ pub fn check_pins(
                 return Err(format!(
                     "`{key}` in `[modules]`: {whose} runs a script when it is installed, and Cairn takes no package that does (decision 0068)"
                 ));
-            }
-            seen.push(place.clone());
-            for list in ["dependencies", "optionalDependencies", "peerDependencies"] {
-                if let crate::json::Value::Obj(deps) = e.get(list) {
-                    for (dep, _) in deps {
-                        let mut base = place.clone();
-                        loop {
-                            let candidate = format!("{base}/node_modules/{dep}");
-                            if !matches!(packages.get(&candidate), crate::json::Value::Null) {
-                                todo.push(candidate);
-                                break;
-                            }
-                            match base.rsplit_once("/node_modules/") {
-                                Some((up, _)) => base = up.to_string(),
-                                None => {
-                                    let top = format!("node_modules/{dep}");
-                                    if !matches!(packages.get(&top), crate::json::Value::Null) {
-                                        todo.push(top);
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -540,6 +508,103 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
     })
 }
 
+/// The places in a lock's `packages` of the package at `at` and of everything it needs,
+/// found as Node finds them: a package's own `node_modules` first, then each folder above.
+/// `at` first.
+fn tree(packages: &crate::json::Value, at: &str) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut todo = vec![at.to_string()];
+    while let Some(place) = todo.pop() {
+        if seen.contains(&place) {
+            continue;
+        }
+        let e = packages.get(&place);
+        seen.push(place.clone());
+        for list in ["dependencies", "optionalDependencies", "peerDependencies"] {
+            if let crate::json::Value::Obj(deps) = e.get(list) {
+                for (dep, _) in deps {
+                    let mut base = place.clone();
+                    loop {
+                        let candidate = format!("{base}/node_modules/{dep}");
+                        if !matches!(packages.get(&candidate), crate::json::Value::Null) {
+                            todo.push(candidate);
+                            break;
+                        }
+                        match base.rsplit_once("/node_modules/") {
+                            Some((up, _)) => base = up.to_string(),
+                            None => {
+                                let top = format!("node_modules/{dep}");
+                                if !matches!(packages.get(&top), crate::json::Value::Null) {
+                                    todo.push(top);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    seen
+}
+
+/// One package `cairn audit` asks about: its name and version, and the pin it is, or the
+/// pin that needs it.
+#[derive(Debug, PartialEq)]
+pub struct Audited {
+    pub name: String,
+    pub version: String,
+    /// The `[modules]` key of the pin that is this package or needs it.
+    pub key: String,
+    /// Whether it is the pinned package itself.
+    pub pinned: bool,
+}
+
+/// Every package the npm packages `[modules]` pins bring, each once, from a lock that
+/// `check_pins` accepted: the pinned ones first, as `cairn.toml` lists them.
+pub fn pinned_tree(modules: &[(String, Source)], lock: &str) -> Vec<Audited> {
+    let Ok(lock) = crate::json::parse(lock) else {
+        return Vec::new();
+    };
+    let packages = lock.get("packages");
+    let mut out: Vec<Audited> = Vec::new();
+    let mut needed: Vec<Audited> = Vec::new();
+    for (key, source) in modules {
+        let Source::Npm(p) = source else { continue };
+        let at = format!("node_modules/{}", p.npm);
+        for place in tree(packages, &at) {
+            let name = place
+                .rsplit_once("node_modules/")
+                .map_or(place.as_str(), |(_, n)| n)
+                .to_string();
+            let version = packages
+                .get(&place)
+                .get("version")
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            let pinned = place == at;
+            let known = |a: &Audited| a.name == name && a.version == version;
+            if out.iter().any(known) || needed.iter().any(known) {
+                continue;
+            }
+            let entry = Audited {
+                name,
+                version,
+                key: key.clone(),
+                pinned,
+            };
+            if pinned {
+                out.push(entry);
+            } else {
+                needed.push(entry);
+            }
+        }
+    }
+    out.extend(needed);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -678,6 +743,26 @@ mod tests {
         refused(
             ok(&lock(",\"hasInstallScript\":true", ""), &on_disk("1.2.3")),
             "fake-burst runs a script",
+        );
+    }
+
+    #[test]
+    fn the_tree_cairn_audit_asks_about_is_each_package_once() {
+        let deep = lock(
+            r#","dependencies":{"a":"1.0.0"}"#,
+            r#","node_modules/fake-burst/node_modules/a":{"version":"1.0.0","dependencies":{"b":"2.0.0"}},"node_modules/b":{"version":"2.0.0"},"node_modules/unrelated":{"version":"9.9.9"}"#,
+        );
+        let got: Vec<(String, String, bool)> = pinned_tree(&pinned(), &deep)
+            .into_iter()
+            .map(|a| (a.name, a.version, a.pinned))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("fake-burst".into(), "1.2.3".into(), true),
+                ("a".into(), "1.0.0".into(), false),
+                ("b".into(), "2.0.0".into(), false),
+            ]
         );
     }
 

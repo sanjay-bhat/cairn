@@ -4639,3 +4639,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Caught.** An edit to the native command didn't apply, silently, since `cargo fmt` had
   split the line it looked for; the first try of `cairn audit` said "unknown command".
 
+
+## 2026-12-16: `cairn-lang` held on npm's registry
+
+- **Done.** Sanjay made the npm account (`sanjay-bhat`, with `npm@cairnlang.ing`, forwarded by
+  Cloudflare's Email Routing so his own address isn't in packages' metadata), a passkey,
+  recovery codes and GitHub linked for recovery, and the `@cairnlang` organization with two-factor
+  required of every member. He published `npm/reserve/` as `cairn-lang@0.0.0`, a README and a
+  `package.json` and nothing that runs, and deprecated every version with a note pointing to
+  the GitHub releases.
+- **What happened.** A new account's publish is staged first: for a few minutes the registry
+  showed npm's own `0.0.0-stage` placeholder, and the staging page was empty, before `0.0.0`
+  came through as `latest`. The passkey prompt failed silently while his password manager's
+  extension was locked. Registry publishing proper stays for Phase 8 (decision 0086).

@@ -1327,7 +1327,7 @@ fn run_command(args: &[String]) -> Outcome {
         };
         let from = match from {
             Source::Npm(pin) => {
-                npm_root = Some(base.clone());
+                npm_root = Some(plain_path(base.clone()));
                 handed.push((name.clone(), pin.npm.clone()));
                 continue;
             }
@@ -1441,6 +1441,17 @@ fn run_command(args: &[String]) -> Outcome {
             },
         },
         Err(e) => Outcome::fail(notes + &e),
+    }
+}
+
+/// A path as other programs take it: on Windows, `canonicalize` gives `\\?\C:\...`, which
+/// Node, handed a script there, doesn't take for the file its loader is, so the program
+/// never ran (CI's Windows job, 16 December 2026). Elsewhere, the path as it is.
+fn plain_path(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => p,
     }
 }
 

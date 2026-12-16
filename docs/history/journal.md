@@ -4596,3 +4596,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Found by the test.** Counting the instances in Rollup's bundle needed its renamed
   `instantiate$1`, and the count is four programs, not three.
 
+
+## 2026-12-16: the npm package's first run on Windows
+
+- **What happened.** CI's new Windows job compared the npm command with the native one
+  there and found two differences in all of it. The native `run` of a project with a pinned
+  npm package printed nothing: Rust's `canonicalize` writes `\\?\C:\...`, the run's folder
+  was made under that, and Node, started on a script there, didn't take it for the file the
+  loader is, so the loader never ran its program. And a file that isn't there is "The
+  system cannot find the file specified." to Rust on Windows, which the npm command now
+  says there too. The six path checks written for Windows from reading held.
+- **Also found.** CI had been red since the crossing benchmark landed, on the editors job:
+  the TextMate grammar marked `module` illegal in `[Js("x", module: "m")]`, though a label
+  may be a reserved word. Fixed in the grammar.

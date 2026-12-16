@@ -353,7 +353,10 @@ const commands = {
           files.push({ path: f, text: readFileSync(f, "utf8") });
         } catch (e) {
           // Why, as Rust says it, so the report reads as the native command's.
-          const why = { ENOENT: "No such file or directory (os error 2)", EACCES: "Permission denied (os error 13)", EISDIR: "Is a directory (os error 21)" };
+          const why =
+            process.platform === "win32"
+              ? { ENOENT: "The system cannot find the file specified. (os error 2)", EACCES: "Access is denied. (os error 5)", EISDIR: "Access is denied. (os error 5)", EPERM: "Access is denied. (os error 5)" }
+              : { ENOENT: "No such file or directory (os error 2)", EACCES: "Permission denied (os error 13)", EISDIR: "Is a directory (os error 21)" };
           files.push({ path: f, error: why[e.code] ?? e.message });
         }
         continue;

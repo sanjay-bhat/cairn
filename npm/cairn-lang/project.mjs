@@ -3,16 +3,35 @@
 // Nothing outside the project is read: no hidden names, no links, no nested project.
 
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+// Whether `child` is inside the folder `parent`, on any platform: on Windows a path's
+// separator is `\\`, and a test against `/` said no to every project (research N, item 3).
+export function within(parent, child) {
+  const r = relative(parent, child);
+  return r !== "" && r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
+}
 
 // The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a
 // folder that holds a `.git`, as the native command looks.
 export function projectAbove(start) {
   let dir = resolve(start);
   if (existsSync(dir) && !statSync(dir).isDirectory()) dir = dirname(dir);
+  // Under Node's permission model a folder it may not read throws, where it would say
+  // "not there": the search stops at the edge of what it may read.
+  const has = (p) => {
+    try {
+      return existsSync(p);
+    } catch (e) {
+      if (e?.code === "ERR_ACCESS_DENIED") return undefined;
+      throw e;
+    }
+  };
   for (;;) {
-    if (existsSync(join(dir, "cairn.toml"))) return dir;
-    if (existsSync(join(dir, ".git"))) return null;
+    const here = has(join(dir, "cairn.toml"));
+    if (here === undefined) return null;
+    if (here) return dir;
+    if (has(join(dir, ".git"))) return null;
     const up = dirname(dir);
     if (up === dir) return null;
     dir = up;
@@ -66,6 +85,23 @@ export async function installed(root, manifest, compiler) {
   const out = { installed: {} };
   const lock = read(join(root, "package-lock.json"));
   if (lock !== undefined) out.lock = lock;
+  // No lock beside it: another one above (a workspace's, another package manager's), named
+  // as the native command names it, which isn't read yet.
+  else {
+    let dir = root;
+    let up = "";
+    search: for (;;) {
+      for (const name of ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "package-lock.json"]) {
+        if ((dir !== root || name !== "package-lock.json") && existsSync(join(dir, name))) {
+          out.elsewhere = `${up}${name}`;
+          break search;
+        }
+      }
+      if (existsSync(join(dir, ".git")) || dirname(dir) === dir) break;
+      dir = dirname(dir);
+      up += "../";
+    }
+  }
   for (const name of npm) {
     const text = read(join(root, "node_modules", ...name.split("/"), "package.json"));
     if (text !== undefined) out.installed[name] = text;

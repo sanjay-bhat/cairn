@@ -83,6 +83,29 @@ jobs:
       - name: The home page's real sky (/sky and the sun and moon)
         run: node scripts/test-sky.mjs
 
+  # The npm package on Windows (research N, item 3): its paths and its plugin, against the
+  # native command built there. Node only; the browsers run on Linux.
+  npm-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo build --locked -p cairn
+      - run: node scripts/build-npm.mjs
+      - name: The npm package matches the native command
+        run: node scripts/test-npm.mjs --cairn target/debug/cairn.exe
+      - name: Install the pinned bundlers
+        working-directory: tests/hosts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: The plugin builds in Rollup and Vite
+        run: node scripts/test-plugin.mjs --no-browser
+
   # Decision 0046: a host is promised only when CI runs a program on it. The same programs
   # run on each, through the one loader, and must print what the run corpus says. The
   # runtimes and browsers are pinned in tests/hosts/, installed with their scripts off.

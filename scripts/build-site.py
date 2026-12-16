@@ -114,13 +114,23 @@ def check_hello_budget(cairn):
 def build_compiler(out):
     """Builds the compiler for the browser (crates/cairn-wasm) into the playground's folder
     and checks it against the size budget. Returns its size and its compressed size."""
-    r = run(["cargo", "build", "--quiet", "--locked", "-p", "cairn-wasm",
-             "--target", "wasm32-unknown-unknown", "--profile", "browser"], cwd=ROOT)
+    # No path of the machine that built it goes into a file the site publishes, as for
+    # the npm package (scripts/build-npm.mjs passes the same flags).
+    cargo_home = os.environ.get("CARGO_HOME") or os.path.join(os.path.expanduser("~"), ".cargo")
+    env = dict(os.environ, RUSTFLAGS=f"--remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={ROOT}=/cairn")
+    r = subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "cairn-wasm",
+                        "--target", "wasm32-unknown-unknown", "--profile", "browser"],
+                       cwd=ROOT, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         hint = ("\nThe playground needs Rust's WebAssembly target: "
                 "run `rustup target add wasm32-unknown-unknown`." if "wasm32" in r.stderr else "")
         sys.exit(f"the compiler didn't build for the browser:\n{r.stderr}{hint}")
     built = os.path.join(ROOT, "target/wasm32-unknown-unknown/browser/cairn_wasm.wasm")
+    with open(built, "rb") as f:
+        held = f.read()
+    for leak in {os.path.expanduser("~"), cargo_home, ROOT, "/home/", "/Users/"}:
+        if leak.encode() in held:
+            sys.exit(f"compiler.wasm holds a path of this machine ({leak}): it isn't fit to publish")
     wasm = os.path.join(out, "play", "compiler.wasm")
     shutil.copy(built, wasm)
     size = os.path.getsize(wasm)

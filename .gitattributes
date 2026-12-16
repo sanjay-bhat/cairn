@@ -1,6 +1,11 @@
 # GitHub has no Cairn grammar yet; C# highlighting is the closest match.
 *.crn linguist-language=C#
 
+# Every text file checks out with LF line endings on every OS, Windows included, so what
+# the tests compare byte for byte is the same there (research N, item 3).
+* text=auto eol=lf
+site/fonts/OFL.txt -text
+
 # The corpus compares output byte for byte, so keep its files as they are on every OS.
 tests/corpus/** -text
 # Written by `tree-sitter generate` from grammar.js: not code anyone edits.

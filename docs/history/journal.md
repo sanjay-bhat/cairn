@@ -4581,3 +4581,18 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   `set` swallows everything: every value arrives, and no setter or trap is called.
 - **Next.** Reading values in, 0.38 µs a record, is now the larger part.
 
+## 2026-12-15: research N's fixes, before the package is published
+
+- **Decided.** Sanjay chose research N's fixes before step 8. Locking publishing to `main`
+  needs a GitHub environment and settings on npmjs.com, his to make, so it goes with step 8.
+- **What happened.** The version: built without `CAIRN_VERSION`, the package's compiler said
+  0.0.0 and `cairn new` pinned `"*"`; the npm build passes it now. The compiler held 27 copies
+  of the builder's home folder, in panic locations; remapped in both builds that publish it,
+  which refuse one that still holds any. The plugin built a project once for each of its
+  files imported, two instances in one bundle; one virtual module per project now. The
+  command didn't work under Node's permission model at all: its search for `cairn.toml`
+  reached a folder above the allowed one, and there `existsSync` throws. Windows can't be
+  run here: six path checks were written for it from reading, and a CI job will say.
+- **Found by the test.** Counting the instances in Rollup's bundle needed its renamed
+  `instantiate$1`, and the count is four programs, not three.
+

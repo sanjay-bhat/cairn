@@ -41,6 +41,8 @@ const EDGE: &[(&str, &str)] = &[
         ".gitignore",
         include_str!("../../../templates/edge/.gitignore"),
     ),
+    // npm runs no package's install script here (decision 0068), whoever installs it.
+    (".npmrc", include_str!("../../../templates/edge/.npmrc")),
 ];
 
 /// The starters, by the name `cairn new` takes, and what each one is.

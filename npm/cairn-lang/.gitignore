@@ -1,3 +1,6 @@
 compiler.wasm
 compiler.mjs
 *.tgz
+LICENSE-MIT
+LICENSE-APACHE
+THIRD-PARTY.md

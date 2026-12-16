@@ -8,20 +8,43 @@
     "cairn": "./cli.mjs"
   },
   "exports": {
-    "./compiler": "./compiler.mjs",
-    "./package.json": "./package.json",
-    "./vite": "./vite.mjs"
+    "./compiler": {
+      "types": "./compiler.d.mts",
+      "default": "./compiler.mjs"
+    },
+    "./vite": {
+      "types": "./vite.d.mts",
+      "default": "./vite.mjs"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "cli.mjs",
     "project.mjs",
     "vite.mjs",
+    "vite.d.mts",
     "compiler.mjs",
+    "compiler.d.mts",
     "compiler.wasm",
-    "README.md"
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "THIRD-PARTY.md"
   ],
   "engines": {
     "node": ">=22"
+  },
+  "peerDependencies": {
+    "vite": ">=6.3",
+    "rollup": ">=4.38"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    },
+    "rollup": {
+      "optional": true
+    }
   },
   "repository": {
     "type": "git",

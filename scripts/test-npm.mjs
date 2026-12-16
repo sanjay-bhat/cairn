@@ -107,18 +107,33 @@ try {
     ["another version", ["node_modules/fake-burst/package.json", "1.2.3", "1.2.4"]],
     ["an install script", ["package-lock.json", '"integrity"', '"hasInstallScript":true,"integrity"']],
     ["no lock", ["package-lock.json", null, null]],
+    ["a pnpm lock in its place", ["package-lock.json", null, "pnpm-lock.yaml"]],
   ]) {
     const [a, b] = ["native", "npm"].map((side) => pinned(join(work, `pinned-${side}-${name.replaceAll(" ", "-")}`)));
     if (change) {
       for (const dir of [a, b]) {
         const file = join(dir, change[0]);
-        if (change[1] === null) rmSync(file);
+        if (change[1] === null) {
+          rmSync(file);
+          if (change[2]) writeFileSync(join(dir, change[2]), "lockfileVersion: '9.0'\n");
+        }
         else writeFileSync(file, readFileSync(file, "utf8").replace(change[1], change[2]));
       }
     }
     same(`check, a pinned npm package, ${name}`, native(["check"], a), ours(["check"], b));
     same(`run, a pinned npm package, ${name}`, native(["run", "src/main.crn"], a), ours(["run", "src/main.crn"], b));
     if (existsSync(join(b, "node_modules/.cairn"))) bad.push(`run, a pinned npm package, ${name}: npm left node_modules/.cairn`);
+  }
+
+  // Under Node's permission model, reading only its own folder: it checks a file there, and
+  // reads nothing above it.
+  if (Number(process.versions.node.split(".")[0]) >= 23) {
+    const held = join(work, "held");
+    mkdirSync(join(held, "node_modules"), { recursive: true });
+    cpSync(join(root, "npm/cairn-lang"), join(held, "node_modules/cairn-lang"), { recursive: true });
+    cpSync(join(root, "tests/corpus/run/hello.crn"), join(held, "hello.crn"));
+    const r = spawnSync(process.execPath, ["--permission", "--allow-fs-read=.", "node_modules/cairn-lang/cli.mjs", "check", "hello.crn"], { cwd: held, encoding: "utf8" });
+    if (r.status !== 0) bad.push(`check under Node's permission model: ${r.stderr.trim()}`);
   }
 
   // `types`, and its `--check`.
@@ -132,8 +147,7 @@ try {
   if (ours(["fmt", "--check", "tests/corpus/run/hello.crn"], root).status !== 0) bad.push("fmt --check: a formatted file said otherwise");
   const messy = join(work, "messy.crn");
   cpSync(join(root, "tests/corpus/run/hello.crn"), messy);
-  readFileSync(messy);
-  spawnSync("sh", ["-c", `printf 'Console.Print(  "x"  );\\n' > ${JSON.stringify(messy)}`]);
+  writeFileSync(messy, 'Console.Print(  "x"  );\n');
   same("fmt --check, a file that changes", native(["fmt", "--check", messy], work), ours(["fmt", "--check", messy], work));
 
   // `test`: no two runs take the same time, so the times are left out of what is compared.

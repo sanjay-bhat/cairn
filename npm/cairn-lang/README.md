@@ -12,12 +12,20 @@ npx cairn-lang test                  # every test of the project, each on a fres
 npx cairn-lang new edge my-worker    # a Cairn program on a Cloudflare Worker, ready to deploy
 ```
 
+In a project, pin the version it was tested with, `npm install --save-dev --save-exact
+cairn-lang`, and run it as `npx cairn` from there; on its own, `npx cairn-lang@0.x.y`. (The
+package called `cairn` on npm is someone else's.)
+
 - **No dependencies, and nothing runs when it is installed.** The package is one WebAssembly
   file, the compiler the playground runs, and the small JavaScript that runs it.
 - **The compiler reads no files of its own.** `cli.mjs` reads the project's folder and hands
   the compiler its text; it reads nothing outside the project it is pointed at.
 - **What it builds is what the native `cairn` builds**, byte for byte, and what it says is
   what the native command says.
+- **No telemetry and no network.** The command makes no request of its own; a program it
+  runs reaches the network only through what `--grant Net` gives it. To hold even the
+  command to its project, Node's permission model works: `node --permission
+  --allow-fs-read=. node_modules/cairn-lang/cli.mjs check`.
 - **TypeScript**: `cairn build` writes `name.d.mts` beside the loader, so
   `const { functions } = await instantiate()` is typed, and each function checks what it is
   given as it is copied in.
@@ -51,6 +59,23 @@ The version and integrity are what `package-lock.json` records. `check`, `run` a
 plugin refuse a project whose lock or `node_modules` disagree with the pin, or where the
 package or anything it needs runs a script when installed: install with
 `npm ci --ignore-scripts`.
+
+## The compiler itself
+
+`cairn-lang/compiler` is the compiler for a page or a script: `await loadCompiler()` gives
+`check`, `build` and `format` of one file, and `version` and `loader`, typed in
+`compiler.d.mts`. The object also carries the `cairn` command's own requests, which aren't
+typed and may change from one version to the next.
+
+## Where it runs
+
+Node 22 or later, with WebAssembly GC, on Linux, macOS and Windows; it says so and stops on
+an older Node. Deno and Bun run it too (`deno run -A`, `bun`), but aren't promised yet.
+
+- **pnpm, Yarn, Bun or an npm workspace:** a pinned npm module is held to npm's
+  `package-lock.json` beside `cairn.toml`, and only that one, for now.
+- **Install scripts:** none is needed, by this package or by a pinned module; a starter made
+  by `cairn new` has an `.npmrc` with `ignore-scripts=true`.
 
 Not in the package: `cairn lsp`, `cairn mcp` and `--release`, which
 optimises with wasm-opt. The native `cairn`, from the

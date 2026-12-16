@@ -9,10 +9,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove } from "./project.mjs";
+import { installed, project, projectAbove, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RELEASES = "https://github.com/sanjay-bhat/cairn/releases";
@@ -45,7 +45,8 @@ function collect(paths) {
   const walkAll = (dir, top) => {
     for (const name of readdirSync(dir).sort()) {
       if (name.startsWith(".")) continue;
-      const path = dir.endsWith("/") ? dir + name : `${dir}/${name}`;
+      // As Rust's `Path::join` writes it: the platform's separator, unless the folder ends in one.
+      const path = /[\\/]$/.test(dir) ? dir + name : `${dir}${sep}${name}`;
       const linked = lstatSync(path).isSymbolicLink();
       const info = existsSync(path) ? statSync(path) : null;
       if (info?.isDirectory()) {
@@ -57,7 +58,7 @@ function collect(paths) {
         if (linked) {
           try {
             const real = realpathSync(path);
-            stays = (real === top || real.startsWith(top + "/")) && real.endsWith(".crn");
+            stays = (real === top || within(top, real)) && real.endsWith(".crn");
           } catch {}
         }
         if (stays) files.push(path);
@@ -234,7 +235,7 @@ const commands = {
           continue;
         }
         const path = resolve(root, from);
-        if (!path.startsWith(resolve(root) + "/") || !existsSync(path)) {
+        if (!within(resolve(root), path) || !existsSync(path)) {
           err(`error: can't read the module \`${name}\` at ${shown(path)}\n`);
           return 1;
         }
@@ -346,7 +347,7 @@ const commands = {
         const above = projectAbove(f);
         root = above && realpathSync(above);
       } catch {}
-      const inside = root && ["src", "tests"].some((top) => realFile.startsWith(join(root, top) + "/"));
+      const inside = root && ["src", "tests"].some((top) => within(join(root, top), realFile));
       if (!inside) {
         try {
           files.push({ path: f, text: readFileSync(f, "utf8") });
@@ -459,13 +460,23 @@ const NATIVE = {
   mcp: "`cairn mcp` reads files and runs tests for a coding agent",
 };
 
+// What the package needs, said plainly before anything fails in its own words: Node 22 or
+// later, and WebAssembly GC, which compiled programs and the compiler use.
+const major = Number(process.versions.node.split(".")[0]);
+const gc = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 3, 1, 0x5f, 0]));
+if (major < 22 || !gc) {
+  err(`error: cairn-lang needs Node 22 or later, with WebAssembly GC; this is Node ${process.versions.node}${gc ? "" : ", without it"}\n`);
+  process.exit(2);
+}
+
 const [command, ...rest] = process.argv.slice(2);
 let code;
 if (command === undefined || command === "help" || command === "--help" || command === "-h") {
   out(USAGE);
   code = 0;
 } else if (command === "--version" || command === "-V") {
-  out(`cairn ${(await compile()).version}\n`);
+  // Which build it is: the native command's says `cairn x.y.z` alone.
+  out(`cairn ${(await compile()).version} (npm, WebAssembly)\n`);
   code = 0;
 } else if (Object.hasOwn(commands, command)) {
   try {

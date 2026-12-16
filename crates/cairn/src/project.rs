@@ -35,7 +35,44 @@ pub fn pins(found: &Found) -> Result<(), String> {
         )
         .ok()
     };
-    cairn_compiler::manifest::check_pins(&found.modules, lock.as_deref(), &installed)
+    cairn_compiler::manifest::check_pins(
+        &found.modules,
+        lock.as_deref(),
+        &installed,
+        lock_above(&found.root).as_deref(),
+    )
+}
+
+/// The lock files another package manager or an npm workspace keeps.
+pub const OTHER_LOCKS: &[&str] = &[
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "package-lock.json",
+];
+
+/// Where there is no `package-lock.json` beside a project's `cairn.toml`: a lock file in
+/// it, or in a folder above it no higher than one holding a `.git`, as a path from it.
+fn lock_above(root: &Path) -> Option<String> {
+    if root.join("package-lock.json").is_file() {
+        return None;
+    }
+    let mut dir = Some(root);
+    let mut up = String::new();
+    while let Some(d) = dir {
+        for name in OTHER_LOCKS {
+            if (d != root || *name != "package-lock.json") && d.join(name).is_file() {
+                return Some(format!("{up}{name}"));
+            }
+        }
+        if d.join(".git").exists() {
+            return None;
+        }
+        dir = d.parent();
+        up.push_str("../");
+    }
+    None
 }
 
 /// The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a

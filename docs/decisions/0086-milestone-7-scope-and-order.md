@@ -184,4 +184,24 @@ Each step is built and tested before the next, as milestone 6's cuts were:
   every value still arrives with no setter called. Reading a value in is now the larger
   cost (0.38 ms for a thousand records): `fromShape` works out each value's kind with a
   chain of checks, which a reader made once per type could skip.
+- **Research N's fixes before the first publication**, built the same day: Sanjay chose to
+  do them before step 8. `build-npm.mjs` passes the package's version to the compiler (it
+  said 0.0.0, and `cairn new` pinned `"*"`), and it and the site's build remap the paths of
+  the machine that built the compiler (27 of the builder's home folder were in it) and
+  refuse one that still holds any; the licences and the crates inside the compiler, read
+  from `cargo tree`, go in the package. On Windows, six path checks that compared against
+  `/` go through one `within`; text files check out with LF everywhere; and CI gains a
+  Windows job for the package. `cairn-lang/vite` and `cairn-lang/compiler` have types
+  (`types` first in `exports`), checked with the pinned `tsc` in strict mode, and the
+  compiler's `request` and `test`, the command's own protocol, are left untyped and called
+  unstable. `loadCompiler()` reads its own file in Node. The plugin builds a project once,
+  as one module every file of it gives, where two imports had made two instances. A
+  compiler panic keeps its message through a hook; the command checks for Node 22 and
+  WebAssembly GC first, says it is the npm build in `--version`, and works under Node's
+  permission model (it stopped where its search for `cairn.toml` reached a folder it may
+  not read); the edge starter carries `.npmrc` with `ignore-scripts=true`; and a project with
+  another lock above it is told so. Left for step 8: publishing locked to `main` through
+  a GitHub environment and staged publishing (research N, item 1), the pinned toolchain
+  and the compiler's hash in `SHA256SUMS`. Left after it: the overlay's errors, watching
+  new files, hook filters (item 7), and items 11 to 15.
 

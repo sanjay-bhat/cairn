@@ -213,8 +213,9 @@ pub fn request(input: &str) -> Reply {
         if req.get("pins").as_bool() == Some(true) {
             let lock = p.get("lock").as_str();
             let installed = |npm: &str| p.get("installed").get(npm).as_str().map(str::to_string);
+            let elsewhere = p.get("elsewhere").as_str();
             if let Err(why) =
-                cairn_compiler::manifest::check_pins(&manifest.modules, lock, &installed)
+                cairn_compiler::manifest::check_pins(&manifest.modules, lock, &installed, elsewhere)
             {
                 return fail(format!("error: {why}\n"));
             }
@@ -647,6 +648,24 @@ thread_local! {
     static OUT: RefCell<[Vec<u8>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
 }
 
+/// What the compiler said when it panicked, kept by a hook before the abort, which leaves
+/// nowhere to print on this target: `cairn_panicked` hands it over, so a compiler bug arrives
+/// with its message and place, not as a bare trap (research N, item 8).
+static PANIC_HOOK: std::sync::Once = std::sync::Once::new();
+thread_local! {
+    static PANICKED: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Slot 0 gets what the last panic said, or nothing.
+#[no_mangle]
+pub extern "C" fn cairn_panicked() {
+    let said = PANICKED.with(|p| p.try_borrow().map(|p| p.clone()).unwrap_or_default());
+    keep(Reply {
+        json: said,
+        wasm: Vec::new(),
+    });
+}
+
 fn keep(reply: Reply) {
     OUT.with(|o| *o.borrow_mut() = [reply.json.into_bytes(), reply.wasm]);
 }
@@ -666,6 +685,17 @@ unsafe fn take(ptr: *mut u8, len: usize) -> String {
 /// text frees it.
 #[no_mangle]
 pub extern "C" fn cairn_alloc(len: usize) -> *mut u8 {
+    // Every request writes its input first, so the hook is in place before any work.
+    PANIC_HOOK.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            let said = info.to_string();
+            PANICKED.with(|p| {
+                if let Ok(mut p) = p.try_borrow_mut() {
+                    *p = said;
+                }
+            });
+        }))
+    });
     let mut bytes = vec![0u8; len];
     let ptr = bytes.as_mut_ptr();
     std::mem::forget(bytes);

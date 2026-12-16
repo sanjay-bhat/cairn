@@ -192,12 +192,15 @@ fn module_line(line: &str) -> Result<Option<(String, Source)>, String> {
 /// `package-lock.json`'s version and integrity, and the version under `node_modules`; and
 /// refuses a package, the module's own or one it needs, that runs a script when installed,
 /// or that is linked rather than installed. `lock` is the lock file beside `cairn.toml`, and
-/// `installed` gives `node_modules/<name>/package.json`. Pure, as the rest of this file.
-/// Each `Err` is a message to print after `error: `.
+/// `installed` gives `node_modules/<name>/package.json`; `elsewhere`, where there is no lock
+/// beside `cairn.toml`, names another lock file found above it (pnpm's, Yarn's, Bun's, an
+/// npm workspace's), which isn't read yet. Pure, as the rest of this file. Each `Err` is a
+/// message to print after `error: `.
 pub fn check_pins(
     modules: &[(String, Source)],
     lock: Option<&str>,
     installed: &dyn Fn(&str) -> Option<String>,
+    elsewhere: Option<&str>,
 ) -> Result<(), String> {
     let pins: Vec<(&String, &Pin)> = modules
         .iter()
@@ -216,6 +219,12 @@ pub fn check_pins(
         )
     };
     let Some(lock) = lock else {
+        if let Some(other) = elsewhere {
+            return Err(format!(
+                "`{first}` in `[modules]` is an npm package, held to the package-lock.json beside cairn.toml, and there is none: {other} is above it, which isn't read yet (a workspace's lock, or another package manager's)\nhelp: for now, install the project with npm on its own: `{}`",
+                install(first_pin)
+            ));
+        }
         return Err(format!(
             "`{first}` in `[modules]` is an npm package, and there is no package-lock.json beside cairn.toml to hold it to its pin\nhelp: install it there: `{}`",
             install(first_pin)
@@ -608,12 +617,17 @@ mod tests {
     fn what_npm_installed_is_held_to_the_pin() {
         let m = pinned();
         let ok = |lock_text: &str, disk: &dyn Fn(&str) -> Option<String>| {
-            check_pins(&m, Some(lock_text), disk)
+            check_pins(&m, Some(lock_text), disk, None)
         };
         assert_eq!(ok(&lock("", ""), &on_disk("1.2.3")), Ok(()));
         // A file module needs nothing installed.
         assert_eq!(
-            check_pins(&with("s = \"./s.mjs\"").unwrap().modules, None, &|_| None),
+            check_pins(
+                &with("s = \"./s.mjs\"").unwrap().modules,
+                None,
+                &|_| None,
+                None
+            ),
             Ok(())
         );
         let refused = |r: Result<(), String>, says: &str| {
@@ -621,7 +635,7 @@ mod tests {
             assert!(why.contains(says), "wanted {says:?} in {why}");
         };
         refused(
-            check_pins(&m, None, &on_disk("1.2.3")),
+            check_pins(&m, None, &on_disk("1.2.3"), None),
             "no package-lock.json",
         );
         refused(
@@ -675,13 +689,16 @@ mod tests {
             r#","dependencies":{"a":"1.0.0"}"#,
             r#","node_modules/fake-burst/node_modules/a":{"version":"1.0.0","dependencies":{"b":"1.0.0"}},"node_modules/b":{"version":"1.0.0","hasInstallScript":true},"node_modules/unrelated":{"hasInstallScript":true}"#,
         );
-        let why = check_pins(&m, Some(&deep), &on_disk("1.2.3")).unwrap_err();
+        let why = check_pins(&m, Some(&deep), &on_disk("1.2.3"), None).unwrap_err();
         assert!(
             why.contains("b, which fake-burst needs, runs a script"),
             "{why}"
         );
         // A package nothing the module needs reaches isn't asked about.
         let apart = lock("", r#","node_modules/unrelated":{"hasInstallScript":true}"#);
-        assert_eq!(check_pins(&m, Some(&apart), &on_disk("1.2.3")), Ok(()));
+        assert_eq!(
+            check_pins(&m, Some(&apart), &on_disk("1.2.3"), None),
+            Ok(())
+        );
     }
 }

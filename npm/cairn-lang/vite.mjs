@@ -17,12 +17,15 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove } from "./project.mjs";
+import { installed, project, projectAbove, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The loader each program runs with, as a module of its own, and the prefix the dev server
 // hands a program's WebAssembly out under.
 const LOADER = "\0cairn-loader:";
+// A project's program, built once however many of its files are imported, by its folder:
+// each file of the project is a module that gives what this one does (research N, item 6).
+const PROJECT = "\0cairn-project:";
 const SERVED = "/@cairn/";
 const CAPABILITY = /^[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)*$/;
 
@@ -39,7 +42,7 @@ function entry(dir) {
     : x && typeof x === "object" ? pick(x.import ?? x.module ?? x.default ?? x.node ?? x.require)
     : undefined;
   const path = resolve(dir, pick(e) ?? pkg.module ?? pkg.main ?? "index.js");
-  if (!path.startsWith(dir + "/")) throw new Error(`${dir}/package.json points outside the package`);
+  if (!within(dir, path)) throw new Error(`${dir}/package.json points outside the package`);
   return path;
 }
 
@@ -86,7 +89,7 @@ export default function cairn(options = {}) {
     },
 
     async resolveId(source, importer) {
-      if (source.startsWith(LOADER)) return source;
+      if (source.startsWith(LOADER) || source.startsWith(PROJECT)) return source;
       // A pinned npm package: as the bundler resolves it, or else the package itself, as
       // npm installed it under the project.
       const pinned = importer && packages.get(importer);
@@ -102,7 +105,8 @@ export default function cairn(options = {}) {
 
     async load(id, loadOptions) {
       if (id.startsWith(LOADER)) return loaders.get(id.slice(LOADER.length)) ?? null;
-      if (!id.endsWith(".crn")) return null;
+      const isProject = id.startsWith(PROJECT);
+      if (!isProject && !id.endsWith(".crn")) return null;
       // As real paths, so a folder reached through a link (macOS's `/var`) still reads short.
       const real = (p) => {
         try {
@@ -114,8 +118,13 @@ export default function cairn(options = {}) {
       const shown = (p) => relative(real(base), real(p)).split("\\").join("/");
       // The program the file belongs to: the project above it if it is under the project's
       // `src` or `tests`, else the file alone. Every file read is watched.
-      const root = projectAbove(id);
-      const inside = root && ["src", "tests"].some((top) => id.startsWith(join(root, top) + "/"));
+      const root = isProject ? id.slice(PROJECT.length) : projectAbove(id);
+      const inside = isProject || (root && ["src", "tests"].some((top) => within(join(root, top), id)));
+      // A file of a project: the project's one program, under the file's name.
+      if (inside && !isProject) {
+        return `// ${shown(id)}, a file of the project ${shown(join(root, "cairn.toml"))}: its program is built once.\nexport * from ${JSON.stringify(PROJECT + root)};\n`;
+      }
+      const named = isProject ? join(root, "cairn.toml") : id;
       let request;
       if (inside) {
         const p = project(root, (f) => f);
@@ -175,14 +184,14 @@ export default function cairn(options = {}) {
         const from = inside ? reply.modules?.find(([n]) => n === m)?.[1] : undefined;
         if (from === undefined || !from.startsWith("./")) return from ?? m;
         const path = resolve(root, from);
-        if (!path.startsWith(resolve(root) + "/") || !existsSync(path)) this.error(`can't read the module \`${m}\` at ${shown(path)}, where ${shown(join(root, "cairn.toml"))} says it is`);
+        if (!within(resolve(root), path) || !existsSync(path)) this.error(`can't read the module \`${m}\` at ${shown(path)}, where ${shown(join(root, "cairn.toml"))} says it is`);
         return path;
       };
       const bound = reply.binds.map((m, i) => `import * as cairnModule${i} from ${JSON.stringify(where(m))};`);
       if (inside) packages.set(id, { root, names: (reply.modules ?? []).filter(([, , npm]) => npm).map(([, from]) => from) });
       const given = reply.binds.map((m, i) => `${JSON.stringify(m)}: cairnModule${i}`);
       return [
-        `// Built by cairn-lang/vite from ${shown(id)}.`,
+        `// Built by cairn-lang/vite from ${shown(named)}.`,
         `import { instantiate } from ${JSON.stringify(LOADER + hash)};`,
         ...bound,
         ...(url === undefined ? [] : [`const cairnUrl = ${url};`]),

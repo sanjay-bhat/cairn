@@ -8,7 +8,7 @@
 //   node scripts/build-npm.mjs && node scripts/test-plugin.mjs
 
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
@@ -21,7 +21,7 @@ const { default: cairn } = await from(join(root, "npm/cairn-lang/vite.mjs"));
 const rollup = await from(join(hosts, "rollup/dist/es/rollup.js"));
 const vite = await from(join(hosts, "vite/dist/node/index.js"));
 
-const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35 | *pin*";
+const EXPECTED = "240 | hello, vite | $12.34 | 3 | 42 | 13 | 35 | *pin* | one program";
 const config = { grant: ["Clock", "Ffi"], modules: ["./burst.mjs", "burst", "sparkle"] };
 const bad = [];
 let passed = 0;
@@ -62,10 +62,11 @@ try {
     join(work, "app.mjs"),
     `import { Total, Hello } from "./pricing.crn";
 import { Format, Orders, Quintuple, Shine } from "./shop/src/money.crn";
+import { Format as AlsoFormat } from "./shop/src/orders/count.crn";
 import { Answer } from "./waits.crn";
 import { Party } from "./party.crn";
 export const answer = async () =>
-  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7), Shine("pin")].join(" | ");
+  [Total([{ Name: "pen", Cents: 120, Qty: 2 }]), Hello("vite"), Format(1234), Orders.Count([1, 2, 3]), await Answer(), Party(4), Quintuple(7), Shine("pin"), Format === AlsoFormat ? "one program" : "two programs"].join(" | ");
 `,
   );
   writeFileSync(join(work, "main.mjs"), `import { answer } from "./app.mjs";\nconsole.log(await answer());\n`);
@@ -110,6 +111,32 @@ export const answer = async () =>
     await rollup.rollup({ input: join(work, "broken.crn"), plugins: [cairn(config)], ...quiet });
   }, "error[C0", "broken.crn:1");
   await expectError("a grant that isn't a capability's name", async () => cairn({ grant: ["net"] }), "`grant` is a list of names");
+
+  // One instance of a project, however many of its files are imported: four programs
+  // (pricing, waits, party and the shop, two of whose files are imported), so four
+  // `instantiate` calls, where a project built for each import made five.
+  const bundled = readFileSync(join(work, "rollup/main.js"), "utf8");
+  expect("rollup: one instance for each program", (bundled.match(/await instantiate(\$\d+)?\(\{ bytes/g) ?? []).length, 4);
+
+  // The types, as a strict TypeScript project sees them (decision 0049): a configuration
+  // with the plugin, and a script using the compiler; a wrong option is an error.
+  const tsc = join(hosts, ".bin", process.platform === "win32" ? "tsc.cmd" : "tsc");
+  if (existsSync(tsc) && existsSync(join(hosts, "vite"))) {
+    const typed = join(top, "typed");
+    mkdirSync(join(typed, "node_modules"), { recursive: true });
+    for (const [name, at] of [["cairn-lang", join(root, "npm/cairn-lang")], ["vite", join(hosts, "vite")], ["rollup", join(hosts, "rollup")]]) {
+      symlinkSync(at, join(typed, "node_modules", name), "junction");
+    }
+    writeFileSync(join(typed, "package.json"), '{ "type": "module" }\n');
+    writeFileSync(join(typed, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, module: "nodenext", moduleResolution: "nodenext", target: "es2022", lib: ["esnext", "dom"], noEmit: true, skipLibCheck: true, preserveSymlinks: true, types: [] }, files: ["vite.config.ts", "use.ts"] }));
+    writeFileSync(join(typed, "vite.config.ts"), 'import cairn from "cairn-lang/vite";\nimport { defineConfig } from "vite";\nexport default defineConfig({ plugins: [cairn({ grant: ["Net"], modules: ["canvas-confetti"] })] });\n');
+    writeFileSync(join(typed, "use.ts"), 'import { loadCompiler, CompilerCrash, type Report } from "cairn-lang/compiler";\nconst c = await loadCompiler();\nconst r: Report = await c.check("Console.Print(1);");\nconst code: string | undefined = r.diagnostics[0]?.code;\nconst b = await c.build("Console.Print(1);", "x.crn");\nconst n: number = b.wasm?.length ?? 0;\nconsole.log(c.version, code, n, new CompilerCrash(new Error("x")).message);\n// @ts-expect-error: the command\'s own requests aren\'t typed\nc.request({});\n');
+    const tscRun = () => spawnSync(tsc, ["-p", typed], { encoding: "utf8", shell: process.platform === "win32" });
+    const typesOk = tscRun();
+    expect("the types, in strict TypeScript", `${typesOk.status} ${typesOk.stdout.trim()}`, "0 ");
+    writeFileSync(join(typed, "vite.config.ts"), 'import cairn from "cairn-lang/vite";\nexport default { plugins: [cairn({ grant: "Net" })] };\n');
+    expect("the types refuse a wrong option", tscRun().stdout.includes("TS2322"), true);
+  }
 
   // Rollup's watch: a changed file is built again.
   const watched = join(top, "watched");
@@ -159,7 +186,8 @@ export const answer = async () =>
     // The dev server's own way for a server: the module loaded in Node.
     const loaded = await dev.ssrLoadModule("/app.mjs");
     expect("vite's dev server, for a server", await loaded.answer(), EXPECTED);
-    if (existsSync(join(hosts, "playwright-core"))) {
+    // `--no-browser`: where no browser is installed (CI's Windows job).
+    if (existsSync(join(hosts, "playwright-core")) && !process.argv.includes("--no-browser")) {
       const { chromium } = await from(join(hosts, "playwright-core/index.mjs"));
       const browser = await chromium.launch();
       try {

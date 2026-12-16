@@ -60,6 +60,12 @@ plugin refuse a project whose lock or `node_modules` disagree with the pin, or w
 package or anything it needs runs a script when installed: install with
 `npm ci --ignore-scripts`.
 
+A pin keeps a version from changing under you; it can't tell you the version you pinned
+has since been found vulnerable or malicious. Run `npm audit --audit-level=high` in CI, on
+a schedule as well as on changes, since an advisory can arrive with nothing in your project
+changing. A binding's module runs with your whole program's power, whatever its `uses`
+say: `cairn why` marks each one.
+
 ## The compiler itself
 
 `cairn-lang/compiler` is the compiler for a page or a script: `await loadCompiler()` gives

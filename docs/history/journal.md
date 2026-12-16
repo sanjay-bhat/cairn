@@ -4609,3 +4609,16 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
 - **Also found.** CI had been red since the crossing benchmark landed, on the editors job:
   the TextMate grammar marked `module` illegal in `[Js("x", module: "m")]`, though a label
   may be a reserved word. Fixed in the grammar.
+
+## 2026-12-16: npm's advisories, checked every day
+
+- **Decided.** Sanjay asked for `npm audit` in CI, after seeing what a pin can't do: it keeps a
+  version from changing, and can't say that the version pinned has since been found
+  vulnerable or malicious.
+- **Built.** The `audit` workflow runs `npm audit --package-lock-only` on every lock file git
+  knows, on changes and every day, since an advisory arrives with nothing in the repository
+  changing; it fails on a high or critical one (malware is critical) and prints the rest.
+  All four lock files were clean when it was added. The edge starter gains `npm run audit`,
+  and the package's README says to run it in CI on a schedule.
+- **Still open.** A version already bad when pinned, before any advisory names it: a
+  waiting period, provenance and review reduce that, which decision 0068 gives `cairn add`.

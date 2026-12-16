@@ -6,7 +6,8 @@
     "build": "cairn build src/main.crn",
     "test": "cairn test",
     "dev": "cairn build src/main.crn && wrangler dev",
-    "deploy": "cairn build src/main.crn && wrangler deploy"
+    "deploy": "cairn build src/main.crn && wrangler deploy",
+    "audit": "npm audit --audit-level=high"
   },
   "devDependencies": {
     "cairn-lang": "*",

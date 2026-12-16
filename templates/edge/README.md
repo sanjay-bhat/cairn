@@ -9,6 +9,7 @@ npm install --ignore-scripts
 npm test          # the handler's tests, with no network
 npm run dev       # builds, then runs the worker on your machine (wrangler dev)
 npm run deploy    # builds, then deploys it (wrangler deploy)
+npm run audit     # what you installed, against npm's advisories: run it in CI, daily
 ```
 
 `cairn run src/main.crn` serves it with Node on 127.0.0.1:8080 instead.

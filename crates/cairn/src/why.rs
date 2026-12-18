@@ -240,12 +240,155 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             }
         })
         .collect();
+    // What the program logs and what crosses its edge, so a pull request that changes
+    // either says so (decision 0087).
+    let logs = logs_table(&loaded).map_or(Value::Null, Value::from);
+    let wire = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
     let v = obj([
         ("capabilities", Value::Obj(caps)),
         ("sites", sites.into()),
         ("holes", holes.into()),
         ("interface", interface.into()),
         ("modules", modules.into()),
+        ("logs", logs),
+        ("wire", wire),
     ]);
+    Outcome::ok(v.to_json() + "\n")
+}
+
+/// A descriptor from the module's tables as Cairn writes the type: `{"list":"int"}` is
+/// `List<int>`, `{"rec":"Acme.Order"}` is `Acme.Order`.
+fn type_of(d: &Value) -> String {
+    if let Some(s) = d.as_str() {
+        return match s {
+            "bytes" => "Bytes".into(),
+            "any" => "JsValue".into(),
+            other => other.into(),
+        };
+    }
+    let one = |k: &str| type_of(d.get(k));
+    let two = |k: &str| {
+        let p = d.get(k).as_array();
+        (
+            p.first().map_or("?".into(), type_of),
+            p.get(1).map_or("?".into(), type_of),
+        )
+    };
+    for k in ["rec", "enum", "handle", "host"] {
+        if let Some(n) = d.get(k).as_str() {
+            return n.to_string();
+        }
+    }
+    if d.has("opt") {
+        return format!("{}?", one("opt"));
+    }
+    if d.has("list") {
+        return format!("List<{}>", one("list"));
+    }
+    if d.has("set") {
+        return format!("Set<{}>", one("set"));
+    }
+    if d.has("patch") {
+        return format!("Patch<{}>", one("patch"));
+    }
+    if d.has("map") {
+        let (k, v) = two("map");
+        return format!("Map<{k}, {v}>");
+    }
+    if d.has("res") {
+        let (a, b) = two("res");
+        return format!("Result<{a}, {b}>");
+    }
+    if d.has("tuple") {
+        let parts: Vec<String> = d.get("tuple").as_array().iter().map(type_of).collect();
+        return format!("({})", parts.join(", "));
+    }
+    d.to_json()
+}
+
+/// The program's log events, as the module's `cairn.logs` section lists them (decision
+/// 0087): each `Log` call's level, template, attributes and their types, logger and place,
+/// and each `Log.With`'s attributes. `None` when the program doesn't build.
+fn logs_table(loaded: &Loaded) -> Option<Vec<Value>> {
+    let first = loaded.files.first()?;
+    let wasm: Vec<u8> = if loaded.db.in_project(first) {
+        loaded.db.build_project(false).ok()?.0
+    } else {
+        loaded.db.build(first).ok()?.to_vec()
+    };
+    let lines = cairn_compiler::codegen::logs_lines(&wasm);
+    let events = &lines[..lines.len().saturating_sub(1)];
+    let mut out = Vec::new();
+    for line in events {
+        let e = cairn_compiler::json::parse(line).ok()?;
+        let attrs: Vec<Value> = e
+            .get("attrs")
+            .as_array()
+            .iter()
+            .map(|a| {
+                let p = a.as_array();
+                obj([
+                    ("name", p.first().cloned().unwrap_or(Value::Null)),
+                    ("type", p.get(1).map_or("?".to_string(), type_of).into()),
+                ])
+            })
+            .collect();
+        let mut fields: Vec<(&str, Value)> = Vec::new();
+        if e.get("with") == &Value::Bool(true) {
+            fields.push(("with", true.into()));
+        } else {
+            fields.push(("level", e.get("level").clone()));
+            fields.push(("event", e.get("event").clone()));
+        }
+        fields.push(("attributes", attrs.into()));
+        if e.get("error") != &Value::Null {
+            fields.push(("error", type_of(e.get("error")).into()));
+        }
+        fields.push(("logger", e.get("logger").clone()));
+        fields.push(("file", e.get("file").clone()));
+        fields.push(("line", e.get("line").clone()));
+        out.push(Value::Obj(
+            fields
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        ));
+    }
+    // In the order they are written, so a diff shows what changed and nothing else.
+    let place = |v: &Value| {
+        (
+            v.get("file").as_str().unwrap_or("").to_string(),
+            match v.get("line") {
+                Value::Num(n) => *n as u64,
+                _ => 0,
+            },
+        )
+    };
+    out.sort_by_key(place);
+    Some(out)
+}
+
+/// `cairn check --emit logs`: the program's log events, one JSON line each (decision 0087).
+pub fn emit_logs(paths: &[String]) -> Outcome {
+    let loaded = match load(paths) {
+        Ok(l) => l,
+        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+    };
+    match logs_table(&loaded) {
+        Some(events) => Outcome::ok(events.iter().map(|e| e.to_json() + "\n").collect()),
+        None => Outcome::fail(
+            "error: the program has to build for its log events to be listed: `cairn check` says why it doesn't\n".into(),
+        ),
+    }
+}
+
+/// `cairn check --emit wire`: what crosses the program's edge, in and out, each with the
+/// chains of calls that reach it (decision 0087).
+pub fn emit_wire(paths: &[String]) -> Outcome {
+    let loaded = match load(paths) {
+        Ok(l) => l,
+        Err(why) => return Outcome::fail(format!("error: {why}\n")),
+    };
+    let v = cairn_compiler::reach::wire(&loaded.db, &loaded.files, &loaded.tests);
     Outcome::ok(v.to_json() + "\n")
 }

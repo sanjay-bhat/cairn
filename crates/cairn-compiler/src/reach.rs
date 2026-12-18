@@ -462,3 +462,266 @@ pub fn refused(
     out.push_str(&format!("\nhelp: {}\n", how(&missing)));
     Some(out)
 }
+
+/// `Http`'s functions that send a request out.
+const OUT: &[&str] = &["Get", "Post", "Put", "Patch", "Delete", "Send", "Stream"];
+
+/// An expression and everything inside it, each handed to `f`.
+fn deep<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
+    f(e);
+    walk::children(e, &mut |c| deep(c, f));
+}
+
+/// The expressions of an item's code, each with everything inside it.
+fn item_exprs<'a>(it: &'a Item, f: &mut dyn FnMut(&'a Expr)) {
+    match &it.kind {
+        ItemKind::Function(fd) => match &fd.body {
+            Some(FnBody::Expr(e)) => deep(e, f),
+            Some(FnBody::Block(b)) => walk::block_children(b, &mut |e| deep(e, f)),
+            None => {}
+        },
+        ItemKind::Constructor(c) => walk::block_children(&c.body, &mut |e| deep(e, f)),
+        ItemKind::Property(p) => deep(&p.body, f),
+        ItemKind::Field(fd) => {
+            if let Some(e) = &fd.init {
+                deep(e, f);
+            }
+        }
+        ItemKind::Record(d) => d.members.iter().for_each(|m| item_exprs(m, f)),
+        ItemKind::Class(d) => d.members.iter().for_each(|m| item_exprs(m, f)),
+        ItemKind::Enum(d) => d.members.iter().for_each(|m| item_exprs(m, f)),
+        ItemKind::Extend(d) => d.members.iter().for_each(|m| item_exprs(m, f)),
+        _ => {}
+    }
+}
+
+/// `Http.Get`: the member's name, when `callee` is `Http.<name>`.
+fn http_member(callee: &Expr) -> Option<&str> {
+    match &callee.kind {
+        ExprKind::Field { base, name } if matches!(&base.kind, ExprKind::Name(b) if b.name == "Http") => {
+            Some(name.name.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// What one holder reads from a body (`x.Json<T>()`) and writes into one
+/// (`Body.Json(value)`, `Response.Json(value)`).
+#[derive(Default)]
+struct Shapes {
+    reads: Vec<String>,
+    writes: Vec<String>,
+}
+
+fn add(list: &mut Vec<String>, t: String) {
+    if !list.contains(&t) {
+        list.push(t);
+    }
+}
+
+/// What crosses the program's edge, in and out, each with the chains of calls that reach it
+/// (decision 0087, `cairn check --emit wire`): requests out, with what a response is read as
+/// in the function that makes them; what a server takes and answers, read from its handler;
+/// and every `extern`. Tests aren't the program, and aren't read.
+pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
+    let mut r = Reader::new(db);
+    let mut budget = MOST;
+    // Each holder's reads and writes, by its file and name.
+    let mut shapes: HashMap<(String, String), Shapes> = HashMap::new();
+    // (call, text of what it is sent to, where, its holder)
+    let mut outs: Vec<(String, String, String, usize, Holder)> = Vec::new();
+    let mut serves: Vec<(String, String, usize, Holder)> = Vec::new();
+    let mut externs: Vec<Value> = Vec::new();
+    for path in files.iter().filter(|p| !tests.contains(p)) {
+        let text = db.text(path).to_string();
+        let file = crate::syntax::parse_file(&text).0;
+        let slice = |s: Span| {
+            text.get(s.start as usize..s.end as usize)
+                .unwrap_or("")
+                .to_string()
+        };
+        let mut found: Vec<&Expr> = Vec::new();
+        for d in &file.decls {
+            match d {
+                TopDecl::Item(it) => {
+                    item_exprs(it, &mut |e| found.push(e));
+                    if let ItemKind::Extern(f) = &it.kind {
+                        let bind = crate::check::externs::read(&it.attrs, f, &mut Vec::new());
+                        let holder = Holder {
+                            line: r.line(path, f.name.span.start),
+                            name: f.name.name.clone(),
+                            kind: "function",
+                            path: path.clone(),
+                            name_span: Some(f.name.span),
+                        };
+                        let mut seen = Vec::new();
+                        let from = chains(&holder, &mut r, &mut seen, &mut budget);
+                        let mut ends = Vec::new();
+                        for c in &from {
+                            roots(c, &mut ends);
+                        }
+                        let params: Vec<Value> = f
+                            .params
+                            .iter()
+                            .map(|p| {
+                                p.ty.as_ref()
+                                    .map_or("?".to_string(), crate::syntax::outline::type_str)
+                                    .into()
+                            })
+                            .collect();
+                        externs.push(obj([
+                            ("name", f.name.name.as_str().into()),
+                            (
+                                "module",
+                                bind.as_ref()
+                                    .and_then(|b| b.module.clone())
+                                    .map_or(Value::Null, Value::from),
+                            ),
+                            (
+                                "js",
+                                bind.as_ref().map_or(Value::Null, |b| b.js.as_str().into()),
+                            ),
+                            ("async", f.is_async.into()),
+                            ("params", params.into()),
+                            ("returns", crate::syntax::outline::type_str(&f.ret).into()),
+                            ("file", path.as_str().into()),
+                            ("line", holder.line.into()),
+                            (
+                                "reachedFrom",
+                                ends.into_iter().map(Value::from).collect::<Vec<_>>().into(),
+                            ),
+                        ]));
+                    }
+                }
+                TopDecl::Stmt(s) => {
+                    walk::stmt_children(s, &mut |e| deep(e, &mut |x| found.push(x)))
+                }
+                _ => {}
+            }
+        }
+        for e in found {
+            let ExprKind::Call { callee, args } = &e.kind else {
+                continue;
+            };
+            let first = args.iter().find(|a| a.name.is_none()).map(|a| &a.value);
+            match &callee.kind {
+                // `response.Json<T>()`, `request.Json<T>()`: a type read from a body.
+                ExprKind::Generic { base, args: targs } => {
+                    let ExprKind::Field { base: of, name } = &base.kind else {
+                        continue;
+                    };
+                    let reader = matches!(&of.kind, ExprKind::Name(n) if n.name == "Json");
+                    if name.name == "Json" && !reader && targs.len() == 1 {
+                        let h = r.holder(path, e.span);
+                        let entry = shapes.entry((path.clone(), h.name)).or_default();
+                        add(
+                            &mut entry.reads,
+                            crate::syntax::outline::type_str(&targs[0]),
+                        );
+                    }
+                }
+                // `Body.Json(value)`, `Response.Json(value)`: a type written into one.
+                ExprKind::Field { base, name }
+                    if name.name == "Json"
+                        && matches!(&base.kind, ExprKind::Name(b) if b.name == "Body" || b.name == "Response") =>
+                {
+                    let Some(v) = first else { continue };
+                    let t = match &v.kind {
+                        ExprKind::Call { callee, .. } => match &callee.kind {
+                            ExprKind::Name(n) => n.name.clone(),
+                            _ => "?".into(),
+                        },
+                        _ => db
+                            .hover(path, v.span.end.saturating_sub(1))
+                            .map(|h| h.code.rsplit(": ").next().unwrap_or(&h.code).to_string())
+                            .unwrap_or_else(|| "?".into()),
+                    };
+                    let h = r.holder(path, e.span);
+                    let entry = shapes.entry((path.clone(), h.name)).or_default();
+                    add(&mut entry.writes, t);
+                }
+                _ => match http_member(callee) {
+                    Some("Serve") => {
+                        let handler = first.map_or(String::new(), |v| slice(v.span));
+                        let line = r.line(path, e.span.start);
+                        serves.push((handler, path.clone(), line, r.holder(path, e.span)));
+                    }
+                    Some(m) if OUT.contains(&m) => {
+                        let to = first.map_or(String::new(), |v| slice(v.span));
+                        let line = r.line(path, e.span.start);
+                        outs.push((
+                            format!("Http.{m}"),
+                            to,
+                            path.clone(),
+                            line,
+                            r.holder(path, e.span),
+                        ));
+                    }
+                    _ => {}
+                },
+            }
+        }
+    }
+    let mut reached = |h: &Holder, r: &mut Reader| -> Value {
+        if h.name_span.is_none() {
+            return vec![Value::from(h.name.as_str())].into();
+        }
+        let mut seen = Vec::new();
+        let from = chains(h, r, &mut seen, &mut budget);
+        let mut ends = Vec::new();
+        for c in &from {
+            roots(c, &mut ends);
+        }
+        ends.into_iter().map(Value::from).collect::<Vec<_>>().into()
+    };
+    let list = |v: &[String]| -> Value {
+        v.iter()
+            .map(|s| Value::from(s.as_str()))
+            .collect::<Vec<_>>()
+            .into()
+    };
+    let empty = Shapes::default();
+    let mut out = Vec::new();
+    for (call, to, path, line, h) in &outs {
+        let s = shapes
+            .get(&(path.clone(), h.name.clone()))
+            .unwrap_or(&empty);
+        out.push(obj([
+            ("call", call.as_str().into()),
+            ("to", to.as_str().into()),
+            ("file", path.as_str().into()),
+            ("line", (*line).into()),
+            ("in", h.name.as_str().into()),
+            ("reads", list(&s.reads)),
+            ("writes", list(&s.writes)),
+            ("reachedFrom", reached(h, &mut r)),
+        ]));
+    }
+    let mut served = Vec::new();
+    for (handler, path, line, h) in &serves {
+        // The handler's own reads and writes, found by its name in any file.
+        let mut reads = Vec::new();
+        let mut writes = Vec::new();
+        for ((_, name), s) in &shapes {
+            if name == handler || name.rsplit('.').next() == Some(handler.as_str()) {
+                s.reads.iter().for_each(|t| add(&mut reads, t.clone()));
+                s.writes.iter().for_each(|t| add(&mut writes, t.clone()));
+            }
+        }
+        reads.sort();
+        writes.sort();
+        served.push(obj([
+            ("handler", handler.as_str().into()),
+            ("file", path.as_str().into()),
+            ("line", (*line).into()),
+            ("reads", list(&reads)),
+            ("writes", list(&writes)),
+            ("reachedFrom", reached(h, &mut r)),
+        ]));
+    }
+    obj([
+        ("out", out.into()),
+        ("serves", served.into()),
+        ("externs", externs.into()),
+    ])
+}

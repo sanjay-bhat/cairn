@@ -13,6 +13,9 @@ const base = `http://127.0.0.1:${at.port}`;
 const status = (path) => fetch(base + path).then((r) => r.status, () => "dropped");
 
 console.log("one:", await status("/hello"));
+// A caller's trace is joined; the request id stays the server's (decision 0087).
+const caller = "00f067aa0ba902b7";
+const traced = await fetch(base + "/hello", { headers: { traceparent: `00-4bf92f3577b34da6a3ce929d0e0e4736-${caller}-01` } }).then((r) => r.status);
 // Three instances answer three at once, two more wait their turn, and the rest are told
 // to come back.
 const began = Date.now();
@@ -37,10 +40,14 @@ for (const r of logs) kinds[r.event] = (kinds[r.event] ?? 0) + 1;
 console.log("records:", JSON.stringify(kinds));
 const one = logs.find((r) => r.event === "http.request" && r.url.path === "/hello");
 console.log("a request's:", one.level, one.message, one.logger.name, JSON.stringify(one.http.response), typeof one.duration_ms, /^[0-9a-f]{8}-\d+$/.test(one.http.request.id));
-const panic = logs.find((r) => r.event === "http.request.panic");
-console.log("a panic's:", panic.level, panic.message, "|", panic.code.stacktrace.split("\n")[0]);
+const panic = logs.find((r) => r.event === "panic");
+console.log("a panic's:", panic.level, panic.message, "|", panic.error.stack.split("\n")[0]);
 const failed = logs.find((r) => r.event === "http.request" && r.http.response.status_code === 500);
 console.log("and its request's:", failed.level, failed.message, failed.http.request.id === panic.http.request.id);
+const joined = logs.find((r) => r.event === "http.request" && r.parent_span_id === caller);
+console.log("a request with a traceparent:", traced, joined?.trace_id, /^[0-9a-f]{16}$/.test(joined?.span_id ?? "") && joined.span_id !== caller);
+console.log("one without has a trace of its own:", /^[0-9a-f]{32}$/.test(one.trace_id), one.parent_span_id === undefined);
+console.log("the panic's trace and trail are its request's:", panic.trace_id === failed.trace_id, JSON.stringify(panic.cairn?.crumbs) === JSON.stringify(failed.cairn?.crumbs));
 
 // Nothing listening: the host calls `handle`, and none of the program runs before it does.
 lines.length = 0;

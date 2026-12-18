@@ -1,0 +1,23 @@
+//@ grant: Clock
+// `?` leaves a function as `return` does: what the function started and still has running
+// is cancelled (chapter 4). Before 18 December 2026 it wasn't, and the task ran on after
+// its caller had returned.
+using Std.Time;
+uses Clock;
+
+async void Ticker() uses Clock {
+    await Time.Sleep(Duration.Milliseconds(30L));
+    Console.Print("the ticker ran to its end");
+}
+
+async Result<int, string> Starts(bool bad) uses Clock {
+    let t = Ticker();
+    let r: Result<int, string> = if (bad) Err("bad") else Ok(1);
+    let v = r?;
+    await t;
+    return Ok(v);
+}
+
+Console.Print(await Starts(true));
+await Time.Sleep(Duration.Milliseconds(80L));
+Console.Print(await Starts(false));

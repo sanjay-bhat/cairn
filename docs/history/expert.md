@@ -999,6 +999,12 @@ Record: [0085](../decisions/0085-bindings-fourth-cut.md).
 
 Record: [0086](../decisions/0086-milestone-7-scope-and-order.md).
 
+### 0087: logs and tracing, milestone 7's second part
+
+**Decided** on 17 December 2026 and built the next day, after the npm part. Four questions 0073 hadn't settled were put to the maintainer, who **chose** the recommended answer each time. `Log.With` names its attributes as a message's holes are named (`Log.With(order.Id)` gives `order.id`), not by named arguments. It is one of its function's own statements (C0300) and lasts until the function returns by any way out. A served request takes a valid incoming `traceparent`, as the standard does by default, but its request id stays the server's. A request going out sends `traceparent` only to hosts listed in `CAIRN_TRACE_TO`, none by default, which **amends** 0073's "every request but a model provider's". A release build keeps `Debug` unless `[log] release` says otherwise. **Also built:** the panic as one `FATAL` record carrying [0075](#0075-crash-trails-and-checked-proofs)'s crash trail, which holds names and numbers only; and `cairn check --emit logs` and `--emit wire`, both also in `--emit reach`, so the pull-request Action reports changes to either. The loader reads the running task from the module's own `cairn.task` global, so no call into the host changed shape. **Found on the way:** in an `async` function `?` returned without cancelling the tasks the function had started, which `return` did; fixed. **Weighed and kept:** research O suggested this part could wait behind code mode, and the maintainer chose to finish it first.
+
+Record: [0087](../decisions/0087-logs-and-tracing-as-built.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

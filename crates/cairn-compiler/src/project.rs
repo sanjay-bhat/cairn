@@ -57,6 +57,18 @@ pub struct Layout {
     /// `[package]`'s name and version, which log records carry as `service` and `version`
     /// (decision 0073). `None` where nothing was read from a manifest.
     pub package: Option<(String, String)>,
+    /// `[log]`'s settings (decision 0087), and whether this is a release build.
+    pub log: LogSettings,
+}
+
+/// `cairn.toml`'s `[log]`: the level a release build keeps from (`release = "info"`), and
+/// the crash trail's length (`crumbs = 50`), with whether the build is a release one, which
+/// the command that builds says.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct LogSettings {
+    pub release: Option<String>,
+    pub crumbs: Option<u32>,
+    pub building_release: bool,
 }
 
 impl Layout {
@@ -800,6 +812,7 @@ mod tests {
         let layout = Layout {
             modules: None,
             package: None,
+            log: Default::default(),
             root: "Acme".into(),
             members: vec![
                 member("src/main.crn", "Acme", Role::Entry),
@@ -875,6 +888,7 @@ mod tests {
         let layout = Layout {
             modules: None,
             package: None,
+            log: Default::default(),
             root: "Acme".into(),
             members: vec![
                 member("src/main.crn", "Acme", Role::Entry),
@@ -955,6 +969,7 @@ mod tests {
         let layout = Layout {
             modules: None,
             package: None,
+            log: Default::default(),
             root: "Acme".into(),
             members: vec![
                 member("src/orders/a.crn", "Acme.Orders", Role::Source),

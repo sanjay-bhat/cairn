@@ -2409,6 +2409,9 @@ impl FnGen<'_, '_> {
             self.emit(I::StructNew(cs));
         }
         self.free_scoped(0);
+        // As `return` does: what the call still has running is cancelled, and `Log.With`'s
+        // attributes put back (chapter 4, decision 0087).
+        self.close_owner();
         self.emit(I::Return);
         self.emit(I::End);
         self.held(&t, v, 0, span)

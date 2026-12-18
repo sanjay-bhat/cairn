@@ -172,6 +172,11 @@ pub(super) enum Import {
     LogOn,
     /// `(event, message, values, error)`: a log record.
     LogRecord,
+    /// `(entry, values)`: `Log.With`'s attributes, added to the task's (decision 0087);
+    /// `() -> mark`, how many it has; `(mark)`, back to that many.
+    LogWith,
+    LogMark,
+    LogUnwith,
     JsFromI32,
     JsFromI64,
     JsFromF64,
@@ -229,6 +234,9 @@ impl Import {
             Import::HashSeed => ("cairn", "hash_seed"),
             Import::Pow => ("cairn", "pow"),
             Import::LogRecord => ("cairn", "log_record"),
+            Import::LogWith => ("cairn", "log_with"),
+            Import::LogMark => ("cairn", "log_mark"),
+            Import::LogUnwith => ("cairn", "log_unwith"),
             Import::Exp => ("cairn", "exp"),
             Import::ParseOk => ("cairn", "parse_ok"),
             Import::ParseLong => ("cairn", "parse_long"),
@@ -352,6 +360,9 @@ impl Import {
                 vec![ValType::EXTERNREF],
             ),
             Import::LogOn => (vec![ValType::I32], vec![ValType::I32]),
+            Import::LogWith => (vec![ValType::I32, ValType::EXTERNREF], vec![]),
+            Import::LogMark => (vec![], vec![ValType::I32]),
+            Import::LogUnwith => (vec![ValType::I32], vec![]),
             Import::LogRecord => (
                 vec![
                     ValType::I32,

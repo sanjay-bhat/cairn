@@ -106,7 +106,7 @@ fn usage() -> String {
     out.push_str(
         "\nOptions:\n  -h, --help     Show this help\n  -V, --version  Show the version\n",
     );
-    out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach] [--public] [--watch] <file.crn>...\n");
+    out.push_str("\ncairn check [--format text|json] [--emit outline|names|interface|reach|logs|wire] [--public] [--watch] <file.crn>...\n");
     out.push_str("cairn build [--release] [--no-opt] [-o <out.wasm>] <file.crn>\n");
     out.push_str("cairn new <starter> <folder>\n");
     out.push_str("cairn run [--release] [--no-opt] [--grant <capability>]... [--module <name>=<file.mjs>]... [--listen <address:port>] <file.crn>\n");
@@ -171,6 +171,10 @@ struct CheckOptions {
     public: bool,
     /// `--emit reach`: what the code can reach, as JSON (decision 0045, item 8).
     reach: bool,
+    /// `--emit logs` and `--emit wire`: the program's log events, and what crosses its
+    /// edge (decision 0087).
+    logs: bool,
+    wire: bool,
     watch: bool,
     /// The files to report on.
     files: Vec<String>,
@@ -202,9 +206,11 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
                 Some("names") => o.names = true,
                 Some("interface") => o.interface = true,
                 Some("reach") => o.reach = true,
+                Some("logs") => o.logs = true,
+                Some("wire") => o.wire = true,
                 other => {
                     return Outcome::fail(format!(
-                    "error: `--emit` takes `outline`, `names`, `interface` or `reach`, not `{}`",
+                    "error: `--emit` takes `outline`, `names`, `interface`, `reach`, `logs` or `wire`, not `{}`",
                     other.unwrap_or("")
                 ))
                 }
@@ -226,6 +232,12 @@ fn check(args: &[String], read: ReadFile) -> Outcome {
     }
     if o.reach {
         return why::emit_reach(&o.files);
+    }
+    if o.logs {
+        return why::emit_logs(&o.files);
+    }
+    if o.wire {
+        return why::emit_wire(&o.files);
     }
     if o.public {
         return Outcome::fail("error: `--public` goes with `--emit interface`".into());
@@ -839,14 +851,21 @@ fn render(path: &str, text: &str, diags: &[Diagnostic]) -> String {
 /// Parses, checks and compiles a file. Warnings go to `notes`.
 /// Builds the project `found` into one module: every file is read and checked, and what
 /// any of them gets wrong is said under its own name.
-fn compile_project(found: &project::Found, notes: &mut String) -> Result<Vec<u8>, String> {
+fn compile_project(
+    found: &project::Found,
+    release: bool,
+    notes: &mut String,
+) -> Result<Vec<u8>, String> {
     let mut db = Database::new();
     for m in &found.layout.members {
         let text = std::fs::read_to_string(&m.path)
             .map_err(|e| format!("error: can't read {}: {e}\n", m.path))?;
         db.set_file(&m.path, text);
     }
-    db.set_project(found.layout.clone());
+    let mut layout = found.layout.clone();
+    // A release build leaves out what `[log] release` says to (decision 0087).
+    layout.log.building_release = release;
+    db.set_project(layout);
     let shown = |notes: &mut String, path: &str, diags: &[Diagnostic]| {
         let source = SourceFile::new(path.to_string(), db.text(path).to_string());
         for d in diags {
@@ -879,10 +898,10 @@ fn compile_project(found: &project::Found, notes: &mut String) -> Result<Vec<u8>
     }
 }
 
-fn compile(path: &str, text: &str, notes: &mut String) -> Result<Vec<u8>, String> {
+fn compile(path: &str, text: &str, release: bool, notes: &mut String) -> Result<Vec<u8>, String> {
     // A file of a project is built with the rest of it (decision 0039).
     match project::of_file(Path::new(path)) {
-        Ok(Some((found, _))) => return compile_project(&found, notes),
+        Ok(Some((found, _))) => return compile_project(&found, release, notes),
         Ok(None) => {}
         Err(why) => return Err(format!("error: {why}\n")),
     }
@@ -1098,7 +1117,7 @@ fn types_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(format!("error: can't read {file}: {e}")),
     };
     let mut notes = String::new();
-    let wasm = match compile(file, &text, &mut notes) {
+    let wasm = match compile(file, &text, false, &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
@@ -1135,7 +1154,7 @@ fn build_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile(&o.file, &text, &mut notes) {
+    let wasm = match compile(&o.file, &text, o.release, &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
@@ -1254,7 +1273,7 @@ fn run_command(args: &[String]) -> Outcome {
         Err(e) => return Outcome::fail(format!("error: can't read {}: {e}", o.file)),
     };
     let mut notes = String::new();
-    let wasm = match compile(&o.file, &text, &mut notes) {
+    let wasm = match compile(&o.file, &text, o.release, &mut notes) {
         Ok(w) => w,
         Err(e) => return Outcome::fail(notes + &e),
     };
@@ -2371,7 +2390,7 @@ mod tests {
         let wasm_path = dir.join("p.wasm");
         let module = {
             let text = std::fs::read_to_string(&path).unwrap();
-            compile("p.crn", &text, &mut String::new()).unwrap()
+            compile("p.crn", &text, false, &mut String::new()).unwrap()
         };
         for (name, action, warning) in [
             ("fails", "echo broken >&2; exit 3", "wasm-opt failed"),
@@ -2660,6 +2679,82 @@ mod tests {
             .unwrap()
             .contains("Fetch(string url) uses Net"));
         assert!(!run(&args(&["why"])).success);
+    }
+
+    /// `--emit logs` and `--emit wire` (decision 0087): the program's log events, each
+    /// `Log.With` among them, and what crosses its edge; both also in `--emit reach`, which
+    /// the Action compares. And `[log]`: a release build leaves out what is below
+    /// `release`, and the trail's length goes to the loader.
+    #[test]
+    fn emit_logs_and_wire_say_what_a_program_logs_and_sends() {
+        let dir = temp_program(
+            "cairn.toml",
+            "[package]\nname = \"acme\"\n\n[modules]\nfx = \"./js/fx.mjs\"\n\n[log]\nrelease = \"info\"\ncrumbs = 5\n",
+        )
+        .parent()
+        .unwrap()
+        .to_path_buf();
+        let write = |rel: &str, text: &str| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write("js/fx.mjs", "export const burst = (n) => {};\n");
+        write(
+            "src/main.crn",
+            "using Std.Http;\nuses Net, Dom;\n\nrecord Repo(string Name);\n\n[Js(\"burst\", module: \"fx\")]\nextern void Burst(int n) uses Dom;\n\nasync void Load(string id) uses Net {\n    Log.With(id);\n    Log.Debug($\"loading\");\n    let r = await Http.Get($\"https://api.example/{id}\");\n    let status = r.Unwrap().Status;\n    Log.Info($\"loaded {status}\");\n    Console.Print(r.Unwrap().Json<Repo>());\n}\n\nawait Load(\"a\");\nBurst(1);\n",
+        );
+        let d = dir.to_string_lossy().to_string();
+        let logs = run(&args(&["check", "--emit", "logs", &d]));
+        assert!(logs.success, "{}", logs.stderr);
+        let lines: Vec<&str> = logs.stdout.lines().collect();
+        assert_eq!(lines.len(), 3, "{}", logs.stdout);
+        assert!(lines[0].starts_with("{\"with\":true,\"attributes\":[{\"name\":\"id\",\"type\":\"string\"}],\"logger\":\"Acme\""), "{}", lines[0]);
+        assert!(
+            lines[1].starts_with("{\"level\":\"DEBUG\",\"event\":\"loading\""),
+            "{}",
+            lines[1]
+        );
+        assert!(lines[2].starts_with("{\"level\":\"INFO\",\"event\":\"loaded {status}\",\"attributes\":[{\"name\":\"status\",\"type\":\"int\"}]"), "{}", lines[2]);
+        let wire = run(&args(&["check", "--emit", "wire", &d]));
+        assert!(wire.success, "{}", wire.stderr);
+        let w = crate::json::parse(wire.stdout.trim()).unwrap();
+        let out = &w.get("out").as_array()[0];
+        assert_eq!(out.get("call").as_str(), Some("Http.Get"));
+        assert_eq!(
+            out.get("to").as_str(),
+            Some("$\"https://api.example/{id}\"")
+        );
+        assert_eq!(out.get("in").as_str(), Some("Load"));
+        assert_eq!(out.get("reads").as_array()[0].as_str(), Some("Repo"));
+        let burst = &w.get("externs").as_array()[0];
+        assert_eq!(burst.get("module").as_str(), Some("fx"));
+        assert_eq!(burst.get("returns").as_str(), Some("void"));
+        assert_eq!(
+            burst.get("reachedFrom").as_array()[0].as_str(),
+            Some("the program")
+        );
+        let reach = run(&args(&["check", "--emit", "reach", &d]));
+        let v = crate::json::parse(reach.stdout.trim()).unwrap();
+        assert_eq!(v.get("logs").as_array().len(), 3);
+        assert_eq!(v.get("wire").get("externs").as_array().len(), 1);
+        // A release build leaves `Debug` out; any other keeps it. Both carry the trail's length.
+        let found = project::load(&dir).unwrap();
+        let events = |release: bool| {
+            let wasm = compile_project(&found, release, &mut String::new()).unwrap();
+            cairn_compiler::codegen::logs_lines(&wasm)
+        };
+        let debug = events(false);
+        let release = events(true);
+        assert!(debug.iter().any(|l| l.contains("\"DEBUG\"")), "{debug:?}");
+        assert!(
+            !release.iter().any(|l| l.contains("\"DEBUG\"")),
+            "{release:?}"
+        );
+        assert!(
+            release.last().unwrap().contains("\"crumbs\":5"),
+            "{release:?}"
+        );
     }
 
     #[test]

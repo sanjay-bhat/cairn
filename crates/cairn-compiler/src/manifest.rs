@@ -21,6 +21,10 @@ pub struct Manifest {
     /// a file in the project (`./js/shapes.mjs`) or an npm package, pinned (decisions 0063
     /// and 0068).
     pub modules: Vec<(String, Source)>,
+    /// `[log]`: `release`, the level a release build keeps from, and `crumbs`, the crash
+    /// trail's length (decision 0087).
+    pub log_release: Option<String>,
+    pub log_crumbs: Option<u32>,
 }
 
 /// Where a module of `[modules]` comes from.
@@ -382,6 +386,30 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             }
             continue;
         }
+        if table == "log" {
+            if let Some((key, value)) = line.split_once('=') {
+                let value = value.trim();
+                match key.trim() {
+                    "release" => {
+                        let level = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+                        match level {
+                            Some(l @ ("debug" | "info" | "warn" | "error")) => m.log_release = Some(l.to_string()),
+                            _ => return Err(format!("`release` in `[log]` is `\"debug\"`, `\"info\"`, `\"warn\"` or `\"error\"`, not `{value}`")),
+                        }
+                    }
+                    "crumbs" => match value.parse::<u32>() {
+                        Ok(n) if n <= 1000 => m.log_crumbs = Some(n),
+                        _ => {
+                            return Err(format!(
+                                "`crumbs` in `[log]` is a number from 0 to 1000, not `{value}`"
+                            ))
+                        }
+                    },
+                    _ => {}
+                }
+            }
+            continue;
+        }
         if table != "package" {
             continue;
         }
@@ -505,6 +533,11 @@ pub fn layout(m: &Manifest, files: Vec<Found>, shown: &str) -> Result<Layout, St
         root: root_space,
         members,
         package: Some((m.name.clone(), m.version.clone().unwrap_or_default())),
+        log: crate::project::LogSettings {
+            release: m.log_release.clone(),
+            crumbs: m.log_crumbs,
+            building_release: false,
+        },
     })
 }
 
@@ -632,6 +665,24 @@ mod tests {
 
     fn on_disk(version: &'static str) -> impl Fn(&str) -> Option<String> {
         move |name| (name == "fake-burst").then(|| format!(r#"{{"version":"{version}"}}"#))
+    }
+
+    /// `[log]` (decision 0087): a release level of the four, and a trail of 0 to 1,000.
+    #[test]
+    fn log_settings_are_read_or_refused() {
+        let log = |lines: &str| manifest(&format!("[package]\nname = \"p\"\n\n[log]\n{lines}\n"));
+        let m = log("release = \"warn\"\ncrumbs = 0").unwrap();
+        assert_eq!(
+            (m.log_release.as_deref(), m.log_crumbs),
+            (Some("warn"), Some(0))
+        );
+        assert_eq!(log("").unwrap().log_release, None);
+        assert!(log("release = \"loud\"")
+            .unwrap_err()
+            .contains("`release` in `[log]`"));
+        assert!(log("release = info").is_err());
+        assert!(log("crumbs = 1001").unwrap_err().contains("from 0 to 1000"));
+        assert!(log("crumbs = -1").is_err());
     }
 
     #[test]

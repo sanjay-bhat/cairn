@@ -1141,6 +1141,7 @@ fn javascript_shares_bytes_without_a_copy() {
 /// Decision 0073: a log record's fields and attributes, a level that is off evaluating
 /// nothing, keys a value can't forge, values cut at the limits, an event sampled past 100
 /// a second, and one JSON line a record on stderr, U+2028 escaped, when the host takes none.
+/// Decision 0087: `Log.With`, a task's copy, and a panic's record with its trail.
 #[test]
 fn log_records_are_structured_bounded_and_unforgeable() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/host/");
@@ -1177,7 +1178,12 @@ fn log_records_are_structured_bounded_and_unforgeable() {
          debug on: DEBUG noisy ran\n\
          cut: 8193 8193 2 true\n\
          sampled: 102\n\
-         json lines: 5 true false true\n",
+         json lines: 5 true false true\n\
+         with: acme {\"customer_id\":\"A-1\"} {\"level\":\"forged\"}\n\
+         in what it calls: acme eu | its own over it: mine\n\
+         back in the function: acme true | after it returns: true\n\
+         a task's copy: j-1\n\
+         a panic's record: it broke panic Panic Panics [{\"level\":\"INFO\",\"event\":\"before the panic\",\"seq\":1},{\"level\":\"DEBUG\",\"event\":\"off, but on the trail\"}]\n",
         "{stderr}"
     );
 }

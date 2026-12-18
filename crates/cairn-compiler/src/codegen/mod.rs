@@ -109,6 +109,8 @@ pub struct Whole<'a> {
     pub sources: &'a [SourceFile],
     /// The package's name and version, for its log records.
     pub package: Option<&'a (String, String)>,
+    /// `[log]`'s settings, and whether this is a release build (decision 0087).
+    pub log: &'a crate::project::LogSettings,
 }
 
 /// The module for a whole project: every file's code in one, the entry file's statements
@@ -123,6 +125,10 @@ pub fn compile_project(whole: &Whole, tests: bool) -> Result<TestBuild, Vec<Diag
         m.sources = whole.sources;
         m.root = whole.root.to_string();
         m.package = whole.package.cloned();
+        m.log_crumbs = whole.log.crumbs;
+        if whole.log.building_release {
+            m.log_release = whole.log.release.clone();
+        }
         // With no entry file, no file's spans are the entry's.
         m.entry_at = Span::at(crate::diag::file_base(
             whole.entry.unwrap_or(crate::diag::MAX_PROJECT_FILES - 1),
@@ -575,6 +581,10 @@ struct Gen<'a> {
     logs: Vec<logs::LogEvent>,
     log_types: std::collections::BTreeMap<String, String>,
     package: Option<(String, String)>,
+    /// A release build's `[log] release`: the level below which `Log` calls are left out;
+    /// and `[log] crumbs`, the crash trail's length (decision 0087).
+    log_release: Option<String>,
+    log_crumbs: Option<u32>,
     /// The types read and written as JSON (decision 0078): each one's descriptor, and the
     /// records and enums they name.
     json_descs: Vec<String>,
@@ -768,6 +778,8 @@ impl<'a> Gen<'a> {
             logs: Vec::new(),
             log_types: std::collections::BTreeMap::new(),
             package: None,
+            log_release: None,
+            log_crumbs: None,
             json_descs: Vec::new(),
             json_types: std::collections::BTreeMap::new(),
             globals: Vec::new(),
@@ -1856,6 +1868,9 @@ struct FnGen<'g, 'a> {
     /// owner of the code that called it, and whether what it still has running goes to
     /// that owner when it finishes, in place of being cancelled (decision 0047).
     owner_frame: Option<(u32, bool)>,
+    /// A local holding one more than how many `Log.With` attributes the task had when this
+    /// function's first `Log.With` ran, or 0 before it has (decision 0087).
+    with_mark: Option<u32>,
     /// Building an `async Stream<T>` function's maker, not its body: the body's key, and
     /// `T` (decision 0060).
     producer: Option<(FuncKey, Ty)>,
@@ -1896,6 +1911,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             direct: None,
             saved: None,
             owner_frame: None,
+            with_mark: None,
             producer: None,
             yields: None,
             streams: std::collections::HashSet::new(),
@@ -4561,6 +4577,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                         && crate::check::log::LEVELS.contains(&name.name.as_str())
                     {
                         return self.log_call(&name.name, args, span);
+                    }
+                    if b.name == "Log"
+                        && self.lookup("Log").is_none()
+                        && !self.has_type("Log")
+                        && name.name == "With"
+                    {
+                        return self.log_with(args, span);
                     }
                     if b.name == "Console"
                         && self.lookup("Console").is_none()

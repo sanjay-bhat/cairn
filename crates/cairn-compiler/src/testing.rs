@@ -287,6 +287,8 @@ for (const [setup, name, needs] of tests) {
     // decided above, test by test.
     // Its log records too (decision 0073), a line each, control characters escaped.
     const log = (r) => {
+      // A panic's record says what the failure below says already.
+      if (r.level === "FATAL") return;
       const err = r.error ? `  ${r.error.kind}: ${r.error.message}` : "";
       printed += `${r.level.padEnd(5)} ${r.message}${err}`.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`) + "\n";
     };

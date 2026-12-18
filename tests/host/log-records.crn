@@ -38,3 +38,48 @@ public void Hot() {
         Log.Info($"hot {i}");
     }
 }
+
+// `Log.With` (decision 0087): on every record until the function returns, in what it
+// calls; a record's own attribute over it; a task given a copy; and a panic's record.
+public void Withs() {
+    let order = Order("A-1", 250);
+    let tenant = "acme";
+    let level = "forged";
+    Log.With(tenant, order.CustomerId, level);
+    Log.Info($"outer");
+    Inner();
+    Override();
+    Log.Info($"outer again");
+}
+
+void Inner() {
+    let region = "eu";
+    Log.With(region);
+    Log.Info($"inner");
+}
+
+void Override() {
+    let tenant = "mine";
+    Log.Info($"override {tenant}");
+}
+
+public void After() {
+    Log.Info($"after");
+}
+
+async void Child() {
+    Log.Info($"child");
+}
+
+public async void Tasks() {
+    let job = "j-1";
+    Log.With(job);
+    let t = Child();
+    await t;
+}
+
+public void Panics() {
+    Log.Info($"before the panic");
+    Log.Debug($"off, but on the trail");
+    panic("it broke");
+}

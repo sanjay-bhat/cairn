@@ -16,6 +16,9 @@ use crate::syntax::ast::{Arg, Expr, ExprKind, Ident, Lit, StrSegment};
 
 pub const LEVELS: &[&str] = &["Debug", "Info", "Warn", "Error"];
 
+/// `Log`'s members: the levels, and `With` (decision 0087).
+const MEMBERS: &[&str] = &["Debug", "Info", "Warn", "Error", "With"];
+
 /// Whether `e` names its value: `cents`, `order.Id`, `this.Total`.
 pub fn names_itself(e: &Expr) -> bool {
     match &e.kind {
@@ -66,7 +69,7 @@ pub fn snake(name: &str) -> String {
 impl Checker<'_> {
     /// `Log.Info` with no call: not a value.
     pub(super) fn log_member(&mut self, name: &Ident, span: Span) -> Ty {
-        if !LEVELS.contains(&name.name.as_str()) {
+        if !MEMBERS.contains(&name.name.as_str()) {
             self.log_unknown(name);
             return Ty::Unknown;
         }
@@ -87,8 +90,8 @@ impl Checker<'_> {
             format!("`Log` has no member `{}`", name.name),
             name.span,
         )
-        .with_label("it has `Debug`, `Info`, `Warn` and `Error`");
-        if let Some(s) = super::symbols::suggest(&name.name, LEVELS.iter().copied()) {
+        .with_label("it has `Debug`, `Info`, `Warn`, `Error` and `With`");
+        if let Some(s) = super::symbols::suggest(&name.name, MEMBERS.iter().copied()) {
             d = d.with_fix(
                 format!("change it to `{s}`"),
                 vec![Edit {
@@ -102,6 +105,9 @@ impl Checker<'_> {
 
     /// `Log.Info(message, error: e)`.
     pub(super) fn log_call(&mut self, name: &Ident, args: &[Arg], span: Span) -> Ty {
+        if name.name == "With" {
+            return self.log_with(args, span);
+        }
         if !LEVELS.contains(&name.name.as_str()) {
             self.args_unknown(args);
             self.log_unknown(name);
@@ -181,6 +187,53 @@ impl Checker<'_> {
         if let Some(e) = error {
             let t = self.value(&e.value, None);
             self.printable(&e.value, &t, "log");
+        }
+        Ty::Void
+    }
+}
+
+impl Checker<'_> {
+    /// `Log.With(order.Id, customerId)` (decision 0087): attributes on every record until
+    /// the function returns, each value a name or a chain of members, named as a message's
+    /// values are. It is one of its function's own statements, so it runs at most once a
+    /// call and its attributes are plainly the function's (C0300).
+    fn log_with(&mut self, args: &[Arg], span: Span) -> Ty {
+        if self.stmt_expr != Some(span) || self.block_ends.len() != self.own_depth {
+            self.err(
+                Diagnostic::error("C0300", "`Log.With` is a statement of its function's own body", span)
+                    .with_label("inside a block, a loop or an expression")
+                    .with_note("its attributes last until the function returns, so it is written where the function's body is, not in an `if`, a loop or another call"),
+            );
+        }
+        if args.is_empty() {
+            self.err(
+                Diagnostic::error(
+                    "C0205",
+                    "`Log.With` needs a value to add to the records",
+                    span,
+                )
+                .with_label("nothing to add")
+                .with_note("as in `Log.With(order.Id, customerId)`"),
+            );
+        }
+        for a in args {
+            let t = self.value(&a.value, None);
+            if let Some(n) = &a.name {
+                self.err(
+                    Diagnostic::error("C0205", "`Log.With`'s values are named by what they are, not by a name before them", n.span)
+                        .with_label("a name of its own")
+                        .with_note("`Log.With(order.Id)` gives the attribute `order.id`; to name it otherwise, write it in a `let` of that name first"),
+                );
+                continue;
+            }
+            self.printable(&a.value, &t, "log");
+            if !names_itself(&a.value) {
+                self.err(
+                    Diagnostic::error("C0297", "a value `Log.With` adds needs a name", a.value.span)
+                        .with_label("not a name or a member of one")
+                        .with_note("the name is the attribute the records carry: write it in a `let` first, as in `let total = a + b;` and `Log.With(total)`"),
+                );
+            }
         }
         Ty::Void
     }

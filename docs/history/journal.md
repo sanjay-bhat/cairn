@@ -4652,3 +4652,49 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   showed npm's own `0.0.0-stage` placeholder, and the staging page was empty, before `0.0.0`
   came through as `latest`. The passkey prompt failed silently while his password manager's
   extension was locked. Registry publishing proper stays for Phase 8 (decision 0086).
+
+
+## 2026-12-17: research O, the wedge
+
+- **Attempt.** An independent agent, reading only and searching with generic terms, asked
+  whether "the safest way to run code a model wrote" is Cairn's wedge, who needs it, what
+  the smallest convincing milestone is, and how MoonBit (added at Sanjay's request), Gleam,
+  Kotlin, Swift, C# and Roc compare.
+- **What happened.** It found the idea right but crowded. Sandboxes (E2B, Daytona, Modal)
+  and small interpreters with nothing granted (Cloudflare's Dynamic Workers, Pydantic's
+  Monty, Vercel's Run) all check while running. EPFL's TACIT already type-checks
+  agent-written Scala for capabilities before running it. MoonBit has no permission model.
+  Its advice: pitch "the check before the sandbox", make code mode the first milestone of
+  Phase 5 with a public benchmark against TypeScript and Monty, and lead with permissions,
+  not syntax. Kept as `docs/research/2026-12-17-wedge.md`, fifteen rows to validate.
+- **Decided.** Sanjay chose to finish milestone 7's logs and tracing first.
+
+## 2026-12-18: logs and tracing (decision 0087)
+
+- **Decided.** Four of Sanjay's choices, all as recommended. `Log.With` is named as holes are.
+  A valid incoming `traceparent` is taken, but the request id stays the server's. A trace
+  goes out only to hosts in `CAIRN_TRACE_TO`, which amends 0073's "everywhere but a model".
+  A release build keeps `Debug` unless `[log] release` says otherwise.
+- **Attempt.** The loader needed to know which task was running inside any host call, for
+  `Log.With`, a request's trace and the trail. Changing every import to pass the task was the
+  first idea. **What happened.** The module already exports its `cairn.task` global, saved
+  and restored around every pause, so it holds the running task whenever the program calls
+  the host. Each task gets a context (its root's trace and trail, its own attributes), a
+  task started takes a copy, and a binding's wrapper sets `calling` for the length of its
+  first, synchronous run, which is how the loader's own HTTP and serving modules find it.
+- **Caught.** Taking a `Log.With` off on every way out of a function meant finding every
+  way out. `?` turned out to return without closing the function's owner, so tasks a
+  function had started ran on after it returned through `?`, which `return` never let
+  happen. Fixed. `tests/corpus/run/question-mark-cancels-tasks.crn` holds it.
+- **What happened.** A served panic now writes one `FATAL` record, in place of milestone 6's
+  `http.request.panic`. Two serving scripts looked for the old one and were changed. On a
+  terminal the panic's own report is what a person reads, so the record is drawn only in
+  JSON, through a host's own log, or for a served request; the trail is printed under the
+  report instead.
+- **Measured.** Hello world's loader grew from 36,235 bytes to 38,327, because what every
+  program shares (the context helpers, `hostEnv`, the trail under a panic's report) is
+  outside any region. Still inside decision 0007's budget: 38.7 KB raw, 11.4 KB compressed.
+- **Built.** `cairn check --emit logs` reads the built module's own `cairn.logs` table, so
+  it lists what the loader will see. `--emit wire` reads the code, as `--emit reach` does,
+  and both are in `--emit reach` for the Action. A request's "reads" are the `Json<T>` calls
+  in the function that makes it: an approximation, said so in the spec.

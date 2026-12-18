@@ -1004,6 +1004,8 @@ impl FnGen<'_, '_> {
     /// Ends an owner's frame, on any way out of it: cancels what its owner still has
     /// running and waits for it to stop (or hands it on), and puts back its caller's.
     pub(super) fn close_owner(&mut self) {
+        // `Log.With`'s attributes are the function's, whatever way it leaves (decision 0087).
+        self.close_with();
         let Some((outer, hands)) = self.owner_frame else {
             return;
         };

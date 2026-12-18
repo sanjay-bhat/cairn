@@ -77,8 +77,18 @@ stderr and you have the access log; there is nothing to configure.
 - `CAIRN_LOG=debug`, `warn` or `off` changes the level, and `CAIRN_LOG=info,Acme.Billing=debug`
   changes it per namespace.
 - `CAIRN_LOG_STREAM=stdout` sends the records to stdout instead.
-- A panic's message, its stack and any Cairn name stay in the log, under the request's id.
-  The `500` carries the id and nothing else, in `X-Request-Id` and in its body.
+- A panic's message, its stack and any Cairn name stay in the log, under the request's id,
+  as one `FATAL` record with the trail of what led to it (`cairn.crumbs`: the request's log
+  calls and requests out, names and numbers only). The `500` carries the id and nothing
+  else, in `X-Request-Id` and in its body.
+- Every record of a request carries `trace_id` and `span_id`
+  ([decision 0087](decisions/0087-logs-and-tracing-as-built.md)). A proxy or a service that
+  sends `traceparent` joins its trace; otherwise each request starts its own.
+- Requests your service makes send `traceparent` only to the hosts you list:
+  `CAIRN_TRACE_TO=billing.internal.example,*.svc.cluster.local`. List only your own
+  services. With nothing listed, no trace id leaves the machine.
+- `[log] crumbs = 50` in `cairn.toml` sets the trail's length (`0` turns it off), and
+  `[log] release = "info"` leaves `Log.Debug` out of `cairn build --release`.
 
 ## 6. Stopping
 

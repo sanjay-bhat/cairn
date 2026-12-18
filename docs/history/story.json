@@ -4046,6 +4046,32 @@
       "decision:0049",
       "decision:0075"
      ]
+    },
+    {
+     "id": "d0087-logs-and-tracing",
+     "title": "Which voyage is this?",
+     "scene": "fork",
+     "caption": "Every request gets a trace id that all its log lines share, and `Log.With` stamps lines until its function returns. The trace goes out only to hosts the operator lists. A panic carries the last few steps that led to it, names and numbers only.",
+     "options": [
+      {
+       "label": "Trace ids out only to listed hosts",
+       "chosen": true
+      },
+      {
+       "label": "To every host but a model's"
+      }
+     ],
+     "says": [
+      {
+       "who": "record",
+       "text": "With none named, nothing is sent: a third party sees no trace id."
+      }
+     ],
+     "sources": [
+      "decision:0087",
+      "decision:0073",
+      "decision:0075"
+     ]
     }
    ]
   },

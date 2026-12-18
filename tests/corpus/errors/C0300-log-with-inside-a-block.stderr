@@ -1,0 +1,7 @@
+error[C0300]: `Log.With` is a statement of its function's own body
+  --> errors/C0300-log-with-inside-a-block.crn:7:9
+   |
+ 7 |         Log.With(order.Id);
+   |         ^^^^^^^^^^^^^^^^^^ inside a block, a loop or an expression
+   = note: its attributes last until the function returns, so it is written where the function's body is, not in an `if`, a loop or another call
+

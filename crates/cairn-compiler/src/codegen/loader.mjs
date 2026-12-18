@@ -151,6 +151,46 @@ const asIntN = BigInt.asIntN;
 // whether or not the module has any.
 const OFFERED = Symbol("offered");
 
+// A setting from the host's environment, or undefined where it has none or keeps it from
+// the program (Deno without `--allow-env`, a browser).
+function hostEnv(name) {
+  try {
+    if (isNode) return process.env[name];
+    if (HOST === "deno") return Deno.env.get(name);
+  } catch {
+    // Deno without `--allow-env`: as if unset.
+  }
+  return undefined;
+}
+
+// The context of what is running (decision 0087). Each task has one: its root's trace and
+// crash trail, which every task of a request shares, and the `Log.With` attributes it has
+// now, which are its own. `calling` is the context of the code that called a binding, for
+// as long as its JavaScript runs before it first waits, so that the loader's own modules (a
+// request going out, a server's next request) know whose it is.
+let calling = null;
+// The crash trail's length: `[log] crumbs`, from the module's `cairn.logs` section.
+const TRAIL = { length: 50 };
+const getRandom = globalThis.crypto?.getRandomValues?.bind(globalThis.crypto);
+const randomHex = (bytes) => {
+  const b = new Uint8Array(bytes);
+  getRandom?.(b);
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+};
+// A root: a request, a test, the entry file's statements, a call the host makes into the
+// program. Its trace is W3C Trace Context's, in lowercase hex, or null until it has one.
+const rootOf = (trace = null, parent = null, sampled = true) => ({ __proto__: null, trace, span: trace === null ? null : randomHex(8), parent, sampled, crumbs: [] });
+// A crumb: names and numbers only, never a value (decision 0075).
+const crumb = (root, c) => {
+  if (TRAIL.length <= 0) return null;
+  const crumbs = root.crumbs;
+  crumbs.push(c);
+  if (crumbs.length > TRAIL.length) crumbs.splice(0, crumbs.length - TRAIL.length);
+  return c;
+};
+
 // @region bindings: left out of a module with no `extern` and no log (`loader_js_for`).
 // What a value from JavaScript must be to cross into each Cairn type, checked as it is,
 // never converted (decision 0068): `"5"` is not an `int`, and `2 ** 32` doesn't wrap.
@@ -544,12 +584,16 @@ export function bindExterns(module, modules, hooks) {
         let given;
         let threw = false;
         hooks.enter();
+        // Whose call it is, for the loader's own modules (decision 0087).
+        const outer = calling;
+        calling = hooks.context?.() ?? null;
         try {
           given = apply(fn, self, args);
         } catch (e) {
           given = e;
           threw = true;
         } finally {
+          calling = outer;
           hooks.leave();
           lease.inside = false;
         }
@@ -1315,16 +1359,6 @@ const MAX_TEXT = 8192;
 const MAX_LIST = 100;
 const MAX_NEST = 8;
 
-function hostEnv(name) {
-  try {
-    if (isNode) return process.env[name];
-    if (HOST === "deno") return Deno.env.get(name);
-  } catch {
-    // Deno without `--allow-env`: as if unset.
-  }
-  return undefined;
-}
-
 // `info,Acme.Billing=debug`: a level for all, and one for a namespace and those inside it;
 // `off` writes nothing.
 function levelsFrom(spec) {
@@ -1416,12 +1450,23 @@ function drawn(r, color) {
   return `${paint("90", time)} ${paint(shade, level)} ${r.logger.name}  ${escapeControl(r.message)}${attrs.length ? "  " + attrs.join("  ") : ""}${err}${where}`;
 }
 
-function makeLogs(module, options) {
+// A value a `Log.With` holds, copied into each record it goes on, so that what a record
+// adds beside it never reaches the next.
+const copied = (v) => {
+  if (v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map(copied);
+  const out = {};
+  for (const k of Object.keys(v)) define(out, k, copied(v[k]));
+  return out;
+};
+
+function makeLogs(module, options, context = () => null) {
   const lines = sectionLines(module, "cairn.logs").map((l) => JSON.parse(l));
   // A module that never logs has no section, and the host may still write records of its
   // own for it (`emit`).
   const events = lines.slice(0, -1);
   const head = lines.at(-1) ?? { __proto__: null };
+  if (isInteger(head.crumbs) && head.crumbs >= 0 && head.crumbs <= 1000) TRAIL.length = head.crumbs;
   const cx = { __proto__: null, types: head.types ?? {}, bytesOut: () => new Uint8Array(0), bytesIn: () => undefined };
   const levels = levelsFrom(options.logLevel ?? hostEnv("CAIRN_LOG"));
   const threshold = (logger) => {
@@ -1456,6 +1501,14 @@ function makeLogs(module, options) {
   let seq = 0;
   const counts = new Map();
   let second = 0;
+  // The crumb of the event last asked about, which its record, if written, gives its `seq`.
+  let asked = null;
+  // The trace a record carries, after its logger.
+  const traceOf = (record, root) => {
+    if (!root || root.trace === null) return;
+    record.trace_id = root.trace;
+    record.span_id = root.span;
+  };
   const send = (record) => {
     if (sink) return sink(record);
     if (isNode || HOST === "deno") return write(terminal ? drawn(record, true) : jsonLine(record));
@@ -1466,6 +1519,9 @@ function makeLogs(module, options) {
   const imports = {
     log_on(k) {
       const e = events[k];
+      // Every call leaves a crumb, written or not (decision 0075).
+      const ctx = context();
+      asked = e && ctx ? crumb(ctx.root, { level: e.level, event: e.event }) : null;
       if (!e || LEVELS[e.level] < threshold(e.logger)) return 0;
       // At most 100 a second for each event, then one in a hundred; a warning or worse,
       // always.
@@ -1485,6 +1541,11 @@ function makeLogs(module, options) {
       const record = { timestamp: new Date().toISOString(), level: e.level, message: limited(message, 0, cut), event: e.event };
       for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
       record.logger = { name: e.logger };
+      const ctx = context();
+      traceOf(record, ctx?.root);
+      // `Log.With`'s attributes first, the earlier under the later, and the record's own
+      // over them all (decision 0087).
+      if (ctx) for (const [name, value] of ctx.attrs) put(record, RESERVED.has(name.split(".")[0]) ? `attributes.${name}` : name, copied(value));
       for (let i = 0; i < e.attrs.length; i++) {
         const [name, d] = e.attrs[i];
         const value = limited(toShape(d, values[i], cx, false), 0, cut);
@@ -1505,22 +1566,62 @@ function makeLogs(module, options) {
       }
       if (e.file) record.code = { file: { path: e.file }, line: { number: e.line } };
       record.seq = ++seq;
+      if (asked !== null && asked.event === e.event) asked.seq = record.seq;
+      asked = null;
       if (cut.any) record.cairn = { truncated: true };
       send(record);
     },
+    // `Log.With` (decision 0087): its attributes, worked out once, on the task's until the
+    // function that ran it returns.
+    log_with(k, values) {
+      const e = events[k];
+      const ctx = context();
+      if (!e || !ctx) return;
+      const cut = { any: false };
+      for (let i = 0; i < e.attrs.length; i++) {
+        const [name, d] = e.attrs[i];
+        ctx.attrs.push([name, limited(toShape(d, values[i], cx, false), 0, cut)]);
+      }
+    },
+    log_mark() {
+      return context()?.attrs.length ?? 0;
+    },
+    log_unwith(mark) {
+      const ctx = context();
+      if (ctx && ctx.attrs.length > mark) ctx.attrs.length = mark;
+    },
+  };
+  // A record the host writes itself, as the program's own are written: the line for each
+  // request served (decision 0073). `attrs` is dotted names and plain values.
+  const emit = (level, logger, event, message, attrs, root) => {
+    if (LEVELS[level] < threshold(logger)) return;
+    const record = { timestamp: new Date().toISOString(), level, message, event };
+    for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
+    record.logger = { name: logger };
+    traceOf(record, root);
+    for (const [name, value] of attrs) put(record, name, value);
+    record.seq = ++seq;
+    send(record);
   };
   return {
     imports,
-    // A record the host writes itself, as the program's own are written: the line for
-    // each request served (decision 0073). `attrs` is dotted names and plain values.
-    emit(level, logger, event, message, attrs) {
-      if (LEVELS[level] < threshold(logger)) return;
-      const record = { timestamp: new Date().toISOString(), level, message, event };
-      for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
-      record.logger = { name: logger };
-      for (const [name, value] of attrs) put(record, name, value);
-      record.seq = ++seq;
-      send(record);
+    emit,
+    // A panic, as one `FATAL` record (decision 0087): the Cairn frames as `error.stack`,
+    // and what led to it as `cairn.crumbs`. On a terminal the panic's own report is what a
+    // person reads, and it isn't drawn twice.
+    panic(panic, root, more = [], always = more.length > 0) {
+      // A program that never logs reports a panic as it always has, whichever loader runs it.
+      if (!always && lines.length === 0) return;
+      if (!always && !sink && terminal && (isNode || HOST === "deno")) return;
+      const attrs = [
+        ...more,
+        ["error.kind", "Panic"],
+        ["error.message", panic.message],
+        ["error.stack", cairnFrames(panic).join("\n")],
+      ];
+      const crumbs = panic.crumbs ?? root?.crumbs ?? [];
+      if (crumbs.length > 0) attrs.push(["cairn.crumbs", crumbs]);
+      emit("FATAL", "cairn", "panic", panic.message, attrs, root);
     },
   };
 }
@@ -1544,7 +1645,33 @@ const httpFail = (name, message) => {
 
 // Sends a request and follows its redirects to the response that isn't one, with the rules
 // above, and gives it with what aborts it. `timeoutMs` runs from the start until `settle`.
-async function httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal) {
+// Where a request out may send its trace: only the hosts the host lists in
+// `CAIRN_TRACE_TO`, `api.internal.example` or `*.internal.example` for those under it
+// (decision 0087). With none listed, no third party ever sees a trace id.
+let traceTo = null;
+const traceAllowed = (hostname) => {
+  traceTo ??= String(hostEnv("CAIRN_TRACE_TO") ?? "")
+    .split(",")
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  const host = hostname.toLowerCase();
+  return traceTo.some((p) => (p.startsWith("*.") ? host.endsWith(p.slice(1)) && host.length > p.length - 1 : host === p));
+};
+// A request out's crumb (decision 0075): its method, its host, and its status or how it
+// failed, with how long it took. Never its path, its query or a header.
+const httpCrumb = (ctx, method, url, began, status, failed) => {
+  if (!ctx) return;
+  let host = "";
+  try {
+    host = new URL(url).host;
+  } catch {}
+  const c = { http: String(method).toUpperCase(), host, ms: Math.round(performance.now() - began) };
+  if (failed === undefined) c.status = status;
+  else c.failed = failed;
+  crumb(ctx.root, c);
+};
+
+async function httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx = null) {
   // A body sent as bytes goes as they are (decision 0082).
   if (raw !== undefined) body = raw;
   const fail = httpFail;
@@ -1565,6 +1692,8 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
   else signal.addEventListener("abort", () => controller.abort(), { once: true });
   let headerNames = names;
   let headerValues = values;
+  // A program that sets `traceparent` itself has chosen to; the host adds none.
+  const ownTrace = names.some((n) => String(n).toLowerCase() === "traceparent");
   try {
     for (let hop = 0; ; hop++) {
       if (at.protocol !== "http:" && at.protocol !== "https:") throw fail("Refused", `only http and https are requested, not \`${at.protocol}\``);
@@ -1574,6 +1703,16 @@ async function httpReach(method, url, names, values, body, raw, contentType, tim
         if (body !== undefined && contentType !== "" && !headers.has("content-type")) headers.set("content-type", contentType);
       } catch {
         throw fail("Refused", "a header's name or value isn't one HTTP allows");
+      }
+      // Each hop is held to the list again, so a listed host that redirects elsewhere
+      // doesn't pass the trace on.
+      if (ctx !== null && !ownTrace && traceAllowed(at.hostname)) {
+        const root = ctx.root;
+        if (root.trace === null) {
+          root.trace = randomHex(16);
+          root.span = randomHex(8);
+        }
+        headers.set("traceparent", `00-${root.trace}-${root.span}-${root.sampled ? "01" : "00"}`);
       }
       let response;
       try {
@@ -1635,8 +1774,22 @@ function httpHeaders(response) {
 }
 
 async function httpSend(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal) {
+  // Whose request it is, read before anything waits (decision 0087).
+  const ctx = calling;
+  const began = performance.now();
+  try {
+    const sent = await httpGet(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx);
+    httpCrumb(ctx, method, url, began, sent.Code);
+    return sent;
+  } catch (e) {
+    httpCrumb(ctx, method, url, began, undefined, e instanceof Error ? e.name : "Error");
+    throw e;
+  }
+}
+
+async function httpGet(method, url, names, values, body, raw, contentType, timeoutMs, maxBytes, maxRedirects, signal, ctx) {
   const fail = httpFail;
-  const { response, controller, timedOut, settle } = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal);
+  const { response, controller, timedOut, settle } = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
   try {
     // The body, up to the limit and no further.
     const limit = Number(maxBytes);
@@ -1699,7 +1852,16 @@ const httpClose = (id) => {
 };
 
 async function httpStream(method, url, names, values, body, raw, contentType, timeoutMs, idleMs, maxRedirects, signal) {
-  const reached = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal);
+  const ctx = calling;
+  const began = performance.now();
+  let reached;
+  try {
+    reached = await httpReach(method, url, names, values, body, raw, contentType, timeoutMs, maxRedirects, signal, ctx);
+  } catch (e) {
+    httpCrumb(ctx, method, url, began, undefined, e instanceof Error ? e.name : "Error");
+    throw e;
+  }
+  httpCrumb(ctx, method, url, began, reached.response.status);
   // The head has come: from here the limit is on each wait for more.
   reached.settle();
   const id = `${++httpStreamCount}`;
@@ -2044,7 +2206,22 @@ async function serveListen(hostname, port, answer, web) {
 
 // One server for a program, shared by every instance of it. `spawn` makes one more
 // instance and runs it; `emit` writes a log record.
-function makeServer(options, spawn, emit) {
+// A request's trace (decision 0087): from its `traceparent` when there is one, and one
+// only, of version `00`, in lowercase hex, its ids not all zeros; otherwise a new one.
+const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+function traceFrom(headers) {
+  let given = null;
+  for (const [name, value] of headers) {
+    if (name !== "traceparent") continue;
+    if (given !== null) return rootOf(randomHex(16));
+    given = String(value).trim();
+  }
+  const m = given === null ? null : TRACEPARENT.exec(given);
+  if (m && !/^0+$/.test(m[1]) && !/^0+$/.test(m[2])) return rootOf(m[1], m[2], (parseInt(m[3], 16) & 1) === 1);
+  return rootOf(randomHex(16));
+}
+
+function makeServer(options, spawn, emit, panicLog) {
   const config = options.serve !== null && typeof options.serve === "object" ? options.serve : { __proto__: null };
   const sized = (name) => (Number.isInteger(config[name]) && config[name] > 0 ? config[name] : SERVE_DEFAULTS[name]);
   const maxInstances = sized("instances");
@@ -2200,16 +2377,24 @@ function makeServer(options, spawn, emit) {
     const id = `${stamp}-${++count}`;
     method = String(method).toUpperCase();
     const path = url.split("?")[0].split("#")[0];
+    // Its trace: the caller's, from a valid `traceparent`, or a new one; and its own span
+    // (decision 0087). The request id stays the server's.
+    const root = traceFrom(headers);
     const done = (a, more = []) => {
       const ms = Math.round((performance.now() - began) * 1000) / 1000;
+      const extra = [];
+      if (root.parent !== null) extra.push(["parent_span_id", root.parent]);
+      // An answer of 5xx carries what led to it (decision 0075).
+      if (a.status >= 500 && root.crumbs.length > 0) extra.push(["cairn.crumbs", root.crumbs.slice()]);
       record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, [
         ["http.request.method", method],
         ["url.path", path],
         ["http.response.status_code", a.status],
         ["duration_ms", ms],
         ["http.request.id", id],
+        ...extra,
         ...more,
-      ]);
+      ], root);
       return a;
     };
     if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
@@ -2241,7 +2426,7 @@ function makeServer(options, spawn, emit) {
     }
     flat[5] = type;
     const a = await new Promise((resolve) => {
-      const job = { id, flat, raw, method, resolve, stream: null };
+      const job = { id, flat, raw, method, resolve, stream: null, root };
       const waiting = idle.shift();
       if (waiting) return waiting.give(job);
       // The queue's bound is on requests no instance is coming for: one being started,
@@ -2254,7 +2439,7 @@ function makeServer(options, spawn, emit) {
     if (a.full) return done(plain(503, "busy", undefined, [["retry-after", "1"]]));
     if (a.gone) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
     if (a.panic !== undefined) {
-      panicked(id, a.panic);
+      panicked(id, a.panic, root);
       return done(internal(id));
     }
     // A streamed answer: its head now, and its record when its stream is over, saying how
@@ -2273,14 +2458,13 @@ function makeServer(options, spawn, emit) {
 
   // A response never carries what a panic said or where it was: the log does, under the
   // id the response carries.
-  const panicked = (id, error) => {
+  const panicked = (id, error, root) => {
     const panic = asPanic(error);
-    const frames = panic ? cairnFrames(panic) : [];
-    emit("ERROR", "Std.Http", "http.request.panic", panic ? panic.message : String(error?.message ?? error), [
+    if (panic) return panicLog(panic, root, [["http.request.id", id]]);
+    emit("ERROR", "Std.Http", "http.request.panic", String(error?.message ?? error), [
       ["http.request.id", id],
       ["error.kind", "Panic"],
-      ["code.stacktrace", frames.join("\n")],
-    ]);
+    ], root);
   };
 
   // A streamed answer (decision 0083), between the instance that hands its items over and
@@ -2568,8 +2752,11 @@ function makeServer(options, spawn, emit) {
     mine.exports = {
       // The next request, as a list: whether there is one, its id, method, URL, body and
       // content type, then each header's name and value.
-      next: (signal) =>
-        new Promise((resolve, reject) => {
+      next: (signal) => {
+        // The task that asks takes on the request's trace, and starts it with no
+        // `Log.With` attributes (decision 0087).
+        const ctx = calling;
+        return new Promise((resolve, reject) => {
           if (!mine.asked) {
             mine.asked = true;
             mine.entered = true;
@@ -2588,6 +2775,10 @@ function makeServer(options, spawn, emit) {
           const give = (job) => {
             mine.given = true;
             mine.current = job;
+            if (ctx) {
+              ctx.root = job.root;
+              ctx.attrs = [];
+            }
             resolve(job.flat);
           };
           const job = queue.shift();
@@ -2599,7 +2790,8 @@ function makeServer(options, spawn, emit) {
             if (at >= 0) idle.splice(at, 1);
             reject(new Error("cancelled"));
           });
-        }),
+        });
+      },
       // A streamed answer (decision 0083): its head, which goes out at once; its items, each
       // taken when the reader has taken the last; a wait that ends when the reader goes;
       // and its end. The request stays this instance's until then.
@@ -2656,7 +2848,7 @@ function makeServer(options, spawn, emit) {
       leave();
       sent();
       if (job?.stream) {
-        panicked(job.id, error);
+        panicked(job.id, error, job.root);
         job.stream.abort("panic");
       } else if (job) job.resolve({ panic: error });
       else if (served && !stopped) {
@@ -4152,7 +4344,15 @@ export async function instantiate(given = {}) {
   const enders = [];
   // Set once the tasks exist, below: how an `async extern`'s task waits.
   let waitForExtern = null;
-  const logs = makeLogs(module, options);
+  // What is running now (decision 0087): the context of the task whose number the program's
+  // own `cairn.task` holds, which is right whenever the program calls the host; outside any
+  // task, the instance's own.
+  const base = { root: rootOf(), attrs: [] };
+  const contextNow = () => {
+    const g = wasm["cairn.task"];
+    return (g !== undefined && tasks.get(g.value)?.ctx) || base;
+  };
+  const logs = makeLogs(module, options, contextNow);
   // A program that serves (decision 0078): the server every instance of it shares, which
   // the first instance makes and hands to each one it starts, and this instance's place
   // in it.
@@ -4161,7 +4361,7 @@ export async function instantiate(given = {}) {
   const serve = () => {
     if (!server) {
       const again = (asked) => instantiate({ ...options, module, serving: server, seated: asked });
-      server = options.serving ?? makeServer(options, again, (...record) => logs.emit?.(...record));
+      server = options.serving ?? makeServer(options, again, (...record) => logs.emit?.(...record), (...record) => logs.panic?.(...record));
       seat = server.seat(options.serving ? options.seated : undefined);
       seat.enter = () => call("main");
       seat.cancel = () => {
@@ -4172,6 +4372,7 @@ export async function instantiate(given = {}) {
   };
   const bound = bindExterns(module, options.modules, {
     serve,
+    context: contextNow,
     suspending: (f) => (waiting ? new WebAssembly.Suspending(f) : f),
     granted: (capability) => granted.some((g) => covers(g, capability)),
     wait: (me, settled, abort, zero) => waitForExtern(me, settled, abort, zero),
@@ -4371,6 +4572,14 @@ export async function instantiate(given = {}) {
   const end = (error) => {
     const was = over;
     over = true;
+    // A panic: what led to it goes with it, and outside a server, which writes its own,
+    // its record (decision 0087).
+    const panic = !was && error !== ENDED ? asPanic(error) : undefined;
+    if (panic) {
+      const ctx = contextNow();
+      panic.crumbs = ctx.root.crumbs.slice();
+      if (!seat) logs.panic?.(panic, ctx.root);
+    }
     if (!was) {
       for (const f of enders) {
         try {
@@ -4510,7 +4719,9 @@ export async function instantiate(given = {}) {
     cairn.task_start = (start, owner) => {
       if (over) throw ENDED;
       const id = nextTask++;
-      const task = { id, owner, cancelled: false, finished: false, wake: null };
+      // A copy of what the task that starts it has (decision 0087).
+      const from = contextNow();
+      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: from.attrs.slice() } };
       tasks.set(id, task);
       owners.get(owner)?.add(task);
       const outer = left;
@@ -4668,7 +4879,8 @@ export async function instantiate(given = {}) {
       // neither yields, finishes nor pauses has panicked, and the code that asked doesn't
       // run another line.
       const id = nextTask++;
-      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null };
+      const from = contextNow();
+      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: from.attrs.slice() } };
       tasks.set(id, producer);
       stream.producer = producer;
       const outer = left;
@@ -4770,7 +4982,7 @@ export async function instantiate(given = {}) {
     }
     // A root of its own: the code it runs belongs to it until it starts a task.
     const id = nextTask++;
-    const root = { id, cancelled: false, finished: false, wake: null };
+    const root = { id, cancelled: false, finished: false, wake: null, ctx: { root: rootOf(), attrs: [] } };
     tasks.set(id, root);
     if (name === "main" && seat) seat.entered = true;
     const fresh = [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0], ["cairn.task.started", 0]];
@@ -5118,12 +5330,23 @@ export async function run() {
     if (!panic) throw error;
     let frames = cairnFrames(panic).map((f) => (f.startsWith("...") ? `    ${f}` : `    at ${f}`));
     if (frames.length === 0) frames = ["    (build without --release to see where)"];
-    console.error(["panic: " + panic.message, ...frames].join("\n"));
+    // On a terminal, where its record isn't drawn, what led to it (decision 0087).
+    const tty = isNode ? !!process.stderr.isTTY : HOST === "deno" ? Deno.stderr.isTerminal() : false;
+    const trail = tty ? (panic.crumbs ?? []).map((c) => `    ${crumbLine(c)}`) : [];
+    if (trail.length > 0) trail.unshift("  after:");
+    console.error(["panic: " + panic.message, ...frames, ...trail].join("\n"));
     return 101;
   } finally {
     Error.stackTraceLimit = limit;
     if (watch) process.removeListener("beforeExit", stuck);
   }
+}
+
+// A crumb as a person reads it: `INFO charging {order.id}`, `GET api.example.com 200 12 ms`.
+function crumbLine(c) {
+  const text = (v) => String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (ch) => `\\u{${ch.charCodeAt(0).toString(16)}}`);
+  if (c.http !== undefined) return text(`${c.http} ${c.host} ${c.failed ?? c.status} ${c.ms} ms`);
+  return text(`${c.level.padEnd(5)} ${c.event}`);
 }
 
 async function isMainModule() {

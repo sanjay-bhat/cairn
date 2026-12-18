@@ -102,7 +102,7 @@ for (const line of evil.split("\n").filter((l) => l.includes("evil.example") || 
 
 // Nothing changed: said so in one line.
 const same = summary(".", head, head, { diagnostics: [] });
-assert.ok(same.includes("No change to what the code may do, its interface, the places that can stop it, or its holes."), same);
+assert.ok(same.includes("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, or what crosses its edge."), same);
 assert.ok(same.includes("**Check:** 0 errors, 0 warnings."), same);
 // A base with no report (the path is new in this pull request) counts everything as new.
 assert.ok(summary(".", {}, head, { diagnostics: [] }).includes("**Net**, new: needed by `Load`"));
@@ -120,5 +120,33 @@ for (const line of mods.split("\n").filter((l) => l.includes("@evil"))) {
   const outside = line.split("`").filter((_, i) => i % 2 === 0).join("");
   assert.ok(!/@/.test(outside), `outside a code span: ${line}`);
 }
+
+// What the program logs and what crosses its edge (decision 0087): an event that moved isn't
+// new; a changed template or attribute is; a new request out, server or binding is shown.
+const event = (line, e, attrs) => ({ level: "INFO", event: e, attributes: attrs, logger: "Acme", file: "src/a.crn", line });
+const logsBase = { ...head, logs: [event(3, "charging {cents}", [{ name: "cents", type: "int" }]), event(5, "done", [])], wire: { out: [], serves: [], externs: [] } };
+const logsHead = {
+  ...head,
+  logs: [
+    { with: true, attributes: [{ name: "order.id", type: "string" }], logger: "Acme", file: "src/a.crn", line: 2 },
+    event(4, "charging {cents}", [{ name: "cents", type: "int" }]),
+    event(6, "done {order.id}", [{ name: "order.id", type: "string" }]),
+  ],
+  wire: {
+    out: [{ call: "Http.Get", to: '$"https://api.example/{id}"', file: "src/a.crn", line: 8, in: "Load", reads: ["Repo"], writes: [], reachedFrom: ["the program"] }],
+    serves: [{ handler: "Handle", file: "src/main.crn", line: 3, reads: ["Order"], writes: ["Receipt"], reachedFrom: ["the program"] }],
+    externs: [{ name: "Burst", module: "burst", js: "burst", async: false, params: ["int"], returns: "void", file: "src/fx.crn", line: 2, reachedFrom: [] }],
+  },
+};
+const edge = summary(".", logsBase, logsHead, { diagnostics: [] });
+assert.ok(edge.includes("**What the program logs**: 2 new or changed, 1 gone."), edge);
+assert.ok(edge.includes("- `Log.With` of `order.id: string` (`src/a.crn:2`)"), edge);
+assert.ok(edge.includes("- INFO `done {order.id}` with `order.id: string` (`src/a.crn:6`)"), edge);
+assert.ok(edge.includes("- gone: INFO `done` (`src/a.crn:5`)"), edge);
+assert.ok(!edge.includes("charging"), edge);
+assert.ok(edge.includes("- a request out: `Http.Get` to `$\"https://api.example/{id}\"` in `Load` (`src/a.crn:8`), reading `Repo`"), edge);
+assert.ok(edge.includes("- served by `Handle` (`src/main.crn:3`), taking `Order`, answering `Receipt`"), edge);
+assert.ok(edge.includes("- a binding: `Burst(int)` gives `void`, from `burst` (`src/fx.crn:2`)"), edge);
+assert.ok(!summary(".", logsHead, logsHead, { diagnostics: [] }).includes("crosses the program's edge** ("));
 
 console.log("action: annotations and summary ok");

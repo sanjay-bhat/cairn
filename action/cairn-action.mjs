@@ -154,7 +154,52 @@ export function summary(path, base, head, check) {
     changed = true;
     out.push(`**Holes left** (\`todo()\`): ${newHoles.length} new.`, ...listed(newHoles, (h) => `- \`${code(h.file)}:${Number(h.line) || 0}\`: \`${code(h.code)}\``), "");
   }
-  if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, or its holes.", "");
+  // What the program logs (decision 0087): an event is its level, its template and its
+  // attributes, wherever it moved to.
+  const names = (e) => (e.attributes ?? []).map((a) => `${a.name}: ${a.type}`).join(", ");
+  const eventKey = (e) => (e.with ? `with\u0000${names(e)}` : `${e.level}\u0000${e.event}\u0000${names(e)}`);
+  const eventLine = (e) =>
+    e.with
+      ? `\`Log.With\` of \`${code(names(e))}\` (\`${code(e.file)}:${Number(e.line) || 0}\`)`
+      : `${code(e.level)} \`${code(e.event)}\`${names(e) ? ` with \`${code(names(e))}\`` : ""} (\`${code(e.file)}:${Number(e.line) || 0}\`)`;
+  if (Array.isArray(head.logs) && Array.isArray(base.logs)) {
+    const newEvents = added(head.logs, base.logs, eventKey);
+    const goneEvents = added(base.logs, head.logs, eventKey);
+    if (newEvents.length || goneEvents.length) {
+      changed = true;
+      out.push(
+        `**What the program logs**: ${newEvents.length} new or changed, ${goneEvents.length} gone.`,
+        ...listed(newEvents, (e) => `- ${eventLine(e)}`),
+        ...listed(goneEvents, (e) => `- gone: ${eventLine(e)}`),
+        "",
+      );
+    }
+  }
+
+  // What crosses the program's edge (decision 0087): requests out, what a server takes and
+  // answers, and the bindings to JavaScript.
+  const types = (l) => (l ?? []).join(", ");
+  const wire = (r) => r.wire ?? {};
+  const wireLines = [];
+  const outKey = (o) => `${o.call}\u0000${o.to}\u0000${types(o.reads)}\u0000${types(o.writes)}`;
+  for (const o of added(wire(head).out ?? [], wire(base).out ?? [], outKey)) {
+    const reads = o.reads?.length ? `, reading \`${code(types(o.reads))}\`` : "";
+    const writes = o.writes?.length ? `, sending \`${code(types(o.writes))}\`` : "";
+    wireLines.push(`- a request out: \`${code(o.call)}\` to \`${code(o.to)}\` in \`${code(o.in)}\` (\`${code(o.file)}:${Number(o.line) || 0}\`)${writes}${reads}`);
+  }
+  const serveKey = (v) => `${v.handler}\u0000${types(v.reads)}\u0000${types(v.writes)}`;
+  for (const v of added(wire(head).serves ?? [], wire(base).serves ?? [], serveKey)) {
+    wireLines.push(`- served by \`${code(v.handler)}\` (\`${code(v.file)}:${Number(v.line) || 0}\`), taking \`${code(types(v.reads)) || "no JSON"}\`, answering \`${code(types(v.writes)) || "no JSON"}\``);
+  }
+  const externKey = (x) => `${x.module}\u0000${x.js}\u0000${types(x.params)}\u0000${x.returns}`;
+  for (const x of added(wire(head).externs ?? [], wire(base).externs ?? [], externKey)) {
+    wireLines.push(`- a binding: \`${code(x.name)}(${code(types(x.params))})\` gives \`${code(x.returns)}\`, from \`${code(x.module ?? "the host")}\` (\`${code(x.file)}:${Number(x.line) || 0}\`)`);
+  }
+  if (wireLines.length) {
+    changed = true;
+    out.push("**What crosses the program's edge** (new or changed):", ...listed(wireLines, (l) => l), "");
+  }
+  if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, or what crosses its edge.", "");
   out.push("<sub>Read from the code by `cairn check --emit reach`, without running it.</sub>");
   return out.join("\n") + "\n";
 }

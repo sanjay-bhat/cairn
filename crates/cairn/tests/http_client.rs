@@ -325,3 +325,105 @@ fn requests_go_out_and_come_back_as_decision_0078_says() {
         "{err}"
     );
 }
+
+const TRACED: &str = r##"using Std.Http;
+uses Net, Dom;
+
+[Js("port", module: "test")]
+extern string Port() uses Dom;
+
+async void Run(string port) uses Net {
+    let listed = $"http://localhost:{port}";
+    let other = $"http://127.0.0.1:{port}";
+    Console.Print((await Http.Get($"{listed}/trace")).Unwrap().Text());
+    Console.Print((await Http.Get($"{listed}/trace")).Unwrap().Text());
+    Console.Print((await Http.Get($"{other}/trace")).Unwrap().Text());
+    Console.Print((await Http.Get($"{listed}/hop")).Unwrap().Text());
+    let mine = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00";
+    Console.Print((await Http.Get($"{listed}/trace", headers: ["traceparent": mine])).Unwrap().Text());
+}
+
+await Run(Port());
+"##;
+
+const TRACE_HOST: &str = r##"import { createServer } from "node:http";
+const traces = new Set();
+const server = createServer((req, res) => {
+  if (req.url === "/hop") {
+    res.statusCode = 302;
+    res.setHeader("location", `http://127.0.0.1:${server.address().port}/trace`);
+    return res.end();
+  }
+  const t = req.headers.traceparent;
+  if (t === undefined) return res.end("no trace");
+  const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-0[01]$/.exec(t);
+  if (m) traces.add(m[1]);
+  res.end(t.startsWith("00-0af7") ? `its own: ${t}` : m ? `a trace, ${traces.size === 1 ? "the run's one" : "another"}` : `malformed: ${t}`);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const { instantiate } = await import("./app.mjs");
+const lines = [];
+const output = { print: (s) => lines.push(s), write: (s) => lines.push(s), flush() {} };
+const { call } = await instantiate({ grant: ["Net", "Dom"], output, modules: { test: { port: () => String(server.address().port) } } });
+try {
+  await call("main");
+} catch (e) {
+  lines.push(`threw ${e.name}: ${e.message}`);
+}
+console.log(lines.join("\n"));
+server.close();
+server.closeAllConnections();
+"##;
+
+/// `traceparent` goes out only to a host `CAIRN_TRACE_TO` lists, one trace for the run,
+/// never past a redirect to a host it doesn't, and never over the program's own (decision
+/// 0087).
+#[test]
+fn a_trace_goes_only_where_the_host_lists() {
+    let Some(node) = node() else {
+        eprintln!("skipped: no Node.js 24 or later");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("cairn-http-trace-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("app.crn"), TRACED).unwrap();
+    std::fs::write(dir.join("host.mjs"), TRACE_HOST).unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_cairn"))
+        .args(["build", "app.crn"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let run = |listed: Option<&str>| {
+        let mut c = Command::new(&node);
+        c.arg("host.mjs")
+            .current_dir(&dir)
+            .env_remove("CAIRN_TRACE_TO");
+        if let Some(l) = listed {
+            c.env("CAIRN_TRACE_TO", l);
+        }
+        let out = c.output().unwrap();
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (none, err) = run(None);
+    assert_eq!(
+        none,
+        "no trace\nno trace\nno trace\nno trace\nits own: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00\n",
+        "{err}"
+    );
+    let (listed, err) = run(Some("example.com, localhost"));
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(
+        listed,
+        "a trace, the run's one\na trace, the run's one\nno trace\nno trace\nits own: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00\n",
+        "{err}"
+    );
+}

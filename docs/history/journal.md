@@ -4789,3 +4789,11 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   name is held to npm's rule, one `/` at most, when the manifest is read), but it leaned on a
   check made somewhere else, which both reviews kept finding. The whole name is encoded now,
   and `test-npm.mjs` audits a scoped pin.
+
+
+## 2026-12-18: milestone 7 merged
+
+- **What happened.** Sanjay approved pull request #62 and merged it (9fb297a). `main` was
+  fast-forwarded into `phase-4`, which had nothing newer. Milestone 8, the phase's audits,
+  starts once the merge's release is published, since the readiness score counts only what a
+  released version runs.

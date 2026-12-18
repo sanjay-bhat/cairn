@@ -2203,6 +2203,65 @@ function loopback(hostname) {
   return hostname === "localhost" || hostname === "::1" || hostname === "[::1]" || /^127(\.\d{1,3}){3}$/.test(hostname);
 }
 
+// Whether a request's `Host` (or an `Origin`'s host) names the server the loader listens
+// as, `guard` (the security audit of Phase 4, 4-2). A server on this machine alone is
+// still reached by any page its user visits whose name is made to point here (DNS
+// rebinding): the browser then calls the page and the server one origin, and sends the
+// page's name as `Host`. So only this machine's own names are answered, at the port it
+// listens on: 127.0.0.1 and the rest of `127.0.0.0/8`, `[::1]`, `localhost` and names
+// under `.localhost`, which browsers keep on this machine, whatever DNS says. A name a
+// proxy in front sends is answered when the host lists it (`serve.hosts`, `CAIRN_HOSTS`).
+function hostNamed(guard, given) {
+  const value = String(given).trim().toLowerCase();
+  let name = value;
+  let port = "80";
+  if (value.startsWith("[")) {
+    const end = value.indexOf("]");
+    if (end < 0) return false;
+    name = value.slice(0, end + 1);
+    if (value.length > end + 1) {
+      if (value[end + 1] !== ":") return false;
+      port = value.slice(end + 2);
+    }
+  } else {
+    const at = value.lastIndexOf(":");
+    if (at >= 0) {
+      name = value.slice(0, at);
+      port = value.slice(at + 1);
+    }
+  }
+  if (name === "" || !/^\d{1,5}$/.test(port)) return false;
+  if (guard.listed.has(name)) return true;
+  const ours = loopback(name) || name.endsWith(".localhost") || name === guard.hostname;
+  return ours && Number(port) === guard.port;
+}
+
+// Why the loader, listening itself, won't answer a request: its `Host` isn't one of the
+// server's names, or it changes something and comes from a page whose origin isn't.
+function misdirected(guard, method, headers) {
+  if (guard.port === null) return "a request that came before the server knew its own port";
+  let host = null;
+  let origin = null;
+  for (const [name, value] of headers) {
+    if (name === "host") host = value;
+    else if (name === "origin") origin = value;
+  }
+  if (host !== null && !hostNamed(guard, host)) {
+    return "a request for another host's name: this server answers only to this machine's own names (and those `CAIRN_HOSTS` lists)";
+  }
+  if (origin !== null && method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+    let named = false;
+    try {
+      const url = new URL(origin);
+      named = (url.protocol === "http:" || url.protocol === "https:") && hostNamed(guard, url.port === "" ? `${url.hostname}:${url.protocol === "https:" ? 443 : 80}` : url.host);
+    } catch {
+      named = false;
+    }
+    if (!named) return "a request that changes something, sent from a page whose origin isn't this server's";
+  }
+  return null;
+}
+
 // Listens on this host: `answer` takes a request's method, path, headers (lower-case
 // names, each once), how many header lines there were and a way to read the body up to a
 // size, and gives `{ status, headers, body }`.
@@ -2353,6 +2412,9 @@ function makeServer(options, spawn, emit, panicLog) {
   let failure = null;
   let listener = null;
   let opening = false;
+  // The names the server answers to while the loader listens itself (`hostNamed`), and
+  // `null` while a host hands it requests (`serve.handle`), whose platform has decided.
+  let guard = null;
   // Instances the server is starting: those not made yet, and (`soon`) those made or not
   // that haven't asked for their first request. And how many in a row ended without ever
   // asking: a program that can't reach its `Http.Serve` isn't started again for every
@@ -2503,6 +2565,10 @@ function makeServer(options, spawn, emit, panicLog) {
       return a;
     };
     if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
+    if (guard !== null) {
+      const why = misdirected(guard, method, headers);
+      if (why !== null) return done(plain(421, "refused", why));
+    }
     if (lines > maxHeaders) return done(plain(431, "refused", `more than ${maxHeaders} headers`));
     if (!onPurpose(method, headers)) {
       return done(plain(403, "refused", "a `POST` a page on another site could send unasked: send it as `application/json`"));
@@ -2763,7 +2829,14 @@ function makeServer(options, spawn, emit, panicLog) {
           `listening on \`${hostname}\` would serve beyond this machine, which needs TLS or a layer that authenticates in front (decision 0072), and this loader can't yet be told there is one: listen on 127.0.0.1 behind it`,
         );
       }
+      // Names a proxy in front sends, listed by the host: `serve.hosts`, or `CAIRN_HOSTS`
+      // (`app.example.com,api.example.com`).
+      const listed = new Set();
+      const names = Array.isArray(config.hosts) ? config.hosts : String(hostEnv("CAIRN_HOSTS") ?? "").split(",");
+      for (const n of names) if (typeof n === "string" && n.trim() !== "") listed.add(n.trim().toLowerCase());
+      guard = { hostname: hostname.toLowerCase(), port: port === 0 ? null : port, listed };
       listener = await serveListen(hostname, port, answer, web);
+      guard.port = listener.port;
       if (stopped) return listener.close();
       emit("INFO", "Std.Http", "http.listening", `listening on http://${hostname}:${listener.port}`, [
         ["server.address", hostname],

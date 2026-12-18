@@ -222,8 +222,9 @@ const w :Workerd.Worker = (
     if (!up) return err || "workerd didn't answer";
     const { requests } = await import(pathToFileURL(resolve("tests/host/serve-requests.mjs")).href);
     const got = await requests(base);
-    // What the requests brought back: the lines before how the command ended.
-    const want = SERVED.split("\n");
+    // What the requests brought back: the lines before how the command ended, less those a
+    // server the loader listens for itself is held to (`names` in `serve-requests.mjs`).
+    const want = SERVED.split("\n").filter((line) => !line.startsWith("names, "));
     return parts(got.join("\n"), want.slice(0, want.findIndex((line) => line.startsWith("ended:"))).join("\n"));
   } catch (e) {
     return `${e.message}${e.cause ? `: ${e.cause.message}` : ""} ${err.trim().split("\n")[0]}`;

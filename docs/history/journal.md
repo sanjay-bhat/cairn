@@ -4846,3 +4846,30 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   He accepted the five recommendations too.
 - **Decided.** Every research row now has a verdict, so `check-audits.py` will pass the
   research rule when Phase 4 is marked done. The audit's two High findings come next.
+
+
+## 2026-12-18: the audit's two High findings fixed
+
+- **4-1, a pinned npm module shadowed.** `cairn run` ran a program from
+  `node_modules/.cairn/cairn-run-*/`, so Node looked in `node_modules/.cairn/node_modules`
+  before the pinned copy, and a lock could put anything there. Fixed both ways: a lock key
+  is refused when a package's place in it holds a name no npm package can have (starting
+  `.` or `_`, or `node_modules`), and the program now runs from a fresh
+  `node_modules/.cairn-run-*` folder, made new and private, whose search reaches the
+  project's `node_modules` with nothing a lock can name before it.
+- **Found on the way.** Node's ESM resolution, unlike `require`, also looks in
+  `node_modules/node_modules`: from any package's folder, `node_modules/node_modules/x` comes
+  before `node_modules/x`. My first fix missed it, and the shadow test caught it. That key is
+  refused too.
+- **Folded in.** 4-10 (an entry in a pin's tree with no address is taken only with a plain
+  version, since npm fetches the version as written) and 4-12 (run and test folders made new
+  with `DirBuilder::create`, mode 0700, never reused).
+- **4-2, DNS rebinding.** Where the loader listens itself, a request is answered only when
+  its `Host` is this machine's own name at its own port (`127.0.0.0/8`, `[::1]`, `localhost`,
+  `*.localhost`) or a name `CAIRN_HOSTS` lists for a proxy in front; anything else gets
+  `421`. A change sent from a page whose `Origin` isn't one of those names is refused too.
+  `names` in `serve-requests.mjs` holds it on Node, Deno and Bun (checked by hand on all
+  three, Deno with CI's flags); a worker, handed its requests, is left to its platform.
+- **What broke and was right to.** Two serving tests and the server benchmark's load sent
+  `Host: x` or `Host: 127.0.0.1` with no port; they name the server's port now, as a
+  browser does.

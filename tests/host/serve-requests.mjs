@@ -68,3 +68,40 @@ export async function requests(base) {
   await show("after the panic", "/hello");
   return lines;
 }
+
+// What a server the loader listens for itself answers to (the security audit of Phase 4,
+// 4-2): this machine's own names at its own port, and not a name a page made point here
+// (DNS rebinding), nor a change sent from another site's page. `fetch` won't send another
+// `Host`, so these go by `node:http`. Each line starts `names, `: a worker, handed its
+// requests, has its platform decide, and isn't held to them.
+export async function names(port) {
+  const http = await import("node:http");
+  const send = (path, method, headers, body) =>
+    new Promise((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port, path, method, headers }, (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (d) => (text += d));
+        res.on("end", () => resolve(`${res.statusCode} ${text.replace(/"requestId":"[^"]+"/, '"requestId":"ID"')}`));
+      });
+      req.on("error", reject);
+      req.end(body);
+    });
+  const json = { "content-type": "application/json" };
+  const order = '{"sku":"pen","qty":2}';
+  const lines = [];
+  for (const [label, path, method, headers, body] of [
+    ["a page's name made to point here", "/hello", "GET", { host: `attacker.example:${port}` }],
+    ["a page's name, sending a change", "/orders", "POST", { host: `attacker.example:${port}`, origin: `http://attacker.example:${port}`, ...json }, order],
+    ["this machine, at another port", "/hello", "GET", { host: "127.0.0.1:1" }],
+    ["a name with no port, so port 80", "/hello", "GET", { host: "localhost" }],
+    ["localhost", "/hello", "GET", { host: `localhost:${port}` }],
+    ["a name under .localhost", "/hello", "GET", { host: `app.localhost:${port}` }],
+    ["[::1]", "/hello", "GET", { host: `[::1]:${port}` }],
+    ["a change from another site's page", "/orders", "POST", { host: `127.0.0.1:${port}`, origin: "http://evil.example", ...json }, order],
+    ["a change from a page with no origin", "/orders", "POST", { host: `127.0.0.1:${port}`, origin: "null", ...json }, order],
+    ["a change from its own page", "/orders", "POST", { host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, ...json }, order],
+    ["a read from another site's page", "/hello", "GET", { host: `127.0.0.1:${port}`, origin: "http://evil.example" }],
+  ]) lines.push(`names, ${label}: ${await send(path, method, headers, body)}`);
+  return lines;
+}

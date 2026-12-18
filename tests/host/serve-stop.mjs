@@ -26,7 +26,7 @@ const within = (promise, ms) => Promise.race([promise.then(() => "finished"), ne
     s.on("data", (d) => (got += d.toString("latin1")));
     s.on("close", () => resolve(got === "" ? "nothing came back" : got.split("\r\n")[0]));
     s.on("error", () => {});
-    s.write(`POST /orders HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n`);
+    s.write(`POST /orders HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n`);
     s.write(body.subarray(0, 5));
     setTimeout(() => {
       made.serve.stop();

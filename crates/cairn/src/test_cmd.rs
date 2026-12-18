@@ -116,17 +116,12 @@ fn run_built(
     tests: &[TestInfo],
     granted: &[String],
 ) -> Result<Finished, String> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    // The clock alone doesn't tell two runs apart when they start together on two threads
-    // of one process (the MCP server, the tests): they would share a folder, and the
-    // first to finish would remove it from under the other.
-    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("cairn-test-{}-{stamp}-{run}", std::process::id()));
+    // A folder made new for this run and private to its owner, never one already there
+    // (the security audit of Phase 4, 4-12); two runs that start together on two threads
+    // of one process (the MCP server, the tests) each get their own.
+    let dir = crate::fresh_folder(std::env::temp_dir(), "cairn-test")
+        .map_err(|e| e.trim_end().to_string())?;
     let fail = |e: std::io::Error| format!("error: can't write to {}: {e}", dir.display());
-    std::fs::create_dir_all(&dir).map_err(fail)?;
     let runner = testing::runner(wasm, tests, granted);
     let written = std::fs::write(dir.join("p.wasm"), wasm)
         .and_then(|()| std::fs::write(dir.join("p.mjs"), codegen::loader_js("p.wasm")))

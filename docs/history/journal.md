@@ -4926,3 +4926,15 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   and its "Honestly, today" table says what runs, as the readiness score asked (it still
   listed the network and serving as "this milestone"). Phase 4's last pull request goes from
   `phase-4-m8` for Sanjay's review.
+
+
+## 2026-12-18: the closing pull request's first CI failed
+
+- **What happened.** CI's compiler job stopped at the site build: "couldn't find the current
+  phase". The README's roadmap row is read in three places: `check-audits.py` (✅ is done),
+  a compiler test (the phase marked "← now" is the one C0301 counts from) and
+  `build-site.py`, which took ✅ before "← now", so a row saying both left no phase current.
+  The local checks before the push didn't build the site; CI does, last.
+- **Decided.** The site build reads "← now" first: a phase whose work is done stays current
+  until its last pull request merges. The whole of the compiler job's later steps was run
+  locally before pushing again.

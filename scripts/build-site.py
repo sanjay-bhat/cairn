@@ -698,7 +698,9 @@ def main():
     names = dict(re.findall(r'<span class="num">Phase (\d+)</span>.*?<h3>(.*?)</h3>', read("docs/roadmap.html"), flags=re.S))
     data["phases"] = []
     for n, cell in re.findall(r"^\| \**(\d+)\** \| (.*?) \|", read("README.md"), flags=re.M):
-        state = "done" if "✅" in cell else "now" if "← now" in cell else "later"
+        # "← now" first: a phase whose work is done stays the current one until its last
+        # pull request merges, and its row says both (README.md, the Phase 4 row).
+        state = "now" if "← now" in cell else "done" if "✅" in cell else "later"
         data["phases"].append({"n": int(n), "name": names.get(n, cell), "state": state})
     if not any(p["state"] == "now" for p in data["phases"]):
         sys.exit("couldn't find the current phase in README.md's roadmap table")

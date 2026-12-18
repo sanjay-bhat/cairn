@@ -562,7 +562,11 @@ const commands = {
       // The pins themselves: how long ago each version was published, and whether npm
       // can say it was built from its source (provenance).
       for (const p of tree.filter((x) => x.pinned)) {
-        const doc = await ask(`${registry}/${p.name.replace("/", "%2f")}`);
+        // The name as one part of the address, every character that isn't plain encoded, as
+        // npm writes a scoped one (`@scope%2Fname`). A pinned name is already held to npm's
+        // own rule when the manifest is read; this doesn't lean on that (CodeQL found the
+        // first `/` alone replaced).
+        const doc = await ask(`${registry}/${encodeURIComponent(p.name).replace(/^%40/, "@")}`);
         const when = Date.parse(doc?.time?.[p.version] ?? "");
         const days = (Date.now() - when) / 86_400_000;
         if (!(days >= 0)) findings.push({ p, severity: "high", text: `the registry has no ${p.version} of it` });

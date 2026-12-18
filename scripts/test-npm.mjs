@@ -145,6 +145,8 @@ try {
         const asked = JSON.parse(Buffer.concat(chunks).toString());
         return send(Object.fromEntries(Object.keys(asked).filter((n) => registry.advisories[n]).map((n) => [n, registry.advisories[n]])));
       }
+      // A scoped pin is asked for as one part of the address (`@acme%2Fburst`), never as two.
+      if (req.url === "/@acme%2Fburst") return send({ scoped: true, time: { "1.2.3": registry.time }, versions: { "1.2.3": { dist: { attestations: { provenance: {} } } } } });
       if (req.url === "/fake-burst") {
         return send({ time: { "1.2.3": registry.time }, versions: { "1.2.3": { dist: registry.provenance ? { attestations: { provenance: { predicateType: "https://slsa.dev/provenance/v1" } } } : {} } } });
       }
@@ -164,6 +166,20 @@ try {
     };
     try {
       await audit("a clean, old pin", [], 0, "1 package checked (1 pinned, 0 they need): no advisories, and every pin is 7 days old or more.");
+      // A scoped pin: its name is one part of the registry's address, wholly encoded.
+      {
+        const scoped = pinned(join(work, "audited-scoped"));
+        for (const [file, from, to] of [
+          ["cairn.toml", 'npm = "fake-burst"', 'npm = "@acme/burst"'],
+          ["package-lock.json", "node_modules/fake-burst", "node_modules/@acme/burst"],
+        ]) writeFileSync(join(scoped, file), readFileSync(join(scoped, file), "utf8").replace(from, to));
+        mkdirSync(join(scoped, "node_modules/@acme"), { recursive: true });
+        cpSync(join(scoped, "node_modules/fake-burst"), join(scoped, "node_modules/@acme/burst"), { recursive: true });
+        const r = await new Promise((done) =>
+          execFile(process.execPath, [npm, "audit"], { cwd: scoped, env: { ...process.env, CAIRN_NPM_REGISTRY: `http://127.0.0.1:${server.address().port}` } }, (e, stdout, stderr) => done({ code: e ? e.code : 0, said: stdout + stderr })),
+        );
+        if (r.code !== 0 || !r.said.includes("1 package checked")) bad.push(`audit, a scoped pin: exit ${r.code}\n    it said: ${r.said.trim()}`);
+      }
       registry.advisories = { "fake-burst": [{ id: 1, severity: "high", title: "Code runs from a crafted input", url: "https://example.test/1" }] };
       await audit("a high advisory", [], 1, "fake-burst 1.2.3 (pinned as `burst`): high: Code runs from a crafted input (https://example.test/1)", "1 to deal with");
       registry.advisories = { "fake-burst": [{ id: 2, severity: "moderate", title: "Slow on long input" }] };

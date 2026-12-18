@@ -4784,3 +4784,8 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   couldn't reach github.com, and one, Windows, because Node's `realpathSync` leaves short
   names (`RUNNER~1`) as they are and the plugin compared one such path with a long one. It
   now uses the system's own real path.
+- **Caught, on the pull request.** CodeQL flagged `cairn audit` building a registry address
+  with `name.replace("/", "%2f")`, which escapes the first `/` alone. Not reachable (a pinned
+  name is held to npm's rule, one `/` at most, when the manifest is read), but it leaned on a
+  check made somewhere else, which both reviews kept finding. The whole name is encoded now,
+  and `test-npm.mjs` audits a scoped pin.

@@ -334,6 +334,27 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
             }
         })
         .collect();
+    // Every package the pinned npm packages bring, with the version and hash the lock
+    // records: a dependency is held by the lock, not by a pin, so a change to one is shown
+    // in review (decision 0086, after the second review).
+    let pinned: Vec<Value> = found
+        .as_ref()
+        .and_then(|f| {
+            let lock = std::fs::read_to_string(f.root.join("package-lock.json")).ok()?;
+            Some(cairn_compiler::manifest::pinned_tree(&f.modules, &lock))
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| {
+            obj([
+                ("name", a.name.as_str().into()),
+                ("version", a.version.as_str().into()),
+                ("integrity", a.integrity.as_str().into()),
+                ("pin", a.key.as_str().into()),
+                ("pinned", a.pinned.into()),
+            ])
+        })
+        .collect();
     // What the program logs and what crosses its edge, so a pull request that changes
     // either says so (decision 0087).
     let logs = logs_table(&loaded).map_or(Value::Null, Value::from);
@@ -344,6 +365,7 @@ pub fn emit_reach(paths: &[String]) -> Outcome {
         ("holes", holes.into()),
         ("interface", interface.into()),
         ("modules", modules.into()),
+        ("npm", pinned.into()),
         ("logs", logs),
         ("wire", wire),
         // The ledger (decision 0074, J-3): each public or `[Tool]` declaration that rests

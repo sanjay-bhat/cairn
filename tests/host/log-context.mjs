@@ -4,7 +4,10 @@
 import { instantiate } from "./p.mjs";
 
 const records = [];
-const m = { later: (f) => new Promise((resolve) => setTimeout(() => resolve(f(1)), 30)) };
+const m = {
+  later: (f) => new Promise((resolve) => setTimeout(() => resolve(f(1)), 30)),
+  rejects: () => new Promise((_, reject) => setTimeout(() => reject(new Error("the binding failed")), 20)),
+};
 const options = { grant: ["Ffi", "Clock"], modules: { m }, log: (r) => records.push(r), output: { print() {}, write() {}, flush() {} } };
 const by = (message) => records.find((r) => r.message === message);
 
@@ -49,3 +52,49 @@ for (const i of [0, 1, 2]) delete Array.prototype[i];
 for (const k of ["trace_id", "span_id", "seq"]) delete Object.prototype[k];
 console.log("with setters on the prototypes: threw", threw, "| they saw:", seen.length === 0 ? "nothing" : seen.join("; ").slice(0, 200));
 console.log("the record:", last.card, JSON.stringify(last.tags), last.big.length, "| marked cut:", last.cairn?.truncated, "| numbered:", typeof last.seq);
+
+// The second review of the fixes. Setters on every key a record is built with, and on the
+// first items of every array: none sees a value, and a panic is still a panic, with its record.
+// What it all sees is kept in Sets, which never write an array's item: a setter that pushed
+// onto an array would set off the setter on `Array.prototype` it is.
+const all = new Set();
+const f = await instantiate({ ...options, log: (r) => all.add(r) });
+const saw = new Set();
+const keys = ["error", "logger", "code", "cairn", "service", "env", "version", "card", "tags", "attributes", "crumbs", "recorded", "kind", "message", "truncated", "timestamp", "level", "event"];
+for (const k of keys) arm2(Object.prototype, k);
+for (let i = 0; i < 8; i++) arm2(Array.prototype, i);
+function arm2(proto, key) {
+  Object.defineProperty(proto, key, { configurable: true, set() { saw.add(String(key)); } });
+}
+let panicked = "nothing";
+try {
+  f.functions.Failing("4111-1111");
+  f.functions.PanicsWithATrail("4111-2222");
+} catch (error) {
+  panicked = error.name;
+}
+for (const k of keys) delete Object.prototype[k];
+for (let i = 0; i < 8; i++) delete Array.prototype[i];
+const kept = [...all];
+const failed = kept.find((r) => r.message === "payment failed");
+const fatal2 = kept.find((r) => r.level === "FATAL");
+console.log("every key set by definition: saw", saw.size === 0 ? "nothing" : [...saw].join(","), "| threw", panicked);
+console.log("the records:", failed?.error?.kind, failed?.logger?.name, failed?.card, "| the panic's:", fatal2?.message, fatal2?.cairn?.crumbs?.map((c) => c.event).join(", "));
+
+// A sink that calls back in as it takes a record: the task it interrupted goes on as itself.
+const taken = [];
+let g;
+g = await instantiate({ ...options, log: (r) => {
+  taken.push(r);
+  if (r.message === "first") g.functions.Inner(1);
+} });
+await g.functions.Outer("alice");
+console.log("after a sink called back in:", taken.filter((r) => r.message !== "inner").map((r) => `${r.message}=${r.who}`).join(" "));
+
+// A panic through a rejected binding, after another task finished last: its trail is there.
+records.length = 0;
+const h = await instantiate(options);
+await h.functions.RejectedLate().catch(() => {});
+const late = records.find((r) => r.level === "FATAL");
+console.log("a panic through a promise:", late?.cairn?.crumbs?.map((c) => c.event).join(", "));
+

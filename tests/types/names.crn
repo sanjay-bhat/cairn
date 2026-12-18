@@ -1,0 +1,20 @@
+// Names a declaration file must not trip on, as milestone 7's reviews found them: a record
+// named as a type the declarations use, functions named as JavaScript keeps a word, and a
+// function whose stand-in name another function already has.
+record Record(int N);
+record Options(int N);
+record CairnPanic(string Why);
+record Error(int N);
+
+public int delete(int x) => x;
+public int delete_(int x) => x + 1;
+public int typeof(int x) => x;
+public Record MakeRecord() => Record(1);
+public Options MakeOptions(Error m) => Options(m.N);
+public CairnPanic Promise() => CairnPanic("x");
+public int instantiate() => 1;
+public int default() => 2;
+public int arguments() => 3;
+public int export() => 6;
+public int extends() => 7;
+public int Functions() => 8;

@@ -7,6 +7,15 @@ record Deep(int?? Twice);
 
 record Handler(string Name, Func<int, int> Run);
 
+// A case's field named `kind` would be written over the case's own name, which crosses as
+// `kind`: such an enum doesn't cross, and its function isn't offered.
+enum Tagged {
+    One(int kind),
+    Two(string Name),
+}
+
+public Tagged Tag() => Tagged.One(7);
+
 public Deep Make() => Deep(Some(None));
 
 public Deep Again() => Make();
@@ -20,3 +29,4 @@ public int Fine() => 1;
 Console.Print(Use(Double()));
 Console.Print(Fine());
 Console.Print(Again().Twice);
+Console.Print(Tag());

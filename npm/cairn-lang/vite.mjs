@@ -17,7 +17,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCompiler } from "./compiler.mjs";
-import { installed, project, projectAbove, reallyWithin, within } from "./project.mjs";
+import { installed, project, projectAbove, realPath, reallyWithin, within } from "./project.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The loader each program runs with, as a module of its own, and the prefix the dev server
@@ -114,7 +114,7 @@ export default function cairn(options = {}) {
         if (found && !found.external) {
           const real = (p) => {
             try {
-              return realpathSync(p);
+              return realPath(p);
             } catch {
               return resolve(p);
             }

@@ -57,7 +57,13 @@ fn typescript_is_told_what_the_functions_take_and_give() {
     let dir = std::env::temp_dir().join(format!("cairn-types-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    for f in ["shop.crn", "handles.crn", "use.mts", "import.ts"] {
+    for f in [
+        "shop.crn",
+        "handles.crn",
+        "names.crn",
+        "use.mts",
+        "import.ts",
+    ] {
         std::fs::copy(here().join(f), dir.join(f)).unwrap();
     }
     for f in ["shop.crn", "handles.crn"] {
@@ -66,10 +72,13 @@ fn typescript_is_told_what_the_functions_take_and_give() {
     }
     let (ok, said) = cairn(&dir, &["types", "shop.crn"]);
     assert!(ok, "{said}");
+    let (ok, said) = cairn(&dir, &["types", "names.crn"]);
+    assert!(ok, "{said}");
     for (made, kept) in [
         ("shop.d.mts", "shop.d.mts.expected"),
         ("handles.d.mts", "handles.d.mts.expected"),
         ("shop.crn.d.ts", "shop.crn.d.ts.expected"),
+        ("names.crn.d.ts", "names.crn.d.ts.expected"),
     ] {
         expect(kept, &std::fs::read_to_string(dir.join(made)).unwrap());
     }
@@ -84,6 +93,19 @@ fn typescript_is_told_what_the_functions_take_and_give() {
     match tsc() {
         None => eprintln!("skipped the TypeScript check: no tsc (`npm ci --ignore-scripts` in tests/hosts, or set CAIRN_TSC)"),
         Some(tsc) => {
+            // The awkward names' declarations, on their own, as a strict project reads them.
+            let out = Command::new("node")
+                .arg(&tsc)
+                .args(["--noEmit", "--strict", "--target", "es2022", "--module", "esnext"])
+                .arg("names.crn.d.ts")
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "names.crn.d.ts: {}",
+                String::from_utf8_lossy(&out.stdout)
+            );
             for (file, module) in [
                 (
                     "use.mts",

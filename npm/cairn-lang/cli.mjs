@@ -31,6 +31,9 @@ const compile = async () => (compiler ??= await loadCompiler(readFileSync(join(h
 // be. `only` is the file named, when it is one of a project's: what `check` reports on.
 function program(target) {
   const isFile = target.endsWith(".crn") || (existsSync(target) && !statSync(target).isDirectory());
+  if (!isFile && existsSync(target) && projectAbove(target) === null) {
+    throw new Error(`there is no \`cairn.toml\` in or above ${target}: name a \`.crn\` file, or a project's folder`);
+  }
   if (isFile && !existsSync(target)) throw new Error(`can't read ${target}: no such file`);
   const above = projectAbove(target);
   const member = above !== null && isFile && ["src", "tests"].some((d) => within(join(resolve(above), d), resolve(target)));
@@ -168,17 +171,34 @@ const commands = {
       err(reply.stderr);
       return reply.ok ? 0 : 1;
     }
-    // Several files, each on its own: checked together, and counted together.
+    // Several files: those of one project checked with the rest of it in view and reported
+    // on, or files that are no project's, each on its own. Both at once, or two projects,
+    // aren't read together yet.
     const files = [];
+    const members = [];
+    let root = null;
     for (const path of paths) {
-      const { request, root } = program(path);
-      if (root !== null) {
-        err("error: name one project, or files that aren't part of one, to check together\n");
+      const named = program(path);
+      if (named.root === null) files.push(named.request.file);
+      else if (named.only !== null && (root === null || resolve(root) === resolve(named.root))) {
+        root = named.root;
+        members.push(named.only);
+      } else {
+        err("error: name files of one project, or files that are no project's, to check together\n");
         return 1;
       }
-      files.push(request.file);
     }
-    const reply = await (await compile()).request({ command: "check", files });
+    if (root !== null && files.length > 0) {
+      err("error: name files of one project, or files that are no project's, to check together\n");
+      return 1;
+    }
+    const c = await compile();
+    let reply;
+    if (root !== null) {
+      const request = { project: project(root, shown) };
+      Object.assign(request.project, await installed(root, request.project.manifest, c));
+      reply = await c.request({ command: "check", pins: true, ...request, only: members });
+    } else reply = await c.request({ command: "check", files });
     err(reply.stderr);
     return reply.ok ? 0 : 1;
   },
@@ -305,9 +325,17 @@ const commands = {
       // 0084): it is handed on, and this command waits for the program to finish. A
       // program that serves stops when this command is gone (`CAIRN_RUN_PARENT`).
       const child = spawn(process.execPath, [...cap, join(dir, `${reply.name}.mjs`), ...flags], { stdio: "inherit", env: { ...process.env, CAIRN_RUN_PARENT: String(process.pid) } });
+      // Not on Windows, where the console gives Ctrl-C to the program itself and `kill`
+      // would end it at once, with no clean stop (as the native command hands signals on
+      // only where there are any).
+      const unix = process.platform !== "win32";
       const hand = (signal) => child.kill(signal);
-      process.on("SIGINT", hand);
-      process.on("SIGTERM", hand);
+      if (unix) {
+        process.on("SIGINT", hand);
+        process.on("SIGTERM", hand);
+      } else {
+        process.on("SIGINT", () => {});
+      }
       const ended = await new Promise((done) => {
         child.on("error", (e) => done({ failed: e }));
         child.on("exit", (status, signal) => done({ status, signal }));
@@ -522,7 +550,13 @@ const commands = {
           if (!Object.hasOwn(round, name)) continue;
           const p = tree.find((x) => x.name === name && x.version === round[name][0]);
           if (!p) continue;
-          for (const a of Array.isArray(list) ? list : []) findings.push({ p, severity: String(a?.severity).toLowerCase(), text: `${a?.severity}: ${a?.title}${a?.url ? ` (${a.url})` : ""}` });
+          // A list of advisories, or nothing to say: anything else is an answer this can't
+          // read, which fails rather than passes.
+          if (list !== undefined && list !== null && !Array.isArray(list)) {
+            findings.push({ p, severity: "unreadable", text: "the registry's answer about it isn't a list of advisories, so it can't be read" });
+            continue;
+          }
+          for (const a of list ?? []) findings.push({ p, severity: String(a?.severity).toLowerCase(), text: `${a?.severity}: ${a?.title}${a?.url ? ` (${a.url})` : ""}` });
         }
       }
       // The pins themselves: how long ago each version was published, and whether npm

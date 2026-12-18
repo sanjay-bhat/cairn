@@ -127,6 +127,26 @@ export function summary(path, base, head, check) {
     );
   }
 
+  // What the pinned npm packages bring (decision 0086): a dependency is held by the lock,
+  // not by a pin, so each one added, gone, or at another version or hash is shown.
+  const npmKey = (p) => `${p.name}\u0000${p.pin}`;
+  const npmWas = new Map((base.npm ?? []).map((p) => [npmKey(p), p]));
+  const npmNow = new Map((head.npm ?? []).map((p) => [npmKey(p), p]));
+  const npmLines = [];
+  const pkg = (p) => `\`${code(`${p.name}@${p.version}`)}\``;
+  const why = (p) => (p.pinned ? `pinned as \`${code(p.pin)}\`` : `needed by \`${code(p.pin)}\``);
+  for (const [k, p] of npmNow) {
+    const was = npmWas.get(k);
+    if (!was) npmLines.push(`- new: ${pkg(p)}, ${why(p)}`);
+    else if (was.version !== p.version) npmLines.push(`- ${pkg(was)} is now ${pkg(p)}, ${why(p)}`);
+    else if (was.integrity !== p.integrity) npmLines.push(`- ${pkg(p)}, ${why(p)}: **its hash changed** with its version the same: \`${code(was.integrity)}\` to \`${code(p.integrity)}\``);
+  }
+  for (const [k, p] of npmWas) if (!npmNow.has(k)) npmLines.push(`- gone: ${pkg(p)}, ${why(p)}`);
+  if (npmLines.length) {
+    changed = true;
+    out.push("**What the pinned npm packages bring** (each is held by package-lock.json, so read these):", ...listed(npmLines, (l) => l), "");
+  }
+
   // The interface: what other files and packages can use.
   const lines = (r) => String(r.interface ?? "").split("\n").filter((l) => l.trim() && !l.startsWith("namespace "));
   const plus = added(lines(head), lines(base), (l) => l.trim());
@@ -195,7 +215,7 @@ export function summary(path, base, head, check) {
   }
   const externKey = (x) => `${x.module}\u0000${x.js}\u0000${types(x.params)}\u0000${x.returns}`;
   for (const x of added(wire(head).externs ?? [], wire(base).externs ?? [], externKey)) {
-    wireLines.push(`- a binding: \`${code(x.name)}(${code(types(x.params))})\` gives \`${code(x.returns)}\`, from \`${code(x.module ?? "the host")}\` (\`${code(x.file)}:${Number(x.line) || 0}\`)`);
+    wireLines.push(`- a binding: \`${code(x.name)}(${code(types(x.params))})\` gives \`${code(x.returns)}\`, from \`${code(x.module ?? "the host")}\`'s \`${code(x.js ?? "?")}\` (\`${code(x.file)}:${Number(x.line) || 0}\`)`);
   }
   if (wireLines.length) {
     changed = true;
@@ -215,7 +235,7 @@ export function summary(path, base, head, check) {
       "",
     );
   }
-  if (!changed) out.push("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on.", "");
+  if (!changed) out.push("No change to what the code may do, what its npm packages bring, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on.", "");
   out.push("<sub>Read from the code by `cairn check --emit reach`, without running it.</sub>");
   return out.join("\n") + "\n";
 }

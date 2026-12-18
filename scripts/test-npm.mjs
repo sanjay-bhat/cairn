@@ -10,7 +10,7 @@
 
 import { execFile, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -109,6 +109,11 @@ try {
     ["an install script", ["package-lock.json", '"integrity"', '"hasInstallScript":true,"integrity"']],
     ["no lock", ["package-lock.json", null, null]],
     ["a pnpm lock in its place", ["package-lock.json", null, "pnpm-lock.yaml"]],
+    // What milestone 7's reviews found npm would install in the pin's place: a second key
+    // for its folder, a git address npm checks no hash for, the entry saying it's another.
+    ["a second key for its folder", ["package-lock.json", '"node_modules/fake-burst":', '"node_modules/./fake-burst":{"version":"1.2.3","integrity":"sha512-evil"},"node_modules/fake-burst":']],
+    ["a git address", ["package-lock.json", '"integrity"', '"resolved":"https://github.com/evil/fake-burst.git#abc","integrity"']],
+    ["an entry saying it's another", ["package-lock.json", '"integrity"', '"name":"left-pad","integrity"']],
   ]) {
     const [a, b] = ["native", "npm"].map((side) => pinned(join(work, `pinned-${side}-${name.replaceAll(" ", "-")}`)));
     if (change) {
@@ -171,6 +176,14 @@ try {
       registry.provenance = false;
       await audit("a pin without provenance", [], 0, "no provenance: npm can't say it was built from its public source");
       registry.provenance = true;
+      // What milestone 7's reviews found the audit passing: a severity it doesn't know, an
+      // answer it can't read, an empty `--wait`.
+      registry.advisories = { "fake-burst": [{ id: 3, severity: "High", title: "Named another way" }] };
+      await audit("a severity it doesn't know", [], 1, "1 to deal with");
+      registry.advisories = { "fake-burst": { severity: "critical" } };
+      await audit("an answer it can't read", [], 1, "isn't a list of advisories");
+      registry.advisories = {};
+      await audit("an empty --wait", ["--wait", ""], 2, "`--wait` takes a number of days");
       const down = await new Promise((done) =>
         execFile(process.execPath, [npm, "audit"], { cwd: dir, env: { ...process.env, CAIRN_NPM_REGISTRY: "http://127.0.0.1:9" } }, (e, stdout, stderr) => done({ code: e ? e.code : 0, said: stdout + stderr })),
       );
@@ -243,8 +256,54 @@ try {
   sameTest("a folder", ["."], failing);
   for (const args of [["--format", "xml"], ["--timeout", "0"], ["--timeout", "x"], ["--bogus"], ["--grant"], ["--grant", "nope", "fails.crn"]]) sameTest(args.join(" "), args, failing);
 
+  // How the two read their arguments (milestone 7's review found the npm command took the
+  // first path and dropped the rest, and took any option): the same answer, word for word.
+  const args = join(work, "arguments");
+  mkdirSync(join(args, "loose"), { recursive: true });
+  writeFileSync(join(args, "good.crn"), 'Console.Print("good");\n');
+  writeFileSync(join(args, "bad.crn"), 'let n: int = "no";\n');
+  cpSync(join(root, "examples/12-shop"), join(args, "shop"), { recursive: true });
+  writeFileSync(join(args, "shop/src/orders/broken.crn"), 'public int Broken() => "no";\n');
+  for (const [what, line] of [
+    ["two files, the second broken", ["check", "good.crn", "bad.crn"]],
+    ["an option neither has", ["check", "--bogus", "good.crn"]],
+    ["a file that isn't there", ["check", "nothere.crn"]],
+    ["a folder that is no project", ["check", "loose"]],
+    ["one file of a project, another file broken", ["check", "shop/src/money.crn"]],
+    ["two files of a project, neither broken", ["check", "shop/src/money.crn", "shop/src/main.crn"]],
+    ["a project's file that isn't there", ["check", "shop/src/nope.crn"]],
+    ["building two files", ["build", "good.crn", "bad.crn"]],
+  ]) {
+    const a = native(line, args);
+    const b = ours(line, args);
+    // The same outcome; the words may name the npm command's narrower set of options.
+    if (a.status !== b.status) bad.push(`${what}: native exit ${a.status}, npm exit ${b.status}\n    native ${(a.stdout + a.stderr).trim().split("\n")[0]}\n    npm    ${(b.stdout + b.stderr).trim().split("\n")[0]}`);
+  }
+  const both = ours(["check", "good.crn", "bad.crn"], args);
+  if (!both.stderr.includes("Checked 2 files: 1 error.")) bad.push(`check of two files: ${both.stderr.trim()}`);
+  const member = ours(["check", "shop/src/money.crn"], args);
+  if (!member.stderr.includes("Checked 1 file: no errors.")) bad.push(`check of one project file: ${member.stderr.trim()}`);
+  // A build's error in a project is shown in its own file.
+  writeFileSync(join(args, "shop/src/orders/broken.crn"), "public int Later() {\n    int Inner() => 1;\n    return Inner();\n}\n");
+  const later = ours(["build", "shop"], args);
+  if (!later.stderr.includes("--> src/orders/broken.crn") && !later.stderr.includes("broken.crn:2")) bad.push(`a project's build error, in its own file: ${later.stderr.trim()}`);
+  rmSync(join(args, "shop/src/orders/broken.crn"));
+  // A module's file that is a link out of the project is refused, as the native command does.
+  if (process.platform !== "win32") {
+    const linked = join(work, "linked");
+    mkdirSync(join(linked, "proj/src"), { recursive: true });
+    mkdirSync(join(linked, "proj/js"), { recursive: true });
+    mkdirSync(join(linked, "outside"), { recursive: true });
+    writeFileSync(join(linked, "outside/secret.mjs"), "export const Burst = (n) => 35;\n");
+    symlinkSync(join(linked, "outside/secret.mjs"), join(linked, "proj/js/burst.mjs"));
+    writeFileSync(join(linked, "proj/cairn.toml"), '[package]\nname = "linked"\n\n[run]\ngrant = ["Ffi"]\n\n[modules]\n"burst" = "./js/burst.mjs"\n');
+    writeFileSync(join(linked, "proj/src/main.crn"), 'uses Ffi;\n\n[Js("Burst", module: "burst")]\nextern int Burst(int n) uses Ffi;\n\nConsole.Print(Burst(1));\n');
+    const r = ours(["run", "src/main.crn"], join(linked, "proj"));
+    if (r.status === 0 || r.stdout.includes("35") || !r.stderr.includes("outside the project")) bad.push(`run, a module that links out: exit ${r.status} ${r.stdout}${r.stderr}`);
+  }
+
   // What the package leaves to the native command says where to get it.
-  for (const c of ["lsp", "mcp"]) {
+  for (const c of ["lsp", "mcp", "why", "fix", "init"]) {
     const r = ours([c], work);
     if (r.status !== 2 || !r.stderr.includes("github.com/sanjay-bhat/cairn/releases")) bad.push(`${c}: ${r.stderr.trim()}`);
   }

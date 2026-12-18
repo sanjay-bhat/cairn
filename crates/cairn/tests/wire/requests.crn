@@ -1,0 +1,51 @@
+// For `cairn check --emit wire` (decision 0087): what is a request out and what only looks
+// like one, as the second review of milestone 7 found them read. `crates/cairn/src/main.rs`
+// holds it.
+using Std.Http;
+uses Net;
+
+class Cache {
+    public int Hits;
+    public Cache() {
+        this.Hits = 0;
+    }
+    public string Get(string key) {
+        this.Hits = this.Hits + 1;
+        return key;
+    }
+}
+
+class Client {
+    public Cache Http;
+    public Client() {
+        this.Http = Cache();
+    }
+}
+
+string Local(Client client) {
+    return client.Http.Get("not a request");
+}
+
+async string Real() uses Net {
+    let r = await Http.Get("https://a.example/1");
+    return "x";
+}
+
+async string Spelled() uses Net {
+    let r = await Std.Http.Http.Get("https://a.example/2");
+    return "x";
+}
+
+async string Kept() uses Net {
+    let get = Http.Get;
+    let r = await get("https://a.example/3");
+    return "x";
+}
+
+async string Passed(Func<string, Task<Result<HttpResponse, HttpError>>> f) uses Net {
+    let r = await f("https://a.example/4");
+    return "x";
+}
+
+let c = Client();
+Console.Print(Local(c));

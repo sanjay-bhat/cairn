@@ -214,6 +214,9 @@ fn a_served_panic_is_its_own_requests_and_the_serving_task_keeps_its_context() {
          the request that lost its instance: InstanceLost true handling\n\
          what the serving task wrote with Log.With is on a request's records: eu\n\
          with the instance idle: 1 true | other errors: 0\n\
+         a panic through a promise: 500 1 true handling, about to wait InstanceLost\n\
+         while stopping: 500 1 InstanceLost\n\
+         with a log that throws: 500\n\
          the serving task: returned\n\
          after serving: eu undefined undefined\n"
     );

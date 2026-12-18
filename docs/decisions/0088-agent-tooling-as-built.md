@@ -59,3 +59,10 @@ Milestone 7's independent review (18 December 2026) reproduced nineteen faults i
 - **`--emit wire` and the ledger read what code resolves to.** A handler is its declaration, with what it reads through what it calls, never another namespace's of the same name; a request written with its namespace (`Std.Http.Http.Get`) is a request; a type is the checker's; an `extern class`'s members are bindings; members are listed by their own `public`. A `todo()` in a field's initialiser is laid to whoever names the class, which is wider than whoever constructs it and no longer misses them.
 
 Left, and said so: a hole in a parameter's default isn't listed by `cairn why todo` (such defaults don't build yet); `--emit logs` lists a debug build's events whatever `[log] release` says.
+
+## After the second review
+
+- **`cairn init --agent`** refuses an `agents/` that is itself a link (a dependency's docs would have become the project's notes), opens a code fence only where Markdown would (an inline ```` ``` ```` span had made it add a block on every run), and refuses to add a block when Cairn's own is in the file inside what reads as a fence.
+- **`fill`** puts its closing bracket on a line of its own only after a comment, so a hole inside an interpolated string takes a candidate again; marks `return`, `break`, `continue` and a loop that never ends, each of which fits any type as `panic` does; finds `Unwrap` passed as a value; and refuses a candidate that declares something in a lambda's block.
+- **`--emit wire`** writes each binding's JavaScript name again, which the first fixes had dropped, so a pull request that repoints a binding says so; reads a handler held in a variable as what it holds, and says `?` for one that came in as a parameter; and takes `Http` only as the namespace's own two spellings, never a field of the program's own called `Http`.
+- **A function named as JavaScript keeps a word** is declared under a stand-in no function of the program has (`delete__`, when `delete_` is one).

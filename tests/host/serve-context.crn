@@ -3,7 +3,19 @@
 // what the task that serves keeps of its own.
 using Std.Http;
 using Std.Time;
-uses Serve, Clock;
+uses Serve, Clock, Ffi;
+
+// A binding whose promise is rejected a little later: a panic that arrives through a promise,
+// when the module's own idea of which task is running is whichever ran last (the second
+// review of the fixes).
+[Js("fails", module: "m")]
+async extern int Fails() uses Ffi;
+
+async int RejectedLater(string user) uses Ffi {
+    Log.With(user);
+    Log.Info($"about to wait");
+    return await Fails();
+}
 
 async int BoomLater(string user) uses Clock {
     Log.With(user);
@@ -16,12 +28,16 @@ async int BoomLater(string user) uses Clock {
 // A task handed on is still running when its handler has answered.
 void Keep(Task<int> task) { }
 
-async Response Handle(Request request) uses Clock {
+async Response Handle(Request request) uses Clock, Ffi {
     let user = request.Query("user") ?? "nobody";
     Log.With(user);
     Log.Info($"handling");
     if (request.Path == "/leaves-a-task") {
         Keep(BoomLater(user));
+        return Response.Text("started");
+    }
+    if (request.Path == "/leaves-a-wait") {
+        Keep(RejectedLater(user));
         return Response.Text("started");
     }
     if (request.Path == "/slow") {
@@ -30,7 +46,7 @@ async Response Handle(Request request) uses Clock {
     return Response.Text("ok");
 }
 
-async void Main() uses Serve, Clock {
+async void Main() uses Serve, Clock, Ffi {
     let region = "eu";
     Log.With(region);
     Log.Info($"starting");

@@ -69,3 +69,14 @@ Milestone 7's independent review (18 December 2026) reproduced thirteen faults i
 - **The trail is under a panic's report wherever no record of it was written,** and a served panic drawn on a terminal shows its frames and its trail under its line.
 
 Left: a failed test's report carrying the trail, as above.
+
+## After the second review
+
+A second reviewer found the first fixes held for a panic that unwinds into a synchronous call and not for one that arrives through a promise. Now:
+
+- **A panic is reported as the task it came from** whoever learns of it: a rejected binding, a task's or a stream producer's failure, and a call's own end each hand over the task they know, and only a panic that has just unwound into a synchronous call is read from the module's own task. A trap is turned into one panic, kept, so its trail is under its report.
+- **A request that loses its instance is answered first,** so a log that throws can't leave it waiting, and the panic's record is written even while the server is stopping.
+- **Every key a record is built with is defined,** `error`, `logger`, `code` and `cairn` too, and the lists a record is written from are built by index: a setter on a prototype had seen an error's value, and one had turned a panic into a `TypeError` with no record. Lists the loader keeps are copied by index, never by a method a script could replace.
+- **A host call made from inside the program** (a log sink or an output hook calling back in) puts the running task's globals back after it: the task had gone on as nobody.
+
+Each is in `tests/host/log-context.*` or `tests/host/serve-context.*`, written from the reviewer's own reproductions. Left: a lent function's call now costs a four-item array, read once, even for a binding that never calls it late; not measured.

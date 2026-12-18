@@ -1172,7 +1172,11 @@ fn a_record_carries_its_own_tasks_context_and_no_other() {
          a host call's own trail: before the panic\n\
          in a constructor: j-1 | after it: undefined\n\
          with setters on the prototypes: threw nothing | they saw: nothing\n\
-         the record: 4111-1111 [\"t-1\",\"t-2\",\"t-3\"] 8193 | marked cut: true | numbered: number\n",
+         the record: 4111-1111 [\"t-1\",\"t-2\",\"t-3\"] 8193 | marked cut: true | numbered: number\n\
+         every key set by definition: saw nothing | threw CairnPanic\n\
+         the records: Declined main 4111-1111 | the panic's: it broke for 4111-2222 before the panic\n\
+         after a sink called back in: first=alice second=alice child woke=alice third=alice\n\
+         a panic through a promise: before the binding, a quick task\n",
         "{stderr}"
     );
 }

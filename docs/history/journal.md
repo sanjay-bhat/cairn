@@ -4754,3 +4754,33 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   another wrote two stray files under `/tmp` and removed them. Neither touched the
   repository or the network. CI's Safari job on the push before this was cancelled by
   GitHub after fifteen minutes without starting; every job that ran passed.
+
+
+## 2026-12-18: the second review, of the first review's fixes
+
+- **Attempt.** Two fresh reviewers, one on the supply chain and the tools that write files,
+  one on the runtime and what reads the code, each told to try to break every fix by its
+  neighbours, to look for what the fixes broke, and this time to run no npm install even
+  offline and to write nothing outside their scratch folders.
+- **What happened.** Five High, twelve Medium, about fifteen Low, nearly all reproduced. The
+  pattern was the same in both: a fix closed the case reported and not the one beside it. An
+  `https://github.com/...git#commit` address passed a rule that checked the prefix; `ſ` named
+  the pinned folder on a case-insensitive disk past a lower-casing check; a panic arriving
+  through a rejected binding was still laid to whichever task ran last; a setter on
+  `Object.prototype.error` still saw a record's error. And four fixes made things worse: the
+  alias fix let a lock's `name` steer `cairn audit`, the `..` rule refused npm's own
+  `../shared` keys, the closing bracket on its own line broke holes inside interpolations, and
+  the rewritten `--emit wire` dropped each binding's JavaScript name, so a repointed binding
+  went unreported (its test fed the Action hand-written JSON).
+- **Decided.** The pin check is now an allowlist: a key only as npm writes one, an address
+  only in a registry tarball's shape, every entry under a pin's folder. Sanjay chose, of
+  three, to make dependency changes visible in the pull request rather than pin the whole
+  tree: a rewritten lock can still swap a dependency for another registry package, and the
+  summary now says so when one changes. The records say plainly what a pin holds.
+- **Caught.** `end()` runs in every program, and the first fix used helpers that only some
+  loaders ship; a hello world that panicked would have crashed. A test's own setter that
+  pushed onto an array set off the setter it was, and recursed; the reviewer's had too.
+- **What happened.** CI on the first fixes failed three jobs: two because GitHub's runners
+  couldn't reach github.com, and one, Windows, because Node's `realpathSync` leaves short
+  names (`RUNNER~1`) as they are and the plugin compared one such path with a long one. It
+  now uses the system's own real path.

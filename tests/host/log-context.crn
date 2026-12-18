@@ -82,3 +82,59 @@ public void Held(string card) {
     Log.With(card, tags, big);
     Log.Info($"holding");
 }
+
+// The second review of the fixes. Records with an error, a cut value and a panic's trail,
+// each written where a setter on a prototype would see it before.
+record Declined(string Card, int Code);
+
+public void Failing(string card) {
+    let tags = ["t-1", "t-2"];
+    Log.With(card, tags);
+    Log.Error($"payment failed", error: Declined(card, 51));
+}
+
+public void PanicsWithATrail(string card) {
+    Log.With(card);
+    Log.Info($"before the panic");
+    panic($"it broke for {card}");
+}
+
+// A host's sink that calls back in while a task runs: the task goes on as itself.
+public int Inner(int x) {
+    Log.Info($"inner");
+    return x + 1;
+}
+
+async int Child() uses Clock {
+    await Time.Sleep(Duration.Milliseconds(5L));
+    Log.Info($"child woke");
+    return 1;
+}
+
+public async int Outer(string who) uses Clock {
+    Log.With(who);
+    Log.Info($"first");
+    Log.Info($"second");
+    let t = Child();
+    let v = await t;
+    Log.Info($"third");
+    return v;
+}
+
+// A panic through a rejected binding, after another task finished last: its trail is its
+// own task's.
+[Js("rejects", module: "m")]
+async extern int Rejects() uses Ffi;
+
+async int Quick() {
+    Log.Info($"a quick task");
+    return 1;
+}
+
+public async void RejectedLate() uses Ffi {
+    Log.Info($"before the binding");
+    let q = Quick();
+    await q;
+    let v = await Rejects();
+    Console.Print($"{v}");
+}

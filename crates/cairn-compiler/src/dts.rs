@@ -82,13 +82,24 @@ pub fn declarations(wasm: &[u8], source: &str, shape: Shape) -> String {
     }
     match shape {
         Shape::Import => {
+            // Every function's own name, which a stand-in mustn't be.
+            let taken: Vec<&str> = tree
+                .lines
+                .iter()
+                .map(|l| l.split('(').next().unwrap_or(""))
+                .collect();
             for l in &tree.lines {
                 // A function named as a word JavaScript keeps (`delete`) is declared under
-                // another name and exported under its own, which an export may be.
+                // another name and exported under its own, which an export may be. The
+                // other name is one no function of the program has (`delete_` may be one).
                 let name = l.split('(').next().unwrap_or("");
                 if RESERVED.contains(&name) {
+                    let mut stand = format!("{name}_");
+                    while taken.contains(&stand.as_str()) || RESERVED.contains(&stand.as_str()) {
+                        stand.push('_');
+                    }
                     out.push_str(&format!(
-                        "declare function {name}_{}\nexport {{ {name}_ as {name} }};\n",
+                        "declare function {stand}{}\nexport {{ {stand} as {name} }};\n",
                         &l[name.len()..]
                     ));
                 } else {

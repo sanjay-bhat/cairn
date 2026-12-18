@@ -26,14 +26,14 @@ pub struct Found {
 pub fn pins(found: &Found) -> Result<(), String> {
     let lock = std::fs::read_to_string(found.root.join("package-lock.json")).ok();
     let installed = |npm: &str| {
-        std::fs::read_to_string(
-            found
-                .root
-                .join("node_modules")
-                .join(npm)
-                .join("package.json"),
-        )
-        .ok()
+        let folder = found.root.join("node_modules").join(npm);
+        // A package's folder that is a link (`npm link` makes one, and leaves the lock as it
+        // was) is said so, for the check to refuse: its `package.json` is read through it.
+        let linked = std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink());
+        if linked {
+            return Some("{\"cairn:link\":true}".to_string());
+        }
+        std::fs::read_to_string(folder.join("package.json")).ok()
     };
     cairn_compiler::manifest::check_pins(
         &found.modules,

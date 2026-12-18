@@ -186,6 +186,13 @@ const randomHex = (bytes) => {
 // A root: a request, a test, the entry file's statements, a call the host makes into the
 // program. Its trace is W3C Trace Context's, in lowercase hex, or null until it has one.
 const rootOf = (trace = null, parent = null, sampled = true) => ({ __proto__: null, trace, span: trace === null ? null : randomHex(8), parent, sampled, crumbs: [] });
+// A copy of a list the loader keeps, made by index: a replaced `Array.prototype.slice`
+// never sees what is in it.
+const copyList = (list) => {
+  const out = [];
+  for (let i = 0; i < list.length; i++) putOwn(out, i, list[i]);
+  return out;
+};
 // A crumb: names and numbers only, never a value (decision 0075).
 const crumb = (root, c) => {
   if (TRAIL.length <= 0) return null;
@@ -1481,11 +1488,43 @@ function drawn(r, color) {
 // adds beside it never reaches the next.
 const copied = (v) => {
   if (v === null || typeof v !== "object") return v;
-  if (Array.isArray(v)) return v.map(copied);
+  // By index, into an array that owns its items: a replaced `Array.prototype.map` sees
+  // nothing (the second review).
+  if (Array.isArray(v)) {
+    const out = blank(v.length);
+    for (let i = 0; i < v.length; i++) out[i] = copied(v[i]);
+    return out;
+  }
   const out = {};
   for (const k of Object.keys(v)) define(out, k, copied(v[k]));
   return out;
 };
+
+// A record's start: its first keys defined, so no setter on `Object.prototype` sees one,
+// and the package's tags and its logger after them, the same way.
+function recordOf(level, message, event, logger, service) {
+  const record = {};
+  define(record, "timestamp", new Date().toISOString());
+  define(record, "level", level);
+  define(record, "message", message);
+  define(record, "event", event);
+  for (const key of ["service", "env", "version"]) if (service[key]) define(record, key, service[key]);
+  const named = {};
+  define(named, "name", logger);
+  define(record, "logger", named);
+  return record;
+}
+
+// A `[name, value]` pair added to a list a record is written from: arrays that own their
+// items, added to by index, never pushed or spread, so neither a setter on `Array.prototype`
+// nor a replaced iterator sees one (the second review).
+function addPair(list, name, value) {
+  const p = blank(2);
+  p[0] = name;
+  p[1] = value;
+  putOwn(list, list.length, p);
+  return list;
+}
 
 // Records are numbered once for the process, not once an instance: a server's instances
 // write to one log, and a crumb's `seq` has to name one record in it.
@@ -1569,9 +1608,7 @@ function makeLogs(module, options, context = () => null) {
     log_record(k, message, values, error) {
       const e = events[k];
       const cut = { any: false };
-      const record = { timestamp: new Date().toISOString(), level: e.level, message: limited(message, 0, cut), event: e.event };
-      for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
-      record.logger = { name: e.logger };
+      const record = recordOf(e.level, limited(message, 0, cut), e.event, e.logger, service);
       const ctx = context();
       traceOf(record, ctx?.root);
       // `Log.With`'s attributes first, the earlier under the later, and the record's own
@@ -1591,7 +1628,8 @@ function makeLogs(module, options, context = () => null) {
       // `error.kind` is a record's type, an enum's case, or `Error` for a string;
       // `error.message` is the value as Cairn prints it.
       if (e.error !== null && error !== undefined) {
-        const [text, plain] = error;
+        const text = error[0];
+        const plain = error[1];
         const d = e.error;
         let kind = "Error";
         // The record's name as it is written, which its description has: its full name
@@ -1606,13 +1644,29 @@ function makeLogs(module, options, context = () => null) {
           const v = toShape(d, plain, cx, false);
           kind = typeof v === "string" ? v : typeof v?.kind === "string" ? v.kind : kind;
         }
-        record.error = { kind, message: limited(text, 0, cut) };
+        const wrong = {};
+        define(wrong, "kind", kind);
+        define(wrong, "message", limited(text, 0, cut));
+        define(record, "error", wrong);
       }
-      if (e.file) record.code = { file: { path: e.file }, line: { number: e.line } };
+      if (e.file) {
+        const file = {};
+        define(file, "path", e.file);
+        const line = {};
+        define(line, "number", e.line);
+        const code = {};
+        define(code, "file", file);
+        define(code, "line", line);
+        define(record, "code", code);
+      }
       define(record, "seq", ++logSeq);
       if (asked !== null && asked.event === e.event) define(asked, "seq", record.seq);
       asked = null;
-      if (cut.any) record.cairn = { truncated: true };
+      if (cut.any) {
+        const mark = {};
+        define(mark, "truncated", true);
+        define(record, "cairn", mark);
+      }
       send(record);
     },
     // `Log.With` (decision 0087): its attributes, worked out once, on the task's until the
@@ -1645,11 +1699,9 @@ function makeLogs(module, options, context = () => null) {
   // request served (decision 0073). `attrs` is dotted names and plain values.
   const emit = (level, logger, event, message, attrs, root) => {
     if (LEVELS[level] < threshold(logger)) return false;
-    const record = { timestamp: new Date().toISOString(), level, message, event };
-    for (const key of ["service", "env", "version"]) if (service[key]) record[key] = service[key];
-    record.logger = { name: logger };
+    const record = recordOf(level, message, event, logger, service);
     traceOf(record, root);
-    for (const [name, value] of attrs) put(record, name, value);
+    for (let i = 0; i < attrs.length; i++) put(record, attrs[i][0], attrs[i][1]);
     define(record, "seq", ++logSeq);
     send(record);
     return true;
@@ -1666,14 +1718,13 @@ function makeLogs(module, options, context = () => null) {
       // A program that never logs reports a panic as it always has, whichever loader runs it.
       if (!always && events.length === 0) return false;
       if (!always && !sink && terminal && (isNode || HOST === "deno")) return false;
-      const attrs = [
-        ...more,
-        ["error.kind", "Panic"],
-        ["error.message", panic.message],
-        ["error.stack", cairnFrames(panic).join("\n")],
-      ];
-      const crumbs = panic.crumbs ?? root?.crumbs ?? [];
-      if (crumbs.length > 0) attrs.push(["cairn.crumbs", crumbs]);
+      const crumbs = (hasOwn(panic, "crumbs") ? panic.crumbs : root?.crumbs) ?? [];
+      const attrs = blank(0);
+      for (let i = 0; i < more.length; i++) addPair(attrs, more[i][0], more[i][1]);
+      addPair(attrs, "error.kind", "Panic");
+      addPair(attrs, "error.message", panic.message);
+      addPair(attrs, "error.stack", cairnFrames(panic).join("\n"));
+      if (crumbs.length > 0) addPair(attrs, "cairn.crumbs", crumbs);
       return emit("FATAL", "cairn", "panic", panic.message, attrs, root);
     },
   };
@@ -2433,22 +2484,22 @@ function makeServer(options, spawn, emit, panicLog) {
     // Its trace: the caller's, from a valid `traceparent`, or a new one; and its own span
     // (decision 0087). The request id stays the server's.
     const root = traceFrom(headers);
-    root.request = id;
+    define(root, "request", id);
     const done = (a, more = []) => {
       const ms = Math.round((performance.now() - began) * 1000) / 1000;
-      const extra = [];
-      if (root.parent !== null) extra.push(["parent_span_id", root.parent]);
       // An answer of 5xx carries what led to it (decision 0075).
-      if (a.status >= 500 && root.crumbs.length > 0) extra.push(["cairn.crumbs", root.crumbs.slice()]);
-      record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, [
-        ["http.request.method", method],
-        ["url.path", path],
-        ["http.response.status_code", a.status],
-        ["duration_ms", ms],
-        ["http.request.id", id],
-        ...extra,
-        ...more,
-      ], root);
+      const crumbs = blank(a.status >= 500 ? root.crumbs.length : 0);
+      for (let i = 0; i < crumbs.length; i++) crumbs[i] = root.crumbs[i];
+      const attrs = blank(0);
+      addPair(attrs, "http.request.method", method);
+      addPair(attrs, "url.path", path);
+      addPair(attrs, "http.response.status_code", a.status);
+      addPair(attrs, "duration_ms", ms);
+      addPair(attrs, "http.request.id", id);
+      if (root.parent !== null) addPair(attrs, "parent_span_id", root.parent);
+      if (crumbs.length > 0) addPair(attrs, "cairn.crumbs", crumbs);
+      for (let i = 0; i < more.length; i++) addPair(attrs, more[i][0], more[i][1]);
+      record(listened, a.status >= 500 ? "ERROR" : "INFO", "Std.Http", "http.request", `${method} ${path} ${a.status}`, attrs, root);
       return a;
     };
     if (stopped) return done(plain(503, "stopping", undefined, [["retry-after", "1"]]));
@@ -2843,7 +2894,7 @@ function makeServer(options, spawn, emit, panicLog) {
             if (ctx) {
               ctx.own = { root: ctx.root, attrs: ctx.attrs };
               ctx.root = job.root;
-              ctx.attrs = ctx.attrs.slice();
+              ctx.attrs = copyList(ctx.attrs);
             }
             resolve(job.flat);
           };
@@ -2923,9 +2974,19 @@ function makeServer(options, spawn, emit, panicLog) {
           job.stream.abort("panic");
         } else job.resolve({ panic: error });
       } else {
-        if (served && !stopped) panicked(root?.request, error, root ?? null);
+        // The request that only lost its instance is answered first: a log that throws on
+        // the panic's record must not leave it waiting. The record is written whenever a
+        // request lost its instance to the panic, stopping or not, and for an instance with
+        // nothing in flight unless the server is stopping (the second review).
         if (job?.stream) job.stream.abort("panic");
         else if (job) job.resolve({ lost: true });
+        if (job || (served && !stopped)) {
+          try {
+            panicked(root?.request, error, root ?? null);
+          } catch {
+            // What the host's log throws doesn't change how the instance ended.
+          }
+        }
       }
       drained();
       grow();
@@ -4654,7 +4715,11 @@ export async function instantiate(given = {}) {
   // itself arrives here (milestone 7's review: such a panic wrote no record).
   let cleaned = false;
   let reported = false;
-  const end = (error) => {
+  // `from` is the task the panic is known to be from: given by whoever learns of it in a
+  // promise's callback, when the module's own `cairn.task` holds whichever task ran last (the
+  // second review found a rejected binding laid to another request). Without it, the panic
+  // has just unwound into a synchronous call, and the module's task is the right one.
+  const end = (error, from) => {
     over = true;
     // A panic: what led to it goes with it, taken from the root of the task that panicked,
     // and outside a server, which writes its own, its record (decision 0087).
@@ -4664,9 +4729,14 @@ export async function instantiate(given = {}) {
       reported = true;
       const panic = asPanic(error);
       if (panic) {
-        root = contextNow().root;
-        panic.crumbs = root.crumbs.slice();
-        if (!seat && logs.panic?.(panic, root)) panic.recorded = true;
+        root = (from?.ctx ?? contextNow()).root;
+        // With the core's own helpers only: a program that never logs has no others.
+        const crumbs = [];
+        for (let i = 0; i < root.crumbs.length; i++) putOwn(crumbs, i, root.crumbs[i]);
+        defineOwn(panic, "crumbs", { value: crumbs, writable: true, enumerable: false, configurable: true });
+        if (!seat && logs.panic?.(panic, root)) {
+          defineOwn(panic, "recorded", { value: true, writable: true, enumerable: false, configurable: true });
+        }
       }
     }
     if (!cleaned) {
@@ -4746,7 +4816,7 @@ export async function instantiate(given = {}) {
         },
         (error) => {
           if (self) self.wake = null;
-          end(error);
+          end(error, self);
           return zero;
         },
       ),
@@ -4812,7 +4882,7 @@ export async function instantiate(given = {}) {
       const id = nextTask++;
       // A copy of what the task that starts it has (decision 0087).
       const from = contextNow();
-      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: from.attrs.slice() } };
+      const task = { id, owner, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs) } };
       tasks.set(id, task);
       owners.get(owner)?.add(task);
       const outer = left;
@@ -4823,7 +4893,7 @@ export async function instantiate(given = {}) {
       task.done = run.then((value) => {
         task.value = value;
       });
-      task.done.catch(end);
+      task.done.catch((error) => end(error, task));
       if (mine === undefined) {
         over = true;
         throw ENDED;
@@ -4971,7 +5041,7 @@ export async function instantiate(given = {}) {
       // run another line.
       const id = nextTask++;
       const from = contextNow();
-      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: from.attrs.slice() } };
+      const producer = { id, owner: stream.owner, stream, cancelled: false, finished: false, wake: null, ctx: { root: from.root, attrs: copyList(from.attrs) } };
       tasks.set(id, producer);
       stream.producer = producer;
       const outer = left;
@@ -4980,7 +5050,7 @@ export async function instantiate(given = {}) {
       const mine = left;
       left = outer;
       producer.done = run.then(() => {});
-      producer.done.catch(end);
+      producer.done.catch((error) => end(error, producer));
       stream.done = producer.done;
       if (mine === undefined && !producer.finished && stream.give) {
         over = true;
@@ -5076,17 +5146,29 @@ export async function instantiate(given = {}) {
     const root = { id, cancelled: false, finished: false, wake: null, ctx: { root: rootOf(), attrs: [] } };
     tasks.set(id, root);
     if (name === "main" && seat) seat.entered = true;
+    // Whatever task was running, if this was called from inside the program (a log sink or
+    // an output hook calling back in): its globals come back once this has started, so it
+    // goes on as itself (the second review found it went on as nobody).
+    const outerTask = TASK_GLOBALS.map((g) => wasm[g]?.value);
     const fresh = [["cairn.task", id], ["cairn.task.owner", 0], ["cairn.task.unwinding", 0], ["cairn.task.started", 0]];
     for (const [name, value] of fresh) {
       if (wasm[name]) wasm[name].value = value;
     }
+    let running;
     try {
-      const result = await Promise.race([entry(name)(...args), died]);
+      running = entry(name)(...args);
+    } finally {
+      TASK_GLOBALS.forEach((g, i) => {
+        if (wasm[g] && outerTask[i] !== undefined) wasm[g].value = outerTask[i];
+      });
+    }
+    try {
+      const result = await Promise.race([running, died]);
       if (root.cancelled) throw new CancelledError("this program waited for a task or a stream that was cancelled");
       return result;
     } catch (error) {
       if (error instanceof CancelledError) throw error;
-      end(error);
+      end(error, root);
       // The panic itself, which `died` has or is about to have.
       return died;
     } finally {
@@ -5106,9 +5188,10 @@ export async function instantiate(given = {}) {
     }
     let id = 0;
     // A call the host makes is a root of its own (decision 0087): its own trail, and no
-    // attributes of another call's.
+    // attributes of another call's. Whatever task was running comes back after it.
     const mine = { root: rootOf(), attrs: [] };
     const outer = { root: base.root, attrs: base.attrs };
+    const outerTask = TASK_GLOBALS.map((g) => wasm[g]?.value);
     if (waiting) {
       id = nextTask++;
       tasks.set(id, { id, cancelled: false, finished: false, wake: null, ctx: mine });
@@ -5131,6 +5214,9 @@ export async function instantiate(given = {}) {
         base.root = outer.root;
         base.attrs = outer.attrs;
       }
+      TASK_GLOBALS.forEach((g, i) => {
+        if (wasm[g] && outerTask[i] !== undefined) wasm[g].value = outerTask[i];
+      });
     }
   };
   // The program's `public` functions, checked: what TypeScript imports.
@@ -5214,6 +5300,16 @@ export function newBytes(exports, length) {
 /** Turns an engine error into a Cairn panic, or returns undefined if it isn't one. */
 export function asPanic(error) {
   if (error instanceof CairnPanic) return error;
+  // A trap is turned into one panic, kept, so that what was found out about it (its trail,
+  // whether its record was written) is there when it is asked about again.
+  if (error !== null && typeof error === "object" && converted.has(error)) return converted.get(error);
+  const made = asPanicOnce(error);
+  if (made !== undefined && error !== null && typeof error === "object") converted.set(error, made);
+  return made;
+}
+const converted = new WeakMap();
+
+function asPanicOnce(error) {
   // A string past the engine's limit is the program's doing, like any other overflow.
   if (error instanceof RangeError && /invalid string length/i.test(error.message)) {
     return new CairnPanic("the string would be too long", { cause: error });

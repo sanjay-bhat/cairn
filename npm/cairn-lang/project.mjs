@@ -17,10 +17,17 @@ export function within(parent, child) {
 // module's file is read from the project's folder and never from outside it).
 export function reallyWithin(parent, child) {
   try {
-    return within(realpathSync(parent), realpathSync(child));
+    return within(realPath(parent), realPath(child));
   } catch {
     return false;
   }
+}
+
+// A path with its links followed, and on Windows its short names (`RUNNER~1`) made long, as
+// the system's own call does and `realpathSync` alone doesn't: two paths to one folder come
+// out the same, whichever way each was first written.
+export function realPath(p) {
+  return realpathSync.native(p);
 }
 
 // The folder of the nearest `cairn.toml` at or above `start`, looking no higher than a
@@ -114,7 +121,18 @@ export async function installed(root, manifest, compiler) {
     }
   }
   for (const name of npm) {
-    const text = read(join(root, "node_modules", ...name.split("/"), "package.json"));
+    const folder = join(root, "node_modules", ...name.split("/"));
+    // A package's folder that is a link (`npm link` makes one, and leaves the lock as it was)
+    // is said so, for the check to refuse, as the native command says it.
+    let linked = false;
+    try {
+      linked = lstatSync(folder).isSymbolicLink();
+    } catch {}
+    if (linked) {
+      out.installed[name] = '{"cairn:link":true}';
+      continue;
+    }
+    const text = read(join(folder, "package.json"));
     if (text !== undefined) out.installed[name] = text;
   }
   return out;

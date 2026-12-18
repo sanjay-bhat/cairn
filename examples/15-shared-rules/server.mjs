@@ -33,17 +33,19 @@ export async function handle(request) {
 // `node server.mjs`: listen on 127.0.0.1:8787, where the form's dev server sends `/order`.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   createServer(async (req, res) => {
-    const chunks = [];
-    for await (const c of req) chunks.push(c);
-    const body = ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks);
-    // A request this can't make into a `Request` (a `TRACE`, a host that isn't one) is
-    // answered, not thrown: an exception here would stop the server for everyone.
+    // A request this can't read (a body cut short, a `TRACE`, a host that isn't one) is
+    // answered, or let go if its connection is gone, never thrown: an exception here would
+    // stop the server for everyone.
     let answer;
     try {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const body = ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks);
       answer = await handle(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, body }));
     } catch {
       answer = Response.json({ problems: ["that request can't be read"] }, { status: 400 });
     }
+    if (res.destroyed) return;
     res.writeHead(answer.status, Object.fromEntries(answer.headers));
     res.end(Buffer.from(await answer.arrayBuffer()));
   }).listen(8787, "127.0.0.1", () => console.log("the order server is on http://127.0.0.1:8787"));

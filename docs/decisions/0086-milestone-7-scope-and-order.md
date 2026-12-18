@@ -234,3 +234,15 @@ Milestone 7's independent review (18 December 2026) reproduced seventeen faults 
 - **`cairn audit` fails on a severity it doesn't know,** refuses an empty `--wait`, and passes by a package it didn't ask about.
 
 Left, and said so: the npm command still words a project's build failure and a declaration file's first line a little differently from the native one, exits 2 where the native one exits 1 for a command it doesn't know, doesn't check a capability's name given to `--grant`, and doesn't format a folder.
+
+## After the second review
+
+Two more reviewers checked those fixes (18 December 2026) and found that several closed the case reported and not the ones beside it, and that two made something worse. The pin check now reads a lock as an allowlist, not as a list of what to refuse:
+
+- **A lock key** is taken only as npm writes one: parts of the characters an npm name can have, `..` only as its first parts (npm writes `../shared` for a folder beside the project, which the first fixes refused). So no case folding, Unicode (`ſ` named the pinned folder on this Mac's disk) or Windows short name can make two keys one folder.
+- **An address** is taken only in a registry tarball's shape, over https, on no host npm takes for a git repository: `https://github.com/owner/repo.git#commit` starts `https://` and is fetched as git, with the lock's hash thrown away.
+- **What is checked** is the tree Node finds from the pinned package and every entry under the pinned package's own folder, listed or not; a dependency with no entry, which Node would look for above the project, is refused; a pinned package whose folder is a link on disk is refused; and the pin's entry may not say it is another package (the first fixes had `cairn audit` ask about whatever it said).
+
+**What a pin holds, said plainly.** `cairn.toml` holds the pinned package itself to its hash. What it needs is held by the lock: each from a registry over https, with no script and no link, at the hash the lock records. Someone who rewrites the lock can still swap a dependency for another registry package with its own hash. The maintainer chose (18 December 2026) to make that visible rather than pin the whole tree: `--emit reach` lists every package each pin brings with its version and hash, and the pull-request Action says when one is added, goes, changes version, or changes hash at the same version. "Or anything it needs", above, means the rules, not a pin.
+
+Also: the plugin compares paths with the system's own real path, which makes Windows short names long (CI's Windows job found the plugin refusing its own project); `cairn run` from npm hands on signals only where there are any, not on Windows; `check` takes several files of one project; a folder that is no project is said so; `cairn audit` fails on an answer it can't read; the example server answers a request whose body was cut short. Left, and said so: a `resolve.alias` in a Vite configuration can still point a pinned name at another copy (the build's own configuration is trusted); `check` doesn't take files of a project and loose files together.

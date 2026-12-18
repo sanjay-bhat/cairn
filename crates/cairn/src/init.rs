@@ -161,17 +161,24 @@ fn placed(had: Option<&str>, block: &str) -> Result<String, String> {
             }
             continue;
         }
+        // A fence as Markdown reads one: at most three spaces in, three or more of one
+        // character, and for backticks no backtick after them on the line (so an inline
+        // ```span``` opens nothing); closed by a line of at least as many and nothing else.
+        let indent = text.len() - text.trim_start_matches(' ').len();
         let trimmed = text.trim_start();
         let run = |c: char| trimmed.chars().take_while(|x| *x == c).count();
         match fence {
             Some((c, n)) => {
-                if run(c) >= n && trimmed.trim_start_matches(c).trim().is_empty() {
+                if indent <= 3 && run(c) >= n && trimmed.trim_start_matches(c).trim().is_empty() {
                     fence = None;
                 }
                 continue;
             }
             None => {
-                if let Some(c) = ['`', '~'].into_iter().find(|c| run(*c) >= 3) {
+                let opens = |c: char| {
+                    indent <= 3 && run(c) >= 3 && (c != '`' || !trimmed[run(c)..].contains('`'))
+                };
+                if let Some(c) = ['`', '~'].into_iter().find(|c| opens(*c)) {
                     fence = Some((c, run(c)));
                     continue;
                 }
@@ -186,6 +193,13 @@ fn placed(had: Option<&str>, block: &str) -> Result<String, String> {
     if open.is_some() || stray > 0 || blocks.len() > 1 {
         return Err(
             "its `cairn:begin` and `cairn:end` lines don't make one block: put one of each around what Cairn may rewrite, or remove them all".into(),
+        );
+    }
+    // Cairn's own block, by its first line word for word, that the rules above read as inside
+    // a fence (one left open by a typo, say): adding another would add one on every run.
+    if blocks.is_empty() && had.lines().any(|l| l.trim() == BEGIN_LINE) {
+        return Err(
+            "its `cairn:begin` line is inside what reads as a code fence (one left open, perhaps): close the fence, or move the block out of it".into(),
         );
     }
     let body = block.trim_end_matches('\n');
@@ -406,6 +420,12 @@ fn block(found: &Found) -> Result<String, String> {
 /// read and people commit; so is a note that holds one of the block's own marker lines.
 fn notes(root: &Path) -> Result<Vec<(String, String)>, String> {
     let dir = root.join("agents");
+    // The folder itself a link: its notes would be another folder's (a dependency's docs).
+    if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(
+            "`agents/` is a link, and its notes would be another folder's: make it a folder of the project's own".into(),
+        );
+    }
     let Ok(read) = std::fs::read_dir(&dir) else {
         return Ok(Vec::new());
     };

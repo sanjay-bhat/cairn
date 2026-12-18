@@ -1,0 +1,58 @@
+// For `cairn check --emit wire` (decision 0087): the ways a handler reaches `Http.Serve`, as
+// the second review of milestone 7 found them read. `crates/cairn/src/main.rs` holds it.
+using Std.Http;
+using Std.Json;
+uses Serve, Net;
+
+record Order(int Id, string Item);
+record Receipt(int Id, bool Paid);
+record Refund(int Id);
+record Note(string Text);
+
+async Response Handle(Request request) {
+    let order = request.Json<Order>();
+    if (order is Err(_)) {
+        return Response.Text("bad");
+    }
+    return Response.Json(Receipt(1, true));
+}
+
+class Api {
+    public string Name;
+    public Api(string name) {
+        this.Name = name;
+    }
+    public async Response Answer(Request request) {
+        let refund = request.Json<Refund>();
+        return Response.Json(Note(this.Name));
+    }
+}
+
+async void ViaVariable() uses Serve {
+    let h = Handle;
+    await Http.Serve(h);
+}
+
+async void ViaParameter(Func<Request, Task<Response>> handler) uses Serve {
+    await Http.Serve(handler);
+}
+
+async void ViaMethod() uses Serve {
+    let api = Api("a");
+    await Http.Serve(api.Answer);
+}
+
+async void ViaLambdaMethod() uses Serve {
+    let api = Api("a");
+    await Http.Serve(request => api.Answer(request));
+}
+
+async void Direct() uses Serve {
+    await Http.Serve(Handle);
+}
+
+async void Start() uses Serve {
+    await ViaParameter(Handle);
+}
+
+await Direct();

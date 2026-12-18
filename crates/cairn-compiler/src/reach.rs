@@ -503,24 +503,42 @@ fn http_member(callee: &Expr) -> Option<&str> {
     let ExprKind::Field { base, name } = &callee.kind else {
         return None;
     };
-    let last = match &base.kind {
-        ExprKind::Name(b) => &b.name,
-        ExprKind::Field { name: b, .. } => &b.name,
-        _ => return None,
+    // Only the namespace's own two spellings: a field called `Http` on a value of the
+    // program's own (`client.Http.Get`) is no request out (the second review).
+    let namespace = match &base.kind {
+        ExprKind::Name(b) => b.name == "Http",
+        ExprKind::Field {
+            base: std_http,
+            name: b,
+        } => {
+            b.name == "Http"
+                && matches!(&std_http.kind, ExprKind::Field { base: s, name: h }
+                    if h.name == "Http" && matches!(&s.kind, ExprKind::Name(n) if n.name == "Std"))
+        }
+        _ => false,
     };
-    (last == "Http").then_some(name.name.as_str())
+    namespace.then_some(name.name.as_str())
 }
 
 /// Every `extern` a file declares, a class's and an `extend` block's members among them,
 /// each with the name a holder of it has (`Pic.Rotate`) and the module it binds.
-fn externs_in(file: &File) -> Vec<(String, &crate::syntax::ast::FnDecl, Option<String>)> {
+/// One binding: the name a holder of it has, its declaration, the module it binds, and the
+/// name its JavaScript has there (`[Js("rotate")]`), which a pull request can change.
+type Binding<'f> = (
+    String,
+    &'f crate::syntax::ast::FnDecl,
+    Option<String>,
+    String,
+);
+
+fn externs_in(file: &File) -> Vec<Binding<'_>> {
     let mut out = Vec::new();
     for d in &file.decls {
         let TopDecl::Item(it) = d else { continue };
         if let ItemKind::Extern(f) = &it.kind {
-            let module =
-                crate::check::externs::read(&it.attrs, f, &mut Vec::new()).and_then(|e| e.module);
-            out.push((f.name.name.clone(), f, module));
+            let bind = crate::check::externs::read(&it.attrs, f, &mut Vec::new());
+            let js = bind.as_ref().map_or(String::new(), |b| b.js.clone());
+            out.push((f.name.name.clone(), f, bind.and_then(|e| e.module), js));
         }
         let (owner, members) = match &it.kind {
             ItemKind::Record(d) => (d.name.name.clone(), &d.members),
@@ -538,12 +556,13 @@ fn externs_in(file: &File) -> Vec<(String, &crate::syntax::ast::FnDecl, Option<S
         };
         for m in members {
             if let ItemKind::Extern(f) = &m.kind {
-                let own = crate::check::externs::read(&m.attrs, f, &mut Vec::new())
-                    .and_then(|e| e.module);
+                let bind = crate::check::externs::read(&m.attrs, f, &mut Vec::new());
+                let js = bind.as_ref().map_or(String::new(), |b| b.js.clone());
                 out.push((
                     format!("{owner}.{}", f.name.name),
                     f,
-                    own.or_else(|| host.clone()),
+                    bind.and_then(|e| e.module).or_else(|| host.clone()),
+                    js,
                 ));
             }
         }
@@ -587,7 +606,7 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
                 .unwrap_or("")
                 .to_string()
         };
-        for (name, f, module) in externs_in(&file) {
+        for (name, f, module, js) in externs_in(&file) {
             let holder = Holder {
                 line: r.line(path, f.name.span.start),
                 name: name.clone(),
@@ -613,6 +632,7 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
             externs.push(obj([
                 ("name", name.as_str().into()),
                 ("module", module.map_or(Value::Null, Value::from)),
+                ("js", js.as_str().into()),
                 ("async", f.is_async.into()),
                 ("params", params.into()),
                 ("returns", crate::syntax::outline::type_str(&f.ret).into()),
@@ -775,20 +795,38 @@ pub fn wire(db: &Database, files: &[String], tests: &[String]) -> Value {
     for (handler, declared, path, line, h) in &serves {
         // A handler that is a declaration: what it and everything it calls reads and
         // writes. One written in place (a lambda): what the function it is written in does.
-        let its: Vec<usize> = match declared.as_ref().and_then(|k| reaches.get(k)) {
+        // A name that is a function's or a method's, by whether a holder's name is written
+        // where it is declared; one that is a local or a parameter isn't, and holds a
+        // handler made elsewhere, so it is read as one written in place.
+        let a_function = declared.as_ref().is_some_and(|(p, at)| {
+            let h = r.holder(p, Span::new(*at as usize, *at as usize + 1));
+            h.name_span.is_some_and(|s| s.start == *at)
+        });
+        let enclosing = || match key_of(h).and_then(|k| reaches.get(&k)) {
             Some((_, on)) => on.clone(),
-            None if declared.is_some() => Vec::new(),
-            None => match key_of(h).and_then(|k| reaches.get(&k)) {
-                Some((_, on)) => on.clone(),
-                None => own(h),
-            },
+            None => own(h),
+        };
+        let its: Vec<usize> = match (a_function, declared.as_ref().and_then(|k| reaches.get(k))) {
+            (true, Some((_, on))) => on.clone(),
+            (true, None) => Vec::new(),
+            (false, _) => enclosing(),
+        };
+        // A handler that came in as a parameter: what it reads and writes is the caller's,
+        // and isn't known here; said as `?`, never as nothing.
+        let unknown = !a_function && declared.is_some() && its.is_empty();
+        let shown = |kind: &str| -> Value {
+            if unknown {
+                vec![Value::from("?")].into()
+            } else {
+                types(kind, &mut its.iter().copied())
+            }
         };
         served.push(obj([
             ("handler", handler.as_str().into()),
             ("file", path.as_str().into()),
             ("line", (*line).into()),
-            ("reads", types("reads", &mut its.iter().copied())),
-            ("writes", types("writes", &mut its.iter().copied())),
+            ("reads", shown("reads")),
+            ("writes", shown("writes")),
             ("reachedFrom", reached(h, &mut r)),
         ]));
     }
@@ -827,7 +865,7 @@ pub fn rests(db: &Database, files: &[String], tests: &[String]) -> Vec<Rest> {
         }
         let file = crate::syntax::parse_file(&text).0;
         // Every binding, a class's and an `extend` block's members among them.
-        for (name, f, _) in externs_in(&file) {
+        for (name, f, _, _) in externs_in(&file) {
             let line = r.line(path, f.name.span.start);
             out.push(Rest {
                 kind: "extern",

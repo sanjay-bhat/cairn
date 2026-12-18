@@ -102,7 +102,7 @@ for (const line of evil.split("\n").filter((l) => l.includes("evil.example") || 
 
 // Nothing changed: said so in one line.
 const same = summary(".", head, head, { diagnostics: [] });
-assert.ok(same.includes("No change to what the code may do, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on."), same);
+assert.ok(same.includes("No change to what the code may do, what its npm packages bring, its interface, the places that can stop it, its holes, what it logs, what crosses its edge, or what its public code rests on."), same);
 assert.ok(same.includes("**Check:** 0 errors, 0 warnings."), same);
 // A base with no report (the path is new in this pull request) counts everything as new.
 assert.ok(summary(".", {}, head, { diagnostics: [] }).includes("**Net**, new: needed by `Load`"));
@@ -146,7 +146,11 @@ assert.ok(edge.includes("- gone: INFO `done` (`src/a.crn:5`)"), edge);
 assert.ok(!edge.includes("charging"), edge);
 assert.ok(edge.includes("- a request out: `Http.Get` to `$\"https://api.example/{id}\"` in `Load` (`src/a.crn:8`), reading `Repo`"), edge);
 assert.ok(edge.includes("- served by `Handle` (`src/main.crn:3`), taking `Order`, answering `Receipt`"), edge);
-assert.ok(edge.includes("- a binding: `Burst(int)` gives `void`, from `burst` (`src/fx.crn:2`)"), edge);
+assert.ok(edge.includes("- a binding: `Burst(int)` gives `void`, from `burst`'s `burst` (`src/fx.crn:2`)"), edge);
+// The same binding pointed at another JavaScript function is a change (the second review
+// found `js` dropped from what `--emit wire` wrote, so this went unreported).
+const repointed = { ...logsHead, wire: { ...logsHead.wire, externs: [{ ...logsHead.wire.externs[0], js: "deleteEverything" }] } };
+assert.ok(summary(".", logsHead, repointed, { diagnostics: [] }).includes("from `burst`'s `deleteEverything`"));
 assert.ok(!summary(".", logsHead, logsHead, { diagnostics: [] }).includes("crosses the program's edge** ("));
 
 // The ledger (decision 0074, J-3): a public declaration that newly rests on something is
@@ -165,5 +169,17 @@ assert.ok(!rests.includes("`First`"), rests);
 const odd = JSON.parse('{"capabilities":{"constructor":[{"name":"F","file":"a.crn","line":1,"reachedFrom":[]}],"__proto__":[{"name":"G","file":"a.crn","line":2,"reachedFrom":[]}]}}');
 const named = summary(".", {}, odd, { diagnostics: [] });
 assert.ok(named.includes("**constructor**, new: needed by `F`") && named.includes("**__proto__**, new: needed by `G`"), named);
+
+// What the pinned npm packages bring: a dependency added, gone, at another version, or at the
+// same version with another hash, which a rewritten lock would show (decision 0086).
+const dep = (name, version, integrity, pinned = false) => ({ name, version, integrity, pin: "burst", pinned });
+const npmBase = { ...head, npm: [dep("fake-burst", "1.2.3", "sha512-A", true), dep("helper", "1.0.0", "sha512-H"), dep("old", "2.0.0", "sha512-O"), dep("util", "1.0.0", "sha512-U")] };
+const npmHead = { ...head, npm: [dep("fake-burst", "1.2.3", "sha512-A", true), dep("helper", "1.0.0", "sha512-EVIL"), dep("util", "1.1.0", "sha512-U2"), dep("added", "0.1.0", "sha512-N")] };
+const trees = summary(".", npmBase, npmHead, { diagnostics: [] });
+assert.ok(trees.includes("**What the pinned npm packages bring**"), trees);
+assert.ok(trees.includes("- `helper@1.0.0`, needed by `burst`: **its hash changed** with its version the same: `sha512-H` to `sha512-EVIL`"), trees);
+assert.ok(trees.includes("- `util@1.0.0` is now `util@1.1.0`, needed by `burst`"), trees);
+assert.ok(trees.includes("- new: `added@0.1.0`, needed by `burst`") && trees.includes("- gone: `old@2.0.0`, needed by `burst`"), trees);
+assert.ok(!trees.includes("fake-burst"), trees);
 
 console.log("action: annotations and summary ok");

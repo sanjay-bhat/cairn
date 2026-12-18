@@ -2039,7 +2039,13 @@ impl Server {
         for candidate in &candidates {
             // One expression and nothing else: a candidate that closed the bracket could
             // add statements, a function or a test of its own, and be said to check.
-            let parsed = match candidate_expr(candidate) {
+            let parsed = match candidate_expr(candidate).and_then(|e| {
+                if escape_hatches(&e).contains(&"a declaration") {
+                    Err("it declares something in a lambda's block: a candidate is an expression, and declares nothing".to_string())
+                } else {
+                    Ok(e)
+                }
+            }) {
                 Ok(e) => e,
                 Err(why) => {
                     results.push(obj([
@@ -2051,16 +2057,22 @@ impl Server {
                 }
             };
             // In brackets, so that it is one operand wherever the hole stood; the closing
-            // one on a line of its own, so that a comment ending the candidate can't take it.
+            // one on a line of its own only after a comment, which would take it, since a
+            // line break can't stand inside an interpolation (the second review).
+            let close = if ends_in_comment(candidate) {
+                "\n)"
+            } else {
+                ")"
+            };
             let text = format!(
-                "{}({}\n){}",
+                "{}({}{close}{}",
                 &original[..start],
                 candidate,
                 &original[end..]
             );
             let there = SourceFile::new(path.clone(), text.clone());
             // Lines as the file has them: the candidate's own lines are the hole's.
-            let added = candidate.matches('\n').count() + 1;
+            let added = candidate.matches('\n').count() + usize::from(close.len() > 1);
             let line_in_file = |at: u32| {
                 let l = there.line_col(at).0;
                 if l <= hole_line {
@@ -2583,30 +2595,73 @@ fn candidate_expr(candidate: &str) -> Result<cairn_compiler::syntax::ast::Expr, 
     }
 }
 
-/// Which of `todo`, `panic` and `Unwrap` a candidate holds, read from its syntax: one that
-/// checks only because it puts the hole off, or can stop the program, says so (decision
-/// 0074, J-6).
+/// Whether text after a candidate's last token is a comment, which would take a closing
+/// bracket written on the same line.
+fn ends_in_comment(candidate: &str) -> bool {
+    let (tokens, _) = cairn_compiler::syntax::lexer::lex(candidate);
+    let last = tokens
+        .iter()
+        .rev()
+        .find(|t| t.kind != cairn_compiler::syntax::lexer::TokenKind::Eof)
+        .map_or(0, |t| t.span.end as usize);
+    !candidate.get(last..).unwrap_or("").trim().is_empty()
+}
+
+/// What a candidate holds that fills a hole without filling it, read from its syntax: `todo`,
+/// `panic` and `Unwrap` (called, or passed as a value), and leaving where it stands
+/// (`return`, `break`, `continue`, a loop that never ends), each of which fits any type as
+/// `panic` does (decision 0074, J-6; the second review found the last four unmarked). A
+/// declaration inside it, in a lambda's block, is said too: it is no expression's.
 fn escape_hatches(candidate: &cairn_compiler::syntax::ast::Expr) -> Vec<&'static str> {
-    use cairn_compiler::syntax::ast::{Expr, ExprKind};
+    use cairn_compiler::syntax::ast::{Block, Expr, ExprKind, Lit, StmtKind};
+    fn add(out: &mut Vec<&'static str>, l: &'static str) {
+        if !out.contains(&l) {
+            out.push(l);
+        }
+    }
+    fn block(b: &Block, out: &mut Vec<&'static str>) {
+        for s in &b.stmts {
+            match &s.kind {
+                StmtKind::Item(_) => add(out, "a declaration"),
+                _ => cairn_compiler::syntax::walk::stmt_children(s, &mut |e| walk(e, out)),
+            }
+        }
+        if let Some(t) = &b.tail {
+            walk(t, out);
+        }
+    }
     fn walk(e: &Expr, out: &mut Vec<&'static str>) {
-        if let ExprKind::Call { callee, .. } = &e.kind {
-            let label = match &callee.kind {
-                ExprKind::Name(n) if n.name == "todo" => Some("todo"),
-                ExprKind::Name(n) if n.name == "panic" => Some("panic"),
-                ExprKind::Field { name, .. } if name.name == "Unwrap" => Some("Unwrap"),
-                _ => None,
-            };
-            if let Some(l) = label {
-                if !out.contains(&l) {
-                    out.push(l);
+        match &e.kind {
+            ExprKind::Call { callee, .. } => match &callee.kind {
+                ExprKind::Name(n) if n.name == "todo" => add(out, "todo"),
+                ExprKind::Name(n) if n.name == "panic" => add(out, "panic"),
+                _ => {}
+            },
+            ExprKind::Field { name, .. } if name.name == "Unwrap" => add(out, "Unwrap"),
+            ExprKind::Return(_) => add(out, "return"),
+            ExprKind::Break => add(out, "break"),
+            ExprKind::Continue => add(out, "continue"),
+            ExprKind::While { cond, .. }
+                if matches!(&cond.kind, ExprKind::Lit(Lit::Bool(true))) =>
+            {
+                add(out, "a loop that never ends")
+            }
+            ExprKind::Block(b) => {
+                block(b, out);
+                return;
+            }
+            ExprKind::Lambda { body, .. } => {
+                if let ExprKind::Block(b) = &body.kind {
+                    block(b, out);
+                    return;
                 }
             }
+            _ => {}
         }
         cairn_compiler::syntax::walk::children(e, &mut |c| walk(c, out));
     }
     let mut out = Vec::new();
     walk(candidate, &mut out);
-    out.sort_by_key(|l| ["todo", "panic", "Unwrap"].iter().position(|x| x == l));
     out
 }
 
@@ -4666,6 +4721,50 @@ mod tests {
             results[4].get("holds").as_array()[0].as_str(),
             Some("Unwrap")
         );
+        // What the second review found. A hole inside an interpolated string takes a
+        // candidate (the closing bracket on a line of its own broke the string).
+        let shown = "int Add(int a, int b) => a + b;\nstring Shown() => $\"n={todo()}\";\n";
+        let r = call(
+            &mut s,
+            "fill",
+            &on(shown, r#""candidates":["1","Add(1, 2)"]"#),
+        )
+        .unwrap();
+        for c in r.get("results").as_array() {
+            assert_eq!(c.get("checks").as_bool(), Some(true), "{}", r.to_json());
+        }
+        // Leaving where it stands fits any type, as `panic` does, and is said; a declaration
+        // in a lambda's block is refused; `Unwrap` passed as a value is found.
+        let leaves = "int Apply(Func<int> f) => f();\nint Pick(List<int> xs) {\n    foreach (x in xs) {\n        let n: int = todo();\n        return n;\n    }\n    return 0;\n}\n";
+        let r = call(
+            &mut s,
+            "fill",
+            &on(
+                leaves,
+                r#""candidates":["return 0","break","continue","Apply(() => { test \"sneaked in\" { Assert.Equal(1, 2); } return 1; })"]"#,
+            ),
+        )
+        .unwrap();
+        let held: Vec<String> = r
+            .get("results")
+            .as_array()
+            .iter()
+            .map(|c| {
+                c.get("holds")
+                    .as_array()
+                    .first()
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(c.get("refused").as_str().map_or("", |_| "refused"))
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            held,
+            ["return", "break", "continue", "refused"],
+            "{}",
+            r.to_json()
+        );
+
         // Two holes on one line are told apart by `occurrence`.
         let pair = "int Add(int a, int b) => a + b;\nint Both() => Add(todo(), todo());\n";
         let e = call(&mut s, "fill", &on(pair, r#""line":2"#)).unwrap_err();

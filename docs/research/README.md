@@ -17,7 +17,7 @@ Research done for Cairn by independent agents, kept as it was handed back, with 
 | [Research K: breadcrumbs](2026-12-11-breadcrumbs.md) | A breadcrumbs feature like Angular's, or one from a framework or language that does it better, or Cairn's own equivalent of it? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted three of five proposals and deferred two) |
 | [Research L: zero-knowledge proofs](2026-12-11-zero-knowledge.md) | Zero-knowledge proofs seem novel: can Cairn use them in any capacity? (asked 11 December 2026; [decision 0075](../decisions/0075-crash-trails-receipts-and-checked-proofs.md) adopted six of seven proposals and deferred one) |
 | [Research M: the server's memory](2026-12-12-server-memory.md) | The server benchmark's peak memory is 204 MB against Rust's 3.9 MB: what can be done, in what order, and what floor can each route reach? (asked 12 December 2026; its first proposal was measured the same day, and [decision 0079](../decisions/0079-the-servers-bars-by-host.md) adopted five of the other six and deferred one) |
-| [Research N: the npm package](2026-12-15-npm-package.md) | How can the `cairn-lang` npm package be improved further, against what comparable packages do and what went wrong for them? (asked 15 December 2026, after milestone 7's steps 1 to 7 were built; to validate) |
+| [Research N: the npm package](2026-12-15-npm-package.md) | How can the `cairn-lang` npm package be improved further, against what comparable packages do and what went wrong for them? (asked 15 December 2026, after milestone 7's steps 1 to 7 were built; [decision 0086](../decisions/0086-milestone-7-scope-and-order.md) adopted eight of its fifteen proposals, and [decision 0089](../decisions/0089-research-batch-three.md) adopted four more, deferred two and found one already adopted) |
 | [Research O: the wedge](2026-12-17-wedge.md) | Is "the safest way to run code a model wrote" the right wedge for Cairn, who needs it, what is the smallest convincing milestone, and how do MoonBit, Gleam, Kotlin, Swift, C# and Roc compare? (asked 16 December 2026, handed back 17 December; to validate) |
 
 Both were asked on 5 December 2026, separately, and neither saw the other's work. [Decision 0045](../decisions/0045-ten-features-from-two-researches.md) adopted ten features from them.
@@ -34,53 +34,53 @@ Validating a proposal means, and its row then says:
 
 `To validate` is not a verdict. `scripts/check-audits.py` fails when Phase 4 is marked done and any row below still says it. The ten adopted in decision 0045 were chosen on the reports' own evidence, so their sources are checked too: that is part of the same work, and decision 0045's record is amended by a later one if a source doesn't hold.
 
-Open now: 23 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 0 of 14 from report D, 0 of 15 from report E, 0 of 16 from report F, 0 of 12 from report G, 0 of 13 from report H, 0 of 13 from report I, 0 of 10 from report J.
+Open now: the fifteen rows of report O, the wedge, which get a decision record of their own. Every other row has its verdict; the last thirty-five got theirs in [decision 0089](../decisions/0089-research-batch-three.md) on 18 December 2026.
 
 ## Report A: builders
 
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
-| A-S1 | A lint for `[Tool]` descriptions | Phase 4 | To validate |
-| A-S2 | `cairn check --emit tools`, and a `surface` tool | Phase 4 | To validate |
-| A-S3 | Recordings that know when they are stale | Phase 4 | To validate |
-| A-S4 | Pinned models, in a lockfile | Phase 4 | To validate |
+| A-S1 | A lint for `[Tool]` descriptions | Phase 4 | Adopted in part, Phase 6: a warning for a tool or parameter with no doc comment; judging a description vague or alike declined. Two cited figures are not in the paper ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S2 | `cairn check --emit tools`, and a `surface` tool | Phase 4 | Adopted, Phase 6, as `--emit tools`; a `cairn mcp` tool for it is Phase 6's design ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S3 | Recordings that know when they are stale | Phase 4 | Adopted: each recorded call carries the hashes of what it answered, designed with the trace format ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S4 | Pinned models, in a lockfile | Phase 4 | Adopted in part, Phase 6: an alias pinned to a dated snapshot, the answering model named in recordings; `cairn models outdated` declined ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S5 | A warning for a capability nothing needs, and a `reach` query | Phase 4 | Query adopted and built in M4 (`cairn why`, `--emit reach`); the warning deferred to M6 ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S6 | A diff of what an agent can do, on each pull request | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
-| A-S7 | MCP tool definitions pinned by hash | Phase 4 | To validate |
-| A-S8 | `ModelError` with `Truncated` and `Filtered` | Phase 4 | To validate |
-| A-S9 | `Money` and `Tokens` types for budgets | Phase 4 | To validate |
+| A-S7 | MCP tool definitions pinned by hash | Phase 4 | Already adopted by [0068](../decisions/0068-lessons-from-javascript-and-python-security.md), item 14; the cited page is gone ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S8 | `ModelError` with `Truncated` and `Filtered` | Phase 4 | Adopted, Phase 6: the stop reason an enum, a cut-short or refused reply an error with a name ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S9 | `Money` and `Tokens` types for budgets | Phase 4 | The rule adopted (no float in a budget); the types deferred to Phase 5's budget design and the `decimal` decision ([0089](../decisions/0089-research-batch-three.md)) |
 | A-S10 | A limit on concurrent calls | Phase 4 | Adopted for M5: `Task.All(calls, max:)`; the source covers fallbacks, not concurrency ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S11 | The `run` tool reports what was refused | Phase 4 | Adopted, built in M4: capabilities refused before a snippet runs ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S12 | `cairn init --agent` brought forward to M4 | Phase 4 | Adopted for M7; the evidence is about outdated APIs ([0057](../decisions/0057-research-batch-two.md)) |
 | A-S13 | Docs that match the versions in use | Phase 4 | Deferred to Phase 8, with locked versions ([0057](../decisions/0057-research-batch-two.md)) |
-| A-S14 | Diagnostics for habits from AI libraries | Phase 4 | To validate |
-| A-S15 | Opaque types in schemas, through their own `Parse` | Phase 4 | To validate |
-| A-S16 | A scripted model for unit tests | Phase 4 | To validate |
-| A-S17 | Embeddings typed by their model | Phase 4 | To validate |
-| A-S18 | Any trace can become an eval case | Phase 4 | To validate |
+| A-S14 | Diagnostics for habits from AI libraries | Phase 4 | Deferred to Phase 6, decided by what the model benchmark shows models writing ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S15 | Opaque types in schemas, through their own `Parse` | Phase 4 | Adopted, Phase 6: an opaque type takes part in a schema only through its own `Parse` ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S16 | A scripted model for unit tests | Phase 4 | Adopted, Phase 6, as one use of capability fakes in tests (B-M3) ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S17 | Embeddings typed by their model | Phase 4 | Deferred to Phase 6's design for vectors: as written it needs a text as a type argument ([0089](../decisions/0089-research-batch-three.md)) |
+| A-S18 | Any trace can become an eval case | Phase 4 | Adopted, Phase 7: an eval case is a trace with an expectation, in a typed file ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M1 | Typed context for tools (`Ctx<T>`) | Phase 4 | Adopted, Phase 6, as a tool's `context:` filled by the host ([0072](../decisions/0072-serving-state-and-caches.md), G-4) |
-| A-M2 | Streaming typed partial output | Phase 4 | To validate |
-| A-M3 | Prompts as checked templates | Phase 4 | To validate |
+| A-M2 | Streaming typed partial output | Phase 4 | Deferred to Phase 6's design, decided by an example that needs fields before the reply ends; its source could not be read ([0089](../decisions/0089-research-batch-three.md)) |
+| A-M3 | Prompts as checked templates | Phase 4 | Already adopted by [0068](../decisions/0068-lessons-from-javascript-and-python-security.md), item 14; its spelling is Phase 6's design ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M4 | Cache-aware prompts | Phase 4 | Adopted for Phase 6: markers placed by the adapter, a warning when a run-time value breaks the cache ([0054](../decisions/0054-context-is-a-budget.md)) |
 | A-M5 | A token budget for context, and compaction | Phase 4 | Adopted for Phase 6: old tool results cleared, then a typed error; compaction only when asked; results cut by type ([0054](../decisions/0054-context-is-a-budget.md)) |
-| A-M6 | Fallback chains and retries in the host | Phase 4 | To validate |
+| A-M6 | Fallback chains and retries in the host | Phase 4 | Adopted, Phase 6, in the host's adapters; a tool that writes is never retried ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M7 | Record invariants as output checks | Phase 4 | Adopted, Phase 6, as record invariants checked in a model's reply ([0074](../decisions/0074-what-lean-teaches.md), J-5) |
 | A-M8 | Traces exported to OpenTelemetry | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
-| A-M9 | A `trace` tool in `cairn mcp` | Phase 4 | To validate |
+| A-M9 | A `trace` tool in `cairn mcp` | Phase 4 | Adopted, with replay: answers sized to a token budget ([0089](../decisions/0089-research-batch-three.md)) |
 | A-M10 | Statistical tests and evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
 | A-M11 | Shadow replay | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 5 |
 | A-M12 | Idempotency keys for tools that write | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 9 |
 | A-M13 | Tool effect levels worked out from `uses` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 6 |
 | A-M14 | Quarantined extraction (`Llm.Extract<T>`) | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
-| A-M15 | Model text is not markup | Phase 4 | To validate |
-| A-M16 | Typed agents and hand-offs with narrower grants | Phase 4 | To validate |
-| A-M17 | Images, audio and PDFs in prompts | Phase 4 | To validate |
-| A-M18 | A queue for people to label traces | Phase 4 | To validate |
-| A-M19 | Batched model calls for evals | Phase 4 | To validate |
+| A-M15 | Model text is not markup | Phase 4 | Adopted, Phase 6: `ModelText`, written as text by `Std.Dom`; markup rendering (Phase 10) drops links and images outside the `Net` grant ([0089](../decisions/0089-research-batch-three.md)) |
+| A-M16 | Typed agents and hand-offs with narrower grants | Phase 4 | The rule adopted, Phase 6: a hand-off is a typed call within the caller's grant and budget; `Agent<TIn, TOut>` is Phase 6's design ([0089](../decisions/0089-research-batch-three.md)) |
+| A-M17 | Images, audio and PDFs in prompts | Phase 4 | Deferred to Phase 6's design, images first if any ([0089](../decisions/0089-research-batch-three.md)) |
+| A-M18 | A queue for people to label traces | Phase 4 | Declined as a tool; the typed file it needs is A-S18 ([0089](../decisions/0089-research-batch-three.md)) |
+| A-M19 | Batched model calls for evals | Phase 4 | Deferred to Phase 7's design, decided by what evals are measured to cost ([0089](../decisions/0089-research-batch-three.md)) |
 | A-L1 | Durable runs | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 1 |
 | A-L2 | Provenance labels kept by the host | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
-| A-L3 | An agent's bill of materials | Phase 4 | To validate |
-| A-L4 | Grants for each call and each tenant | Phase 4 | To validate |
+| A-L3 | An agent's bill of materials | Phase 4 | Adopted as growth of `--emit reach`: Phase 6 adds tools, models, prompt hashes and budgets; no second command ([0089](../decisions/0089-research-batch-three.md)) |
+| A-L4 | Grants for each call and each tenant | Phase 4 | Adopted, designed with Phase 5's grants: a grant and a budget for each run ([0089](../decisions/0089-research-batch-three.md)) |
 | A-N1 | Not: a graph language for agents | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | A-N2 | Not: a provider's features in the syntax | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | A-N3 | Not: static taint on every string | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 |
@@ -99,7 +99,7 @@ Open now: 23 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 
 | B-S6 | Holes that respect `uses` | Phase 4 | Deferred to M6, with the `uses` rule ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S7 | `cairn why Net` | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
 | B-S8 | A strict lint profile for production code | Phase 4 | Adopted for Phase 8 ([0057](../decisions/0057-research-batch-two.md)) |
-| B-S9 | Prompt templates with checked placeholders | Phase 4 | To validate |
+| B-S9 | Prompt templates with checked placeholders | Phase 4 | Already adopted by [0068](../decisions/0068-lessons-from-javascript-and-python-security.md), item 14 ([0089](../decisions/0089-research-batch-three.md)) |
 | B-S10 | `llms.txt` and the primer published in Phase 4 | Phase 4 | Adopted for Phase 4: the primer and `llms.txt` on the site ([0057](../decisions/0057-research-batch-two.md)) |
 | B-S11 | No code runs at install or build | Done | Adopted as a rule: [0045](../decisions/0045-ten-features-from-two-researches.md) |
 | B-S12 | Error bars on evals | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 10 |
@@ -112,12 +112,12 @@ Open now: 23 of 46 from report A, 4 of 37 from report B, 1 of 15 from report C, 
 | B-M7 | OpenTelemetry from the capability layer | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 7 |
 | B-M8 | Tests and evals cached by what they depend on | Phase 4 | Adopted for Phase 7 ([0057](../decisions/0057-research-batch-two.md)) |
 | B-M9 | A review summary for agent-written pull requests | Done | Adopted: [0045](../decisions/0045-ten-features-from-two-researches.md), item 8 |
-| B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | To validate |
-| B-M11 | Grammars for local models | Phase 4 | To validate |
+| B-M10 | A package search for agents, and a guard against invented packages | Phase 4 | Adopted, Phase 8: the `packages` tool with the log; the guard already is (0068, item 16) ([0089](../decisions/0089-research-batch-three.md)) |
+| B-M11 | Grammars for local models | Phase 4 | Adopted in part, Phase 6: the JSON grammar of a schema for local servers; a grammar of Cairn's syntax declined ([0089](../decisions/0089-research-batch-three.md)) |
 | B-M12 | A `decimal` type | Phase 4 | Adopted: decided before the payments client ([0052](../decisions/0052-research-batch-one.md)) |
 | B-M13 | JSON decoding with paths in its errors | Phase 4 | Adopted by 0049 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-M14 | A debugger, with stepping backwards | Phase 4 | Not adopted: stays with 0033's trace viewer, after v0.1 ([0057](../decisions/0057-research-batch-two.md)) |
-| B-M15 | A translated, test-checked corpus | Phase 4 | To validate |
+| B-M15 | A translated, test-checked corpus | Phase 4 | Deferred past v0.1, decided by the benchmark on programs that use `uses` and tools ([0089](../decisions/0089-research-batch-three.md)) |
 | B-M16 | Cairn records as real JavaScript objects | Phase 4 | Declined for v0.1 ([0052](../decisions/0052-research-batch-one.md)) |
 | B-L1 | `Untrusted<T>`: provenance in the type system | Done | Decided otherwise: [0045](../decisions/0045-ten-features-from-two-researches.md), item 2 (tags kept by the host; no wrapper type) |
 | B-L2 | Code mode as Phase 6's demonstration | Phase 4 | Adopted: moved into Phase 6 ([0054](../decisions/0054-context-is-a-budget.md)); the post isn't marked experimental, and its 99.9% measures tool definitions |
@@ -149,7 +149,7 @@ Items 1 to 12 are the report's ranked proposals; M2, M4 and M5 are mistakes it f
 | C-12 | Constants of records, tuples and lists | Phase 8 | Adopted, Phase 8 or after v0.1 ([0066](../decisions/0066-ideas-from-cpp.md)) |
 | C-M2 | Mistake: `"n = " + 5` compiles | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)), then as an error ([0067](../decisions/0067-ideas-from-php-and-laravel.md)) |
 | C-M4 | Mistake: a list changed inside its own loop | Phase 4 | Adopted as a warning ([0066](../decisions/0066-ideas-from-cpp.md)) |
-| C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | To validate (decision 0023's open item) |
+| C-M5 | Mistake: a returned `using` buffer comes back freed, with no warning | Phase 4 | Adopted, built in milestone 8: a warning for a `using` buffer that is returned or stored; still true when checked on 18 December 2026 ([0089](../decisions/0089-research-batch-three.md)) |
 
 ## Report D: PHP and Laravel
 
@@ -327,21 +327,21 @@ Asked on 15 December 2026, after milestone 7's npm steps 1 to 7. The agent read 
 
 | Id | Proposal | Validate by | Status |
 |---|---|---|---|
-| N-1 | Publishing locked to `main`: a GitHub environment only `main` may deploy to, named in npm's trusted-publisher setup, and staged, stage-only publishing approved with 2FA | Phase 4 | To validate |
+| N-1 | Publishing locked to `main`: a GitHub environment only `main` may deploy to, named in npm's trusted-publisher setup, and staged, stage-only publishing approved with 2FA | Phase 4 | Already adopted by [0086](../decisions/0086-milestone-7-scope-and-order.md) for Phase 8, before the first publication; the sources hold ([0089](../decisions/0089-research-batch-three.md)) |
 | N-2 | A clean release `compiler.wasm`: `CAIRN_VERSION` set by `build-npm.mjs` (else `--version` says 0.0.0 and `cairn new` pins `"*"`), the builder's paths remapped out of it, the toolchain pinned, its hash in `SHA256SUMS` | Phase 4 | Adopted, built 15 December 2026 ([0086](../decisions/0086-milestone-7-scope-and-order.md)): the version passed, paths remapped and refused; the toolchain pin and `SHA256SUMS` go with step 8's release job |
 | N-3 | Windows: six path checks in `cli.mjs` and `vite.mjs` that compare against `/`, one `within` helper, and Windows in CI's npm job | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): `within`, LF checkouts, a Windows CI job |
 | N-4 | Types for `cairn-lang/vite` and `cairn-lang/compiler`, `loadCompiler()` reading a `file:` URL in Node, and the compiler's request protocol marked unstable or kept out of the public API | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): `vite.d.mts`, `compiler.d.mts`, checked in strict `tsc`; `request` and `test` untyped and called unstable |
 | N-5 | The licence texts and the crates inside the wasm, with their licences, in the tarball | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): licences and `THIRD-PARTY.md` from `cargo tree` |
 | N-6 | One program per project in the plugin: two imports of one project gave two builds and two instances | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): one virtual module per project |
-| N-7 | The plugin's errors with `id`, `loc` and `frame` for Vite's overlay; new `.crn` files watched by their folders; hook filters | Phase 4 | To validate |
+| N-7 | The plugin's errors with `id`, `loc` and `frame` for Vite's overlay; new `.crn` files watched by their folders; hook filters | Phase 4 | Adopted, Phase 8, before the first publication ([0089](../decisions/0089-research-batch-three.md)) |
 | N-8 | A panic inside the compiler keeps its message and place, through a panic hook writing to the reply slot | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)): a panic hook, read into `CompilerCrash` |
 | N-9 | `--version` says it is the npm build; a Node 22 and Wasm GC check first; the README on pinning, no telemetry or network, Deno and Bun; an `.npmrc` with `ignore-scripts=true` in the starter | Phase 4 | Adopted, built ([0086](../decisions/0086-milestone-7-scope-and-order.md)), and the command made to work under Node's permission model, which it didn't |
 | N-10 | Pinned npm modules: a clear message for workspaces and for pnpm, Yarn and Bun locks now, npm workspaces supported later | Phase 4 | Adopted in part ([0086](../decisions/0086-milestone-7-scope-and-order.md)): the message names the lock found; workspaces stay to validate |
-| N-11 | An opt-level and `wasm-opt` experiment for the npm compiler, run in CI; `compileStreaming` in browsers | Phase 4 | To validate |
-| N-12 | Vitest and dev-server reload tests; `this.environment` in place of `ssr`; the dev server's maps pruned | Phase 4 | To validate |
-| N-13 | The `.wasm` as a module import for runtimes that can't compile bytes (workerd behind Cloudflare's Vite plugin) | Phase 4 | To validate |
-| N-14 | A compiler database kept between requests in `cairn-wasm`, for watch and dev rebuilds | Phase 4 | To validate |
-| N-15 | `cargo auditable` and an SBOM; a job that rebuilds the published tag and compares the hash | Phase 4 | To validate |
+| N-11 | An opt-level and `wasm-opt` experiment for the npm compiler, run in CI; `compileStreaming` in browsers | Phase 4 | Adopted, Phase 8: a measurement in CI; the playground tries `compileStreaming` first ([0089](../decisions/0089-research-batch-three.md)) |
+| N-12 | Vitest and dev-server reload tests; `this.environment` in place of `ssr`; the dev server's maps pruned | Phase 4 | Adopted, Phase 8, before the first publication, keeping `ssr` as the fallback ([0089](../decisions/0089-research-batch-three.md)) |
+| N-13 | The `.wasm` as a module import for runtimes that can't compile bytes (workerd behind Cloudflare's Vite plugin) | Phase 4 | Deferred to Phase 5, decided by a spike: a worker that can't compile bytes can't run a program compiled inside it ([0089](../decisions/0089-research-batch-three.md)) |
+| N-14 | A compiler database kept between requests in `cairn-wasm`, for watch and dev rebuilds | Phase 4 | Deferred to Phase 8's `cairn dev`, decided by measured rebuild time ([0089](../decisions/0089-research-batch-three.md)) |
+| N-15 | `cargo auditable` and an SBOM; a job that rebuilds the published tag and compares the hash | Phase 4 | Adopted, Phase 8, before the first publication ([0089](../decisions/0089-research-batch-three.md)) |
 
 ## Report O: the wedge
 

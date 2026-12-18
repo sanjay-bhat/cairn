@@ -1011,6 +1011,12 @@ Record: [0087](../decisions/0087-logs-and-tracing-as-built.md).
 
 Record: [0088](../decisions/0088-agent-tooling-as-built.md).
 
+### 0089: the last thirty-five research proposals but the wedge's
+
+**Validated** on 18 December 2026, the day milestone 7 merged, as the first work of milestone 8. Fifty rows of [the research index](../research/README.md) were still owed a verdict; this record takes the thirty-five from reports A, B, C and N, and leaves report O's fifteen for a record of their own. Agents that only fetched the cited addresses held each claim against its page: of the sources behind these rows eight held, eight held in part and four could not be read. Two figures were not in the paper cited for them (a lint for tool descriptions rested on "97.1% of 856 tools"; the paper studies 10,831 servers and has neither), one survey did not say what was claimed of it, and one finding was sharper than the report read it: a grammar that constrains a model helps only when it is complete. The maintainer **accepted every recommendation**: twenty-one **adopted** (three in part), four found **already adopted** by [0068](#0068-what-javascripts-and-pythons-security-history-teaches) and [0086](#0086-milestone-7s-scope-and-order), nine **deferred** with the example, measurement, benchmark or spike that decides each, and one **declined** (a page for labelling traces, a product of its own). The rule that sorted them: what the compiler knows exactly is adopted (whether a tool has a doc comment, what a recording answered, whether a grant is within another), and what would be a guess is not (whether a description is vague). **Built in milestone 8:** a warning for a `using` buffer that leaves its block, [0023](#0023-buffers-freed-by-scope)'s open item, still true when the compiler was run on it that day. **Found on the way:** Cloudflare's workers instantiate only pre-compiled Wasm, so a program compiled inside one may not run there, which report O's runner has to settle by a spike.
+
+Record: [0089](../decisions/0089-research-batch-three.md).
+
 ## Where it stands
 
 As of 5 December 2026, release 0.0.42:

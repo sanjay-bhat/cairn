@@ -4098,6 +4098,47 @@
       "decision:0074",
       "decision:0057"
      ]
+    },
+    {
+     "id": "d0089-homework-third",
+     "title": "Homework, last stack but one",
+     "scene": "ledger",
+     "caption": "Thirty-five research proposals read against their sources: twenty-one adopted, four already were, nine wait for a named thing to decide them, one declined. The wedge's fifteen get a record of their own.",
+     "file": "decision 0089",
+     "kind": "good",
+     "says": [
+      {
+       "who": "record",
+       "text": "No verdict rests on a figure that didn't hold."
+      }
+     ],
+     "sources": [
+      "decision:0089",
+      "decision:0057",
+      "doc:docs/research/README.md"
+     ],
+     "rows": [
+      [
+       "checked",
+       "35"
+      ],
+      [
+       "adopted",
+       "21"
+      ],
+      [
+       "already adopted",
+       "4"
+      ],
+      [
+       "deferred",
+       "9"
+      ],
+      [
+       "declined",
+       "1"
+      ]
+     ]
     }
    ]
   },

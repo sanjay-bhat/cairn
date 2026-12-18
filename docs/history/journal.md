@@ -4797,3 +4797,25 @@ The `uses` check's first full fuzz run: seeds 27 and 29 clean, seed 28 one break
   fast-forwarded into `phase-4`, which had nothing newer. Milestone 8, the phase's audits,
   starts once the merge's release is published, since the readiness score counts only what a
   released version runs.
+
+
+## 2026-12-18: thirty-five research proposals validated (decision 0089)
+
+- **Attempt.** Give every research row still "To validate" its verdict: fifty of them, with
+  the audits running beside. Four agents that could only fetch were each handed the
+  addresses a report cites and the claim made of each page, and told to answer holds, partly,
+  doesn't hold or couldn't open, in the page's own words.
+- **What happened.** Most held. Not in the paper cited: "97.1% of 856 tools" (it studies
+  10,831 servers). Said less than claimed: the model-drift paper proposes tests, not pinning.
+  Sharper than the report read it: a grammar constraining a model helps only when complete.
+  Four pages couldn't be read (BAML's two, zod-stream, a Cloud Security Alliance paper).
+  Running the compiler showed C-M5 still true: a returned `using` buffer checks clean.
+- **Found on the way.** Cloudflare's page says a worker instantiates only pre-compiled Wasm,
+  so a Cairn program compiled inside a worker may not run there. Research O's runner on
+  `workerd` didn't weigh that; it needs a spike before anything is promised.
+- **Also found, for the wedge's record.** Cloudflare's code mode already replays (approvals
+  resume through it), TACIT has capability budgets and records runs, and Kotlin/Wasm is
+  stable. Research O said otherwise on all three.
+- **Decided.** Sanjay accepted every recommended verdict: twenty-one adopted, four already
+  adopted elsewhere, nine deferred with what decides each, one declined. The wedge's fifteen
+  rows wait for their own record.
